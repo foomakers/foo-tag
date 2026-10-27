@@ -10,14 +10,16 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Environments
 
-- **Development (macOS)**: the whole service runs locally in a `dev` profile where every external dependency (Slack, Linear, GitHub, Anthropic, Docker runtime, pi) is replaced by its fake from the owning package's `test-utils`, selected by configuration. No external account is needed to develop or run the full flow ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
+- **Development (macOS)**: each package can be developed and tested **in isolation** in a `dev` profile where external dependencies (Slack, GitHub, Linear, Anthropic, Docker runtime, pi) are replaced by the fakes from the owning package's `test-utils`, selected by configuration — no full integration needed locally. Each increment is then **released on the real services**, dogfooding on `learnn-com/learnn-tag` first ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
 
 - **POC**: one local machine (macOS) running the service, Docker and MinIO ([ADR-002](./adr/adr-002-infrastructure-strategy.md)). No staging.
 - **Target after the POC**: a cloud VPC; provider, network and storage are a follow-up decision.
 
 ## Execution and Isolation
 
-- The service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)).
+- Two sandbox providers ([ADR-004](./adr/adr-004-sandbox-provider-abstraction.md)): `managed-agents` (Anthropic cloud environment, no sandbox infrastructure on our side; first) and `docker-pi` (below; second).
+
+- With `docker-pi`, the service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)).
 - Container profile: `--network none`, non-root user, read-only root filesystem, only the job workspace (with the repository clone) writable, `--cap-drop ALL`, `no-new-privileges`, CPU/memory/PID limits.
 - The credential proxy and the model proxy are reachable from a container **only through mounted Unix sockets**. The Docker socket is never mounted into a container.
 - Fail-closed: if Docker is unavailable or the isolation profile fails its tests, no job starts.

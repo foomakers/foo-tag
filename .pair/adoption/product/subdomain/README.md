@@ -6,8 +6,9 @@ This folder contains the strategic subdomain definitions for the LearnnTag produ
 
 ### Core Subdomains
 
+- [Channel Collaboration](./channel-collaboration.md) — Volatility: High
 - [Safe Agent Execution](./safe-agent-execution.md) — Volatility: High
-- [Collaborative Session](./collaborative-session.md) — Volatility: High
+- [Agent Session](./agent-session.md) — Volatility: High
 
 ### Supporting Subdomains
 
@@ -25,15 +26,16 @@ This folder contains the strategic subdomain definitions for the LearnnTag produ
 
 | From | To | Relationship Type | Data/Knowledge Flow | Coordination Level |
 | ---- | -- | ----------------- | ------------------- | ------------------ |
-| Collaborative Session | Safe Agent Execution | Customer/Supplier | run requests down, results up | High |
-| Collaborative Session | Repository Workspace | Customer/Supplier | job workspace, repository skills | High |
-| Collaborative Session | Slack Messaging | Conformist | events in, messages out | Medium |
-| Collaborative Session | Budget Control | Customer/Supplier | budget checks, blocks | Medium |
+| Agent Session | Safe Agent Execution | Customer/Supplier | run requests down, results up | High |
+| Agent Session | Repository Workspace | Customer/Supplier | job workspace, repository skills | High |
+| Channel Collaboration | Slack Messaging | Conformist | events in, messages out | Medium |
+| Channel Collaboration | Agent Session | Customer/Supplier | ordered inputs and commands down, results and questions up | High |
+| Agent Session | Budget Control | Customer/Supplier | budget checks, blocks | Medium |
 | Safe Agent Execution | Tool Connectivity | Conformist | allowed operations | Medium |
 | Safe Agent Execution | External Operations Integrity | Partnership | operations rows before writes | High |
 | Repository Workspace | Tool Connectivity | Conformist | GitHub App clone | Low |
 | External Operations Integrity | Tool Connectivity | Conformist | idempotency, reconciliation | Medium |
-| Operations Admin | Collaborative Session | Customer/Supplier | status, unblock | Low |
+| Operations Admin | Agent Session | Customer/Supplier | status, unblock | Low |
 
 ---
 

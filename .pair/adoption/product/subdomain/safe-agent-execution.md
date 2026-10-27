@@ -25,7 +25,7 @@ Run capabilities (job, run, generation, expiry), grants, proxy audit records (me
 **Dependencies:**
 
 - Depends on: Repository Workspace (clone and skills mounted), Tool Connectivity (allowed operations), External Operations Integrity (operations rows), Budget Control (model budget)
-- Provides to: Collaborative Session (run results)
+- Provides to: Agent Session (run results)
 
 **Team Recommendations:**
 Senior backend engineer with container-security experience; every change to proxies or the isolation profile is security-reviewed.

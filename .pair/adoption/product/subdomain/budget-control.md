@@ -24,7 +24,7 @@ Budget ledger, tariffs, blocks.
 **Dependencies:**
 
 - Depends on: none
-- Provides to: Safe Agent Execution (model proxy), Collaborative Session
+- Provides to: Safe Agent Execution (model proxy), Agent Session
 
 **Team Recommendations:**
 Backend engineer.

@@ -23,8 +23,9 @@ flowchart LR
   admin([Operator]) --> cli[apps/admin-cli]
 
   subgraph service["LearnnTag service — one process (apps/service)"]
-    slack[slack<br/>events, allowlist, publish]
-    session[session<br/>triage, jobs, commands,<br/>questions, budget]
+    slack[slack<br/>Slack transport]
+    collab[collaboration<br/>channel↔repo, threads,<br/>commands, questions]
+    session[session<br/>triage, jobs, runs, budget]
     execution[execution<br/>workspace + clone,<br/>container lifecycle]
     cproxy[credential proxy]
     mproxy[model proxy]
@@ -39,7 +40,8 @@ flowchart LR
   end
 
   slackapi <--> slack
-  slack <--> session
+  slack <--> collab
+  collab <--> session
   session <--> execution
   execution -- start / stop / events --> pi
   pi --- ws
@@ -53,6 +55,7 @@ flowchart LR
   cproxy -- writes recorded first --> integrity
   session --> db
   integrity --> db
+  cli --> collab
   cli --> session
   cli --> integrity
   db -. Litestream .-> s3[(S3-compatible storage<br/>MinIO locally)]
@@ -69,7 +72,7 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 | ---- | ---------------- |
 | `apps/service` | Slack frontend and composition root |
 | `apps/admin-cli` | Operator CLI (`agent init`, `status`, `doctor`, `unblock`, `restore`) |
-| `packages/*` | One package per bounded context (target: `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
+| `packages/*` | One package per bounded context (target: `collaboration`, `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
 
 > The current `packages/` scaffold predates the bounded-context mapping and will be reshaped into the target list.

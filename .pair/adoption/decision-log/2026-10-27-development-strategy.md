@@ -1,4 +1,4 @@
-# Decision: Develop on macOS against fakes, integrate at the end
+# Decision: Every increment released on real services; local work in isolation with fakes
 
 ## Date
 
@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Active (amended 2026-10-27 — increments on real services, dogfooding on learnn-tag; replaces "integrate at the end")
 
 ## Category
 
@@ -14,22 +14,25 @@ Process Decision
 
 ## Context
 
-The owner wants to develop everything on the macOS development machine, with stubs where needed, and integrate the real services only at the end. The PRD puts gates A (compatibility) and B (isolation and recovery) at the end of week 1 to stop the project early if an assumption fails.
+First version: develop on macOS against fakes and wire the real services only at the end, with throw-away spikes for gates A and B. During the brainstorm on initiative #1 the owner decided that every increment is a releasable product increment used on real services, starting with learnn-tag itself as the first enabled repository; stories are product increments, never throw-away spikes. The owner also clarified that local development and testing must not require integrating everything.
 
 ## Decision
 
-Week 1: gates A and B run as short, throw-away spikes against the real services (pi RPC, Slack, Linear, GitHub App clone, Docker isolation, crash and restore) only to verify the assumptions. Weeks 2-5: all product development on macOS in a `dev` profile where every external dependency is replaced by its reusable fake (`test-utils` of the owning package) selected by configuration. Real integrations are wired at the end of week 5, before gate C, with contract tests against the real services.
+- **Release**: every increment (epics #4–#8) is released and used on the real services — dogfooding on `learnn-com/learnn-tag` (PM: GitHub Projects), then `learnn-com/learnn` (Linear), then `learnn-com/website`.
+- **Gates**: gates A and B are verified by the increments that introduce the parts under test (E1 #4: Slack, GitHub, Anthropic; #52: Managed Agents sandbox; #7: crash and restore; #6: pi RPC, container isolation; #8: Linear). No throw-away spikes.
+- **Local work in isolation**: developing and testing locally never requires integrating everything. Each package works in isolation against the reusable fakes in its `test-utils` (Slack, GitHub, Linear, Anthropic, Docker runtime, pi), selected by configuration in a `dev` profile; automated tests use the same fakes.
 
 ## Alternatives Considered
 
-- **Fakes everywhere, gates only at the end**: rejected — a failing assumption (container isolation, pi RPC) would surface after five weeks of building on it.
-- **Real services from day one**: rejected by the owner — slower development, external accounts needed for every change.
+- **Fakes everywhere, integration at the end (first version)**: replaced — late integration risk and no early product use.
+- **Throw-away spikes for gates A/B**: rejected — stories are product increments.
+- **Real services required for every local run**: rejected — slows development and couples work to external accounts.
 
 ## Consequences
 
-Every external dependency gets a small interface implemented by the real client and by its fake; the fakes double as the test doubles of the testing strategy. Spike code is not merged into product code.
+Every external dependency keeps a small interface implemented by the real client and its fake. Each epic's definition of done includes running on the real services for the repositories in scope. Real credentials are needed from E1 (Slack app, GitHub App, Anthropic key) on the developer machine.
 
 ## Adoption Impact
 
 - `adoption/tech/infrastructure.md`: Development environment.
-- `adoption/product/PRD.md`: timeline (phases 1-2) and risks.
+- `adoption/product/PRD.md`: timeline and risks.

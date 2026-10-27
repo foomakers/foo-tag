@@ -15,7 +15,7 @@ Owns everything that runs or mediates untrusted work: per-job workspace with the
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Safe Agent Execution** — isolation profile, proxies, grants
-- **Repository Workspace** — channel binding resolution, clone at a commit, skills from the clone, tracker resolution
+- **Repository Workspace** — local repository copy, clone at a commit, skills from the clone, tracker resolution
 
 ### Cross-Context Relationship Assessment
 

@@ -7,6 +7,7 @@ The table under `## Autonomy` documents the presets — a table row is not a dec
 ## Autonomy
 
 preset: escalate-red
+merge: hold-when; has: needs-review
 
 | preset         | filter             | prepare       | merge                      | until    |
 | -------------- | ------------------ | ------------- | -------------------------- | -------- |

@@ -9,7 +9,7 @@
 
 ## Business Scope and Purpose
 
-Owns the Slack connection and tokens: events persisted before ack, allowlist per channel, rate limits, publishing, configurable bot identity.
+Transport only: owns the Slack connection and tokens, persists events before ack, applies rate limits, renders Block Kit, uploads files, detects mentions of the configured bot identity. Holds no conversation rules.
 
 ## Relationships Between Bounded Context and Sub Domains
 
@@ -21,7 +21,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 | Related Context | Integration Strength | Socio-Technical Distance | Volatility | Outcome | Pattern | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| session | contract | low | Low | balanced | contract | contract tests expected |
+| collaboration | contract | low | Low | balanced | contract | contract tests expected |
 
 ## Integration Patterns
 
@@ -40,7 +40,6 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Term | Definition |
 | ---- | ---------- |
 | Event | Raw Slack event registered before ack |
-| Allowlist | Slack user IDs allowed per channel |
 | Bot identity | Configured name and mention handle |
 
 ## Quality Attributes
