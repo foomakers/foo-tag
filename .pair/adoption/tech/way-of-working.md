@@ -121,10 +121,6 @@ Example — a `custom` subset (delivery only, planning done elsewhere):
 - `whitelist`: `brainstorm`, `plan-stories`, `refine-story`, `plan-tasks`, `implement`, `review`
 ```
 
-## State Mapping
-
-Optional. Skills resolve item state to 5 canonical macrostates — `Draft`, `Ready`, `In Progress`, `Review`, `Done` — through this section. **Omitted by default**: pair assumes your board already uses canonical names, so nothing needs to be configured here. Add a `Board State → Macrostate` table only if your board uses different names — mapping is n-m (many board states may map to one macrostate, never the inverse). See [canonical-states.md](../../knowledge/guidelines/collaboration/project-management-tool/canonical-states.md) for the full schema, semantics, and examples (default, GitHub Projects, minimal board, custom n-m).
-
 ## Assignment
 
 - **No `default-assignee`** by choice: items and PRs are filed unassigned and a card is assigned only when it moves to `In Progress` (assignee = who is working on it). Skills warn when filing unassigned; that warning is expected.

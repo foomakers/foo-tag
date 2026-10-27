@@ -190,19 +190,21 @@ One service, one SQLite database (WAL) on a local persistent volume. The service
 
 ### Development Phases
 
-**Phase 1: Foundation** (week 1) — gates A and B are **short throw-away spikes against the real services**, only to verify the assumptions; product code is not built on them.
+Every increment is released on the real services (dogfooding on `learnn-com/learnn-tag` first); local development and tests run in isolation against fakes.
 
-- Gate A, compatibility: pi pinned; skills loaded only from the clone; RPC, abort and queue; provider base URL and token counting; Slack scopes, `conversations.replies` paging, ack after persistence; Linear `issueCreate` client-ID contract; GitHub App clone.
-- Gate B, isolation and recovery: sandbox with a clone and no network, credential proxy for Linear, save, crash at boundaries, restore on an empty host, 4-sandbox benchmark.
+**Phase 1: First increment** (week 1)
 
-**Phase 2: Core Features** (weeks 2-5) — all development on macOS against reusable fakes (Slack, Linear, GitHub, Anthropic, Docker runtime, pi); the real integrations are wired at the end of week 5, before gate C.
+- E1 "Ask learnn-tag from Slack" (#4) released on real Slack, GitHub and Anthropic — gate A verified for these services.
 
-- Channel binding, triage, jobs and threads, operations, questions, budget, Linear and GitHub connectors, commands, backup; Notion, PostHog, Stripe if time remains.
-- Gate C (end of week 5): full flow with T01-T21 passed; 3 days of week 5 reserved for fixes and failure tests.
+**Phase 2: Core increments** (weeks 2-5)
+
+- E2 "Collaborative thread on Slack" (#5); E3 "Sandboxed refinement that saves on learnn-tag" (#6) — gate B (container isolation, pi RPC); E4 "Reliable, operable service" (#7) — crash, restore, budget.
+- Gate C (end of week 5): full flow on learnn-tag with T01-T21 passed; 3 days of week 5 reserved for fixes and failure tests.
 
 **Phase 3: Pilot** (week 6)
 
-- Gate D: one week on at least one repository channel with authorized users; daily check of queues and uncertain operations; close the POC and decide on v2.
+- E5 "Refinement on Learnn repos with Linear" (#8): Linear connector, onboarding of `learnn-com/learnn`, then `learnn-com/website`.
+- Gate D: one week with authorized users; KPI measurement; close the POC and decide on v2.
 
 ### Dependencies
 
@@ -222,7 +224,7 @@ One service, one SQLite database (WAL) on a local persistent volume. The service
 | Clone time breaks the 60 s start target       | Medium | Medium      | Measure at gate B; shallow/partial clone; local mirror per repository                |
 | Sensitive data visible in channels            | High   | Medium      | Private channels per repository; aggregated data rule in Stripe/PostHog skills       |
 | 6-week timebox not met                        | High   | Medium      | Fixed sacrifice order; weekly gates; 3-day reserve in week 5                         |
-| Late integration surprises (fakes drift from real services) | Medium | Medium | Week-1 spikes verify real behaviour; fakes are self-tested; contract tests run against real services when integrating |
+| Fakes drift from real services | Medium | Medium | Every increment released on real services; fakes are self-tested; contract tests against real services |
 
 ## 12. Launch & Go-to-Market
 

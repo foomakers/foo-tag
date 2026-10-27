@@ -25,7 +25,7 @@ operations, manifests, replication state.
 **Dependencies:**
 
 - Depends on: Tool Connectivity (idempotency identities)
-- Provides to: Safe Agent Execution, Collaborative Session
+- Provides to: Safe Agent Execution, Agent Session
 
 **Team Recommendations:**
 Backend engineer; failure tests written with the protected component.

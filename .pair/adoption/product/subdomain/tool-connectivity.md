@@ -11,6 +11,8 @@ Reach company tools through one connector model, so a new tool is a new connecto
 - Connector configuration and explicit read/write operation lists
 - Linear and GitHub (App: clone, issues, comments); then Notion, PostHog, Stripe
 - Per-connector reconciliation rules
+- Connectors also serve the coordinator outside the sandbox, read-only, with keys kept in the service
+- The repository's PM tool (GitHub Issues/Projects or Linear) is a read/write connector
 
 **Strategic Importance:**
 Commodity integrations with third-party APIs.

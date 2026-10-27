@@ -8,10 +8,11 @@ Give each job a working copy of the channel's repository with its own skills, an
 
 **Key Capabilities:**
 
-- Channel→repository binding
 - Per-job clone at a recorded commit
 - Skills loaded only from the clone, validated
 - Issue tracker resolution from the repository (or asked in the thread)
+- Local copy of each bound repository kept up to date — read source for the coordinator and fast clone source for jobs
+- Read-only repository access for the coordinator (local copy or GitHub API)
 
 **Strategic Importance:**
 Operational necessity that makes the sandbox meaningful; standard techniques.
@@ -20,12 +21,12 @@ Operational necessity that makes the sandbox meaningful; standard techniques.
 Medium — clone time vs the 60 s start target, skill validation, tracker resolution.
 
 **Data Ownership:**
-Channel bindings, clone metadata (commit), per-channel tracker answers.
+Local repository copies, clone metadata (commit), per-repository tracker answers.
 
 **Dependencies:**
 
 - Depends on: Tool Connectivity (GitHub App clone)
-- Provides to: Safe Agent Execution, Collaborative Session
+- Provides to: Safe Agent Execution, Agent Session, Channel Collaboration (repository of a channel)
 
 **Team Recommendations:**
 Backend engineer.

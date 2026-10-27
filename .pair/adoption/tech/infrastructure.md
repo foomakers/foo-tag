@@ -10,7 +10,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Environments
 
-- **Development (macOS)**: the whole service runs locally in a `dev` profile where every external dependency (Slack, Linear, GitHub, Anthropic, Docker runtime, pi) is replaced by its fake from the owning package's `test-utils`, selected by configuration. No external account is needed to develop or run the full flow ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
+- **Development (macOS)**: each package can be developed and tested **in isolation** in a `dev` profile where external dependencies (Slack, GitHub, Linear, Anthropic, Docker runtime, pi) are replaced by the fakes from the owning package's `test-utils`, selected by configuration — no full integration needed locally. Each increment is then **released on the real services**, dogfooding on `learnn-com/learnn-tag` first ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
 
 - **POC**: one local machine (macOS) running the service, Docker and MinIO ([ADR-002](./adr/adr-002-infrastructure-strategy.md)). No staging.
 - **Target after the POC**: a cloud VPC; provider, network and storage are a follow-up decision.

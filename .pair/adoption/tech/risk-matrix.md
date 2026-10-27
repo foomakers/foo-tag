@@ -2,6 +2,10 @@
 
 Project delta over the quality model (`.pair/knowledge/guidelines/quality-assurance/quality-model.md` §6). Sections absent here fall back to KB defaults.
 
+## Tag Projection
+
+Active: risk, cost
+
 ## Criticality Table
 
 | Service/Domain | Criticality |
@@ -9,6 +13,7 @@ Project delta over the quality model (`.pair/knowledge/guidelines/quality-assura
 | packages/execution | High |
 | packages/integrity | High |
 | packages/connectors | High |
+| packages/collaboration | Medium |
 | packages/session | Medium |
 | packages/slack | Medium |
 | packages/shared | Medium |

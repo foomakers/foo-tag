@@ -22,7 +22,7 @@ Admin audit records.
 
 **Dependencies:**
 
-- Depends on: Collaborative Session, External Operations Integrity, Repository Workspace
+- Depends on: Agent Session, External Operations Integrity, Repository Workspace
 - Provides to: operators
 
 **Team Recommendations:**

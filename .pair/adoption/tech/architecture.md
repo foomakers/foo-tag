@@ -31,6 +31,7 @@ New frontends reuse the same packages; no business logic lives in an app.
 
 | Package | Context | Type |
 | ------- | ------- | ---- |
+| `packages/collaboration` | Collaboration | Core |
 | `packages/session` | Session | Core |
 | `packages/execution` | Execution | Core |
 | `packages/integrity` | Integrity | Supporting |
