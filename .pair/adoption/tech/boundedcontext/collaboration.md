@@ -1,0 +1,63 @@
+# Collaboration Context
+
+> Type: **Core**
+> Package: `packages/collaboration`
+
+## Subdomains Covered
+
+- Channel Collaboration
+
+## Business Scope and Purpose
+
+Owns the collaborative conversation on Slack: channel↔repository binding and channel configuration, per-channel allowlist, thread inputs from several people (ordering, `//` notes, edits and deletions), command parsing, questions with buttons, progress and result presentation. Speaks Slack only through the `slack` package; hands repository work to `session`.
+
+## Relationships Between Bounded Context and Sub Domains
+
+- **Channel Collaboration** — conversation rules, channel configuration, questions and presentation
+
+### Cross-Context Relationship Assessment
+
+One team and one process: socio-technical distance is low everywhere, and every relationship goes through the other package's public API (`contract`). Each context owns its own SQLite tables; no context reads another's tables.
+
+| Related Context | Integration Strength | Socio-Technical Distance | Volatility | Outcome | Pattern | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| slack | contract | low | Low | balanced | contract (inbound events, publisher, Block Kit) | contract tests expected |
+| session | contract | low | High | balanced | contract (submit input/command, results, questions) | contract tests expected; both Core — narrow API |
+| execution | contract | low | Medium | balanced | contract (repository of a channel, skills list) | contract tests expected |
+
+## Integration Patterns
+
+- Inbound Slack events arrive from `slack` already persisted; outbound messages, buttons and files go through `slack`.
+- Repository work (triage outcome "needs a job") is handed to `session`; results and questions come back for presentation.
+
+## Data Ownership
+
+- Channel bindings and configuration, channel allowlists, thread inputs, questions and button bindings.
+
+## Team Alignment
+
+- Single developer with coding agents; package `packages/collaboration`.
+
+## Ubiquitous Language
+
+| Term | Definition |
+| ---- | ---------- |
+| Channel | Slack channel bound to one repository |
+| Conversation | Slack thread: team_id + channel_id + root_ts |
+| Input | An authorized user's message in a conversation, registered before ack |
+| Note | A `//` message between people, never passed to the model |
+| Question | Persistent clarification request with buttons, bound to job, action, expiry |
+
+## Quality Attributes
+
+- Performance: reaction p95 <= 3 s; first progress p95 <= 15 s.
+- Reliability: an input is accepted only once registered; duplicates collapse to one input.
+- Security: commands and buttons authorized by Slack user ID, never by name or text.
+
+## Encapsulated Knowledge
+
+Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry.
+
+## Change Vectors
+
+New commands, collaboration rules, presentation formats, new chat frontends.

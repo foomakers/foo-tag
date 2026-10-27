@@ -22,6 +22,7 @@ This document defines the **validated development practices and team workflows**
 - Board: a single `Status` field with the canonical macrostates `Draft`, `Ready`, `In Progress`, `Review`, `Done` — no `## State Mapping` needed. No other custom fields.
 - Item types are labels: `initiative`, `epic`, `user story`, `bug`, `tech-debt`. Priority is a label: `P0`, `P1`, `P2`.
 - **Tasks are not issues**: they live inside the user story as a checklist (`/pair-process-plan-tasks` default).
+- **Issue references**: commits and PR titles use `[#<issue>]` so GitHub links them (template overrides in `.pair/adoption/tech/templates/`, [decision](../decision-log/2026-10-28-commit-issue-reference.md)).
 - GitHub is also the code host (no `code-host` override); `base-branch`: `main`.
 - Manual follow-up: enable the board workflows "Pull request merged → Done" and "Pull request opened → Review" in the project settings (not exposed by the CLI).
 
@@ -120,10 +121,6 @@ Example — a `custom` subset (delivery only, planning done elsewhere):
 - `profile`: `custom`
 - `whitelist`: `brainstorm`, `plan-stories`, `refine-story`, `plan-tasks`, `implement`, `review`
 ```
-
-## State Mapping
-
-Optional. Skills resolve item state to 5 canonical macrostates — `Draft`, `Ready`, `In Progress`, `Review`, `Done` — through this section. **Omitted by default**: pair assumes your board already uses canonical names, so nothing needs to be configured here. Add a `Board State → Macrostate` table only if your board uses different names — mapping is n-m (many board states may map to one macrostate, never the inverse). See [canonical-states.md](../../knowledge/guidelines/collaboration/project-management-tool/canonical-states.md) for the full schema, semantics, and examples (default, GitHub Projects, minimal board, custom n-m).
 
 ## Assignment
 

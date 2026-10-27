@@ -1,18 +1,25 @@
 # Bounded Context Catalog (Grouped)
 
-This catalog groups LearnnTag's subdomains into five bounded contexts. Each context is **one workspace package** (ADR-001: package = bounded context). Apps (`apps/service`, `apps/admin-cli`) are frontends over these packages; `packages/shared` is the shared kernel (configuration, logging, SQLite connection).
+This catalog groups LearnnTag's subdomains into six bounded contexts. Each context is **one workspace package** (ADR-001: package = bounded context). Apps (`apps/service`, `apps/admin-cli`) are frontends over these packages; `packages/shared` is the shared kernel (configuration, logging, SQLite connection).
 
 ## Why This Grouping?
 
-One developer and one process: fine-grained contexts would add packages without autonomy gains. Grouping by cohesion keeps boundaries meaningful (two Core contexts, one Supporting, two Infrastructure) and every relationship is a contract, so a context can move out of process in v2 without changing its neighbours.
+One developer and one process: fine-grained contexts would add packages without autonomy gains. Grouping by cohesion keeps boundaries meaningful (three Core contexts, one Supporting, two Infrastructure) and every relationship is a contract, so a context can move out of process in v2 without changing its neighbours.
 
 ## Bounded Contexts and Subdomain Mapping
+
+### Collaboration (`packages/collaboration`)
+
+- **Type:** Core
+- **Subdomains:** Channel Collaboration
+- **Description:** Owns the collaborative conversation on Slack: channel↔repository binding, per-channel allowlist, multi-user thread inputs, commands, questions with buttons, progress and result presentation.
+- See details: [collaboration.md](./collaboration.md)
 
 ### Session (`packages/session`)
 
 - **Type:** Core
-- **Subdomains:** Collaborative Session, Budget Control
-- **Description:** Owns the conversation between people and the agent: triage (sandbox yes/no), jobs, generations, runs, inputs, commands, questions and budget limits. Decides state; never runs agent code.
+- **Subdomains:** Agent Session, Budget Control
+- **Description:** Owns the agent's work: triage (answer or sandbox), jobs, generations, runs, resume, budget limits.
 - See details: [session.md](./session.md)
 
 ### Execution (`packages/execution`)
@@ -33,7 +40,7 @@ One developer and one process: fine-grained contexts would add packages without 
 
 - **Type:** Infrastructure
 - **Subdomains:** Slack Messaging
-- **Description:** Owns the Slack connection and tokens: events persisted before ack, allowlist per channel, rate limits, publishing, configurable bot identity.
+- **Description:** Transport only: Slack connection and tokens, events persisted before ack, rate limits, Block Kit, files, bot identity.
 - See details: [slack.md](./slack.md)
 
 ### Connectors (`packages/connectors`)
@@ -47,4 +54,4 @@ Operations Admin is not a context: it is the `apps/admin-cli` frontend over the 
 
 ## Integration Overview
 
-All relationships: `contract`, low distance, balanced; none gated. The highest-stakes relationship is `session` ↔ `execution` (both Core, High volatility), contained by a narrow start/stop/events API.
+All relationships: `contract`, low distance, balanced; none gated. The highest-stakes relationships are `collaboration` ↔ `session` and `session` ↔ `execution` (Core, High volatility), each contained by a narrow API.
