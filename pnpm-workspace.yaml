@@ -1,0 +1,36 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+# Single source of truth for dependency versions.
+# Workspace packages reference them as "catalog:".
+catalog:
+  "@eslint/js": 9.39.5
+  "@typescript-eslint/eslint-plugin": 8.72.1
+  "@typescript-eslint/parser": 8.72.1
+  eslint: 9.39.5
+  prettier: 3.6.2
+  "@earendil-works/pi-coding-agent": 1.4.0 # pinned (spec gate A)
+  "@foomakers/pair-cli": ^0.5.2
+  "@types/better-sqlite3": ^9.6.0
+  "@types/node": ^22.19.0
+  better-sqlite3: ^13.0.3
+  turbo: ^2.11.10
+  typescript: ~6.0.3
+  vitest: ^5.0.5
+
+minimumReleaseAgeExclude:
+  - "@typescript-eslint/eslint-plugin@8.72.1"
+  - "@typescript-eslint/parser@8.72.1"
+  - "@typescript-eslint/project-service@8.72.1"
+  - "@typescript-eslint/scope-manager@8.72.1"
+  - "@typescript-eslint/tsconfig-utils@8.72.1"
+  - "@typescript-eslint/type-utils@8.72.1"
+  - "@typescript-eslint/types@8.72.1"
+  - "@typescript-eslint/typescript-estree@8.72.1"
+  - "@typescript-eslint/utils@8.72.1"
+  - "@typescript-eslint/visitor-keys@8.72.1"
+
+onlyBuiltDependencies:
+  - better-sqlite3

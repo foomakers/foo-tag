@@ -1,0 +1,105 @@
+# LearnnTag
+
+> Slack as the collaborative frontend of a sandboxed coding agent.
+
+LearnnTag binds each Slack channel to a GitHub repository. Mentioning the bot opens a job that, when needed, starts a sandbox with a clone of that repository and its own skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
+
+**Status:** POC (increment 1), 6-week timebox. See the [PRD](.pair/adoption/product/PRD.md).
+
+## How it works
+
+- **Channel per repository** — the admin binds a Slack channel to one GitHub repository.
+- **Mention + triage** — the bot acts only when mentioned; simple requests are answered without a sandbox, repository work opens a job and a thread.
+- **Sandbox per job** — one Docker container per job with a clone of the repository at a fixed commit, no network, no secrets; the agent reaches company tools only through a credential proxy.
+- **Repository skills** — skills are loaded from the cloned repository (e.g. `.claude/skills`, `.agents/skills`).
+- **Connectors** — Linear and GitHub (issues, comments) in the POC; the issue tracker is the one the repository declares.
+- **Commands** — `run <skill>: …`, `skills`, `status`, `stop`, `resume`, `redo`, `close`, `reopen`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  user([Team in a repo channel]) -- "@bot mention / thread" --> slackapi[Slack API<br/>Socket Mode]
+  admin([Operator]) --> cli[apps/admin-cli]
+
+  subgraph service["LearnnTag service — one process (apps/service)"]
+    slack[slack<br/>events, allowlist, publish]
+    session[session<br/>triage, jobs, commands,<br/>questions, budget]
+    execution[execution<br/>workspace + clone,<br/>container lifecycle]
+    cproxy[credential proxy]
+    mproxy[model proxy]
+    connectors[connectors<br/>Linear, GitHub]
+    integrity[integrity<br/>operations, manifest,<br/>backup]
+    db[(SQLite WAL)]
+  end
+
+  subgraph sandbox["Docker container per job — no network, no secrets"]
+    pi[pi --mode rpc]
+    ws[/repo clone + repo skills/]
+  end
+
+  slackapi <--> slack
+  slack <--> session
+  session <--> execution
+  execution -- start / stop / events --> pi
+  pi --- ws
+  pi -- unix socket --> cproxy
+  pi -- unix socket --> mproxy
+  cproxy --> connectors
+  connectors --> linear[(Linear)]
+  connectors --> github[(GitHub)]
+  execution -- clone via GitHub App --> github
+  mproxy --> anthropic[(Anthropic API)]
+  cproxy -- writes recorded first --> integrity
+  session --> db
+  integrity --> db
+  cli --> session
+  cli --> integrity
+  db -. Litestream .-> s3[(S3-compatible storage<br/>MinIO locally)]
+  integrity -. job output + manifest .-> s3
+```
+
+The container reaches nothing but the two proxies through mounted Unix sockets; API keys exist only in the service. Bounded contexts and their relationships: [boundedcontext/](.pair/adoption/tech/boundedcontext/README.md).
+
+## Repository layout
+
+Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech/adr/adr-001-architecture-pattern.md)):
+
+| Path | What it contains |
+| ---- | ---------------- |
+| `apps/service` | Slack frontend and composition root |
+| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `doctor`, `unblock`, `restore`) |
+| `packages/*` | One package per bounded context (target: `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
+| `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
+
+> The current `packages/` scaffold predates the bounded-context mapping and will be reshaped into the target list.
+
+## Development
+
+Requirements: Node.js >= 22.19 (v24 LTS recommended), pnpm 12.15, Docker (or OrbStack).
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+pnpm quality-gate   # ts:check + test + lint + format:check
+```
+
+Everything runs on macOS in a `dev` profile with reusable fakes for Slack, Linear, GitHub, Anthropic, Docker and pi — no external account needed. Real integrations are wired at the end of the POC ([development strategy](.pair/adoption/decision-log/2026-10-27-development-strategy.md)).
+
+Tests use Vitest with in-memory SQLite and hand-written fakes from each package's `src/test-utils/` — no `vi.mock`.
+
+## Built with pair
+
+This repository is developed with [pair](https://pair.foomakers.com): AI assistants (pi, Claude Code, Codex) read the same knowledge base and adoption files.
+
+| Path | What it contains |
+| ---- | ---------------- |
+| `.pair/adoption/product/` | PRD, subdomain catalog |
+| `.pair/adoption/tech/` | Architecture, tech stack, infrastructure, UX/UI, way of working, bounded contexts, ADRs, risk matrix, automation |
+| `.pair/adoption/decision-log/` | Non-architectural decision records |
+| `.pair/knowledge/` | pair knowledge base (guidelines, how-tos, templates) |
+| `.claude/skills/` (+ `.agents/skills/`) | pair Agent Skills |
+| `AGENTS.md` / `CLAUDE.md` | Agent entry points |
+
+Start a session with `/pair-next`. Backlog: [GitHub Project](https://github.com/orgs/learnn-com/projects/3) (Kanban, WIP 2).

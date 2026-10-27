@@ -1,0 +1,31 @@
+{
+  "name": "learnn-tag",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LearnnTag: Slack agent that runs company skills in a sandbox on top of pi",
+  "type": "module",
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "test": "turbo run test",
+    "ts:check": "turbo run ts:check",
+    "lint": "turbo run lint",
+    "clean": "turbo run clean && rm -rf node_modules/.cache .turbo",
+    "lint:fix": "turbo run lint:fix",
+    "format": "prettier-fix",
+    "format:check": "prettier-check",
+    "quality-gate": "turbo run ts:check test lint && pnpm format:check"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "catalog:",
+    "@foomakers/pair-cli": "catalog:",
+    "@learnn/prettier-config": "workspace:*",
+    "turbo": "catalog:",
+    "typescript": "catalog:"
+  },
+  "prettier": "@learnn/prettier-config"
+}

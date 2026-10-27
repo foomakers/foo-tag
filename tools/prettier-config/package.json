@@ -1,0 +1,13 @@
+{
+  "name": "@learnn/prettier-config",
+  "version": "0.1.0",
+  "private": true,
+  "main": ".prettierrc.json",
+  "bin": {
+    "prettier-check": "./bin/prettier-check.sh",
+    "prettier-fix": "./bin/prettier-fix.sh"
+  },
+  "devDependencies": {
+    "prettier": "catalog:"
+  }
+}

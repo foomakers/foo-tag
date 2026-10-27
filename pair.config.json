@@ -1,0 +1,11 @@
+{
+  "skipRegistries": ["github"],
+  "asset_registries": {
+    "skills": {
+      "targets": [
+        { "path": ".claude/skills/", "mode": "canonical" },
+        { "path": ".agents/skills/", "mode": "symlink" }
+      ]
+    }
+  }
+}

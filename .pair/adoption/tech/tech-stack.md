@@ -1,0 +1,75 @@
+# 🛠️ Technology Stack
+
+## Purpose
+
+This document defines the **validated technology stack decisions** for the project. It serves as the authoritative reference for all technology choices (version included) that have been proposed by AI and validated by the development team during the **Strategic Preparation** and **Strategic Initiatives** phases outlined in the [way-of-working.md](../../knowledge/way-of-working.md).
+
+**Who modifies this:** Development team with AI assistance (🤖🤝👨‍💻)  
+**When:** During Strategic Preparation phase and when technology decisions are made  
+**Authority:** All technology choices must be documented here before implementation
+
+## Language and Runtime
+
+- TypeScript v6.0 (`~6.0.3`) is adopted for all code. TypeScript 7 is deferred until typescript-eslint supports it.
+- Node.js v24 LTS is the adopted production runtime; the `engines` floor is Node.js >= 22.19 (required by pi).
+- ESM (`"type": "module"`) with NodeNext module resolution.
+
+## Monorepo and Build
+
+- pnpm v12.15 is the adopted package manager, with workspaces `apps/*`, `packages/*`, `tools/*`.
+- All dependency versions live in the single `catalog:` of `pnpm-workspace.yaml`; workspace packages reference `catalog:` and never pin versions themselves.
+- Turborepo v2.11 is adopted for task orchestration (`build`, `ts:check`, `test`, `lint`, `lint:fix`, `dev`, `clean`).
+- `tsc` per package is the build; no bundler (server-side service).
+
+## Application Libraries
+
+- `@earendil-works/pi-coding-agent` v1.4.0 is adopted as the executor, **pinned exactly** (gate A); it runs as `pi --mode rpc` inside the sandbox.
+- `@slack/bolt` v5.1 is adopted for Slack (Socket Mode, ack, Block Kit).
+- `@linear/sdk` v99.0 is adopted for Linear; `@octokit/app` v16.1 and `@octokit/rest` v22.0 are adopted for GitHub (GitHub App). Connector clients are used **only inside the credential proxy**; the sandbox reaches local endpoints.
+- `@anthropic-ai/sdk` v1.3 is adopted for coordinator calls; Anthropic with an API key is the single model provider (the model proxy forwards executor traffic to it).
+- `zod` v4.6 is adopted for configuration and input validation.
+- `commander` v15.0 is adopted for the admin CLI.
+- `pino` v10.4 is adopted for structured JSON logging with secret redaction.
+
+## Persistence
+
+- SQLite in WAL mode via `better-sqlite3` v13.0 is the adopted database (one database for the service).
+- The database location is configuration: tests open SQLite **in memory** (`:memory:`) with the same schema and migrations as production, so persistence tests run fast without files. No separate mock of the database layer is used.
+- Litestream (latest stable, installed on the host) is adopted for continuous replication to S3-compatible storage; confirmed at gate B.
+
+## Isolation
+
+- Docker (or a compatible runtime, e.g. OrbStack on macOS) is adopted for the per-job sandbox: one container per job with the isolation profile in [ADR-003](./adr/adr-003-sandbox-isolation.md), verified at gate B. Bubblewrap is not used.
+
+## Code Quality Tooling
+
+- ESLint v9.39 with typescript-eslint v8.72 and Prettier v3.6, through the shared packages `@learnn/eslint-config`, `@learnn/prettier-config` and `@learnn/ts-config` (`tools/`).
+- husky v9.1 is adopted for Git hooks.
+- `@foomakers/pair-cli` v0.5 is a dev dependency for the pair knowledge base and skills.
+
+## Release
+
+- No release tooling: deployment is manual from `main` for the POC. Changesets is reconsidered only if versioned releases become necessary.
+
+## Testing
+
+- **Framework**: Vitest v5.0 is adopted for unit, integration and contract tests (ESM/TypeScript-native, same runner as pair).
+- **Coverage tool**: `@vitest/coverage-v8` v5.0 — coverage is measured and reported, **no enforced threshold**.
+- **Standard**: everything that can be tested is tested, following the test pyramid from unit through integration up to E2E — unit ~70%, integration ~20%, contract/E2E ~10% (guidance, not quotas).
+- **Database in tests**: SQLite `:memory:` with the real schema and migrations, one fresh instance per test; the data layer is never mocked.
+- **Test doubles — fakes and stubs, no mocks** (same approach as the pair monorepo):
+  - Each package keeps reusable fakes in `src/test-utils/` (e.g. in-memory SQLite, fake Slack client, fake Linear/GitHub connectors, scripted fake pi emitting RPC events). A fake implements the **same interface** as the real service and is passed in by construction (`new Runner(db, slack, executor)`).
+  - Fakes are exported from the owning package (a `test-utils` entry point) and reused by other packages and apps instead of being rewritten.
+  - Fakes have their own tests, so they behave like the real service.
+  - This applies from unit up to E2E. `vi.mock`/`vi.fn`/`vi.spyOn` are not used — target zero; an exception needs a written reason in the test.
+  - Failure injection at boundaries (crash before/after an external write, timeouts, restart) is a feature of the fakes.
+- **Contract tests**: against the real pi and test accounts for Linear and GitHub; outside the fast gate, rerun on every update of pi, provider, SDK or connector rules.
+- **TDD**: test-first for stories; for bugs a failing test that reproduces the defect is written before the fix. Failure tests are written together with the component they protect.
+
+## AI Development
+
+- **Assistants**: pi v1.4 (also the product's executor), Claude Code and Codex. Pair skills are canonical in `.claude/skills/` and symlinked at `.agents/skills/` for Codex and pi; other harnesses (Cursor, Windsurf) and the GitHub skill mirror are excluded in `pair.config.json`.
+- **Strategic work** (architecture, assessment, review): the same assistants with a top-tier model (Claude Opus), through the pair skills.
+- **MCP**: none in development. GitHub (issues, PRs, project board) is accessed through the authenticated `gh` CLI.
+- **Maturity target**: Level 3 — Strategic AI Architecture (agent workflows and skills). Human review of all AI-generated code is required.
+- **Product AI libraries**: `@anthropic-ai/sdk` v1.3 and pi v1.4.0 — see Application Libraries.

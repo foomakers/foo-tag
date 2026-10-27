@@ -1,0 +1,65 @@
+# Execution Context
+
+> Type: **Core**
+> Package: `packages/execution`
+
+## Subdomains Covered
+
+- Safe Agent Execution
+- Repository Workspace
+
+## Business Scope and Purpose
+
+Owns everything that runs or mediates untrusted work: per-job workspace with the repository clone and its skills, the Docker container, the pi executor, the credential proxy and the model proxy.
+
+## Relationships Between Bounded Context and Sub Domains
+
+- **Safe Agent Execution** — isolation profile, proxies, grants
+- **Repository Workspace** — channel binding resolution, clone at a commit, skills from the clone, tracker resolution
+
+### Cross-Context Relationship Assessment
+
+One team and one process: socio-technical distance is low everywhere, and every relationship goes through the other package's public API (`contract`). Each context owns its own SQLite tables; no context reads another's tables.
+
+| Related Context | Integration Strength | Socio-Technical Distance | Volatility | Outcome | Pattern | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| session | contract | low | High | balanced | contract | contract tests expected |
+| connectors | contract | low | Low (implementation Medium) | balanced | contract (allowed operations, clients) | contract tests expected |
+| integrity | contract | low | Medium | balanced | contract (operations rows before writes) | contract tests expected |
+
+## Integration Patterns
+
+- Only Unix sockets reach the container (credential proxy, model proxy).
+- pi runs as `pi --mode rpc` inside the container.
+- Anti-corruption: repository and tool content is untrusted and never changes grants.
+
+## Data Ownership
+
+- workspaces, clone metadata, run capabilities, grants, proxy audit records.
+
+## Team Alignment
+
+- Single developer with coding agents; package `packages/execution`.
+
+## Ubiquitous Language
+
+| Term | Definition |
+| ---- | ---------- |
+| Workspace | Per-job directory with the repository clone, mounted in the container |
+| Grant | Connectors and levels assigned to a run |
+| Capability | Local token bound to job, run, generation and expiry |
+| Executor | `pi --mode rpc` process of one run |
+
+## Quality Attributes
+
+- Performance: job start with clone and container p95 <= 60 s.
+- Security: fail-closed, no network, no secrets.
+- Reliability: executor recreatable, token revoked on stop.
+
+## Encapsulated Knowledge
+
+Isolation profile, proxy rules, token binding, clone strategy.
+
+## Change Vectors
+
+Container runtime, pi version, provider, clone strategy (shallow/mirror).

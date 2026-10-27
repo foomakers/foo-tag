@@ -1,0 +1,42 @@
+# 🎨 UX/UI
+
+## Purpose
+
+This document defines the **validated user experience and interface design decisions** for the project. It serves as the authoritative specification for all UX/UI patterns, design systems, and user interaction principles that have been proposed by AI and validated by the development team during the **Customer-Facing Iterations** phase outlined in the [way-of-working.md](../../knowledge/way-of-working.md).
+
+**Who modifies this:** Development team with AI assistance (🤖🤝👨‍💻) during Epic breakdown and User Story refinement  
+**When:** During customer-facing iterations, user story creation, and UX validation sessions  
+**Authority:** All user interface implementations must follow these adopted standards
+
+## Interface
+
+- Slack is the only user interface; the thread is the session with the sandbox. No web UI in the POC; operators use the `agent` CLI.
+
+## Commands
+
+Commands are deterministic, handled by code (never by the model), and in **English**:
+
+| Command | Effect |
+| ------- | ------ |
+| `run <skill>: <request>` | Start a job with that repository skill, skipping triage |
+| `skills` | List the skills available in the channel's repository and the connectors they use |
+| `status` | Phase, blocks, last save, writes made, cost |
+| `stop` | Revoke execution and grants, keep inputs, add `manual_stop` |
+| `resume` | Remove `manual_stop` (other blocks stay) |
+| `redo: <text>` | Stop, save, start a new run with that text as first input |
+| `close` | Archive after a verified save (confirmation, permission rechecked on click) |
+| `reopen` | Reopen the job with a new generation |
+
+Admin-only commands (`unblock`, `budget`, `connectors`) are available from the CLI.
+
+## Messages
+
+- The bot replies **in the user's language**, Italian by default; command names stay in English.
+- One coalesced progress message per run; the final result is published once, with attached files, the tools read and the writes made (with links).
+- Honest status: never "done" before a verified save; never a tool write claimed without the tool's confirmation.
+- Slack Block Kit: plain text first, buttons as additions; no information carried by emoji alone. Buttons are bound to job, action, expiry and expected state, authorized by Slack user ID.
+- The bot name and mention handle are configuration; no message hard-codes a name.
+
+## Accessibility
+
+- WCAG 2.1 AA applies only if a web UI is introduced (v2).

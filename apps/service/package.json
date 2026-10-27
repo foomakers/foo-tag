@@ -1,0 +1,31 @@
+{
+  "name": "@learnn/service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "ts:check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist coverage .turbo",
+    "lint": "lint",
+    "lint:fix": "lint-fix"
+  },
+  "dependencies": {
+    "@learnn/shared": "workspace:*",
+    "@learnn/db": "workspace:*",
+    "@learnn/hub": "workspace:*",
+    "@learnn/runner": "workspace:*",
+    "@learnn/credential-proxy": "workspace:*",
+    "@learnn/model-proxy": "workspace:*",
+    "@learnn/skills-catalog": "workspace:*",
+    "@learnn/connectors": "workspace:*"
+  },
+  "devDependencies": {
+    "@learnn/eslint-config": "workspace:*",
+    "@learnn/ts-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

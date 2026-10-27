@@ -1,0 +1,53 @@
+# 🚀 Infrastructure
+
+## Purpose
+
+This document defines the **validated infrastructure and deployment decisions** for the project. It serves as the authoritative specification for all DevOps practices, deployment strategies, and infrastructure patterns that have been proposed by AI and validated by the development team during the **Strategic Preparation** and **Continuous Value Delivery** phases outlined in the [way-of-working.md](../../knowledge/way-of-working.md).
+
+**Who modifies this:** Development team with AI assistance (🤖🤝👨‍💻) during infrastructure planning and deployment optimization  
+**When:** During Strategic Preparation, Sprint Execution, and infrastructure evolution  
+**Authority:** All deployment and infrastructure implementations must follow these adopted standards
+
+## Environments
+
+- **Development (macOS)**: the whole service runs locally in a `dev` profile where every external dependency (Slack, Linear, GitHub, Anthropic, Docker runtime, pi) is replaced by its fake from the owning package's `test-utils`, selected by configuration. No external account is needed to develop or run the full flow ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
+
+- **POC**: one local machine (macOS) running the service, Docker and MinIO ([ADR-002](./adr/adr-002-infrastructure-strategy.md)). No staging.
+- **Target after the POC**: a cloud VPC; provider, network and storage are a follow-up decision.
+
+## Execution and Isolation
+
+- The service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)).
+- Container profile: `--network none`, non-root user, read-only root filesystem, only the job workspace (with the repository clone) writable, `--cap-drop ALL`, `no-new-privileges`, CPU/memory/PID limits.
+- The credential proxy and the model proxy are reachable from a container **only through mounted Unix sockets**. The Docker socket is never mounted into a container.
+- Fail-closed: if Docker is unavailable or the isolation profile fails its tests, no job starts.
+
+## Storage
+
+- SQLite on a local persistent volume, replicated by Litestream.
+- MinIO (local container) is the S3-compatible storage for database replication and job output/manifests; replaced by the provider's object storage on the VPC.
+
+## CI/CD
+
+- GitHub Actions on `learnn-com/learnn-tag` runs `pnpm quality-gate` on every pull request; the pipeline is provisioned by `/pair-capability-setup-gates`.
+- Deployment is manual for the POC.
+
+## Infrastructure as Code
+
+- None for the POC. A runbook documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
+
+## Secrets
+
+- All keys (Slack, Linear, GitHub App, Anthropic, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
+
+## Prerequisites
+
+- Docker (or a compatible runtime such as OrbStack) on the host.
+
+## Observability
+
+- **POC: passive observability only** — no external platform, no active alerting.
+- **Logging**: structured JSON via `pino` with job, run, input and operation IDs; levels `debug`/`info`/`warn`/`error`; secrets redacted, no full payloads by default; stdout plus a rotated local file.
+- **Metrics**: computed from the database and shown by `agent status` — pending inputs and oldest age, active and queued sandboxes, triage rate (answered without sandbox), blocks by reason, `uncertain` operations, budget used, disk space, age of the last backup replica.
+- **Tracing**: not used; single process, correlation through job/run IDs in logs.
+- **v2**: alerts to an admin Slack channel, external heartbeat, Prometheus metrics and dashboards.

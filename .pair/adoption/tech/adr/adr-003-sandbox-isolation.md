@@ -1,0 +1,49 @@
+# ADR: Sandbox isolation — one Docker container per job
+
+## Status
+
+Accepted (to be verified at gate B)
+
+## Date
+
+2026-10-27
+
+## Context
+
+- The PRD requires a fail-closed sandbox per job with no external network, no secrets, and access only to the credential proxy and the model proxy (spec SEC-01..SEC-08).
+- The source spec assumed bubblewrap on a Linux host, with containers as the alternative.
+- The POC runs on a macOS machine (ADR-002), where bubblewrap, Linux namespaces and cgroups v2 are not available natively; the target is a Linux VPC.
+
+## Options Considered
+
+### Option 1: Bubblewrap inside a local Linux VM
+
+- **Description**: Run the service and bubblewrap in a Linux VM on the Mac.
+- **Pros**: Matches the original spec.
+- **Cons**: Extra VM to operate locally.
+
+### Option 2: One Docker container per job
+
+- **Description**: The service starts one container per job with `--network none`, non-root user, read-only root filesystem, only the job workspace (with the repository clone) mounted writable, `--cap-drop ALL`, `no-new-privileges`, CPU/memory/PID limits; the proxies are reachable only through Unix sockets mounted into the container.
+- **Pros**: Works on macOS and on the Linux VPC unchanged; well-known tooling.
+- **Cons**: The container runtime is a privileged component; its socket must never reach a job.
+
+## Decision
+
+Option 2. Only the service talks to the Docker daemon; containers never see the Docker socket. Fail-closed: if the daemon is unavailable or the isolation profile fails its tests, no job starts. Gate B verifies this profile.
+
+## Consequences
+
+### Benefits
+
+- Same isolation model locally and on the VPC.
+
+### Trade-offs and Limitations
+
+- Container start time counts in the 60 s p95 job-start target; measured at gate B.
+- Docker (or a compatible runtime) becomes a host prerequisite.
+
+## Adoption Impact
+
+- `adoption/tech/infrastructure.md`: execution and isolation.
+- `adoption/tech/tech-stack.md`: Isolation section (Docker replaces Bubblewrap).

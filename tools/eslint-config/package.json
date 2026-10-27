@@ -1,0 +1,17 @@
+{
+  "name": "@learnn/eslint-config",
+  "version": "0.1.0",
+  "private": true,
+  "main": "eslint.config.cjs",
+  "bin": {
+    "lint": "./bin/lint.sh",
+    "lint-fix": "./bin/lint-fix.sh",
+    "eslint": "./bin/eslint.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "@typescript-eslint/eslint-plugin": "catalog:",
+    "@typescript-eslint/parser": "catalog:",
+    "eslint": "catalog:"
+  }
+}

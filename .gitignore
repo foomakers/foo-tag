@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output and caches
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+.cache/
+
+# Environment and secrets (never commit keys: Slack, Linear, GitHub, Notion, PostHog, Stripe, model provider)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+github-app-private-key*
+
+# SQLite database and WAL files (hub + runner state)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# Runtime data: job workspaces, run outputs, backups, restore tests, skill catalog checkout
+/data/
+/var/
+/workspaces/
+/backups/
+/.skills-cache/
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+pnpm-debug.log*
+
+# pair working files
+.pair/working/
+.pair/backups/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
