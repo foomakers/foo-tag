@@ -17,7 +17,9 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Execution and Isolation
 
-- The service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)).
+- Two sandbox providers ([ADR-004](./adr/adr-004-sandbox-provider-abstraction.md)): `managed-agents` (Anthropic cloud environment, no sandbox infrastructure on our side; first) and `docker-pi` (below; second).
+
+- With `docker-pi`, the service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)).
 - Container profile: `--network none`, non-root user, read-only root filesystem, only the job workspace (with the repository clone) writable, `--cap-drop ALL`, `no-new-privileges`, CPU/memory/PID limits.
 - The credential proxy and the model proxy are reachable from a container **only through mounted Unix sockets**. The Docker socket is never mounted into a container.
 - Fail-closed: if Docker is unavailable or the isolation profile fails its tests, no job starts.

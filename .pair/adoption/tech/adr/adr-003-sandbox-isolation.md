@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (to be verified at gate B)
+Accepted (amended 2026-10-27 — scope narrowed to the `docker-pi` sandbox provider by ADR-004; to be verified at gate B)
 
 ## Date
 

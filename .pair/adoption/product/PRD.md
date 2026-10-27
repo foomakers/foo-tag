@@ -78,7 +78,7 @@ A team member mentions the bot (`@<bot-name>`, configurable) in a repository's c
 
 ### Core Solution
 
-One service on one host (a local machine for the POC, a cloud VPC as target) whose modules — Slack, session (triage, jobs, questions, budget), execution, integrity and connectors — share one SQLite database. Each job that needs it gets a Docker container sandbox with a clone of the bound repository, running `pi --mode rpc` with the repository's skills, reaching only a credential proxy and a model proxy.
+One service on one host (a local machine for the POC, a cloud VPC as target) whose modules — Slack, session (triage, jobs, questions, budget), execution, integrity and connectors — share one SQLite database. Each job that needs it gets a sandbox through a configurable provider: first a Claude Managed Agents session in an Anthropic cloud environment (repository mounted, repository skills), then a Docker container running `pi --mode rpc` for multi-model use; in both, company tools are reached only through our credential proxy.
 
 ### Key Features
 
@@ -157,7 +157,7 @@ Sacrifice order if time runs out: Stripe, PostHog, Notion, `redo`, advanced tria
 
 ### Architecture Overview
 
-One service, one SQLite database (WAL) on a local persistent volume. The service is a modular monolith (one package per bounded context). Each job with a sandbox runs one `pi --mode rpc` executor (`@earendil-works/pi-coding-agent`) inside a Docker container with no network, with a per-job workspace containing the repository clone; skills are loaded only from that clone. Credentials stay in the service; the sandbox reaches a credential proxy and a model proxy over local sockets. Job output and workspace are saved to external storage with a verified manifest.
+One service, one SQLite database (WAL) on a local persistent volume. The service is a modular monolith (one package per bounded context). Each job with a sandbox runs through a sandbox provider (ADR-004): `managed-agents` (Claude Managed Agents session, first) or `docker-pi` (one `pi --mode rpc` executor, `@earendil-works/pi-coding-agent`, inside a Docker container with no network, second), with a per-job workspace containing the repository clone; skills are loaded only from that clone. Credentials stay in the service; the sandbox reaches a credential proxy and a model proxy over local sockets. Job output and workspace are saved to external storage with a verified manifest.
 
 ### Key Technical Requirements
 
@@ -198,12 +198,12 @@ Every increment is released on the real services (dogfooding on `learnn-com/lear
 
 **Phase 2: Core increments** (weeks 2-5)
 
-- E2 "Collaborative thread on Slack" (#5); E3 "Sandboxed refinement that saves on learnn-tag" (#6) — gate B (container isolation, pi RPC); E4 "Reliable, operable service" (#7) — crash, restore, budget.
+- E2 "Collaborative thread on Slack" (#5); E3 "Sandboxed refinement on Managed Agents" (#52) — first sandbox provider (ADR-004); E4 "Reliable, operable service" (#7) — crash, restore, budget; E5 "Docker + pi sandbox provider" (#6) — gate B (container isolation, pi RPC), multi-model.
 - Gate C (end of week 5): full flow on learnn-tag with T01-T21 passed; 3 days of week 5 reserved for fixes and failure tests.
 
 **Phase 3: Pilot** (week 6)
 
-- E5 "Refinement on Learnn repos with Linear" (#8): Linear connector, onboarding of `learnn-com/learnn`, then `learnn-com/website`.
+- E6 "Refinement on Learnn repos with Linear" (#8): Linear connector, onboarding of `learnn-com/learnn`, then `learnn-com/website`.
 - Gate D: one week with authorized users; KPI measurement; close the POC and decide on v2.
 
 ### Dependencies

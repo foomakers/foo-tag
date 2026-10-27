@@ -19,7 +19,7 @@ First version: develop on macOS against fakes and wire the real services only at
 ## Decision
 
 - **Release**: every increment (epics #4–#8) is released and used on the real services — dogfooding on `learnn-com/learnn-tag` (PM: GitHub Projects), then `learnn-com/learnn` (Linear), then `learnn-com/website`.
-- **Gates**: gates A and B are verified by the increments that introduce the parts under test (E1: Slack, GitHub, Anthropic; E3: pi RPC, container isolation; E4: crash and restore; E5: Linear). No throw-away spikes.
+- **Gates**: gates A and B are verified by the increments that introduce the parts under test (E1 #4: Slack, GitHub, Anthropic; #52: Managed Agents sandbox; #7: crash and restore; #6: pi RPC, container isolation; #8: Linear). No throw-away spikes.
 - **Local work in isolation**: developing and testing locally never requires integrating everything. Each package works in isolation against the reusable fakes in its `test-utils` (Slack, GitHub, Linear, Anthropic, Docker runtime, pi), selected by configuration in a `dev` profile; automated tests use the same fakes.
 
 ## Alternatives Considered

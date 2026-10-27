@@ -40,3 +40,12 @@ New frontends reuse the same packages; no business logic lives in an app.
 | `packages/shared` | Shared kernel (config, logging, SQLite connection) | — |
 
 See [boundedcontext/](./boundedcontext/README.md). The scaffold packages created before this decision (`hub`, `runner`, `db`, `credential-proxy`, `model-proxy`, `skills-catalog`) are to be reshaped into this list.
+
+## Sandbox Providers
+
+The `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations selected by configuration, global and overridable per channel ([ADR-004](./adr/adr-004-sandbox-provider-abstraction.md)):
+
+- `managed-agents` — a Claude Managed Agents session in an Anthropic cloud environment, repository mounted, skills from the repository. First provider released.
+- `docker-pi` — one Docker container per job running pi ([ADR-003](./adr/adr-003-sandbox-isolation.md)). Second provider; enables multi-model.
+
+Invariants for both: company-tool writes only through our credential proxy (no keys in any sandbox), an `operations` row before every external write, job state and budget in our service.
