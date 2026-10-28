@@ -1,0 +1,38 @@
+import { createLogger, loadConfig, openDb } from '@learnn/shared'
+import { SqliteInputStore } from '@learnn/collaboration'
+import {
+  createSlackApp,
+  SqliteRawEventStore,
+  type SlackMessageEvent,
+  type SlackPublisher,
+} from '@learnn/slack'
+import { handleMention, RealAnthropicClient } from '@learnn/session'
+
+/**
+ * Composition root: wiring only, no business logic. Builds the dependencies and
+ * runs the Slack → collaboration → session → Slack mention→reply path.
+ */
+export async function main(): Promise<void> {
+  const config = loadConfig()
+  const logger = createLogger()
+  const db = openDb(config.dbPath)
+  const inputs = new SqliteInputStore(db)
+  const rawEvents = new SqliteRawEventStore(db)
+  const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
+
+  const refs: { publisher?: SlackPublisher } = {}
+  const process = async (event: SlackMessageEvent): Promise<void> => {
+    if (!refs.publisher) return
+    await handleMention({ config, inputs, anthropic, publisher: refs.publisher }, event)
+  }
+
+  const slack = createSlackApp({ config, rawEvents, process })
+  refs.publisher = slack.publisher
+  await slack.app.start()
+  logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')
+}
+
+main().catch((error: unknown) => {
+  createLogger().error({ err: error }, 'learnn-tag service failed to start')
+  process.exitCode = 1
+})
