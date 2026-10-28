@@ -1,0 +1,161 @@
+{
+  "$meta": {
+    "pr": "57",
+    "phase": "r1-g1",
+    "base": "a3a777a2db1df00340a0c355d5ef0e5a59c22358",
+    "trailer": "Pair-RED-Snapshot: pr=57; phase=r1-g1; base=a3a777a2db1df00340a0c355d5ef0e5a59c22358; manifest=.pair/red-snapshots/pr-57-r1-g1.json",
+    "artifacts": [
+      "packages/execution/src/code-answer.test.ts"
+    ]
+  },
+  "run": "story-10",
+  "story": "10",
+  "pr": 57,
+  "branch": "feature/US-10-answer-about-the-code-from-a",
+  "phase": "r1-g1",
+  "skill": "red-spec",
+  "mode": "remediation",
+  "remediationBatchId": "r1",
+  "groupId": "r1-g1",
+  "inputHead": "a3a777a2db1df00340a0c355d5ef0e5a59c22358",
+  "inputsDigest": "179fa22b44ace075",
+  "attempt": 1,
+  "status": "red",
+  "sourceOfTruth": "card AC-1/AC-4 + finding r0-1 recommendation (VERIFY/ORACLE/ASSERT)",
+  "fixScope": {
+    "owner": "Execution — coordinator code-answer orchestration (consumer of groundCodeQuestion)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/execution/src/code-answer.ts",
+      "packages/execution/src/index.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "answerCodeQuestion (packages/execution/src/code-answer.ts) — the coordinator code-answer orchestration that calls groundCodeQuestion and then either posts a thread reply citing the files read, or an inability reply; it is the missing consumer the finding names, not groundCodeQuestion (which already exists and is correct).",
+      "inputs": [
+        "GitWorkspace (injected by construction)",
+        "CodeQuestion { paths }",
+        "coordinator fn (Anthropic model call, faked)",
+        "replyInThread sink (Slack thread reply, faked)",
+        "inabilityMessage (AC-4 user-facing text)"
+      ],
+      "representations": [
+        "canonical source: packages/execution/src/code-answer.ts",
+        "public export: packages/execution/src/index.ts"
+      ],
+      "consumers": [
+        "hub coordinator/Slack reply-in-thread binding (real Slack transport) — out of THIS group's hermetic scope; its real-service verification lives with r0-2's DoD"
+      ],
+      "classes": [
+        "grounded (copy current/refreshed, files read) -> thread reply whose citations are exactly the files read (AC-1)",
+        "cannot-ground (refresh failure) -> inability reply, no coordinator call, nothing read (AC-4)"
+      ],
+      "interactions": [
+        "grounded + a requested missing path -> citedFiles == files actually read, excluding the missing path (AC-1 x AC-5): citations never fabricate a path"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r0-1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "up-to-date copy with README.md + src/app.ts; question asks both; coordinator returns 'GROUNDED ANSWER'",
+      "oracle": "fake replyInThread sink; code-answer.test.ts 'r0-1 W1 (AC-1)'",
+      "expected": "coordinator called exactly once; one reply { text:'GROUNDED ANSWER', citedFiles:['README.md','src/app.ts'] }",
+      "covers": [
+        "r0-1",
+        "AC-1"
+      ],
+      "file": "packages/execution/src/code-answer.test.ts"
+    },
+    {
+      "id": "r0-1-i1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "up-to-date copy with README.md only; question asks README.md + does/not/exist.ts",
+      "oracle": "fake replyInThread sink; code-answer.test.ts 'r0-1 I1 (AC-1 x AC-5)'",
+      "expected": "reply.citedFiles == ['README.md'] — the requested missing path is never cited",
+      "covers": [
+        "r0-1",
+        "AC-1",
+        "AC-5"
+      ],
+      "file": "packages/execution/src/code-answer.test.ts"
+    },
+    {
+      "id": "r0-1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "missing copy with failRefresh injected; question asks README.md",
+      "oracle": "fake replyInThread sink + call-counting coordinator; code-answer.test.ts 'r0-1 W2 (AC-4)'",
+      "expected": "coordinator NOT called; one reply { text: inabilityMessage, citedFiles: [] }; workspace.readPaths == [] (no read from an unconfirmed copy)",
+      "covers": [
+        "r0-1",
+        "AC-4"
+      ],
+      "file": "packages/execution/src/code-answer.test.ts"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/code-answer.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:1ecd76eaf429ea30bd624cb6cf454b9701acb73961314e77b9abf8ab5cccadce",
+      "command": "pnpm --dir packages/execution exec vitest run src/code-answer.test.ts",
+      "observed": "Error: Cannot find module './code-answer.js' imported from code-answer.test.ts — suite fails to import, 0 tests collected; the producer answerCodeQuestion is absent at the base (RED for all three rows)."
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "round": "r1",
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "Execution — coordinator code-answer orchestration (consumer of groundCodeQuestion)",
+        "mode": "behavioral",
+        "oracle": "fake Slack reply sink + fake coordinator + InMemoryGitWorkspace",
+        "allowedPaths": [
+          "packages/execution/src/code-answer.ts",
+          "packages/execution/src/index.ts"
+        ],
+        "findings": [
+          "r0-1"
+        ],
+        "dependsOn": []
+      },
+      {
+        "groupId": "r1-g2",
+        "owner": "Execution real GitWorkspace implementation + Connectors GitHub-App clone source (T-2/T-4/T-7)",
+        "mode": "behavioral",
+        "oracle": "integration test on a small local test repo (clone -> refresh -> read) + GitHub-App contract test; the real-GitHub-account contract test is non-hermetic and may be carried when g2 is contracted",
+        "allowedPaths": [
+          "packages/execution/src/git-workspace.ts",
+          "packages/execution/src/index.ts",
+          "packages/connectors/src/github/clone-source.ts",
+          "packages/connectors/src/index.ts"
+        ],
+        "findings": [
+          "r0-2"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "findings": {
+    "received": [
+      "r0-1",
+      "r0-2"
+    ],
+    "covered": [
+      "r0-1"
+    ]
+  },
+  "reconciled": [],
+  "preserved": [],
+  "workflowVersion": "4.0.1"
+}
