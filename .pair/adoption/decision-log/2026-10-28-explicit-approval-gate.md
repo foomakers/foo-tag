@@ -21,6 +21,7 @@ Quality Gate Configuration
 - `.github/workflows/pair-explicit-approval.yml` from the GitHub implementation guide, unmodified (trusted ref, head-pinned status, pending first).
 - Repository variable `PAIR_SOLO_APPROVAL_TOKEN=true` (declared single-human). A red PR is approved by commenting `/approve <head-sha>` on it.
 - `pr-state:*` labels provisioned.
+- The maintainer's learnn-com membership is **public**. With a private membership the workflow's `GITHUB_TOKEN` does not see `author_association: MEMBER`, so stage 1 drops the token. Verified on PR #58.
 - Branch protection is not applied yet: it comes after both contexts have been observed on a real PR (guide ordering), and is a separate step.
 
 ## Alternatives Considered
