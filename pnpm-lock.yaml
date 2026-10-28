@@ -356,6 +356,9 @@ importers:
 
   packages/execution:
     dependencies:
+      '@learnn/connectors':
+        specifier: workspace:*
+        version: link:../connectors
       '@learnn/shared':
         specifier: workspace:*
         version: link:../shared

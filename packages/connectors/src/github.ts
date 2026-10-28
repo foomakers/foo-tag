@@ -1,0 +1,45 @@
+/** A reference to a GitHub repository (and an optional default branch/ref). */
+export interface RepoRef {
+  owner: string
+  name: string
+  branch?: string
+}
+
+/**
+ * Result of a read-only connector call: a value, or a typed `unavailable`
+ * (API error / rate-limit) so a caller can take the fallback path instead of
+ * seeing an exception that hides the fallback case.
+ */
+export type ConnectorRead<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: 'unavailable'; detail?: string }
+
+/** The explicit read-only GitHub operations the connector is allowed to perform. */
+export const GITHUB_READ_OPERATIONS = ['getRemoteHead', 'readFile'] as const
+export type GitHubReadOperation = (typeof GITHUB_READ_OPERATIONS)[number]
+
+const READ_OPERATION_SET: ReadonlySet<string> = new Set(GITHUB_READ_OPERATIONS)
+
+/** True only for an operation in the explicit read-only allow-list. */
+export function isReadOperation(op: string): op is GitHubReadOperation {
+  return READ_OPERATION_SET.has(op)
+}
+
+/** Reject any operation not in the read-only allow-list — there is no mutation path. */
+export function assertReadOperation(op: string): asserts op is GitHubReadOperation {
+  if (!isReadOperation(op)) {
+    throw new Error(`github connector operation not allowed (read-only): ${op}`)
+  }
+}
+
+/**
+ * Read-only GitHub connector seam, consumed by Execution via this contract.
+ * No write/mutation method exists on the interface (AC-5): the only surface is
+ * remote-head resolution and file reads.
+ */
+export interface GitHubReadApi {
+  /** Resolve the remote head commit SHA for the repo's default (or given) ref. */
+  getRemoteHead(repo: RepoRef, ref?: string): Promise<ConnectorRead<string>>
+  /** Read a single file's contents at a ref (default: the repo's head). */
+  readFile(repo: RepoRef, path: string, ref?: string): Promise<ConnectorRead<string>>
+}
