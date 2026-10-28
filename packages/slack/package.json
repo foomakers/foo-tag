@@ -1,5 +1,5 @@
 {
-  "name": "@learnn/db",
+  "name": "@learnn/slack",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./test-utils": {
+      "types": "./dist/test-utils/index.d.ts",
+      "default": "./dist/test-utils/index.js"
     }
   },
   "scripts": {
@@ -21,12 +25,11 @@
   },
   "dependencies": {
     "@learnn/shared": "workspace:*",
-    "better-sqlite3": "catalog:"
+    "@slack/bolt": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
-    "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

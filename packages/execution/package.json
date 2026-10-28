@@ -1,5 +1,5 @@
 {
-  "name": "@learnn/model-proxy",
+  "name": "@learnn/execution",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -20,8 +20,7 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*",
-    "@learnn/db": "workspace:*"
+    "@learnn/shared": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",

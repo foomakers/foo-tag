@@ -1,5 +1,5 @@
 {
-  "name": "@learnn/runner",
+  "name": "@learnn/session",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./test-utils": {
+      "types": "./dist/test-utils/index.d.ts",
+      "default": "./dist/test-utils/index.js"
     }
   },
   "scripts": {
@@ -20,9 +24,10 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
+    "@learnn/collaboration": "workspace:*",
     "@learnn/shared": "workspace:*",
-    "@learnn/db": "workspace:*",
-    "@earendil-works/pi-coding-agent": "catalog:"
+    "@learnn/slack": "workspace:*",
+    "@anthropic-ai/sdk": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",

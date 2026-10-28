@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./test-utils": {
+      "types": "./dist/test-utils/index.d.ts",
+      "default": "./dist/test-utils/index.js"
     }
   },
   "scripts": {
@@ -19,10 +23,15 @@
     "lint": "lint",
     "lint:fix": "lint-fix"
   },
-  "dependencies": {},
+  "dependencies": {
+    "better-sqlite3": "catalog:",
+    "pino": "catalog:",
+    "zod": "catalog:"
+  },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
+    "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

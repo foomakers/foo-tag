@@ -1,0 +1,67 @@
+import { z } from 'zod'
+
+/**
+ * Validated application configuration. Bot identity (name and mention handle) and
+ * the channel binding are configuration — nothing hard-codes a name (PRD rule 10).
+ */
+export const configSchema = z.object({
+  slack: z.object({
+    botToken: z.string().min(1),
+    appToken: z.string().min(1),
+    signingSecret: z.string().min(1),
+    /** The bot's Slack user id; a mention arrives as the markup `<@botUserId>`. */
+    botUserId: z.string().min(1),
+    /** Human-facing mention handle / display name, used in presentation. */
+    botName: z.string().min(1),
+  }),
+  anthropic: z.object({
+    apiKey: z.string().min(1),
+    model: z.string().min(1),
+  }),
+  /** The single channel bound to its repository for this story. */
+  channel: z.object({
+    channelId: z.string().min(1),
+    repo: z.string().min(1),
+  }),
+  dbPath: z.string().min(1),
+})
+
+export type AppConfig = z.infer<typeof configSchema>
+
+const ENV_KEYS = {
+  botToken: 'SLACK_BOT_TOKEN',
+  appToken: 'SLACK_APP_TOKEN',
+  signingSecret: 'SLACK_SIGNING_SECRET',
+  botUserId: 'SLACK_BOT_USER_ID',
+  botName: 'SLACK_BOT_NAME',
+  anthropicApiKey: 'ANTHROPIC_API_KEY',
+  anthropicModel: 'ANTHROPIC_MODEL',
+  channelId: 'LEARNN_TAG_CHANNEL_ID',
+  repo: 'LEARNN_TAG_REPO',
+  dbPath: 'DB_PATH',
+} as const
+
+/**
+ * Build the config object from an environment map, then validate it with the
+ * schema. Invalid or missing values raise a ZodError with a clear path.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  return configSchema.parse({
+    slack: {
+      botToken: env[ENV_KEYS.botToken],
+      appToken: env[ENV_KEYS.appToken],
+      signingSecret: env[ENV_KEYS.signingSecret],
+      botUserId: env[ENV_KEYS.botUserId],
+      botName: env[ENV_KEYS.botName],
+    },
+    anthropic: {
+      apiKey: env[ENV_KEYS.anthropicApiKey],
+      model: env[ENV_KEYS.anthropicModel],
+    },
+    channel: {
+      channelId: env[ENV_KEYS.channelId],
+      repo: env[ENV_KEYS.repo],
+    },
+    dbPath: env[ENV_KEYS.dbPath],
+  })
+}

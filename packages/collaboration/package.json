@@ -1,5 +1,5 @@
 {
-  "name": "@learnn/skills-catalog",
+  "name": "@learnn/collaboration",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -20,11 +20,13 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*"
+    "@learnn/shared": "workspace:*",
+    "better-sqlite3": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
+    "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

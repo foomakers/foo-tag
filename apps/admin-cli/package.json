@@ -13,8 +13,7 @@
   },
   "dependencies": {
     "@learnn/shared": "workspace:*",
-    "@learnn/db": "workspace:*",
-    "@learnn/skills-catalog": "workspace:*"
+    "@learnn/collaboration": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
