@@ -1,0 +1,118 @@
+{
+  "$meta": {
+    "pr": "58",
+    "phase": "r2-g1-rev2",
+    "base": "b3f06330cd687db8088546621ace6c58510f9ce8",
+    "trailer": "Pair-RED-Snapshot: pr=58; phase=r2-g1-rev2; base=b3f06330cd687db8088546621ace6c58510f9ce8; manifest=.pair/red-snapshots/pr-58-r2-g1-rev2.json",
+    "artifacts": [
+      "tools/delivery/test/lockfile-consistency.witness.js"
+    ]
+  },
+  "run": "story-51",
+  "story": "51",
+  "pr": 58,
+  "branch": "feature/US-51-decide-and-set-up-release-deploy",
+  "phase": "r2-g1-rev2",
+  "skill": "red-spec",
+  "mode": "revision",
+  "revision": 2,
+  "remediationBatchId": "r2",
+  "groupId": "r2-g1",
+  "inputHead": "b3f06330cd687db8088546621ace6c58510f9ce8",
+  "inputsDigest": "e8a9f11f61a60729",
+  "sourceOfTruth": "findings",
+  "workflowVersion": "4.0.1",
+  "predecessorContractHash": "sha256:79faaf38c7971918fc9cec335ad9d87c89f85f599bea76f9000341db14da8531",
+  "revisionReason": "contract-gap",
+  "inventory": [
+    {
+      "id": "r1-1",
+      "producer": "pnpm's frozen-lockfile consistency check: pnpm-lock.yaml is generated from package.json (root devDependencies) + pnpm-workspace.yaml (workspace globs) by `pnpm install`; `pnpm install --frozen-lockfile` is its validator. pnpm 12 / lockfileVersion 9.0 writes pnpm-lock.yaml as SEVERAL YAML documents (one manages pnpm itself via configDependencies/packageManagerDependencies, one is the real workspace lockfile) — so `importers:` and its root `.:` entry appear MORE THAN ONCE; the husky devDependency lives only in the workspace document, nested under `.: > devDependencies:` at 6-space indent, after a blank line following `importers:`.",
+      "inputs": [
+        "package.json (root): devDependencies.husky = ^9.1.7",
+        "pnpm-workspace.yaml: packages globs include tools/* (so tools/ci-config is a workspace importer)",
+        "pnpm-lock.yaml (head b3f06330): no husky importer/package/snapshot entries in either YAML document; importer slot still tools/delivery, no tools/ci-config"
+      ],
+      "representations": [
+        "pnpm-lock.yaml — generated canonical install manifest (the only representation of this obligation); multi-document under pnpm 12, so the root `.:` importer recurs across documents"
+      ],
+      "consumers": [
+        ".github/workflows/ci.yml install step (pnpm install --frozen-lockfile)",
+        ".husky/pre-push gate",
+        "any `pnpm install --frozen-lockfile` on this head"
+      ],
+      "classes": [
+        "in-sync: lockfile specifiers+importers match package.json+workspace ⇒ frozen-lockfile exits 0 AND the workspace document's root `.:` devDependencies lists husky at 6-space indent",
+        "out-of-sync: lockfile disagrees (husky specifier added in package.json but absent from every lockfile document's root importer) ⇒ frozen-lockfile exits 1 ERR_PNPM_OUTDATED_LOCKFILE"
+      ],
+      "interactions": [
+        "package.json root husky@^9.1.7 specifier ↔ the WORKSPACE document's importers[\".\"].devDependencies (not the configDependencies document)",
+        "pnpm-workspace.yaml tools/* glob ↔ lockfile importer slots (tools/ci-config must be present, not only tools/delivery)"
+      ]
+    }
+  ],
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r2-g1",
+        "owner": "pnpm-lock.yaml",
+        "mode": "behavioral",
+        "oracle": "pnpm install --frozen-lockfile --offline (via node tools/delivery/test/lockfile-consistency.witness.js)",
+        "allowedPaths": [
+          "pnpm-lock.yaml"
+        ],
+        "findings": [
+          "r1-1"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "fixScope": {
+    "owner": "pnpm-lock.yaml",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "pnpm-lock.yaml"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r2-g1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "head b3f06330: package.json keeps husky@^9.1.7 but pnpm-lock.yaml drops husky and lacks the tools/ci-config importer (out of sync in every YAML document)",
+      "oracle": "node tools/delivery/test/lockfile-consistency.witness.js",
+      "expected": "exit 0 — `pnpm install --frozen-lockfile --offline` succeeds AND pnpm-lock.yaml lists husky at 6-space indent under a root `.:` importer's devDependencies (found by scanning EVERY `importers:` `.:` block across pnpm 12's multiple YAML documents) AND a tools/ci-config importer entry is present",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "tools/delivery/test/lockfile-consistency.witness.js",
+      "rationale": "Revision 2 of the sealed attempt-3 contract (predecessorContractHash 79faaf38, snapshot b3f06330), routed by the r2-g1 GREEN's contract-gap r2-g1-gap1: the sealed witness's husky structural assertion was UNSATISFIABLE for any valid pnpm 9.0 lockfile and the fix (regen within allowedPaths=[pnpm-lock.yaml]) could not make it green. Root cause, proven empirically — not the finding's '2-space vs 6-space' alone: pnpm 12 writes pnpm-lock.yaml as MULTIPLE YAML documents, so there are TWO `importers:`/`.:` blocks; husky nests under the WORKSPACE document's `.: > devDependencies:` at 6-space indent, after a blank line following `importers:`. The old regexes required no blank line (/^importers:\\n  \\.:\\n/m) and husky at 2-space (/^ {2}husky:/m), matching nothing. Correction (test-only, the one changed row): rootImporterBlocks() scans EVERY `importers:` `.:` block (global regex tolerating the blank line, bounding each block at the next 0-2-space top-level key so no deeper package key leaks in) and the husky assertion becomes /^ {6}husky:/m. fixScope unchanged ([pnpm-lock.yaml]); widen=true was offered but NO path addition is required — the correction is to the test witness I own, and the fixer's substantive fix (pnpm install --lockfile-only) already lands inside the inherited scope. RED at base b3f06330 (oracle exits 1 ERR_PNPM_OUTDATED_LOCKFILE; husky absent from every document; tools/ci-config missing). GREEN achievability PROVEN against a REAL regenerated lockfile — `pnpm install --lockfile-only` in an isolated repo copy produced the workspace-document `.: > devDependencies > husky` (specifier ^9.1.7, version 9.1.7) at 6-space and the `  tools/ci-config:` importer, and the corrected witness exited 0 PASS there — so the assertion now matches a valid representation and is satisfiable by the scope-bounded fix."
+    }
+  ],
+  "redTests": [
+    {
+      "file": "tools/delivery/test/lockfile-consistency.witness.js",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:de9afec7ec8bd1234425860775169e0a7c5de5b2ea66280e82c7c63700d6835c",
+      "command": "node tools/delivery/test/lockfile-consistency.witness.js",
+      "observed": "exit 1 at head b3f06330: ERR_PNPM_OUTDATED_LOCKFILE ('1 dependency was added: husky@^9.1.7'); all three assertions FAIL — frozen-lockfile non-zero; the corrected husky check (scanning every `importers:` `.:` block for husky at 6-space devDependencies) finds none; tools/ci-config importer missing. prettier-check clean and owning-package lint `pnpm --dir tools/delivery run lint` exits 0, so the seal pre-gate and pre-push gate are clean."
+    }
+  ],
+  "testExempt": false,
+  "changedRows": [
+    "r2-g1-w1"
+  ],
+  "reconciled": [],
+  "preserved": [],
+  "findings": {
+    "received": [
+      "r2-g1-gap1"
+    ],
+    "covered": [
+      "r1-1"
+    ]
+  }
+}

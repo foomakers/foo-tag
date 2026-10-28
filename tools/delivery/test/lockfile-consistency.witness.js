@@ -21,13 +21,23 @@ function repoRoot() {
   }
 }
 
-function rootImporterBlock(lock) {
-  const start = lock.match(/^importers:\n {2}\.:\n/m)
-  if (!start) return ''
-  const from = start.index + start[0].length
-  const rest = lock.slice(from)
-  const next = rest.match(/^ {2}\S/m)
-  return next ? rest.slice(0, next.index) : rest
+function rootImporterBlocks(lock) {
+  // pnpm 12 / lockfileVersion 9.0 writes pnpm-lock.yaml as several YAML documents (one
+  // manages pnpm itself via packageManagerDependencies, one is the real workspace lockfile),
+  // so `importers:` and its root `.:` entry appear more than once — collect EVERY `.:` block.
+  // pnpm also emits a blank line after `importers:` and nests a root dep under
+  // `.: > devDependencies:` at 6-space indent (husky lives in the workspace document only).
+  // Each block is bounded at the next top-level key — another importer at 2-space indent or a
+  // 0-space section key (packages:/snapshots:) — so a deeper package key never leaks in.
+  const re = /^importers:\n(?:\n)* {2}\.:\n/gm
+  const blocks = []
+  let m
+  while ((m = re.exec(lock)) !== null) {
+    const rest = lock.slice(m.index + m[0].length)
+    const next = rest.match(/^ {0,2}\S/m)
+    blocks.push(next ? rest.slice(0, next.index) : rest)
+  }
+  return blocks.join('\n')
 }
 
 const root = repoRoot()
@@ -48,7 +58,7 @@ try {
 
 // 2. Structural post-conditions the finding names, read from the committed lockfile.
 const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')
-if (!/^ {2}husky:/m.test(rootImporterBlock(lock))) {
+if (!/^ {6}husky:/m.test(rootImporterBlocks(lock))) {
   failures.push('pnpm-lock.yaml root importer does not list husky')
 }
 if (!/^ {2}tools\/ci-config:/m.test(lock)) {
