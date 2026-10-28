@@ -1,0 +1,132 @@
+{
+  "$meta": {
+    "pr": "56",
+    "phase": "r1-g1",
+    "base": "067e253324e28c5d2a8899e93d6cbcc285d407cd",
+    "trailer": "Pair-RED-Snapshot: pr=56; phase=r1-g1; base=067e253324e28c5d2a8899e93d6cbcc285d407cd; manifest=.pair/red-snapshots/pr-56-r1-g1.json",
+    "artifacts": [
+      "tools/ci-config/test/ci-gate-remediation.test.ts",
+      "tools/ci-config/test/gitleaks-scan.witness.js"
+    ]
+  },
+  "phase": "r1-g1",
+  "mode": "remediation",
+  "sourceOfTruth": "the CI 'ci: CI' workflow gate on PR #56 at 067e253324e28c5d2a8899e93d6cbcc285d407cd: its two fail-closed jobs Quality gate (pnpm install --frozen-lockfile) and Secret scan (gitleaks detect) must both exit 0",
+  "inventory": [
+    {
+      "id": "gate-ci: CI",
+      "producer": "two repo-root config files the CI gate consumes: (a) pnpm install build-script approval in pnpm-workspace.yaml (onlyBuiltDependencies / ignoredBuiltDependencies), read by `pnpm install --frozen-lockfile` in the Quality-gate job; (b) the gitleaks allowlist in .gitleaks.toml, read by `gitleaks detect` in the Secret-scan job",
+      "inputs": [
+        "installed dependency tree (node_modules/.pnpm) — the packages carrying preinstall/install/postinstall lifecycle scripts",
+        "pnpm-workspace.yaml build-approval keys",
+        "the repository git history scanned by gitleaks",
+        ".gitleaks.toml allowlist (useDefault rules + project path exceptions)"
+      ],
+      "representations": [
+        "pnpm-workspace.yaml (canonical source)",
+        ".gitleaks.toml (canonical source)",
+        ".github/workflows/ci.yml (the gate commands, not changed here)"
+      ],
+      "consumers": [
+        "the required 'ci: CI' branch-protection check gating merge of PR #56"
+      ],
+      "classes": [
+        "install/A: a dependency with a build lifecycle script that IS approved (better-sqlite3) — pnpm installs it, no error (supported)",
+        "install/B: a dependency with a build lifecycle script NOT in any approval key (@google/genai preinstall, protobufjs postinstall) — pnpm raises ERR_PNPM_IGNORED_BUILDS, exit 1 (the defect)",
+        "scan/A: a repository file with no secret — gitleaks clean (supported)",
+        "scan/B: a documentation example token NOT allowlisted (sensitive-data-protection.md usr_/sess_ tokens, secret-scanning.md AKIA… example) — gitleaks reports a leak, exit 1 (the defect)"
+      ],
+      "interactions": [
+        "the gate verdict is the AND of both jobs: either an ignored-build error or a reported leak fails 'ci: CI'; both must be clean for the single finding to close"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "ci: CI quality gate config (pnpm build approval + gitleaks allowlist)",
+    "mode": "structural",
+    "allowedPaths": [
+      "pnpm-workspace.yaml",
+      ".gitleaks.toml"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r1-g1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "covers": [
+        "gate-ci: CI"
+      ],
+      "file": "tools/ci-config/test/ci-gate-remediation.test.ts",
+      "oracle": "tools/ci-config/test/ci-gate-remediation.test.ts — scans node_modules/.pnpm for packages with a build lifecycle script and asserts every one is accounted for in a pnpm-workspace.yaml build-approval key",
+      "condition": "at base, @google/genai and protobufjs carry build scripts but appear in no approval key",
+      "expected": "the unaccounted set is empty",
+      "rationale": "reproduces pnpm's own ERR_PNPM_IGNORED_BUILDS criterion from the real installed tree (the producer's actual input), not by inspecting the error text"
+    },
+    {
+      "id": "r1-g1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "covers": [
+        "gate-ci: CI"
+      ],
+      "file": "tools/ci-config/test/gitleaks-scan.witness.js",
+      "oracle": "node tools/ci-config/test/gitleaks-scan.witness.js — runs the real gitleaks detect (same scanner/flags the CI Secret-scan job runs) against the local tree with .gitleaks.toml",
+      "condition": "at base, 3 documentation example tokens are reported as leaks",
+      "expected": "gitleaks exits 0 (no leaks)",
+      "rationale": "exercises the real scanner + .gitleaks.toml producer, not a hand-built twin"
+    },
+    {
+      "id": "r1-g1-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "covers": [
+        "gate-ci: CI"
+      ],
+      "file": "tools/ci-config/test/ci-gate-remediation.test.ts",
+      "command": "pnpm --dir tools/ci-config exec vitest run -t better-sqlite3",
+      "oracle": "the already-approved better-sqlite3 build dependency stays accounted",
+      "condition": "pnpm-workspace.yaml already lists better-sqlite3 under onlyBuiltDependencies",
+      "expected": "passes at base and must keep passing — guards the fix against dropping an existing approval",
+      "rationale": "positive/already-correct case; must not be forced red"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "tools/ci-config/test/ci-gate-remediation.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:13bb2ae127d349a0da793712bd1edcab12540eb3e8d7e675e7af93147d453864",
+      "command": "pnpm --dir tools/ci-config exec vitest run test/ci-gate-remediation.test.ts",
+      "observed": "Test Files 1 failed (1) / Tests 1 failed | 1 passed (2); witness 'gate-ci: every dependency with a build script is approved' expected [ '@google/genai', 'protobufjs' ] to deeply equal []"
+    },
+    {
+      "file": "tools/ci-config/test/gitleaks-scan.witness.js",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:b33bfe83dcef961f097e942a14967de3814d170d62516679fbede26528b2107d",
+      "command": "node tools/ci-config/test/gitleaks-scan.witness.js",
+      "observed": "gitleaks: leaks found: 3 (exit 1); FAIL: gitleaks reported leaks (secret-scan gate not satisfied)"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "ci: CI quality gate config (pnpm build approval + gitleaks allowlist)",
+        "mode": "structural",
+        "findings": [
+          "gate-ci: CI"
+        ],
+        "allowedPaths": [
+          "pnpm-workspace.yaml",
+          ".gitleaks.toml"
+        ],
+        "oracle": "the 'ci: CI' gate: pnpm install --frozen-lockfile exits 0 (no ERR_PNPM_IGNORED_BUILDS) AND gitleaks detect exits 0",
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  }
+}
