@@ -8,6 +8,7 @@
 
 **PR Title:** [#<issue>] [type]: [brief description]  
 **Story/Epic:** [Link]  
+**Closes:** `Closes #<story issue>` — mandatory closing keyword, so GitHub links the PR to the card (Development) and closes it on merge  
 **Type:** [Feature/Bug Fix/Refactor/Chore/Documentation/Hotfix]  
 **Priority:** [High/Medium/Low]  
 **Assignee:** [Developer name]  

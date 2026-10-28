@@ -21,7 +21,7 @@ The KB commit template prefixes commits with `[US-###]`, which GitHub does not l
 Project template overrides in `.pair/adoption/tech/templates/` (resolved override-first by the skills):
 
 - `commit-template.md`: story code `[#<issue>]` (e.g. `[#123] feat: …`); bugs use `[#<issue>]` with type `fix` and `Closes #<issue>`; tasks are checklist items inside the story, referenced as `T-<n>` (e.g. `Refs: #123 (T-1)`).
-- `pr-template.md`: PR title `[#<issue>] <type>: <description>`.
+- `pr-template.md`: PR title `[#<issue>] <type>: <description>`; body carries `Closes #<story issue>` (a bare mention does not link the PR to the card).
 
 Branch names keep the pair default `feature/US-<id>-<slug>`: the delivery-cycle script derives it (`cycle-dispatch.mjs`) and a branch name does not affect GitHub linking.
 
