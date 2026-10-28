@@ -9,6 +9,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
+    "prepare": "husky",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "test": "turbo run test",
@@ -28,6 +29,7 @@
     "@earendil-works/pi-coding-agent": "catalog:",
     "@foomakers/pair-cli": "catalog:",
     "@learnn/prettier-config": "workspace:*",
+    "husky": "^9.1.7",
     "turbo": "catalog:",
     "typescript": "catalog:"
   },
