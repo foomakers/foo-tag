@@ -22,6 +22,7 @@ This document defines the **validated development practices and team workflows**
 - Board: a single `Status` field with the canonical macrostates `Draft`, `Ready`, `In Progress`, `Review`, `Done` — no `## State Mapping` needed. No other custom fields.
 - Item types are labels: `initiative`, `epic`, `user story`, `bug`, `tech-debt`. Priority is a label: `P0`, `P1`, `P2`.
 - **Tasks are not issues**: they live inside the user story as a checklist (`/pair-process-plan-tasks` default).
+- **Issue references**: commits and PR titles use `[#<issue>]` so GitHub links them (template overrides in `.pair/adoption/tech/templates/`, [decision](../decision-log/2026-10-28-commit-issue-reference.md)).
 - GitHub is also the code host (no `code-host` override); `base-branch`: `main`.
 - Manual follow-up: enable the board workflows "Pull request merged → Done" and "Pull request opened → Review" in the project settings (not exposed by the CLI).
 
