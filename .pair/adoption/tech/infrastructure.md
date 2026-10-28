@@ -32,11 +32,11 @@ This document defines the **validated infrastructure and deployment decisions** 
 ## CI/CD
 
 - GitHub Actions on `learnn-com/learnn-tag` runs `pnpm quality-gate` on every pull request; the pipeline is provisioned by `/pair-capability-setup-gates`.
-- Deployment is manual for the POC.
+- Deployment is manual for the POC: annotated-tag releases (`pnpm release`) and manual deploy from `main` to the local macOS host (`pnpm deploy`), with `pnpm deploy:rollback` for rollback. Strategy and five dimensions (target, artifact, versioning, trigger, rollback) in [ADR-002 "Release, deploy and continuous delivery"](./adr/adr-002-infrastructure-strategy.md); step-by-step in the [deploy runbook](../../../docs/runbook-deploy.md). Self-hosted-runner CD is deferred to the VPC move.
 
 ## Infrastructure as Code
 
-- None for the POC. A runbook documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
+- None for the POC. The [deploy runbook](../../../docs/runbook-deploy.md) documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
 
 ## Secrets
 
