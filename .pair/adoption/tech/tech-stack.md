@@ -49,7 +49,9 @@ This document defines the **validated technology stack decisions** for the proje
 
 ## Release
 
-- No release tooling: deployment is manual from `main` for the POC. Changesets is reconsidered only if versioned releases become necessary.
+- **Versioning**: annotated git tags (`vX.Y.Z`) with generated release notes cut by `pnpm release`. No changesets or other release tooling while deploy is manual from `main`; reconsidered only if versioned releases become necessary.
+- **Deploy**: manual from `main` to the local macOS host via `pnpm deploy` (host build of the checkout + clean service restart, fail-closed preflight); `pnpm deploy:rollback` redeploys the previous tag. Self-hosted-runner CD and a GHCR image are deferred to the VPC move.
+- **Tooling**: `tools/delivery` (`@learnn/delivery`); see [ADR-002 "Release, deploy and continuous delivery"](./adr/adr-002-infrastructure-strategy.md) and [docs/runbook-deploy.md](../../../docs/runbook-deploy.md).
 
 ## Testing
 

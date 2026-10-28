@@ -1,0 +1,28 @@
+{
+  "name": "@learnn/delivery",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Release, deploy and rollback tooling for the LearnnTag POC (manual from main to the local macOS host)",
+  "bin": {
+    "learnn-release": "./dist/bin/release.js",
+    "learnn-deploy": "./dist/bin/deploy.js",
+    "learnn-rollback": "./dist/bin/rollback.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "ts:check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist coverage .turbo",
+    "lint": "lint",
+    "lint:fix": "lint-fix"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@learnn/eslint-config": "workspace:*",
+    "@learnn/ts-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

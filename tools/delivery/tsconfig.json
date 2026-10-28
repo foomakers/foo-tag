@@ -1,0 +1,9 @@
+{
+  "extends": "@learnn/ts-config/node.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/test-utils/**", "dist"]
+}
