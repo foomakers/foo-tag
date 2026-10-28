@@ -15,7 +15,7 @@ export type ConnectorRead<T> =
   | { ok: false; reason: 'unavailable'; detail?: string }
 
 /** The explicit read-only GitHub operations the connector is allowed to perform. */
-export const GITHUB_READ_OPERATIONS = ['getRemoteHead', 'readFile'] as const
+export const GITHUB_READ_OPERATIONS = ['getRemoteHead', 'readFile', 'listIssues', 'getIssue'] as const
 export type GitHubReadOperation = (typeof GITHUB_READ_OPERATIONS)[number]
 
 const READ_OPERATION_SET: ReadonlySet<string> = new Set(GITHUB_READ_OPERATIONS)
@@ -42,4 +42,34 @@ export interface GitHubReadApi {
   getRemoteHead(repo: RepoRef, ref?: string): Promise<ConnectorRead<string>>
   /** Read a single file's contents at a ref (default: the repo's head). */
   readFile(repo: RepoRef, path: string, ref?: string): Promise<ConnectorRead<string>>
+}
+
+/** Open or closed — the only two issue states the PM-tool read reports. */
+export type IssueState = 'open' | 'closed'
+
+/** A backlog item (GitHub issue) reduced to what a Slack answer needs. */
+export interface BacklogIssue {
+  number: number
+  title: string
+  state: IssueState
+  labels: string[]
+  url: string
+}
+
+/** Read filter for a backlog listing: state (default `open`) and label names. */
+export interface IssueFilter {
+  state?: IssueState | 'all'
+  labels?: string[]
+}
+
+/**
+ * Read-only PM-tool (GitHub Issues) seam, separate from the repository-source
+ * reads above: listing and single-issue lookup only. No mutation method exists
+ * (business rule: only allowed read operations; every other is rejected).
+ */
+export interface GitHubBacklogApi {
+  /** List issues matching a filter; pull requests are excluded. */
+  listIssues(repo: RepoRef, filter?: IssueFilter): Promise<ConnectorRead<BacklogIssue[]>>
+  /** Fetch one issue by number; a missing issue reads as `ok` with `null`. */
+  getIssue(repo: RepoRef, issueNumber: number): Promise<ConnectorRead<BacklogIssue | null>>
 }
