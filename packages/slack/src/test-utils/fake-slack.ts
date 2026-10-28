@@ -1,0 +1,49 @@
+import type { SlackPublisher, ThreadReply } from '../publish.js'
+import type { RawEventStore, PersistResult } from '../event-log.js'
+import type { SlackMessageEvent } from '../events.js'
+
+/** Records every reply so a test can assert what was posted and how many. */
+export class FakeSlackPublisher implements SlackPublisher {
+  readonly replies: ThreadReply[] = []
+
+  async publishInThread(reply: ThreadReply): Promise<void> {
+    this.replies.push({ ...reply })
+  }
+}
+
+/**
+ * In-memory raw event store with the same dedup contract as the SQLite one, plus
+ * an append-only `order` log shared with an ack fake to prove persist-before-ack.
+ */
+export class FakeRawEventStore implements RawEventStore {
+  private readonly seen = new Set<string>()
+  constructor(readonly order: string[] = []) {}
+
+  persist(event: SlackMessageEvent): PersistResult {
+    const key = `${event.teamId}:${event.channelId}:${event.eventId}`
+    this.order.push('persist')
+    if (this.seen.has(key)) return { isNew: false }
+    this.seen.add(key)
+    return { isNew: true }
+  }
+}
+
+/** An ack that records its invocation into a shared order log. */
+export function makeRecordingAck(order: string[]): () => Promise<void> {
+  return async () => {
+    order.push('ack')
+  }
+}
+
+/** A valid mention event; override any field for a specific case. */
+export function makeMentionEvent(overrides: Partial<SlackMessageEvent> = {}): SlackMessageEvent {
+  return {
+    teamId: 'T1',
+    channelId: 'C_LEARNN_TAG',
+    eventId: 'Ev1',
+    userId: 'U_HUMAN',
+    text: 'hey <@U_BOT> help',
+    ts: '1700000000.000100',
+    ...overrides,
+  }
+}
