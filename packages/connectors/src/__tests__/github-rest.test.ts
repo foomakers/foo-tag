@@ -38,9 +38,7 @@ describe('RestGitHubReadApi (contract over a stubbed fetch)', () => {
 
   it('reads and base64-decodes file contents at a ref', async () => {
     const encoded = Buffer.from('hello world', 'utf8').toString('base64')
-    const { fetch, calls } = stubFetch(() =>
-      jsonResponse({ content: encoded, encoding: 'base64' }),
-    )
+    const { fetch, calls } = stubFetch(() => jsonResponse({ content: encoded, encoding: 'base64' }))
     const api = new RestGitHubReadApi({ fetch })
     const result = await api.readFile(repo, 'src/index.ts', 'abc123')
     expect(result).toEqual({ ok: true, value: 'hello world' })

@@ -34,10 +34,7 @@ export class RestGitHubReadApi implements GitHubReadApi {
     this.token = opts.token
   }
 
-  private async get<T>(
-    operation: GitHubReadOperation,
-    path: string,
-  ): Promise<ConnectorRead<T>> {
+  private async get<T>(operation: GitHubReadOperation, path: string): Promise<ConnectorRead<T>> {
     // Defence in depth: only read operations ever reach the network.
     assertReadOperation(operation)
     const headers: Record<string, string> = {

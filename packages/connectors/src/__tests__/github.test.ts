@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  GITHUB_READ_OPERATIONS,
-  assertReadOperation,
-  isReadOperation,
-} from '../github.js'
+import { GITHUB_READ_OPERATIONS, assertReadOperation, isReadOperation } from '../github.js'
 
 describe('github read-operation allow-list', () => {
   it('accepts every declared read operation (AC-5)', () => {

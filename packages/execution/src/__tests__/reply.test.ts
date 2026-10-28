@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { composeGroundedReply, CANNOT_GROUND } from '../coordinator/reply.js'
 import type { GroundingResult } from '../repository-workspace/source-selection.js'
 
-function grounding(partial: Partial<GroundingResult> & Pick<GroundingResult, 'source'>): GroundingResult {
+function grounding(
+  partial: Partial<GroundingResult> & Pick<GroundingResult, 'source'>,
+): GroundingResult {
   return { files: [{ path: 'src/a.ts', content: 'x' }], grounded: true, ...partial }
 }
 
