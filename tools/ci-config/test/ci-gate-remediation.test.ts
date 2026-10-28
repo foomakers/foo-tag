@@ -15,22 +15,49 @@ function repoRoot(): string {
 
 const root = repoRoot()
 
-// Package names pnpm-workspace.yaml accounts for under any build-approval key —
-// pnpm raises ERR_PNPM_IGNORED_BUILDS only for a build-script package in none of them.
+// Package names pnpm-workspace.yaml accounts for. pnpm 12 reads build approval from the
+// `allowBuilds` map (`name: true` runs the scripts, `name: false` skips them silently);
+// ERR_PNPM_IGNORED_BUILDS is raised only for a build-script package absent from it.
+// The legacy pnpm 10 list keys are still read so an older layout is not silently missed.
 function approvedBuildDeps(): Set<string> {
   const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8')
-  const keys = ['onlyBuiltDependencies:', 'ignoredBuiltDependencies:', 'neverBuiltDependencies:']
+  const listKeys = ['onlyBuiltDependencies:', 'ignoredBuiltDependencies:', 'neverBuiltDependencies:']
   const names = new Set<string>()
-  let collecting = false
+  let mode: 'none' | 'list' | 'map' = 'none'
   for (const line of text.split('\n')) {
-    if (keys.some(k => line.startsWith(k))) {
-      collecting = true
+    if (line.startsWith('allowBuilds:')) {
+      mode = 'map'
       continue
     }
-    if (!collecting) continue
-    const name = /^\s+-\s+["']?([^"'\s#]+)/.exec(line)?.[1]
+    if (listKeys.some(k => line.startsWith(k))) {
+      mode = 'list'
+      continue
+    }
+    if (mode === 'none') continue
+    const name =
+      mode === 'list'
+        ? /^\s+-\s+["']?([^"'\s#]+)/.exec(line)?.[1]
+        : /^\s+["']?([^"'\s#:]+)["']?\s*:\s*(true|false)\b/.exec(line)?.[1]
     if (name) names.add(name)
-    else collecting = false
+    else mode = 'none'
+  }
+  return names
+}
+
+// Names explicitly allowed to run build scripts (`allowBuilds: { name: true }`).
+function allowedToBuild(): Set<string> {
+  const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8')
+  const names = new Set<string>()
+  let inMap = false
+  for (const line of text.split('\n')) {
+    if (line.startsWith('allowBuilds:')) {
+      inMap = true
+      continue
+    }
+    if (!inMap) continue
+    const m = /^\s+["']?([^"'\s#:]+)["']?\s*:\s*(true|false)\b/.exec(line)
+    if (!m) break
+    if (m[2] === 'true') names.add(m[1]!)
   }
   return names
 }
@@ -81,7 +108,7 @@ describe('CI install gate: pnpm build-script approval', () => {
     expect(unaccounted).toEqual([])
   })
 
-  it('control: the existing better-sqlite3 approval is preserved', () => {
-    expect(approvedBuildDeps().has('better-sqlite3')).toBe(true)
+  it('control: better-sqlite3 is still allowed to run its build script', () => {
+    expect(allowedToBuild().has('better-sqlite3')).toBe(true)
   })
 })
