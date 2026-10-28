@@ -15,7 +15,12 @@ export type ConnectorRead<T> =
   | { ok: false; reason: 'unavailable'; detail?: string }
 
 /** The explicit read-only GitHub operations the connector is allowed to perform. */
-export const GITHUB_READ_OPERATIONS = ['getRemoteHead', 'readFile', 'listIssues', 'getIssue'] as const
+export const GITHUB_READ_OPERATIONS = [
+  'getRemoteHead',
+  'readFile',
+  'listIssues',
+  'getIssue',
+] as const
 export type GitHubReadOperation = (typeof GITHUB_READ_OPERATIONS)[number]
 
 const READ_OPERATION_SET: ReadonlySet<string> = new Set(GITHUB_READ_OPERATIONS)

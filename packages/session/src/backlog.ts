@@ -69,10 +69,20 @@ function formatSingle(issue: BacklogIssue): string {
   return `#${issue.number} — ${issue.title} (${issue.state})${labels}`
 }
 
-function formatList(issues: BacklogIssue[]): string {
+/** Describe the assumed filter so an ambiguous question reports what was read. */
+function describeFilter(query: BacklogQuery): string {
+  const parts: string[] = []
+  if (query.state !== 'all') parts.push(query.state)
+  parts.push(...query.labels)
+  return parts.join(' ')
+}
+
+function formatList(issues: BacklogIssue[], query: BacklogQuery): string {
   const shown = issues.slice(0, MAX_LISTED).map(formatItem)
   const more = issues.length > MAX_LISTED ? [`…and ${issues.length - MAX_LISTED} more.`] : []
-  const header = `Found ${issues.length} issue${issues.length === 1 ? '' : 's'}:`
+  const descriptor = describeFilter(query)
+  const plural = issues.length === 1 ? '' : 's'
+  const header = `Found ${issues.length} ${descriptor ? `${descriptor} ` : ''}issue${plural}:`
   return [header, ...shown, ...more].join('\n')
 }
 
@@ -100,5 +110,5 @@ export async function answerBacklog(deps: BacklogAnswerDeps, query: BacklogQuery
   if (result.value.length === 0) {
     return `${prefix}No matching issues found in ${repoLabel(deps.repo)}.`
   }
-  return prefix + formatList(result.value)
+  return prefix + formatList(result.value, query)
 }

@@ -45,8 +45,11 @@ describe('parseBacklogQuery', () => {
 describe('answerBacklog', () => {
   it('lists matching issues grounded in connector data (AC-1, AC-2)', async () => {
     const backlog = new FakeGitHubBacklogApi({ issues })
-    const text = await answerBacklog({ backlog, repo, botName }, parseBacklogQuery('open P0 stories'))
-    expect(text).toContain('Found 2 issues:')
+    const text = await answerBacklog(
+      { backlog, repo, botName },
+      parseBacklogQuery('open P0 stories'),
+    )
+    expect(text).toContain('Found 2 open P0 issues:')
     expect(text).toContain('#12 — Answer about the backlog (open)')
     expect(text).toContain('#9 — Bot replies to a mention (open)')
     expect(text).not.toContain('#5')
@@ -61,9 +64,15 @@ describe('answerBacklog', () => {
 
   it('states that nothing matched rather than fabricating (AC-3)', async () => {
     const backlog = new FakeGitHubBacklogApi({ issues: [] })
-    const listText = await answerBacklog({ backlog, repo, botName }, parseBacklogQuery('open P1 stories'))
+    const listText = await answerBacklog(
+      { backlog, repo, botName },
+      parseBacklogQuery('open P1 stories'),
+    )
     expect(listText).toBe('No matching issues found in learnn-com/learnn-tag.')
-    const missText = await answerBacklog({ backlog, repo, botName }, parseBacklogQuery('status of #999'))
+    const missText = await answerBacklog(
+      { backlog, repo, botName },
+      parseBacklogQuery('status of #999'),
+    )
     expect(missText).toBe('No issue #999 found in learnn-com/learnn-tag.')
   })
 
@@ -79,9 +88,15 @@ describe('answerBacklog', () => {
 
   it('reports an outage without fabricating items (edge case)', async () => {
     const backlog = new FakeGitHubBacklogApi({ unavailable: true })
-    const listText = await answerBacklog({ backlog, repo, botName }, parseBacklogQuery('open issues'))
+    const listText = await answerBacklog(
+      { backlog, repo, botName },
+      parseBacklogQuery('open issues'),
+    )
     expect(listText).toBe("learnn-tag couldn't reach the backlog right now. Please try again.")
-    const oneText = await answerBacklog({ backlog, repo, botName }, parseBacklogQuery('status of #12'))
+    const oneText = await answerBacklog(
+      { backlog, repo, botName },
+      parseBacklogQuery('status of #12'),
+    )
     expect(oneText).toContain("couldn't reach the backlog")
   })
 
@@ -95,7 +110,7 @@ describe('answerBacklog', () => {
     }))
     const backlog = new FakeGitHubBacklogApi({ issues: many })
     const text = await answerBacklog({ backlog, repo, botName }, parseBacklogQuery('open issues'))
-    expect(text).toContain('Found 20 issues:')
+    expect(text).toContain('Found 20 open issues:')
     expect(text).toContain('…and 5 more.')
     expect(text.split('\n').filter(l => l.startsWith('• '))).toHaveLength(15)
   })

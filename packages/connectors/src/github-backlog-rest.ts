@@ -99,23 +99,34 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
     return `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`
   }
 
-  async listIssues(repo: RepoRef, filter: IssueFilter = {}): Promise<ConnectorRead<BacklogIssue[]>> {
+  async listIssues(
+    repo: RepoRef,
+    filter: IssueFilter = {},
+  ): Promise<ConnectorRead<BacklogIssue[]>> {
     const params = new URLSearchParams({
       state: filter.state ?? 'open',
       per_page: String(this.perPage),
     })
     if (filter.labels && filter.labels.length > 0) params.set('labels', filter.labels.join(','))
-    const result = await this.request<RawIssue[]>('listIssues', `${this.repoPath(repo)}/issues?${params.toString()}`)
+    const result = await this.request<RawIssue[]>(
+      'listIssues',
+      `${this.repoPath(repo)}/issues?${params.toString()}`,
+    )
     if (result.kind === 'thrown') return { ok: false, reason: 'unavailable', detail: result.detail }
-    if (result.kind === 'status') return { ok: false, reason: 'unavailable', detail: `HTTP ${result.status}` }
-    if (!Array.isArray(result.value)) return { ok: false, reason: 'unavailable', detail: 'unexpected issues payload' }
+    if (result.kind === 'status')
+      return { ok: false, reason: 'unavailable', detail: `HTTP ${result.status}` }
+    if (!Array.isArray(result.value))
+      return { ok: false, reason: 'unavailable', detail: 'unexpected issues payload' }
     // The issues endpoint also returns pull requests; a backlog answer omits them.
     const issues = result.value.filter(raw => raw.pull_request === undefined).map(toBacklogIssue)
     return { ok: true, value: issues }
   }
 
   async getIssue(repo: RepoRef, issueNumber: number): Promise<ConnectorRead<BacklogIssue | null>> {
-    const result = await this.request<RawIssue>('getIssue', `${this.repoPath(repo)}/issues/${issueNumber}`)
+    const result = await this.request<RawIssue>(
+      'getIssue',
+      `${this.repoPath(repo)}/issues/${issueNumber}`,
+    )
     if (result.kind === 'thrown') return { ok: false, reason: 'unavailable', detail: result.detail }
     if (result.kind === 'status') {
       // A missing issue is a grounded "nothing matched", not a connector failure.

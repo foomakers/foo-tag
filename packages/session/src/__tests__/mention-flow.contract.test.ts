@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { SqliteInputStore } from '@learnn/collaboration'
+import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '../pipeline.js'
@@ -22,8 +23,9 @@ describe('mention→reply flow contract', () => {
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
     const anthropic = new FakeAnthropicClient({ reply: 'the answer' })
+    const backlog = new FakeGitHubBacklogApi()
     const process = (event: SlackMessageEvent): Promise<void> =>
-      handleMention({ config, inputs, anthropic, publisher }, event)
+      handleMention({ config, inputs, anthropic, publisher, backlog }, event)
     const deliver = (event: SlackMessageEvent): Promise<void> =>
       receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
     return { deliver, publisher }

@@ -12,7 +12,4 @@ export {
   type RepoRef,
 } from './github.js'
 export { RestGitHubReadApi, type RestGitHubReadApiOptions } from './github-rest.js'
-export {
-  RestGitHubBacklogApi,
-  type RestGitHubBacklogApiOptions,
-} from './github-backlog-rest.js'
+export { RestGitHubBacklogApi, type RestGitHubBacklogApiOptions } from './github-backlog-rest.js'

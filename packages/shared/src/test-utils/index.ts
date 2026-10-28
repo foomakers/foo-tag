@@ -18,6 +18,7 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
     channel: { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag' },
+    github: { token: 'ghp-test' },
     dbPath: ':memory:',
   }
   return { ...base, ...overrides }

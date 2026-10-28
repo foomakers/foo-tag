@@ -24,7 +24,10 @@ export class FakeGitHubBacklogApi implements GitHubBacklogApi {
 
   constructor(private readonly behavior: FakeGitHubBacklogBehavior = {}) {}
 
-  async listIssues(repo: RepoRef, filter: IssueFilter = {}): Promise<ConnectorRead<BacklogIssue[]>> {
+  async listIssues(
+    repo: RepoRef,
+    filter: IssueFilter = {},
+  ): Promise<ConnectorRead<BacklogIssue[]>> {
     this.listCalls.push({ repo, filter })
     if (this.behavior.unavailable) return { ok: false, reason: 'unavailable' }
     const issues = (this.behavior.issues ?? []).filter(issue => {

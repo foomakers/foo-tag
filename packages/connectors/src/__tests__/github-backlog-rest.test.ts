@@ -30,8 +30,21 @@ describe('RestGitHubBacklogApi (contract over a stubbed fetch)', () => {
   it('lists issues with a state+labels filter and excludes pull requests (AC-1, AC-2)', async () => {
     const { fetch, calls } = stubFetch(() =>
       jsonResponse([
-        { number: 12, title: 'Backlog answer', state: 'open', html_url: 'u12', labels: [{ name: 'P0' }] },
-        { number: 7, title: 'A PR', state: 'open', html_url: 'u7', labels: [], pull_request: { url: 'x' } },
+        {
+          number: 12,
+          title: 'Backlog answer',
+          state: 'open',
+          html_url: 'u12',
+          labels: [{ name: 'P0' }],
+        },
+        {
+          number: 7,
+          title: 'A PR',
+          state: 'open',
+          html_url: 'u7',
+          labels: [],
+          pull_request: { url: 'x' },
+        },
       ]),
     )
     const api = new RestGitHubBacklogApi({ fetch })
@@ -48,7 +61,13 @@ describe('RestGitHubBacklogApi (contract over a stubbed fetch)', () => {
 
   it('reads a single issue by number (AC-2)', async () => {
     const { fetch, calls } = stubFetch(() =>
-      jsonResponse({ number: 12, title: 'Backlog answer', state: 'open', html_url: 'u12', labels: ['P0'] }),
+      jsonResponse({
+        number: 12,
+        title: 'Backlog answer',
+        state: 'open',
+        html_url: 'u12',
+        labels: ['P0'],
+      }),
     )
     const api = new RestGitHubBacklogApi({ fetch })
     const result = await api.getIssue(repo, 12)
@@ -68,7 +87,11 @@ describe('RestGitHubBacklogApi (contract over a stubbed fetch)', () => {
   it('maps an HTTP error to a typed unavailable (edge case, no throw-through)', async () => {
     const { fetch } = stubFetch(() => jsonResponse({}, { ok: false, status: 503 }))
     const api = new RestGitHubBacklogApi({ fetch })
-    expect(await api.listIssues(repo)).toEqual({ ok: false, reason: 'unavailable', detail: 'HTTP 503' })
+    expect(await api.listIssues(repo)).toEqual({
+      ok: false,
+      reason: 'unavailable',
+      detail: 'HTTP 503',
+    })
   })
 
   it('maps a thrown fetch (network/rate-limit) to unavailable (edge case)', async () => {
