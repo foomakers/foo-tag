@@ -15,7 +15,12 @@ export interface RegisterResult {
 }
 
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
-export class SqliteInputStore {
+export interface InputStore {
+  register(input: InputCandidate): RegisterResult
+}
+
+/** Registers mention inputs, collapsing Slack retries via the idempotency key. */
+export class SqliteInputStore implements InputStore {
   constructor(private readonly db: Db) {}
 
   register(input: InputCandidate): RegisterResult {
