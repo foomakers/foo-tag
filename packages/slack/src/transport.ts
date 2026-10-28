@@ -62,6 +62,13 @@ export interface SlackTransportDeps {
 /**
  * Wire a Socket Mode Bolt app. The envelope ack is managed by Bolt; the
  * persist-before-ack and dedup invariants are enforced in {@link receiveEvent}.
+ *
+ * Mentions are subscribed from a SINGLE source — `app_mention` — so that one
+ * logical human mention yields exactly one in-thread reply (finding r0-1). Slack
+ * delivers a mention as two distinct envelopes (an `app_mention` and a
+ * `message`, each with its own `event_id`); subscribing to both let both escape
+ * the event_id-keyed dedup and produced two replies. Non-mention messages need
+ * no handler (AC-2), so `app.message` is intentionally not wired.
  */
 export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher: SlackPublisher } {
   const app = new App({
@@ -80,6 +87,5 @@ export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher:
     )
   }
   app.event('app_mention', onEvent)
-  app.message(onEvent)
   return { app, publisher: new BoltSlackPublisher(app) }
 }
