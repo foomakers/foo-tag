@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Active (amended 2026-10-28 — merge gate `hold-when; has: needs-review`)
 
 ## Category
 
@@ -18,12 +18,16 @@ Bootstrap Step 4.2c. Single developer, review enforcement disabled, yellow revie
 
 ## Decision
 
-`preset: escalate-red` under `## Autonomy`: unattended runs prepare and merge alone; a `risk:red` card waits for the developer.
+`preset: escalate-red` under `## Autonomy`, with the explicit key `merge: hold-when; has: needs-review`. Unattended runs implement every card up to the review-approved PR; green and yellow cards merge alone; a red card parks `awaiting-human` at the merge stage because `pair-explicit-approval` still requires a human approval at red. Only a card carrying `needs-review` escalates before implementation.
+
+Amendment (2026-10-28): the preset's own merge gate (`hold-when; has: risk:red`) is evaluated before every stage dispatch of an `until: merged` run, so red cards escalated before being implemented. The owner wants autonomous development up to the merge, with escalation only at merge.
 
 ## Alternatives Considered
 
 - **full**: red cards (execution, integrity, connectors) would merge unattended.
 - **supervised**: every step waits for a human; too slow for one developer.
+- **`merge: hold-always`**: implements everything but parks green and yellow too.
+- **`merge: hold-never`**: would waive `pair-explicit-approval` on red PRs.
 
 ## Consequences
 
