@@ -1,0 +1,20 @@
+{
+  "name": "@learnn/ci-config",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ts:check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf coverage .turbo",
+    "lint": "lint",
+    "lint:fix": "lint-fix"
+  },
+  "devDependencies": {
+    "@learnn/eslint-config": "workspace:*",
+    "@learnn/ts-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

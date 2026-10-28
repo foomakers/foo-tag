@@ -1,0 +1,10 @@
+title = "project secret-scanning allowlist"
+
+[extend]
+useDefault = true # keep gitleaks' built-in detection rules
+
+[allowlist]
+description = "Project-specific false-positive exceptions"
+paths = [
+  '''\.gitleaks\.toml''', # this file itself contains example patterns
+]
