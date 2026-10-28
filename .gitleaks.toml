@@ -7,4 +7,7 @@ useDefault = true # keep gitleaks' built-in detection rules
 description = "Project-specific false-positive exceptions"
 paths = [
   '''\.gitleaks\.toml''', # this file itself contains example patterns
+  # Documentation files whose example tokens are illustrative, not real secrets.
+  '''\.pair/knowledge/guidelines/observability/structured-logging/sensitive-data-protection\.md''',
+  '''\.pair/knowledge/guidelines/quality-assurance/security/secret-scanning\.md''',
 ]
