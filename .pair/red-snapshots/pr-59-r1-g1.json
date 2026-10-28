@@ -1,0 +1,152 @@
+{
+  "$meta": {
+    "pr": "59",
+    "phase": "r1-g1",
+    "base": "cdb177a039f698acd2b0474092bef30923e34473",
+    "trailer": "Pair-RED-Snapshot: pr=59; phase=r1-g1; base=cdb177a039f698acd2b0474092bef30923e34473; manifest=.pair/red-snapshots/pr-59-r1-g1.json",
+    "artifacts": [
+      "packages/slack/src/__tests__/transport.test.ts"
+    ]
+  },
+  "run": "story-9",
+  "story": 9,
+  "pr": 59,
+  "branch": "feature/US-9-bot-replies-to-a-mention-in",
+  "phase": "r1-g1",
+  "mode": "remediation",
+  "skill": "red-spec",
+  "workflowVersion": "4.0.1",
+  "remediationBatchId": "r1",
+  "groupId": "r1-g1",
+  "inputHead": "cdb177a039f698acd2b0474092bef30923e34473",
+  "sourceOfTruth": "r0-review-phase findings (r0-1)",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "createSlackApp (packages/slack/src/transport.ts) — the transport wiring that subscribes Slack event sources to the receive handler",
+      "inputs": [
+        "Bolt delivery envelopes for one logical human mention: an app_mention event and a message event, each with its own body.event_id, sharing team_id + channel + ts + text"
+      ],
+      "representations": [
+        "canonical source packages/slack/src/transport.ts (app.event('app_mention', onEvent) + app.message(onEvent))",
+        "downstream dedup authority: the raw event log key (SqliteRawEventStore, UNIQUE(team_id, channel_id, event_id) in packages/slack/src/event-log.ts) and receiveEvent collapse (packages/slack/src/receive.ts)"
+      ],
+      "consumers": [
+        "receiveEvent → deps.process (the session pipeline) → SlackPublisher.publishInThread (one in-thread reply per forwarded event)"
+      ],
+      "classes": [
+        "single-source delivery of an actionable mention (one envelope) → exactly one reply",
+        "dual-source delivery of ONE logical mention (app_mention + message, distinct event_id) → exactly one reply [DEFECT: currently two]",
+        "non-mention message delivery → no reply (AC-2)",
+        "genuine retry of one envelope (identical event_id re-delivered) → exactly one reply (existing idempotency)"
+      ],
+      "interactions": [
+        "double-subscription x event_id-keyed dedup: two distinct event_ids for one message escape the dedup key, so both are forwarded and the bot replies twice — the exactly-once guarantee must hold ACROSS the two event types, not only across retries of one envelope"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "packages/slack transport + raw-event dedup (createSlackApp)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/slack/src/transport.ts",
+      "packages/slack/src/event-log.ts",
+      "packages/slack/src/receive.ts"
+    ]
+  },
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "packages/slack transport + raw-event dedup (createSlackApp)",
+        "mode": "behavioral",
+        "findings": [
+          "r0-1"
+        ],
+        "allowedPaths": [
+          "packages/slack/src/transport.ts",
+          "packages/slack/src/event-log.ts",
+          "packages/slack/src/receive.ts"
+        ],
+        "oracle": "FakeSlackPublisher.replies.length for one logical mention dispatched through the captured Bolt handlers",
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "matrix": [
+    {
+      "id": "r1-g1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "one logical human mention dispatched through BOTH the captured app_mention handler (event_id Ev_APP) and the captured message handler (event_id Ev_MSG), same team+channel+ts+text",
+      "oracle": "pnpm --dir packages/slack exec vitest run src/__tests__/transport.test.ts -t \"both app_mention and message\"",
+      "expected": "publisher.replies.length === 1",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/slack/src/__tests__/transport.test.ts",
+      "rationale": "RED against the unfixed base: the event_id-keyed dedup forwards both deliveries, producing two replies"
+    },
+    {
+      "id": "r1-g1-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "a single app_mention delivery of an actionable mention",
+      "oracle": "pnpm --dir packages/slack exec vitest run src/__tests__/transport.test.ts -t \"single app_mention delivery\"",
+      "expected": "publisher.replies.length === 1",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/slack/src/__tests__/transport.test.ts",
+      "rationale": "already-correct single-source case; a fix must not drop the one legitimate reply"
+    },
+    {
+      "id": "r1-g1-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "a non-mention message delivery (text without the bot mention markup)",
+      "oracle": "pnpm --dir packages/slack exec vitest run src/__tests__/transport.test.ts -t \"non-mention message delivery\"",
+      "expected": "publisher.replies.length === 0",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/slack/src/__tests__/transport.test.ts",
+      "rationale": "AC-2 guard: a fix that collapses sources must not start replying to non-mentions"
+    },
+    {
+      "id": "r1-g1-b1",
+      "kind": "boundary",
+      "baseline": "pass",
+      "condition": "a genuine retry of ONE envelope (identical event_id delivered twice via the app_mention handler)",
+      "oracle": "pnpm --dir packages/slack exec vitest run src/__tests__/transport.test.ts -t \"genuine retry of one envelope\"",
+      "expected": "publisher.replies.length === 1",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/slack/src/__tests__/transport.test.ts",
+      "rationale": "existing idempotency must still hold: a fix must not regress retry collapse while fixing the dual-source case"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/slack/src/__tests__/transport.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:202bb75e137ae764359f39e613dad73508397ba87ab1ee0b7046dbcda0b1d05e",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/transport.test.ts -t \"both app_mention and message\"",
+      "observed": "1 failed — AssertionError: expected 2 to be 1; the other 3 rows (single app_mention, non-mention, retry) pass"
+    }
+  ],
+  "testExempt": false,
+  "reconciled": [],
+  "preserved": [],
+  "findings": {
+    "received": [
+      "r0-1"
+    ],
+    "covered": [
+      "r0-1"
+    ]
+  }
+}
