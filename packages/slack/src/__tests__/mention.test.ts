@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectMention, isFromBotOrSelf, isActionableMention } from '../mention.js'
+import { detectMention, isFromBotOrSelf, isActionableMention, stripMention } from '../mention.js'
 import { makeMentionEvent } from '../test-utils/index.js'
 
 describe('mention detection', () => {
@@ -22,5 +22,10 @@ describe('mention detection', () => {
     expect(isActionableMention(makeMentionEvent(), 'U_BOT')).toBe(true)
     expect(isActionableMention(makeMentionEvent({ text: 'no mention' }), 'U_BOT')).toBe(false)
     expect(isActionableMention(makeMentionEvent({ botId: 'B1' }), 'U_BOT')).toBe(false)
+  })
+
+  it('strips the bot mention to leave the actual request', () => {
+    expect(stripMention('hey <@U_BOT> what is pi?', 'U_BOT')).toBe('hey what is pi?')
+    expect(stripMention('<@U_BOT>   help  ', 'U_BOT')).toBe('help')
   })
 })

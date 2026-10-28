@@ -21,12 +21,12 @@ export async function main(): Promise<void> {
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
 
   const refs: { publisher?: SlackPublisher } = {}
-  const process = async (event: SlackMessageEvent): Promise<void> => {
+  const dispatch = async (event: SlackMessageEvent): Promise<void> => {
     if (!refs.publisher) return
     await handleMention({ config, inputs, anthropic, publisher: refs.publisher }, event)
   }
 
-  const slack = createSlackApp({ config, rawEvents, process })
+  const slack = createSlackApp({ config, rawEvents, process: dispatch })
   refs.publisher = slack.publisher
   await slack.app.start()
   logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')

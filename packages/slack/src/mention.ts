@@ -14,3 +14,8 @@ export function isFromBotOrSelf(event: SlackMessageEvent, botUserId: string): bo
 export function isActionableMention(event: SlackMessageEvent, botUserId: string): boolean {
   return !isFromBotOrSelf(event, botUserId) && detectMention(event.text, botUserId)
 }
+
+/** Remove the bot's `<@id>` mention markup, leaving the user's actual request. */
+export function stripMention(text: string, botUserId: string): string {
+  return text.replaceAll(`<@${botUserId}>`, '').replace(/\s+/g, ' ').trim()
+}

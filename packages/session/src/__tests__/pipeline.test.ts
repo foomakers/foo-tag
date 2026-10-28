@@ -21,11 +21,13 @@ function makeDeps(anthropic: FakeAnthropicClient): {
 
 describe('handleMention pipeline', () => {
   it('registers the input and posts the Anthropic reply in the thread (AC-1, AC-4)', async () => {
-    const { deps, publisher } = makeDeps(new FakeAnthropicClient({ reply: 'hi there' }))
-    await handleMention(deps, makeMentionEvent({ ts: '111.1' }))
+    const anthropic = new FakeAnthropicClient({ reply: 'hi there' })
+    const { deps, publisher } = makeDeps(anthropic)
+    await handleMention(deps, makeMentionEvent({ ts: '111.1', text: 'hey <@U_BOT> hi' }))
     expect(publisher.replies).toEqual([
       { channelId: 'C_LEARNN_TAG', threadTs: '111.1', text: 'hi there' },
     ])
+    expect(anthropic.prompts).toEqual(['hey hi'])
   })
 
   it('replies under an existing thread root', async () => {

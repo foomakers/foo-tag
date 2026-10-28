@@ -1,6 +1,11 @@
 import type { AppConfig } from '@learnn/shared'
 import { isBoundChannel, presentAnswer, presentError, type InputStore } from '@learnn/collaboration'
-import { replyThreadTs, type SlackMessageEvent, type SlackPublisher } from '@learnn/slack'
+import {
+  replyThreadTs,
+  stripMention,
+  type SlackMessageEvent,
+  type SlackPublisher,
+} from '@learnn/slack'
 import { triage } from './triage.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 
@@ -16,7 +21,8 @@ async function replyInThread(
   event: SlackMessageEvent,
   threadTs: string,
 ): Promise<void> {
-  const result = await generateReply(deps.anthropic, event.text)
+  const prompt = stripMention(event.text, deps.config.slack.botUserId)
+  const result = await generateReply(deps.anthropic, prompt)
   const text = result.ok ? presentAnswer(result.text) : presentError(deps.config.slack.botName)
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }

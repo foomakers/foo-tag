@@ -1,5 +1,5 @@
 export { type SlackMessageEvent, replyThreadTs } from './events.js'
-export { detectMention, isFromBotOrSelf, isActionableMention } from './mention.js'
+export { detectMention, isFromBotOrSelf, isActionableMention, stripMention } from './mention.js'
 export { type RawEventStore, type PersistResult, SqliteRawEventStore } from './event-log.js'
 export { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
 export { receiveEvent, type ReceiveDeps, type AckFn } from './receive.js'
