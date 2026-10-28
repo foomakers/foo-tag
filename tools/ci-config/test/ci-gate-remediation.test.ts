@@ -21,7 +21,11 @@ const root = repoRoot()
 // The legacy pnpm 10 list keys are still read so an older layout is not silently missed.
 function approvedBuildDeps(): Set<string> {
   const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8')
-  const listKeys = ['onlyBuiltDependencies:', 'ignoredBuiltDependencies:', 'neverBuiltDependencies:']
+  const listKeys = [
+    'onlyBuiltDependencies:',
+    'ignoredBuiltDependencies:',
+    'neverBuiltDependencies:',
+  ]
   const names = new Set<string>()
   let mode: 'none' | 'list' | 'map' = 'none'
   for (const line of text.split('\n')) {
