@@ -15,8 +15,10 @@ export interface BacklogQuery {
 const ISSUE_REF = /(?:#|\bissue\s+)(\d+)/i
 const PRIORITY_LABEL = /\bP[0-2]\b/gi
 // Mutation / sandbox verbs — `close` matches but `closed` does not (word boundary).
+// Ambiguous read verbs ('update', 'run') are excluded: they lead plain read
+// requests ('update me on open issues') that must not trigger the decline note (r0-4).
 const WRITE_INTENT =
-  /\b(create|creating|close|closing|delete|deleting|remove|edit|editing|update|updating|assign|comment|merge|reopen|relabel|run|execute|deploy|sandbox|write)\b/i
+  /\b(create|creating|close|closing|delete|deleting|remove|edit|editing|assign|comment|merge|reopen|relabel|execute|deploy|sandbox|write)\b/i
 const BACKLOG_TOPIC = /\b(issue|issues|backlog|project|milestone|ticket|tickets|stories|story)\b/i
 
 /** True when the text looks like a question about the repository's backlog. */
