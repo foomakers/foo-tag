@@ -1,0 +1,42 @@
+import Database from 'better-sqlite3'
+
+export type Db = Database.Database
+
+/**
+ * Schema and migrations for the raw event log and the registered inputs.
+ * Applied idempotently on every open so tests on `:memory:` run the same DDL
+ * as production.
+ */
+export const MIGRATIONS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS raw_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     event_id TEXT NOT NULL,
+     payload TEXT NOT NULL,
+     received_at TEXT NOT NULL DEFAULT (datetime('now')),
+     UNIQUE (team_id, channel_id, event_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS inputs (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     event_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     text TEXT NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (datetime('now')),
+     UNIQUE (team_id, channel_id, event_id)
+   )`,
+]
+
+export function runMigrations(db: Db): void {
+  for (const statement of MIGRATIONS) db.exec(statement)
+}
+
+/** Open a SQLite database in WAL mode with the schema applied. */
+export function openDb(path: string): Db {
+  const db = new Database(path)
+  db.pragma('journal_mode = WAL')
+  runMigrations(db)
+  return db
+}

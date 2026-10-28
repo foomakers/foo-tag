@@ -13,12 +13,11 @@
   },
   "dependencies": {
     "@learnn/shared": "workspace:*",
-    "@learnn/db": "workspace:*",
-    "@learnn/hub": "workspace:*",
-    "@learnn/runner": "workspace:*",
-    "@learnn/credential-proxy": "workspace:*",
-    "@learnn/model-proxy": "workspace:*",
-    "@learnn/skills-catalog": "workspace:*",
+    "@learnn/slack": "workspace:*",
+    "@learnn/collaboration": "workspace:*",
+    "@learnn/session": "workspace:*",
+    "@learnn/execution": "workspace:*",
+    "@learnn/integrity": "workspace:*",
     "@learnn/connectors": "workspace:*"
   },
   "devDependencies": {
