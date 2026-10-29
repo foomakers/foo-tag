@@ -5,4 +5,10 @@ export {
   type InputCandidate,
   type RegisterResult,
 } from './input.js'
-export { presentAnswer, presentError } from './present.js'
+export {
+  presentAnswer,
+  presentError,
+  presentSandboxNeeded,
+  presentMixed,
+  presentClarification,
+} from './present.js'

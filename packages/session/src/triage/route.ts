@@ -1,0 +1,59 @@
+import { type Logger } from '@learnn/shared'
+import { type AnthropicClient } from '../coordinator.js'
+import { isDeterministicCommand } from './command-gate.js'
+import { classifyMention } from './classify.js'
+
+/**
+ * The triage routing decision over a stripped mention. `bypass` is a
+ * deterministic command (handled by code, no model call); `notice` is a
+ * coordinator failure (graceful thread notice); the rest drive the reply.
+ */
+export type TriageOutcome =
+  | { kind: 'bypass' }
+  | { kind: 'clarify' }
+  | { kind: 'answer' }
+  | { kind: 'sandbox-needed'; deferred: string }
+  | { kind: 'mixed'; deferred: string }
+  | { kind: 'notice' }
+
+export interface TriageDeps {
+  anthropic: AnthropicClient
+  logger: Logger
+}
+
+/**
+ * Triage a free-text mention into a routing outcome and record the decision
+ * (structured log, for the triage-efficiency KPI). Deterministic commands and
+ * empty mentions never reach the model; ambiguous/low-confidence requests and
+ * any error default to the safer, read-only outcome.
+ */
+export async function triageMention(
+  deps: TriageDeps,
+  text: string,
+  correlation: { eventId: string },
+): Promise<TriageOutcome> {
+  const outcome = await decide(deps.anthropic, text)
+  deps.logger.info(
+    { event: 'triage.decision', outcome: outcome.kind, eventId: correlation.eventId },
+    'triage decision',
+  )
+  return outcome
+}
+
+async function decide(anthropic: AnthropicClient, text: string): Promise<TriageOutcome> {
+  const trimmed = text.trim()
+  if (trimmed === '') return { kind: 'clarify' }
+  if (isDeterministicCommand(trimmed)) return { kind: 'bypass' }
+
+  const classification = await classifyMention(anthropic, trimmed)
+  switch (classification.kind) {
+    case 'answerable':
+      return { kind: 'answer' }
+    case 'needs-sandbox':
+      return { kind: 'sandbox-needed', deferred: classification.deferred }
+    case 'mixed':
+      return { kind: 'mixed', deferred: classification.deferred }
+    case 'error':
+      return { kind: 'notice' }
+  }
+}

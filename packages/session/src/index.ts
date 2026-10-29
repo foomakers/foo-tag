@@ -1,4 +1,12 @@
-export { triage, type TriageInput, type TriageDecision } from './triage.js'
+export {
+  triageMention,
+  classifyMention,
+  isDeterministicCommand,
+  type TriageOutcome,
+  type TriageDeps,
+  type Classification,
+  type Confidence,
+} from './triage/index.js'
 export {
   generateReply,
   RealAnthropicClient,
