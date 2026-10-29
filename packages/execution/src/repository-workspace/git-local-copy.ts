@@ -88,6 +88,11 @@ export class GitLocalCopy implements LocalCopy {
         this.dir,
       ])
     } else {
+      // Point origin at the freshly authenticated cloneUrl before fetching: the
+      // origin URL persisted in .git/config carries the clone-time token, which
+      // expires (~1h). A reopened copy must fetch with the CURRENT token or it can
+      // never refresh once the clone-time token lapses (AC-2, r0-1).
+      await git(this.runner, ['remote', 'set-url', 'origin', this.cloneUrl], this.dir)
       await git(this.runner, ['fetch', '--depth', depth, 'origin', this.branch], this.dir)
     }
     await git(this.runner, ['checkout', '--detach', remoteHead], this.dir)
