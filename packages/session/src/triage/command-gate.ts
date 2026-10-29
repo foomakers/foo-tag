@@ -5,5 +5,5 @@
  */
 export function isDeterministicCommand(text: string): boolean {
   const trimmed = text.trim()
-  return /^run\s+\S+\s*:/i.test(trimmed) || /^(status|skills)\b/i.test(trimmed)
+  return /^run\s+\S+\s*:/i.test(trimmed) || /^(status|skills)$/i.test(trimmed)
 }
