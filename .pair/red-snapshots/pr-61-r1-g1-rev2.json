@@ -1,0 +1,203 @@
+{
+  "$meta": {
+    "pr": "61",
+    "phase": "r1-g1-rev2",
+    "base": "4ec0c2579a9853b1df86068ef6bb522fa5d55318",
+    "trailer": "Pair-RED-Snapshot: pr=61; phase=r1-g1-rev2; base=4ec0c2579a9853b1df86068ef6bb522fa5d55318; manifest=.pair/red-snapshots/pr-61-r1-g1-rev2.json",
+    "artifacts": [
+      "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts"
+    ]
+  },
+  "run": "story-12",
+  "story": "12",
+  "pr": 61,
+  "branch": "feature/US-12-answer-about-the-backlog-from-the",
+  "phase": "r1-g1-rev2",
+  "skill": "red-spec",
+  "mode": "revision",
+  "remediationBatchId": "r1",
+  "revision": 2,
+  "predecessorContractHash": "sha256:a44ee32cbd79ee766c65c80f9a25e0cc805fa90a2fac00c6eaff772700e562b1",
+  "inputHead": "4ec0c2579a9853b1df86068ef6bb522fa5d55318",
+  "sourceOfTruth": "r1-review-phase finding r1-1 (contract gap of r1-g1): the g1 fix for r0-4 dropped 'update'/'updating'/'run' from WRITE_INTENT instead of disambiguating them. This revision stands beside the sealed r1-g1 contract (sha256:a44ee3…); its rows cover ONLY the gap (the sealed predecessor remains the authority for the r0-4 narrowing rows, now green at this head). Attempt 2 repairs attempt 1 per red-verify rejection r1-g1-rev2-v1 (rowId r1-g1-rev2-w2): the 'update' class lacked the distinct 'updating' gerund token (\\bupdate\\b does not match 'updating'); witness r1-g1-rev2-w4 and interaction r1-g1-rev2-i2 close it.",
+  "groupId": "r1-g1",
+  "fixScope": {
+    "owner": "packages/session",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/backlog.ts",
+      "packages/session/src/triage.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r1-1",
+      "producer": "parseBacklogQuery WRITE_INTENT disambiguation of 'update'/'updating'/'run' (packages/session/src/backlog.ts); finding cites backlog.ts:22, the WRITE_INTENT constant",
+      "inputs": "the mention-stripped message text phrased with 'update'/'updating'/'run'",
+      "representations": [
+        "packages/session/src/backlog.ts WRITE_INTENT constant + parseBacklogQuery",
+        "packages/session/src/triage.ts (routes to backlog with the parsed query)"
+      ],
+      "consumers": [
+        "triage() routing",
+        "answerBacklog() DECLINE_WRITE prefix (backlog.ts) — emitted when query.write"
+      ],
+      "classes": [
+        "GAP (never guarded by the sealed g1 controls): 'update'/'updating'/'run' + specific issue ref (or state-change target) -> write:true (genuine write the bot must decline) — the g1 narrowing dropped these verbs entirely, so they parse write:false at inputHead 4ec0c25",
+        "GAP sub-class — the 'updating' gerund is a DISTINCT grammar token: under the producer's word-boundary matching a \\bupdate\\b pattern matches 'update' but NOT 'updating' (the char after 'update' in 'updating' is a word char), which is exactly why the original WRITE_INTENT paired create|creating, close|closing, delete|deleting, edit|editing, update|updating. 'updating #12 to closed' parses write:false at 4ec0c25 and is NOT behaviorally/grammatically equivalent to 'update' — it needs its own discriminating witness (rejection r1-g1-rev2-v1)",
+        "narrowing to preserve (w-3): 'update'/'run' with no issue ref -> write:false (ambiguous read, must not get the misleading decline)"
+      ],
+      "interactions": [
+        "write:true -> answerBacklog prefixes DECLINE_WRITE (AC-4 decline path): 'update #12 to closed' and 'updating #12 to closed' must each be answered read-only AND prefixed with the decline note"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r1-g1-rev2-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('update #12 to closed')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "write === true",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "'update' + specific issue ref #12 is a genuine write; dropped from WRITE_INTENT by the g1 fix, so parses write:false at inputHead 4ec0c25 (the gap). Disambiguation (issue-ref present) restores write:true."
+    },
+    {
+      "id": "r1-g1-rev2-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('update issue #12 to closed')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "write === true",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "'update issue 12' is the same write class via the 'issue N' ref form; write:false at the base, must be write:true after disambiguation"
+    },
+    {
+      "id": "r1-g1-rev2-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('run the migration on #3')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "write === true",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "'run' + specific issue ref #3 is a genuine write; chosen without 'deploy' (which already matches WRITE_INTENT independently), so this row isolates the 'run' gap verb — write:false at the base, write:true after disambiguation"
+    },
+    {
+      "id": "r1-g1-rev2-w4",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('updating #12 to closed')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "write === true",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "repair of rejection r1-g1-rev2-v1: 'updating' is a DISTINCT token from 'update' under word-boundary matching (\\bupdate\\b does not match 'updating'); the g1 fix dropped the paired 'update|updating', so 'updating #12 to closed' parses write:false at inputHead 4ec0c25 (verified). A disambiguation that re-adds only a \\bupdate\\b-style rule would leave this escaping AC-4; this row forces the gerund form to be declined. write:false at base -> write:true after disambiguation."
+    },
+    {
+      "id": "r1-g1-rev2-i1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "answerBacklog({backlog(FakeGitHubBacklogApi with #12), repo, botName}, parseBacklogQuery('update #12 to closed'))",
+      "oracle": "answerBacklog (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "reply is prefixed with the DECLINE_WRITE note (\"writes and sandbox actions aren't available yet\") AND still answers the read part (#12 line)",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "the write flag feeds answerBacklog's DECLINE_WRITE prefix; at the base write:false so no prefix is emitted (the silently-skipped decline), red. After disambiguation write:true -> prefix present (AC-4)."
+    },
+    {
+      "id": "r1-g1-rev2-i2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "answerBacklog({backlog(FakeGitHubBacklogApi with #12), repo, botName}, parseBacklogQuery('updating #12 to closed'))",
+      "oracle": "answerBacklog (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "reply is prefixed with the DECLINE_WRITE note (\"writes and sandbox actions aren't available yet\") AND still answers the read part (#12 line)",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "repair of rejection r1-g1-rev2-v1: proves the 'updating' gerund write reaches the AC-4 decline end-to-end; at the base write:false so no prefix, red. After disambiguation write:true -> prefix present."
+    },
+    {
+      "id": "r1-g1-rev2-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "parseBacklogQuery('update me on open issues')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "write === false",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "guards that disambiguation does NOT revert the r0-4 narrowing (w-3): 'update' with no issue ref stays a plain read; passes at the base and must keep passing after the fix"
+    },
+    {
+      "id": "r1-g1-rev2-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "parseBacklogQuery('run through the open P0 issues')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-disambiguation.red.test.ts)",
+      "expected": "write === false",
+      "covers": [
+        "r1-1"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "rationale": "guards that disambiguation does NOT revert the r0-4 narrowing (w-3): 'run' with no issue ref stays a plain read; passes at the base and must keep passing after the fix"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:b6632592a6d5dc53523fe5605c98cd22571942698046864bdd0d09a54e5dd7d4",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/write-intent-disambiguation.red.test.ts",
+      "observed": "Test Files  1 failed (1); Tests  6 failed | 2 passed (8) — witnesses r1-g1-rev2-w1/w2/w3/w4 RED (expected true to be false) and interactions r1-g1-rev2-i1/i2 RED (reply lacked the decline prefix); controls r1-g1-rev2-c1/c2 pass (write:false preserved)"
+    }
+  ],
+  "testExempt": false,
+  "changedRows": [
+    "r1-g1-rev2-w2",
+    "r1-g1-rev2-w4",
+    "r1-g1-rev2-i2",
+    "r1-g1-rev2-w1",
+    "r1-g1-rev2-w3",
+    "r1-g1-rev2-i1",
+    "r1-g1-rev2-c1",
+    "r1-g1-rev2-c2"
+  ],
+  "findings": {
+    "received": [
+      "r1-1"
+    ],
+    "covered": [
+      "r1-1"
+    ]
+  },
+  "reconciled": [
+    {
+      "path": "packages/session/src/__tests__/write-intent-disambiguation.red.test.ts",
+      "sha256": "sha256:cddf1511bb4b460ed7547e65c6920eb5f7ee00210e48824e98d0782b08833350"
+    }
+  ],
+  "preserved": [],
+  "attempt": 2,
+  "status": "red",
+  "acHash": "sha256:1e1a5d19c8c5395af0fe5b2e8e3f40c0c0a98713c344a60e0364cc8f6d8b976e",
+  "inputsDigest": "993b733825093be0",
+  "workflowVersion": "4.0.1",
+  "elapsedMs": 0
+}
