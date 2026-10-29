@@ -8,9 +8,16 @@ export {
   type Confidence,
 } from './triage/index.js'
 export {
+  answerBacklog,
+  isBacklogQuestion,
+  parseBacklogQuery,
+  type BacklogAnswerDeps,
+  type BacklogQuery,
+} from './backlog.js'
+export {
   generateReply,
   RealAnthropicClient,
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
-export { handleMention, type MentionPipelineDeps } from './pipeline.js'
+export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'

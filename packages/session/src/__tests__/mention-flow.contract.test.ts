@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
+import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '../pipeline.js'
@@ -28,8 +29,9 @@ describe('mention→reply flow contract', () => {
       verdict: { verdict: 'answerable', confidence: 'high' },
       answer: 'the answer',
     })
+    const backlog = new FakeGitHubBacklogApi()
     const process = (event: SlackMessageEvent): Promise<void> =>
-      handleMention({ config, inputs, anthropic, publisher, logger }, event)
+      handleMention({ config, inputs, anthropic, publisher, backlog, logger }, event)
     const deliver = (event: SlackMessageEvent): Promise<void> =>
       receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
     return { deliver, publisher }

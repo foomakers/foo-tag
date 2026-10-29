@@ -2,9 +2,14 @@ export {
   GITHUB_READ_OPERATIONS,
   assertReadOperation,
   isReadOperation,
+  type BacklogIssue,
   type ConnectorRead,
+  type GitHubBacklogApi,
   type GitHubReadApi,
   type GitHubReadOperation,
+  type IssueFilter,
+  type IssueState,
   type RepoRef,
 } from './github.js'
 export { RestGitHubReadApi, type RestGitHubReadApiOptions } from './github-rest.js'
+export { RestGitHubBacklogApi, type RestGitHubBacklogApiOptions } from './github-backlog-rest.js'

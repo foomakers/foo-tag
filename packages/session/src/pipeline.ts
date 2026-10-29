@@ -1,4 +1,5 @@
 import type { AppConfig, Logger } from '@learnn/shared'
+import type { GitHubBacklogApi, RepoRef } from '@learnn/connectors'
 import {
   isBoundChannel,
   presentAnswer,
@@ -14,7 +15,8 @@ import {
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
-import { triageMention, type TriageOutcome } from './triage/index.js'
+import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
+import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
@@ -22,7 +24,32 @@ export interface MentionPipelineDeps {
   inputs: InputStore
   anthropic: AnthropicClient
   publisher: SlackPublisher
+  /** Read-only PM-tool connector used to ground backlog answers. */
+  backlog: GitHubBacklogApi
   logger: Logger
+}
+
+/** Parse the bound channel's `owner/name` repo string into a connector ref. */
+export function parseRepo(repo: string): RepoRef {
+  const slash = repo.indexOf('/')
+  if (slash < 0) return { owner: repo, name: '' }
+  return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
+}
+
+/**
+ * A backlog question is routed deterministically to the PM-tool connector (no
+ * model call); a write part is declined and the read-only portion answered.
+ */
+async function backlogReply(deps: MentionPipelineDeps, prompt: string): Promise<string> {
+  return answerBacklog(
+    {
+      backlog: deps.backlog,
+      repo: parseRepo(deps.config.channel.repo),
+      botName: deps.config.slack.botName,
+      logger: deps.logger,
+    },
+    parseBacklogQuery(prompt),
+  )
 }
 
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
@@ -80,6 +107,16 @@ export async function handleMention(
   if (!isNew) return
 
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
+  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
+    deps.logger.info(
+      { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
+      'triage decision',
+    )
+    const text = await backlogReply(deps, prompt)
+    await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+    return
+  }
+
   const outcome = await triageMention({ anthropic: deps.anthropic, logger: deps.logger }, prompt, {
     eventId: event.eventId,
   })

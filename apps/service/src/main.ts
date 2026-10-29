@@ -1,5 +1,6 @@
 import { createLogger, loadConfig, openDb } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
+import { RestGitHubBacklogApi } from '@learnn/connectors'
 import {
   createSlackApp,
   SqliteRawEventStore,
@@ -19,11 +20,17 @@ export async function main(): Promise<void> {
   const inputs = new SqliteInputStore(db)
   const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
+  const backlog = new RestGitHubBacklogApi(
+    config.github.token ? { token: config.github.token } : {},
+  )
 
   const refs: { publisher?: SlackPublisher } = {}
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
     if (!refs.publisher) return
-    await handleMention({ config, inputs, anthropic, publisher: refs.publisher, logger }, event)
+    await handleMention(
+      { config, inputs, anthropic, publisher: refs.publisher, backlog, logger },
+      event,
+    )
   }
 
   const slack = createSlackApp({ config, rawEvents, process: dispatch })

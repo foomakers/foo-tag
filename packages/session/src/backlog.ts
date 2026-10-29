@@ -1,0 +1,144 @@
+import type { BacklogIssue, GitHubBacklogApi, IssueState, RepoRef } from '@learnn/connectors'
+import type { Logger } from '@learnn/shared'
+
+/** A parsed backlog question: a specific issue, or a filtered listing. */
+export interface BacklogQuery {
+  /** Set when the question names a specific issue (`#12`, `issue 12`). */
+  issueNumber?: number
+  /** Listing state; defaults to `open`. */
+  state: IssueState | 'all'
+  /** Priority/label filters extracted from the question. */
+  labels: string[]
+  /** True when the question also asks for a write or a sandbox action. */
+  write: boolean
+}
+
+const ISSUE_REF = /(?:#|\bissue\s+)(\d+)/i
+const PRIORITY_LABEL = /\bP[0-2]\b/gi
+// Mutation / sandbox verbs — `close` matches but `closed` does not (word boundary).
+// Ambiguous read verbs ('update', 'run') are excluded here: they lead plain read
+// requests ('update me on open issues') that must not trigger the decline note (r0-4).
+const WRITE_INTENT =
+  /\b(create|creating|close|closing|delete|deleting|remove|edit|editing|assign|comment|merge|reopen|relabel|execute|deploy|sandbox|write)\b/i
+// Ambiguous verbs are a genuine write only when they govern a mutation: 'update'/
+// 'updating' driving a state change ('… to closed/open') or 'run' heading an
+// imperative action ('run the migration'). Read-noun uses ('an update on #12',
+// 'any update on #12?', 'update me on …', 'a run-down on #12') carry no such target
+// and stay plain reads even paired with an issue ref (r1-2). The gerund 'updating'
+// is listed since \bupdate\b does not match it (word boundary) (r1-1).
+const AMBIGUOUS_WRITE_INTENT =
+  /\b(?:update|updating)\b.*\bto\s+(?:open|closed|done|in[- ]?progress)\b|\brun\s+the\s+\w+/i
+const BACKLOG_TOPIC = /\b(issue|issues|backlog|project|milestone|ticket|tickets|stories|story)\b/i
+
+/** True when the text looks like a question about the repository's backlog. */
+export function isBacklogQuestion(text: string): boolean {
+  return ISSUE_REF.test(text) || BACKLOG_TOPIC.test(text)
+}
+
+/** Parse a backlog question into a connector query (deterministic, no model). */
+export function parseBacklogQuery(text: string): BacklogQuery {
+  const issueMatch = ISSUE_REF.exec(text)
+  const state: IssueState | 'all' = /\bclosed\b/i.test(text)
+    ? 'closed'
+    : /\ball\b/i.test(text)
+      ? 'all'
+      : 'open'
+  const labels = Array.from(new Set((text.match(PRIORITY_LABEL) ?? []).map(l => l.toUpperCase())))
+  if (/\bbug\b/i.test(text)) labels.push('bug')
+  const write =
+    WRITE_INTENT.test(text) || (AMBIGUOUS_WRITE_INTENT.test(text) && ISSUE_REF.test(text))
+  const query: BacklogQuery = { state, labels, write }
+  if (issueMatch) query.issueNumber = Number(issueMatch[1])
+  return query
+}
+
+/** Dependencies for answering a backlog question from live PM-tool data. */
+export interface BacklogAnswerDeps {
+  backlog: GitHubBacklogApi
+  repo: RepoRef
+  botName: string
+  /**
+   * Optional logger seam. When present, an `unavailable` PM-tool read emits one
+   * diagnostic entry carrying the transport detail so operators can trace
+   * auth/rate-limit/timeout failures; pino redaction keeps credentials out of it.
+   */
+  logger?: Logger
+}
+
+/** Cap on the number of listed items shown in a single reply (boundary). */
+const MAX_LISTED = 15
+
+const DECLINE_WRITE =
+  "I can only read the backlog — writes and sandbox actions aren't available yet. Here's what I found:\n\n"
+
+function repoLabel(repo: RepoRef): string {
+  return `${repo.owner}/${repo.name}`
+}
+
+function backlogError(botName: string): string {
+  return `${botName} couldn't reach the backlog right now. Please try again.`
+}
+
+/** Record one redacted diagnostic entry for an unavailable PM-tool read. */
+function logUnavailable(deps: BacklogAnswerDeps, detail?: string): void {
+  deps.logger?.error({ detail }, 'backlog connector unavailable')
+}
+
+function formatItem(issue: BacklogIssue): string {
+  return `• #${issue.number} — ${issue.title} (${issue.state})`
+}
+
+function formatSingle(issue: BacklogIssue): string {
+  const labels = issue.labels.length > 0 ? ` [${issue.labels.join(', ')}]` : ''
+  return `#${issue.number} — ${issue.title} (${issue.state})${labels}`
+}
+
+/** Describe the assumed filter so an ambiguous question reports what was read. */
+function describeFilter(query: BacklogQuery): string {
+  const parts: string[] = []
+  if (query.state !== 'all') parts.push(query.state)
+  parts.push(...query.labels)
+  return parts.join(' ')
+}
+
+function formatList(issues: BacklogIssue[], query: BacklogQuery): string {
+  const shown = issues.slice(0, MAX_LISTED).map(formatItem)
+  const more = issues.length > MAX_LISTED ? [`…and ${issues.length - MAX_LISTED} more.`] : []
+  const descriptor = describeFilter(query)
+  const plural = issues.length === 1 ? '' : 's'
+  const header = `Found ${issues.length} ${descriptor ? `${descriptor} ` : ''}issue${plural}:`
+  return [header, ...shown, ...more].join('\n')
+}
+
+/**
+ * Answer a backlog question grounded strictly in live PM-tool data: it lists
+ * matching issues (title, number, status), states plainly when nothing matched,
+ * declines the write/sandbox part when asked, and reports an outage without
+ * fabricating items (AC-1..4).
+ */
+export async function answerBacklog(deps: BacklogAnswerDeps, query: BacklogQuery): Promise<string> {
+  const prefix = query.write ? DECLINE_WRITE : ''
+  if (query.issueNumber !== undefined) {
+    const result = await deps.backlog.getIssue(deps.repo, query.issueNumber)
+    if (!result.ok) {
+      logUnavailable(deps, result.detail)
+      return backlogError(deps.botName)
+    }
+    if (result.value === null) {
+      return `${prefix}No issue #${query.issueNumber} found in ${repoLabel(deps.repo)}.`
+    }
+    return prefix + formatSingle(result.value)
+  }
+  const result = await deps.backlog.listIssues(deps.repo, {
+    state: query.state,
+    labels: query.labels,
+  })
+  if (!result.ok) {
+    logUnavailable(deps, result.detail)
+    return backlogError(deps.botName)
+  }
+  if (result.value.length === 0) {
+    return `${prefix}No matching issues found in ${repoLabel(deps.repo)}.`
+  }
+  return prefix + formatList(result.value, query)
+}

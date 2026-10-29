@@ -23,6 +23,10 @@ export const configSchema = z.object({
     channelId: z.string().min(1),
     repo: z.string().min(1),
   }),
+  /** GitHub PM-tool access; the token stays in the service environment. */
+  github: z.object({
+    token: z.string().min(1).optional(),
+  }),
   dbPath: z.string().min(1),
 })
 
@@ -38,6 +42,7 @@ const ENV_KEYS = {
   anthropicModel: 'ANTHROPIC_MODEL',
   channelId: 'LEARNN_TAG_CHANNEL_ID',
   repo: 'LEARNN_TAG_REPO',
+  githubToken: 'GITHUB_TOKEN',
   dbPath: 'DB_PATH',
 } as const
 
@@ -61,6 +66,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     channel: {
       channelId: env[ENV_KEYS.channelId],
       repo: env[ENV_KEYS.repo],
+    },
+    github: {
+      token: env[ENV_KEYS.githubToken],
     },
     dbPath: env[ENV_KEYS.dbPath],
   })
