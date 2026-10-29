@@ -102,6 +102,42 @@ describe('GitLocalCopy.refresh (AC-2)', () => {
   })
 })
 
+describe('GitLocalCopy.refresh authenticates with the current URL (r0-1)', () => {
+  const rotatedUrl = 'https://x-access-token:T2@host/o/n.git'
+
+  // Witness (r0-1-w1): a persisted copy reopened with a rotated token must fetch
+  // against the CURRENT cloneUrl, not the clone-time origin stored in .git/config.
+  // The defect issues `fetch origin`, so the rotated token never reaches git and a
+  // persisted copy can no longer refresh once its clone-time token expires.
+  it('fetches an existing copy against the rotated cloneUrl, never the stored origin', async () => {
+    const dir = await tmp()
+    await mkdir(join(dir, '.git'), { recursive: true })
+    let head = 'sha-old'
+    const { runner, calls } = fakeRunner({
+      'rev-parse': () => ({ exitCode: 0, stdout: head + '\n', stderr: '' }),
+    })
+    const copy = await GitLocalCopy.open({ branch: 'main', cloneUrl: rotatedUrl, dir, git: runner })
+    expect(copy.recordedCommit()).toBe('sha-old') // existing copy => fetch branch runs
+    head = 'sha-new'
+    await copy.refresh('sha-new')
+    expect(calls.some(c => c[0] === 'clone')).toBe(false)
+    expect(calls.some(c => c.includes(rotatedUrl))).toBe(true)
+    expect(copy.recordedCommit()).toBe('sha-new')
+  })
+
+  // Control (r0-1-c1): the absent-copy clone path already carries the current
+  // cloneUrl; it must keep passing (the fix must not regress it).
+  it('clones an absent copy against the current cloneUrl (control, already correct)', async () => {
+    const dir = await tmp()
+    const { runner, calls } = fakeRunner({
+      'rev-parse': () => ({ exitCode: 0, stdout: 'sha-new\n', stderr: '' }),
+    })
+    const copy = await GitLocalCopy.open({ branch: 'main', cloneUrl: rotatedUrl, dir, git: runner })
+    await copy.refresh('sha-new')
+    expect(calls.some(c => c.includes(rotatedUrl))).toBe(true)
+  })
+})
+
 describe('GitLocalCopy.readFile (AC-3, AC-5)', () => {
   it('reads a file read-only from the copy', async () => {
     const dir = await tmp()
