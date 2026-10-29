@@ -16,10 +16,14 @@ export interface BacklogQuery {
 const ISSUE_REF = /(?:#|\bissue\s+)(\d+)/i
 const PRIORITY_LABEL = /\bP[0-2]\b/gi
 // Mutation / sandbox verbs — `close` matches but `closed` does not (word boundary).
-// Ambiguous read verbs ('update', 'run') are excluded: they lead plain read
+// Ambiguous read verbs ('update', 'run') are excluded here: they lead plain read
 // requests ('update me on open issues') that must not trigger the decline note (r0-4).
 const WRITE_INTENT =
   /\b(create|creating|close|closing|delete|deleting|remove|edit|editing|assign|comment|merge|reopen|relabel|execute|deploy|sandbox|write)\b/i
+// Ambiguous write verbs — read on their own ('update me on open issues'), but a
+// genuine write when they target a specific issue ('update #12 to closed'). Paired
+// with the gerund 'updating' since \bupdate\b does not match it (word boundary) (r1-1).
+const AMBIGUOUS_WRITE = /\b(update|updating|run)\b/i
 const BACKLOG_TOPIC = /\b(issue|issues|backlog|project|milestone|ticket|tickets|stories|story)\b/i
 
 /** True when the text looks like a question about the repository's backlog. */
@@ -37,7 +41,8 @@ export function parseBacklogQuery(text: string): BacklogQuery {
       : 'open'
   const labels = Array.from(new Set((text.match(PRIORITY_LABEL) ?? []).map(l => l.toUpperCase())))
   if (/\bbug\b/i.test(text)) labels.push('bug')
-  const query: BacklogQuery = { state, labels, write: WRITE_INTENT.test(text) }
+  const write = WRITE_INTENT.test(text) || (AMBIGUOUS_WRITE.test(text) && ISSUE_REF.test(text))
+  const query: BacklogQuery = { state, labels, write }
   if (issueMatch) query.issueNumber = Number(issueMatch[1])
   return query
 }
