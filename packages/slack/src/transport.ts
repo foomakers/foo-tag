@@ -9,6 +9,7 @@ interface RawBoltEvent {
   channel?: string
   user?: string
   bot_id?: string
+  subtype?: string
   text?: string
   ts?: string
   thread_ts?: string
@@ -35,6 +36,7 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
     ts: raw.ts ?? '',
   }
   if (raw.bot_id !== undefined) base.botId = raw.bot_id
+  if (raw.subtype !== undefined) base.subtype = raw.subtype
   if (raw.thread_ts !== undefined) base.threadTs = raw.thread_ts
   return base
 }

@@ -10,6 +10,8 @@ export interface SlackMessageEvent {
   userId: string
   /** Set when the message was posted by a bot (including this bot). */
   botId?: string
+  /** Slack message subtype when present; `bot_message` marks a bot source. */
+  subtype?: string
   /** Message text, including any `<@USER>` mention markup. */
   text: string
   /** Message timestamp (root ts when not threaded). */
