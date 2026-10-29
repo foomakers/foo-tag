@@ -33,9 +33,19 @@ interface RawIssue {
 
 /** Lower-level request outcome, so a 404 can be told apart from a real failure. */
 type RawResult<T> =
-  | { kind: 'ok'; value: T }
+  | { kind: 'ok'; value: T; next: string | undefined }
   | { kind: 'status'; status: number }
   | { kind: 'thrown'; detail: string }
+
+/** Absolute URL of the next page from a GitHub `Link` header (rel="next"), if any. */
+function parseNextLink(linkHeader: string | null): string | undefined {
+  if (!linkHeader) return undefined
+  for (const part of linkHeader.split(',')) {
+    const match = part.match(/<([^>]+)>\s*;\s*rel="?next"?/)
+    if (match) return match[1]
+  }
+  return undefined
+}
 
 function normalizeState(state: string): IssueState {
   return state === 'closed' ? 'closed' : 'open'
@@ -78,7 +88,7 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
     this.perPage = opts.perPage ?? 100
   }
 
-  private async request<T>(operation: GitHubReadOperation, path: string): Promise<RawResult<T>> {
+  private async request<T>(operation: GitHubReadOperation, url: string): Promise<RawResult<T>> {
     // Defence in depth: only read operations ever reach the network.
     assertReadOperation(operation)
     const headers: Record<string, string> = {
@@ -87,9 +97,13 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
     }
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`
     try {
-      const res = await this.fetchFn(`${this.baseUrl}${path}`, { method: 'GET', headers })
+      const res = await this.fetchFn(url, { method: 'GET', headers })
       if (!res.ok) return { kind: 'status', status: res.status }
-      return { kind: 'ok', value: (await res.json()) as T }
+      return {
+        kind: 'ok',
+        value: (await res.json()) as T,
+        next: parseNextLink(res.headers?.get('link') ?? null),
+      }
     } catch (err) {
       return { kind: 'thrown', detail: String(err) }
     }
@@ -108,24 +122,31 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
       per_page: String(this.perPage),
     })
     if (filter.labels && filter.labels.length > 0) params.set('labels', filter.labels.join(','))
-    const result = await this.request<RawIssue[]>(
-      'listIssues',
-      `${this.repoPath(repo)}/issues?${params.toString()}`,
-    )
-    if (result.kind === 'thrown') return { ok: false, reason: 'unavailable', detail: result.detail }
-    if (result.kind === 'status')
-      return { ok: false, reason: 'unavailable', detail: `HTTP ${result.status}` }
-    if (!Array.isArray(result.value))
-      return { ok: false, reason: 'unavailable', detail: 'unexpected issues payload' }
+    // Follow GitHub's Link `rel="next"` across every page so the count is the
+    // true total, not a single page capped at `per_page`.
+    let url: string | undefined =
+      `${this.baseUrl}${this.repoPath(repo)}/issues?${params.toString()}`
+    const raw: RawIssue[] = []
+    while (url) {
+      const result: RawResult<RawIssue[]> = await this.request<RawIssue[]>('listIssues', url)
+      if (result.kind === 'thrown')
+        return { ok: false, reason: 'unavailable', detail: result.detail }
+      if (result.kind === 'status')
+        return { ok: false, reason: 'unavailable', detail: `HTTP ${result.status}` }
+      if (!Array.isArray(result.value))
+        return { ok: false, reason: 'unavailable', detail: 'unexpected issues payload' }
+      raw.push(...result.value)
+      url = result.next
+    }
     // The issues endpoint also returns pull requests; a backlog answer omits them.
-    const issues = result.value.filter(raw => raw.pull_request === undefined).map(toBacklogIssue)
+    const issues = raw.filter(item => item.pull_request === undefined).map(toBacklogIssue)
     return { ok: true, value: issues }
   }
 
   async getIssue(repo: RepoRef, issueNumber: number): Promise<ConnectorRead<BacklogIssue | null>> {
     const result = await this.request<RawIssue>(
       'getIssue',
-      `${this.repoPath(repo)}/issues/${issueNumber}`,
+      `${this.baseUrl}${this.repoPath(repo)}/issues/${issueNumber}`,
     )
     if (result.kind === 'thrown') return { ok: false, reason: 'unavailable', detail: result.detail }
     if (result.kind === 'status') {
