@@ -27,7 +27,10 @@ export async function main(): Promise<void> {
   const refs: { publisher?: SlackPublisher } = {}
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
     if (!refs.publisher) return
-    await handleMention({ config, inputs, anthropic, publisher: refs.publisher, backlog }, event)
+    await handleMention(
+      { config, inputs, anthropic, publisher: refs.publisher, backlog, logger },
+      event,
+    )
   }
 
   const slack = createSlackApp({ config, rawEvents, process: dispatch })

@@ -1,14 +1,22 @@
-import { createLogger, type AppConfig, type Logger } from '@learnn/shared'
+import type { AppConfig, Logger } from '@learnn/shared'
 import type { GitHubBacklogApi, RepoRef } from '@learnn/connectors'
-import { isBoundChannel, presentAnswer, presentError, type InputStore } from '@learnn/collaboration'
+import {
+  isBoundChannel,
+  presentAnswer,
+  presentError,
+  presentSandboxNeeded,
+  presentMixed,
+  presentClarification,
+  type InputStore,
+} from '@learnn/collaboration'
 import {
   replyThreadTs,
   stripMention,
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
-import { triage } from './triage.js'
-import { answerBacklog } from './backlog.js'
+import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
+import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
@@ -18,8 +26,7 @@ export interface MentionPipelineDeps {
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
-  /** Logger seam threaded into backlog answers; defaults to the shared pino logger. */
-  logger?: Logger
+  logger: Logger
 }
 
 /** Parse the bound channel's `owner/name` repo string into a connector ref. */
@@ -29,27 +36,60 @@ export function parseRepo(repo: string): RepoRef {
   return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
 }
 
-async function composeReply(deps: MentionPipelineDeps, prompt: string): Promise<string> {
-  const decision = triage({ text: prompt })
-  if (decision.kind === 'backlog') {
-    return answerBacklog(
-      {
-        backlog: deps.backlog,
-        repo: parseRepo(deps.config.channel.repo),
-        botName: deps.config.slack.botName,
-        logger: deps.logger ?? createLogger(),
-      },
-      decision.query,
-    )
-  }
+/**
+ * A backlog question is routed deterministically to the PM-tool connector (no
+ * model call); a write part is declined and the read-only portion answered.
+ */
+async function backlogReply(deps: MentionPipelineDeps, prompt: string): Promise<string> {
+  return answerBacklog(
+    {
+      backlog: deps.backlog,
+      repo: parseRepo(deps.config.channel.repo),
+      botName: deps.config.slack.botName,
+      logger: deps.logger,
+    },
+    parseBacklogQuery(prompt),
+  )
+}
+
+/** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
+async function answerText(deps: MentionPipelineDeps, prompt: string): Promise<string | null> {
   const result = await generateReply(deps.anthropic, prompt)
-  return result.ok ? presentAnswer(result.text) : presentError(deps.config.slack.botName)
+  return result.ok ? result.text : null
+}
+
+/** Turn a triage outcome into the thread-reply text (null = post nothing). */
+async function replyFor(
+  deps: MentionPipelineDeps,
+  outcome: TriageOutcome,
+  prompt: string,
+): Promise<string | null> {
+  const botName = deps.config.slack.botName
+  switch (outcome.kind) {
+    case 'bypass':
+      return null // deterministic command: handled elsewhere, triage does not reply
+    case 'clarify':
+      return presentClarification(botName)
+    case 'sandbox-needed':
+      return presentSandboxNeeded(outcome.deferred)
+    case 'notice':
+      return presentError(botName)
+    case 'answer': {
+      const answer = await answerText(deps, prompt)
+      return answer === null ? presentError(botName) : presentAnswer(answer)
+    }
+    case 'mixed': {
+      const answer = await answerText(deps, prompt)
+      return answer === null ? presentError(botName) : presentMixed(answer, outcome.deferred)
+    }
+  }
 }
 
 /**
- * The mention→reply pipeline: bound-channel gate, input registration (dedup
- * collapses a retry), triage (backlog read vs. direct answer), reply, publish.
- * Invoked by the Slack transport for a first-delivery actionable mention.
+ * The mention→triage→reply pipeline: bound-channel gate, input registration
+ * (dedup collapses a retry), model-based triage, then route to the existing
+ * answer path or a "sandbox needed" deferral. No external write, no sandbox is
+ * ever created here (AC-4); deterministic commands bypass triage (AC-3).
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -65,7 +105,23 @@ export async function handleMention(
     text: event.text,
   })
   if (!isNew) return
+
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  const text = await composeReply(deps, prompt)
+  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
+    deps.logger.info(
+      { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
+      'triage decision',
+    )
+    const text = await backlogReply(deps, prompt)
+    await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+    return
+  }
+
+  const outcome = await triageMention({ anthropic: deps.anthropic, logger: deps.logger }, prompt, {
+    eventId: event.eventId,
+  })
+
+  const text = await replyFor(deps, outcome, prompt)
+  if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }
