@@ -1,0 +1,230 @@
+{
+  "$meta": {
+    "pr": "61",
+    "phase": "r2-g1",
+    "base": "b334d106af0add76f35a2aa223641407bff7a0ae",
+    "trailer": "Pair-RED-Snapshot: pr=61; phase=r2-g1; base=b334d106af0add76f35a2aa223641407bff7a0ae; manifest=.pair/red-snapshots/pr-61-r2-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/write-intent-read-noun.red.test.ts"
+    ]
+  },
+  "run": "story-12",
+  "story": "12",
+  "pr": 61,
+  "branch": "feature/US-12-answer-about-the-backlog-from-the",
+  "phase": "r2-g1",
+  "skill": "red-spec",
+  "mode": "repair",
+  "remediationBatchId": "r2",
+  "groupId": "r2-g1",
+  "inputHead": "b334d106af0add76f35a2aa223641407bff7a0ae",
+  "sourceOfTruth": "r1-review-phase finding r1-2 (NEW, introduced by r1-g1-rev2) + the r2-g1-red-verify rejection (attempt 1). r1-2: the disambiguation rule write = WRITE_INTENT || (AMBIGUOUS_WRITE && ISSUE_REF) flips write:true for ANY message pairing the NOUN 'update'/'run' with an issue ref, so pure reads ('give me an update on #12', 'give me a run-down on #12') parse write:true and get the misleading DECLINE_WRITE note — the r0-4 class re-introduced for the issue-ref subset. REPAIR: the validator (r2-g1-red-verify, rowId r2-g1-w-run-read-noun) proved the DEFECT class member 'run' as a read-noun had NO discriminating row — only c3 ('run the migration on #3', a write control) carried 'run'. Re-derived from parseBacklogQuery at base b334d10: parseBacklogQuery('give me a run-down on #12').write === true (false positive via \\brun\\b + ISSUE_REF). This repair adds witness r2-g1-w-run-read-noun covering the 'run' read-noun subset. r0-2 is External (correction lies outside the repository) and is carried.",
+  "fixScope": {
+    "owner": "packages/session",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/backlog.ts"
+    ]
+  },
+  "plan": {
+    "remediationBatchId": "r2",
+    "round": 2,
+    "groups": [
+      {
+        "groupId": "r2-g1",
+        "owner": "packages/session",
+        "mode": "behavioral",
+        "oracle": "parseBacklogQuery",
+        "findings": [
+          "r1-2"
+        ],
+        "allowedPaths": [
+          "packages/session/src/backlog.ts"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": [
+      {
+        "id": "r0-2",
+        "disposition": "External (external:true): STILL OPEN at b334d10. Correction lies OUTSIDE the repository — a credentialed contract test against a real GitHub test account for listIssues/getIssue (cannot be authored here: it would reach the real tracker, refused by the seal's network trap) OR an explicit maintainer waiver of the risk:red DoD gate (card DoD / PR #61 body). Stays blocking until a human dispositions it or a credentialed real-account run proves it green."
+      }
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r1-2",
+      "producer": "parseBacklogQuery write-intent disambiguation `write = WRITE_INTENT.test(text) || (AMBIGUOUS_WRITE.test(text) && ISSUE_REF.test(text))` (packages/session/src/backlog.ts:44, the write= line); AMBIGUOUS_WRITE=/\\b(update|updating|run)\\b/i is generic over both nouns 'update' and 'run'. The AMBIGUOUS_WRITE/ISSUE_REF pairing is the owner of the flag, not the downstream DECLINE_WRITE predicate",
+      "inputs": "the mention-stripped message text pairing the ambiguous verb/noun 'update'/'updating'/'run' with an issue ref ('#12', 'issue 12')",
+      "representations": [
+        "packages/session/src/backlog.ts AMBIGUOUS_WRITE/ISSUE_REF rule in parseBacklogQuery"
+      ],
+      "consumers": [
+        "answerBacklog() DECLINE_WRITE prefix (backlog.ts) — emitted when query.write"
+      ],
+      "classes": [
+        "DEFECT (introduced by r1-g1-rev2): ambiguous verb/noun used as a READ-NOUN with an issue ref — BOTH members of AMBIGUOUS_WRITE's read-noun dimension: 'update' ('give me an update on #12', 'any update on #12?', 'update me on issue 12') AND 'run' ('give me a run-down on #12') -> must be write:false; at base b334d10 the rule flips write:true for both nouns (the false positive). Re-derived at b334d10: parseBacklogQuery('give me a run-down on #12').write === true",
+        "genuine write to preserve (w-4): ambiguous verb governing a state-change on a specific issue — 'update #12 to closed', 'updating #12 to closed' (the 'update' noun) and 'run the migration on #3' (the 'run' noun) -> write:true; passes at base and must keep passing. The 'run' write control (c3) and the 'run' read-noun witness (w-run-read-noun) together force a fix that distinguishes a 'run' read-noun from a genuine 'run' mutation, not a special-case of 'update'",
+        "read-direction narrowing to preserve (w-3): ambiguous verb with no issue ref ('update me on open issues') -> write:false; passes at base and must keep passing"
+      ],
+      "interactions": [
+        "write flag feeds answerBacklog's DECLINE_WRITE prefix (AC-4): an issue-ref read ('give me an update on #12') must be answered WITHOUT the decline note while still returning the #12 line"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r2-g1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('give me an update on #12')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === false",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "'update' is the read-noun here ('an update on #12'), no mutation requested; at base b334d10 AMBIGUOUS_WRITE('update') && ISSUE_REF('#12') flips write:true (RED). The fix must tighten the rule so the verb governs a state-change target."
+    },
+    {
+      "id": "r2-g1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('any update on #12?')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === false",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "'any update on #12?' is a status query, the 'update' noun paired with '#12'; write:true at the base (RED), must be write:false after the fix"
+    },
+    {
+      "id": "r2-g1-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('update me on issue 12')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === false",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "the 'issue N' ref form of the read-noun class; 'update me on issue 12' requests a status, not a mutation. AMBIGUOUS_WRITE('update') && ISSUE_REF('issue 12') -> write:true at the base (RED), must be write:false"
+    },
+    {
+      "id": "r2-g1-w-run-read-noun",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "parseBacklogQuery('give me a run-down on #12')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === false",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "REPAIR (answers r2-g1-red-verify rowId r2-g1-w-run-read-noun). The DEFECT class's 'run' read-noun member had no discriminating row; only c3 ('run the migration on #3', a write) carried 'run'. 'give me a run-down on #12' is a pure read mentioning the 'run' noun ('run-down', \\brun\\b matches across the hyphen) + an issue ref. Re-derived at base b334d10: AMBIGUOUS_WRITE('run') && ISSUE_REF('#12') flips write:true (RED, observed 'expected true to be false'). Paired against write control c3 it forces the fix to distinguish a 'run' read-noun from a genuine 'run' mutation rather than special-casing 'update'."
+    },
+    {
+      "id": "r2-g1-i1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "answerBacklog({backlog(FakeGitHubBacklogApi with #12), repo, botName}, parseBacklogQuery('give me an update on #12'))",
+      "oracle": "answerBacklog (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "reply has NO DECLINE_WRITE note (\"writes and sandbox actions aren't available yet\" absent) AND still answers the read part (#12 line present)",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "the false write flag feeds answerBacklog's DECLINE_WRITE prefix; at the base write:true so the misleading decline note is prefixed on a legitimate read (RED). After the fix write:false -> no prefix, the read is answered cleanly (AC-4 declines only genuine writes)"
+    },
+    {
+      "id": "r2-g1-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "parseBacklogQuery('update #12 to closed')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === true",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "guards that the fix tightens the rule rather than reverting it (w-4): 'update' governing a state-change ('to closed') on #12 is a genuine write; passes at the base and must keep passing"
+    },
+    {
+      "id": "r2-g1-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "parseBacklogQuery('updating #12 to closed')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === true",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "guards the gerund genuine-write class (w-4); 'updating #12 to closed' stays write:true after the fix"
+    },
+    {
+      "id": "r2-g1-c3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "parseBacklogQuery('run the migration on #3')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === true",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "guards the 'run' genuine-write class (w-4); 'run the migration on #3' stays write:true after the fix. Paired with witness r2-g1-w-run-read-noun it is the discriminating pair for the 'run' noun"
+    },
+    {
+      "id": "r2-g1-c4",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "parseBacklogQuery('update me on open issues')",
+      "oracle": "parseBacklogQuery (packages/session/src/__tests__/write-intent-read-noun.red.test.ts)",
+      "expected": "write === false",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "rationale": "guards that the fix does NOT revert the r0-4 narrowing (w-3): 'update' with no issue ref stays a plain read; passes at the base and must keep passing"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:c55b5caea13bf4b22c4c2728553738268fe73ef35d5aa87295b45d4a8fb4acd0",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/write-intent-read-noun.red.test.ts",
+      "observed": "Test Files  1 failed (1); Tests  5 failed | 4 passed (9) — witnesses r2-g1-w1/w2/w3 RED (expected true to be false), r2-g1-w-run-read-noun RED ('give me a run-down on #12' expected true to be false) and interaction r2-g1-i1 RED (reply carried the decline prefix); controls r2-g1-c1/c2/c3 pass (write:true preserved) and c4 passes (write:false narrowing preserved)"
+    }
+  ],
+  "testExempt": false,
+  "changedRows": [
+    "r2-g1-w-run-read-noun"
+  ],
+  "findings": {
+    "received": [
+      "r0-2",
+      "r1-2"
+    ],
+    "covered": [
+      "r1-2"
+    ]
+  },
+  "reconciled": [
+    {
+      "path": "packages/session/src/__tests__/write-intent-read-noun.red.test.ts",
+      "sha256": "sha256:97296c3a2d619508459f3acb0452a0c62bdf53c4910bea4b7c81764721a3fdd5"
+    }
+  ],
+  "preserved": [],
+  "attempt": 2,
+  "status": "red",
+  "acHash": "sha256:1e1a5d19c8c5395af0fe5b2e8e3f40c0c0a98713c344a60e0364cc8f6d8b976e",
+  "inputsDigest": "993b733825093be0",
+  "workflowVersion": "4.0.1",
+  "elapsedMs": 0
+}
