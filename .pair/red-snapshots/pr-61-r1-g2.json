@@ -1,0 +1,135 @@
+{
+  "$meta": {
+    "pr": "61",
+    "phase": "r1-g2",
+    "base": "2d41e2642b39ba13956088b16ff02b3b2fd5ab64",
+    "trailer": "Pair-RED-Snapshot: pr=61; phase=r1-g2; base=2d41e2642b39ba13956088b16ff02b3b2fd5ab64; manifest=.pair/red-snapshots/pr-61-r1-g2.json",
+    "artifacts": [
+      "packages/session/src/__tests__/unavailable-log-redaction.red.test.ts"
+    ]
+  },
+  "run": "story-12",
+  "story": "12",
+  "pr": 61,
+  "branch": "feature/US-12-answer-about-the-backlog-from-the",
+  "phase": "r1-g2",
+  "skill": "red-spec",
+  "mode": "remediation",
+  "remediationBatchId": "r1",
+  "inputHead": "2d41e2642b39ba13956088b16ff02b3b2fd5ab64",
+  "sourceOfTruth": "r0-review-phase finding r0-1 (round 1, group r1-g2)",
+  "groupId": "r1-g2",
+  "fixScope": {
+    "owner": "packages/session",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/backlog.ts",
+      "packages/session/src/pipeline.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "answerBacklog error branch (packages/session/src/backlog.ts) — the two `if (!result.ok) return backlogError(...)` arms (single-issue and listing); finding cites backlog.ts:60, the listing arm",
+      "inputs": "BacklogAnswerDeps (backlog seam + the createLogger seam to be threaded) and a BacklogQuery; the connector returns a typed `{ ok:false, reason:'unavailable', detail }` (e.g. 'HTTP 503', 'HTTP 401')",
+      "representations": [
+        "packages/session/src/backlog.ts answerBacklog error branch + the logger field on BacklogAnswerDeps",
+        "packages/session/src/pipeline.ts (threads createLogger() from @learnn/shared into the deps passed to answerBacklog)"
+      ],
+      "consumers": [
+        "operators reading the pino log for an auth/rate-limit/timeout diagnostic trace",
+        "the Slack user, who still receives the unchanged friendly backlogError reply"
+      ],
+      "classes": [
+        "listIssues unavailable -> exactly one redacted log entry carrying the transport detail",
+        "getIssue (single-issue) unavailable -> exactly one redacted log entry carrying the transport detail",
+        "successful read -> no error/unavailable log entry (no log spam on the happy path)",
+        "any emitted entry never carries a bearer token or Authorization header (pino redaction, risk:red credential path)"
+      ],
+      "interactions": [
+        "unavailable result -> friendly backlogError reply is returned AND one log entry is emitted: the user-facing behaviour is unchanged while the diagnostic trace is added"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r1-g2-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "answerBacklog(deps{logger spy, backlog->listIssues unavailable detail 'HTTP 503'}, parseBacklogQuery('show open issues'))",
+      "oracle": "mention-pipeline logger spy (packages/session/src/__tests__/unavailable-log-redaction.red.test.ts)",
+      "expected": "exactly one log entry recorded, carrying 'HTTP 503'; friendly reply still returned",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/unavailable-log-redaction.red.test.ts",
+      "rationale": "at the base answerBacklog returns the friendly reply but emits no log line at all — the listing error arm records zero entries"
+    },
+    {
+      "id": "r1-g2-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "answerBacklog(deps{logger spy, backlog->getIssue unavailable detail 'HTTP 401'}, parseBacklogQuery('what is issue #12'))",
+      "oracle": "mention-pipeline logger spy (packages/session/src/__tests__/unavailable-log-redaction.red.test.ts)",
+      "expected": "exactly one log entry recorded, carrying 'HTTP 401'; friendly reply still returned",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/unavailable-log-redaction.red.test.ts",
+      "rationale": "the single-issue error arm (backlog.ts) is equally silent at the base — zero entries — so both arms need the seam, not only the listing one the finding cited"
+    },
+    {
+      "id": "r1-g2-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "answerBacklog(deps{logger spy, backlog->listIssues ok with one issue}, parseBacklogQuery('show open issues'))",
+      "oracle": "mention-pipeline logger spy (packages/session/src/__tests__/unavailable-log-redaction.red.test.ts)",
+      "expected": "zero log entries; the issue is listed in the reply",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/unavailable-log-redaction.red.test.ts",
+      "rationale": "guards the fix against logging on the happy path — the error-branch log must not fire on a successful read"
+    },
+    {
+      "id": "r1-g2-b1",
+      "kind": "boundary",
+      "baseline": "pass",
+      "condition": "answerBacklog(deps{logger spy, backlog->listIssues unavailable detail 'HTTP 503 rate limited'}, parseBacklogQuery('show open issues')); inspect every emitted entry",
+      "oracle": "mention-pipeline logger spy (packages/session/src/__tests__/unavailable-log-redaction.red.test.ts)",
+      "expected": "no emitted entry matches /Bearer\\s+\\S+/i or contains 'Authorization'",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/unavailable-log-redaction.red.test.ts",
+      "rationale": "redaction obligation on a risk:red credential path — vacuously held at the base (no entry) and a real guard after the fix: the fix must log the transport detail only, never the token/headers"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/unavailable-log-redaction.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:9b60b1637b6823670bd8e79637ef02973905482986675928c5c1ba5d6f93f2c9",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/unavailable-log-redaction.red.test.ts",
+      "observed": "Test Files 1 failed (1); Tests 2 failed | 2 passed (4) — witnesses r1-g2-w1/w2 RED (expected [] to have length 1 but got 0); controls r1-g2-c1/b1 pass"
+    }
+  ],
+  "testExempt": false,
+  "findings": {
+    "received": [
+      "r0-1"
+    ],
+    "covered": [
+      "r0-1"
+    ]
+  },
+  "reconciled": [],
+  "preserved": [],
+  "attempt": 1,
+  "status": "red",
+  "acHash": "sha256:1e1a5d19c8c5395af0fe5b2e8e3f40c0c0a98713c344a60e0364cc8f6d8b976e",
+  "inputsDigest": "993b733825093be0",
+  "workflowVersion": "4.0.1",
+  "elapsedMs": 0
+}
