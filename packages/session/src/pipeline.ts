@@ -1,4 +1,4 @@
-import type { AppConfig } from '@learnn/shared'
+import { createLogger, type AppConfig, type Logger } from '@learnn/shared'
 import type { GitHubBacklogApi, RepoRef } from '@learnn/connectors'
 import { isBoundChannel, presentAnswer, presentError, type InputStore } from '@learnn/collaboration'
 import {
@@ -18,6 +18,8 @@ export interface MentionPipelineDeps {
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
+  /** Logger seam threaded into backlog answers; defaults to the shared pino logger. */
+  logger?: Logger
 }
 
 /** Parse the bound channel's `owner/name` repo string into a connector ref. */
@@ -35,6 +37,7 @@ async function composeReply(deps: MentionPipelineDeps, prompt: string): Promise<
         backlog: deps.backlog,
         repo: parseRepo(deps.config.channel.repo),
         botName: deps.config.slack.botName,
+        logger: deps.logger ?? createLogger(),
       },
       decision.query,
     )

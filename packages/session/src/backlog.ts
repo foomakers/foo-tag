@@ -1,4 +1,5 @@
 import type { BacklogIssue, GitHubBacklogApi, IssueState, RepoRef } from '@learnn/connectors'
+import type { Logger } from '@learnn/shared'
 
 /** A parsed backlog question: a specific issue, or a filtered listing. */
 export interface BacklogQuery {
@@ -46,6 +47,12 @@ export interface BacklogAnswerDeps {
   backlog: GitHubBacklogApi
   repo: RepoRef
   botName: string
+  /**
+   * Optional logger seam. When present, an `unavailable` PM-tool read emits one
+   * diagnostic entry carrying the transport detail so operators can trace
+   * auth/rate-limit/timeout failures; pino redaction keeps credentials out of it.
+   */
+  logger?: Logger
 }
 
 /** Cap on the number of listed items shown in a single reply (boundary). */
@@ -60,6 +67,11 @@ function repoLabel(repo: RepoRef): string {
 
 function backlogError(botName: string): string {
   return `${botName} couldn't reach the backlog right now. Please try again.`
+}
+
+/** Record one redacted diagnostic entry for an unavailable PM-tool read. */
+function logUnavailable(deps: BacklogAnswerDeps, detail?: string): void {
+  deps.logger?.error({ detail }, 'backlog connector unavailable')
 }
 
 function formatItem(issue: BacklogIssue): string {
@@ -98,7 +110,10 @@ export async function answerBacklog(deps: BacklogAnswerDeps, query: BacklogQuery
   const prefix = query.write ? DECLINE_WRITE : ''
   if (query.issueNumber !== undefined) {
     const result = await deps.backlog.getIssue(deps.repo, query.issueNumber)
-    if (!result.ok) return backlogError(deps.botName)
+    if (!result.ok) {
+      logUnavailable(deps, result.detail)
+      return backlogError(deps.botName)
+    }
     if (result.value === null) {
       return `${prefix}No issue #${query.issueNumber} found in ${repoLabel(deps.repo)}.`
     }
@@ -108,7 +123,10 @@ export async function answerBacklog(deps: BacklogAnswerDeps, query: BacklogQuery
     state: query.state,
     labels: query.labels,
   })
-  if (!result.ok) return backlogError(deps.botName)
+  if (!result.ok) {
+    logUnavailable(deps, result.detail)
+    return backlogError(deps.botName)
+  }
   if (result.value.length === 0) {
     return `${prefix}No matching issues found in ${repoLabel(deps.repo)}.`
   }
