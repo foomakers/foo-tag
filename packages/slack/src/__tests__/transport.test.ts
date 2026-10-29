@@ -116,3 +116,23 @@ describe('createSlackApp mention delivery (finding r0-1)', () => {
     db.close()
   })
 })
+
+describe('normalizeEvent carries subtype across the boundary (AC-1)', () => {
+  it('does not reply to a mention whose only bot signal is subtype bot_message (AC-1)', async () => {
+    const { publisher, db, fake } = setup()
+    await dispatchAppMention(
+      fake,
+      { ...MENTION_RAW, subtype: 'bot_message' },
+      { team_id: 'T1', event_id: 'Ev_APP' },
+    )
+    expect(publisher.replies.length).toBe(0)
+    db.close()
+  })
+
+  it('replies to a human mention carrying no subtype (control, AC-3)', async () => {
+    const { publisher, db, fake } = setup()
+    await dispatchAppMention(fake, MENTION_RAW, { team_id: 'T1', event_id: 'Ev_APP' })
+    expect(publisher.replies.length).toBe(1)
+    db.close()
+  })
+})
