@@ -20,10 +20,14 @@ const PRIORITY_LABEL = /\bP[0-2]\b/gi
 // requests ('update me on open issues') that must not trigger the decline note (r0-4).
 const WRITE_INTENT =
   /\b(create|creating|close|closing|delete|deleting|remove|edit|editing|assign|comment|merge|reopen|relabel|execute|deploy|sandbox|write)\b/i
-// Ambiguous write verbs — read on their own ('update me on open issues'), but a
-// genuine write when they target a specific issue ('update #12 to closed'). Paired
-// with the gerund 'updating' since \bupdate\b does not match it (word boundary) (r1-1).
-const AMBIGUOUS_WRITE = /\b(update|updating|run)\b/i
+// Ambiguous verbs are a genuine write only when they govern a mutation: 'update'/
+// 'updating' driving a state change ('… to closed/open') or 'run' heading an
+// imperative action ('run the migration'). Read-noun uses ('an update on #12',
+// 'any update on #12?', 'update me on …', 'a run-down on #12') carry no such target
+// and stay plain reads even paired with an issue ref (r1-2). The gerund 'updating'
+// is listed since \bupdate\b does not match it (word boundary) (r1-1).
+const AMBIGUOUS_WRITE_INTENT =
+  /\b(?:update|updating)\b.*\bto\s+(?:open|closed|done|in[- ]?progress)\b|\brun\s+the\s+\w+/i
 const BACKLOG_TOPIC = /\b(issue|issues|backlog|project|milestone|ticket|tickets|stories|story)\b/i
 
 /** True when the text looks like a question about the repository's backlog. */
@@ -41,7 +45,8 @@ export function parseBacklogQuery(text: string): BacklogQuery {
       : 'open'
   const labels = Array.from(new Set((text.match(PRIORITY_LABEL) ?? []).map(l => l.toUpperCase())))
   if (/\bbug\b/i.test(text)) labels.push('bug')
-  const write = WRITE_INTENT.test(text) || (AMBIGUOUS_WRITE.test(text) && ISSUE_REF.test(text))
+  const write =
+    WRITE_INTENT.test(text) || (AMBIGUOUS_WRITE_INTENT.test(text) && ISSUE_REF.test(text))
   const query: BacklogQuery = { state, labels, write }
   if (issueMatch) query.issueNumber = Number(issueMatch[1])
   return query
