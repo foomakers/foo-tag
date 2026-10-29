@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '../pipeline.js'
-import { FakeAnthropicClient } from '../test-utils/index.js'
+import { scriptCoordinator } from '../test-utils/index.js'
+
+const logger = createLogger('silent')
 
 /**
  * End-to-end contract over transport + pipeline on one shared database: a mention
@@ -21,9 +24,12 @@ describe('mention→reply flow contract', () => {
     const rawEvents = new SqliteRawEventStore(db)
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
-    const anthropic = new FakeAnthropicClient({ reply: 'the answer' })
+    const anthropic = scriptCoordinator({
+      verdict: { verdict: 'answerable', confidence: 'high' },
+      answer: 'the answer',
+    })
     const process = (event: SlackMessageEvent): Promise<void> =>
-      handleMention({ config, inputs, anthropic, publisher }, event)
+      handleMention({ config, inputs, anthropic, publisher, logger }, event)
     const deliver = (event: SlackMessageEvent): Promise<void> =>
       receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
     return { deliver, publisher }

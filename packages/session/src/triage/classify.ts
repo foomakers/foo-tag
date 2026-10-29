@@ -1,0 +1,91 @@
+import { type AnthropicClient } from '../coordinator.js'
+
+export type Confidence = 'high' | 'low'
+
+/**
+ * The coordinator's triage verdict. `error` is a failed/timed-out model call,
+ * kept distinct from `needs-sandbox` so the router can post a graceful notice
+ * instead of a deferral (edge case: coordinator failure, read-only posture).
+ */
+export type Classification =
+  | { kind: 'answerable'; confidence: Confidence }
+  | { kind: 'needs-sandbox'; confidence: Confidence; deferred: string }
+  | { kind: 'mixed'; confidence: Confidence; deferred: string }
+  | { kind: 'error' }
+
+/** What the bot cannot do read-only, when the model names nothing specific. */
+const DEFAULT_DEFERRED =
+  'work beyond read-only answering (e.g. code changes, running a repository skill, or writes to external tools)'
+
+const CLASSIFY_PROMPT = (mention: string): string =>
+  [
+    'You are the triage step of a read-only assistant. Classify the request as one of:',
+    '- "answerable": fully answerable read-only from the GitHub API, the PM tool, or a local repository copy;',
+    '- "needs-sandbox": needs work beyond read-only answering (code changes, running a skill, writes to external tools);',
+    '- "mixed": one part is answerable read-only and another part needs a sandbox.',
+    'Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"}.',
+    'If you cannot classify confidently, use confidence "low".',
+    '',
+    `Request: ${mention}`,
+  ].join('\n')
+
+/**
+ * Model-based triage classifier (Session coordinator). Calls the Anthropic
+ * coordinator directly, bounds it with a timeout, and fails closed: an
+ * ambiguous/low-confidence answerable verdict becomes `needs-sandbox`, an
+ * unparseable response becomes `needs-sandbox`, and a failed/timed-out call
+ * becomes `error`. Pure decision — no answering, no sandbox, no writes.
+ */
+export async function classifyMention(
+  client: AnthropicClient,
+  mention: string,
+  timeoutMs = 10_000,
+): Promise<Classification> {
+  let raw: string
+  try {
+    raw = await withTimeout(client.complete(CLASSIFY_PROMPT(mention)), timeoutMs)
+  } catch {
+    return { kind: 'error' }
+  }
+  return parseVerdict(raw)
+}
+
+function parseVerdict(raw: string): Classification {
+  const parsed = extractJson(raw)
+  if (parsed === null)
+    return { kind: 'needs-sandbox', confidence: 'low', deferred: DEFAULT_DEFERRED }
+
+  const verdict = String(parsed['verdict'] ?? '').toLowerCase()
+  const confidence: Confidence =
+    String(parsed['confidence'] ?? 'low').toLowerCase() === 'high' ? 'high' : 'low'
+  const named = parsed['deferred']
+  const deferred =
+    typeof named === 'string' && named.trim() !== '' ? named.trim() : DEFAULT_DEFERRED
+
+  // Answerable holds only at high confidence; anything else fails closed.
+  if (verdict === 'answerable' && confidence === 'high') return { kind: 'answerable', confidence }
+  if (verdict === 'mixed') return { kind: 'mixed', confidence, deferred }
+  return { kind: 'needs-sandbox', confidence, deferred }
+}
+
+/** Extract the first JSON object from a model response, tolerant of surrounding prose. */
+function extractJson(raw: string): Record<string, unknown> | null {
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start === -1 || end === -1 || end < start) return null
+  try {
+    const value: unknown = JSON.parse(raw.slice(start, end + 1))
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('coordinator timeout')), ms)
+    timer.unref?.()
+  })
+  return Promise.race([promise.finally(() => clearTimeout(timer)), timeout])
+}

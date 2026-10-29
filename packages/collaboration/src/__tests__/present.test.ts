@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { presentAnswer, presentError } from '../present.js'
+import {
+  presentAnswer,
+  presentError,
+  presentSandboxNeeded,
+  presentMixed,
+  presentClarification,
+} from '../present.js'
 
 describe('presentation', () => {
   it('trims the generated answer', () => {
@@ -10,5 +16,22 @@ describe('presentation', () => {
     const msg = presentError('learnn-tag')
     expect(msg).toContain('learnn-tag')
     expect(msg).not.toContain('Error')
+  })
+
+  it('names the deferred work and states nothing was created in a sandbox-needed reply', () => {
+    const msg = presentSandboxNeeded('running a repository skill')
+    expect(msg).toContain('running a repository skill')
+    expect(msg).toContain("haven't created one")
+  })
+
+  it('combines the read-only answer with the deferred part for a mixed reply', () => {
+    const msg = presentMixed('  the README  ', 'open a PR')
+    expect(msg).toContain('the README')
+    expect(msg).toContain('open a PR')
+    expect(msg).not.toMatch(/ {2}the README/)
+  })
+
+  it('asks for more detail in a clarification reply', () => {
+    expect(presentClarification('learnn-tag')).toContain('learnn-tag')
   })
 })
