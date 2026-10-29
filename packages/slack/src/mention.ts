@@ -7,11 +7,7 @@ export function detectMention(text: string, botUserId: string): boolean {
 
 /** True when the event comes from any bot or from this bot itself — ignore those. */
 export function isFromBotOrSelf(event: SlackMessageEvent, botUserId: string): boolean {
-  return (
-    event.botId !== undefined ||
-    event.subtype === 'bot_message' ||
-    event.userId === botUserId
-  )
+  return event.botId !== undefined || event.subtype === 'bot_message' || event.userId === botUserId
 }
 
 /** True when the event is an actionable mention: a human mentioning this bot. */
