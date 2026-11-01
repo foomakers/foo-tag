@@ -11,4 +11,12 @@ export {
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
+  presentSkillUnavailable,
+  presentSkillList,
 } from './present.js'
+export {
+  parseSkillCommand,
+  resolveRun,
+  type SkillCommand,
+  type RunnableLike,
+} from './skill-command.js'

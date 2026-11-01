@@ -26,3 +26,14 @@ export function presentMixed(answer: string, deferred: string): string {
 export function presentClarification(botName: string): string {
   return `${botName} needs a bit more detail — what would you like help with?`
 }
+
+/** In-thread presentation of an unavailable skill: the name is unknown/invalid, nothing ran (AC-3). */
+export function presentSkillUnavailable(skill: string): string {
+  return `Skill \`${skill}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
+}
+
+/** In-thread presentation of the runnable skill list, or a none-available notice. */
+export function presentSkillList(names: readonly string[]): string {
+  if (names.length === 0) return 'No runnable skills are available in this repository.'
+  return `Runnable skills:\n${names.map(name => `• \`${name}\``).join('\n')}`
+}
