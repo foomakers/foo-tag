@@ -1,0 +1,148 @@
+{
+  "$meta": {
+    "pr": "70",
+    "phase": "r1-g1",
+    "base": "15771530603159f32b80b858df55be3a21ddb388",
+    "trailer": "Pair-RED-Snapshot: pr=70; phase=r1-g1; base=15771530603159f32b80b858df55be3a21ddb388; manifest=.pair/red-snapshots/pr-70-r1-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/stop-resume.pipeline.red.test.ts"
+    ]
+  },
+  "run": "story-28",
+  "story": 28,
+  "pr": 70,
+  "branch": "feature/US-28-stop-and-resume",
+  "phase": "r1-g1",
+  "skill": "red-spec",
+  "mode": "remediation",
+  "attempt": 1,
+  "remediationBatchId": "r1",
+  "inputHead": "15771530603159f32b80b858df55be3a21ddb388",
+  "sourceOfTruth": "finding r0-1 (r0-review-phase): the stop/resume kill-switch is never reached from the production thread entry point (handleMention); parse/authorize/stop/resume/revoke and the present* messages are referenced only by their own modules, index re-exports and the test-local handle(). Authority: session.md (block set, one active run per job, revoke-first/fail-closed) + collaboration.md (thread command grammar; commands authorized by Slack user id).",
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "packages/session (handleMention pipeline)",
+        "mode": "behavioral",
+        "findings": [
+          "r0-1"
+        ],
+        "allowedPaths": [
+          "packages/session/src/pipeline.ts",
+          "packages/session/src/index.ts",
+          "packages/session/src/stop-resume.ts",
+          "apps/service/src/main.ts",
+          "packages/shared/src/config.ts",
+          "packages/shared/src/index.ts"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "fixScope": {
+    "owner": "packages/session (handleMention pipeline)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/pipeline.ts",
+      "packages/session/src/index.ts",
+      "packages/session/src/stop-resume.ts",
+      "apps/service/src/main.ts",
+      "packages/shared/src/config.ts",
+      "packages/shared/src/index.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "handleMention (packages/session/src/pipeline.ts) — the mention→triage→reply pipeline that owns thread-command routing. The thread command dispatch (parse → authorize → stop/resume → revoke → confirm) must live here, not only in a test-local handle().",
+      "inputs": [
+        "SlackMessageEvent { userId, text, channelId, ts/threadTs }",
+        "MentionPipelineDeps extended with: a per-thread job store (get/set JobState by threadTs), an execution RunCapabilityStore, and the command allowlist (Slack user ids)"
+      ],
+      "representations": [
+        "canonical source: packages/session/src/pipeline.ts (handleMention + MentionPipelineDeps)",
+        "re-export surface: packages/session/src/index.ts",
+        "composition root (end-to-end wiring): apps/service/src/main.ts",
+        "allowlist config source: packages/shared/src/config.ts + packages/shared/src/index.ts"
+      ],
+      "consumers": [
+        "collaboration: parseThreadCommand, isCommandAuthorized, presentStopConfirmed/presentResumeConfirmed/presentResumeStillBlocked/presentNothingToResume/presentJobClosed/presentAlreadyStopped/presentUnauthorizedCommand",
+        "session: stopJob, resumeJob (JobState block semantics)",
+        "execution: revokeRun(runId, RunCapabilityStore) (revoke-first, fail-closed)"
+      ],
+      "classes": [
+        "authorized stop with an active run → revoke capability+grants, add manual_stop, keep queued inputs, post stop confirmation",
+        "authorized resume with manual_stop present → remove only manual_stop, post resume confirmation",
+        "unauthorized thread command → refuse in the production path, no revoke, no state change, post unauthorized message",
+        "non-command mention text → unchanged triage/answer path (boundary; covered by the existing pipeline tests, not re-asserted here)"
+      ],
+      "interactions": [
+        "authorized stop is the smallest cross-product that proves the wiring: dispatch (parse+authorize) × execution revoke × session block × thread confirmation, driven through production handleMention rather than a test-local handle()"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r0-1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "file": "packages/session/src/__tests__/stop-resume.pipeline.red.test.ts",
+      "condition": "an allowlisted user posts `stop` in a bound thread with one active run, driven through production handleMention",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/stop-resume.pipeline.red.test.ts",
+      "expected": "execution.isCapabilityValid('run-1') === false, grants gone, job.blocks contains 'manual_stop', queuedInputs preserved (['q1']), last thread reply === presentStopConfirmed()",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "the discriminating witness: proves the capability is actually revoked and the block added through the real pipeline, not merely a confirmation posted — the exact sham the finding warns against."
+    },
+    {
+      "id": "r0-1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "file": "packages/session/src/__tests__/stop-resume.pipeline.red.test.ts",
+      "condition": "an allowlisted user posts `resume` in a bound thread whose job carries manual_stop, driven through production handleMention",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/stop-resume.pipeline.red.test.ts",
+      "expected": "job.blocks no longer contains 'manual_stop', last thread reply === presentResumeConfirmed()",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "covers the resume branch of the dispatch; red at base because resume also falls through to triage."
+    },
+    {
+      "id": "r0-1-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "file": "packages/session/src/__tests__/stop-resume.pipeline.red.test.ts",
+      "condition": "an unauthorized user posts `stop`, driven through production handleMention",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/stop-resume.pipeline.red.test.ts",
+      "expected": "execution.isCapabilityValid('run-1') === true (no revoke), job unchanged, last thread reply === presentUnauthorizedCommand()",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "proves authorization is enforced in the production path (not the test-local handle()); red at base, which routes `stop` to triage and posts an answer instead."
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/stop-resume.pipeline.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:f56151a68cff29eafd15fcb1283cdd9cd0b7bdbdb2556a18c9c4d241e1836b12",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/stop-resume.pipeline.red.test.ts",
+      "observed": "Tests 3 failed (3) at base 15771530: r0-1-w1 expected true to be false (isCapabilityValid('run-1') still valid — never revoked); r0-1-w2 [ 'manual_stop' ] not to include 'manual_stop' (resume ignored); r0-1-w3 'the answer' !== presentUnauthorizedCommand() (routed to triage instead of refused)."
+    }
+  ],
+  "testExempt": false,
+  "findings": {
+    "received": [
+      "r0-1"
+    ],
+    "covered": [
+      "r0-1"
+    ]
+  },
+  "reconciled": [],
+  "preserved": []
+}
