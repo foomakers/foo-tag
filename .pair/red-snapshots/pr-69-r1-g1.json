@@ -1,0 +1,133 @@
+{
+  "$meta": {
+    "pr": "69",
+    "phase": "r1-g1",
+    "base": "fe905cc509f3678df9382168adbd849046deeaeb",
+    "trailer": "Pair-RED-Snapshot: pr=69; phase=r1-g1; base=fe905cc509f3678df9382168adbd849046deeaeb; manifest=.pair/red-snapshots/pr-69-r1-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/run-skill.integration.test.ts"
+    ]
+  },
+  "run": "story-27",
+  "story": "27",
+  "pr": 69,
+  "branch": "feature/US-27-run-skill-runs-a-repository-skill",
+  "phase": "r1-g1",
+  "skill": "red-spec",
+  "mode": "remediation",
+  "remediationBatchId": "r1",
+  "groupId": "r1-g1",
+  "inputHead": "fe905cc509f3678df9382168adbd849046deeaeb",
+  "inputsDigest": "4c8989dd485ab3ed",
+  "sourceOfTruth": "packages/session/src/triage/route.ts (triageMention) — the routing surface that owns AC-1's no-triage property; packages/session/src/__tests__/run-skill.integration.test.ts (the vacuous DoD assertion under repair)",
+  "fixScope": {
+    "owner": "session no-triage integration guard",
+    "mode": "test",
+    "allowedPaths": []
+  },
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "triageMention (packages/session/src/triage/route.ts): its decide() bypasses the model for a deterministic `run`/`skills` command via isDeterministicCommand, and otherwise calls classifyMention -> anthropic.complete. Production is correct; the defect is the integration test's vacuous no-triage assertion.",
+      "inputs": [
+        "a stripped mention text",
+        "an AnthropicClient spy recording every complete() call in .prompts",
+        "`run refine: story 13` (deterministic command) vs free-text non-command (the real model alternative)"
+      ],
+      "representations": [
+        "test source packages/session/src/__tests__/run-skill.integration.test.ts (vacuous assertions removed at former :50 and :81)",
+        "no generated assets, no dataset/installed copy"
+      ],
+      "consumers": [
+        "handleMention (packages/session/src/pipeline.ts) composes triageMention",
+        "DoD AC-1 (no model triage) integration proof"
+      ],
+      "classes": [
+        "deterministic `run <skill>:` command -> outcome kind=bypass, model NOT consulted (spy.prompts empty)",
+        "non-command free-text mention -> model IS consulted (spy.prompts non-empty)"
+      ],
+      "interactions": [
+        "same spy instance across both calls: the divergence (0 prompts on `run`, >0 on free-text) is what makes the no-triage assertion discriminating rather than vacuous"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r1-g1-w1",
+      "kind": "witness",
+      "file": "packages/session/src/__tests__/run-skill.integration.test.ts",
+      "baseline": "pass",
+      "condition": "triageMention({anthropic: spy, logger}, 'run refine: story 13', {eventId:'E1'}) over the real producer",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/run-skill.integration.test.ts",
+      "expected": "outcome.kind === 'bypass' AND spy.prompts === []; PASSES against current source, and FAILS against an injected regression where isDeterministicCommand no longer matches `run` (outcome becomes 'sandbox-needed' and spy records the classify prompt)",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "mode: test guard-strength — production already bypasses triage; this witness fails only when `run` is routed through the model. Discriminance proven via an isolated copy of the triage module with the gate regression injected (probe)."
+    },
+    {
+      "id": "r1-g1-c1",
+      "kind": "control",
+      "file": "packages/session/src/__tests__/run-skill.integration.test.ts",
+      "baseline": "pass",
+      "condition": "triageMention({anthropic: spy, logger}, 'what is the status of the release?', {eventId:'E2'}) on the SAME spy",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/run-skill.integration.test.ts",
+      "expected": "spy.prompts.length > 0 — the model IS consulted on free-text; this is the positive case that makes the no-triage assertion non-vacuous",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "a model call is demonstrably a real alternative on this routing surface, which the former assertion (a spy never injected into handleSkillCommand) never established."
+    },
+    {
+      "id": "r1-g1-i1",
+      "kind": "interaction",
+      "file": "packages/session/src/__tests__/run-skill.integration.test.ts",
+      "baseline": "pass",
+      "condition": "both calls above share one spy within one test case",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/run-skill.integration.test.ts",
+      "expected": "0 prompts after the `run` call, >0 prompts after the free-text call — the no-triage property discriminates `run` from a request the model would handle",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "the cross-product of the two classes on a shared spy is the minimal evidence that no-triage is a checked property, not proven by construction alone."
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/run-skill.integration.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:92de1076dd964694cf30225d25cb3bc1b2ffd86692e3d52743d58de36fc7d251",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/run-skill.integration.test.ts",
+      "observed": "Test Files 1 passed (1); Tests 3 passed (3) — the no-triage guard and its free-text control are green against the current (correct) source"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "remediationBatchId": "r1",
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "session no-triage integration guard",
+        "mode": "test",
+        "allowedPaths": [],
+        "findings": [
+          "r0-1"
+        ],
+        "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/run-skill.integration.test.ts",
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "reconciled": [],
+  "preserved": [],
+  "findings": {
+    "received": [
+      "r0-1"
+    ],
+    "covered": [
+      "r0-1"
+    ]
+  }
+}

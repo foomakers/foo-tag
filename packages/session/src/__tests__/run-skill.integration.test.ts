@@ -2,15 +2,18 @@ import { describe, it, expect } from 'vitest'
 import { loadSkills } from '@learnn/execution'
 import { InMemoryCloneSkillReader, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { handleSkillCommand, SandboxSkillExecutor } from '../skills/dispatch.js'
+import { triageMention } from '../triage/index.js'
 import { RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { FakeAnthropicClient } from '../test-utils/fake-anthropic.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
 
 /**
  * End-to-end-ish proof over loader → validator → command → dispatch against a
- * fake provider/executor, asserting a clone skill runs on `run <skill>: …` with
- * NO model triage (AC-1, DoD integration test). The model client is a spy that
- * records every call; the assertion is that it is never called on `run`.
+ * fake provider/executor, asserting a clone skill runs on `run <skill>: …`
+ * (AC-1, DoD integration test). `handleSkillCommand` carries no model surface,
+ * so the no-triage property (AC-1) is proven where a model call is a REAL
+ * alternative — the mention routing surface `triageMention` — below, not by a
+ * spy this dispatch never injects.
  */
 const manifest = (name: string): string =>
   `---\nname: ${name}\ndescription: the ${name} skill\n---\nbody`
@@ -24,7 +27,6 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
       new InMemoryCloneSkillReader({ '.agents/skills': { refine: manifest('refine') } }),
     )
     const provider = new InMemoryFakeSandboxProvider()
-    const triageSpy = new FakeAnthropicClient() // records any call in `.prompts`
     const publisher = new RecordingPublisher()
 
     const run = handleSkillCommand(
@@ -46,8 +48,6 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
     // The skill actually ran in the session executor…
     expect(provider.startedChannels).toEqual(['C1'])
     expect(publisher.replies[0].text).toContain('echo: story 13')
-    // …and the model was never consulted — triage was bypassed.
-    expect(triageSpy.prompts).toEqual([])
   })
 
   it('excludes an invalid clone skill and refuses to run it (AC-2 + AC-3)', async () => {
@@ -60,7 +60,6 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
     expect(skills.errors.map(e => e.skill)).toEqual(['broken'])
 
     const provider = new InMemoryFakeSandboxProvider()
-    const triageSpy = new FakeAnthropicClient()
     const publisher = new RecordingPublisher()
 
     const handled = await handleSkillCommand(
@@ -78,6 +77,29 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
     expect(handled).toBe(true)
     expect(provider.startedChannels).toEqual([]) // nothing ran
     expect(publisher.replies[0].text).toContain('broken')
-    expect(triageSpy.prompts).toEqual([])
+  })
+})
+
+describe('AC-1 no model triage, proven where a model call is a real alternative', () => {
+  // The routing surface `triageMention` is the one place a `run` command and a
+  // free-text mention diverge: the first must bypass the model, the second must
+  // consult it. Asserting on the SAME spy across both makes "no triage" a
+  // discriminating property — it fails the moment `run` is routed through triage.
+  it('bypasses the model on `run`, yet consults it on free-text (same spy)', async () => {
+    const spy = new FakeAnthropicClient()
+    const logger = recordingLogger().logger
+
+    const runOutcome = await triageMention({ anthropic: spy, logger }, 'run refine: story 13', {
+      eventId: 'E1',
+    })
+    expect(runOutcome.kind).toBe('bypass')
+    expect(spy.prompts).toEqual([]) // the model was NOT consulted for `run`
+
+    // Control: a free-text mention DOES reach the model on this very spy —
+    // proving the no-triage assertion above is not vacuous.
+    await triageMention({ anthropic: spy, logger }, 'what is the status of the release?', {
+      eventId: 'E2',
+    })
+    expect(spy.prompts.length).toBeGreaterThan(0)
   })
 })
