@@ -20,7 +20,7 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
-export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export { handleMention, parseRepo, type MentionPipelineDeps, type JobStore } from './pipeline.js'
 export {
   stopJob,
   resumeJob,
