@@ -48,3 +48,18 @@ export {
   formatSandboxProviderStatus,
   type SandboxProviderStatus,
 } from './sandbox-status.js'
+export {
+  loadCloneSkills,
+  DEFAULT_SKILL_ROOTS,
+  SKILL_MANIFEST,
+  type CloneSkillReader,
+  type RawSkill,
+} from './repository-workspace/skill-loader.js'
+export {
+  loadSkills,
+  validateSkills,
+  type Skill,
+  type SkillFrontmatter,
+  type SkillError,
+  type SkillSet,
+} from './repository-workspace/skill-validator.js'
