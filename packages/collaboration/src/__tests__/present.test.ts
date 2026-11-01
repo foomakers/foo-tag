@@ -5,6 +5,10 @@ import {
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
+  presentSessionOpenFailed,
+  presentSessionNotReady,
+  presentStreamInterrupted,
+  presentAttachmentsIgnored,
 } from '../present.js'
 
 describe('presentation', () => {
@@ -33,5 +37,23 @@ describe('presentation', () => {
 
   it('asks for more detail in a clarification reply', () => {
     expect(presentClarification('learnn-tag')).toContain('learnn-tag')
+  })
+
+  it('surfaces a session-open failure with its detail and states nothing is running', () => {
+    const msg = presentSessionOpenFailed('beta API error')
+    expect(msg).toContain('beta API error')
+    expect(msg.toLowerCase()).toContain('nothing is running')
+  })
+
+  it('gives a clear not-ready notice', () => {
+    expect(presentSessionNotReady().toLowerCase()).toContain("isn't ready".toLowerCase())
+  })
+
+  it('surfaces a stream interruption and states it was not resumed', () => {
+    expect(presentStreamInterrupted().toLowerCase()).toContain('interrupted')
+  })
+
+  it('states attachments are ignored', () => {
+    expect(presentAttachmentsIgnored().toLowerCase()).toContain('ignoring')
   })
 })

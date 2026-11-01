@@ -21,3 +21,10 @@ export {
   type ReplyResult,
 } from './coordinator.js'
 export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export {
+  openSandboxConversation,
+  type SandboxConversation,
+  type SandboxConversationDeps,
+  type OpenOutcome,
+  type SendOutcome,
+} from './sandbox-conversation.js'

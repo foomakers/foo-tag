@@ -26,3 +26,26 @@ export function presentMixed(answer: string, deferred: string): string {
 export function presentClarification(botName: string): string {
   return `${botName} needs a bit more detail — what would you like help with?`
 }
+
+/**
+ * In-thread notice that opening the sandbox session failed (session open fails /
+ * beta API error): the job does not silently hang — the failure is surfaced.
+ */
+export function presentSessionOpenFailed(detail: string): string {
+  return `I couldn't start a sandbox session for this: ${detail}. Nothing is running — please try again.`
+}
+
+/** In-thread notice that a message arrived before the session was ready (queueing is #31). */
+export function presentSessionNotReady(): string {
+  return `The sandbox session isn't ready for messages yet — please resend in a moment.`
+}
+
+/** In-thread notice that the session stream dropped mid-run (resume is #28/#32). */
+export function presentStreamInterrupted(): string {
+  return `The sandbox session was interrupted before it finished. I haven't resumed it — that's coming in a later update.`
+}
+
+/** In-thread notice that thread attachments are ignored (handled separately in #23). */
+export function presentAttachmentsIgnored(): string {
+  return `I'm ignoring the attachment(s) in this thread for now — attachment handling is coming separately.`
+}

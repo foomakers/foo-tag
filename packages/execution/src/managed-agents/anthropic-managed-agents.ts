@@ -1,0 +1,158 @@
+import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
+import {
+  ManagedAgentsSessionError,
+  type ManagedAgentsEvent,
+  type ManagedAgentsSdk,
+  type ManagedAgentsSession,
+  type SessionDefinition,
+} from './sdk.js'
+
+/** The minimal response shape the wrapper consumes — satisfied by the global `fetch`. */
+export interface FetchResponse {
+  readonly ok: boolean
+  readonly status: number
+  json(): Promise<unknown>
+  readonly body: AsyncIterable<Uint8Array> | null
+}
+
+export interface FetchInit {
+  readonly method?: string
+  readonly headers?: Record<string, string>
+  readonly body?: string
+}
+
+/** The injectable transport (default: global `fetch`); tests pass a fake to capture requests. */
+export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse>
+
+export interface AnthropicManagedAgentsOptions {
+  readonly apiKey: string
+  /** Managed Agents API base (default Anthropic cloud). */
+  readonly baseUrl?: string
+  /** Anthropic API version header. */
+  readonly anthropicVersion?: string
+  /** Transport seam; defaults to the global `fetch`. */
+  readonly fetch?: FetchLike
+}
+
+const DEFAULT_BASE_URL = 'https://api.anthropic.com'
+const DEFAULT_ANTHROPIC_VERSION = '2023-06-01'
+
+const defaultFetch: FetchLike = (url, init) => {
+  const globalFetch = (globalThis as { fetch?: FetchLike }).fetch
+  if (globalFetch === undefined) {
+    throw new ManagedAgentsSessionError('no fetch transport available')
+  }
+  return globalFetch(url, init)
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+/** Map one raw beta event object onto our event union; unknown shapes are ignored. */
+export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const record = raw as Record<string, unknown>
+  switch (record['type']) {
+    case 'session.started':
+      return { type: 'started' }
+    case 'session.input':
+      return { type: 'input-received', text: str(record['text']) }
+    case 'session.output':
+      return { type: 'output', text: str(record['text']) }
+    case 'session.stopped':
+      return { type: 'stopped' }
+    case 'session.completed':
+      return { type: 'completed' }
+    case 'session.error':
+      return { type: 'failed', reason: str(record['message']) || 'session error' }
+    default:
+      return null
+  }
+}
+
+/** Parse a `data:`-framed SSE body into the JSON payloads it carries, in order. */
+export async function* parseSseData(body: AsyncIterable<Uint8Array>): AsyncIterable<unknown> {
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true })
+    let newline = buffer.indexOf('\n')
+    while (newline >= 0) {
+      const line = buffer.slice(0, newline).trim()
+      buffer = buffer.slice(newline + 1)
+      if (line.startsWith('data:')) {
+        const payload = line.slice('data:'.length).trim()
+        if (payload.length > 0) yield JSON.parse(payload)
+      }
+      newline = buffer.indexOf('\n')
+    }
+  }
+}
+
+/**
+ * The real Managed Agents SDK wrapper (ADR-004). It pins the beta header
+ * `managed-agents-2026-04-01` on EVERY request — the pinned-beta contract test
+ * proves it at the request the wrapper actually emits — and never places a
+ * credential in the session body (ADR-004 invariant).
+ */
+export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
+  private readonly baseUrl: string
+  private readonly fetch: FetchLike
+  private readonly headers: Record<string, string>
+
+  constructor(options: AnthropicManagedAgentsOptions) {
+    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
+    this.fetch = options.fetch ?? defaultFetch
+    this.headers = {
+      'x-api-key': options.apiKey,
+      'anthropic-version': options.anthropicVersion ?? DEFAULT_ANTHROPIC_VERSION,
+      [ANTHROPIC_BETA_HEADER_NAME]: MANAGED_AGENTS_BETA_HEADER,
+      'content-type': 'application/json',
+    }
+  }
+
+  async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
+    const response = await this.post('/v1/agent_sessions', definition)
+    const payload = (await response.json()) as { id?: unknown }
+    if (typeof payload.id !== 'string') {
+      throw new ManagedAgentsSessionError('managed-agents open returned no session id')
+    }
+    return { sessionId: payload.id }
+  }
+
+  async sendEvent(sessionId: string, text: string): Promise<void> {
+    await this.post(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/input`, { text })
+  }
+
+  async *events(sessionId: string): AsyncIterable<ManagedAgentsEvent> {
+    const response = await this.get(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/events`)
+    if (response.body === null) return
+    for await (const raw of parseSseData(response.body)) {
+      const event = toManagedAgentsEvent(raw)
+      if (event !== null) yield event
+    }
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    await this.post(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/stop`, {})
+  }
+
+  private async post(path: string, body: unknown): Promise<FetchResponse> {
+    return this.request(path, { method: 'POST', headers: this.headers, body: JSON.stringify(body) })
+  }
+
+  private async get(path: string): Promise<FetchResponse> {
+    return this.request(path, { method: 'GET', headers: this.headers })
+  }
+
+  private async request(path: string, init: FetchInit): Promise<FetchResponse> {
+    const response = await this.fetch(`${this.baseUrl}${path}`, init)
+    if (!response.ok) {
+      throw new ManagedAgentsSessionError(
+        `managed-agents request failed: ${response.status} ${path}`,
+      )
+    }
+    return response
+  }
+}
