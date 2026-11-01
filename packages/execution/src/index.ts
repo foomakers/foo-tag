@@ -65,6 +65,12 @@ export {
   type SessionMount,
 } from './managed-agents/provider.js'
 export {
+  revokeRun,
+  type RunCapability,
+  type RunCapabilityStore,
+  type RevokeOutcome,
+} from './run-capability.js'
+export {
   AnthropicManagedAgentsSdk,
   toManagedAgentsEvent,
   parseSseData,
