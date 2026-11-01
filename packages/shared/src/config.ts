@@ -28,6 +28,8 @@ export const configSchema = z.object({
     token: z.string().min(1).optional(),
   }),
   dbPath: z.string().min(1),
+  /** Slack user ids allowed to run thread commands (`stop`/`resume`); auth is by id. */
+  commandAllowlist: z.array(z.string()).default([]),
 })
 
 export type AppConfig = z.infer<typeof configSchema>
@@ -44,7 +46,17 @@ const ENV_KEYS = {
   repo: 'LEARNN_TAG_REPO',
   githubToken: 'GITHUB_TOKEN',
   dbPath: 'DB_PATH',
+  commandAllowlist: 'COMMAND_ALLOWLIST',
 } as const
+
+/** Parse a comma-separated env value into a trimmed, non-empty string list. */
+function parseList(value: string | undefined): string[] {
+  if (value === undefined) return []
+  return value
+    .split(',')
+    .map(entry => entry.trim())
+    .filter(entry => entry.length > 0)
+}
 
 /**
  * Build the config object from an environment map, then validate it with the
@@ -71,5 +83,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       token: env[ENV_KEYS.githubToken],
     },
     dbPath: env[ENV_KEYS.dbPath],
+    commandAllowlist: parseList(env[ENV_KEYS.commandAllowlist]),
   })
 }

@@ -8,6 +8,7 @@ import {
   type SlackPublisher,
 } from '@learnn/slack'
 import { handleMention, RealAnthropicClient } from '@learnn/session'
+import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
@@ -23,12 +24,26 @@ export async function main(): Promise<void> {
   const backlog = new RestGitHubBacklogApi(
     config.github.token ? { token: config.github.token } : {},
   )
+  // Long-lived kill-switch stores: stop/resume state persists across thread messages.
+  const execution = new InMemoryRunCapabilityStore()
+  const jobs = new InMemoryJobStore()
+  const commandAllowlist = config.commandAllowlist
 
   const refs: { publisher?: SlackPublisher } = {}
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
     if (!refs.publisher) return
     await handleMention(
-      { config, inputs, anthropic, publisher: refs.publisher, backlog, logger },
+      {
+        config,
+        inputs,
+        anthropic,
+        publisher: refs.publisher,
+        backlog,
+        logger,
+        execution,
+        jobs,
+        commandAllowlist,
+      },
       event,
     )
   }

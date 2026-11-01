@@ -20,6 +20,7 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     channel: { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag' },
     github: { token: 'ghp-test' },
     dbPath: ':memory:',
+    commandAllowlist: [],
   }
   return { ...base, ...overrides }
 }
