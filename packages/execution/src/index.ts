@@ -26,3 +26,25 @@ export {
   type LocalGroundingResult,
   type LocalSource,
 } from './repository-workspace/ground-local-copy.js'
+export {
+  UnknownJobError,
+  type SandboxProvider,
+  type SandboxJob,
+  type SandboxJobStatus,
+  type SandboxEvent,
+  type SandboxResult,
+  type StartJobRequest,
+} from './sandbox-provider.js'
+export {
+  createProviderResolver,
+  resolveProviderName,
+  ProviderConstructionError,
+  type ProviderResolver,
+  type ProviderFactories,
+  type SandboxProviderFactory,
+} from './provider-resolver.js'
+export {
+  sandboxProviderStatus,
+  formatSandboxProviderStatus,
+  type SandboxProviderStatus,
+} from './sandbox-status.js'

@@ -1,0 +1,73 @@
+/**
+ * The sandbox-provider contract (ADR-004). The `execution` context exposes ONE
+ * interface with exactly five operations — start job, send input, events, stop,
+ * result — and two implementations selected by configuration: `managed-agents`
+ * (first) and `docker-pi` (later). This story defines the contract and an
+ * in-memory fake only; the real implementations land in their own stories.
+ *
+ * Invariants every provider implementation MUST honor (ADR-004; enforcement
+ * lives in each implementation, out of scope here):
+ *  - Writes to company tools go only through the credential proxy — no API key
+ *    is placed in any sandbox.
+ *  - An `operations` row is recorded before every external write.
+ *  - Job state, budget and triage stay in our service; the provider only runs
+ *    the agent.
+ */
+
+/** Request to start a sandboxed job. */
+export interface StartJobRequest {
+  /** Slack channel the job originates from; drives per-channel provider choice. */
+  readonly channelId: string
+  /** Repository the job operates on (e.g. `owner/name`). */
+  readonly repo: string
+  /** The instruction the agent runs. */
+  readonly prompt: string
+}
+
+/** Handle to a started job. */
+export interface SandboxJob {
+  readonly jobId: string
+}
+
+/** Terminal outcome of a job. */
+export type SandboxJobStatus = 'completed' | 'stopped' | 'failed'
+
+/** An event emitted over a job's lifecycle. */
+export type SandboxEvent =
+  | { readonly type: 'started'; readonly jobId: string }
+  | { readonly type: 'output'; readonly jobId: string; readonly text: string }
+  | { readonly type: 'input-received'; readonly jobId: string; readonly text: string }
+  | { readonly type: 'stopped'; readonly jobId: string }
+  | { readonly type: 'completed'; readonly jobId: string }
+
+/** Final result of a job, available once it reaches a terminal state. */
+export interface SandboxResult {
+  readonly jobId: string
+  readonly status: SandboxJobStatus
+  readonly output: string
+}
+
+/**
+ * A sandbox provider. The surface is exactly these five operations (ADR-004);
+ * nothing is added to it without amending that decision.
+ */
+export interface SandboxProvider {
+  /** Start a job and return its handle. */
+  startJob(request: StartJobRequest): Promise<SandboxJob>
+  /** Feed input to a running job. */
+  sendInput(jobId: string, input: string): Promise<void>
+  /** The job's event stream; completes when the job reaches a terminal state. */
+  events(jobId: string): AsyncIterable<SandboxEvent>
+  /** Stop a running job. */
+  stop(jobId: string): Promise<void>
+  /** The job's terminal result. */
+  result(jobId: string): Promise<SandboxResult>
+}
+
+/** Raised when a job is referenced that the provider does not know. */
+export class UnknownJobError extends Error {
+  constructor(readonly jobId: string) {
+    super(`unknown job: ${jobId}`)
+    this.name = 'UnknownJobError'
+  }
+}
