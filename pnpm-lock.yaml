@@ -412,6 +412,9 @@ importers:
       '@learnn/connectors':
         specifier: workspace:*
         version: link:../connectors
+      '@learnn/execution':
+        specifier: workspace:*
+        version: link:../execution
       '@learnn/shared':
         specifier: workspace:*
         version: link:../shared

@@ -1,0 +1,80 @@
+/**
+ * The Managed Agents SDK seam (ADR-004). It wraps the Claude Managed Agents beta
+ * API behind a fake-able boundary so the `managed-agents` provider can be tested
+ * with an in-memory fake — no Anthropic cloud, no beta endpoint (architecture.md
+ * Module Rules: wrap external SDKs where a test needs a fake).
+ *
+ * This is the LOW-LEVEL session surface the provider maps jobs onto; the
+ * provider itself exposes the five-operation `SandboxProvider` contract (#53).
+ */
+
+/** The agent definition for a session: the instruction and the repository skills loaded. */
+export interface AgentDefinition {
+  /** The instruction the agent runs. */
+  readonly prompt: string
+  /** Repository skills loaded into the session (AC-1). */
+  readonly skills: readonly string[]
+}
+
+/** The cloud environment definition: the repository mounted at the recorded commit (AC-1). */
+export interface CloudEnvironmentDefinition {
+  /** Repository to mount (e.g. `owner/name`). */
+  readonly repo: string
+  /** The recorded commit the repository is mounted at — never a moving ref. */
+  readonly commit: string
+}
+
+/**
+ * The full session-open definition. It carries NO credentials: no company-tool
+ * API key and no Managed Agents vault env-var credential is ever placed here
+ * (ADR-004 invariant). Writes go through the credential proxy (#55), out of
+ * scope for this story.
+ */
+export interface SessionDefinition {
+  readonly agent: AgentDefinition
+  readonly environment: CloudEnvironmentDefinition
+}
+
+/** A handle to an opened Managed Agents session. */
+export interface ManagedAgentsSession {
+  readonly sessionId: string
+}
+
+/**
+ * An event streamed back from a session. The provider maps these onto the
+ * `SandboxEvent` surface; `failed` carries the reason so the thread can surface
+ * a clear notice (edge case: stream interrupted / session dropped).
+ */
+export type ManagedAgentsEvent =
+  | { readonly type: 'started' }
+  | { readonly type: 'input-received'; readonly text: string }
+  | { readonly type: 'output'; readonly text: string }
+  | { readonly type: 'stopped' }
+  | { readonly type: 'completed' }
+  | { readonly type: 'failed'; readonly reason: string }
+
+/** Raised when the Managed Agents beta API rejects a session open (AC-1 edge case). */
+export class ManagedAgentsSessionError extends Error {
+  constructor(
+    message: string,
+    readonly reason?: unknown,
+  ) {
+    super(message)
+    this.name = 'ManagedAgentsSessionError'
+  }
+}
+
+/**
+ * The Managed Agents session API, as the provider consumes it. Exactly the
+ * operations a session lifecycle needs: open, feed input, stream events, close.
+ */
+export interface ManagedAgentsSdk {
+  /** Open a session with the agent + cloud environment definitions, beta pinned. */
+  openSession(definition: SessionDefinition): Promise<ManagedAgentsSession>
+  /** Post a thread message to the session as a session event (AC-2). */
+  sendEvent(sessionId: string, text: string): Promise<void>
+  /** The session's streamed events; completes when the session is terminal. */
+  events(sessionId: string): AsyncIterable<ManagedAgentsEvent>
+  /** Close the session cleanly (AC-4). */
+  closeSession(sessionId: string): Promise<void>
+}
