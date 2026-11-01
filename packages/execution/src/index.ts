@@ -48,6 +48,31 @@ export {
   formatSandboxProviderStatus,
   type SandboxProviderStatus,
 } from './sandbox-status.js'
+export { MANAGED_AGENTS_BETA_HEADER, ANTHROPIC_BETA_HEADER_NAME } from './managed-agents/beta.js'
+export {
+  ManagedAgentsSessionError,
+  type ManagedAgentsSdk,
+  type ManagedAgentsSession,
+  type ManagedAgentsEvent,
+  type SessionDefinition,
+  type AgentDefinition,
+  type CloudEnvironmentDefinition,
+} from './managed-agents/sdk.js'
+export {
+  ManagedAgentsSandboxProvider,
+  type ManagedAgentsProviderDeps,
+  type MountResolver,
+  type SessionMount,
+} from './managed-agents/provider.js'
+export {
+  AnthropicManagedAgentsSdk,
+  toManagedAgentsEvent,
+  parseSseData,
+  type AnthropicManagedAgentsOptions,
+  type FetchLike,
+  type FetchResponse,
+  type FetchInit,
+} from './managed-agents/anthropic-managed-agents.js'
 export {
   loadCloneSkills,
   DEFAULT_SKILL_ROOTS,

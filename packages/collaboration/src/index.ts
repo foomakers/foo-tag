@@ -11,9 +11,14 @@ export {
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
+  presentSessionOpenFailed,
+  presentSessionNotReady,
+  presentStreamInterrupted,
+  presentAttachmentsIgnored,
   presentSkillUnavailable,
   presentSkillList,
 } from './present.js'
+export { CoalescedProgress, type ProgressSink, type ProgressTarget } from './progress.js'
 export {
   parseSkillCommand,
   resolveRun,
