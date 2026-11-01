@@ -1,0 +1,201 @@
+{
+  "$meta": {
+    "pr": "69",
+    "phase": "r3-g1-rev2",
+    "base": "5efe4abada7b05c3fef4ab1171246de6b8d04594",
+    "trailer": "Pair-RED-Snapshot: pr=69; phase=r3-g1-rev2; base=5efe4abada7b05c3fef4ab1171246de6b8d04594; manifest=.pair/red-snapshots/pr-69-r3-g1-rev2.json",
+    "artifacts": [
+      "packages/collaboration/src/__tests__/base-sync-reexports.test.ts",
+      "packages/execution/src/__tests__/base-sync-reexports.test.ts",
+      "packages/collaboration/src/__tests__/progress.test.ts",
+      "packages/execution/src/__tests__/base-sync-reexports-managed-agents.test.ts"
+    ]
+  },
+  "phase": "r3-g1-rev2",
+  "mode": "revision",
+  "revision": 2,
+  "supersedes": "r3-g1",
+  "predecessorContractHash": "sha256:59eed3d11158b741900699ea231b9ce70b7cabcb6f4bfd7dba43f1e9804b802e",
+  "remediationBatchId": "r3",
+  "sourceOfTruth": "GREEN contract gap r3-g1-gap1 (r3-g1-green-fix): classes A/B/C were restored inside the attempt-2 fixScope and their witnesses pass, but `pnpm quality-gate` stays RED because the SAME base-sync drop (merge b46fd9f) also removed origin/main's managed-agents export blocks from a FOURTH conflicting source file — packages/execution/src/index.ts — which was outside the attempt-2 fixScope.allowedPaths and uncovered by any witness. This revision widens allowedPaths to include that barrel (widen:true) and adds a class-D custody witness (r3-g1-gap1-w1) discriminating the dropped @learnn/execution re-export of ManagedAgentsSandboxProvider. Inherited inventory/matrix/redTests from the sealed attempt-2 contract are carried verbatim; the delta is the class-D obligation and its one new uncommitted RED witness.",
+  "changedRows": [
+    "r3-g1-gap1-w1",
+    "r2-1-w4",
+    "r2-1-w5"
+  ],
+  "inventory": [
+    {
+      "id": "r2-1",
+      "producer": "The @learnn/collaboration public API (packages/collaboration/src/index.ts) + the present.ts module, and the @learnn/execution test-utils public API (packages/execution/src/test-utils/index.ts) — origin/main's additions to these three conflicting source modules that the base-sync merge b46fd9f dropped.",
+      "inputs": "The pnpm workspace import graph: named exports of @learnn/collaboration and of @learnn/execution/test-utils.",
+      "representations": "Canonical TypeScript source only (progress.ts and fake-managed-agents-sdk.ts already present; dist is built from source by tsc — no committed generated mirror).",
+      "consumers": [
+        "packages/session/src/sandbox-conversation.ts (imports CoalescedProgress, ProgressSink, ProgressTarget, presentSessionNotReady, presentSessionOpenFailed, presentStreamInterrupted from @learnn/collaboration)",
+        "packages/collaboration/src/__tests__/present.test.ts (imports the four present* functions from ../present.js)",
+        "packages/collaboration/src/__tests__/base-sync-reexports.test.ts (uncommitted witness: imports * as collaboration from ../index.js and asserts the dropped index re-exports are present)",
+        "packages/execution/src/managed-agents/provider.test.ts + __tests__/managed-agents-provider.contract.test.ts + packages/session/src/__tests__/sandbox-conversation.test.ts (import FakeManagedAgentsSdk from execution test-utils)",
+        "packages/execution/src/__tests__/base-sync-reexports.test.ts (uncommitted witness: imports * as testUtils from ../test-utils/index.js and asserts the dropped FakeManagedAgentsSdk re-export is present)"
+      ],
+      "classes": [
+        "A — collaboration/src/index.ts re-export of the progress symbols: value CoalescedProgress + types ProgressSink/ProgressTarget from ./progress.js (present in progress.ts, absent from index).",
+        "B — collaboration/src/present.ts definitions of presentSessionOpenFailed/presentSessionNotReady/presentStreamInterrupted/presentAttachmentsIgnored AND their index re-export (absent entirely at base).",
+        "C — execution/src/test-utils/index.ts re-export of FakeManagedAgentsSdk from ./fake-managed-agents-sdk.js (file present, re-export absent)."
+      ],
+      "interactions": "@learnn/session ts:check compiles sandbox-conversation.ts against the restored collaboration exports — RED (6x TS2305) until BOTH class A and class B are restored in the collaboration index."
+    },
+    {
+      "id": "r3-g1-gap1",
+      "producer": "The @learnn/execution public API barrel (packages/execution/src/index.ts) — origin/main's managed-agents export blocks (ManagedAgentsSandboxProvider + ManagedAgentsProviderDeps/MountResolver/SessionMount from ./managed-agents/provider.js; ManagedAgentsSessionError + the ManagedAgentsSdk/ManagedAgentsSession/ManagedAgentsEvent/SessionDefinition/AgentDefinition/CloudEnvironmentDefinition symbols from ./managed-agents/sdk.js; MANAGED_AGENTS_BETA_HEADER/ANTHROPIC_BETA_HEADER_NAME from ./managed-agents/beta.js; AnthropicManagedAgentsSdk/toManagedAgentsEvent/parseSseData/... from ./managed-agents/anthropic-managed-agents.js) that the base-sync merge b46fd9f dropped from the barrel — a FOURTH conflicting source file beyond classes A/B/C.",
+      "inputs": "The pnpm workspace import graph: the named exports of @learnn/execution (packages/execution/src/index.ts).",
+      "representations": "Canonical TypeScript source only — the ./managed-agents/*.ts modules are present and build (ManagedAgentsSandboxProvider is defined at packages/execution/src/managed-agents/provider.ts:49); only the barrel re-export blocks were dropped. No committed generated mirror.",
+      "consumers": [
+        "packages/session/src/sandbox-conversation.ts and packages/session/src/__tests__/sandbox-conversation.test.ts (construct ManagedAgentsSandboxProvider via @learnn/execution — TypeError: ManagedAgentsSandboxProvider is not a constructor at sandbox-conversation.test.ts:38; @learnn/session#test 5 failed/92)",
+        "packages/execution/src/__tests__/base-sync-reexports-managed-agents.test.ts (NEW uncommitted class-D custody witness: namespace-imports ../index.js and asserts ManagedAgentsSandboxProvider is a constructor)"
+      ],
+      "classes": [
+        "D — execution/src/index.ts re-export of the managed-agents export blocks (the ManagedAgentsSandboxProvider value plus the provider/sdk/beta/anthropic-managed-agents symbols from ./managed-agents/*.js), present in the ./managed-agents modules, absent from the barrel at base. The fix takes origin/main's side on this barrel while preserving the branch's own skill-loader/skill-validator exports already present in index.ts."
+      ],
+      "interactions": "@learnn/session runtime + the full quality gate: sandbox-conversation.test.ts constructs ManagedAgentsSandboxProvider through @learnn/execution — RED (TypeError: not a constructor; 5 failed/92; `pnpm quality-gate` exit 1) until the barrel restores the class-D re-exports. The gate goes green only together with classes A/B/C (already restored inside the prior scope) AND class D restored here."
+    }
+  ],
+  "fixScope": {
+    "owner": "base-sync completion: restore origin/main's dropped additions to the conflicting source files (take main's side), now including the @learnn/execution barrel's managed-agents export blocks while preserving the branch's own skill-loader/skill-validator exports",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/collaboration/src/index.ts",
+      "packages/collaboration/src/present.ts",
+      "packages/execution/src/test-utils/index.ts",
+      "packages/execution/src/index.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r2-1-w1",
+      "kind": "interaction",
+      "baseline": "red",
+      "covers": [
+        "r2-1"
+      ],
+      "file": "packages/session/src/sandbox-conversation.ts",
+      "command": "pnpm --dir packages/session exec tsc -p tsconfig.json --noEmit",
+      "oracle": "@learnn/session ts:check (tsc -p tsconfig.json --noEmit) exits 0",
+      "expected": "no TS2305; sandbox-conversation.ts compiles against @learnn/collaboration",
+      "rationale": "Cross-module interaction: the session consumer compiles only when collaboration re-exports BOTH the progress symbols (class A) AND the session present* functions (class B), including the TYPE re-exports ProgressSink/ProgressTarget. RED at base with 6x TS2305. This consumer file is committed, so it cannot itself carry the seal's custody; the discriminating uncommitted custody witnesses are r2-1-w4 (value re-exports CoalescedProgress + present*) and r2-1-w5 (FakeManagedAgentsSdk). This row stays as the authoritative type-level interaction the fixer must also satisfy."
+    },
+    {
+      "id": "r2-1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "covers": [
+        "r2-1"
+      ],
+      "file": "packages/collaboration/src/__tests__/present.test.ts",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/present.test.ts",
+      "oracle": "collaboration present.test.ts exits 0",
+      "expected": "presentSessionOpenFailed/presentSessionNotReady/presentStreamInterrupted/presentAttachmentsIgnored defined in present.ts; suite green",
+      "rationale": "Class B: present.ts must define (and index re-export) the four session present* functions origin/main added. RED at base: 4 failed, present* not a function. Committed test (arrived via the base-sync merge), so it is documented here and protected by the snapshot's no-unlisted-test-changed rule, not carried as a seal custody artifact."
+    },
+    {
+      "id": "r2-1-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "covers": [
+        "r2-1"
+      ],
+      "file": "packages/execution/src/managed-agents/provider.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/provider.test.ts",
+      "oracle": "execution provider.test.ts exits 0",
+      "expected": "FakeManagedAgentsSdk constructs; suite green",
+      "rationale": "Class C: test-utils/index.ts must re-export FakeManagedAgentsSdk. RED at base: 12/12 failed, FakeManagedAgentsSdk is not a constructor. Committed test (arrived via the base-sync merge), so it is documented here and protected by the snapshot's no-unlisted-test-changed rule, not carried as a seal custody artifact."
+    },
+    {
+      "id": "r2-1-w4",
+      "kind": "witness",
+      "baseline": "red",
+      "covers": [
+        "r2-1"
+      ],
+      "file": "packages/collaboration/src/__tests__/base-sync-reexports.test.ts",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/base-sync-reexports.test.ts",
+      "oracle": "collaboration base-sync-reexports.test.ts exits 0",
+      "expected": "collaboration index re-exports CoalescedProgress (class A value) and the four present* functions (class B value); suite green",
+      "rationale": "Uncommitted custody witness for classes A+B: a namespace import of ../index.js asserts typeof CoalescedProgress === 'function' and typeof each present* === 'function'. RED at base (received 'undefined'), green only when index.ts restores the dropped re-exports."
+    },
+    {
+      "id": "r2-1-w5",
+      "kind": "witness",
+      "baseline": "red",
+      "covers": [
+        "r2-1"
+      ],
+      "file": "packages/execution/src/__tests__/base-sync-reexports.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/__tests__/base-sync-reexports.test.ts",
+      "oracle": "execution base-sync-reexports.test.ts exits 0",
+      "expected": "execution test-utils index re-exports FakeManagedAgentsSdk (class C value); suite green",
+      "rationale": "Uncommitted custody witness for class C: a namespace import of ../test-utils/index.js asserts typeof FakeManagedAgentsSdk === 'function'. RED at base (received 'undefined'), green only when test-utils/index.ts restores the dropped re-export."
+    },
+    {
+      "id": "r2-1-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "covers": [
+        "r2-1"
+      ],
+      "file": "packages/collaboration/src/__tests__/progress.test.ts",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/progress.test.ts",
+      "oracle": "collaboration progress.test.ts exits 0",
+      "expected": "stays 3/3 green",
+      "rationale": "Positive control: CoalescedProgress behaviour in progress.ts is already correct (imported directly, not via index). Restoring the index re-export (class A) must not change it — isolates the defect to the dropped export, not the implementation."
+    },
+    {
+      "id": "r3-g1-gap1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "covers": [
+        "r3-g1-gap1"
+      ],
+      "file": "packages/execution/src/__tests__/base-sync-reexports-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/__tests__/base-sync-reexports-managed-agents.test.ts",
+      "oracle": "execution base-sync-reexports-managed-agents.test.ts exits 0",
+      "expected": "@learnn/execution barrel (../index.js) re-exports ManagedAgentsSandboxProvider (class D value); suite green",
+      "rationale": "NEW uncommitted class-D custody witness for the GREEN contract gap r3-g1-gap1: a namespace import of ../index.js asserts typeof ManagedAgentsSandboxProvider === 'function'. RED at base (received 'undefined', vitest exit 1 — the base-sync drop removed the managed-agents barrel re-exports), green only when packages/execution/src/index.ts restores origin/main's managed-agents export blocks while preserving the branch's skill-loader/skill-validator exports. Being uncommitted, this is the baseline:red artifact the seal can freeze; it is the witness the attempt-2 contract lacked for the fourth conflicting file."
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/collaboration/src/__tests__/base-sync-reexports.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:a508b64705df523fb74f5dcaeb98ab68b8ff85e6f52cf5efc723f2a171b43b3c",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/base-sync-reexports.test.ts",
+      "observed": "Test Files 1 failed (1); Tests 2 failed (2) — collaboration index does not re-export CoalescedProgress / presentSessionOpenFailed / presentSessionNotReady / presentStreamInterrupted / presentAttachmentsIgnored (expected 'function', received 'undefined')"
+    },
+    {
+      "file": "packages/execution/src/__tests__/base-sync-reexports.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:0207c5f7d6a4f616c0738360c59e3ca8ac98dc9b811a594f8a36c331afde2056",
+      "command": "pnpm --dir packages/execution exec vitest run src/__tests__/base-sync-reexports.test.ts",
+      "observed": "Test Files 1 failed (1); Tests 1 failed (1) — execution test-utils index does not re-export FakeManagedAgentsSdk (expected 'function', received 'undefined')"
+    },
+    {
+      "file": "packages/collaboration/src/__tests__/progress.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:6fe01c8db0dee601dad00726b6e73b45d0ff3a033237217c42f2dda69f618e81",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/progress.test.ts",
+      "observed": "Test Files 1 passed (1); Tests 3 passed (3) — CoalescedProgress already correct in progress.ts; the defect is only the dropped index re-export"
+    },
+    {
+      "file": "packages/execution/src/__tests__/base-sync-reexports-managed-agents.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:551c43c4b7be52846e0d51546271108baf3b8b66f529d7bbd9b24981759da4d4",
+      "command": "pnpm --dir packages/execution exec vitest run src/__tests__/base-sync-reexports-managed-agents.test.ts",
+      "observed": "Test Files 1 failed (1); Tests 1 failed (1) — @learnn/execution barrel (../index.js) does not re-export ManagedAgentsSandboxProvider (expected 'function', received 'undefined'); vitest exit 1"
+    }
+  ],
+  "reattest": {
+    "reason": "witness unchanged at head"
+  }
+}
