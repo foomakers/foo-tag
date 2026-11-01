@@ -22,7 +22,7 @@ Quality Gate Configuration
 - Repository variable `PAIR_SOLO_APPROVAL_TOKEN=true` (declared single-human). A red PR is approved by commenting `/approve <head-sha>` on it.
 - `pr-state:*` labels provisioned.
 - The maintainer's learnn-com membership is **public**. With a private membership the workflow's `GITHUB_TOKEN` does not see `author_association: MEMBER`, so stage 1 drops the token. Verified on PR #58.
-- Branch protection is not applied yet: it comes after both contexts have been observed on a real PR (guide ordering), and is a separate step.
+- No branch protection (owner decision, 2026-11-01): single maintainer, the merge authority is the cycle merge stage + the `/approve` token.
 
 ## Alternatives Considered
 
