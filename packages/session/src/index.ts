@@ -21,3 +21,13 @@ export {
   type ReplyResult,
 } from './coordinator.js'
 export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export {
+  handleSkillCommand,
+  SandboxSkillExecutor,
+  type SkillExecutor,
+  type SkillRunInvocation,
+  type SkillRunResult,
+  type SkillGrants,
+  type SkillCommandDeps,
+  type SkillCommandContext,
+} from './skills/index.js'

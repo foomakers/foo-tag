@@ -5,3 +5,4 @@ export {
   type FakeBehavior,
 } from './fake-anthropic.js'
 export { recordingLogger, type RecordedLog } from './recording-logger.js'
+export { FakeSkillExecutor, RecordingPublisher } from './fake-skill-executor.js'
