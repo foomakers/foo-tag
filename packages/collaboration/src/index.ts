@@ -5,9 +5,17 @@ export {
   type InputCandidate,
   type RegisterResult,
 } from './input.js'
+export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
 export {
   presentAnswer,
   presentError,
+  presentStopConfirmed,
+  presentAlreadyStopped,
+  presentResumeConfirmed,
+  presentResumeStillBlocked,
+  presentNothingToResume,
+  presentJobClosed,
+  presentUnauthorizedCommand,
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
