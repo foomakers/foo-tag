@@ -22,9 +22,12 @@ export {
 } from './coordinator.js'
 export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
 export {
-  openSandboxConversation,
-  type SandboxConversation,
-  type SandboxConversationDeps,
-  type OpenOutcome,
-  type SendOutcome,
-} from './sandbox-conversation.js'
+  handleSkillCommand,
+  SandboxSkillExecutor,
+  type SkillExecutor,
+  type SkillRunInvocation,
+  type SkillRunResult,
+  type SkillGrants,
+  type SkillCommandDeps,
+  type SkillCommandContext,
+} from './skills/index.js'
