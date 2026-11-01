@@ -1,0 +1,162 @@
+{
+  "$meta": {
+    "pr": "70",
+    "phase": "r2-g1",
+    "base": "b1fb0ca8d650fa252939671f9d9f65a6174a330a",
+    "trailer": "Pair-RED-Snapshot: pr=70; phase=r2-g1; base=b1fb0ca8d650fa252939671f9d9f65a6174a330a; manifest=.pair/red-snapshots/pr-70-r2-g1.json",
+    "artifacts": [
+      "apps/service/src/__tests__/composition-root-killswitch.red.test.ts"
+    ]
+  },
+  "run": "story-28",
+  "story": 28,
+  "pr": 70,
+  "branch": "feature/US-28-stop-and-resume",
+  "phase": "r2-g1",
+  "skill": "red-spec",
+  "mode": "repair",
+  "attempt": 3,
+  "remediationBatchId": "r2",
+  "inputHead": "b1fb0ca8d650fa252939671f9d9f65a6174a330a",
+  "predecessorContractHash": "sha256:347c13bd13fbf9bd8d2a784123aa2ddb4502291888ca846a8b8f32caeb02dbf3",
+  "changedRows": [
+    "r2-g1-pred-hash"
+  ],
+  "sourceOfTruth": "REPAIR of r2-g1 attempt 2 (rejection v2-2, finding r2-g1-pred-hash): metadata-only correction. attempt-2 set predecessorContractHash to the hash of the REJECTED (never-sealed) attempt-1 contract, so red-snapshot seal refused predecessor-hash-unmatched. This attempt points it at the actual sealed predecessor — the r1-g1 sealed contract (manifest .pair/red-snapshots/pr-70-r1-g1.json), contractHash sha256:347c13bd13fbf9bd8d2a784123aa2ddb4502291888ca846a8b8f32caeb02dbf3, confirmed a member of the branch sealed snapshots for pr 70. No test artifact changes (redTests sha256 997ad2e2… unchanged); the three witnesses still reproduce RED at base b1fb0ca8 against the real main.ts:30 production dispatch. finding r0-1 (r1-review-phase), repair of r2-g1 attempt 1 (rejection v2-1). The r1 remediation wired dispatchThreadCommand(parse→authorize→stop/resume→revoke→present*) into handleMention but gated the whole dispatch behind OPTIONAL deps (pipeline.ts:101 returns false when execution/jobs/commandAllowlist are undefined). The production composition root apps/service/src/main.ts builds MentionPipelineDeps inline (main.ts:30: { config, inputs, anthropic, publisher, backlog, logger }) with NONE of execution/jobs/commandAllowlist, and packages/shared/src/config.ts carries no allowlist — so in the deployed service every stop/resume hits the undefined guard, dispatch returns false, control falls through to triage and the run is never revoked. Attempt 1 only read a buildMentionPipelineDeps EXPORT symbol (loadBuild lines 62-64) and never drove main()'s real dispatch, so every witness failed at base merely because that export was absent (a missing-export RED): a dead side-seam main() never calls would have turned them GREEN while production stayed broken. The repair drives the dispatch main() REGISTERS (captured via a createSlackApp mock) and asserts the exact deps main() hands handleMention (captured via a handleMention mock that, when armed, runs the REAL pipeline through them) — so each witness is RED against the CURRENT main.ts:30 object literal (execution/jobs/commandAllowlist undefined), not against a missing export. Authority: session.md (revoke-first/fail-closed, one active run per job, block set) + collaboration.md (thread command grammar; commands authorized by Slack user id); the composition-root wiring of execution/jobs + the config allowlist is the obligation.",
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r2-g1",
+        "owner": "apps/service composition root (main.ts) + shared config allowlist",
+        "mode": "behavioral",
+        "findings": [
+          "r0-1"
+        ],
+        "findingPaths": {
+          "r0-1": [
+            "apps/service/src/main.ts",
+            "packages/shared/src/config.ts"
+          ]
+        },
+        "allowedPaths": [
+          "apps/service/src/",
+          "apps/service/src/main.ts",
+          "packages/shared/src/config.ts",
+          "packages/shared/src/test-utils/index.ts",
+          "packages/shared/src/index.ts"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "fixScope": {
+    "owner": "apps/service composition root (main.ts) + shared config allowlist",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "apps/service/src/",
+      "apps/service/src/main.ts",
+      "packages/shared/src/config.ts",
+      "packages/shared/src/test-utils/index.ts",
+      "packages/shared/src/index.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "apps/service/src/main.ts — the composition root that assembles MentionPipelineDeps and registers the dispatch handed to the Slack transport (main.ts:28-34, createSlackApp({ process: dispatch })). The authoritative producer is the DEPS main()'s registered dispatch hands handleMention, NOT an export symbol: the fix must make main()'s own dispatch thread execution (RunCapabilityStore) and jobs (JobStore) and read commandAllowlist from config, satisfying the pipeline.ts:101 guard in the deployed path. The allowlist field is owned by packages/shared/src/config.ts (schema + env parsing). The execution/job stores must be long-lived (created once in main()'s body and referenced by the dispatch closure), because stop/resume state persists across separate thread messages. No production RunCapabilityStore/JobStore implementation exists in the repo today (only the interfaces + execution test-utils' InMemoryRunCapabilityStore), so the composition root is also where concrete stores are introduced/threaded.",
+      "inputs": [
+        "AppConfig, extended with the command allowlist the composition root reads (packages/shared/src/config.ts)",
+        "the service I/O collaborators built at startup: inputs (SqliteInputStore), anthropic, publisher, backlog, logger, an execution RunCapabilityStore, a per-thread JobStore",
+        "SlackMessageEvent { userId, text, channelId, ts/threadTs } delivered to the dispatch main() registers with createSlackApp, flowing into handleMention"
+      ],
+      "representations": [
+        "canonical source: apps/service/src/main.ts (main() builds MentionPipelineDeps and registers its dispatch via createSlackApp({ process })); the module is importable and main() is callable under mocks of createSlackApp/handleMention/loadConfig",
+        "allowlist config source: packages/shared/src/config.ts (schema field + env key) + packages/shared/src/index.ts re-export",
+        "test config surface: packages/shared/src/test-utils/index.ts (makeTestConfig must carry the allowlist)",
+        "dispatch consumer (unchanged): packages/session/src/pipeline.ts handleMention/dispatchThreadCommand guard (pipeline.ts:101)"
+      ],
+      "consumers": [
+        "session: handleMention → dispatchThreadCommand (parse+authorize+stop/resume), stopJob/resumeJob (JobState block semantics)",
+        "execution: revokeRun(runId, RunCapabilityStore) (revoke-first, fail-closed)",
+        "collaboration: parseThreadCommand, isCommandAuthorized, presentStopConfirmed/presentUnauthorizedCommand/present*"
+      ],
+      "classes": [
+        "composition wiring present → the deps main()'s registered dispatch hands handleMention carry execution (RunCapabilityStore, revokeCapability present) and jobs (JobStore, set present), and commandAllowlist sourced from config (equals the allowlist) — the exact assembly main.ts:30 omits today",
+        "authorized stop with an active run, driven through main()'s registered dispatch → revoke capability+grants on the composed execution store (revokeCapability('run-1') called, isCapabilityValid('run-1') false), add manual_stop, keep queued inputs, post stop confirmation",
+        "unauthorized thread command, driven through main()'s registered dispatch → refuse in the production path, no revoke (revokeCapability not called), no job state change, post unauthorized message",
+        "non-command mention text → unchanged triage/answer path (boundary; covered by existing pipeline tests, not re-asserted here)"
+      ],
+      "interactions": [
+        "main()'s registered dispatch × execution revoke × session block × thread confirmation: an allowlisted stop delivered to the dispatch main() registers (not a test-built deps graph and not a side seam) is the smallest cross-product that proves the kill-switch reaches production. Because the witness asserts the deps main() ACTUALLY hands handleMention (captured at the dispatch), a dead buildMentionPipelineDeps seam main() never calls cannot satisfy it; only threading execution/jobs/commandAllowlist into main()'s own dispatch does."
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r0-1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "file": "apps/service/src/__tests__/composition-root-killswitch.red.test.ts",
+      "condition": "main() is booted under mocks (createSlackApp capturing the registered dispatch, handleMention capturing the deps it is handed, loadConfig supplying a config with commandAllowlist); the registered dispatch is driven once and the deps main() handed handleMention are inspected",
+      "oracle": "pnpm --dir apps/service exec vitest run src/__tests__/composition-root-killswitch.red.test.ts",
+      "expected": "typeof deps.execution.revokeCapability === 'function' && typeof deps.jobs.set === 'function' && deps.commandAllowlist deep-equals ['U_ALICE']",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "the discriminating wiring witness against the production dispatch: the deps are those main()'s registered dispatch actually hands handleMention, so the assertion is RED exactly when main.ts:30 builds { config, inputs, anthropic, publisher, backlog, logger } with no execution/jobs/commandAllowlist — RED against the CURRENT production dispatch, NOT against a missing export. Verified RED at base b1fb0ca8: deps.execution is undefined (typeof deps.execution?.revokeCapability === 'undefined')."
+    },
+    {
+      "id": "r0-1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "file": "apps/service/src/__tests__/composition-root-killswitch.red.test.ts",
+      "condition": "an active run is seeded into the SAME stores main() composed (jobs.set('111.1', { status:'open', activeRunId:'run-1', queuedInputs:['q1'], blocks:[] })) and an allowlisted user (U_ALICE) posts `stop` to main()'s registered dispatch, which runs the REAL handleMention through main()'s composed deps",
+      "oracle": "pnpm --dir apps/service exec vitest run src/__tests__/composition-root-killswitch.red.test.ts",
+      "expected": "execution.revokeCapability called with 'run-1' && await execution.isCapabilityValid('run-1') === false && jobs.get('111.1').blocks contains 'manual_stop' && jobs.get('111.1').queuedInputs === ['q1'] && last thread reply === presentStopConfirmed()",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "the end-to-end kill-switch witness through main()'s REGISTERED production dispatch: the revoke spy on the composed execution store proves the production path actually drove revoke-first on the active run's capability (non-vacuous), not merely posted a confirmation. RED at base b1fb0ca8: main()'s dispatch hands deps with no execution/jobs store, so the pre-action assertion 'main() must compose an execution store into the deps' fails (expected undefined to be defined) — the exact production defect."
+    },
+    {
+      "id": "r0-1-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "file": "apps/service/src/__tests__/composition-root-killswitch.red.test.ts",
+      "condition": "a job is seeded into main()'s composed jobs store (jobs.set('113.1', openJob())) and an unauthorized user (U_MALLORY) posts `stop` to main()'s registered dispatch, which runs the REAL handleMention through main()'s composed deps",
+      "oracle": "pnpm --dir apps/service exec vitest run src/__tests__/composition-root-killswitch.red.test.ts",
+      "expected": "execution.revokeCapability NOT called && jobs.get('113.1') deep-equals the seeded job (unchanged) && last thread reply === presentUnauthorizedCommand()",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "proves authorization (by Slack user id, from the config allowlist) is enforced in main()'s composed production path — an unauthorized stop is side-effect-free. RED at base b1fb0ca8: main()'s dispatch composes no execution/jobs store, so the pre-action assertion fails before the unauthorized path can be exercised — the production defect, not a missing export."
+    }
+  ],
+  "redTests": [
+    {
+      "file": "apps/service/src/__tests__/composition-root-killswitch.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:997ad2e20531fca07b4af41f22c606a26fceae85f5e24945d85c9b3d6d24e4f5",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/composition-root-killswitch.red.test.ts",
+      "observed": "Tests 3 failed (3) at base b1fb0ca8 (after format). The 'learnn-tag service started' log lines confirm main() booted and its dispatch ran, so the deps were captured from the REAL registered dispatch. r0-1-w1: 'expected undefined to be function' — deps.execution handed by main()'s dispatch is undefined (main.ts:30 omits execution). r0-1-w2 and r0-1-w3: AssertionError 'main() must compose an execution store into the deps: expected undefined to be defined' — main()'s composed deps carry no execution/jobs store, so the kill-switch never reaches production. Every failure is against the current production dispatch, not a missing export."
+    }
+  ],
+  "testExempt": false,
+  "findings": {
+    "received": [
+      "r0-1"
+    ],
+    "covered": [
+      "r0-1"
+    ]
+  },
+  "reconciled": [
+    {
+      "path": "apps/service/src/__tests__/composition-root-killswitch.red.test.ts",
+      "sha256": "sha256:997ad2e20531fca07b4af41f22c606a26fceae85f5e24945d85c9b3d6d24e4f5"
+    }
+  ],
+  "preserved": []
+}
