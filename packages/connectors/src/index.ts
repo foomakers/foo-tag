@@ -19,3 +19,23 @@ export {
   type RepositoryCloneSource,
 } from './github/clone-source.js'
 export { RestGitHubBacklogApi, type RestGitHubBacklogApiOptions } from './github-backlog-rest.js'
+export {
+  GITHUB_WRITE_OPERATIONS,
+  assertWriteOperation,
+  isWriteOperation,
+  writeIdentity,
+  type CommentInput,
+  type ConnectorWrite,
+  type CreateIssueInput,
+  type GitHubWriteApi,
+  type GitHubWriteOperation,
+  type UpdateIssueInput,
+  type WritePayload,
+  type WrittenIssue,
+} from './github-write.js'
+export {
+  ProxyGitHubWriteApi,
+  type CredentialProxy,
+  type ProxyRequest,
+  type ProxyResponse,
+} from './credential-proxy.js'
