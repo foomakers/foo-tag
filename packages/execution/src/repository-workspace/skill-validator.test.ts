@@ -39,7 +39,11 @@ describe('validateSkills (AC-2: invalid excluded with a named error)', () => {
 
     expect(set.runnable).toEqual([])
     expect(set.errors).toEqual([
-      { skill: 'broken', path: '.agents/skills/broken/SKILL.md', reason: expect.stringContaining('missing SKILL.md') },
+      {
+        skill: 'broken',
+        path: '.agents/skills/broken/SKILL.md',
+        reason: expect.stringContaining('missing SKILL.md'),
+      },
     ])
   })
 
@@ -47,7 +51,10 @@ describe('validateSkills (AC-2: invalid excluded with a named error)', () => {
     const set = await load({ '.agents/skills': { nofm: 'no frontmatter here\njust text' } })
 
     expect(set.runnable).toEqual([])
-    expect(set.errors[0]).toMatchObject({ skill: 'nofm', reason: expect.stringContaining('frontmatter') })
+    expect(set.errors[0]).toMatchObject({
+      skill: 'nofm',
+      reason: expect.stringContaining('frontmatter'),
+    })
   })
 
   it('excludes a skill missing a name', async () => {
@@ -61,7 +68,10 @@ describe('validateSkills (AC-2: invalid excluded with a named error)', () => {
     const set = await load({ '.agents/skills': { x: '---\nname: x\n---\nbody' } })
 
     expect(set.runnable).toEqual([])
-    expect(set.errors[0]).toMatchObject({ skill: 'x', reason: expect.stringContaining('description') })
+    expect(set.errors[0]).toMatchObject({
+      skill: 'x',
+      reason: expect.stringContaining('description'),
+    })
   })
 
   it('reports a name collision across skill dirs and runs neither (collision edge)', async () => {
@@ -72,7 +82,10 @@ describe('validateSkills (AC-2: invalid excluded with a named error)', () => {
 
     expect(set.runnable).toEqual([])
     expect(set.errors).toHaveLength(1)
-    expect(set.errors[0]).toMatchObject({ skill: 'refine', reason: expect.stringContaining('ambiguous') })
+    expect(set.errors[0]).toMatchObject({
+      skill: 'refine',
+      reason: expect.stringContaining('ambiguous'),
+    })
   })
 
   it('keeps the valid skills when one sibling is invalid', async () => {

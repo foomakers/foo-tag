@@ -41,9 +41,6 @@ export interface RunnableLike {
  * exact match returns the skill; an unknown or invalid name returns `null`, and
  * the caller tells the user it is unavailable — nothing runs (AC-3).
  */
-export function resolveRun<S extends RunnableLike>(
-  runnable: readonly S[],
-  name: string,
-): S | null {
+export function resolveRun<S extends RunnableLike>(runnable: readonly S[], name: string): S | null {
   return runnable.find(skill => skill.name === name) ?? null
 }
