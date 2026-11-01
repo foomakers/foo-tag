@@ -12,4 +12,10 @@ export {
   type RepoRef,
 } from './github.js'
 export { RestGitHubReadApi, type RestGitHubReadApiOptions } from './github-rest.js'
+export {
+  GitHubAppCloneSource,
+  type GitHubAppCloneSourceOptions,
+  type InstallationTokenProvider,
+  type RepositoryCloneSource,
+} from './github/clone-source.js'
 export { RestGitHubBacklogApi, type RestGitHubBacklogApiOptions } from './github-backlog-rest.js'
