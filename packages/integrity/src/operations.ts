@@ -16,6 +16,7 @@ export const OPERATIONS_MIGRATIONS: readonly string[] = [
      target TEXT,
      state TEXT NOT NULL,
      detail TEXT,
+     result TEXT,
      created_at TEXT NOT NULL DEFAULT (datetime('now')),
      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
      UNIQUE (idempotency_key)
@@ -44,6 +45,8 @@ export interface OperationRow {
   target: string | null
   state: OperationState
   detail: string | null
+  /** Serialized result of a succeeded effect, so a dedup replay returns it. */
+  result: string | null
 }
 
 interface RawRow {
@@ -54,6 +57,7 @@ interface RawRow {
   target: string | null
   state: OperationState
   detail: string | null
+  result: string | null
 }
 
 function toRow(raw: RawRow): OperationRow {
@@ -65,6 +69,7 @@ function toRow(raw: RawRow): OperationRow {
     target: raw.target,
     state: raw.state,
     detail: raw.detail,
+    result: raw.result,
   }
 }
 
@@ -96,15 +101,22 @@ export class OperationsStore {
     return this.get(Number(info.lastInsertRowid))
   }
 
-  private transition(id: number, state: OperationState, detail?: string): OperationRow {
+  private transition(
+    id: number,
+    state: OperationState,
+    detail?: string,
+    result?: string,
+  ): OperationRow {
     this.db
-      .prepare(`UPDATE operations SET state = ?, detail = ?, updated_at = datetime('now') WHERE id = ?`)
-      .run(state, detail ?? null, id)
+      .prepare(
+        `UPDATE operations SET state = ?, detail = ?, result = ?, updated_at = datetime('now') WHERE id = ?`,
+      )
+      .run(state, detail ?? null, result ?? null, id)
     return this.get(id)
   }
 
-  markSucceeded(id: number): OperationRow {
-    return this.transition(id, 'succeeded')
+  markSucceeded(id: number, result?: string): OperationRow {
+    return this.transition(id, 'succeeded', undefined, result)
   }
 
   markFailed(id: number, detail?: string): OperationRow {
@@ -116,7 +128,9 @@ export class OperationsStore {
   }
 
   get(id: number): OperationRow {
-    const raw = this.db.prepare(`SELECT * FROM operations WHERE id = ?`).get(id) as RawRow | undefined
+    const raw = this.db.prepare(`SELECT * FROM operations WHERE id = ?`).get(id) as
+      | RawRow
+      | undefined
     if (!raw) throw new Error(`operations row not found: ${id}`)
     return toRow(raw)
   }
@@ -130,7 +144,7 @@ export class OperationsStore {
 }
 
 /** Minimal outcome shape a recorded write reports back to the ledger. */
-export type WriteOutcome = { ok: true } | { ok: false; detail?: string }
+export type WriteOutcome = { ok: true; result?: string } | { ok: false; detail?: string }
 
 export interface RecordedWriteResult<R extends WriteOutcome> {
   row: OperationRow
@@ -156,8 +170,9 @@ export async function recordedWrite<R extends WriteOutcome>(
 ): Promise<RecordedWriteResult<{ ok: boolean; detail?: string }> & { result: R }> {
   const row = store.record(spec)
   if (row.state === 'succeeded') {
-    // Already landed on this identity: do not call the tool again.
-    return { row, result: { ok: true } as R }
+    // Already landed on this identity: do not call the tool again. The stored
+    // result lets the caller return the same effect (link) it did the first time.
+    return { row, result: { ok: true, result: row.result ?? undefined } as R }
   }
   let result: R
   try {
@@ -169,7 +184,7 @@ export async function recordedWrite<R extends WriteOutcome>(
     })
   }
   const finalRow = result.ok
-    ? store.markSucceeded(row.id)
+    ? store.markSucceeded(row.id, result.result)
     : store.markFailed(row.id, result.detail)
   return { row: finalRow, result }
 }

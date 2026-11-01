@@ -60,7 +60,10 @@ describe('ProxyGitHubWriteApi routes every write through the proxy (AC-1)', () =
     expect(proxy.calls).toHaveLength(1)
     expect(proxy.calls[0]?.operation).toBe('updateIssue')
     expect(proxy.calls[0]?.idempotencyKey).toBe(
-      writeIdentity({ operation: 'updateIssue', input: { repo, issueNumber: 29, body: 'refined body' } }),
+      writeIdentity({
+        operation: 'updateIssue',
+        input: { repo, issueNumber: 29, body: 'refined body' },
+      }),
     )
   })
 
@@ -73,7 +76,10 @@ describe('ProxyGitHubWriteApi routes every write through the proxy (AC-1)', () =
   })
 
   it('surfaces a proxy refusal when the allow-list forbids the op (AC-3)', async () => {
-    const proxy = new FakeCredentialProxy({ allowedOperations: ['comment'], issues: [{ number: 29 }] })
+    const proxy = new FakeCredentialProxy({
+      allowedOperations: ['comment'],
+      issues: [{ number: 29 }],
+    })
     const api = new ProxyGitHubWriteApi(proxy)
     const result = await api.updateIssue({ repo, issueNumber: 29, body: 'x' })
     expect(result).toEqual({ ok: false, reason: 'refused', detail: expect.any(String) })

@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@learnn/connectors": "workspace:*",
+    "@learnn/integrity": "workspace:*",
     "@learnn/shared": "workspace:*"
   },
   "devDependencies": {

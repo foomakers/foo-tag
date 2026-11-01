@@ -88,3 +88,10 @@ export {
   type SkillError,
   type SkillSet,
 } from './repository-workspace/skill-validator.js'
+export {
+  writeRefinedIssue,
+  type RefinementTarget,
+  type RefinementWriteDeps,
+  type RefinementWriteRequest,
+  type RefinementWriteResult,
+} from './refinement/write-issue.js'

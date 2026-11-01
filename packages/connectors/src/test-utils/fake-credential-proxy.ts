@@ -58,7 +58,11 @@ export class FakeCredentialProxy implements CredentialProxy {
 
     // Allow-list enforcement lives in the proxy (AC-3): refuse, no call happens.
     if (!isWriteOperation(request.operation) || !this.allowed.has(request.operation)) {
-      return { ok: false, reason: 'refused', detail: `operation not permitted: ${request.operation}` }
+      return {
+        ok: false,
+        reason: 'refused',
+        detail: `operation not permitted: ${request.operation}`,
+      }
     }
 
     // Idempotency: a key whose effect already landed is not repeated.
