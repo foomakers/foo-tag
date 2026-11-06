@@ -88,3 +88,12 @@ export {
   type SkillError,
   type SkillSet,
 } from './repository-workspace/skill-validator.js'
+export { checkOutFiles, containsSecret } from './out/out-checks.js'
+export { collectOutFiles } from './out/out-collector.js'
+export {
+  type OutFile,
+  type OutCheckConfig,
+  type OutCheckResult,
+  type SkipReason,
+  type SkippedFile,
+} from './out/out.types.js'
