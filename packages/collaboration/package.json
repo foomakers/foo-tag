@@ -21,10 +21,13 @@
   },
   "dependencies": {
     "@learnn/shared": "workspace:*",
+    "@learnn/slack": "workspace:*",
     "better-sqlite3": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
+    "@learnn/execution": "workspace:*",
+    "@learnn/integrity": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",

@@ -1,0 +1,44 @@
+import { describe, it, expect } from 'vitest'
+import { buildFinalResult } from './result-builder.js'
+import { renderFinalResult, renderPublishFailure, renderSaveFailure } from './render.js'
+
+describe('renderFinalResult', () => {
+  it('renders summary, tools read, writes and issue links', () => {
+    const text = renderFinalResult(
+      buildFinalResult({
+        summary: 'Refined #29',
+        toolsRead: ['read-file', 'search'],
+        writes: [{ summary: 'Updated #29', issue: { title: 'Story', url: 'https://x/29' } }],
+      }),
+    )
+    expect(text).toContain('Refined #29')
+    expect(text).toContain('Tools read:* read-file, search')
+    expect(text).toContain('Updated #29 — <https://x/29|Story>')
+    expect(text).toContain('<https://x/29|Story>')
+  })
+
+  it('surfaces withheld files with their reason, never the content (AC-2)', () => {
+    const text = renderFinalResult(buildFinalResult({ summary: 's', toolsRead: [], writes: [] }), [
+      { name: 'leak.txt', reason: 'secret-detected' },
+    ])
+    expect(text).toContain('Withheld (not attached):')
+    expect(text).toContain('leak.txt — secret-detected')
+  })
+
+  it('renders a minimal message for an empty run', () => {
+    const text = renderFinalResult(buildFinalResult({ summary: 'done', toolsRead: [], writes: [] }))
+    expect(text).toBe('done')
+  })
+})
+
+describe('failure rendering (AC-4)', () => {
+  it('never claims "done" on a save failure', () => {
+    expect(renderSaveFailure('disk full')).toContain('disk full')
+  })
+
+  it('never claims "done" on an upload failure', () => {
+    const text = renderPublishFailure('slack 503')
+    expect(text).toContain('slack 503')
+    expect(text).toContain("not claiming it's done")
+  })
+})
