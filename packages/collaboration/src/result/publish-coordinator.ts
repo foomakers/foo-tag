@@ -76,6 +76,12 @@ export async function publishFinalResult(
     })
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
+    // The single publish point owns once-only (AC-1) across the post/upload
+    // boundary. If the final-result message was already posted before the
+    // upload failed, record the run so a re-delivery never posts a second
+    // final-result message — regardless of whether the publisher is atomic.
+    // A failure with nothing posted leaves the ledger absent so a retry re-posts.
+    if (messageWasPosted(error)) deps.ledger.record(input.runId)
     await deps.publisher.publishResult({
       channelId: input.channelId,
       threadTs: input.threadTs,
@@ -87,4 +93,19 @@ export async function publishFinalResult(
 
   deps.ledger.record(input.runId)
   return { status: 'published' }
+}
+
+/**
+ * True when a publish error reports that the final-result message was already
+ * posted before the upload failed (the real BoltSlackResultPublisher posts, then
+ * uploads). Such errors carry `posted: true`; an atomic failure where nothing was
+ * posted does not, so the once-only marker is recorded only when a message exists.
+ */
+function messageWasPosted(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'posted' in error &&
+    (error as { posted?: unknown }).posted === true
+  )
 }
