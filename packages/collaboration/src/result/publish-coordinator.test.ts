@@ -4,6 +4,7 @@ import { checkOutFiles, type OutFile } from '@learnn/execution'
 import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
 import type { ResultMessage, SlackResultPublisher } from '@learnn/slack'
 import { FakeResultPublisher } from '../test-utils/fake-slack-publisher.js'
+import { renderFinalResult } from './render.js'
 import { buildFinalResult } from './result-builder.js'
 import { publishFinalResult, type PublishInput, type ResultSaver } from './publish-coordinator.js'
 import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
@@ -151,5 +152,28 @@ describe('publishFinalResult — failure injection (AC-4)', () => {
     expect(outcome).toEqual({ status: 'publish-failed', reason: 'slack 503' })
     expect(publisher.published[0]?.text).toContain('slack 503')
     expect(ledger.has('run-1')).toBe(false)
+  })
+})
+
+describe('publishFinalResult — upload fails after the message is posted (AC-1 / r0-1)', () => {
+  it('posts exactly one final-result message when the upload fails after the post and the run is retried', async () => {
+    const publisher = new FakeResultPublisher()
+    const ledger = freshLedger()
+    const deps = { saver: verifiedSaver, publisher, ledger }
+    const input = baseInput({ files: [{ name: 'report.md', content: 'ok' }] })
+
+    // First delivery: the real publisher posts the message, then the upload
+    // throws (Slack 503). The message is already in the thread.
+    publisher.failNextUploadAfterPost('slack 503')
+    const first = await publishFinalResult(input, deps)
+    // Re-delivery (AC-4 retries upload errors); the upload now succeeds.
+    await publishFinalResult(input, deps)
+
+    const finalText = renderFinalResult(result, [])
+    const finalResultMessages = publisher.published.filter(m => m.text === finalText)
+
+    expect(first.status).toBe('publish-failed')
+    // ORACLE: exactly one final-result message in the thread after the retry (AC-1).
+    expect(finalResultMessages).toHaveLength(1)
   })
 })
