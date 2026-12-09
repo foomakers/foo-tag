@@ -109,6 +109,7 @@ export {
   type AuditOutcome,
   type AuditSink,
 } from './credential-proxy/audit.js'
+export { SqliteAuditSink } from './credential-proxy/audit-sqlite.js'
 export {
   createPipeline,
   type Pipeline,
