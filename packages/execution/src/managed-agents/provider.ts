@@ -28,7 +28,7 @@ export interface ManagedAgentsProviderDeps {
   readonly sdk: ManagedAgentsSdk
   readonly resolveMount: MountResolver
   /** Per-job credential-proxy access (#55): endpoint + capability token only. */
-  readonly provisionProxy?: () => ProxyAccess
+  readonly provisionProxy?: () => ProxyAccess | Promise<ProxyAccess>
 }
 
 interface JobState {
@@ -38,6 +38,8 @@ interface JobState {
   readonly proxy: ProxyAccess | undefined
   status: SandboxJobStatus | undefined
   terminal: boolean
+  stopping: boolean
+  revoked: boolean
 }
 
 /**
@@ -57,7 +59,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
-    const proxy = this.deps.provisionProxy?.()
+    const proxy = await this.deps.provisionProxy?.()
     const definition: SessionDefinition = {
       agent: { prompt: request.prompt, skills: mount.skills },
       environment: { repo: request.repo, commit: mount.commit },
@@ -77,8 +79,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       proxy,
       status: undefined,
       terminal: false,
+      stopping: false,
+      revoked: false,
     }
     this.jobs.set(session.sessionId, state)
+    proxy?.onDrop?.(() => this.onDrop(state))
     void this.pump(session.sessionId, state)
     return { jobId: session.sessionId }
   }
@@ -95,8 +100,23 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
 
   async stop(jobId: string): Promise<void> {
     const state = this.require(jobId)
-    state.proxy?.revoke()
+    if (!state.terminal) state.stopping = true
+    this.revoke(state)
     await this.deps.sdk.closeSession(state.sessionId)
+  }
+
+  /** A mid-session tunnel drop fails the job (first terminal wins; a stop in flight wins over it). */
+  private onDrop(state: JobState): void {
+    if (state.terminal || state.stopping) return
+    this.markTerminal(state, 'failed')
+    state.events.end()
+    void this.deps.sdk.closeSession(state.sessionId).catch(() => undefined)
+  }
+
+  private revoke(state: JobState): void {
+    if (state.revoked) return
+    state.revoked = true
+    state.proxy?.revoke()
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -145,7 +165,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state.terminal) return
     state.terminal = true
     state.status = status
-    state.proxy?.revoke()
+    this.revoke(state)
   }
 
   private require(jobId: string): JobState {
