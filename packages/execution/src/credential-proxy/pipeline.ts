@@ -37,6 +37,8 @@ export interface Pipeline {
   call(call: ProxyCall): Promise<ProxyResult>
   /** Token check only (non-call requests); audited, fail-closed. */
   authenticate(token: string | undefined, method: string, path: string): boolean
+  /** Authenticated request for something not granted: audited as rejected-grant. False when unauthenticated. */
+  rejectGrant(token: string | undefined, method: string, path: string): boolean
 }
 
 /**
@@ -53,6 +55,14 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
       const ok = deps.authority.verify(token).ok
       if (!ok) audit(method, path, 'rejected-auth')
       return ok
+    },
+    rejectGrant(token, method, path) {
+      if (!deps.authority.verify(token).ok) {
+        audit(method, path, 'rejected-auth')
+        return false
+      }
+      audit(method, path, 'rejected-grant')
+      return true
     },
     async call({ method, path, token, connector, operation, args }) {
       if (!deps.authority.verify(token).ok) {

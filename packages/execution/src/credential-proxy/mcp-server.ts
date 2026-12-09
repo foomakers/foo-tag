@@ -1,4 +1,4 @@
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Pipeline } from './pipeline.js'
 
 /** An MCP tool the proxy fronts: name → connector operation. */
@@ -30,6 +30,10 @@ const rpcResult = (id: unknown, result: unknown): McpHttpResponse => ({
   body: { jsonrpc: '2.0', id: id ?? null, result },
 })
 
+const ACCEPTED: McpHttpResponse = { status: 202, body: undefined }
+const MAX_BODY = 1024 * 1024
+const MAX_PATH = 512
+
 const UNAUTHORIZED: McpHttpResponse = { status: 401, body: { error: 'unauthorized' } }
 
 type Rpc = { id?: unknown; method?: unknown; params?: unknown }
@@ -50,6 +54,7 @@ function simpleMethod(method: string, id: unknown, tools: readonly McpTool[]): M
     }))
     return rpcResult(id, { tools: list })
   }
+  if (method === 'ping') return rpcResult(id, {})
   return rpcError(id, -32601, 'method not found')
 }
 
@@ -61,9 +66,10 @@ async function toolCall(
 ): Promise<McpHttpResponse> {
   const params = (rpc.params ?? {}) as { name?: unknown; arguments?: unknown }
   const tool = tools.find(t => t.name === params.name)
-  const path = `${PATH}:tools/call:${typeof params.name === 'string' ? params.name : ''}`
+  const name = typeof params.name === 'string' ? params.name : ''
+  const path = `${PATH}:tools/call:${name}`.slice(0, MAX_PATH)
   if (tool === undefined) {
-    if (!pipeline.authenticate(token, 'POST', path)) return UNAUTHORIZED
+    if (!pipeline.rejectGrant(token, 'POST', path)) return UNAUTHORIZED
     return rpcError(rpc.id, -32602, 'unknown tool')
   }
   const result = await pipeline.call({
@@ -97,7 +103,9 @@ export function createMcpHandler(
     const rpc = (body ?? {}) as Rpc
     const method = typeof rpc.method === 'string' ? rpc.method : ''
     if (method === 'tools/call') return toolCall(pipeline, tools, rpc, token)
-    if (!pipeline.authenticate(token, 'POST', `${PATH}:${method}`)) return UNAUTHORIZED
+    const path = `${PATH}:${method}`.slice(0, MAX_PATH)
+    if (!pipeline.authenticate(token, 'POST', path)) return UNAUTHORIZED
+    if (rpc.id === undefined && method !== '') return ACCEPTED
     return simpleMethod(method, rpc.id, tools)
   }
 }
@@ -108,15 +116,41 @@ export interface RunningMcpServer {
   close(): Promise<void>
 }
 
-/** Serve the handler over local HTTP (loopback only; the tunnel is the public face). */
-export async function serveMcp(
+function requestListener(
   handler: (req: McpHttpRequest) => Promise<McpHttpResponse>,
-  port = 0,
-): Promise<RunningMcpServer> {
-  const server = createServer((req, res) => {
+): (req: IncomingMessage, res: ServerResponse) => void {
+  return (req, res) => {
+    const reply = (out: McpHttpResponse, extra: Record<string, string> = {}): void => {
+      const json = out.body !== undefined
+      res.writeHead(out.status, {
+        ...(json ? { 'content-type': 'application/json' } : {}),
+        ...extra,
+      })
+      res.end(json ? JSON.stringify(out.body) : undefined)
+    }
+    const cut = (out: McpHttpResponse, extra: Record<string, string> = {}): void => {
+      reply(out, { connection: 'close', ...extra })
+      req.destroy()
+    }
+    if (req.method !== 'POST')
+      return cut({ status: 405, body: { error: 'method not allowed' } }, { allow: 'POST' })
+    if (bearer(req.headers.authorization) === undefined) return cut(UNAUTHORIZED)
+    if (Number(req.headers['content-length'] ?? 0) > MAX_BODY) {
+      return cut({ status: 413, body: { error: 'payload too large' } })
+    }
     const chunks: Buffer[] = []
-    req.on('data', (c: Buffer) => chunks.push(c))
+    let size = 0
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > MAX_BODY) {
+        chunks.length = 0
+        if (!res.headersSent) cut({ status: 413, body: { error: 'payload too large' } })
+        return
+      }
+      chunks.push(c)
+    })
     req.on('end', () => {
+      if (size > MAX_BODY) return
       void (async () => {
         let body: unknown
         try {
@@ -124,12 +158,18 @@ export async function serveMcp(
         } catch {
           body = undefined
         }
-        const out = await handler({ authorization: req.headers.authorization, body })
-        res.writeHead(out.status, { 'content-type': 'application/json' })
-        res.end(JSON.stringify(out.body))
+        reply(await handler({ authorization: req.headers.authorization, body }))
       })()
     })
-  })
+  }
+}
+
+/** Serve the handler over local HTTP (loopback only; the tunnel is the public face). */
+export async function serveMcp(
+  handler: (req: McpHttpRequest) => Promise<McpHttpResponse>,
+  port = 0,
+): Promise<RunningMcpServer> {
+  const server = createServer(requestListener(handler))
   await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve))
   const address = server.address()
   const boundPort = typeof address === 'object' && address !== null ? address.port : port
