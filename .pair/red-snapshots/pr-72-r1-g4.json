@@ -1,0 +1,68 @@
+{
+  "$meta": {
+    "pr": "72",
+    "phase": "r1-g4",
+    "base": "4d1092ecce106b8d5b5aa5119c6e8fa707ce43d2",
+    "trailer": "Pair-RED-Snapshot: pr=72; phase=r1-g4; base=4d1092ecce106b8d5b5aa5119c6e8fa707ce43d2; manifest=.pair/red-snapshots/pr-72-r1-g4.json",
+    "artifacts": [
+      "packages/execution/src/credential-proxy/pipeline-no-key.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "phase": "r1-g4",
+  "inputHead": "4d1092ecce106b8d5b5aa5119c6e8fa707ce43d2",
+  "sourceOfTruth": "packages/execution/src/credential-proxy/pipeline.ts createPipeline().call: after verify+grant, `deps.keys(connector)===undefined` => audit 'rejected-no-key' and return {ok:false,reason:'unavailable'} without calling upstream.",
+  "inventory": [
+    {
+      "id": "r0-6",
+      "producer": "createPipeline().call key===undefined guard (pipeline.ts:66-70)",
+      "inputs": "valid capability token; grants {github:['x']}; keys(connector)=>undefined",
+      "representations": [
+        "pipeline.ts",
+        "AuditSink records",
+        "FakeUpstream.calls"
+      ],
+      "consumers": [
+        "mcp-server handler via pipeline.call",
+        "audit sink"
+      ],
+      "classes": [
+        "granted connector with no key (fail-closed)",
+        "guard deleted => forwards with undefined key (injected regression)"
+      ],
+      "interactions": [
+        "grant check x key lookup: granted op but missing key must still not reach upstream"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "pipeline fail-closed guard strength (pipeline.ts)",
+    "mode": "test",
+    "allowedPaths": []
+  },
+  "matrix": [
+    {
+      "id": "W-1",
+      "kind": "witness",
+      "baseline": "pass",
+      "condition": "grants {github:['x']}, keys=>undefined, valid token, call github/x",
+      "oracle": "packages/execution/src/credential-proxy/pipeline-no-key.test.ts :: witness: no key => upstream not called, rejected-no-key audited, unavailable",
+      "file": "packages/execution/src/credential-proxy/pipeline-no-key.test.ts",
+      "expected": "res {ok:false,reason:'unavailable'}; upstream.calls []; audit outcomes ['rejected-no-key']. Passes on current source; FAILS against injected regression (key===undefined guard replaced by false): upstream forwarded, res.ok true.",
+      "covers": [
+        "r0-6"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/credential-proxy/pipeline-no-key.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:90e6f91127655b057d2ba267a35b4abbfa9e685a205bcbb78d9b9084f4666b0f",
+      "command": "pnpm --dir packages/execution exec vitest run src/credential-proxy/pipeline-no-key.test.ts",
+      "observed": "1 passed (1)"
+    }
+  ],
+  "testExempt": false
+}
