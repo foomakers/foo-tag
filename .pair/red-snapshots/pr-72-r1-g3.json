@@ -1,0 +1,148 @@
+{
+  "$meta": {
+    "pr": "72",
+    "phase": "r1-g3",
+    "base": "dd526040fc23d7087b443ba776c6d94471c5b4e5",
+    "trailer": "Pair-RED-Snapshot: pr=72; phase=r1-g3; base=dd526040fc23d7087b443ba776c6d94471c5b4e5; manifest=.pair/red-snapshots/pr-72-r1-g3.json",
+    "artifacts": [
+      "packages/execution/src/credential-proxy/audit-sqlite.test.ts",
+      "packages/execution/src/credential-proxy/audit-memory-control.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "phase": "r1-g3",
+  "inputHead": "dd526040fc23d7087b443ba776c6d94471c5b4e5",
+  "sourceOfTruth": "Story #55 T-5: write to execution-owned proxy-audit table (SQLite). Interface: class SqliteAuditSink implements AuditSink { constructor(db: Db /* @learnn/shared */) } in audit-sqlite.ts; creates proxy_audit if absent; record() inserts toAuditRecord fields; exported from index.ts. No new dependency (Db comes from @learnn/shared).",
+  "inventory": [
+    {
+      "id": "r0-5",
+      "producer": "AuditSink seam (audit.ts) — new SqliteAuditSink(db: Db from @learnn/shared openDb) in audit-sqlite.ts, table proxy_audit(method,path,outcome,bytes), DDL idempotent in constructor, no body column; exported from index.ts; decision-log deferral line updated",
+      "inputs": "AuditRecord {method,path,outcome,bytes?} (+ untyped extras that must be dropped via toAuditRecord)",
+      "representations": [
+        "audit.ts AuditSink/toAuditRecord",
+        "audit-sqlite.ts SqliteAuditSink",
+        "proxy_audit SQLite table (file db, :memory:)",
+        "index.ts export"
+      ],
+      "consumers": [
+        "createPipeline audit dep",
+        "process restart / reopened database"
+      ],
+      "classes": [
+        "rejected-auth persisted across reopen",
+        "body never stored",
+        "bytes present/absent",
+        "every outcome persisted in order",
+        "repeat construction on same db non-destructive",
+        "public export",
+        "in-memory sink unchanged (control)"
+      ],
+      "interactions": [
+        "toAuditRecord field filter x sqlite insert: smuggled body dropped"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "proxy audit persistence (audit.ts + SQLite sink)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/execution/src/credential-proxy/audit.ts",
+      "packages/execution/src/credential-proxy/audit-sqlite.ts",
+      "packages/execution/src/index.ts",
+      ".pair/adoption/decision-log/2026-11-06-credential-proxy-managed-agents.md"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "W-1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "SqliteAuditSink(openDb(file)).record(rejected-auth); close; reopen file",
+      "oracle": "packages/execution/src/credential-proxy/audit-sqlite.test.ts :: witness: a rejected-auth row survives closing and reopening the database",
+      "file": "packages/execution/src/credential-proxy/audit-sqlite.test.ts",
+      "expected": "proxy_audit has row {POST,/mcp,rejected-auth}",
+      "covers": [
+        "r0-5"
+      ]
+    },
+    {
+      "id": "W-2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "record entry carrying extra body prop",
+      "oracle": "packages/execution/src/credential-proxy/audit-sqlite.test.ts :: witness: proxy_audit has no body column and a smuggled body is never stored",
+      "file": "packages/execution/src/credential-proxy/audit-sqlite.test.ts",
+      "expected": "no 'body' column; payload string absent from rows",
+      "covers": [
+        "r0-5"
+      ]
+    },
+    {
+      "id": "W-3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "two records, one with bytes, one without",
+      "oracle": "packages/execution/src/credential-proxy/audit-sqlite.test.ts :: witness: bytes and every outcome are persisted in call order",
+      "file": "packages/execution/src/credential-proxy/audit-sqlite.test.ts",
+      "expected": "rows in order; bytes 7 / null",
+      "covers": [
+        "r0-5"
+      ]
+    },
+    {
+      "id": "W-4",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "second SqliteAuditSink on same db",
+      "oracle": "packages/execution/src/credential-proxy/audit-sqlite.test.ts :: witness: constructing a second sink on the same database keeps existing rows",
+      "file": "packages/execution/src/credential-proxy/audit-sqlite.test.ts",
+      "expected": "row count remains 1 (idempotent DDL)",
+      "covers": [
+        "r0-5"
+      ]
+    },
+    {
+      "id": "W-5",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "import ../index.js",
+      "oracle": "packages/execution/src/credential-proxy/audit-sqlite.test.ts :: witness: the package index exports SqliteAuditSink",
+      "file": "packages/execution/src/credential-proxy/audit-sqlite.test.ts",
+      "expected": "SqliteAuditSink is a function",
+      "covers": [
+        "r0-5"
+      ]
+    },
+    {
+      "id": "C-1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "InMemoryAuditSink with smuggled body",
+      "oracle": "packages/execution/src/credential-proxy/audit-memory-control.test.ts :: control: keeps typed fields only",
+      "file": "packages/execution/src/credential-proxy/audit-memory-control.test.ts",
+      "expected": "records typed fields only",
+      "covers": [
+        "r0-5"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/credential-proxy/audit-sqlite.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:6bd5124d0a1a42ca4e9286ca4202c0aeecdac63f6ed6a0acee68f366e4ab38fb",
+      "command": "pnpm --dir packages/execution exec vitest run src/credential-proxy/audit-sqlite.test.ts",
+      "observed": "fails (suite): Cannot find module './audit-sqlite.js' — SqliteAuditSink does not exist"
+    },
+    {
+      "file": "packages/execution/src/credential-proxy/audit-memory-control.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:d4d2cb653abf1458cc4562ffbd72e714917dd74768358ba3a8c7ca306fcde4f3",
+      "command": "pnpm --dir packages/execution exec vitest run src/credential-proxy/audit-memory-control.test.ts",
+      "observed": "1 passed (1)"
+    }
+  ],
+  "testExempt": false
+}
