@@ -7,6 +7,7 @@ import type {
   StartJobRequest,
 } from '../sandbox-provider.js'
 import { UnknownJobError } from '../sandbox-provider.js'
+import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { AsyncQueue } from './async-queue.js'
 import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
 
@@ -26,12 +27,15 @@ export type MountResolver = (repo: string) => Promise<SessionMount>
 export interface ManagedAgentsProviderDeps {
   readonly sdk: ManagedAgentsSdk
   readonly resolveMount: MountResolver
+  /** Per-job credential-proxy access (#55): endpoint + capability token only. */
+  readonly provisionProxy?: () => ProxyAccess
 }
 
 interface JobState {
   readonly sessionId: string
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
+  readonly proxy: ProxyAccess | undefined
   status: SandboxJobStatus | undefined
   terminal: boolean
 }
@@ -53,15 +57,24 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
+    const proxy = this.deps.provisionProxy?.()
     const definition: SessionDefinition = {
       agent: { prompt: request.prompt, skills: mount.skills },
       environment: { repo: request.repo, commit: mount.commit },
+      ...(proxy === undefined ? {} : { mcp: proxy.mcp }),
     }
-    const session = await this.deps.sdk.openSession(definition)
+    let session
+    try {
+      session = await this.deps.sdk.openSession(definition)
+    } catch (error) {
+      proxy?.revoke()
+      throw error
+    }
     const state: JobState = {
       sessionId: session.sessionId,
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
+      proxy,
       status: undefined,
       terminal: false,
     }
@@ -81,7 +94,9 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   async stop(jobId: string): Promise<void> {
-    await this.deps.sdk.closeSession(this.require(jobId).sessionId)
+    const state = this.require(jobId)
+    state.proxy?.revoke()
+    await this.deps.sdk.closeSession(state.sessionId)
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -130,6 +145,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state.terminal) return
     state.terminal = true
     state.status = status
+    state.proxy?.revoke()
   }
 
   private require(jobId: string): JobState {

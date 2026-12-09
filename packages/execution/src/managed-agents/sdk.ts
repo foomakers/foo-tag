@@ -33,6 +33,12 @@ export interface CloudEnvironmentDefinition {
 export interface SessionDefinition {
   readonly agent: AgentDefinition
   readonly environment: CloudEnvironmentDefinition
+  /**
+   * The credential proxy as an MCP server (#55): its tunnel endpoint plus the
+   * job-bound capability token. The only credential-bearing field — and it is
+   * not a company key. Absent when no proxy is wired.
+   */
+  readonly mcp?: { readonly url: string; readonly token: string }
 }
 
 /** A handle to an opened Managed Agents session. */

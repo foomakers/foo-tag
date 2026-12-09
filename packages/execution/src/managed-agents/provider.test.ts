@@ -139,3 +139,42 @@ describe('ManagedAgentsSandboxProvider — stream drop / failure (edge cases)', 
     await expect(provider.sendInput('nope', 'x')).rejects.toThrow()
   })
 })
+
+describe('ManagedAgentsSandboxProvider — credential proxy access (#55)', () => {
+  const access = (revoked: string[]) => () => ({
+    mcp: { url: 'https://t.example/mcp', token: 'tok' },
+    revoke: () => void revoked.push('r'),
+  })
+
+  it('opens the session with the proxy endpoint + token only', async () => {
+    const sdk = new FakeManagedAgentsSdk()
+    const revoked: string[] = []
+    const provider = new ManagedAgentsSandboxProvider({
+      sdk,
+      resolveMount: mountOf('c', []),
+      provisionProxy: access(revoked),
+    })
+    await provider.startJob({ channelId: 'C1', repo: 'o/r', prompt: 'go' })
+    expect(sdk.opened[0]?.mcp).toEqual({ url: 'https://t.example/mcp', token: 'tok' })
+    expect(Object.keys(sdk.opened[0] ?? {}).sort()).toEqual(['agent', 'environment', 'mcp'])
+  })
+
+  it('revokes the capability on stop and when the open fails', async () => {
+    const sdk = new FakeManagedAgentsSdk()
+    const revoked: string[] = []
+    const provider = new ManagedAgentsSandboxProvider({
+      sdk,
+      resolveMount: mountOf('c', []),
+      provisionProxy: access(revoked),
+    })
+    const { jobId } = await provider.startJob({ channelId: 'C1', repo: 'o/r', prompt: 'go' })
+    await provider.stop(jobId)
+    const afterStop = revoked.length
+    expect(afterStop).toBeGreaterThan(0)
+    sdk.openError = new Error('nope')
+    await expect(
+      provider.startJob({ channelId: 'C1', repo: 'o/r', prompt: 'go' }),
+    ).rejects.toThrow()
+    expect(revoked.length).toBeGreaterThan(afterStop)
+  })
+})
