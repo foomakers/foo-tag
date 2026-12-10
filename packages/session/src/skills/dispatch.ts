@@ -54,6 +54,8 @@ export interface SkillCommandContext {
   readonly channelId: string
   readonly threadTs: string
   readonly repo: string
+  /** The mention being handled is already registered as an input (excluded from status's pending count). */
+  readonly registered?: boolean
 }
 
 export interface SkillCommandDeps {
@@ -90,8 +92,7 @@ export async function handleSkillCommand(
   }
 
   if (command.kind === 'status') {
-    const pending = deps.inputs.pendingCount(ctx.channelId, ctx.threadTs)
-    await post(deps, ctx, presentStatus({ repo: ctx.repo, channelId: ctx.channelId, pending }))
+    await postStatus(deps, ctx)
     return true
   }
 
@@ -125,6 +126,21 @@ export async function handleSkillCommand(
   return true
 }
 
+/**
+ * Reply with the thread status. The status mention is already registered, so it
+ * is excluded from the pending count (it is not a pending input of its own).
+ */
+export async function postStatus(
+  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher'>,
+  ctx: SkillCommandContext,
+): Promise<void> {
+  const pending = Math.max(
+    0,
+    deps.inputs.pendingCount(ctx.channelId, ctx.threadTs) - (ctx.registered ? 1 : 0),
+  )
+  await post(deps, ctx, presentStatus({ repo: ctx.repo, channelId: ctx.channelId, pending }))
+}
+
 function listText(skills: SkillSet): string {
   return presentSkillList(
     skills.runnable.map(skill => ({
@@ -134,7 +150,11 @@ function listText(skills: SkillSet): string {
   )
 }
 
-async function post(deps: SkillCommandDeps, ctx: SkillCommandContext, text: string): Promise<void> {
+async function post(
+  deps: Pick<SkillCommandDeps, 'publisher'>,
+  ctx: SkillCommandContext,
+  text: string,
+): Promise<void> {
   await deps.publisher.publishInThread({
     channelId: ctx.channelId,
     threadTs: ctx.threadTs,
