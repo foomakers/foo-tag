@@ -350,6 +350,9 @@ importers:
       '@learnn/eslint-config':
         specifier: workspace:*
         version: link:../../tools/eslint-config
+      '@learnn/integrity':
+        specifier: workspace:*
+        version: link:../integrity
       '@learnn/ts-config':
         specifier: workspace:*
         version: link:../../tools/ts-config

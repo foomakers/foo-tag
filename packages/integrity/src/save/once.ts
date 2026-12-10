@@ -1,0 +1,56 @@
+import type { Db } from '@learnn/shared'
+import { recordOperation } from './operations.js'
+
+export type OnceOutcome<T> =
+  | { executed: true; value: T }
+  | { executed: false; reason: 'already-done' | 'blocked' }
+
+/**
+ * At-most-once external write, keyed by an idempotency key in `operation_keys`.
+ * The key is claimed (`started`) before `fn` runs: a done key never re-executes,
+ * and a key left `started` (crash mid-write) blocks until `unblockOperation`,
+ * since the write may have landed. A thrown `fn` is a rejected write: the key is
+ * released as `failed` and may be claimed again.
+ */
+export async function runOnce<T>(
+  db: Db,
+  key: string,
+  meta: { runId: string; type: string },
+  fn: () => Promise<T>,
+): Promise<OnceOutcome<T>> {
+  const claim = db.transaction((): OnceOutcome<never> | undefined => {
+    const row = db.prepare(`SELECT status FROM operation_keys WHERE key = ?`).get(key) as
+      | { status: string }
+      | undefined
+    if (row?.status === 'done') return { executed: false, reason: 'already-done' }
+    if (row?.status === 'started') return { executed: false, reason: 'blocked' }
+    db.prepare(
+      `INSERT INTO operation_keys (key, run_id, status) VALUES (?, ?, 'started')
+       ON CONFLICT(key) DO UPDATE SET status = 'started', run_id = excluded.run_id, updated_at = datetime('now')`,
+    ).run(key, meta.runId)
+    return undefined
+  })
+  const refused = claim()
+  if (refused) return refused
+  try {
+    const value = await fn()
+    db.prepare(
+      `UPDATE operation_keys SET status = 'done', updated_at = datetime('now') WHERE key = ?`,
+    ).run(key)
+    recordOperation(db, { runId: meta.runId, type: meta.type, status: 'verified' })
+    return { executed: true, value }
+  } catch (error) {
+    db.prepare(
+      `UPDATE operation_keys SET status = 'failed', updated_at = datetime('now') WHERE key = ?`,
+    ).run(key)
+    recordOperation(db, { runId: meta.runId, type: meta.type, status: 'failed' })
+    throw error
+  }
+}
+
+/** Admin release of a key stuck `started`; the caller has confirmed the write did not land. */
+export function unblockOperation(db: Db, key: string): void {
+  db.prepare(
+    `UPDATE operation_keys SET status = 'failed' WHERE key = ? AND status = 'started'`,
+  ).run(key)
+}
