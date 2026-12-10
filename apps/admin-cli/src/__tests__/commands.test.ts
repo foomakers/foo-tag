@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openDb, runMigrations } from '@learnn/shared'
 import { runIntegrityMigrations } from '@learnn/integrity'
+import { SqliteInputStore } from '@learnn/collaboration'
 import { exitCode, renderChecks } from '../render.js'
 import { run } from '../index.js'
 import { migrationsCurrent } from '../bootstrap.js'
@@ -17,6 +18,7 @@ const okFetch: Fetch = async url => ({
 const tmpDb = (setup?: (db: ReturnType<typeof openDb>) => void): string => {
   const path = join(mkdtempSync(join(tmpdir(), 'agent-')), 'app.db')
   const db = openDb(path)
+  new SqliteInputStore(db)
   runIntegrityMigrations(db)
   setup?.(db)
   db.close()
@@ -151,16 +153,6 @@ describe('agent doctor', () => {
     expect(r.code).toBe(1)
     expect(r.output).toContain('FAIL database')
   })
-  it('stale schema exits non-zero', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'agent-')), 'stale.db')
-    const db = openDb(path)
-    db.close()
-    const r = await run(['doctor'], deps(envFor(path)))
-    expect(r.code).toBe(1)
-    expect(r.output).toContain(
-      'FAIL migrations: stale schema, missing tables: manifests, operations',
-    )
-  })
   it('unreachable service exits non-zero', async () => {
     const r = await run(
       ['doctor'],
@@ -178,7 +170,7 @@ describe('agent doctor', () => {
   })
   it('migrationsCurrent is read-only and detects a current schema', () => {
     const db = openDb(':memory:')
-    runIntegrityMigrations(db)
+    new SqliteInputStore(db)
     runMigrations(db)
     expect(migrationsCurrent(db).ok).toBe(true)
   })
@@ -188,7 +180,7 @@ describe('agent status', () => {
   it('missing read-models degrade to "not available" and exit 0', async () => {
     const r = await run(['status'], deps(envFor(tmpDb()), okFetch))
     expect(r.code).toBe(0)
-    expect(r.output).toContain('queue depth: not available')
+    expect(r.output).toContain('queue depth: 0')
     expect(r.output).toContain('active runs: not available')
     expect(r.output).toContain('budget consumed: not available')
     expect(r.output).toContain('last backup age: not available')
@@ -196,7 +188,6 @@ describe('agent status', () => {
   })
   it('prints seeded values', async () => {
     const path = tmpDb(db => {
-      db.exec(`ALTER TABLE inputs ADD COLUMN processed INTEGER NOT NULL DEFAULT 0`)
       db.exec(
         `INSERT INTO inputs (team_id, channel_id, event_id, thread_ts, text) VALUES ('T','C','e1','1','hi')`,
       )

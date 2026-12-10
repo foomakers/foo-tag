@@ -1,0 +1,178 @@
+{
+  "$meta": {
+    "pr": "84",
+    "phase": "r1-g1",
+    "base": "70ea29e16a7d09c9b894745772995de0b487e868",
+    "trailer": "Pair-RED-Snapshot: pr=84; phase=r1-g1; base=70ea29e16a7d09c9b894745772995de0b487e868; manifest=.pair/red-snapshots/pr-84-r1-g1.json",
+    "artifacts": [
+      "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "apps/admin-cli/src/__tests__/commands.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "inputHead": "70ea29e16a7d09c9b894745772995de0b487e868",
+  "sourceOfTruth": "apps/service/src/main.ts + packages/shared/src/db.ts + packages/collaboration/src/input.ts",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "apps/service/src/main.ts composition root: openDb (shared MIGRATIONS) + new SqliteInputStore (inputs.processed); consumer apps/admin-cli/src/bootstrap.ts migrationsCurrent",
+      "inputs": [
+        "SQLite DB file"
+      ],
+      "representations": [
+        "MIGRATIONS in packages/shared/src/db.ts",
+        "SqliteInputStore ctor ALTER"
+      ],
+      "consumers": [
+        "agent doctor"
+      ],
+      "classes": [
+        "service-created DB (current)",
+        "DB lacking inputs.processed (stale)",
+        "DB lacking a shared table (stale)"
+      ],
+      "interactions": [
+        "doctor exit code x migrations line"
+      ]
+    },
+    {
+      "id": "r0-2",
+      "producer": "apps/admin-cli/src/bootstrap.ts bootstrapDb + packages/shared/src/read.ts openDbReadOnly (lazy open)",
+      "inputs": [
+        "DB_PATH file"
+      ],
+      "representations": [
+        "absent file",
+        "non-SQLite text file",
+        "valid DB"
+      ],
+      "consumers": [
+        "agent status",
+        "agent doctor"
+      ],
+      "classes": [
+        "absent (FAIL database)",
+        "non-SQLite (must be FAIL database, not throw)",
+        "valid"
+      ],
+      "interactions": [
+        "status/doctor x unopenable file"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "admin-cli",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "apps/admin-cli/src/bootstrap.ts",
+      "apps/admin-cli/src/commands/status.ts",
+      "packages/shared/src/read.ts",
+      ".pair/adoption/decision-log/2026-11-02-admin-cli-read-only-surface.md"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "W-r0-1a",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "DB from openDb+SqliteInputStore, doctor",
+      "oracle": "apps/admin-cli/src/__tests__/service-shape.test.ts :: pnpm --dir apps/admin-cli exec vitest run src/__tests__/service-shape.test.ts",
+      "file": "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "expected": "PASS migrations: current, code 0",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "W-r0-1b",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "openDb only (no processed col), doctor",
+      "oracle": "apps/admin-cli/src/__tests__/service-shape.test.ts :: pnpm --dir apps/admin-cli exec vitest run src/__tests__/service-shape.test.ts",
+      "file": "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "expected": "code 1, FAIL migrations naming processed, not manifests",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "C-r0-1c",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "service DB with raw_events dropped",
+      "oracle": "apps/admin-cli/src/__tests__/service-shape.test.ts :: pnpm --dir apps/admin-cli exec vitest run src/__tests__/service-shape.test.ts",
+      "file": "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "expected": "code 1, FAIL migrations naming raw_events",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "W-r0-1d",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "migrationsCurrent on openDb+SqliteInputStore in-memory",
+      "oracle": "apps/admin-cli/src/__tests__/commands.test.ts :: pnpm --dir apps/admin-cli exec vitest run src/__tests__/commands.test.ts",
+      "file": "apps/admin-cli/src/__tests__/commands.test.ts",
+      "expected": "ok true",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "W-r0-2a",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "status on non-SQLite file",
+      "oracle": "apps/admin-cli/src/__tests__/service-shape.test.ts :: pnpm --dir apps/admin-cli exec vitest run src/__tests__/service-shape.test.ts",
+      "file": "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "expected": "resolves code 1, FAIL database",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "W-r0-2b",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "doctor on non-SQLite file",
+      "oracle": "apps/admin-cli/src/__tests__/service-shape.test.ts :: pnpm --dir apps/admin-cli exec vitest run src/__tests__/service-shape.test.ts",
+      "file": "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "expected": "code 1, FAIL database, no PASS database",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "C-r0-2c",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "status on absent DB",
+      "oracle": "apps/admin-cli/src/__tests__/service-shape.test.ts :: pnpm --dir apps/admin-cli exec vitest run src/__tests__/service-shape.test.ts",
+      "file": "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "expected": "code 1, FAIL database",
+      "covers": [
+        "r0-2"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "apps/admin-cli/src/__tests__/service-shape.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:87f6964909e425ad0dfc7546a98f44102220d012315b602c7d9cb93842ccdeb9",
+      "command": "pnpm --dir apps/admin-cli exec vitest run src/__tests__/service-shape.test.ts",
+      "observed": "4 failed | 2 passed: W-r0-1a (FAIL migrations: stale schema, missing tables: manifests, operations), W-r0-1b, W-r0-2a (SqliteError file is not a database), W-r0-2b (PASS database printed)"
+    },
+    {
+      "file": "apps/admin-cli/src/__tests__/commands.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:683e3cc4fba2898608c3b7f08c6f7bebe00974e7791a40f53a7c775832468e14",
+      "command": "pnpm --dir apps/admin-cli exec vitest run src/__tests__/commands.test.ts",
+      "observed": "1 failed | 19 passed: migrationsCurrent detects a current schema fails (missing manifests, operations)"
+    }
+  ],
+  "testExempt": false
+}
