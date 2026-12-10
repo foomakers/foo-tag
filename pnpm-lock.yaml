@@ -244,6 +244,9 @@ importers:
       '@learnn/collaboration':
         specifier: workspace:*
         version: link:../../packages/collaboration
+      '@learnn/connectors':
+        specifier: workspace:*
+        version: link:../../packages/connectors
       '@learnn/integrity':
         specifier: workspace:*
         version: link:../../packages/integrity

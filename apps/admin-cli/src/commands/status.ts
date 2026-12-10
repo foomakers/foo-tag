@@ -1,3 +1,4 @@
+import { readConnectorStates } from '@learnn/connectors'
 import { readQueueDepth } from '@learnn/collaboration'
 import { readLastBackupAgeMs, readUncertainOperations } from '@learnn/integrity'
 import { readBudgetConsumption, readRunCounts } from '@learnn/session'
@@ -22,6 +23,13 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
   if (!db) return { output: renderChecks([dbCheck]), code: 1 }
   try {
     const runs = readRunCounts(db)
+    const conns = readConnectorStates(db)
+    const connLines = !conns.available
+      ? [`connector: ${NA}`]
+      : conns.value.map(
+          c =>
+            `connector ${c.connector}: ${c.status === 'unavailable' ? `unavailable (${c.reason ?? 'unknown'})` : 'available'}, queued: ${c.queued}, blocked: ${c.blocked}`,
+        )
     const output = [
       line('queue depth', readQueueDepth(db), String),
       line('active runs', runs, r => String(r.active)),
@@ -29,6 +37,7 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
       line('uncertain operations', readUncertainOperations(db), String),
       line('budget consumed', readBudgetConsumption(db), v => `$${v.toFixed(2)}`),
       line('last backup age', readLastBackupAgeMs(db, deps.now), age),
+      ...connLines,
     ].join('\n')
     return { output, code: 0 }
   } finally {
