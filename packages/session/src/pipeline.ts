@@ -1,10 +1,5 @@
 import type { AppConfig, Logger } from '@learnn/shared'
-import type {
-  ConnectorStateStore,
-  GitHubBacklogApi,
-  RepoRef,
-  WorkQueue,
-} from '@learnn/connectors'
+import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   isBoundChannel,
   parseSkillCommand,
