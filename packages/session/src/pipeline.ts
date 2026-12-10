@@ -1,4 +1,5 @@
 import type { AppConfig, Logger } from '@learnn/shared'
+import type { PendingInputs } from '@learnn/collaboration'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   isBoundChannel,
@@ -30,6 +31,8 @@ import { generateReply, type AnthropicClient } from './coordinator.js'
 export interface MentionPipelineDeps {
   config: AppConfig
   inputs: InputStore
+  /** Inputs queued behind an active run; edits/deletes apply there first. */
+  pending?: PendingInputs
   anthropic: AnthropicClient
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
@@ -273,6 +276,17 @@ export async function handleMessageChange(
   if (!isBoundChannel(deps.config, change.channelId)) return
   const { teamId, channelId, messageTs } = change
   const key = { teamId, channelId, messageTs }
+  if (deps.pending !== undefined) {
+    const queued =
+      change.kind === 'deleted'
+        ? deps.pending.remove(channelId, messageTs) === 'removed'
+        : deps.pending.edit(
+            channelId,
+            messageTs,
+            stripMention(change.text ?? '', deps.config.slack.botUserId),
+          ) === 'replaced'
+    if (queued) return
+  }
   if (change.kind === 'deleted') {
     deps.inputs.remove(key)
     return

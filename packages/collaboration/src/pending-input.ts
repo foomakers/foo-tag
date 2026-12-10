@@ -5,7 +5,12 @@ import type { Db } from '@learnn/shared'
  * owns the queue; Session reads and clears it only through this contract.
  */
 export interface PendingInputs {
-  append(jobId: string, text: string): void
+  /** `origin` (channel + Slack message ts) lets a later edit/delete find the input. */
+  append(jobId: string, text: string, origin?: { channelId: string; messageTs: string }): void
+  /** Replace a still-queued input's text in place (FIFO position kept). */
+  edit(channelId: string, messageTs: string, text: string): 'replaced' | 'unknown'
+  /** Drop a still-queued input. */
+  remove(channelId: string, messageTs: string): 'removed' | 'unknown'
   /** The job's pending inputs, oldest first (read-only). */
   listPending(jobId: string): string[]
   clearPending(jobId: string): void
@@ -17,8 +22,26 @@ export interface PendingInputs {
 export class SqlitePendingInputs implements PendingInputs {
   constructor(private readonly db: Db) {}
 
-  append(jobId: string, text: string): void {
-    this.db.prepare('INSERT INTO pending_inputs (job_id, text) VALUES (?, ?)').run(jobId, text)
+  append(jobId: string, text: string, origin?: { channelId: string; messageTs: string }): void {
+    this.db
+      .prepare(
+        'INSERT INTO pending_inputs (job_id, text, channel_id, message_ts) VALUES (?, ?, ?, ?)',
+      )
+      .run(jobId, text, origin?.channelId ?? null, origin?.messageTs ?? null)
+  }
+
+  edit(channelId: string, messageTs: string, text: string): 'replaced' | 'unknown' {
+    const r = this.db
+      .prepare('UPDATE pending_inputs SET text = ? WHERE channel_id = ? AND message_ts = ?')
+      .run(text, channelId, messageTs)
+    return r.changes > 0 ? 'replaced' : 'unknown'
+  }
+
+  remove(channelId: string, messageTs: string): 'removed' | 'unknown' {
+    const r = this.db
+      .prepare('DELETE FROM pending_inputs WHERE channel_id = ? AND message_ts = ?')
+      .run(channelId, messageTs)
+    return r.changes > 0 ? 'removed' : 'unknown'
   }
 
   listPending(jobId: string): string[] {

@@ -8,6 +8,8 @@ export interface ThreadMessage {
   threadTs: string
   userId: string
   text: string
+  /** Slack ts of the message; lets a later edit/delete find the queued input. */
+  ts?: string
 }
 
 /** The active-run signal: the job running in a thread, if any. */
@@ -51,7 +53,11 @@ export async function ingestThreadMessage(
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs)
   if (jobId === undefined) return 'direct'
   const first = deps.pending.listPending(jobId).length === 0
-  deps.pending.append(jobId, prompt)
+  deps.pending.append(
+    jobId,
+    prompt,
+    message.ts === undefined ? undefined : { channelId: message.channelId, messageTs: message.ts },
+  )
   // One coalesced notice per run: only the input that starts the queue is announced.
   if (first)
     await deps.publisher.publishInThread({
