@@ -1,9 +1,15 @@
 export { type SlackMessageEvent, replyThreadTs } from './events.js'
 export { detectMention, isFromBotOrSelf, isActionableMention, stripMention } from './mention.js'
 export { type RawEventStore, type PersistResult, SqliteRawEventStore } from './event-log.js'
-export { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
+export { type SlackPublisher, type ThreadReply, type Reaction, toBlocks } from './publish.js'
 export { receiveEvent, type ReceiveDeps, type AckFn } from './receive.js'
-export { createSlackApp, BoltSlackPublisher, type SlackTransportDeps } from './transport.js'
+export { BoltProgressSink } from './publish/progress-sink.js'
+export {
+  createSlackApp,
+  BoltSlackPublisher,
+  ACK_REACTION,
+  type SlackTransportDeps,
+} from './transport.js'
 export {
   BoltSlackResultPublisher,
   toResultBlocks,

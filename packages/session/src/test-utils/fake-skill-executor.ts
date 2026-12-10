@@ -32,4 +32,6 @@ export class RecordingPublisher {
   }): Promise<void> {
     this.replies.push(reply)
   }
+
+  async addReaction(): Promise<void> {}
 }

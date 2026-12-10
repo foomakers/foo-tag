@@ -1,10 +1,18 @@
-import type { SlackPublisher, ThreadReply } from '../publish.js'
+import type { Reaction, SlackPublisher, ThreadReply } from '../publish.js'
 import type { RawEventStore, PersistResult } from '../event-log.js'
 import type { SlackMessageEvent } from '../events.js'
 
 /** Records every reply so a test can assert what was posted and how many. */
 export class FakeSlackPublisher implements SlackPublisher {
   readonly replies: ThreadReply[] = []
+  readonly reactions: Reaction[] = []
+  /** Set to make `addReaction` reject (reaction-API failure). */
+  failReactions = false
+
+  async addReaction(reaction: Reaction): Promise<void> {
+    if (this.failReactions) throw new Error('reactions.add failed')
+    this.reactions.push({ ...reaction })
+  }
 
   async publishInThread(reply: ThreadReply): Promise<void> {
     this.replies.push({ ...reply })

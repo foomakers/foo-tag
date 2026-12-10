@@ -32,7 +32,10 @@ vi.mock('@slack/bolt', () => {
   class FakeApp {
     eventHandlers = new Map<string, (args: { event: unknown; body: unknown }) => Promise<void>>()
     messageHandlers: Array<(args: { event: unknown; body: unknown }) => Promise<void>> = []
-    client = { chat: { postMessage: async (): Promise<unknown> => ({}) } }
+    client: Record<string, unknown> = {
+      chat: { postMessage: async (): Promise<unknown> => ({}) },
+      reactions: { add: async (): Promise<unknown> => ({}) },
+    }
     event(type: string, handler: (args: { event: unknown; body: unknown }) => Promise<void>): void {
       this.eventHandlers.set(type, handler)
     }
@@ -131,6 +134,37 @@ describe('normalizeEvent carries subtype across the boundary (AC-1)', () => {
 
   it('replies to a human mention carrying no subtype (control, AC-3)', async () => {
     const { publisher, db, fake } = setup()
+    await dispatchAppMention(fake, MENTION_RAW, { team_id: 'T1', event_id: 'Ev_APP' })
+    expect(publisher.replies.length).toBe(1)
+    db.close()
+  })
+})
+
+describe('createSlackApp acknowledgement reaction (AC-1, AC-4)', () => {
+  it('reacts once with :eyes: and keeps one reply across a redelivery', async () => {
+    const { publisher, db, fake } = setup()
+    const reactions: Array<Record<string, unknown>> = []
+    const client = (fake as unknown as { client: Record<string, unknown> }).client
+    client['reactions'] = {
+      add: async (a: Record<string, unknown>) => void reactions.push(a),
+    }
+    await dispatchAppMention(fake, MENTION_RAW, { team_id: 'T1', event_id: 'Ev_APP' })
+    await dispatchAppMention(fake, MENTION_RAW, { team_id: 'T1', event_id: 'Ev_APP' })
+    expect(reactions).toEqual([
+      { channel: 'C_LEARNN_TAG', timestamp: MENTION_RAW.ts, name: 'eyes' },
+    ])
+    expect(publisher.replies.length).toBe(1)
+    db.close()
+  })
+
+  it('a reactions.add failure does not abort the run (edge)', async () => {
+    const { publisher, db, fake } = setup()
+    const client = (fake as unknown as { client: Record<string, unknown> }).client
+    client['reactions'] = {
+      add: async () => {
+        throw new Error('rate_limited')
+      },
+    }
     await dispatchAppMention(fake, MENTION_RAW, { team_id: 'T1', event_id: 'Ev_APP' })
     expect(publisher.replies.length).toBe(1)
     db.close()

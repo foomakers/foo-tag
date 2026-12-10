@@ -9,6 +9,9 @@ export interface ReceiveDeps {
   botUserId: string
   /** Downstream pipeline, invoked only for a first-delivery actionable mention. */
   process: (event: SlackMessageEvent) => Promise<void>
+  /** Acknowledgement reaction on a registered mention; a failure is non-fatal. */
+  react?: (event: SlackMessageEvent) => Promise<void>
+  onReactError?: (error: unknown) => void
 }
 
 /**
@@ -25,5 +28,10 @@ export async function receiveEvent(
   await ack()
   if (!isNew) return
   if (!isActionableMention(event, deps.botUserId)) return
+  try {
+    await deps.react?.(event)
+  } catch (error) {
+    deps.onReactError?.(error)
+  }
   await deps.process(event)
 }

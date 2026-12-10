@@ -99,3 +99,58 @@ describe('receiveEvent', () => {
     expect(processed).toEqual([])
   })
 })
+
+describe('receiveEvent acknowledgement reaction (AC-1, AC-4)', () => {
+  const deps = (store: FakeRawEventStore, react: () => Promise<void>, errors: unknown[] = []) => ({
+    rawEvents: store,
+    botUserId: 'U_BOT',
+    process: async () => {},
+    react,
+    onReactError: (e: unknown) => void errors.push(e),
+  })
+
+  it('reacts once to a registered actionable mention', async () => {
+    const calls: string[] = []
+    const react = async () => void calls.push('react')
+    await receiveEvent(deps(new FakeRawEventStore(), react), makeMentionEvent(), async () => {})
+    expect(calls).toEqual(['react'])
+  })
+
+  it('does not react again on a re-delivered event', async () => {
+    const calls: string[] = []
+    const store = new FakeRawEventStore()
+    const react = async () => void calls.push('react')
+    await receiveEvent(deps(store, react), makeMentionEvent(), async () => {})
+    await receiveEvent(deps(store, react), makeMentionEvent(), async () => {})
+    expect(calls).toEqual(['react'])
+  })
+
+  it('does not react to a non-mention message', async () => {
+    const calls: string[] = []
+    const react = async () => void calls.push('react')
+    await receiveEvent(
+      deps(new FakeRawEventStore(), react),
+      makeMentionEvent({ text: 'chat' }),
+      async () => {},
+    )
+    expect(calls).toEqual([])
+  })
+
+  it('a failed reaction is reported and the run still proceeds (edge)', async () => {
+    const errors: unknown[] = []
+    const processed: string[] = []
+    const react = async () => {
+      throw new Error('boom')
+    }
+    await receiveEvent(
+      {
+        ...deps(new FakeRawEventStore(), react, errors),
+        process: async e => void processed.push(e.eventId),
+      },
+      makeMentionEvent(),
+      async () => {},
+    )
+    expect(errors).toHaveLength(1)
+    expect(processed).toEqual(['Ev1'])
+  })
+})
