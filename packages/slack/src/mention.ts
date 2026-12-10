@@ -10,9 +10,18 @@ export function isFromBotOrSelf(event: SlackMessageEvent, botUserId: string): bo
   return event.botId !== undefined || event.subtype === 'bot_message' || event.userId === botUserId
 }
 
-/** True when the event is an actionable mention: a human mentioning this bot. */
+/** True when the text, after mention strip + trim, starts with `//` — a note between people. */
+export function isNote(text: string, botUserId: string): boolean {
+  return stripMention(text, botUserId).startsWith('//')
+}
+
+/** True when the event is an actionable mention: a human mentioning this bot, not a `//` note. */
 export function isActionableMention(event: SlackMessageEvent, botUserId: string): boolean {
-  return !isFromBotOrSelf(event, botUserId) && detectMention(event.text, botUserId)
+  return (
+    !isFromBotOrSelf(event, botUserId) &&
+    detectMention(event.text, botUserId) &&
+    !isNote(event.text, botUserId)
+  )
 }
 
 /** Remove the bot's `<@id>` mention markup, leaving the user's actual request. */
