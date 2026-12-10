@@ -21,12 +21,17 @@ describe('runOnce', () => {
   })
 
   it('a rejected write releases the key so a retry can run', async () => {
-    const db = freshDb()
-    const rejection = Object.assign(new Error('503'), { status: 503 })
-    await expect(runOnce(db, 'k', meta, async () => Promise.reject(rejection))).rejects.toThrow(
-      '503',
-    )
-    expect(await runOnce(db, 'k', meta, async () => 'ok')).toEqual({ executed: true, value: 'ok' })
+    for (const status of [400, 401, 403, 429]) {
+      const db = freshDb()
+      const rejection = Object.assign(new Error(`${status}`), { status })
+      await expect(runOnce(db, 'k', meta, async () => Promise.reject(rejection))).rejects.toThrow(
+        `${status}`,
+      )
+      expect(await runOnce(db, 'k', meta, async () => 'ok')).toEqual({
+        executed: true,
+        value: 'ok',
+      })
+    }
   })
 
   it('a key left started (crash mid-write) blocks until unblocked', async () => {

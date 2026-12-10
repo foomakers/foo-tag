@@ -59,14 +59,25 @@ describe('runOnce: unknown outcome keeps the key started (at-most-once)', () => 
     expect(calls).toBe(1)
   })
 
-  it('r0-1.C1 a definite HTTP rejection (status received) releases the key as failed', async () => {
-    const db = freshDb()
-    await expect(
-      runOnce(db, 'k', meta, async () => Promise.reject(httpError(503))),
-    ).rejects.toThrow('HTTP 503')
-    expect(keyStatus(db, 'k')).toBe('failed')
-    expect(await runOnce(db, 'k', meta, async () => 'ok')).toEqual({ executed: true, value: 'ok' })
-  })
+  it.each([408, 500, 502, 503, 504])(
+    'r0-1.C1 a %i after the write may have landed is an unknown outcome: key stays started, no replay',
+    async status => {
+      const db = freshDb()
+      const effects: string[] = []
+      await expect(
+        runOnce(db, 'k', meta, async () => {
+          effects.push('k')
+          throw httpError(status)
+        }),
+      ).rejects.toThrow(`HTTP ${status}`)
+      expect(keyStatus(db, 'k')).toBe('started')
+      expect(await runOnce(db, 'k', meta, async () => effects.push('k'))).toEqual({
+        executed: false,
+        reason: 'blocked',
+      })
+      expect(effects).toEqual(['k'])
+    },
+  )
 
   it('r0-1.C2 success marks done and never re-executes', async () => {
     const db = freshDb()

@@ -45,18 +45,21 @@ describe('at-most-once across withRetry (r0-1)', () => {
     expect(deps.queue.blocked('github')).toBe(1)
   })
 
-  it('r0-1.C3 a definite 5xx rejection (no effect applied) is retried and applied once', async () => {
-    const remote: string[] = []
-    let first = true
-    const deps = setup(async p => {
-      if (first) {
-        first = false
-        throw new ConnectorError(503)
-      }
-      remote.push(p)
-    })
-    const r = await submitWork('github', 'k1', deps)
-    expect(remote).toEqual(['k1'])
-    expect(r).toEqual({ done: 1 })
-  })
+  it.each([502, 504])(
+    'r0-1.C3 write lands then ConnectorError(%i): retried handler does not apply it twice',
+    async status => {
+      const remote: string[] = []
+      let first = true
+      const deps = setup(async p => {
+        remote.push(p)
+        if (first) {
+          first = false
+          throw new ConnectorError(status)
+        }
+      })
+      await submitWork('github', 'k1', deps)
+      expect(remote).toEqual(['k1'])
+      expect(deps.queue.blocked('github')).toBe(1)
+    },
+  )
 })
