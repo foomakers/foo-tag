@@ -1,0 +1,82 @@
+import { describe, it, expect } from 'vitest'
+import { openTestDb } from '@learnn/shared/test-utils'
+import { runIntegrityMigrations } from './schema.js'
+import { runOnce, unblockOperation } from './once.js'
+
+const meta = { runId: 'r1', type: 'write' }
+function freshDb() {
+  const db = openTestDb()
+  runIntegrityMigrations(db)
+  return db
+}
+const keyStatus = (db: ReturnType<typeof freshDb>, key: string) =>
+  (
+    db.prepare(`SELECT status FROM operation_keys WHERE key = ?`).get(key) as
+      | { status: string }
+      | undefined
+  )?.status
+const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status })
+
+describe('runOnce: unknown outcome keeps the key started (at-most-once)', () => {
+  it('r0-1.W1 network error after the write landed blocks the key; the write is not replayed', async () => {
+    const db = freshDb()
+    const effects: string[] = []
+    await expect(
+      runOnce(db, 'k1', meta, async () => {
+        effects.push('k1')
+        throw new TypeError('fetch failed')
+      }),
+    ).rejects.toThrow('fetch failed')
+    expect(keyStatus(db, 'k1')).toBe('started')
+    const again = await runOnce(db, 'k1', meta, async () => {
+      effects.push('k1')
+    })
+    expect(again).toEqual({ executed: false, reason: 'blocked' })
+    expect(effects).toEqual(['k1'])
+  })
+
+  it('r0-1.B1 a non-Error throw and a non-numeric status are unknown outcomes', async () => {
+    const db = freshDb()
+    await expect(runOnce(db, 'a', meta, async () => Promise.reject('boom'))).rejects.toBe('boom')
+    await expect(
+      runOnce(db, 'b', meta, async () =>
+        Promise.reject(Object.assign(new Error('x'), { status: '503' })),
+      ),
+    ).rejects.toThrow('x')
+    expect([keyStatus(db, 'a'), keyStatus(db, 'b')]).toEqual(['started', 'started'])
+  })
+
+  it('r0-1.W3 an unknown-outcome key stays blocked until an admin unblocks it, then runs once', async () => {
+    const db = freshDb()
+    await expect(
+      runOnce(db, 'k', meta, async () => Promise.reject(new TypeError('fetch failed'))),
+    ).rejects.toThrow('fetch failed')
+    let calls = 0
+    const write = async () => ++calls
+    expect(await runOnce(db, 'k', meta, write)).toEqual({ executed: false, reason: 'blocked' })
+    unblockOperation(db, 'k')
+    expect(await runOnce(db, 'k', meta, write)).toEqual({ executed: true, value: 1 })
+    expect(calls).toBe(1)
+  })
+
+  it('r0-1.C1 a definite HTTP rejection (status received) releases the key as failed', async () => {
+    const db = freshDb()
+    await expect(
+      runOnce(db, 'k', meta, async () => Promise.reject(httpError(503))),
+    ).rejects.toThrow('HTTP 503')
+    expect(keyStatus(db, 'k')).toBe('failed')
+    expect(await runOnce(db, 'k', meta, async () => 'ok')).toEqual({ executed: true, value: 'ok' })
+  })
+
+  it('r0-1.C2 success marks done and never re-executes', async () => {
+    const db = freshDb()
+    let calls = 0
+    await runOnce(db, 'k', meta, async () => ++calls)
+    expect(keyStatus(db, 'k')).toBe('done')
+    expect(await runOnce(db, 'k', meta, async () => ++calls)).toEqual({
+      executed: false,
+      reason: 'already-done',
+    })
+    expect(calls).toBe(1)
+  })
+})
