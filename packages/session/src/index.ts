@@ -31,3 +31,4 @@ export {
   type SkillCommandDeps,
   type SkillCommandContext,
 } from './skills/index.js'
+export { composeNextRunInput } from './next-run-input.js'
