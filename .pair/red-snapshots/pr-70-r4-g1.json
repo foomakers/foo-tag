@@ -1,0 +1,127 @@
+{
+  "$meta": {
+    "pr": "70",
+    "phase": "r4-g1",
+    "base": "ba9fe630d70bacca7770dcc54ffc6ef56be507ad",
+    "trailer": "Pair-RED-Snapshot: pr=70; phase=r4-g1; base=ba9fe630d70bacca7770dcc54ffc6ef56be507ad; manifest=.pair/red-snapshots/pr-70-r4-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/stop-resume.retry.red.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "phase": "r4-g1",
+  "inputHead": "ba9fe630d70bacca7770dcc54ffc6ef56be507ad",
+  "sourceOfTruth": "packages/session/src/sandbox-conversation.ts registerStarted; packages/session/src/pipeline.ts applyStop; packages/session/src/stop-resume.ts stopJob",
+  "inventory": [
+    {
+      "id": "r2-5",
+      "producer": "registerStarted (sandbox-conversation.ts) startup-path stop note + applyStop/stopJob (pipeline.ts, stop-resume.ts) second-stop handling",
+      "inputs": [
+        "stop during startup",
+        "provider.stop rejecting then healthy/rejecting",
+        "second stop"
+      ],
+      "representations": [
+        "JobStore job (jobId, manual_stop)",
+        "ProgressSink note text",
+        "Slack replies",
+        "SandboxProvider.stop calls"
+      ],
+      "consumers": [
+        "handleMention stop dispatch"
+      ],
+      "classes": [
+        "startup stop fails, retry stop healthy -> provider.stop called again for the jobId, or no retry promised",
+        "startup stop fails, retry stop fails again -> retry attempted if promised, never reported as confirmed",
+        "startup stop succeeds -> no further provider.stop on a later stop (already stopped)"
+      ],
+      "interactions": [
+        "stop x pending startJob x failing provider.stop x registration x second stop x provider.stop retry"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "session job lifecycle (startup stop retry)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/sandbox-conversation.ts",
+      "packages/session/src/pipeline.ts",
+      "packages/session/src/stop-resume.ts",
+      "packages/session/src/index.ts",
+      ".pair/adoption/decision-log/"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r2-5-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "gated startJob; provider.stop rejects once; stop; release; provider healthy; stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.retry.red.test.ts :: r2-5-w2",
+      "file": "packages/session/src/__tests__/stop-resume.retry.red.test.ts",
+      "expected": "if the note/replies promise a retry (/try again|retry/i) provider.stopped == [jobId, jobId] and last reply != presentAlreadyStopped(); callsBefore==1",
+      "covers": [
+        "r2-5"
+      ]
+    },
+    {
+      "id": "r2-5-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "gated startJob; provider.stop rejects; stop; release; stop (still rejects)",
+      "oracle": "packages/session/src/__tests__/stop-resume.retry.red.test.ts :: r2-5-w3",
+      "file": "packages/session/src/__tests__/stop-resume.retry.red.test.ts",
+      "expected": "if a retry is promised provider.stopped == [jobId, jobId]; last reply never presentStopConfirmed()",
+      "covers": [
+        "r2-5"
+      ]
+    },
+    {
+      "id": "r2-5-c3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "gated startJob; healthy provider.stop; stop; release; stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.retry.red.test.ts :: r2-5-c3",
+      "file": "packages/session/src/__tests__/stop-resume.retry.red.test.ts",
+      "expected": "provider.stopped == [jobId] only; last reply presentAlreadyStopped()",
+      "covers": [
+        "r2-5"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/stop-resume.retry.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:112036d113a8175a4f73e45511013dd47ae3004b1621cc2df6829eab108b0546",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/stop-resume.retry.red.test.ts",
+      "observed": "2 failed | 1 passed (3): r2-5-w2 and r2-5-w3 AssertionError expected [ 'fake-job-1' ] to deeply equal [ 'fake-job-1', 'fake-job-1' ] at head ba9fe63"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r4-g1",
+        "findings": [
+          "r2-5"
+        ],
+        "owner": "session job lifecycle (startup stop retry)",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/session/src/sandbox-conversation.ts",
+          "packages/session/src/pipeline.ts",
+          "packages/session/src/stop-resume.ts",
+          "packages/session/src/index.ts",
+          ".pair/adoption/decision-log/"
+        ],
+        "dependsOn": [],
+        "oracle": "packages/session/src/__tests__/stop-resume.retry.red.test.ts"
+      }
+    ],
+    "carried": []
+  },
+  "reconciled": [],
+  "preserved": []
+}
