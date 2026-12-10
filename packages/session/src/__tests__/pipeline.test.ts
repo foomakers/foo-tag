@@ -208,12 +208,15 @@ describe('handleMention pipeline', () => {
       const { deps } = makeDeps(anthropic)
       await handleMention(deps, mention('5.1', undefined, 'msg0', 'E0'))
       for (let n = 1; n <= CONTEXT_LIMIT + 3; n++)
-        await handleMention(deps, mention(`5.${n + 1}`, '5.1', `msg${n}`, `E${n}`))
+        await handleMention(
+          deps,
+          mention(`5.${String(n + 1).padStart(6, '0')}`, '5.000001', `msg${n}`, `E${n}`),
+        )
       const last = answerPrompts(anthropic).at(-1) as string
       const lines = last.split('\n').filter(l => l.startsWith('- '))
       expect(lines).toHaveLength(CONTEXT_LIMIT)
-      expect(last).not.toContain('- msg0')
-      expect(lines.at(-1)).toBe(`- msg${CONTEXT_LIMIT + 2}`)
+      expect(last).not.toContain(': msg0')
+      expect(lines.at(-1)).toBe(`- <@U_HUMAN>: msg${CONTEXT_LIMIT + 2}`)
     })
 
     it('collapses a duplicate retry before context is read', async () => {

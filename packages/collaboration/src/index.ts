@@ -4,6 +4,8 @@ export {
   type InputStore,
   type InputCandidate,
   type RegisterResult,
+  type InputKey,
+  type ConversationKey,
 } from './input.js'
 export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
 export {

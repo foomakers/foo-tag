@@ -69,7 +69,13 @@ interface Conversation {
   channelId: string
   threadTs: string
   eventId: string
+  /** Author of the live event. */
+  authorId: string
 }
+
+/** Author tag shown to the model; untagged when the author is unknown (legacy rows). */
+const tagged = (authorId: string | undefined, text: string): string =>
+  authorId === undefined || authorId === '' ? text : `<@${authorId}>: ${text}`
 
 /** Prepend a conversation's earlier inputs (registration order) to the prompt; none ⇒ unchanged. */
 function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
@@ -77,9 +83,9 @@ function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: stri
     .readConversation({ ...conv, beforeEventId: conv.eventId, limit: CONTEXT_LIMIT + 1 })
     .filter(i => i.eventId !== conv.eventId)
     .slice(-CONTEXT_LIMIT)
-    .map(i => stripMention(i.text, deps.config.slack.botUserId))
+    .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
   if (prior.length === 0) return prompt
-  return `Earlier in this conversation:\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${prompt}`
+  return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
 }
 
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
@@ -178,8 +184,11 @@ export async function handleMention(
     eventId: event.eventId,
     threadTs,
     text: event.text,
+    authorId: event.userId,
+    eventTs: event.ts,
   })
   if (!isNew) return
+  deps.inputs.lease(event)
   if (event.hasAttachments === true) {
     await deps.publisher.publishInThread({
       channelId: event.channelId,
@@ -188,7 +197,8 @@ export async function handleMention(
     })
   }
   await processMention(deps, event, threadTs)
-  deps.inputs.markProcessed(event)
+  deps.inputs.consume(event)
+  deps.inputs.complete(event)
 }
 
 async function processMention(
@@ -217,6 +227,7 @@ async function processMention(
     channelId: event.channelId,
     threadTs,
     eventId: event.eventId,
+    authorId: event.userId,
   }
   const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return

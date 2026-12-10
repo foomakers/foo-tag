@@ -44,7 +44,7 @@ describe('answer context keeps prior inputs (r0-1 control)', () => {
     await handleMention(deps, mention('8.1', undefined, 'root q', 'E1'))
     await handleMention(deps, mention('8.2', '8.1', 'follow one', 'E2'))
     const second = answerPrompts(anthropic)[1] as string
-    expect(second).toContain('- root q')
+    expect(second).toContain('<@U_HUMAN>: root q')
     expect(second).toContain('follow one')
   })
 })
