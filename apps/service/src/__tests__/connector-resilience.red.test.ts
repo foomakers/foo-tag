@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// r2-g2 / r1-6: service-level AC-1/2/3 — the composition root routes real GitHub calls through
+// retry/queue/availability. Real session, connectors and sqlite (:memory:); only Slack transport
+// and `fetch` (the GitHub REST boundary) are faked; time is fake so backoff is deterministic.
+const slack = vi.hoisted(() => ({
+  process: undefined as undefined | ((e: unknown) => Promise<void>),
+  replies: [] as Array<{ channelId: string; threadTs: string; text: string }>,
+}))
+
+vi.mock('@learnn/slack', async importOriginal => {
+  const actual = await importOriginal<typeof import('@learnn/slack')>()
+  return {
+    ...actual,
+    createSlackApp: (deps: { process: (e: unknown) => Promise<void> }) => {
+      slack.process = deps.process
+      return {
+        app: { start: async (): Promise<void> => undefined },
+        publisher: {
+          publishInThread: async (r: { channelId: string; threadTs: string; text: string }) => {
+            slack.replies.push(r)
+          },
+        },
+      }
+    },
+  }
+})
+
+const ISSUE = { number: 7, title: 'Fix login', state: 'open', html_url: 'u', labels: [] }
+let script: Array<number | 'ok'> = []
+let fallback: number | 'ok' = 'ok'
+let calls = 0
+let n = 0
+
+const respond = (s: number | 'ok', url = ''): Response =>
+  ({
+    ok: s === 'ok',
+    status: s === 'ok' ? 200 : s,
+    headers: { get: () => null },
+    json: async () => (/\/issues\/\d+$/.test(url) ? ISSUE : [ISSUE]),
+  }) as unknown as Response
+
+const env = {
+  SLACK_BOT_TOKEN: 'x',
+  SLACK_APP_TOKEN: 'x',
+  SLACK_SIGNING_SECRET: 'x',
+  SLACK_BOT_USER_ID: 'U_BOT',
+  SLACK_BOT_NAME: 'Learnn',
+  ANTHROPIC_API_KEY: 'x',
+  ANTHROPIC_MODEL: 'm',
+  LEARNN_TAG_CHANNEL_ID: 'C1',
+  LEARNN_TAG_REPO: 'o/r',
+  DB_PATH: ':memory:',
+}
+
+async function say(text: string, advanceMs: number): Promise<void> {
+  n++
+  const done = slack.process!({
+    teamId: 'T1',
+    channelId: 'C1',
+    eventId: `Ev${n}`,
+    userId: 'U1',
+    text: `<@U_BOT> ${text}`,
+    ts: `1700000000.00${n}00`,
+  })
+  await vi.advanceTimersByTimeAsync(advanceMs)
+  await done
+  await vi.advanceTimersByTimeAsync(0)
+}
+
+const texts = (): string[] => slack.replies.map(r => r.text)
+const unavailableNotices = (): string[] =>
+  texts().filter(t => t.includes('`github` is unavailable'))
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  vi.resetModules()
+  slack.replies.length = 0
+  slack.process = undefined
+  script = []
+  fallback = 'ok'
+  calls = 0
+  n = 0
+  for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v)
+  vi.stubGlobal('fetch', async (url: string) => {
+    calls++
+    return respond(script.shift() ?? fallback, String(url))
+  })
+  await import('../main.js')
+  await vi.advanceTimersByTimeAsync(0)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  process.exitCode = undefined
+})
+
+describe('service-level connector resilience (AC-1/2/3)', () => {
+  it('r2-g2-c1: control — healthy GitHub answers once, no notice', async () => {
+    await say('list open issues', 1000)
+    expect(calls).toBe(1)
+    expect(texts().join('\n')).toContain('Fix login')
+    expect(unavailableNotices()).toHaveLength(0)
+  })
+
+  it('r2-g2-w1: 503 x2 then 200 is retried transparently and answered (AC-1)', async () => {
+    script = [503, 503]
+    await say('list open issues', 30_000)
+    expect(calls).toBe(3)
+    expect(texts().join('\n')).toContain('Fix login')
+    expect(unavailableNotices()).toHaveLength(0)
+  })
+
+  it('r2-g2-w2: persistent 503 retries with backoff, then marks github unavailable + notice + status line (AC-2)', async () => {
+    fallback = 503
+    await say('list open issues', 30_000)
+    expect(calls).toBeGreaterThanOrEqual(3)
+    expect(calls).toBeLessThanOrEqual(5)
+    expect(unavailableNotices()).toHaveLength(1)
+    await say('status', 1000)
+    const status = texts().at(-1) ?? ''
+    expect(status).toContain('Connector `github`')
+    expect(status).toContain('unavailable')
+  })
+
+  it('r2-g2-w3: after outage, recovery announces it and executes the queued payload once (AC-3)', async () => {
+    fallback = 503
+    await say('list open issues', 30_000)
+    const before = texts().filter(t => t.includes('Fix login')).length
+    fallback = 'ok'
+    await vi.advanceTimersByTimeAsync(130_000)
+    const all = texts()
+    expect(all.some(t => t.includes('`github` is back'))).toBe(true)
+    expect(all.filter(t => t.includes('Fix login')).length - before).toBe(1)
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(texts().filter(t => t.includes('Fix login')).length - before).toBe(1)
+  })
+
+  it('r2-g2-w5: issue-number read (getIssue) 503 x2 then 200 is retried and answered, no notice (AC-1)', async () => {
+    script = [503, 503]
+    await say('issue #7', 30_000)
+    expect(calls).toBe(3)
+    expect(texts().join('\n')).toContain('Fix login')
+    expect(unavailableNotices()).toHaveLength(0)
+  })
+
+  it('r2-g2-w4: revoked key (401) fails fast: one call, key-revoked notice, never probed (AC-2)', async () => {
+    fallback = 401
+    await say('list open issues', 30_000)
+    expect(calls).toBe(1)
+    const notices = unavailableNotices()
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toContain('key revoked')
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(calls).toBe(1)
+    expect(unavailableNotices()).toHaveLength(1)
+  })
+})
