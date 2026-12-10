@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb, type Db } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
-import { runIntegrityMigrations, runOnce } from '@learnn/integrity'
+// source imports: never resolve through the git-ignored integrity dist build
+import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
+import { runOnce } from '../../../../integrity/src/save/once.js'
 import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
 import { WorkQueue } from '../../queue/work-queue.js'
 import {
@@ -130,24 +132,42 @@ describe('at-most-once under retry (contract with integrity)', () => {
     runIntegrityMigrations(db)
     const applied: string[] = []
     let failures = 0
+    let failStatus = 429
     const handler: ResumeDeps['handler'] = async key => {
       const out = await runOnce(db, key, { runId: 'r', type: 'write' }, async () => {
         if (failures > 0) {
           failures--
-          throw new ConnectorError(503)
+          throw new ConnectorError(failStatus)
         }
         applied.push(key)
       })
       return out.executed || out.reason === 'already-done' ? undefined : 'blocked'
     }
-    return { ...setup(db, handler), db, applied, fail: (n: number) => void (failures = n) }
+    return {
+      ...setup(db, handler),
+      db,
+      applied,
+      fail: (n: number, status = 429) => {
+        failures = n
+        failStatus = status
+      },
+    }
   }
 
-  it('a write that fails transiently then succeeds is applied exactly once', async () => {
+  it('a write rejected with 429 (definite rejection) is retried and applied exactly once', async () => {
     const t = writeSetup()
     t.fail(2)
     await submitWork('github', 'k1', t.deps)
     expect(t.applied).toEqual(['k1'])
+  })
+
+  it('a 503 before the write lands (unknown outcome) is applied at most once and blocked', async () => {
+    const t = writeSetup()
+    t.fail(2, 503)
+    await submitWork('github', 'k1', t.deps)
+    expect(t.applied.length).toBeLessThanOrEqual(1)
+    expect(t.applied).toEqual([])
+    expect(t.deps.queue.blocked('github')).toBe(1)
   })
 
   it('replaying a done key (restart) never repeats the write', async () => {
