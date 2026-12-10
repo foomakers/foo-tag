@@ -1,0 +1,215 @@
+{
+  "$meta": {
+    "pr": "88",
+    "phase": "r1-g2",
+    "base": "9a5879854f2132ec6d4cb665454acba641056c19",
+    "trailer": "Pair-RED-Snapshot: pr=88; phase=r1-g2; base=9a5879854f2132ec6d4cb665454acba641056c19; manifest=.pair/red-snapshots/pr-88-r1-g2.json",
+    "artifacts": [
+      "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts",
+      "packages/session/src/__tests__/pipeline-pending-window.test.ts"
+    ]
+  },
+  "fixScope": {
+    "owner": "pending-input window (collaboration/session)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/collaboration/src/queue-input.ts",
+      "packages/collaboration/src/pending-input.ts",
+      "packages/shared/src/db.ts",
+      "packages/session/src/pipeline.ts",
+      "packages/slack/src/events.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-3",
+      "producer": "ingestThreadMessage + SqlitePendingInputs (pending_inputs, the only store where an input waits for a run) and handleMessageChange in packages/session/src/pipeline.ts",
+      "inputs": [
+        "ThreadMessage (now carrying the Slack message ts)",
+        "SlackMessageChange{kind,channelId,messageTs,text}"
+      ],
+      "representations": [
+        "pending_inputs rows (needs the origin channel + message ts)",
+        "inputs table (unchanged, immediate-lease path)"
+      ],
+      "consumers": [
+        "composeNextRunInput -> takePending (next run input)"
+      ],
+      "classes": [
+        "queued input edited (text replaced in place, FIFO position kept)",
+        "queued input deleted (removed)",
+        "input already taken by a run (unknown; falls through to the inputs-store path)",
+        "same ts in another channel (no match)",
+        "input ingested without ts (legacy, unaffected)",
+        "message not in the queue (silent no-op)"
+      ],
+      "interactions": [
+        "ingest -> edit/remove -> take: the next run sees the edited text / omits the deleted one",
+        "handleMessageChange applies to pending queue (optional deps.pending) and still to the inputs store"
+      ]
+    }
+  ],
+  "contractNotes": "API pinned: ThreadMessage.ts?:string; PendingInputs.edit(channelId,messageTs,text):\"replaced\"|\"unknown\"; PendingInputs.remove(channelId,messageTs):\"removed\"|\"unknown\"; MentionPipelineDeps.pending?:PendingInputs. handleMessageChange strips the bot mention from edited text like ingestion does. Pending edit/delete publishes no notice.",
+  "matrix": [
+    {
+      "id": "r0-3-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "ingest 3 with ts, edit middle",
+      "oracle": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts: edit replaces the queued text in place",
+      "file": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts",
+      "expected": "takePending = ['first','second edited','third']",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "ingest 2, remove first",
+      "oracle": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts: remove drops the queued input",
+      "file": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts",
+      "expected": "takePending = ['second']",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-b1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "deps.pending wired, store input not in the queue, edited",
+      "oracle": "packages/session/src/__tests__/pipeline-pending-window.test.ts: control: an edit of a store input not in the queue is applied silently",
+      "file": "packages/session/src/__tests__/pipeline-pending-window.test.ts",
+      "expected": "inputs-store text replaced by edited text, no notice",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-b3",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "input already taken by a run",
+      "oracle": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts: an input already taken by a run is no longer in the window",
+      "file": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts",
+      "expected": "edit/remove return 'unknown'; queue empty",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-c3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "deps.pending wired, store input not in the queue, deleted",
+      "oracle": "packages/session/src/__tests__/pipeline-pending-window.test.ts: control: a delete of a store input not in the queue removes it",
+      "file": "packages/session/src/__tests__/pipeline-pending-window.test.ts",
+      "expected": "inputs-store conversation empty",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-c4",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "deps.pending wired, input already acted on (leased), edited",
+      "oracle": "packages/session/src/__tests__/pipeline-pending-window.test.ts: control: an edit of an input already acted on posts the notice",
+      "file": "packages/session/src/__tests__/pipeline-pending-window.test.ts",
+      "expected": "text unchanged; one already-acted-on notice in thread",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-b2",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "same ts, other channel",
+      "oracle": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts: a message ts from another channel never matches",
+      "file": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts",
+      "expected": "'unknown'; queue unchanged",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "ingest without ts",
+      "oracle": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts: queues and takes in order",
+      "file": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts",
+      "expected": "takePending = ['a']",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-i1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "ingest -> handleMessageChange edit -> composeNextRunInput",
+      "oracle": "packages/session/src/__tests__/pipeline-pending-window.test.ts: an edit reaches the next run as the edited text, silently",
+      "file": "packages/session/src/__tests__/pipeline-pending-window.test.ts",
+      "expected": "next run input ['edited'], no notice",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-i2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "ingest 2 -> handleMessageChange delete -> composeNextRunInput",
+      "oracle": "packages/session/src/__tests__/pipeline-pending-window.test.ts: a delete removes the input: the next run omits it",
+      "file": "packages/session/src/__tests__/pipeline-pending-window.test.ts",
+      "expected": "next run input ['kept']",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "change of a message not queued",
+      "oracle": "packages/session/src/__tests__/pipeline-pending-window.test.ts: control: a change to a message that is not queued is a silent no-op",
+      "file": "packages/session/src/__tests__/pipeline-pending-window.test.ts",
+      "expected": "queue unchanged, no notice",
+      "covers": [
+        "r0-3"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/collaboration/src/__tests__/pending-window-edit-delete.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:a67bd8c8d4e17acbf43e13c898faa674c281d4b5c543b55c1e8304233a16df8a",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/pending-window-edit-delete.test.ts",
+      "observed": "4 failed (pending.edit/pending.remove is not a function), 1 control passed"
+    },
+    {
+      "file": "packages/session/src/__tests__/pipeline-pending-window.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:048cd3ba01ba0078922e1e2a789d0d6614a1e68514d1f19df2f3f5da21443877",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/pipeline-pending-window.test.ts",
+      "observed": "2 failed (got [\"original\"] not [\"edited\"]; [\"gone\",\"kept\"] not [\"kept\"]), 4 passed"
+    }
+  ],
+  "testExempt": false,
+  "changedRows": [
+    "r0-3-b1",
+    "r0-3-b3",
+    "r0-3-c3",
+    "r0-3-c4",
+    "r0-3-i1",
+    "r0-3-i2",
+    "r0-3-c2"
+  ]
+}
