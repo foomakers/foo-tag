@@ -17,6 +17,8 @@ export interface RegisterResult {
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
 export interface InputStore {
   register(input: InputCandidate): RegisterResult
+  /** Inputs registered for one thread (read-only). */
+  pendingCount(channelId: string, threadTs: string): number
 }
 
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
@@ -31,6 +33,13 @@ export class SqliteInputStore implements InputStore {
       )
       .run(input.teamId, input.channelId, input.eventId, input.threadTs, input.text)
     return { isNew: result.changes === 1 }
+  }
+
+  pendingCount(channelId: string, threadTs: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM inputs WHERE channel_id = ? AND thread_ts = ?')
+      .get(channelId, threadTs) as { n: number }
+    return row.n
   }
 
   count(): number {

@@ -5,6 +5,7 @@ import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, scriptCoordinator } from '../test-utils/index.js'
 
@@ -60,6 +61,15 @@ describe('handleMention pipeline', () => {
     const { deps, publisher } = makeDeps(anthropic)
     await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> run refine: #13' }))
     expect(publisher.replies).toEqual([])
+    expect(anthropic.prompts).toEqual([])
+  })
+
+  it('replies to a bare status mention deterministically, no model (AC-1)', async () => {
+    const anthropic = new FakeAnthropicClient({ reply: 'unused' })
+    const { deps, publisher } = makeDeps(anthropic)
+    deps.commands = { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() }
+    await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> status' }))
+    expect(publisher.replies[0]?.text).toContain('Pending inputs: 1')
     expect(anthropic.prompts).toEqual([])
   })
 

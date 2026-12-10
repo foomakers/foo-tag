@@ -17,6 +17,7 @@ import {
 } from '@learnn/slack'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
+import { handleSkillCommand, type SkillCommandDeps } from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
@@ -27,6 +28,8 @@ export interface MentionPipelineDeps {
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
   logger: Logger
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ commands post nothing. */
+  commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
 /** Parse the bound channel's `owner/name` repo string into a connector ref. */
@@ -107,6 +110,20 @@ export async function handleMention(
   if (!isNew) return
 
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
+  if (deps.commands !== undefined) {
+    const handled = await handleSkillCommand(
+      {
+        ...deps.commands,
+        inputs: deps.inputs,
+        publisher: deps.publisher,
+        botName: deps.config.slack.botName,
+        logger: deps.logger,
+      },
+      { channelId: event.channelId, threadTs, repo: deps.config.channel.repo },
+      prompt,
+    )
+    if (handled) return
+  }
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },

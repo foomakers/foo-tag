@@ -16,6 +16,8 @@ import {
   presentAnswer,
   presentError,
   presentSkillList,
+  presentStatus,
+  type InputStore,
   presentSkillUnavailable,
 } from '@learnn/collaboration'
 
@@ -59,6 +61,7 @@ export interface SkillCommandDeps {
   readonly skills: SkillSet
   readonly executor: SkillExecutor
   readonly publisher: SlackPublisher
+  readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
 }
@@ -68,7 +71,8 @@ export interface SkillCommandDeps {
  * was a command (handled here, no triage), `false` when it is not one and the
  * caller should route it through the normal pipeline.
  *
- * - `skills` lists the runnable set (or reports none).
+ * - `skills` lists the runnable set with declared connectors (or reports none).
+ * - `status` replies with repo/channel, pending inputs and cost (not yet tracked).
  * - `run <skill>: <input>` resolves the name; unknown/invalid → unavailable,
  *   nothing runs (AC-3); resolved → dispatched to the executor (AC-1).
  */
@@ -81,7 +85,13 @@ export async function handleSkillCommand(
   if (command === null) return false
 
   if (command.kind === 'list') {
-    await post(deps, ctx, presentSkillList(deps.skills.runnable.map(skill => skill.name)))
+    await post(deps, ctx, listText(deps.skills))
+    return true
+  }
+
+  if (command.kind === 'status') {
+    const pending = deps.inputs.pendingCount(ctx.channelId, ctx.threadTs)
+    await post(deps, ctx, presentStatus({ repo: ctx.repo, channelId: ctx.channelId, pending }))
     return true
   }
 
@@ -113,6 +123,15 @@ export async function handleSkillCommand(
       : presentAnswer(result.output)
   await post(deps, ctx, text2)
   return true
+}
+
+function listText(skills: SkillSet): string {
+  return presentSkillList(
+    skills.runnable.map(skill => ({
+      name: skill.name,
+      connectors: skill.frontmatter.connectors,
+    })),
+  )
 }
 
 async function post(deps: SkillCommandDeps, ctx: SkillCommandContext, text: string): Promise<void> {
