@@ -5,6 +5,7 @@ import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
 import { CONTEXT_LIMIT, handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, scriptCoordinator } from '../test-utils/index.js'
 
@@ -78,11 +79,21 @@ describe('handleMention pipeline', () => {
     expect(publisher.replies[0]?.text).toContain("haven't created one")
   })
 
-  it('bypasses triage for a deterministic command and posts nothing (AC-3)', async () => {
+  it('bypasses triage for an unwired deterministic command with one notice (AC-3)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'unused' })
     const { deps, publisher } = makeDeps(anthropic)
     await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> run refine: #13' }))
-    expect(publisher.replies).toEqual([])
+    expect(publisher.replies).toHaveLength(1)
+    expect(publisher.replies[0]?.text.length).toBeGreaterThan(0)
+    expect(anthropic.prompts).toEqual([])
+  })
+
+  it('replies to a bare status mention deterministically, no model (AC-1)', async () => {
+    const anthropic = new FakeAnthropicClient({ reply: 'unused' })
+    const { deps, publisher } = makeDeps(anthropic)
+    deps.commands = { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() }
+    await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> status' }))
+    expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
     expect(anthropic.prompts).toEqual([])
   })
 

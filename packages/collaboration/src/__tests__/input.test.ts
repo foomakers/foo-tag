@@ -82,3 +82,31 @@ describe('SqliteInputStore.pendingCount (status)', () => {
     db.close()
   })
 })
+
+describe('SqliteInputStore.markProcessed', () => {
+  it('drops pendingCount for the marked input only, idempotently', () => {
+    const db = openTestDb()
+    const store = new SqliteInputStore(db)
+    store.register(candidate)
+    store.register({ ...candidate, eventId: 'E2' })
+    store.register({ ...candidate, eventId: 'E3', threadTs: 'other' })
+    store.markProcessed(candidate)
+    expect(store.pendingCount('C1', candidate.threadTs)).toBe(1)
+    store.markProcessed(candidate)
+    expect(store.pendingCount('C1', candidate.threadTs)).toBe(1)
+    expect(store.pendingCount('C1', 'other')).toBe(1)
+    store.markProcessed({ ...candidate, eventId: 'E2' })
+    expect(store.pendingCount('C1', candidate.threadTs)).toBe(0)
+    db.close()
+  })
+
+  it('does not touch another team or channel with the same event id', () => {
+    const db = openTestDb()
+    const store = new SqliteInputStore(db)
+    store.register(candidate)
+    store.markProcessed({ ...candidate, teamId: 'T2' })
+    store.markProcessed({ ...candidate, channelId: 'C2' })
+    expect(store.pendingCount('C1', candidate.threadTs)).toBe(1)
+    db.close()
+  })
+})
