@@ -8,6 +8,7 @@ import {
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
+  presentAttachmentsIgnored,
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
@@ -152,6 +153,13 @@ export async function handleMention(
     text: event.text,
   })
   if (!isNew) return
+  if (event.hasAttachments === true) {
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentAttachmentsIgnored(),
+    })
+  }
   await processMention(deps, event, threadTs)
   deps.inputs.markProcessed(event)
 }

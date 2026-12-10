@@ -136,3 +136,33 @@ describe('normalizeEvent carries subtype across the boundary (AC-1)', () => {
     db.close()
   })
 })
+
+describe('normalizeEvent attachment presence', () => {
+  async function processed(raw: Record<string, unknown>): Promise<SlackMessageEvent | undefined> {
+    const db = openTestDb()
+    let seen: SlackMessageEvent | undefined
+    const { app } = createSlackApp({
+      config: makeTestConfig(),
+      rawEvents: new SqliteRawEventStore(db),
+      process: async event => {
+        seen = event
+      },
+    })
+    await (app as unknown as FakeBoltApp).eventHandlers.get('app_mention')?.({
+      event: { ...MENTION_RAW, ...raw },
+      body: { team_id: 'T1', event_id: 'Ev_F' },
+    })
+    db.close()
+    return seen
+  }
+
+  it('sets hasAttachments when files is non-empty, once however many files', async () => {
+    expect((await processed({ files: [{ id: 'F1' }] }))?.hasAttachments).toBe(true)
+    expect((await processed({ files: [{ id: 'F1' }, { id: 'F2' }] }))?.hasAttachments).toBe(true)
+  })
+
+  it('omits hasAttachments for missing or empty files', async () => {
+    expect(await processed({})).not.toHaveProperty('hasAttachments')
+    expect(await processed({ files: [] })).not.toHaveProperty('hasAttachments')
+  })
+})
