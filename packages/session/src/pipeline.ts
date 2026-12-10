@@ -150,7 +150,15 @@ export async function handleMention(
     text: event.text,
   })
   if (!isNew) return
+  await processMention(deps, event, threadTs)
+  deps.inputs.markProcessed(event)
+}
 
+async function processMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
   if (await routeCommand(deps, event, threadTs, prompt)) return
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
