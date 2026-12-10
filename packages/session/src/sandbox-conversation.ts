@@ -100,7 +100,7 @@ async function registerStarted(
       await deps.provider.stop(jobId)
     } catch (error) {
       deps.logger.error({ event: 'sandbox.stop.failed', jobId, err: error }, 'stop failed')
-      await progress.note(`Stopping the run failed. Send \`stop\` to try again.`)
+      await progress.note(`Stopping the run failed; the provider session may still be running.`)
     }
   } else {
     deps.execution?.issue({
