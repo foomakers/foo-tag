@@ -74,6 +74,33 @@ export interface StatusView {
   readonly repo: string
   readonly channelId: string
   readonly pending: number
+  /** Connector availability, queue depth and blocks (omitted when none are tracked). */
+  readonly connectors?: readonly ConnectorStatusView[]
+}
+
+export interface ConnectorStatusView {
+  readonly name: string
+  readonly status: 'available' | 'unavailable'
+  readonly reason?: 'revoked' | 'transient-timeout'
+  readonly queued: number
+}
+
+const REASON_TEXT = {
+  revoked: 'key revoked — a new key is needed',
+  'transient-timeout': 'not responding',
+} as const
+
+/** In-thread notice of a connector state change: outage (work kept) or recovery. */
+export function presentConnectorNotice(
+  n:
+    | { connector: string; event: 'unavailable'; reason: 'revoked' | 'transient-timeout' }
+    | { connector: string; event: 'recovered' },
+): string {
+  const name = `\`${escapeMrkdwn(n.connector)}\``
+  if (n.event === 'recovered') return `${name} is back. Queued work is resuming.`
+  return n.reason === 'revoked'
+    ? `${name} is unavailable: ${REASON_TEXT.revoked}. Its skills are blocked; queued work is kept.`
+    : `${name} is unavailable: ${REASON_TEXT[n.reason]}. Queued work is kept and resumes when it returns.`
 }
 
 /** In-thread presentation of the conversation state (deterministic, no model). */
@@ -84,5 +111,12 @@ export function presentStatus(view: StatusView): string {
     `• Channel: ${view.channelId}`,
     `• Pending inputs: ${view.pending}`,
     '• Cost: not tracked yet (0)',
+    ...(view.connectors ?? []).map(c => {
+      const state =
+        c.status === 'available'
+          ? 'available'
+          : `unavailable (${REASON_TEXT[c.reason ?? 'transient-timeout']})`
+      return `• Connector \`${escapeMrkdwn(c.name)}\`: ${state}, queued: ${c.queued}${c.status === 'unavailable' && c.reason === 'revoked' ? ', skills blocked' : ''}`
+    }),
   ].join('\n')
 }
