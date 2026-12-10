@@ -1,0 +1,124 @@
+{
+  "$meta": {
+    "pr": "81",
+    "phase": "r1-g1",
+    "base": "12af182f2e643b56972ca01959449913323db47d",
+    "trailer": "Pair-RED-Snapshot: pr=81; phase=r1-g1; base=12af182f2e643b56972ca01959449913323db47d; manifest=.pair/red-snapshots/pr-81-r1-g1.json",
+    "artifacts": [
+      "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "phase": "r1-g1",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "ingestThreadMessage in packages/collaboration/src/queue-input.ts (notice posting via deps.publisher.publishInThread)",
+      "inputs": [
+        "ThreadMessage",
+        "ActiveRuns.activeJobId",
+        "PendingInputs"
+      ],
+      "representations": [
+        "canonical source packages/collaboration/src/queue-input.ts; dist is generated"
+      ],
+      "consumers": [
+        "collaboration index export",
+        "Slack thread ingestion"
+      ],
+      "classes": [
+        "first queued message of a job (notice)",
+        "2nd..Nth queued message of the same job (no extra notice)",
+        "messages of different jobs (independent notices)",
+        "interleaved jobs",
+        "first message of a later run after the queue was drained"
+      ],
+      "interactions": [
+        "coalescing state x per-job pending queue order",
+        "coalescing state x drain boundary (takePending) of the per-job queue"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "collaboration/queue-input",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/collaboration/src/queue-input.ts",
+      "packages/collaboration/src/index.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "W-1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "ingest one,two,three with activeJobId J1",
+      "oracle": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts W-1",
+      "file": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts",
+      "expected": "1 notice; listPending(J1)=[one,two,three]",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "W-2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "J1,J2,J1 interleaved",
+      "oracle": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts W-2",
+      "file": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts",
+      "expected": "2 notices (1.1,2.2); queues a,c / b",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "W-3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "ingest a (J1); takePending(J1); ingest b (J1)",
+      "oracle": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts W-3",
+      "file": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts",
+      "expected": "2 notices total; takePending=['a']; listPending(J1)=['b'] (guards a never-reset per-job noticed flag)",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "passes at the unfixed base (every message notices); fails against a fix with a never-reset per-job flag"
+    },
+    {
+      "id": "C-1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "single queued message",
+      "oracle": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts C-1",
+      "file": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts",
+      "expected": "1 notice to C1/1.1 mentioning next run",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "C-2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "two jobs one message each",
+      "oracle": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts C-2",
+      "file": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts",
+      "expected": "2 notices",
+      "covers": [
+        "r0-1"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/collaboration/src/__tests__/queue-input-coalesce.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:83ba7cb3242bd7dc4d768e40d2a17e4c9dec8c31e8de4ffb0183a986eabbc678",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/queue-input-coalesce.test.ts",
+      "observed": "W-1 expected length 1 received 3; W-2 expected [1.1,2.2] received [1.1,2.2,1.1]; 2 failed, 3 passed"
+    }
+  ],
+  "testExempt": false
+}
