@@ -17,6 +17,8 @@ export {
   presentAttachmentsIgnored,
   presentSkillUnavailable,
   presentSkillList,
+  presentStatus,
+  type StatusView,
 } from './present.js'
 export { CoalescedProgress, type ProgressSink, type ProgressTarget } from './progress.js'
 export {

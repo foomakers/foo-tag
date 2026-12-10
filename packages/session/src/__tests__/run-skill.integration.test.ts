@@ -34,6 +34,7 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
         skills,
         executor: new SandboxSkillExecutor(provider),
         publisher,
+        inputs: { pendingCount: () => 0 },
         botName: 'tagbot',
         logger: recordingLogger().logger,
       },

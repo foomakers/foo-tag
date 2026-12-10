@@ -2,11 +2,14 @@ import type { AppConfig, Logger } from '@learnn/shared'
 import type { GitHubBacklogApi, RepoRef } from '@learnn/connectors'
 import {
   isBoundChannel,
+  parseSkillCommand,
   presentAnswer,
   presentError,
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
+  presentSkillList,
+  presentSkillUnavailable,
   type InputStore,
 } from '@learnn/collaboration'
 import {
@@ -18,6 +21,7 @@ import {
 } from '@learnn/slack'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
+import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
@@ -28,6 +32,8 @@ export interface MentionPipelineDeps {
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
   logger: Logger
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
+  commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
 /** Parse the bound channel's `owner/name` repo string into a connector ref. */
@@ -86,6 +92,45 @@ async function replyFor(
   }
 }
 
+/** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
+async function routeCommand(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+  prompt: string,
+): Promise<boolean> {
+  const ctx = {
+    channelId: event.channelId,
+    threadTs,
+    repo: deps.config.channel.repo,
+    registered: true,
+  }
+  if (deps.commands !== undefined) {
+    return handleSkillCommand(
+      {
+        ...deps.commands,
+        inputs: deps.inputs,
+        publisher: deps.publisher,
+        botName: deps.config.slack.botName,
+        logger: deps.logger,
+      },
+      ctx,
+      prompt,
+    )
+  }
+  const command = parseSkillCommand(prompt)
+  if (command === null) return false
+  // Unwired: no SkillSet/executor. status is answered; skills/run get a none-available notice.
+  if (command.kind === 'status') {
+    await postStatus({ inputs: deps.inputs, publisher: deps.publisher }, ctx)
+  } else {
+    const text =
+      command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+  }
+  return true
+}
+
 /**
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
@@ -107,8 +152,17 @@ export async function handleMention(
     text: event.text,
   })
   if (!isNew) return
+  await processMention(deps, event, threadTs)
+  deps.inputs.markProcessed(event)
+}
 
+async function processMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
+  if (await routeCommand(deps, event, threadTs, prompt)) return
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
