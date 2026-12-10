@@ -9,8 +9,9 @@ export type OnceOutcome<T> =
  * At-most-once external write, keyed by an idempotency key in `operation_keys`.
  * The key is claimed (`started`) before `fn` runs: a done key never re-executes,
  * and a key left `started` (crash mid-write) blocks until `unblockOperation`,
- * since the write may have landed. A thrown `fn` is a rejected write: the key is
- * released as `failed` and may be claimed again.
+ * since the write may have landed. A thrown `fn` with a numeric HTTP `status` is a
+ * definite rejection: the key is released as `failed`. Any other throw is an unknown
+ * outcome: the key stays `started` (blocked).
  */
 export async function runOnce<T>(
   db: Db,
@@ -40,9 +41,13 @@ export async function runOnce<T>(
     recordOperation(db, { runId: meta.runId, type: meta.type, status: 'verified' })
     return { executed: true, value }
   } catch (error) {
-    db.prepare(
-      `UPDATE operation_keys SET status = 'failed', updated_at = datetime('now') WHERE key = ?`,
-    ).run(key)
+    // Definite rejection = the server answered with a numeric HTTP status; anything else may have landed.
+    const status = (error as { status?: unknown } | null)?.status
+    if (typeof status === 'number') {
+      db.prepare(
+        `UPDATE operation_keys SET status = 'failed', updated_at = datetime('now') WHERE key = ?`,
+      ).run(key)
+    }
     recordOperation(db, { runId: meta.runId, type: meta.type, status: 'failed' })
     throw error
   }
