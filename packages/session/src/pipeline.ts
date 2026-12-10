@@ -90,10 +90,10 @@ const sentBefore = (a: { eventTs?: string; eventId: string }, conv: Conversation
 const tagged = (authorId: string | undefined, text: string): string =>
   authorId === undefined || authorId === '' ? text : `<@${authorId}>: ${text}`
 
-/** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; none ⇒ unchanged. */
+/** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
 function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
   const prior = deps.inputs
-    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: CONTEXT_LIMIT + 1 })
+    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: Number.MAX_SAFE_INTEGER })
     .filter(i => sentBefore(i, conv))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
