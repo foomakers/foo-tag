@@ -1,0 +1,211 @@
+import { chmod, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { AsyncQueue } from '../managed-agents/async-queue.js'
+import type { MountResolver } from '../managed-agents/provider.js'
+import type {
+  SandboxEvent,
+  SandboxJob,
+  SandboxJobStatus,
+  SandboxProvider,
+  SandboxResult,
+  StartJobRequest,
+} from '../sandbox-provider.js'
+import { UnknownJobError } from '../sandbox-provider.js'
+import type { DockerLifecycle, SocketMount } from './docker-lifecycle.js'
+import { PiRpcAdapter } from './pi-rpc-adapter.js'
+
+/** Checks the repository out at the service-recorded commit; returns a per-job host dir the provider removes when the job ends. */
+export type PrepareWorkspace = (repo: string, commit: string) => Promise<string>
+
+export interface DockerPiProviderDeps {
+  readonly lifecycle: DockerLifecycle
+  /** Commit and skills are pinned by our service, never by the container. */
+  readonly resolveMount: MountResolver
+  readonly prepareWorkspace: PrepareWorkspace
+  readonly image: string
+  /** Credential/model proxy sockets — the only way out of the container. */
+  readonly sockets: readonly SocketMount[]
+  /** How long `stop` waits for pi to settle the abort before forcing teardown. */
+  readonly stopTimeoutMs?: number
+}
+
+interface JobState {
+  readonly containerId: string
+  readonly dispose: () => Promise<void>
+  readonly adapter: PiRpcAdapter
+  readonly events: AsyncQueue<SandboxEvent>
+  readonly outputs: string[]
+  status: SandboxJobStatus | undefined
+  terminal: boolean
+  stopping: boolean
+  done: Promise<void>
+}
+
+/**
+ * The `docker-pi` sandbox provider (ADR-003/004): one container per job under
+ * the isolation profile, running `pi --mode rpc` over a clone at the recorded
+ * commit. Status and output derive from pi's RPC stream only; job state, budget
+ * and triage stay in our service.
+ */
+export class DockerPiSandboxProvider implements SandboxProvider {
+  private readonly jobs = new Map<string, JobState>()
+
+  constructor(private readonly deps: DockerPiProviderDeps) {}
+
+  async startJob(request: StartJobRequest): Promise<SandboxJob> {
+    const mount = await this.deps.resolveMount(request.repo)
+    const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
+    const dispose = () => disposeWorkspace(workspaceDir)
+    let container: Awaited<ReturnType<DockerLifecycle['start']>>
+    try {
+      container = await this.deps.lifecycle.start({
+        image: this.deps.image,
+        workspaceDir,
+        sockets: this.deps.sockets,
+        command: [
+          'pi',
+          '--mode',
+          'rpc',
+          '--no-session',
+          '--no-skills',
+          ...mount.skills.flatMap(s => ['--skill', `/workspace/${s}`]),
+        ],
+      })
+    } catch (e) {
+      await dispose()
+      throw e
+    }
+    const jobId = container.id
+    const adapter = new PiRpcAdapter(container.stdio)
+    const state: JobState = {
+      containerId: container.id,
+      dispose,
+      adapter,
+      events: new AsyncQueue<SandboxEvent>(),
+      outputs: [],
+      status: undefined,
+      terminal: false,
+      stopping: false,
+      done: Promise.resolve(),
+    }
+    try {
+      state.events.push({ type: 'started', jobId })
+      adapter.prompt(request.prompt)
+      state.events.push({ type: 'input-received', jobId, text: request.prompt })
+    } catch (e) {
+      await this.deps.lifecycle.stop(container.id)
+      await dispose()
+      throw e
+    }
+    this.jobs.set(jobId, state)
+    state.done = this.pump(jobId, state)
+    return { jobId }
+  }
+
+  async sendInput(jobId: string, input: string): Promise<void> {
+    const state = this.require(jobId)
+    if (state.terminal || state.stopping) throw new Error(`job ${jobId} is not running`)
+    state.adapter.prompt(input)
+    state.events.push({ type: 'input-received', jobId, text: input })
+  }
+
+  events(jobId: string): AsyncIterable<SandboxEvent> {
+    return this.require(jobId).events
+  }
+
+  async stop(jobId: string): Promise<void> {
+    const state = this.require(jobId)
+    if (state.terminal || state.stopping) throw new Error(`job ${jobId} is not running`)
+    state.stopping = true
+    try {
+      state.adapter.abort()
+    } catch {
+      // pi already gone: the forced path below finishes the job
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      state.done,
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, this.deps.stopTimeoutMs ?? 5000)
+      }),
+    ])
+    clearTimeout(timer)
+    this.finish(jobId, state, 'stopped')
+    await this.reap(state)
+  }
+
+  async result(jobId: string): Promise<SandboxResult> {
+    const state = this.require(jobId)
+    if (!state.terminal) throw new Error(`job ${jobId} has no result yet`)
+    return { jobId, status: state.status ?? 'failed', output: state.outputs.join('') }
+  }
+
+  /** Single consumer of pi's stream: translation and ordering happen here. */
+  private async pump(jobId: string, state: JobState): Promise<void> {
+    try {
+      for await (const outcome of state.adapter.events()) {
+        if (state.terminal) break
+        if (outcome.type === 'output') {
+          state.outputs.push(outcome.text)
+          state.events.push({ type: 'output', jobId, text: outcome.text })
+        } else if (outcome.type === 'settled') {
+          this.finish(
+            jobId,
+            state,
+            state.stopping ? 'stopped' : outcome.aborted ? 'failed' : 'completed',
+          )
+        } else {
+          this.finish(jobId, state, state.stopping ? 'stopped' : 'failed')
+        }
+      }
+    } catch {
+      // stream break: handled as failure below
+    } finally {
+      this.finish(jobId, state, state.stopping ? 'stopped' : 'failed')
+      await this.reap(state)
+    }
+  }
+
+  /** Terminal transition: exactly once; closes the event stream. */
+  private finish(jobId: string, state: JobState, status: SandboxJobStatus): void {
+    if (state.terminal) return
+    state.terminal = true
+    state.status = status
+    if (status === 'stopped') state.events.push({ type: 'stopped', jobId })
+    if (status === 'completed') state.events.push({ type: 'completed', jobId })
+    state.events.end()
+  }
+
+  private async reap(state: JobState): Promise<void> {
+    state.adapter.close()
+    try {
+      await this.deps.lifecycle.stop(state.containerId)
+    } finally {
+      await state.dispose()
+    }
+  }
+
+  private require(jobId: string): JobState {
+    const state = this.jobs.get(jobId)
+    if (state === undefined) throw new UnknownJobError(jobId)
+    return state
+  }
+}
+
+async function makeWritable(dir: string): Promise<void> {
+  await chmod(dir, 0o700).catch(() => undefined)
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  for (const e of entries) {
+    if (e.isDirectory()) await makeWritable(join(dir, e.name))
+  }
+}
+
+/** Best-effort: an agent-made undeletable entry must never crash the coordinator. */
+async function disposeWorkspace(dir: string): Promise<void> {
+  try {
+    await makeWritable(dir)
+    await rm(dir, { recursive: true, force: true })
+  } catch (e) {
+    console.error(`docker-pi: workspace disposal failed for ${dir}`, e)
+  }
+}

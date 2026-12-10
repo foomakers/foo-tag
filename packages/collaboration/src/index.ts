@@ -5,6 +5,15 @@ export {
   type InputCandidate,
   type RegisterResult,
 } from './input.js'
+export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
+export {
+  ingestThreadMessage,
+  presentInputQueued,
+  type ActiveRuns,
+  type IngestDeps,
+  type IngestOutcome,
+  type ThreadMessage,
+} from './queue-input.js'
 export {
   presentAnswer,
   presentError,

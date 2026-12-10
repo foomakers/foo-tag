@@ -32,3 +32,4 @@ export {
   type SkillCommandContext,
 } from './skills/index.js'
 export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
+export { composeNextRunInput } from './next-run-input.js'
