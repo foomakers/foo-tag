@@ -56,11 +56,12 @@ describe('handleMention pipeline', () => {
     expect(publisher.replies[0]?.text).toContain("haven't created one")
   })
 
-  it('bypasses triage for a deterministic command and posts nothing (AC-3)', async () => {
+  it('bypasses triage for an unwired deterministic command with one notice (AC-3)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'unused' })
     const { deps, publisher } = makeDeps(anthropic)
     await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> run refine: #13' }))
-    expect(publisher.replies).toEqual([])
+    expect(publisher.replies).toHaveLength(1)
+    expect(publisher.replies[0]?.text.length).toBeGreaterThan(0)
     expect(anthropic.prompts).toEqual([])
   })
 
