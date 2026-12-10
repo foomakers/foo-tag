@@ -28,7 +28,7 @@ import {
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
-import { stopJob, resumeJob, type JobState } from './stop-resume.js'
+import { stopJob, resumeJob, stopStarting, type JobState } from './stop-resume.js'
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
@@ -131,7 +131,11 @@ async function applyStop(
   { jobs, execution, threadTs, post }: CommandCtx,
   job: JobState | null,
 ): Promise<void> {
-  if (job === null) return post(presentJobClosed())
+  if (job === null) {
+    const starting = stopStarting(jobs, threadTs)
+    if (starting === null) return post(presentJobClosed())
+    return post(starting === 'stopped' ? presentStopConfirmed() : presentAlreadyStopped())
+  }
   const botName = deps.config.slack.botName
   const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
   if (result.outcome === 'stopped' && job.jobId !== undefined && deps.provider !== undefined) {

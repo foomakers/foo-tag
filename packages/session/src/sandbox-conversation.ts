@@ -10,6 +10,7 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 import type { JobStore } from './pipeline.js'
+import { beginStart, endStart } from './stop-resume.js'
 
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
@@ -85,6 +86,33 @@ async function sendMessage(
   }
 }
 
+/** Register the started job; a stop received during startup stops the run and issues no capability. */
+async function registerStarted(
+  deps: SandboxConversationDeps,
+  threadTs: string,
+  jobId: string,
+  stopped: boolean,
+): Promise<void> {
+  const runId = `run-${jobId}`
+  if (stopped) await deps.provider.stop(jobId)
+  else {
+    deps.execution?.issue({
+      runId,
+      jobId,
+      generation: 1,
+      token: randomUUID(),
+      expiresAt: Date.now() + CAPABILITY_TTL_MS,
+    })
+  }
+  deps.jobs?.set(threadTs, {
+    status: 'open',
+    blocks: stopped ? ['manual_stop'] : [],
+    activeRunId: stopped ? null : runId,
+    queuedInputs: [],
+    jobId,
+  })
+}
+
 /**
  * Open a Managed Agents (or any configured provider) session for a request and
  * wire it to the thread: a session-open failure is surfaced in the thread and
@@ -97,26 +125,23 @@ export async function openSandboxConversation(
   target: ProgressTarget,
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
+  // Visible to `stop` while startJob is pending, without registering a job that may never exist.
+  const starting = beginStart(deps.jobs, target.threadTs)
   try {
     const job = await deps.provider.startJob(request)
-    const runId = `run-${job.jobId}`
-    deps.execution?.issue({
-      runId,
-      jobId: job.jobId,
-      generation: 1,
-      token: randomUUID(),
-      expiresAt: Date.now() + CAPABILITY_TTL_MS,
-    })
-    deps.jobs?.set(target.threadTs, {
-      status: 'open',
-      blocks: [],
-      activeRunId: runId,
-      queuedInputs: [],
-      jobId: job.jobId,
-    })
+    await registerStarted(
+      deps,
+      target.threadTs,
+      job.jobId,
+      endStart(deps.jobs, target.threadTs, starting),
+    )
     const done = streamToProgress(deps, job.jobId, progress).then(() => {
       const current = deps.jobs?.get(target.threadTs)
-      if (current?.jobId === job.jobId && current.status === 'open') {
+      if (
+        current?.jobId === job.jobId &&
+        current.status === 'open' &&
+        !current.blocks.includes('manual_stop')
+      ) {
         deps.jobs?.set(target.threadTs, { ...current, status: 'done', activeRunId: null })
       }
     })
@@ -129,6 +154,7 @@ export async function openSandboxConversation(
       },
     }
   } catch (error) {
+    endStart(deps.jobs, target.threadTs, starting)
     const notice = presentSessionOpenFailed(detailOf(error))
     deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
     await progress.note(notice)

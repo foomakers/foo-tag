@@ -90,3 +90,35 @@ export function resumeJob(job: JobState): ResumeResult {
     job: resumed,
   }
 }
+
+/** A run being started: `stopped` is set when a `stop` arrives before startJob resolves. */
+interface StartingRun {
+  stopped: boolean
+}
+const starting = new WeakMap<object, Map<string, StartingRun>>()
+
+/** Mark a thread's run as starting (no-op without a job store). */
+export function beginStart(jobs: object | undefined, threadTs: string): StartingRun {
+  const run: StartingRun = { stopped: false }
+  if (jobs === undefined) return run
+  const map = starting.get(jobs) ?? new Map<string, StartingRun>()
+  starting.set(jobs, map)
+  map.set(threadTs, run)
+  return run
+}
+
+/** Clear the starting mark; true when a stop was received during startup. */
+export function endStart(jobs: object | undefined, threadTs: string, run: StartingRun): boolean {
+  const map = jobs === undefined ? undefined : starting.get(jobs)
+  if (map?.get(threadTs) === run) map.delete(threadTs)
+  return run.stopped
+}
+
+/** Stop a thread's still-starting run: `stopped` the first time, `already_stopped` after; null if none. */
+export function stopStarting(jobs: object, threadTs: string): 'stopped' | 'already_stopped' | null {
+  const run = starting.get(jobs)?.get(threadTs)
+  if (run === undefined) return null
+  if (run.stopped) return 'already_stopped'
+  run.stopped = true
+  return 'stopped'
+}
