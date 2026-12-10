@@ -1,0 +1,158 @@
+{
+  "$meta": {
+    "pr": "87",
+    "phase": "r1-g1",
+    "base": "8cf7c5ed634df58a05b2c6e7574a30be67346d40",
+    "trailer": "Pair-RED-Snapshot: pr=87; phase=r1-g1; base=8cf7c5ed634df58a05b2c6e7574a30be67346d40; manifest=.pair/red-snapshots/pr-87-r1-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/admission-drain-failure.red.test.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "repair",
+  "inputHead": "8cf7c5ed634df58a05b2c6e7574a30be67346d40",
+  "sourceOfTruth": "packages/session/src/admission.ts + skills/dispatch.ts",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "runSkillJob (packages/session/src/skills/dispatch.ts) as Admission.start; Admission.drain/launch (admission.ts:84) owns the discard",
+      "inputs": [
+        "queued job whose executor.run rejects after being admitted from the queue"
+      ],
+      "representations": [
+        "thread replies via SlackPublisher"
+      ],
+      "consumers": [
+        "Slack job thread"
+      ],
+      "classes": [
+        "queued job start rejects (failure)",
+        "immediate-start job rejects (propagates to caller)",
+        "queued job succeeds (started + answer)"
+      ],
+      "interactions": [
+        "cap=1 running job finishing triggers drain of the failing queued head"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "packages/session",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/admission.ts",
+      "packages/session/src/skills/dispatch.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r0-1-W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "cap 1, T1 running, T2 queued, T1 finishes, T2 executor rejects 'docker down'",
+      "oracle": "packages/session/src/__tests__/admission-drain-failure.red.test.ts :: W1 error reply follows \"started\" in the drained job thread",
+      "file": "packages/session/src/__tests__/admission-drain-failure.red.test.ts",
+      "expected": "T2 thread has 'started' then an error reply; queue empty",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "immediate-start job whose executor rejects",
+      "oracle": "packages/session/src/__tests__/admission-drain-failure.red.test.ts :: C1 immediate-start path still propagates the executor error to its caller",
+      "file": "packages/session/src/__tests__/admission-drain-failure.red.test.ts",
+      "expected": "outcome.done rejects with 'docker down'",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-class-queued-success",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "cap 1, T1 running, T2 queued with succeeding executor, T1 finishes",
+      "oracle": "packages/session/src/__tests__/admission-drain-failure.red.test.ts :: C2 queued job that succeeds gets \"started\" then its answer and no error reply",
+      "file": "packages/session/src/__tests__/admission-drain-failure.red.test.ts",
+      "expected": "T2 thread = 'started' then the answer, no error reply, queue empty",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-interaction-next-head",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "cap 1, T1 running, T2 (rejects) and T3 (succeeds) queued; T1 finishes",
+      "oracle": "packages/session/src/__tests__/admission-drain-failure.red.test.ts :: W2 a failing drained head does not stall the next queued job",
+      "file": "packages/session/src/__tests__/admission-drain-failure.red.test.ts",
+      "expected": "T2 started+error reply; T3 started+answer; queuedCount 0; tracker skill count 0; no unhandled rejection",
+      "covers": [
+        "r0-1"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/admission-drain-failure.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:6df3dcc5a80fb9913586763d38bde824e80516c7355ddfb0260e7c917241a8c6",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/admission-drain-failure.red.test.ts",
+      "observed": "W1 and W2 fail: AssertionError expected 1 to be greater than or equal to 2 (T2 thread has only the 'started' reply); C1 and C2 pass"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "packages/session",
+        "mode": "behavioral",
+        "findings": [
+          "r0-1"
+        ],
+        "allowedPaths": [
+          "packages/session/src/admission.ts",
+          "packages/session/src/skills/dispatch.ts"
+        ],
+        "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/admission-drain-failure.red.test.ts",
+        "dependsOn": []
+      },
+      {
+        "groupId": "r1-g2",
+        "owner": "apps/admin-cli",
+        "mode": "behavioral",
+        "findings": [
+          "r0-2"
+        ],
+        "allowedPaths": [
+          "apps/admin-cli/src/commands/status.ts",
+          "packages/session/src/read/runs.ts",
+          "packages/session/src/index.ts"
+        ],
+        "oracle": "pnpm --dir apps/admin-cli exec vitest run",
+        "dependsOn": []
+      },
+      {
+        "groupId": "r1-g3",
+        "owner": "packages/shared",
+        "mode": "behavioral",
+        "findings": [
+          "r0-3"
+        ],
+        "allowedPaths": [
+          "packages/shared/src/config.ts"
+        ],
+        "oracle": "pnpm --dir packages/shared exec vitest run",
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "changedRows": [
+    "r0-1-class-queued-success",
+    "r0-1-interaction-next-head"
+  ]
+}
