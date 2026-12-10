@@ -18,7 +18,7 @@ import {
   presentUnauthorizedCommand,
   type InputStore,
 } from '@learnn/collaboration'
-import { revokeRun, type RunCapabilityStore } from '@learnn/execution'
+import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
 import {
   replyThreadTs,
   stripMention,
@@ -50,6 +50,8 @@ export interface MentionPipelineDeps {
   jobs?: JobStore
   /** Slack user ids allowed to run thread commands (authorization is by id). */
   commandAllowlist?: readonly string[]
+  /** Sandbox provider; a `stop` stops the job's run through it after revoking. */
+  provider?: Pick<SandboxProvider, 'stop'>
 }
 
 /** Map a `stopJob` outcome to its thread confirmation text. */
@@ -100,7 +102,6 @@ async function dispatchThreadCommand(
   const { jobs, execution, commandAllowlist } = deps
   if (jobs === undefined || execution === undefined || commandAllowlist === undefined) return false
 
-  const botName = deps.config.slack.botName
   const post = (text: string): Promise<void> =>
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 
@@ -111,25 +112,51 @@ async function dispatchThreadCommand(
   }
 
   const job = jobs.get(threadTs)
-  if (command === 'stop') {
-    if (job === null) {
-      await post(presentJobClosed())
-      return true
-    }
-    const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
-    jobs.set(threadTs, result.job)
-    await post(stopReply(result.outcome, botName))
-    return true
-  }
+  const ctx: CommandCtx = { jobs, execution, threadTs, post }
+  if (command === 'stop') await applyStop(deps, ctx, job)
+  else await applyResume(ctx, job)
+  return true
+}
 
-  if (job === null) {
-    await post(presentNothingToResume())
-    return true
+interface CommandCtx {
+  jobs: JobStore
+  execution: RunCapabilityStore
+  threadTs: string
+  post: (text: string) => Promise<void>
+}
+
+/** Stop: revoke first (fail-closed), then stop the provider job, then record the block. */
+async function applyStop(
+  deps: MentionPipelineDeps,
+  { jobs, execution, threadTs, post }: CommandCtx,
+  job: JobState | null,
+): Promise<void> {
+  if (job === null) return post(presentJobClosed())
+  const botName = deps.config.slack.botName
+  const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
+  if (result.outcome === 'stopped' && job.jobId !== undefined && deps.provider !== undefined) {
+    try {
+      await deps.provider.stop(job.jobId)
+    } catch (error) {
+      deps.logger.error(
+        { event: 'sandbox.stop.failed', jobId: job.jobId, err: error },
+        'stop failed',
+      )
+      return post(presentError(botName))
+    }
   }
+  jobs.set(threadTs, result.job)
+  await post(stopReply(result.outcome, botName))
+}
+
+async function applyResume(
+  { jobs, threadTs, post }: CommandCtx,
+  job: JobState | null,
+): Promise<void> {
+  if (job === null) return post(presentNothingToResume())
   const result = resumeJob(job)
   jobs.set(threadTs, result.job)
   await post(resumeReply(result.outcome))
-  return true
 }
 
 /** Parse the bound channel's `owner/name` repo string into a connector ref. */

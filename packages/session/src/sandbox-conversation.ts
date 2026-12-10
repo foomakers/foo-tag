@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider, StartJobRequest } from '@learnn/execution'
+import type { RunCapability, SandboxProvider, StartJobRequest } from '@learnn/execution'
 import {
   CoalescedProgress,
   presentSessionNotReady,
@@ -8,6 +9,7 @@ import {
   type ProgressSink,
   type ProgressTarget,
 } from '@learnn/collaboration'
+import type { JobStore } from './pipeline.js'
 
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
@@ -15,7 +17,19 @@ export interface SandboxConversationDeps {
   /** The one coalesced progress message the agent's output renders into. */
   readonly progress: ProgressSink
   readonly logger: Logger
+  /** Per-thread job state; a started job registers an open JobState here. */
+  readonly jobs?: JobStore
+  /** Issues the started run's capability so a later `stop` can revoke it. */
+  readonly execution?: RunIssuer
 }
+
+/** The execution operation that registers a run's capability at start. */
+export interface RunIssuer {
+  issue(capability: RunCapability, grants?: readonly string[]): void
+}
+
+/** Capability lifetime for a started run (ms). */
+const CAPABILITY_TTL_MS = 24 * 60 * 60 * 1000
 
 /** Outcome of posting a thread message to a session as a session event. */
 export type SendOutcome = { readonly ok: true } | { readonly ok: false; readonly notice: string }
@@ -85,7 +99,27 @@ export async function openSandboxConversation(
   const progress = new CoalescedProgress(deps.progress, target)
   try {
     const job = await deps.provider.startJob(request)
-    const done = streamToProgress(deps, job.jobId, progress)
+    const runId = `run-${job.jobId}`
+    deps.execution?.issue({
+      runId,
+      jobId: job.jobId,
+      generation: 1,
+      token: randomUUID(),
+      expiresAt: Date.now() + CAPABILITY_TTL_MS,
+    })
+    deps.jobs?.set(target.threadTs, {
+      status: 'open',
+      blocks: [],
+      activeRunId: runId,
+      queuedInputs: [],
+      jobId: job.jobId,
+    })
+    const done = streamToProgress(deps, job.jobId, progress).then(() => {
+      const current = deps.jobs?.get(target.threadTs)
+      if (current?.jobId === job.jobId && current.status === 'open') {
+        deps.jobs?.set(target.threadTs, { ...current, status: 'done', activeRunId: null })
+      }
+    })
     return {
       ok: true,
       conversation: {

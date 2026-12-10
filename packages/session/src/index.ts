@@ -36,6 +36,7 @@ export {
   openSandboxConversation,
   type SandboxConversation,
   type SandboxConversationDeps,
+  type RunIssuer,
   type OpenOutcome,
   type SendOutcome,
 } from './sandbox-conversation.js'

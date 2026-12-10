@@ -7,6 +7,7 @@ import {
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
+import { ManagedAgentsSandboxProvider, AnthropicManagedAgentsSdk } from '@learnn/execution'
 import { handleMention, RealAnthropicClient } from '@learnn/session'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 
@@ -28,6 +29,10 @@ export async function main(): Promise<void> {
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const commandAllowlist = config.commandAllowlist
+  const provider = new ManagedAgentsSandboxProvider({
+    sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
+    resolveMount: async () => ({ commit: 'HEAD', skills: [] }),
+  })
 
   const refs: { publisher?: SlackPublisher } = {}
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
@@ -43,6 +48,7 @@ export async function main(): Promise<void> {
         execution,
         jobs,
         commandAllowlist,
+        provider,
       },
       event,
     )
