@@ -18,6 +18,8 @@ export interface SlackMessageEvent {
   ts: string
   /** Thread root ts when the message is inside a thread. */
   threadTs?: string
+  /** Set when the message carries one or more files; they are never downloaded or read. */
+  hasAttachments?: boolean
 }
 
 /** The ts a reply must be posted under: the thread root, or the message itself. */
