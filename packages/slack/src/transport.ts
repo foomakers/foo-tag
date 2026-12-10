@@ -57,6 +57,8 @@ const defined = (o: object): SlackMessageChange =>
 function editedChange(common: Common, raw: RawBoltEvent): SlackMessageChange | null {
   const m = raw.message
   if (m === undefined || m.bot_id !== undefined) return null
+  // Unfurl / attachment updates re-send the message with unchanged text: not an edit.
+  if (raw.previous_message?.text === m.text) return null
   return defined({
     ...common,
     kind: 'edited' as const,
@@ -68,15 +70,19 @@ function editedChange(common: Common, raw: RawBoltEvent): SlackMessageChange | n
   })
 }
 
-/** Delete: the target ts is `deleted_ts`; the author and text ride in `previous_message`. */
+/**
+ * Delete: the target ts is `deleted_ts`; the author and text ride in `previous_message`.
+ * A deleted parent with replies arrives as `message_changed` with a `tombstone` message.
+ */
 function deletedChange(common: Common, raw: RawBoltEvent): SlackMessageChange | null {
   const p = raw.previous_message
-  if (raw.deleted_ts === undefined || p?.bot_id !== undefined) return null
+  const ts = raw.deleted_ts ?? raw.message?.ts
+  if (ts === undefined || p?.bot_id !== undefined) return null
   return defined({
     ...common,
     kind: 'deleted' as const,
     userId: p?.user ?? '',
-    messageTs: raw.deleted_ts,
+    messageTs: ts,
     threadTs: p?.thread_ts,
     previousText: p?.text,
   })
@@ -91,6 +97,8 @@ export function normalizeChange(raw: RawBoltEvent, body: RawBoltBody): SlackMess
     channelId: raw.channel ?? '',
     eventId: body.event_id ?? '',
   }
+  if (raw.subtype === 'message_changed' && raw.message?.subtype === 'tombstone')
+    return deletedChange(common, raw)
   if (raw.subtype === 'message_changed') return editedChange(common, raw)
   if (raw.subtype === 'message_deleted') return deletedChange(common, raw)
   return null
