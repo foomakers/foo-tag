@@ -65,7 +65,7 @@ export function presentSkillList(
 ): string {
   if (skills.length === 0) return 'No runnable skills are available in this repository.'
   const line = (s: (typeof skills)[number]): string =>
-    `• \`${s.name}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.map(escapeMrkdwn).join(', ')}` : ''}`
+    `• \`${escapeMrkdwn(s.name)}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.map(escapeMrkdwn).join(', ')}` : ''}`
   return `Runnable skills:\n${skills.map(line).join('\n')}`
 }
 
