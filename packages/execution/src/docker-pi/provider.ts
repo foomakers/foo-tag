@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
 import type { MountResolver } from '../managed-agents/provider.js'
 import type {
@@ -12,7 +13,7 @@ import { UnknownJobError } from '../sandbox-provider.js'
 import type { DockerLifecycle, SocketMount } from './docker-lifecycle.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
 
-/** Checks the repository out at the service-recorded commit; returns the host dir. */
+/** Checks the repository out at the service-recorded commit; returns a per-job host dir the provider removes when the job ends. */
 export type PrepareWorkspace = (repo: string, commit: string) => Promise<string>
 
 export interface DockerPiProviderDeps {
@@ -29,6 +30,7 @@ export interface DockerPiProviderDeps {
 
 interface JobState {
   readonly containerId: string
+  readonly dispose: () => Promise<void>
   readonly adapter: PiRpcAdapter
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
@@ -52,23 +54,31 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
-    const container = await this.deps.lifecycle.start({
-      image: this.deps.image,
-      workspaceDir,
-      sockets: this.deps.sockets,
-      command: [
-        'pi',
-        '--mode',
-        'rpc',
-        '--no-session',
-        '--no-skills',
-        ...mount.skills.flatMap(s => ['--skill', `/workspace/${s}`]),
-      ],
-    })
+    const dispose = () => rm(workspaceDir, { recursive: true, force: true })
+    let container: Awaited<ReturnType<DockerLifecycle['start']>>
+    try {
+      container = await this.deps.lifecycle.start({
+        image: this.deps.image,
+        workspaceDir,
+        sockets: this.deps.sockets,
+        command: [
+          'pi',
+          '--mode',
+          'rpc',
+          '--no-session',
+          '--no-skills',
+          ...mount.skills.flatMap(s => ['--skill', `/workspace/${s}`]),
+        ],
+      })
+    } catch (e) {
+      await dispose()
+      throw e
+    }
     const jobId = container.id
     const adapter = new PiRpcAdapter(container.stdio)
     const state: JobState = {
       containerId: container.id,
+      dispose,
       adapter,
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
@@ -83,6 +93,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
       state.events.push({ type: 'input-received', jobId, text: request.prompt })
     } catch (e) {
       await this.deps.lifecycle.stop(container.id)
+      await dispose()
       throw e
     }
     this.jobs.set(jobId, state)
@@ -166,7 +177,11 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
   private async reap(state: JobState): Promise<void> {
     state.adapter.close()
-    await this.deps.lifecycle.stop(state.containerId)
+    try {
+      await this.deps.lifecycle.stop(state.containerId)
+    } finally {
+      await state.dispose()
+    }
   }
 
   private require(jobId: string): JobState {
