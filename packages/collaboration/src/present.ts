@@ -50,6 +50,17 @@ export function presentAttachmentsIgnored(): string {
   return `I'm ignoring the attachment(s) in this thread for now — attachment handling is coming separately.`
 }
 
+/** In-thread presentation of an unavailable skill: the name is unknown/invalid, nothing ran (AC-3). */
+export function presentSkillUnavailable(skill: string): string {
+  return `Skill \`${skill}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
+}
+
+/** In-thread presentation of the runnable skill list, or a none-available notice. */
+export function presentSkillList(names: readonly string[]): string {
+  if (names.length === 0) return 'No runnable skills are available in this repository.'
+  return `Runnable skills:\n${names.map(name => `• \`${name}\``).join('\n')}`
+}
+
 /** `stop` confirmed: the run was revoked and stopped (AC1). */
 export function presentStopConfirmed(): string {
   return `Stopped. I've revoked the run and blocked this job — your queued inputs are kept. Send \`resume\` to continue.`

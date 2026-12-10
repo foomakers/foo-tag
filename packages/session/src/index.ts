@@ -40,3 +40,13 @@ export {
   type OpenOutcome,
   type SendOutcome,
 } from './sandbox-conversation.js'
+export {
+  handleSkillCommand,
+  SandboxSkillExecutor,
+  type SkillExecutor,
+  type SkillRunInvocation,
+  type SkillRunResult,
+  type SkillGrants,
+  type SkillCommandDeps,
+  type SkillCommandContext,
+} from './skills/index.js'
