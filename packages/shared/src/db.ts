@@ -55,6 +55,11 @@ export const MIGRATIONS: readonly string[] = [
 
 export function runMigrations(db: Db): void {
   for (const statement of MIGRATIONS) db.exec(statement)
+  // pending_inputs gained columns after first release; CREATE IF NOT EXISTS skips old DBs
+  const cols = db.prepare('PRAGMA table_info(pending_inputs)').all() as { name: string }[]
+  for (const col of ['channel_id', 'message_ts']) {
+    if (!cols.some(c => c.name === col)) db.exec(`ALTER TABLE pending_inputs ADD COLUMN ${col} TEXT`)
+  }
 }
 
 /** Open a SQLite database in WAL mode with the schema applied. */
