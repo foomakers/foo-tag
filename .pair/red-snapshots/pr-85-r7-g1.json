@@ -1,0 +1,148 @@
+{
+  "$meta": {
+    "pr": "85",
+    "phase": "r7-g1",
+    "base": "fa28460adb6544403397cab6b6876a3a5b869e9a",
+    "trailer": "Pair-RED-Snapshot: pr=85; phase=r7-g1; base=fa28460adb6544403397cab6b6876a3a5b869e9a; manifest=.pair/red-snapshots/pr-85-r7-g1.json",
+    "artifacts": [
+      "apps/admin-cli/src/__tests__/status-connectors.red.test.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r6-11",
+      "producer": "apps/admin-cli status command (apps/admin-cli/src/commands/status.ts) rendering a Readable connector read-model over connector_state + connector_queue (owned by @learnn/connectors, ADL 2026-11-02 readIfPresent pattern)",
+      "inputs": [
+        "DB with connector_state rows (connector,status,reason)",
+        "connector_queue rows (status queued|running|done|blocked; producer packages/connectors/src/queue/work-queue.ts depth()=queued only, blocked()=blocked only)",
+        "connector_queue rows with no connector_state row (ConnectorStateStore.get: unknown reads as available)",
+        "DB without connector tables"
+      ],
+      "representations": [
+        "connector_state/connector_queue tables",
+        "admin-cli status output text",
+        "Slack status mention (dispatch.ts postStatus, already correct, w-6)"
+      ],
+      "consumers": [
+        "operator running agent status",
+        "AC-4 + PRD Epic 3 AC3"
+      ],
+      "classes": [
+        "revoked + queued depth",
+        "transient-timeout reason",
+        "multiple connectors independent (available vs unavailable)",
+        "tables absent -> not available",
+        "tables present, no rows -> no line (control)",
+        "running row not counted in queued depth",
+        "blocked rows reported as blocked count, distinct from depth",
+        "queue-only connector (no state row) -> line, available, with depth"
+      ],
+      "interactions": [
+        "unavailable reason x queued-only depth (running, blocked, done excluded)",
+        "queued depth x blocked count on one line (distinct numbers)"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "admin-cli",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "apps/admin-cli/src/commands/status.ts",
+      "apps/admin-cli/package.json",
+      "pnpm-lock.yaml",
+      "packages/connectors/src/state",
+      "packages/connectors/src/index.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r6-11.W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "github unavailable/revoked, 2 queued + 1 running + 1 blocked + 1 done rows",
+      "oracle": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts W1",
+      "file": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts",
+      "expected": "exactly one github connector line: unavailable, revoked, queued depth 2 (not 3/4/5: running/blocked/done not counted)",
+      "covers": [
+        "r6-11"
+      ]
+    },
+    {
+      "id": "r6-11.W2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "github unavailable/transient-timeout, no queue",
+      "oracle": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts W2",
+      "file": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts",
+      "expected": "line shows transient-timeout, not revoked, depth 0",
+      "covers": [
+        "r6-11"
+      ]
+    },
+    {
+      "id": "r6-11.W3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "github unavailable/revoked + notion available with 1 queued + linear with 2 queued and NO connector_state row",
+      "oracle": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts W3",
+      "file": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts",
+      "expected": "one line per connector; notion and linear lines have no unavailable/revoked; depths 1 and 2 (queue-only reads as available)",
+      "covers": [
+        "r6-11"
+      ]
+    },
+    {
+      "id": "r6-11.W4",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "connector tables absent",
+      "oracle": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts W4",
+      "file": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts",
+      "expected": "one connector line reading 'not available', exit 0",
+      "covers": [
+        "r6-11"
+      ]
+    },
+    {
+      "id": "r6-11.C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "connector tables present, zero rows",
+      "oracle": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts C1",
+      "file": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts",
+      "expected": "no connector line; queue depth and last backup age lines intact",
+      "covers": [
+        "r6-11"
+      ]
+    },
+    {
+      "id": "r6-11.W5",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "github unavailable/revoked, 3 queued + 2 blocked + 1 done",
+      "oracle": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts W5",
+      "file": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts",
+      "expected": "one github line with blocked count 2 adjacent to 'blocked', queued depth 3, not 5/6",
+      "covers": [
+        "r6-11"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "apps/admin-cli/src/__tests__/status-connectors.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:968c1410f211e4af88ba699d35c76b01eabc61ccc65efe1a38ed789866daee24",
+      "command": "pnpm --dir apps/admin-cli exec vitest run src/__tests__/status-connectors.red.test.ts",
+      "observed": "5 failed | 1 passed (6): W1-W5 expected [] to have a length of 1 but got +0; control C1 passes"
+    }
+  ],
+  "testExempt": false,
+  "sourceOfTruth": "AC-4 + story Notes (PRD Epic 3 AC3, ADL 2026-11-02); Slack status mention in dispatch.ts as behavioral precedent",
+  "changedRows": [
+    "r6-11.W1",
+    "r6-11.W5",
+    "r6-11.W3"
+  ]
+}
