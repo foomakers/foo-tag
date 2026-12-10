@@ -244,9 +244,18 @@ importers:
       '@learnn/collaboration':
         specifier: workspace:*
         version: link:../../packages/collaboration
+      '@learnn/integrity':
+        specifier: workspace:*
+        version: link:../../packages/integrity
+      '@learnn/session':
+        specifier: workspace:*
+        version: link:../../packages/session
       '@learnn/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@learnn/eslint-config':
         specifier: workspace:*

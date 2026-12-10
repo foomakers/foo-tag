@@ -63,3 +63,4 @@ export {
   type ResultSaver,
   type SaveResult,
 } from './result/publish-coordinator.js'
+export { readQueueDepth } from './read/queue.js'

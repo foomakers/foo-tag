@@ -8,3 +8,4 @@ export {
   type SaveOutcome,
   type WorkspaceFile,
 } from './save/save-run.js'
+export { readUncertainOperations, readLastBackupAgeMs } from './read/status.js'
