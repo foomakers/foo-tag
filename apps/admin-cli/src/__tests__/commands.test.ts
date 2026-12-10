@@ -1,0 +1,232 @@
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { openDb, runMigrations } from '@learnn/shared'
+import { runIntegrityMigrations } from '@learnn/integrity'
+import { exitCode, renderChecks } from '../render.js'
+import { run } from '../index.js'
+import { migrationsCurrent } from '../bootstrap.js'
+import type { Deps, Fetch } from '../probes.js'
+
+const okFetch: Fetch = async url => ({
+  status: 200,
+  json: async () => ({ ok: true, url }),
+})
+
+const tmpDb = (setup?: (db: ReturnType<typeof openDb>) => void): string => {
+  const path = join(mkdtempSync(join(tmpdir(), 'agent-')), 'app.db')
+  const db = openDb(path)
+  runIntegrityMigrations(db)
+  setup?.(db)
+  db.close()
+  return path
+}
+
+const envFor = (dbPath: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
+  SLACK_BOT_TOKEN: 'xoxb-secret',
+  SLACK_APP_TOKEN: 'xapp-secret',
+  SLACK_SIGNING_SECRET: 'sign-secret',
+  SLACK_BOT_USER_ID: 'U1',
+  SLACK_BOT_NAME: 'bot',
+  ANTHROPIC_API_KEY: 'sk-secret',
+  ANTHROPIC_MODEL: 'm',
+  LEARNN_TAG_CHANNEL_ID: 'C1',
+  LEARNN_TAG_REPO: 'org/repo',
+  GITHUB_TOKEN: 'ghp-secret',
+  DB_PATH: dbPath,
+  STORAGE_ENDPOINT: 'http://minio:9000',
+  SANDBOX_PROVIDER: 'managed-agents',
+  ...extra,
+})
+
+const deps = (env: NodeJS.ProcessEnv, fetch: Fetch = okFetch): Deps => ({ env, fetch })
+
+describe('renderer and exit contract', () => {
+  const checks = [
+    { name: 'a', ok: true, detail: 'fine' },
+    { name: 'b', ok: false, detail: 'broken' },
+  ]
+  it('prints one line per check', () => {
+    expect(renderChecks(checks)).toBe('PASS a: fine\nFAIL b: broken')
+  })
+  it('exits 0 only when all pass', () => {
+    expect(exitCode(checks)).toBe(1)
+    expect(exitCode([checks[0]!])).toBe(0)
+  })
+})
+
+describe('dispatch', () => {
+  it('--help lists the three commands', async () => {
+    const r = await run(['--help'], deps({}))
+    expect(r.code).toBe(0)
+    for (const c of ['init', 'status', 'doctor']) expect(r.output).toContain(c)
+  })
+  it('unknown command exits non-zero with usage', async () => {
+    const r = await run(['nope'], deps({}))
+    expect(r.code).not.toBe(0)
+    expect(r.output).toContain('usage: agent')
+  })
+})
+
+describe('agent init', () => {
+  it('passes on a valid environment', async () => {
+    const r = await run(['init'], deps(envFor(tmpDb())))
+    expect(r.output).not.toContain('FAIL')
+    expect(r.code).toBe(0)
+  })
+  it('missing config fails closed with the path and no secret values', async () => {
+    const r = await run(['init'], deps(envFor(tmpDb(), { SLACK_BOT_TOKEN: undefined })))
+    expect(r.code).toBe(1)
+    expect(r.output).toContain('slack.botToken')
+    expect(r.output).not.toContain('secret')
+  })
+  it('a broken surface fails only its own line', async () => {
+    const fetch: Fetch = async url =>
+      url.includes('slack.com')
+        ? { status: 200, json: async () => ({ ok: false, error: 'invalid_auth' }) }
+        : okFetch(url)
+    const r = await run(['init'], deps(envFor(tmpDb()), fetch))
+    expect(r.code).toBe(1)
+    expect(r.output.split('\n').filter(l => l.startsWith('FAIL'))).toEqual([
+      expect.stringContaining('slack: auth.test rejected (invalid_auth)'),
+    ])
+  })
+  it('reports connector failures: missing token and HTTP 404', async () => {
+    const noToken = await run(['init'], deps(envFor(tmpDb(), { GITHUB_TOKEN: undefined })))
+    expect(noToken.output).toContain('FAIL connectors: GITHUB_TOKEN not set')
+    const notFound = await run(
+      ['init'],
+      deps(envFor(tmpDb()), async url =>
+        url.includes('github.com') ? { status: 404, json: async () => ({}) } : okFetch(url),
+      ),
+    )
+    expect(notFound.output).toContain('FAIL connectors: github HTTP 404')
+  })
+  it('reports storage unset, unreachable and 5xx', async () => {
+    const unset = await run(['init'], deps(envFor(tmpDb(), { STORAGE_ENDPOINT: undefined })))
+    expect(unset.output).toContain('FAIL storage: STORAGE_ENDPOINT not set')
+    const down = await run(
+      ['init'],
+      deps(envFor(tmpDb()), async url => {
+        if (url.includes('minio')) throw new Error('ECONNREFUSED')
+        return okFetch(url)
+      }),
+    )
+    expect(down.output).toContain('FAIL storage: http://minio:9000 unreachable: ECONNREFUSED')
+    const five = await run(
+      ['init'],
+      deps(envFor(tmpDb()), async url =>
+        url.includes('minio') ? { status: 503, json: async () => ({}) } : okFetch(url),
+      ),
+    )
+    expect(five.output).toContain('FAIL storage')
+  })
+  it('reports invalid binding and invalid sandbox config; docker-pi is valid', async () => {
+    const badRepo = await run(['init'], deps(envFor(tmpDb(), { LEARNN_TAG_REPO: 'norepo' })))
+    expect(badRepo.output).toContain('FAIL binding')
+    const badSandbox = await run(['init'], deps(envFor(tmpDb(), { SANDBOX_PROVIDER: 'vm' })))
+    expect(badSandbox.output).toContain('FAIL sandbox')
+    const docker = await run(['init'], deps(envFor(tmpDb(), { SANDBOX_PROVIDER: 'docker-pi' })))
+    expect(docker.code).toBe(0)
+  })
+  it('does not mutate the database file', async () => {
+    const path = tmpDb()
+    const before = readFileSync(path)
+    await run(['init'], deps(envFor(path)))
+    await run(['doctor'], deps(envFor(path)))
+    await run(['status'], deps(envFor(path)))
+    expect(readFileSync(path).equals(before)).toBe(true)
+  })
+})
+
+describe('agent doctor', () => {
+  it('healthy environment exits 0', async () => {
+    const r = await run(['doctor'], deps(envFor(tmpDb())))
+    expect(r.output).toContain('PASS migrations: current')
+    expect(r.code).toBe(0)
+  })
+  it('missing DB is reported, not thrown', async () => {
+    const r = await run(['doctor'], deps(envFor('/nonexistent/dir/app.db')))
+    expect(r.code).toBe(1)
+    expect(r.output).toContain('FAIL database')
+  })
+  it('stale schema exits non-zero', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'agent-')), 'stale.db')
+    const db = openDb(path)
+    db.close()
+    const r = await run(['doctor'], deps(envFor(path)))
+    expect(r.code).toBe(1)
+    expect(r.output).toContain(
+      'FAIL migrations: stale schema, missing tables: manifests, operations',
+    )
+  })
+  it('unreachable service exits non-zero', async () => {
+    const r = await run(
+      ['doctor'],
+      deps(envFor(tmpDb()), async () => {
+        throw new Error('offline')
+      }),
+    )
+    expect(r.code).toBe(1)
+    expect(r.output).toContain('FAIL slack: unreachable: offline')
+  })
+  it('bad config fails closed', async () => {
+    const r = await run(['doctor'], deps({}))
+    expect(r.code).toBe(1)
+    expect(r.output).toContain('FAIL config')
+  })
+  it('migrationsCurrent is read-only and detects a current schema', () => {
+    const db = openDb(':memory:')
+    runIntegrityMigrations(db)
+    runMigrations(db)
+    expect(migrationsCurrent(db).ok).toBe(true)
+  })
+})
+
+describe('agent status', () => {
+  it('missing read-models degrade to "not available" and exit 0', async () => {
+    const r = await run(['status'], deps(envFor(tmpDb()), okFetch))
+    expect(r.code).toBe(0)
+    expect(r.output).toContain('queue depth: not available')
+    expect(r.output).toContain('active runs: not available')
+    expect(r.output).toContain('budget consumed: not available')
+    expect(r.output).toContain('last backup age: not available')
+    expect(r.output).toContain('uncertain operations: 0')
+  })
+  it('prints seeded values', async () => {
+    const path = tmpDb(db => {
+      db.exec(`ALTER TABLE inputs ADD COLUMN processed INTEGER NOT NULL DEFAULT 0`)
+      db.exec(
+        `INSERT INTO inputs (team_id, channel_id, event_id, thread_ts, text) VALUES ('T','C','e1','1','hi')`,
+      )
+      db.exec(
+        `CREATE TABLE runs (id INTEGER PRIMARY KEY, status TEXT NOT NULL, cost_usd REAL NOT NULL)`,
+      )
+      db.exec(
+        `INSERT INTO runs (status, cost_usd) VALUES ('running', 1.5), ('blocked', 2), ('done', 0.25)`,
+      )
+      db.exec(`INSERT INTO operations (run_id, type, status) VALUES ('r','save','uncertain')`)
+      db.exec(`CREATE TABLE backups (created_at TEXT NOT NULL)`)
+      db.exec(`INSERT INTO backups (created_at) VALUES ('2026-01-01 00:00:00')`)
+    })
+    const r = await run(['status'], {
+      ...deps(envFor(path)),
+      now: new Date('2026-01-01T00:30:00Z'),
+    })
+    expect(r.output).toBe(
+      [
+        'queue depth: 1',
+        'active runs: 1',
+        'blocked runs: 1',
+        'uncertain operations: 1',
+        'budget consumed: $3.75',
+        'last backup age: 30 min',
+      ].join('\n'),
+    )
+  })
+  it('missing DB or config is reported with non-zero exit', async () => {
+    expect((await run(['status'], deps(envFor('/nonexistent/x.db')))).code).toBe(1)
+    expect((await run(['status'], deps({}))).code).toBe(1)
+  })
+})
