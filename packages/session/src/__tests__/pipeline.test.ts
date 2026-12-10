@@ -44,6 +44,29 @@ describe('handleMention pipeline', () => {
     ])
   })
 
+  it.each(['<@U_BOT> // between us', '// <@U_BOT>', '<@U_BOT> //', '<@U_BOT>   //   '])(
+    'ignores a note %j: no input, no model call, no reply (AC-1, AC-2, AC-4)',
+    async text => {
+      const anthropic = new FakeAnthropicClient({ reply: 'unused' })
+      const { deps, publisher } = makeDeps(anthropic)
+      const event = makeMentionEvent({ text })
+      await handleMention(deps, event)
+      expect(publisher.replies).toEqual([])
+      expect(anthropic.prompts).toEqual([])
+      expect(deps.inputs.register({ ...event, threadTs: event.ts }).isNew).toBe(true)
+    },
+  )
+
+  it('still processes a mid-text // mention (AC-3)', async () => {
+    const anthropic = scriptCoordinator({
+      verdict: { verdict: 'answerable', confidence: 'high' },
+      answer: 'ok',
+    })
+    const { deps, publisher } = makeDeps(anthropic)
+    await handleMention(deps, makeMentionEvent({ ts: '113.1', text: '<@U_BOT> a // b' }))
+    expect(publisher.replies).toHaveLength(1)
+  })
+
   it('posts a "sandbox needed" deferral for a needs-sandbox mention, creating nothing (AC-2)', async () => {
     const anthropic = scriptCoordinator({
       verdict: { verdict: 'needs-sandbox', confidence: 'high', deferred: 'change the code' },
