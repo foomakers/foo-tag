@@ -159,7 +159,10 @@ function requestListener(
           body = undefined
         }
         reply(await handler({ authorization: req.headers.authorization, body }))
-      })()
+      })().catch(() => {
+        if (!res.headersSent) cut({ status: 500, body: { error: 'internal error' } })
+        else req.destroy()
+      })
     })
   }
 }
