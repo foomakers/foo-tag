@@ -1,0 +1,187 @@
+{
+  "$meta": {
+    "pr": "75",
+    "phase": "r1-g1",
+    "base": "8022e61afd279cb130ed686807b156a614902015",
+    "trailer": "Pair-RED-Snapshot: pr=75; phase=r1-g1; base=8022e61afd279cb130ed686807b156a614902015; manifest=.pair/red-snapshots/pr-75-r1-g1.json",
+    "artifacts": [
+      "packages/slack/src/__tests__/receive-reaction-independent.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "inputHead": "8022e61afd279cb130ed686807b156a614902015",
+  "sourceOfTruth": "packages/slack/src/receive.ts",
+  "inventory": [
+    {
+      "id": "r0-2",
+      "producer": "receiveEvent in packages/slack/src/receive.ts (ordering of deps.react vs deps.process)",
+      "inputs": [
+        "first-delivery actionable mention; react: never-resolving | late-rejecting | rejecting | sync-throwing | resolving"
+      ],
+      "representations": [
+        "canonical source packages/slack/src/receive.ts; wired by transport.ts onEvent"
+      ],
+      "consumers": [
+        "transport.ts createSlackApp",
+        "session pipeline via process"
+      ],
+      "classes": [
+        "react never settles",
+        "react settles late with error",
+        "react rejects fast",
+        "react throws sync",
+        "react succeeds"
+      ],
+      "interactions": [
+        "react failure x process continues",
+        "react order x process (guarded by group r1-g2)"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "packages/slack/src/receive.ts",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/slack/src/receive.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "W-r0-2a",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "react never resolves",
+      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: W-r0-2a",
+      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t W-r0-2a",
+      "expected": "process called with the event within 50ms",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "W-r0-2b",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "react resolves late with a rejection",
+      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: W-r0-2b",
+      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t W-r0-2b",
+      "expected": "process called before the rejection; onReactError receives it afterwards",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "C-r0-2c",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "react rejects immediately",
+      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: C-r0-2c",
+      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t C-r0-2c",
+      "expected": "onReactError once, process once",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "C-r0-2d",
+      "kind": "boundary",
+      "baseline": "pass",
+      "condition": "react throws synchronously",
+      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: C-r0-2d",
+      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t C-r0-2d",
+      "expected": "onReactError once, process once; receiveEvent does not throw",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "C-r0-2e",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "react resolves immediately",
+      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: C-r0-2e",
+      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t C-r0-2e",
+      "expected": "no error reported, process once",
+      "covers": [
+        "r0-2"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:0775ab9f133d9852637d87255c4a8ccc46031d3ca4aac3769f204bafe5d9a7af",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts",
+      "observed": "FAIL W-r0-2a, W-r0-2b: AssertionError: expected [] to have a length of 1 but got +0; Tests 2 failed | 3 passed (5)"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "findings": [
+          "r0-2"
+        ],
+        "owner": "packages/slack/src/receive.ts",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/slack/src/receive.ts"
+        ],
+        "oracle": "vitest receive-reaction-independent.test.ts",
+        "dependsOn": []
+      },
+      {
+        "groupId": "r1-g2",
+        "findings": [
+          "r0-3"
+        ],
+        "owner": "packages/slack/src/__tests__/receive.test.ts",
+        "mode": "test",
+        "allowedPaths": [],
+        "oracle": "ordered call log react<process; fails on injected reorder mutation",
+        "dependsOn": [
+          "r1-g1"
+        ]
+      },
+      {
+        "groupId": "r1-g3",
+        "findings": [
+          "r0-4"
+        ],
+        "owner": "packages/slack/src/publish/progress-sink.ts",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/slack/src/publish/progress-sink.ts",
+          "packages/slack/src/publish.ts",
+          "packages/collaboration/src/progress.ts"
+        ],
+        "oracle": "fake chat.update rejecting section text >3000 with invalid_blocks",
+        "dependsOn": []
+      },
+      {
+        "groupId": "r1-g4",
+        "findings": [
+          "r0-1"
+        ],
+        "owner": "apps/service/src/main.ts",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "apps/service/src/main.ts",
+          "packages/session/src/pipeline.ts",
+          "packages/session/src/index.ts"
+        ],
+        "oracle": "composition-root: fake Bolt client chat.postMessage/chat.update log",
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  }
+}
