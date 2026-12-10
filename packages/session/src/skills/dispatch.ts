@@ -168,13 +168,21 @@ export async function runSkillJob(
 ): Promise<void> {
   const ctx = { channelId: job.channelId, threadTs: job.threadTs, repo: job.repo }
   if (fromQueue) await post(deps, ctx, presentQueuedStarted())
-  const result = await deps.executor.run({
-    channelId: job.channelId,
-    repo: job.repo,
-    skill: job.skill,
-    input: job.input,
-    grants: job.grants,
-  })
+  const result = await deps.executor
+    .run({
+      channelId: job.channelId,
+      repo: job.repo,
+      skill: job.skill,
+      input: job.input,
+      grants: job.grants,
+    })
+    .catch(async (error: unknown) => {
+      if (!fromQueue) throw error
+      // Nobody awaits a drained job: surface the failure in its thread instead of dropping it.
+      await post(deps, ctx, presentError(deps.botName))
+      return null
+    })
+  if (result === null) return
   await post(
     deps,
     ctx,
