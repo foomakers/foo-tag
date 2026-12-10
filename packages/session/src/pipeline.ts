@@ -9,6 +9,7 @@ import {
   presentMixed,
   presentClarification,
   presentAttachmentsIgnored,
+  presentAlreadyActedOn,
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
@@ -17,6 +18,7 @@ import {
   isNote,
   replyThreadTs,
   stripMention,
+  type SlackMessageChange,
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
@@ -257,4 +259,28 @@ async function processMention(
   const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+}
+
+/**
+ * Apply a user's edit/deletion of an earlier message to its registered input:
+ * pending inputs change or vanish, acted-on ones stay immutable (edit → notice,
+ * delete → revoked). Messages that were never inputs are no-ops.
+ */
+export async function handleMessageChange(
+  deps: MentionPipelineDeps,
+  change: SlackMessageChange,
+): Promise<void> {
+  if (!isBoundChannel(deps.config, change.channelId)) return
+  const { teamId, channelId, messageTs } = change
+  const key = { teamId, channelId, messageTs }
+  if (change.kind === 'deleted') {
+    deps.inputs.remove(key)
+    return
+  }
+  if (deps.inputs.edit(key, change.text ?? '') !== 'acted-on') return
+  await deps.publisher.publishInThread({
+    channelId,
+    threadTs: change.threadTs ?? messageTs,
+    text: presentAlreadyActedOn(),
+  })
 }

@@ -6,6 +6,9 @@ export {
   type RegisterResult,
   type InputKey,
   type ConversationKey,
+  type MessageKey,
+  type EditOutcome,
+  type RemoveOutcome,
 } from './input.js'
 export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
 export {
@@ -26,6 +29,7 @@ export {
   presentSessionNotReady,
   presentStreamInterrupted,
   presentAttachmentsIgnored,
+  presentAlreadyActedOn,
   presentSkillUnavailable,
   presentSkillList,
   presentStatus,

@@ -20,7 +20,12 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
-export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export {
+  handleMention,
+  handleMessageChange,
+  parseRepo,
+  type MentionPipelineDeps,
+} from './pipeline.js'
 export {
   handleSkillCommand,
   SandboxSkillExecutor,

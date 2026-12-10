@@ -15,11 +15,19 @@ import {
 import {
   createSlackApp,
   SqliteRawEventStore,
+  type SlackMessageChange,
   type SlackMessageEvent,
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
-import { answerBacklog, handleMention, parseRepo, RealAnthropicClient } from '@learnn/session'
+import {
+  answerBacklog,
+  handleMention,
+  handleMessageChange,
+  parseRepo,
+  RealAnthropicClient,
+  type MentionPipelineDeps,
+} from '@learnn/session'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -161,24 +169,25 @@ export async function main(): Promise<void> {
 
   const refs: Refs = {}
   const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
+  const pipelineDeps = (publisher: SlackPublisher): MentionPipelineDeps => ({
+    config,
+    inputs,
+    anthropic,
+    publisher,
+    backlog: resilientApi,
+    logger,
+    connectors,
+  })
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
     if (!refs.publisher) return
     refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
-    await handleMention(
-      {
-        config,
-        inputs,
-        anthropic,
-        publisher: refs.publisher,
-        backlog: resilientApi,
-        logger,
-        connectors,
-      },
-      event,
-    )
+    await handleMention(pipelineDeps(refs.publisher), event)
+  }
+  const processChange = async (change: SlackMessageChange): Promise<void> => {
+    if (refs.publisher) await handleMessageChange(pipelineDeps(refs.publisher), change)
   }
 
-  const slack = createSlackApp({ config, rawEvents, process: dispatch })
+  const slack = createSlackApp({ config, rawEvents, process: dispatch, processChange })
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

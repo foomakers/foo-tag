@@ -120,3 +120,8 @@ export function presentStatus(view: StatusView): string {
     }),
   ].join('\n')
 }
+
+/** In-thread notice that an edited message was already acted on; `redo` is suggested, not asserted to exist. */
+export function presentAlreadyActedOn(): string {
+  return `That message was already acted on, so the edit doesn't change it. Ask me again (or use \`redo\` if available) to re-run with your new wording.`
+}

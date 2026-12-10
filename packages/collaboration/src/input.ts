@@ -35,8 +35,23 @@ export interface ConversationQuery {
   beforeEventId?: string
 }
 
+/** Identifies a registered input by its Slack message ts (what edit/delete events carry). */
+export interface MessageKey {
+  teamId: string
+  channelId: string
+  messageTs: string
+}
+
+/** `acted-on`: a run already took the input (immutable). `unknown`: not a (live) registered input. */
+export type EditOutcome = 'replaced' | 'acted-on' | 'unknown'
+export type RemoveOutcome = 'removed' | 'revoked' | 'unknown'
+
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
 export interface InputStore {
+  /** Pending → replace text, keeping the prior text; any later state is left untouched. */
+  edit(key: MessageKey, text: string): EditOutcome
+  /** Pending → delete; leased/consumed/completed → mark revoked (row kept). */
+  remove(key: MessageKey): RemoveOutcome
   register(input: InputCandidate): RegisterResult
   /** A conversation's registered inputs in send order (event ts, then event_id), bounded to the most recent `limit`. */
   readConversation(query: ConversationQuery): InputCandidate[]
@@ -91,6 +106,8 @@ export class SqliteInputStore implements InputStore {
       'author_id TEXT',
       "event_ts TEXT NOT NULL DEFAULT ''",
       "state TEXT NOT NULL DEFAULT 'pending'",
+      'prior_text TEXT',
+      'revoked_at TEXT',
     ]) {
       const name = ddl.split(' ')[0]
       if (!cols.some(c => c.name === name)) {
@@ -98,6 +115,40 @@ export class SqliteInputStore implements InputStore {
         if (name === 'state') db.exec("UPDATE inputs SET state = 'completed' WHERE processed = 1")
       }
     }
+  }
+
+  private find(key: MessageKey): { id: number; state: string } | undefined {
+    if (key.messageTs === '') return undefined
+    return this.db
+      .prepare(
+        'SELECT id, state FROM inputs WHERE team_id = ? AND channel_id = ? AND event_ts = ? AND revoked_at IS NULL',
+      )
+      .get(key.teamId, key.channelId, key.messageTs) as { id: number; state: string } | undefined
+  }
+
+  edit(key: MessageKey, text: string): EditOutcome {
+    return this.db.transaction((): EditOutcome => {
+      const row = this.find(key)
+      if (row === undefined) return 'unknown'
+      if (row.state !== 'pending') return 'acted-on'
+      this.db
+        .prepare('UPDATE inputs SET prior_text = text, text = ? WHERE id = ?')
+        .run(text, row.id)
+      return 'replaced'
+    })()
+  }
+
+  remove(key: MessageKey): RemoveOutcome {
+    return this.db.transaction((): RemoveOutcome => {
+      const row = this.find(key)
+      if (row === undefined) return 'unknown'
+      if (row.state === 'pending') {
+        this.db.prepare('DELETE FROM inputs WHERE id = ?').run(row.id)
+        return 'removed'
+      }
+      this.db.prepare("UPDATE inputs SET revoked_at = datetime('now') WHERE id = ?").run(row.id)
+      return 'revoked'
+    })()
   }
 
   markProcessed(input: InputKey): void {
