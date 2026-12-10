@@ -62,4 +62,13 @@ describe('SqliteInputStore legacy rows (AC-1 pending (unprocessed))', () => {
     expect(store.pendingCount('C', '1.1')).toBe(1)
     db.close()
   })
+
+  it('r3-g2-i2: migrated legacy rows are not pending yet stay readable as conversation', () => {
+    const db = legacyDb()
+    const store = new SqliteInputStore(db)
+    expect(store.pendingCount('C', '1.1')).toBe(0)
+    const q = { teamId: 'T1', channelId: 'C', threadTs: '1.1', limit: 10 }
+    expect(store.readConversation(q).map(i => i.text)).toEqual(['a', 'b'])
+    db.close()
+  })
 })
