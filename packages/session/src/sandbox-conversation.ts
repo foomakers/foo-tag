@@ -140,7 +140,7 @@ export async function openSandboxConversation(
       if (
         current?.jobId === job.jobId &&
         current.status === 'open' &&
-        !current.blocks.includes('manual_stop')
+        current.activeRunId === `run-${job.jobId}`
       ) {
         deps.jobs?.set(target.threadTs, { ...current, status: 'done', activeRunId: null })
       }
