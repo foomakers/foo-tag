@@ -1,0 +1,108 @@
+{
+  "$meta": {
+    "pr": "85",
+    "phase": "r1-g2",
+    "base": "47366a165070f3e58e707d28ad0870446ef26fbf",
+    "trailer": "Pair-RED-Snapshot: pr=85; phase=r1-g2; base=47366a165070f3e58e707d28ad0870446ef26fbf; manifest=.pair/red-snapshots/pr-85-r1-g2.json",
+    "artifacts": [
+      "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-2",
+      "producer": "drainQueue (packages/connectors/src/resume/resume.ts) + WorkQueue.peek/markDone/markBlocked (work-queue.ts): the dequeue/claim decision",
+      "inputs": [
+        "N concurrent submitWork calls on one connector with an async handler",
+        "optional runOnce-wrapped handler"
+      ],
+      "representations": [
+        "connector_queue.status queued|done|blocked (+ claim state)",
+        "DrainResult"
+      ],
+      "consumers": [
+        "submitWork",
+        "probeAndResume",
+        "handler / runOnce"
+      ],
+      "classes": [
+        "concurrent drains, plain handler -> each payload once",
+        "concurrent drains, runOnce handler -> one effect each, none blocked",
+        "sequential drains -> in order, once (control)"
+      ],
+      "interactions": [
+        "concurrent claim x runOnce at-most-once: the second drainer must not replay the in-flight item and be marked phantom blocked"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "connectors",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/connectors/src/resume/resume.ts",
+      "packages/connectors/src/queue/work-queue.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r0-2.W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "two concurrent submitWork(a,b), async handler",
+      "oracle": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts r0-2.W1",
+      "file": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts",
+      "expected": "handler calls sorted == [a,b]; depth 0",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "r0-2.W2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "four concurrent submitWork, async handler",
+      "oracle": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts r0-2.W2",
+      "file": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts",
+      "expected": "each of a..d handled exactly once; depth 0",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "r0-2.I1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "two concurrent submitWork with runOnce handler",
+      "oracle": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts r0-2.I1",
+      "file": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts",
+      "expected": "effects [a,b] once each; queue.blocked == 0; depth 0",
+      "covers": [
+        "r0-2"
+      ]
+    },
+    {
+      "id": "r0-2.C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "sequential submitWork a then b",
+      "oracle": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts r0-2.C1",
+      "file": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts",
+      "expected": "calls == [a,b] in order; depth 0",
+      "covers": [
+        "r0-2"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/connectors/src/resume/__tests__/concurrent-drain.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:f3ae3862c8c2f37440163ad98c798aca7c3203050b352872c251024eedc9a251",
+      "command": "pnpm --dir packages/connectors exec vitest run src/resume/__tests__/concurrent-drain.test.ts",
+      "observed": "3 failed | 1 passed: W1 got [a,a,b,b] expected [a,b]; W2 each payload handled multiple times; I1 blocked 2 expected 0"
+    }
+  ],
+  "testExempt": false,
+  "sourceOfTruth": "T-4 idempotent dequeue (drainQueue claim in packages/connectors/src/resume/resume.ts)"
+}
