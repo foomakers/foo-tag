@@ -14,7 +14,10 @@ export interface QueueItem {
  * `markDone` / `markBlocked`: a failure never drops it.
  */
 export class WorkQueue {
-  constructor(private readonly db: Db) {}
+  /** Construction = process start: a `running` row has no live owner, so it is requeued (in place). */
+  constructor(private readonly db: Db) {
+    db.prepare(`UPDATE connector_queue SET status = 'queued' WHERE status = 'running'`).run()
+  }
 
   enqueue(connector: string, payload: string): number {
     const r = this.db
