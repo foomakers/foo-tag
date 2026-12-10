@@ -1,0 +1,279 @@
+{
+  "$meta": {
+    "pr": "85",
+    "phase": "r1-g4",
+    "base": "919b67858ccc4631872c9e610d242a016800d650",
+    "trailer": "Pair-RED-Snapshot: pr=85; phase=r1-g4; base=919b67858ccc4631872c9e610d242a016800d650; manifest=.pair/red-snapshots/pr-85-r1-g4.json",
+    "artifacts": [
+      "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "packages/shared/src/__tests__/connector-tables.red.test.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-3",
+      "producer": "openDb (packages/shared/src/db.ts) schema; postStatus/handleSkillCommand (packages/session/src/skills/dispatch.ts) over ConnectorStateStore.list + WorkQueue.depth/blocked rendered by presentStatus; presentConnectorNotice (collaboration) as notify sink; probeAndResume (connectors/resume) as the recovery probe; mention routing in packages/session/src/pipeline.ts",
+      "inputs": [
+        "connector_state rows (revoked|transient-timeout|available)",
+        "connector_queue depth/blocked",
+        "agent status mention",
+        "ConnectorNotice (unavailable|recovered)",
+        "probe interval tick"
+      ],
+      "representations": [
+        "SQLite tables from openDb",
+        "status thread reply text",
+        "notice thread reply text",
+        "timer-driven probe"
+      ],
+      "consumers": [
+        "Slack publisher.publishInThread",
+        "executor via skill block",
+        "apps/service/src/main.ts"
+      ],
+      "classes": [
+        "tables present on openDb",
+        "revoked: line + reason + queued + skills blocked",
+        "transient-timeout: line + queued, no skills blocked",
+        "available: queued 0",
+        "no connectors dep: unchanged",
+        "status via unwired pipeline",
+        "status via wired commands",
+        "notice unavailable/recovered posted in thread",
+        "transient probe recovers and drains",
+        "revoked never probed",
+        "failed probe keeps queue",
+        "stop() cancels"
+      ],
+      "interactions": [
+        "pipeline status x deps.connectors x deps.commands",
+        "recovery probe x connector state x queue drain x notify"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "session",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/skills/dispatch.ts",
+      "packages/session/src/pipeline.ts",
+      "apps/service/src/main.ts",
+      "packages/shared/src/db.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r0-3.W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "openDb(:memory:) fresh",
+      "oracle": "packages/shared/src/__tests__/connector-tables.red.test.ts r1-g4-w13",
+      "file": "packages/shared/src/__tests__/connector-tables.red.test.ts",
+      "expected": "connector_state and connector_queue present",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "ConnectorStateStore/WorkQueue on openTestDb, no explicit migration",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w9",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "markUnavailable/enqueue succeed",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "postStatus connectors{state,queue}, github revoked, 2 queued",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w1",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "reply has connector line, key revoked, queued: 2, skills blocked",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W4",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "postStatus, github transient-timeout, 1 queued",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w2",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "unavailable, queued: 1, no skills blocked",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W5",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "postStatus, github available, empty queue",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w10",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "Connector `github`: available, queued: 0",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W6",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "handleMention status, deps.connectors, no commands (production shape)",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w3",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "one reply with connector line, key revoked, queued: 1",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W7",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "handleMention status, deps.connectors + commands",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w4",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "connector line + skills blocked",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W8",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "makeConnectorNotifier(publisher,{channelId,threadTs}) unavailable notice",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w5",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "one thread reply == presentConnectorNotice(notice)",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W9",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "makeConnectorNotifier recovered notice",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w6",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "one thread reply == presentConnectorNotice(notice)",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W10",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "startConnectorRecovery, transient-timeout, 1 queued, probe ok, 1000ms tick",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w7",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "probe called, available, handler drained, recovered notice",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.W11",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "startConnectorRecovery handle.stop() before tick",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w8",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "probe never called",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.I1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "startConnectorRecovery x revoked state (never probed)",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w11",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "probe 0 calls, stays unavailable, nothing handled",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.I2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "startConnectorRecovery x failing probe",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-w12",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "stays unavailable, queue depth 1, nothing handled",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "postStatus without connectors",
+      "oracle": "packages/session/src/__tests__/connector-wiring.red.test.ts r1-g4-c1",
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "expected": "no Connector line (unchanged)",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.C2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "openDb still creates raw_events and inputs",
+      "oracle": "packages/shared/src/__tests__/connector-tables.red.test.ts r1-g4-c2",
+      "file": "packages/shared/src/__tests__/connector-tables.red.test.ts",
+      "expected": "tables present",
+      "covers": [
+        "r0-3"
+      ]
+    },
+    {
+      "id": "r0-3.N1",
+      "kind": "not-applicable",
+      "baseline": "pass",
+      "condition": "apps/service/src/main.ts composition root binds db/state/queue/notify/probe",
+      "oracle": "none",
+      "expected": "n/a",
+      "covers": [
+        "r0-3"
+      ],
+      "rationale": "main() runs on import, starts Slack and reads real config/tokens: not hermetically executable. It only passes the seams proven by W1-W11 (openDb tables, deps.connectors, makeConnectorNotifier, startConnectorRecovery); review verifies the binding."
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/connector-wiring.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:1a659b4fe37de10abc06a1850292d44c1c23ccb13079055206d9d478e348b5c9",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/connector-wiring.red.test.ts",
+      "observed": "12 failed | 1 passed: w1-w8,w10-w12 missing connectors/makeConnectorNotifier/startConnectorRecovery wiring; w9 no such table connector_state"
+    },
+    {
+      "file": "packages/shared/src/__tests__/connector-tables.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:17328a23f00b015bf53e42835ae9d0ba28a88f8cc40724c193a3b98a0477f60d",
+      "command": "pnpm --dir packages/shared exec vitest run src/__tests__/connector-tables.red.test.ts",
+      "observed": "1 failed | 1 passed: r1-g4-w13 connector_state absent from openDb tables"
+    }
+  ],
+  "testExempt": false,
+  "sourceOfTruth": "AC-2/AC-4/T-7 (value visible in Slack and agent status); ConnectorStateStore/WorkQueue/probeAndResume contracts",
+  "seam": "postStatus/SkillCommandDeps.connectors and MentionPipelineDeps.connectors: {state: Pick<ConnectorStateStore,\"list\">, queue: Pick<WorkQueue,\"depth\"|\"blocked\">}; dispatch.ts exports makeConnectorNotifier(publisher,{channelId,threadTs})=>(n:ConnectorNotice)=>void and startConnectorRecovery(ResumeDeps & {probe:(connector:string)=>Promise<unknown>, intervalMs:number})=>{stop():void}"
+}
