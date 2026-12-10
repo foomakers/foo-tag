@@ -72,6 +72,14 @@ class GatedProvider extends InMemoryFakeSandboxProvider {
   }
 }
 
+/** Provider whose `stop` returns at once and ends the stream only on `endStream()` (Managed Agents: 'stopped' arrives later). */
+class DeferredStopProvider extends InMemoryFakeSandboxProvider {
+  override async stop(): Promise<void> {}
+  async endStream(jobId: string): Promise<void> {
+    await super.stop(jobId)
+  }
+}
+
 class NullSink implements ProgressSink {
   async open(): Promise<string> {
     return 'ts'
@@ -84,8 +92,7 @@ const request = { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag', prom
 const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_LEARNN_TAG', threadTs })
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20))
 
-function setup() {
-  const provider = new GatedProvider()
+function setupWith<P extends InMemoryFakeSandboxProvider>(provider: P) {
   const jobs = new MapJobStore()
   const execution = new SpyStore()
   const publisher = new FakeSlackPublisher()
@@ -110,6 +117,8 @@ function setup() {
   }
   return { provider, jobs, execution, publisher, producer, pipeline }
 }
+
+const setup = () => setupWith(new GatedProvider())
 
 let seq = 0
 const say = (pipeline: MentionPipelineDeps, threadTs: string, text: string) =>
@@ -233,5 +242,39 @@ describe('stop during startup is honoured (finding r1-3)', () => {
     expect(jobs.get('701.1')?.blocks).toEqual([])
     expect(jobs.get('701.1')?.status).toBe('open')
     expect(await execution.isCapabilityValid(jobs.get('701.1')?.activeRunId ?? '')).toBe(true)
+  })
+})
+
+describe('a resume before the stopped run stream ends keeps the job open (finding r1-2, revision 2)', () => {
+  it('r1-2-w3: start → stop → resume → stream ends → done → stop is not job-closed, job stays open', async () => {
+    const provider = new DeferredStopProvider()
+    const { jobs, publisher, producer, pipeline } = setupWith(provider)
+    const outcome = await openSandboxConversation(producer, request, targetFor('800.1'))
+    if (!outcome.ok) throw new Error('expected an open conversation')
+    await say(pipeline, '800.1', '<@U_BOT> stop')
+    await say(pipeline, '800.1', '<@U_BOT> resume')
+    expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
+    await provider.endStream(outcome.conversation.jobId)
+    await outcome.conversation.done
+
+    expect(jobs.get('800.1')?.status).toBe('open')
+    await say(pipeline, '800.1', '<@U_BOT> stop')
+    expect(publisher.replies.at(-1)?.text).not.toBe(presentJobClosed())
+    expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+  })
+
+  it('r1-2-c3: control — start → stop → stream ends later → done keeps job open with manual_stop', async () => {
+    const provider = new DeferredStopProvider()
+    const { jobs, publisher, producer, pipeline } = setupWith(provider)
+    const outcome = await openSandboxConversation(producer, request, targetFor('801.1'))
+    if (!outcome.ok) throw new Error('expected an open conversation')
+    await say(pipeline, '801.1', '<@U_BOT> stop')
+    await provider.endStream(outcome.conversation.jobId)
+    await outcome.conversation.done
+
+    expect(jobs.get('801.1')?.status).toBe('open')
+    expect(jobs.get('801.1')?.blocks).toContain('manual_stop')
+    await say(pipeline, '801.1', '<@U_BOT> stop')
+    expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
   })
 })
