@@ -1,6 +1,6 @@
 import type { Db } from '@learnn/shared'
 
-export type QueueStatus = 'queued' | 'done' | 'blocked'
+export type QueueStatus = 'queued' | 'running' | 'done' | 'blocked'
 
 export interface QueueItem {
   readonly id: number
@@ -33,17 +33,45 @@ export class WorkQueue {
       .get(connector) as QueueItem | undefined
   }
 
-  /** Idempotent: only a `queued` item transitions. */
+  /**
+   * Atomically claim the oldest queued item (`running`), unless the connector
+   * already has one running: one drainer per connector keeps FIFO and
+   * at-most-once. Single UPDATE, so concurrent callers cannot both win.
+   */
+  claim(connector: string): QueueItem | undefined {
+    return this.db
+      .prepare(
+        `UPDATE connector_queue SET status = 'running'
+         WHERE id = (SELECT id FROM connector_queue
+                     WHERE connector = @c AND status = 'queued' ORDER BY id LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM connector_queue WHERE connector = @c AND status = 'running')
+         RETURNING id, connector, payload, status`,
+      )
+      .get({ c: connector }) as QueueItem | undefined
+  }
+
+  /** Give a claimed item back (terminal failure): it stays queued, in place. */
+  release(id: number): void {
+    this.db
+      .prepare(`UPDATE connector_queue SET status = 'queued' WHERE id = ? AND status = 'running'`)
+      .run(id)
+  }
+
+  /** Idempotent: only a `queued`/`running` item transitions. */
   markDone(id: number): void {
     this.db
-      .prepare(`UPDATE connector_queue SET status = 'done' WHERE id = ? AND status = 'queued'`)
+      .prepare(
+        `UPDATE connector_queue SET status = 'done' WHERE id = ? AND status IN ('queued', 'running')`,
+      )
       .run(id)
   }
 
   /** Held for an admin (e.g. integrity refuses a silent replay). */
   markBlocked(id: number): void {
     this.db
-      .prepare(`UPDATE connector_queue SET status = 'blocked' WHERE id = ? AND status = 'queued'`)
+      .prepare(
+        `UPDATE connector_queue SET status = 'blocked' WHERE id = ? AND status IN ('queued', 'running')`,
+      )
       .run(id)
   }
 

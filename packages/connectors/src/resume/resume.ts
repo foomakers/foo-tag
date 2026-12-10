@@ -30,6 +30,14 @@ export interface DrainResult {
   readonly stoppedBy?: 'blocked-connector' | UnavailableReason
 }
 
+const runItem = (payload: string, deps: ResumeDeps) =>
+  withRetry(
+    () => deps.handler(payload),
+    deps.policy ?? DEFAULT_RETRY_POLICY,
+    deps.retry ?? systemRetryDeps,
+    { overrides: deps.overrides },
+  )
+
 /**
  * Drain a connector's queue in order. A connector already unavailable runs
  * nothing (no retry storm against a revoked key). On a terminal failure the
@@ -39,14 +47,16 @@ export interface DrainResult {
 export async function drainQueue(connector: string, deps: ResumeDeps): Promise<DrainResult> {
   if (deps.state.isBlocked(connector)) return { done: 0, stoppedBy: 'blocked-connector' }
   let done = 0
-  for (let item = deps.queue.peek(connector); item; item = deps.queue.peek(connector)) {
-    const result = await withRetry(
-      () => deps.handler(item.payload),
-      deps.policy ?? DEFAULT_RETRY_POLICY,
-      deps.retry ?? systemRetryDeps,
-      { overrides: deps.overrides },
-    )
+  for (let item = deps.queue.claim(connector); item; item = deps.queue.claim(connector)) {
+    let result: Awaited<ReturnType<typeof runItem>>
+    try {
+      result = await runItem(item.payload, deps)
+    } catch (e) {
+      deps.queue.release(item.id)
+      throw e
+    }
     if (!result.ok) {
+      deps.queue.release(item.id)
       const reason: UnavailableReason =
         result.reason === 'revoked' ? 'revoked' : 'transient-timeout'
       deps.state.markUnavailable(connector, reason)
