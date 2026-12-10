@@ -1,0 +1,248 @@
+{
+  "$meta": {
+    "pr": "70",
+    "phase": "r1-g1",
+    "base": "d54716a86b25c22e999892e73f35160a63fb6e2c",
+    "trailer": "Pair-RED-Snapshot: pr=70; phase=r1-g1; base=d54716a86b25c22e999892e73f35160a63fb6e2c; manifest=.pair/red-snapshots/pr-70-r1-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "apps/service/src/__tests__/composition-root-provider.red.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "phase": "r1-g1",
+  "inputHead": "d54716a86b25c22e999892e73f35160a63fb6e2c",
+  "sourceOfTruth": "packages/session/src/sandbox-conversation.ts openSandboxConversation (job/run start producer); packages/session/src/pipeline.ts dispatchThreadCommand (stop consumer)",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "openSandboxConversation (sandbox-conversation.ts) — sole job/run start; registers JobState + issues capability; stop consumer dispatchThreadCommand → stopJob + SandboxProvider.stop",
+      "inputs": [
+        "StartJobRequest",
+        "ProgressTarget.threadTs",
+        "provider.startJob jobId",
+        "Slack stop/resume mention"
+      ],
+      "representations": [
+        "JobStore.get/set by threadTs",
+        "RunCapabilityStore (execution)",
+        "SandboxProvider.stop(jobId)",
+        "apps/service stores.ts in-memory stores (composition)"
+      ],
+      "consumers": [
+        "handleMention stop/resume dispatch",
+        "apps/service main.ts"
+      ],
+      "classes": [
+        "started job + stop → provider stopped/revoked/blocked/confirmed",
+        "start→stop→resume",
+        "revoke failure fail-closed (no provider stop, no block)",
+        "multiple threads isolated",
+        "no job started → job-closed",
+        "failed open → nothing registered",
+        "composition: main() deps carry provider.stop",
+        "composition: main()'s jobs/execution stores are the instances a start producer registers into",
+        "started job whose session reaches a terminal state, then stop → job leaves open, stop is job-closed"
+      ],
+      "interactions": [
+        "stop of thread A vs started thread B",
+        "stop then resume",
+        "main() dispatch stop of a job started into main()'s composed stores",
+        "session completion (streamToProgress done) vs later stop"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "session start→stop wiring",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/sandbox-conversation.ts",
+      "packages/session/src/pipeline.ts",
+      "packages/session/src/stop-resume.ts",
+      "packages/session/src/index.ts",
+      "apps/service/src/main.ts",
+      "apps/service/src/stores.ts",
+      ".pair/adoption/decision-log/"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r0-1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "start via openSandboxConversation with jobs+execution deps",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-w1",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "jobs.get(threadTs) open, activeRunId non-null, capability valid",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "start then handleMention stop (allowlisted)",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-w2",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "provider.stop(jobId) called, run stopped, capability invalid, manual_stop set, presentStopConfirmed posted",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-w3",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "start, stop, resume",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-w3",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "manual_stop lifted, presentResumeConfirmed posted",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-w4",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "start with failing revoke, stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-w4",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "fail-closed: provider.stop not called, no manual_stop, error reply",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-w5",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "two started threads, stop one",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-w5",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "other thread job/capability/provider untouched",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "stop in a thread with no started job",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-c1",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "presentJobClosed, nothing stopped",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "provider.startJob throws",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-c2",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "ok:false, no job registered",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-finished",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "start via openSandboxConversation, provider.complete, await conversation.done, then stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts :: r0-1-finished",
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "expected": "jobs.get(threadTs).status in done|closed, provider.stop not called, last reply presentJobClosed()",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-composition",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "boot main(), capture deps handed to handleMention",
+      "oracle": "apps/service/src/__tests__/composition-root-provider.red.test.ts :: r0-1-composition",
+      "file": "apps/service/src/__tests__/composition-root-provider.red.test.ts",
+      "expected": "deps.provider.stop is a function",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-composition-shared",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "start a job via openSandboxConversation into main()'s composed jobs/execution, then stop via main()'s registered dispatch",
+      "oracle": "apps/service/src/__tests__/composition-root-provider.red.test.ts :: r0-1-composition-shared",
+      "file": "apps/service/src/__tests__/composition-root-provider.red.test.ts",
+      "expected": "provider.stop(jobId) called, capability revoked, manual_stop set, stop-confirmed posted",
+      "covers": [
+        "r0-1"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:e2c51d2d6a88028a17d108fba80c59268ff93057daa5a8dad43e262eba935603",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/stop-resume.production-path.red.test.ts",
+      "observed": "6 failed | 2 passed (8): w1-w5 and r0-1-finished fail (AssertionError: expected [ 'done', 'closed' ] to include undefined); c1,c2 controls pass"
+    },
+    {
+      "file": "apps/service/src/__tests__/composition-root-provider.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:bd83dc46e22dc5bd7f4bf6c43570c110b5171941eccf2d3f4ec7744ba41eb147",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/composition-root-provider.red.test.ts",
+      "observed": "2 failed (2): AssertionError: expected 'undefined' to be 'function' (main() composes no provider)"
+    }
+  ],
+  "testExempt": false,
+  "seams": "SandboxConversationDeps gains jobs:{get,set} and execution:{issue(capability,grants?)}; MentionPipelineDeps gains provider:{stop(jobId)}",
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "findings": [
+          "r0-1"
+        ],
+        "owner": "session start→stop wiring",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/session/src/sandbox-conversation.ts",
+          "packages/session/src/pipeline.ts",
+          "packages/session/src/stop-resume.ts",
+          "packages/session/src/index.ts",
+          "apps/service/src/main.ts",
+          "apps/service/src/stores.ts",
+          ".pair/adoption/decision-log/"
+        ],
+        "dependsOn": [],
+        "oracle": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts"
+      }
+    ],
+    "carried": []
+  },
+  "reconciled": [
+    {
+      "path": "packages/session/src/__tests__/stop-resume.production-path.red.test.ts",
+      "sha256": "sha256:ad709cdb910055435b82614422012ab16e2d25e408619e5db25600676937da4a"
+    },
+    {
+      "path": "apps/service/src/__tests__/composition-root-provider.red.test.ts",
+      "sha256": "sha256:bd83dc46e22dc5bd7f4bf6c43570c110b5171941eccf2d3f4ec7744ba41eb147"
+    }
+  ],
+  "preserved": [],
+  "changedRows": [
+    "r0-1-finished"
+  ]
+}
