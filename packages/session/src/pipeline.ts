@@ -8,6 +8,8 @@ import {
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
+  presentSkillList,
+  presentSkillUnavailable,
   type InputStore,
 } from '@learnn/collaboration'
 import {
@@ -29,7 +31,7 @@ export interface MentionPipelineDeps {
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
   logger: Logger
-  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ commands post nothing. */
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
@@ -115,9 +117,16 @@ async function routeCommand(
       prompt,
     )
   }
-  if (parseSkillCommand(prompt)?.kind !== 'status') return false
-  // status needs neither a SkillSet nor an executor: answered even unwired.
-  await postStatus({ inputs: deps.inputs, publisher: deps.publisher }, ctx)
+  const command = parseSkillCommand(prompt)
+  if (command === null) return false
+  // Unwired: no SkillSet/executor. status is answered; skills/run get a none-available notice.
+  if (command.kind === 'status') {
+    await postStatus({ inputs: deps.inputs, publisher: deps.publisher }, ctx)
+  } else {
+    const text =
+      command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+  }
   return true
 }
 
