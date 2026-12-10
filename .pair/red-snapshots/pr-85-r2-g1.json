@@ -1,0 +1,110 @@
+{
+  "$meta": {
+    "pr": "85",
+    "phase": "r2-g1",
+    "base": "b67310ab41b7ce16625c8d6c20bbc43bd6a15e04",
+    "trailer": "Pair-RED-Snapshot: pr=85; phase=r2-g1; base=b67310ab41b7ce16625c8d6c20bbc43bd6a15e04; manifest=.pair/red-snapshots/pr-85-r2-g1.json",
+    "artifacts": [
+      "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r1-5",
+      "producer": "WorkQueue.claim guard + startup state (packages/connectors/src/queue/work-queue.ts), consumed by drainQueue (packages/connectors/src/resume/resume.ts)",
+      "inputs": [
+        "connector_queue rows left status=running by a process that died mid-item",
+        "restart = new WorkQueue/ConnectorStateStore over the same durable db"
+      ],
+      "representations": [
+        "connector_queue.status queued|running|done|blocked",
+        "operation_keys.status (runOnce)"
+      ],
+      "consumers": [
+        "drainQueue",
+        "submitWork",
+        "probeAndResume",
+        "runOnce handler"
+      ],
+      "classes": [
+        "restart with a stale running row, plain handler -> later items run, queue drains",
+        "restart with a stale running row whose runOnce key is started -> item blocked not re-applied, later items run",
+        "restart, nothing interrupted -> in-order drain (control)",
+        "live drainer in same process -> claim stays exclusive (control)"
+      ],
+      "interactions": [
+        "stale running recovery x runOnce at-most-once: recovered item must not be silently re-applied"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "connectors",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/connectors/src/queue/work-queue.ts",
+      "packages/connectors/src/resume/resume.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r1-5.W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "a,b queued; claim(a); process dies; new WorkQueue; submitWork(c)+drain",
+      "oracle": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts r1-5.W1",
+      "file": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts",
+      "expected": "b and c handled, depth 0, no running rows",
+      "covers": [
+        "r1-5"
+      ]
+    },
+    {
+      "id": "r1-5.I1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "as W1 plus runOnce key a started (write may have landed); runOnce handler",
+      "oracle": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts r1-5.I1",
+      "file": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts",
+      "expected": "remote==[b,c]; blocked==1; depth 0; no running rows",
+      "covers": [
+        "r1-5"
+      ]
+    },
+    {
+      "id": "r1-5.C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "restart, no interrupted row",
+      "oracle": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts r1-5.C1",
+      "file": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts",
+      "expected": "handled [a,b] in order; depth 0",
+      "covers": [
+        "r1-5"
+      ]
+    },
+    {
+      "id": "r1-5.C2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "same live queue instance, second claim while one running",
+      "oracle": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts r1-5.C2",
+      "file": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts",
+      "expected": "second claim undefined; running==1",
+      "covers": [
+        "r1-5"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/connectors/src/queue/__tests__/restart-recovery.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:ffe35c9342199a4439a0c5e08d499573dcf7b72268a3eacd9524e9e190ab7034",
+      "command": "pnpm --dir packages/connectors exec vitest run src/queue/__tests__/restart-recovery.red.test.ts",
+      "observed": "2 failed | 2 passed (4): W1 and I1 fail (handler never called: expected [] to contain b,c / equal [b,c]); C1,C2 pass"
+    }
+  ],
+  "testExempt": false,
+  "sourceOfTruth": "AC-5 edge case crash mid-item; WorkQueue.claim running guard in packages/connectors/src/queue/work-queue.ts"
+}
