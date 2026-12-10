@@ -13,6 +13,7 @@ interface RawBoltEvent {
   text?: string
   ts?: string
   thread_ts?: string
+  files?: unknown[]
 }
 
 interface RawBoltBody {
@@ -23,6 +24,17 @@ interface RawBoltBody {
 interface BoltArgs {
   event: unknown
   body: unknown
+}
+
+/** True when the raw event carries at least one attached file (presence only). */
+function hasFiles(raw: RawBoltEvent): boolean {
+  return (raw.files?.length ?? 0) > 0
+}
+
+/** Set the thread ts and attachment presence, omitting each when absent. */
+function applyThreadAndFiles(base: SlackMessageEvent, raw: RawBoltEvent): void {
+  if (raw.thread_ts !== undefined) base.threadTs = raw.thread_ts
+  if (hasFiles(raw)) base.hasAttachments = true
 }
 
 /** Build the normalized event from the Bolt payload, honouring optional fields. */
@@ -37,7 +49,7 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
   }
   if (raw.bot_id !== undefined) base.botId = raw.bot_id
   if (raw.subtype !== undefined) base.subtype = raw.subtype
-  if (raw.thread_ts !== undefined) base.threadTs = raw.thread_ts
+  applyThreadAndFiles(base, raw)
   return base
 }
 

@@ -2,6 +2,7 @@ import type { AppConfig, Logger } from '@learnn/shared'
 import type { GitHubBacklogApi, RepoRef } from '@learnn/connectors'
 import {
   isBoundChannel,
+  presentAttachmentsIgnored,
   presentAnswer,
   presentError,
   presentSandboxNeeded,
@@ -105,6 +106,13 @@ export async function handleMention(
     text: event.text,
   })
   if (!isNew) return
+  if (event.hasAttachments) {
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentAttachmentsIgnored(),
+    })
+  }
 
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {

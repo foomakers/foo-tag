@@ -130,4 +130,45 @@ describe('handleMention pipeline', () => {
     await handleMention(deps, event)
     expect(publisher.replies).toHaveLength(1)
   })
+
+  describe('attachment notice', () => {
+    const answerable = (): FakeAnthropicClient =>
+      scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' }, answer: 'ok' })
+    const notices = (r: { text: string }[]): number =>
+      r.filter(x => x.text.toLowerCase().includes('ignoring')).length
+
+    it('posts the notice alongside the normal reply when attachments are present (AC-1)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent({ hasAttachments: true }))
+      expect(publisher.replies).toHaveLength(2)
+      expect(notices(publisher.replies)).toBe(1)
+      expect(publisher.replies.some(r => r.text === 'ok')).toBe(true)
+    })
+
+    it('posts no notice without attachments (AC-2)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent())
+      expect(notices(publisher.replies)).toBe(0)
+    })
+
+    it('posts exactly one notice per message regardless of file count (AC-3)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent({ hasAttachments: true }))
+      expect(notices(publisher.replies)).toBe(1)
+    })
+
+    it('does not duplicate the notice on a redelivered event (AC-4)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      const event = makeMentionEvent({ hasAttachments: true })
+      await handleMention(deps, event)
+      await handleMention(deps, event)
+      expect(notices(publisher.replies)).toBe(1)
+    })
+
+    it('posts the notice with the clarification for an attachment-only mention', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent({ text: '<@U_BOT>', hasAttachments: true }))
+      expect(notices(publisher.replies)).toBe(1)
+    })
+  })
 })
