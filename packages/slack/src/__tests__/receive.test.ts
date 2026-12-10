@@ -116,6 +116,19 @@ describe('receiveEvent acknowledgement reaction (AC-1, AC-4)', () => {
     expect(calls).toEqual(['react'])
   })
 
+  it('reacts before the run is processed - reaction is the first feedback (AC-1)', async () => {
+    const calls: string[] = []
+    await receiveEvent(
+      {
+        ...deps(new FakeRawEventStore(), async () => void calls.push('react')),
+        process: async () => void calls.push('process'),
+      },
+      makeMentionEvent(),
+      async () => {},
+    )
+    expect(calls).toEqual(['react', 'process'])
+  })
+
   it('does not react again on a re-delivered event', async () => {
     const calls: string[] = []
     const store = new FakeRawEventStore()
