@@ -1,7 +1,7 @@
 import { readConnectorStates } from '@learnn/connectors'
 import { readQueueDepth } from '@learnn/collaboration'
 import { readLastBackupAgeMs, readUncertainOperations } from '@learnn/integrity'
-import { readBudgetConsumption, readRunCounts } from '@learnn/session'
+import { readBudgetConsumption, readQueuedJobs, readRunCounts } from '@learnn/session'
 import type { Readable } from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
@@ -33,6 +33,7 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
     const output = [
       line('queue depth', readQueueDepth(db), String),
       line('active runs', runs, r => String(r.active)),
+      line('queued runs', readQueuedJobs(db), String),
       line('blocked runs', runs, r => String(r.blocked)),
       line('uncertain operations', readUncertainOperations(db), String),
       line('budget consumed', readBudgetConsumption(db), v => `$${v.toFixed(2)}`),

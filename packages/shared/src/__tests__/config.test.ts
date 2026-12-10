@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { loadConfig } from '../config.js'
+import { DEFAULT_MIN_DISK_BYTES, DEFAULT_MIN_MEMORY_BYTES, loadConfig } from '../config.js'
 
 const validEnv = {
   SLACK_BOT_TOKEN: 'xoxb-1',
@@ -31,5 +31,27 @@ describe('loadConfig', () => {
 
   it('rejects an empty string value', () => {
     expect(() => loadConfig({ ...validEnv, ANTHROPIC_API_KEY: '' })).toThrowError(/apiKey/)
+  })
+
+  it('defaults the admission thresholds and accepts overrides', () => {
+    expect(loadConfig(validEnv).admission).toEqual({
+      minDiskBytes: DEFAULT_MIN_DISK_BYTES,
+      minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES,
+    })
+    const cfg = loadConfig({
+      ...validEnv,
+      ADMISSION_MIN_DISK_BYTES: '10',
+      ADMISSION_MIN_MEMORY_BYTES: '20',
+    })
+    expect(cfg.admission).toEqual({ minDiskBytes: 10, minMemoryBytes: 20 })
+  })
+
+  it('rejects an invalid admission threshold', () => {
+    expect(() => loadConfig({ ...validEnv, ADMISSION_MIN_DISK_BYTES: '-1' })).toThrowError(
+      /minDiskBytes/,
+    )
+    expect(() => loadConfig({ ...validEnv, ADMISSION_MIN_MEMORY_BYTES: 'abc' })).toThrowError(
+      /minMemoryBytes/,
+    )
   })
 })

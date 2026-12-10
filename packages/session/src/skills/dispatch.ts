@@ -10,6 +10,8 @@ import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
+import { randomUUID } from 'node:crypto'
+import type { Admission } from '../admission.js'
 import {
   probeAndResume,
   type ConnectorNotice,
@@ -26,6 +28,9 @@ import {
   type InputStore,
   presentSkillUnavailable,
   presentConnectorNotice,
+  presentQueued,
+  presentQueuedStarted,
+  presentAtCapacity,
 } from '@learnn/collaboration'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
@@ -57,6 +62,9 @@ export interface SkillExecutor {
   run(invocation: SkillRunInvocation): Promise<SkillRunResult>
 }
 
+/** A skill run bound to the thread it reports in; this is what the admission queue persists. */
+export type SkillJob = SkillRunInvocation & { readonly threadTs: string }
+
 export interface SkillCommandContext {
   readonly channelId: string
   readonly threadTs: string
@@ -77,6 +85,8 @@ export interface SkillCommandDeps {
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
   /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
   readonly connectors?: { readonly state: ConnectorStateStore; readonly queue: WorkQueue }
+  /** When set, runs are admitted (cap 4, FIFO queue, disk/memory checks) via `runSkillJob`. */
+  readonly admission?: Admission<SkillJob>
 }
 
 /**
@@ -123,20 +133,55 @@ export async function handleSkillCommand(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
-  const result = await deps.executor.run({
+  await submitSkillJob(deps, ctx, {
     channelId: ctx.channelId,
     repo: ctx.repo,
     skill: skill.name,
     input: command.input,
     grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
+    threadTs: ctx.threadTs,
   })
+  return true
+}
 
-  const text2 =
+/** Run the job now, or through admission (immediate start, queued position, or visible refusal). */
+async function submitSkillJob(
+  deps: SkillCommandDeps,
+  ctx: SkillCommandContext,
+  job: SkillJob,
+): Promise<void> {
+  if (!deps.admission) return runSkillJob(deps, job, false)
+  const outcome = deps.admission.submit({ ref: randomUUID(), kind: 'skill', payload: job })
+  if (outcome.kind === 'refused') await post(deps, ctx, presentAtCapacity())
+  else if (outcome.kind === 'queued') await post(deps, ctx, presentQueued(outcome.position))
+  else await outcome.done
+}
+
+/**
+ * Run an admitted skill job and report in its thread; a job that waited in the
+ * queue first tells its thread it has started.
+ */
+export async function runSkillJob(
+  deps: Pick<SkillCommandDeps, 'executor' | 'publisher' | 'botName'>,
+  job: SkillJob,
+  fromQueue: boolean,
+): Promise<void> {
+  const ctx = { channelId: job.channelId, threadTs: job.threadTs, repo: job.repo }
+  if (fromQueue) await post(deps, ctx, presentQueuedStarted())
+  const result = await deps.executor.run({
+    channelId: job.channelId,
+    repo: job.repo,
+    skill: job.skill,
+    input: job.input,
+    grants: job.grants,
+  })
+  await post(
+    deps,
+    ctx,
     result.status === 'failed' || result.output.trim() === ''
       ? presentError(deps.botName)
-      : presentAnswer(result.output)
-  await post(deps, ctx, text2)
-  return true
+      : presentAnswer(result.output),
+  )
 }
 
 /** Post the reason and return true when a declared connector is unavailable (AC-4). */

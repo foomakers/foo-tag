@@ -34,6 +34,13 @@ export const MIGRATIONS: readonly string[] = [
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
   'CREATE INDEX IF NOT EXISTS pending_inputs_job ON pending_inputs (job_id, seq)',
+  // Durable FIFO of jobs waiting for a skill-run slot; order is `seq`, never a timestamp.
+  `CREATE TABLE IF NOT EXISTS queued_jobs (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     job_ref TEXT NOT NULL UNIQUE,
+     payload TEXT NOT NULL,
+     enqueued_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
   // Connector availability + durable queue. Same DDL as @learnn/connectors' CONNECTOR_MIGRATIONS
   // (shared cannot import connectors); idempotent, so both may run.
   `CREATE TABLE IF NOT EXISTS connector_state (

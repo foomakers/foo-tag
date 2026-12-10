@@ -23,6 +23,8 @@ export {
 export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
 export {
   handleSkillCommand,
+  runSkillJob,
+  type SkillJob,
   SandboxSkillExecutor,
   type SkillExecutor,
   type SkillRunInvocation,
@@ -31,5 +33,19 @@ export {
   type SkillCommandDeps,
   type SkillCommandContext,
 } from './skills/index.js'
-export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
+export {
+  Admission,
+  SKILL_RUN_CAP,
+  hostResources,
+  type AdmissionDeps,
+  type AdmissionJob,
+  type AdmissionOutcome,
+  type Resources,
+} from './admission.js'
+export {
+  readRunCounts,
+  readBudgetConsumption,
+  readQueuedJobs,
+  type RunCounts,
+} from './read/runs.js'
 export { composeNextRunInput } from './next-run-input.js'

@@ -23,3 +23,10 @@ export function readBudgetConsumption(db: Db): Readable<number> {
     return row.total
   })
 }
+
+/** Jobs waiting in the admission FIFO queue. Unavailable until the queue table exists. */
+export function readQueuedJobs(db: Db): Readable<number> {
+  return readIfPresent(db, 'queued_jobs', ['seq'], () => {
+    return (db.prepare('SELECT COUNT(*) AS n FROM queued_jobs').get() as { n: number }).n
+  })
+}

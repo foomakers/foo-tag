@@ -4,6 +4,9 @@ import { z } from 'zod'
  * Validated application configuration. Bot identity (name and mention handle) and
  * the channel binding are configuration — nothing hard-codes a name (PRD rule 10).
  */
+export const DEFAULT_MIN_DISK_BYTES = 1024 ** 3
+export const DEFAULT_MIN_MEMORY_BYTES = 512 * 1024 ** 2
+
 export const configSchema = z.object({
   slack: z.object({
     botToken: z.string().min(1),
@@ -28,6 +31,13 @@ export const configSchema = z.object({
     token: z.string().min(1).optional(),
   }),
   dbPath: z.string().min(1),
+  /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
+  admission: z
+    .object({
+      minDiskBytes: z.coerce.number().int().nonnegative().default(DEFAULT_MIN_DISK_BYTES),
+      minMemoryBytes: z.coerce.number().int().nonnegative().default(DEFAULT_MIN_MEMORY_BYTES),
+    })
+    .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
 })
 
 export type AppConfig = z.infer<typeof configSchema>
@@ -44,6 +54,8 @@ const ENV_KEYS = {
   repo: 'LEARNN_TAG_REPO',
   githubToken: 'GITHUB_TOKEN',
   dbPath: 'DB_PATH',
+  minDiskBytes: 'ADMISSION_MIN_DISK_BYTES',
+  minMemoryBytes: 'ADMISSION_MIN_MEMORY_BYTES',
 } as const
 
 /**
@@ -71,5 +83,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       token: env[ENV_KEYS.githubToken],
     },
     dbPath: env[ENV_KEYS.dbPath],
+    admission: {
+      minDiskBytes: env[ENV_KEYS.minDiskBytes],
+      minMemoryBytes: env[ENV_KEYS.minMemoryBytes],
+    },
   })
 }

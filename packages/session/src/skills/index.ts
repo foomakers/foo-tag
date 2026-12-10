@@ -1,5 +1,7 @@
 export {
   handleSkillCommand,
+  runSkillJob,
+  type SkillJob,
   SandboxSkillExecutor,
   type SkillExecutor,
   type SkillRunInvocation,

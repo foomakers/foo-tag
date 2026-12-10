@@ -209,12 +209,22 @@ describe('agent status', () => {
       [
         'queue depth: 1',
         'active runs: 1',
+        'queued runs: 0',
         'blocked runs: 1',
         'uncertain operations: 1',
         'budget consumed: $3.75',
         'last backup age: 30 min',
       ].join('\n'),
     )
+  })
+  it('prints the queued run count from the admission queue (AC-6)', async () => {
+    const path = tmpDb(db => {
+      db.exec(
+        `INSERT INTO queued_jobs (job_ref, payload) VALUES ('a','{}'), ('b','{}'), ('c','{}')`,
+      )
+    })
+    const r = await run(['status'], deps(envFor(path), okFetch))
+    expect(r.output).toContain('queued runs: 3')
   })
   it('missing DB or config is reported with non-zero exit', async () => {
     expect((await run(['status'], deps(envFor('/nonexistent/x.db')))).code).toBe(1)
