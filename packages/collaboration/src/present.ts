@@ -52,7 +52,7 @@ export function presentAttachmentsIgnored(): string {
 
 /** In-thread presentation of an unavailable skill: the name is unknown/invalid, nothing ran (AC-3). */
 export function presentSkillUnavailable(skill: string): string {
-  return `Skill \`${skill}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
+  return `Skill \`${escapeMrkdwn(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
 
 /** Escape Slack mrkdwn control characters in untrusted text. */
