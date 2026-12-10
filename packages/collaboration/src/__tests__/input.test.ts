@@ -68,3 +68,17 @@ describe('SqliteInputStore', () => {
     })
   })
 })
+
+describe('SqliteInputStore.pendingCount (status)', () => {
+  it('counts registered inputs of one thread only', () => {
+    const db = openTestDb()
+    const store = new SqliteInputStore(db)
+    expect(store.pendingCount('C1', candidate.threadTs)).toBe(0)
+    store.register(candidate)
+    store.register({ ...candidate, eventId: 'E2' })
+    store.register({ ...candidate, eventId: 'E3', threadTs: 'other' })
+    expect(store.pendingCount('C1', candidate.threadTs)).toBe(2)
+    expect(store.pendingCount('C2', candidate.threadTs)).toBe(0)
+    db.close()
+  })
+})
