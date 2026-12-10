@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb } from '@learnn/shared/test-utils'
-import { runIntegrityMigrations, runOnce } from '@learnn/integrity'
+// source imports: never resolve through the git-ignored integrity dist build
+import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
+import { runOnce } from '../../../../integrity/src/save/once.js'
 import { ConnectorError } from '../../retry/classify.js'
 import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
 import { WorkQueue } from '../../queue/work-queue.js'

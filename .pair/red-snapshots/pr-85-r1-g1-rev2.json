@@ -1,0 +1,182 @@
+{
+  "$meta": {
+    "pr": "85",
+    "phase": "r1-g1-rev2",
+    "base": "602c8c7941ea7bebaad2ba0a0b4e93810c2976d9",
+    "trailer": "Pair-RED-Snapshot: pr=85; phase=r1-g1-rev2; base=602c8c7941ea7bebaad2ba0a0b4e93810c2976d9; manifest=.pair/red-snapshots/pr-85-r1-g1-rev2.json",
+    "artifacts": [
+      "packages/integrity/src/save/once-unknown-outcome.test.ts",
+      "packages/connectors/src/resume/__tests__/once-unknown-outcome.test.ts",
+      "packages/integrity/src/save/once.test.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "runOnce (packages/integrity/src/save/once.ts) catch branch: decides key release vs hold",
+      "inputs": [
+        "fn rejection value: Error with numeric status (HTTP response received), Error without status (network), non-Error, non-numeric status"
+      ],
+      "representations": [
+        "operation_keys.status started|failed|done",
+        "OnceOutcome",
+        "packages/integrity/src/save/once.test.ts (pre-existing release test; rejection must carry numeric status per r0-1.B1/W1)"
+      ],
+      "consumers": [
+        "connectors drainQueue handler via withRetry",
+        "unblockOperation admin release"
+      ],
+      "classes": [
+        "definite rejection (numeric status) -> failed, replayable",
+        "unknown outcome (no/non-numeric status, non-Error) -> stays started, blocked",
+        "success -> done"
+      ],
+      "interactions": [
+        "withRetry transient retry x runOnce unknown outcome: write applied once, item marked blocked",
+        "unknown outcome x unblockOperation"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "integrity",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/integrity/src/save/once.ts",
+      "packages/integrity/src/save/once.test.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r0-1.W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "fn applies write then throws TypeError('fetch failed')",
+      "oracle": "packages/integrity/src/save/once-unknown-outcome.test.ts r0-1.W1",
+      "file": "packages/integrity/src/save/once-unknown-outcome.test.ts",
+      "expected": "rejects; key 'started'; second runOnce => blocked; effects ['k1']",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1.B1",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "non-Error throw ('boom') and Error with status '503' (string)",
+      "oracle": "packages/integrity/src/save/once-unknown-outcome.test.ts r0-1.B1",
+      "file": "packages/integrity/src/save/once-unknown-outcome.test.ts",
+      "expected": "both keys 'started'",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1.W3",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "unknown outcome then unblockOperation",
+      "oracle": "packages/integrity/src/save/once-unknown-outcome.test.ts r0-1.W3",
+      "file": "packages/integrity/src/save/once-unknown-outcome.test.ts",
+      "expected": "blocked; after unblock executes once",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1.W2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "submitWork + runOnce handler + withRetry; write lands then network error once; runOnce imported from integrity SOURCE, independent of git-ignored dist",
+      "oracle": "packages/connectors/src/resume/__tests__/once-unknown-outcome.test.ts r0-1.W2",
+      "file": "packages/connectors/src/resume/__tests__/once-unknown-outcome.test.ts",
+      "expected": "remote effects ['k1']; queue blocked 1",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1.C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Error with status 503 (response received)",
+      "oracle": "packages/integrity/src/save/once-unknown-outcome.test.ts r0-1.C1",
+      "file": "packages/integrity/src/save/once-unknown-outcome.test.ts",
+      "expected": "key 'failed'; retry executes",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1.C2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "success",
+      "oracle": "packages/integrity/src/save/once-unknown-outcome.test.ts r0-1.C2",
+      "file": "packages/integrity/src/save/once-unknown-outcome.test.ts",
+      "expected": "done; no re-exec",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1.C3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "ConnectorError(503) once via withRetry",
+      "oracle": "packages/connectors/src/resume/__tests__/once-unknown-outcome.test.ts r0-1.C3",
+      "file": "packages/connectors/src/resume/__tests__/once-unknown-outcome.test.ts",
+      "expected": "retried; applied once; done 1",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1.R1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "pre-existing 'a rejected write releases the key so a retry can run' rejects with Error carrying numeric status 503 (definite rejection)",
+      "oracle": "packages/integrity/src/save/once.test.ts 'a rejected write releases the key so a retry can run'",
+      "file": "packages/integrity/src/save/once.test.ts",
+      "expected": "key released (failed); retry executes",
+      "covers": [
+        "r0-1"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/integrity/src/save/once-unknown-outcome.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:7e01a3d00ab584354816c514d76234fd0fae314d15ce21ac8da993020f13c8c0",
+      "command": "pnpm --dir packages/integrity exec vitest run src/save/once-unknown-outcome.test.ts",
+      "observed": "3 failed | 2 passed: W1 expected 'started' got 'failed'/second run executed; B1 ['failed','failed'] vs ['started','started']; W3 executed instead of blocked"
+    },
+    {
+      "file": "packages/connectors/src/resume/__tests__/once-unknown-outcome.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:689ac37a2bb13f70d4ccf0aad7282abaadea9a783154ce2c64592e23c8e0f7d7",
+      "command": "pnpm --dir packages/connectors exec vitest run src/resume/__tests__/once-unknown-outcome.test.ts",
+      "observed": "1 failed | 1 passed: W2 expected [ 'k1' ] received [ 'k1', 'k1' ] (imports integrity from source ../../../../integrity/src, not the ignored dist)"
+    },
+    {
+      "file": "packages/integrity/src/save/once.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:e4db6fa22197df6d36dc9a1dfd4d7bb52fffc384c01bf1e9c1fcc6cc37a78cc6",
+      "command": "pnpm --dir packages/integrity exec vitest run src/save/once.test.ts",
+      "observed": "3 passed (3)"
+    }
+  ],
+  "testExempt": false,
+  "sourceOfTruth": "BR at-most-once (runOnce in packages/integrity/src/save/once.ts)",
+  "predecessorContractHash": "sha256:4b20177c8d9370047176fa0b8406470fc3897e5faf1bb1c13dd218343fe4e173",
+  "changedRows": [
+    "r0-1.W2",
+    "r0-1.R1"
+  ],
+  "reattest": {
+    "reason": "witness unchanged at head"
+  }
+}
