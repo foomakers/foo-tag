@@ -14,9 +14,22 @@ export interface RegisterResult {
   isNew: boolean
 }
 
+/** Identifies one conversation (thread) and bounds how many inputs a read returns. */
+export interface ConversationQuery {
+  teamId: string
+  channelId: string
+  threadTs: string
+  /** Max inputs returned (the most recent ones). */
+  limit: number
+  /** When set, only inputs registered before this event (same team/channel) are returned. */
+  beforeEventId?: string
+}
+
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
 export interface InputStore {
   register(input: InputCandidate): RegisterResult
+  /** A conversation's registered inputs, oldest→newest, bounded to the most recent `limit`. */
+  readConversation(query: ConversationQuery): InputCandidate[]
   /** Unprocessed inputs registered for one thread (read-only). */
   pendingCount(channelId: string, threadTs: string): number
   /** Mark an input processed once its reply was posted. */
@@ -42,6 +55,15 @@ export class SqliteInputStore implements InputStore {
       .run(input.teamId, input.channelId, input.eventId)
   }
 
+  pendingCount(channelId: string, threadTs: string): number {
+    const row = this.db
+      .prepare(
+        'SELECT COUNT(*) AS n FROM inputs WHERE channel_id = ? AND thread_ts = ? AND processed = 0',
+      )
+      .get(channelId, threadTs) as { n: number }
+    return row.n
+  }
+
   register(input: InputCandidate): RegisterResult {
     const result = this.db
       .prepare(
@@ -52,13 +74,38 @@ export class SqliteInputStore implements InputStore {
     return { isNew: result.changes === 1 }
   }
 
-  pendingCount(channelId: string, threadTs: string): number {
-    const row = this.db
+  readConversation(q: ConversationQuery): InputCandidate[] {
+    const rows = this.db
       .prepare(
-        'SELECT COUNT(*) AS n FROM inputs WHERE channel_id = ? AND thread_ts = ? AND processed = 0',
+        `SELECT team_id, channel_id, event_id, thread_ts, text FROM inputs
+         WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+           AND (? IS NULL OR id < COALESCE(
+             (SELECT id FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?), 9223372036854775807))
+         ORDER BY id DESC LIMIT ?`,
       )
-      .get(channelId, threadTs) as { n: number }
-    return row.n
+      .all(
+        q.teamId,
+        q.channelId,
+        q.threadTs,
+        q.beforeEventId ?? null,
+        q.teamId,
+        q.channelId,
+        q.beforeEventId ?? null,
+        Math.max(0, q.limit),
+      ) as {
+      team_id: string
+      channel_id: string
+      event_id: string
+      thread_ts: string
+      text: string
+    }[]
+    return rows.reverse().map(r => ({
+      teamId: r.team_id,
+      channelId: r.channel_id,
+      eventId: r.event_id,
+      threadTs: r.thread_ts,
+      text: r.text,
+    }))
   }
 
   count(): number {
