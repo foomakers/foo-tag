@@ -50,11 +50,14 @@ export async function ingestThreadMessage(
   if (parseSkillCommand(prompt) !== null || CONTROL.test(prompt)) return 'ignored'
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs)
   if (jobId === undefined) return 'direct'
+  const first = deps.pending.listPending(jobId).length === 0
   deps.pending.append(jobId, prompt)
-  await deps.publisher.publishInThread({
-    channelId: message.channelId,
-    threadTs: message.threadTs,
-    text: presentInputQueued(),
-  })
+  // One coalesced notice per run: only the input that starts the queue is announced.
+  if (first)
+    await deps.publisher.publishInThread({
+      channelId: message.channelId,
+      threadTs: message.threadTs,
+      text: presentInputQueued(),
+    })
   return 'queued'
 }
