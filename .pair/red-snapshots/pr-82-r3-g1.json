@@ -1,0 +1,111 @@
+{
+  "$meta": {
+    "pr": "82",
+    "phase": "r3-g1",
+    "base": "23be4e80d0529e213c1a0e9a2614ec05038e2b82",
+    "trailer": "Pair-RED-Snapshot: pr=82; phase=r3-g1; base=23be4e80d0529e213c1a0e9a2614ec05038e2b82; manifest=.pair/red-snapshots/pr-82-r3-g1.json",
+    "artifacts": [
+      "packages/execution/src/docker-pi/workspace-dispose.test.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "remediation",
+  "phase": "r3-g1",
+  "sourceOfTruth": "story edge case 'container cleaned up, no leak'; DoD cleanup/leak cases tested",
+  "inventory": [
+    {
+      "id": "r2-5",
+      "producer": "disposeWorkspace/makeWritable (provider.ts) removing the host workspace",
+      "inputs": [
+        "workspace with 0555 dir + file (completed job)",
+        "same (stopped job)"
+      ],
+      "representations": [
+        "<root>/job host clone dir"
+      ],
+      "consumers": [
+        "pump reap",
+        "stop() reap"
+      ],
+      "classes": [
+        "completed + poisoned: workspace removed",
+        "stop + poisoned: workspace removed",
+        "removable control"
+      ],
+      "interactions": [
+        "makeWritable before rm is what makes poisoned removal succeed"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "docker-pi",
+    "mode": "test",
+    "allowedPaths": []
+  },
+  "matrix": [
+    {
+      "id": "w-r2-5-a",
+      "kind": "witness",
+      "baseline": "pass",
+      "condition": "completed job, poisoned workspace; makeWritable no-op'd in isolated mutation => workspace leaks",
+      "oracle": "packages/execution/src/docker-pi/workspace-dispose.test.ts :: pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "expected": "workspace dir removed; fails under mutation (2 failed|1 passed), passes on current source",
+      "covers": [
+        "r2-5"
+      ],
+      "rationale": "guard-strength (mode test): isolated mutation removing makeWritable => 2 poisoned tests fail; current source => pass"
+    },
+    {
+      "id": "w-r2-5-b",
+      "kind": "witness",
+      "baseline": "pass",
+      "condition": "stop() job, poisoned workspace; makeWritable no-op'd in isolated mutation => leak",
+      "oracle": "packages/execution/src/docker-pi/workspace-dispose.test.ts :: pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "expected": "workspace dir removed; fails under mutation, passes on current source",
+      "covers": [
+        "r2-5"
+      ],
+      "rationale": "guard-strength (mode test): isolated mutation removing makeWritable => 2 poisoned tests fail; current source => pass"
+    },
+    {
+      "id": "c-r2-5-c",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "removable workspace, completed job",
+      "oracle": "packages/execution/src/docker-pi/workspace-dispose.test.ts :: pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "expected": "workspace removed",
+      "covers": [
+        "r2-5"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:88ad85b1fd544d42a1babecbafdbddaec0359275c0b136c08952a25dfff36cd8",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "observed": "3 passed"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r3-g1",
+        "owner": "docker-pi",
+        "mode": "test",
+        "findings": [
+          "r2-5"
+        ],
+        "allowedPaths": [],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  }
+}
