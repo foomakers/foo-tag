@@ -28,7 +28,7 @@ import {
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
-import { stopJob, resumeJob, stopStarting, type JobState } from './stop-resume.js'
+import { stopJob, resumeJob, resumeStarting, stopStarting, type JobState } from './stop-resume.js'
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
@@ -157,7 +157,11 @@ async function applyResume(
   { jobs, threadTs, post }: CommandCtx,
   job: JobState | null,
 ): Promise<void> {
-  if (job === null) return post(presentNothingToResume())
+  if (job === null) {
+    return post(
+      resumeStarting(jobs, threadTs) ? presentResumeConfirmed() : presentNothingToResume(),
+    )
+  }
   const result = resumeJob(job)
   jobs.set(threadTs, result.job)
   await post(resumeReply(result.outcome))

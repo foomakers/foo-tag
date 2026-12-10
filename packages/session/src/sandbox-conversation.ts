@@ -89,13 +89,20 @@ async function sendMessage(
 /** Register the started job; a stop received during startup stops the run and issues no capability. */
 async function registerStarted(
   deps: SandboxConversationDeps,
-  threadTs: string,
-  jobId: string,
-  stopped: boolean,
+  start: { readonly threadTs: string; readonly jobId: string; readonly stopped: boolean },
+  progress: CoalescedProgress,
 ): Promise<void> {
+  const { threadTs, jobId, stopped } = start
   const runId = `run-${jobId}`
-  if (stopped) await deps.provider.stop(jobId)
-  else {
+  if (stopped) {
+    // A failing provider stop must not lose the started job: it stays tracked (manual_stop) and stoppable.
+    try {
+      await deps.provider.stop(jobId)
+    } catch (error) {
+      deps.logger.error({ event: 'sandbox.stop.failed', jobId, err: error }, 'stop failed')
+      await progress.note(`Stopping the run failed. Send \`stop\` to try again.`)
+    }
+  } else {
     deps.execution?.issue({
       runId,
       jobId,
@@ -129,12 +136,8 @@ export async function openSandboxConversation(
   const starting = beginStart(deps.jobs, target.threadTs)
   try {
     const job = await deps.provider.startJob(request)
-    await registerStarted(
-      deps,
-      target.threadTs,
-      job.jobId,
-      endStart(deps.jobs, target.threadTs, starting),
-    )
+    const stopped = endStart(deps.jobs, target.threadTs, starting)
+    await registerStarted(deps, { threadTs: target.threadTs, jobId: job.jobId, stopped }, progress)
     const done = streamToProgress(deps, job.jobId, progress).then(() => {
       const current = deps.jobs?.get(target.threadTs)
       if (

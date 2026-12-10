@@ -122,3 +122,11 @@ export function stopStarting(jobs: object, threadTs: string): 'stopped' | 'alrea
   run.stopped = true
   return 'stopped'
 }
+
+/** Resume a thread's still-starting run that was stopped: true when its stop was cleared. */
+export function resumeStarting(jobs: object, threadTs: string): boolean {
+  const run = starting.get(jobs)?.get(threadTs)
+  if (run === undefined || !run.stopped) return false
+  run.stopped = false
+  return true
+}
