@@ -20,9 +20,9 @@ function deps(proxy: FakeCredentialProxy): RefinementWriteDeps {
 }
 
 function rowStates(): string[] {
-  return (db.prepare('SELECT state FROM external_operations ORDER BY id').all() as { state: string }[]).map(
-    r => r.state,
-  )
+  return (
+    db.prepare('SELECT state FROM external_operations ORDER BY id').all() as { state: string }[]
+  ).map(r => r.state)
 }
 
 describe('writeRefinedIssue — refinement write through the proxy', () => {
