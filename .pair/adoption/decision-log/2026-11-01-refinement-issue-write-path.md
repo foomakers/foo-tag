@@ -30,7 +30,7 @@ operations-row-before-write primitive existed yet.
   `ProxyGitHubWriteApi` which holds NO token and reaches GitHub only through
   `proxy.execute` (AC-1). The proxy enforces the allowed-operation list (AC-3).
   `writeIdentity` derives a stable idempotency identity per logical write.
-- **Integrity** — own the `operations` table (idempotency-keyed, states
+- **Integrity** — own the `external_operations` table (idempotency-keyed; distinct from main's run-audit `operations`; states
   `pending`/`succeeded`/`failed`/`uncertain`), an `OperationsStore`, and the
   `recordedWrite` primitive that records the row `pending` BEFORE the call and
   transitions it by outcome (AC-2/OP-01): resolves → succeeded, not-ok → failed,

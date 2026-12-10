@@ -13,6 +13,7 @@ interface RawBoltEvent {
   text?: string
   ts?: string
   thread_ts?: string
+  files?: unknown[]
 }
 
 interface RawBoltBody {
@@ -23,6 +24,11 @@ interface RawBoltBody {
 interface BoltArgs {
   event: unknown
   body: unknown
+}
+
+/** Flag attachment presence only; files are never read. */
+function withAttachments(base: SlackMessageEvent, raw: RawBoltEvent): SlackMessageEvent {
+  return (raw.files?.length ?? 0) > 0 ? { ...base, hasAttachments: true } : base
 }
 
 /** Build the normalized event from the Bolt payload, honouring optional fields. */
@@ -38,7 +44,7 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
   if (raw.bot_id !== undefined) base.botId = raw.bot_id
   if (raw.subtype !== undefined) base.subtype = raw.subtype
   if (raw.thread_ts !== undefined) base.threadTs = raw.thread_ts
-  return base
+  return withAttachments(base, raw)
 }
 
 /** Publishes replies through the Bolt web client, keyed to the thread. */

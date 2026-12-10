@@ -42,6 +42,17 @@ describe('receiveEvent', () => {
     expect(processed).toEqual([])
   })
 
+  it('does not forward a // note, even with the bot mention (AC-1, AC-2)', async () => {
+    const store = new FakeRawEventStore()
+    const { processed, process } = collect()
+    await receiveEvent(
+      { rawEvents: store, botUserId: 'U_BOT', process },
+      makeMentionEvent({ text: '<@U_BOT> // between us' }),
+      async () => {},
+    )
+    expect(processed).toEqual([])
+  })
+
   it('collapses a re-delivered event to a single downstream call (AC-3)', async () => {
     const store = new FakeRawEventStore()
     const { processed, process } = collect()

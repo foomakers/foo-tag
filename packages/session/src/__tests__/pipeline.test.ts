@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { SqliteInputStore, presentAttachmentsIgnored } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, scriptCoordinator } from '../test-utils/index.js'
 
@@ -44,6 +45,29 @@ describe('handleMention pipeline', () => {
     ])
   })
 
+  it.each(['<@U_BOT> // between us', '// <@U_BOT>', '<@U_BOT> //', '<@U_BOT>   //   '])(
+    'ignores a note %j: no input, no model call, no reply (AC-1, AC-2, AC-4)',
+    async text => {
+      const anthropic = new FakeAnthropicClient({ reply: 'unused' })
+      const { deps, publisher } = makeDeps(anthropic)
+      const event = makeMentionEvent({ text })
+      await handleMention(deps, event)
+      expect(publisher.replies).toEqual([])
+      expect(anthropic.prompts).toEqual([])
+      expect(deps.inputs.register({ ...event, threadTs: event.ts }).isNew).toBe(true)
+    },
+  )
+
+  it('still processes a mid-text // mention (AC-3)', async () => {
+    const anthropic = scriptCoordinator({
+      verdict: { verdict: 'answerable', confidence: 'high' },
+      answer: 'ok',
+    })
+    const { deps, publisher } = makeDeps(anthropic)
+    await handleMention(deps, makeMentionEvent({ ts: '113.1', text: '<@U_BOT> a // b' }))
+    expect(publisher.replies).toHaveLength(1)
+  })
+
   it('posts a "sandbox needed" deferral for a needs-sandbox mention, creating nothing (AC-2)', async () => {
     const anthropic = scriptCoordinator({
       verdict: { verdict: 'needs-sandbox', confidence: 'high', deferred: 'change the code' },
@@ -55,11 +79,21 @@ describe('handleMention pipeline', () => {
     expect(publisher.replies[0]?.text).toContain("haven't created one")
   })
 
-  it('bypasses triage for a deterministic command and posts nothing (AC-3)', async () => {
+  it('bypasses triage for an unwired deterministic command with one notice (AC-3)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'unused' })
     const { deps, publisher } = makeDeps(anthropic)
     await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> run refine: #13' }))
-    expect(publisher.replies).toEqual([])
+    expect(publisher.replies).toHaveLength(1)
+    expect(publisher.replies[0]?.text.length).toBeGreaterThan(0)
+    expect(anthropic.prompts).toEqual([])
+  })
+
+  it('replies to a bare status mention deterministically, no model (AC-1)', async () => {
+    const anthropic = new FakeAnthropicClient({ reply: 'unused' })
+    const { deps, publisher } = makeDeps(anthropic)
+    deps.commands = { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() }
+    await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> status' }))
+    expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
     expect(anthropic.prompts).toEqual([])
   })
 
@@ -129,5 +163,61 @@ describe('handleMention pipeline', () => {
     await handleMention(deps, event)
     await handleMention(deps, event)
     expect(publisher.replies).toHaveLength(1)
+  })
+
+  describe('attachments notice', () => {
+    const answerable = () =>
+      scriptCoordinator({
+        verdict: { verdict: 'answerable', confidence: 'high' },
+        answer: 'ok',
+      })
+    const notices = (p: FakeSlackPublisher) =>
+      p.replies.filter(r => r.text === presentAttachmentsIgnored())
+
+    it('posts the notice in-thread alongside the normal reply (AC-1)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent({ ts: '300.1', hasAttachments: true }))
+      expect(notices(publisher)).toEqual([
+        { channelId: 'C_LEARNN_TAG', threadTs: '300.1', text: presentAttachmentsIgnored() },
+      ])
+      expect(publisher.replies.some(r => r.text === 'ok')).toBe(true)
+    })
+
+    it('posts no notice without attachments (AC-2)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent({ ts: '301.1' }))
+      expect(notices(publisher)).toHaveLength(0)
+      expect(publisher.replies).toHaveLength(1)
+    })
+
+    it('posts exactly one notice per message, not per file (AC-3)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent({ ts: '302.1', hasAttachments: true }))
+      expect(notices(publisher)).toHaveLength(1)
+    })
+
+    it('does not duplicate the notice on a re-delivered event (AC-4)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      const event = makeMentionEvent({ ts: '303.1', hasAttachments: true })
+      await handleMention(deps, event)
+      await handleMention(deps, event)
+      expect(notices(publisher)).toHaveLength(1)
+    })
+
+    it('notices an attachment-only mention alongside the clarification (edge)', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(
+        deps,
+        makeMentionEvent({ ts: '304.1', text: '<@U_BOT>', hasAttachments: true }),
+      )
+      expect(notices(publisher)).toHaveLength(1)
+    })
+
+    it('posts no notice for a // note or an unbound channel', async () => {
+      const { deps, publisher } = makeDeps(answerable())
+      await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> // x', hasAttachments: true }))
+      await handleMention(deps, makeMentionEvent({ channelId: 'C_OTHER', hasAttachments: true }))
+      expect(publisher.replies).toEqual([])
+    })
   })
 })

@@ -8,7 +8,7 @@ export type { Db }
  * idempotently so `:memory:` test DBs run the same DDL as production.
  */
 export const OPERATIONS_MIGRATIONS: readonly string[] = [
-  `CREATE TABLE IF NOT EXISTS operations (
+  `CREATE TABLE IF NOT EXISTS external_operations (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      connector TEXT NOT NULL,
      operation TEXT NOT NULL,
@@ -94,7 +94,7 @@ export class OperationsStore {
     if (existing) return existing
     const info = this.db
       .prepare(
-        `INSERT INTO operations (connector, operation, idempotency_key, target, state)
+        `INSERT INTO external_operations (connector, operation, idempotency_key, target, state)
          VALUES (?, ?, ?, ?, 'pending')`,
       )
       .run(spec.connector, spec.operation, spec.idempotencyKey, spec.target ?? null)
@@ -109,7 +109,7 @@ export class OperationsStore {
   ): OperationRow {
     this.db
       .prepare(
-        `UPDATE operations SET state = ?, detail = ?, result = ?, updated_at = datetime('now') WHERE id = ?`,
+        `UPDATE external_operations SET state = ?, detail = ?, result = ?, updated_at = datetime('now') WHERE id = ?`,
       )
       .run(state, detail ?? null, result ?? null, id)
     return this.get(id)
@@ -128,7 +128,7 @@ export class OperationsStore {
   }
 
   get(id: number): OperationRow {
-    const raw = this.db.prepare(`SELECT * FROM operations WHERE id = ?`).get(id) as
+    const raw = this.db.prepare(`SELECT * FROM external_operations WHERE id = ?`).get(id) as
       | RawRow
       | undefined
     if (!raw) throw new Error(`operations row not found: ${id}`)
@@ -137,7 +137,7 @@ export class OperationsStore {
 
   findByIdempotencyKey(idempotencyKey: string): OperationRow | undefined {
     const raw = this.db
-      .prepare(`SELECT * FROM operations WHERE idempotency_key = ?`)
+      .prepare(`SELECT * FROM external_operations WHERE idempotency_key = ?`)
       .get(idempotencyKey) as RawRow | undefined
     return raw ? toRow(raw) : undefined
   }
