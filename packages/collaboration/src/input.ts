@@ -29,6 +29,8 @@ export class SqliteInputStore implements InputStore {
     const cols = db.prepare('PRAGMA table_info(inputs)').all() as { name: string }[]
     if (!cols.some(c => c.name === 'processed')) {
       db.exec('ALTER TABLE inputs ADD COLUMN processed INTEGER NOT NULL DEFAULT 0')
+      // rows predating the column were handled by the previous release
+      db.exec('UPDATE inputs SET processed = 1')
     }
   }
 
