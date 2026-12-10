@@ -12,6 +12,7 @@ import {
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
+  type BudgetView,
 } from '@learnn/collaboration'
 import {
   isNote,
@@ -34,6 +35,8 @@ export interface MentionPipelineDeps {
   backlog: GitHubBacklogApi
   logger: Logger
   /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
+  /** Budget view for `status` (read-only). */
+  budget?: () => BudgetView
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
@@ -112,6 +115,7 @@ async function routeCommand(
         ...deps.commands,
         inputs: deps.inputs,
         publisher: deps.publisher,
+        ...(deps.budget && { budget: deps.budget }),
         botName: deps.config.slack.botName,
         logger: deps.logger,
       },
@@ -123,7 +127,14 @@ async function routeCommand(
   if (command === null) return false
   // Unwired: no SkillSet/executor. status is answered; skills/run get a none-available notice.
   if (command.kind === 'status') {
-    await postStatus({ inputs: deps.inputs, publisher: deps.publisher }, ctx)
+    await postStatus(
+      {
+        inputs: deps.inputs,
+        publisher: deps.publisher,
+        ...(deps.budget && { budget: deps.budget }),
+      },
+      ctx,
+    )
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)

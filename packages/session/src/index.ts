@@ -31,3 +31,21 @@ export {
   type SkillCommandDeps,
   type SkillCommandContext,
 } from './skills/index.js'
+export {
+  createBudget,
+  setLimit,
+  setTariff,
+  getLimits,
+  getTariff,
+  budgetStatus,
+  applyBudgetSchema,
+  sweepBudgetBlocks,
+  type Budget,
+  type BudgetBlock,
+  type BudgetDecision,
+  type BudgetRequest,
+  type BudgetUsage,
+  type BudgetStatus,
+  type BudgetDeps,
+} from './budget/index.js'
+export { budgetBlockNotifier } from './budget/notify.js'

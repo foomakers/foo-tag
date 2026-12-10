@@ -17,6 +17,7 @@ import {
   presentError,
   presentSkillList,
   presentStatus,
+  type BudgetView,
   type InputStore,
   presentSkillUnavailable,
 } from '@learnn/collaboration'
@@ -66,6 +67,8 @@ export interface SkillCommandDeps {
   readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
+  /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
+  readonly budget?: () => BudgetView
 }
 
 /**
@@ -131,14 +134,23 @@ export async function handleSkillCommand(
  * is excluded from the pending count (it is not a pending input of its own).
  */
 export async function postStatus(
-  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher'>,
+  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'budget'>,
   ctx: SkillCommandContext,
 ): Promise<void> {
   const pending = Math.max(
     0,
     deps.inputs.pendingCount(ctx.channelId, ctx.threadTs) - (ctx.registered ? 1 : 0),
   )
-  await post(deps, ctx, presentStatus({ repo: ctx.repo, channelId: ctx.channelId, pending }))
+  await post(
+    deps,
+    ctx,
+    presentStatus({
+      repo: ctx.repo,
+      channelId: ctx.channelId,
+      pending,
+      ...(deps.budget && { budget: deps.budget() }),
+    }),
+  )
 }
 
 function listText(skills: SkillSet): string {

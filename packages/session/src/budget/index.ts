@@ -1,0 +1,129 @@
+import type { Db } from '@learnn/shared'
+import { withinLimits, worstCase, type LimitScope, type Totals } from './arithmetic.js'
+import { getLimits, getTariff } from './config.js'
+import { dayKey, sweepBudgetBlocks } from './reset.js'
+import { applyBudgetSchema } from './schema.js'
+
+export interface BudgetRequest {
+  readonly runId: string
+  readonly jobId: string
+  readonly model: string
+  readonly promptTokens: number
+  readonly maxOutputTokens: number
+}
+
+export interface BudgetUsage {
+  readonly runId: string
+  readonly jobId: string
+  readonly model: string
+  readonly inputTokens: number
+  readonly outputTokens: number
+}
+
+export interface BudgetBlock {
+  readonly id: number
+  readonly type: 'budget'
+  /** The limit that bound, or `tariff` for an unpriced model. */
+  readonly binding: LimitScope | 'tariff'
+  readonly reason: string
+}
+
+export type BudgetDecision =
+  | { readonly allowed: true; readonly worstCase: number }
+  | { readonly allowed: false; readonly block: BudgetBlock }
+
+/** The Budget Control contract consumed by the model proxy. */
+export interface Budget {
+  check(request: BudgetRequest): BudgetDecision
+  record(usage: BudgetUsage): number
+}
+
+export interface BudgetDeps {
+  readonly db: Db
+  readonly now?: () => Date
+  /** Called once per newly placed `budget` block (e.g. to post the thread message). */
+  readonly onBlock?: (block: BudgetBlock) => void
+}
+
+type Keys = Record<LimitScope, string>
+
+const keysFor = (runId: string, jobId: string, at: Date): Keys => ({
+  run: runId,
+  job: jobId,
+  day: dayKey(at),
+})
+
+function totalsFor(db: Db, k: Keys): Totals {
+  const get = db.prepare('SELECT spent_micro AS s FROM budget_ledger WHERE scope = ? AND key = ?')
+  const spent = (scope: LimitScope): number =>
+    (get.get(scope, k[scope]) as { s: number } | undefined)?.s ?? 0
+  return { run: spent('run'), job: spent('job'), day: spent('day') }
+}
+
+/** Place (or reuse the active) `budget` block; `fresh` is true only for a newly inserted one. */
+function placeBlock(
+  db: Db,
+  req: BudgetRequest,
+  binding: LimitScope | 'tariff',
+  at: Date,
+): { block: BudgetBlock; fresh: boolean } {
+  const scope =
+    binding === 'tariff'
+      ? `model:${req.model}`
+      : `${binding}:${keysFor(req.runId, req.jobId, at)[binding]}`
+  const reason =
+    binding === 'tariff'
+      ? `no price for model ${req.model}`
+      : `${binding} budget limit would be exceeded`
+  const active = db
+    .prepare(`SELECT id FROM blocks WHERE type = 'budget' AND scope = ? AND cleared_at IS NULL`)
+    .get(scope) as { id: number } | undefined
+  const id =
+    active?.id ??
+    Number(
+      db
+        .prepare(`INSERT INTO blocks (type, scope, reason, day) VALUES ('budget', ?, ?, ?)`)
+        .run(scope, reason, dayKey(at)).lastInsertRowid,
+    )
+  return { block: { id, type: 'budget', binding, reason }, fresh: !active }
+}
+
+export function createBudget(deps: BudgetDeps): Budget {
+  const { db } = deps
+  const now = deps.now ?? (() => new Date())
+  applyBudgetSchema(db)
+
+  return {
+    check(req) {
+      const at = now()
+      sweepBudgetBlocks(db, at)
+      const worst = worstCase(getTariff(db, req.model), req.promptTokens, req.maxOutputTokens)
+      const totals = totalsFor(db, keysFor(req.runId, req.jobId, at))
+      const verdict = withinLimits(worst, totals, getLimits(db))
+      if (verdict.ok && worst !== undefined) return { allowed: true, worstCase: worst }
+      const { block, fresh } = placeBlock(db, req, verdict.ok ? 'tariff' : verdict.binding, at)
+      if (fresh) deps.onBlock?.(block)
+      return { allowed: false, block }
+    },
+
+    record(usage) {
+      const cost = worstCase(getTariff(db, usage.model), usage.inputTokens, usage.outputTokens)
+      if (cost === undefined) throw new Error(`cannot price usage for model ${usage.model}`)
+      const k = keysFor(usage.runId, usage.jobId, now())
+      const add = db.prepare(
+        `INSERT INTO budget_ledger (scope, key, spent_micro) VALUES (?, ?, ?)
+         ON CONFLICT(scope, key) DO UPDATE SET spent_micro = spent_micro + excluded.spent_micro`,
+      )
+      db.transaction(() => {
+        for (const scope of ['run', 'job', 'day'] as const) add.run(scope, k[scope], cost)
+      })()
+      return cost
+    },
+  }
+}
+
+export { applyBudgetSchema } from './schema.js'
+export { setLimit, getLimits, setTariff, getTariff } from './config.js'
+export { worstCase, withinLimits, type Tariff, type LimitScope, type Limits } from './arithmetic.js'
+export { dayKey, sweepBudgetBlocks } from './reset.js'
+export { budgetStatus, type BudgetStatus } from './status.js'
