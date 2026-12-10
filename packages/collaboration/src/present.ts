@@ -55,13 +55,17 @@ export function presentSkillUnavailable(skill: string): string {
   return `Skill \`${skill}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
 
+/** Escape Slack mrkdwn control characters in untrusted text. */
+const escapeMrkdwn = (t: string): string =>
+  t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 /** In-thread presentation of the runnable skill list, or a none-available notice. */
 export function presentSkillList(
   skills: readonly { readonly name: string; readonly connectors: readonly string[] }[],
 ): string {
   if (skills.length === 0) return 'No runnable skills are available in this repository.'
   const line = (s: (typeof skills)[number]): string =>
-    `• \`${s.name}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.join(', ')}` : ''}`
+    `• \`${s.name}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.map(escapeMrkdwn).join(', ')}` : ''}`
   return `Runnable skills:\n${skills.map(line).join('\n')}`
 }
 
