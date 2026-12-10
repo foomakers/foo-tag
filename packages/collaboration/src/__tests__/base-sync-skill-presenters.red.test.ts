@@ -11,7 +11,11 @@ describe('present.ts union of main and story presenters (r5-6)', () => {
   })
 
   it('r5-6-w2 presentSkillList lists names and handles the empty list', () => {
-    expect(present.presentSkillList(['a', 'b'])).toBe('Runnable skills:\n• `a`\n• `b`')
+    const skills = [
+      { name: 'a', connectors: [] },
+      { name: 'b', connectors: [] },
+    ]
+    expect(present.presentSkillList(skills)).toBe('Runnable skills:\n• `a`\n• `b`')
     expect(present.presentSkillList([])).toBe(
       'No runnable skills are available in this repository.',
     )
