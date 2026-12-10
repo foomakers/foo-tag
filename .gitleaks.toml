@@ -5,6 +5,9 @@ useDefault = true # keep gitleaks' built-in detection rules
 
 [allowlist]
 description = "Project-specific false-positive exceptions"
+regexes = [
+  '''test-secret-0123456789''', # fake fixture in credential-proxy capability tests
+]
 paths = [
   '''\.gitleaks\.toml''', # this file itself contains example patterns
   # Documentation files whose example tokens are illustrative, not real secrets.

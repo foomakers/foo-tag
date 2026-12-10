@@ -59,3 +59,16 @@ describe('resolveRun (AC-3: unknown name → nothing runs)', () => {
     expect(resolveRun([], 'refine')).toBeNull()
   })
 })
+
+describe('parseSkillCommand status (AC-1, AC-4)', () => {
+  it('parses a bare status, ignoring whitespace and case', () => {
+    expect(parseSkillCommand('status')).toEqual({ kind: 'status' })
+    expect(parseSkillCommand('  STATUS  ')).toEqual({ kind: 'status' })
+  })
+
+  it('does not treat free text starting with status/skills as a command', () => {
+    expect(parseSkillCommand('status please')).toBeNull()
+    expect(parseSkillCommand('what skills are there?')).toBeNull()
+    expect(parseSkillCommand('skills please')).toBeNull()
+  })
+})

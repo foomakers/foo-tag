@@ -9,6 +9,8 @@ import {
   presentSessionNotReady,
   presentStreamInterrupted,
   presentAttachmentsIgnored,
+  presentSkillList,
+  presentStatus,
 } from '../present.js'
 
 describe('presentation', () => {
@@ -55,5 +57,31 @@ describe('presentation', () => {
 
   it('states attachments are ignored', () => {
     expect(presentAttachmentsIgnored().toLowerCase()).toContain('ignoring')
+  })
+})
+
+describe('presentStatus (AC-1, AC-2)', () => {
+  it('shows repo, channel, pending count and cost as not yet tracked', () => {
+    const text = presentStatus({ repo: 'learnn/tag', channelId: 'C1', pending: 0 })
+    expect(text).toContain('learnn/tag')
+    expect(text).toContain('C1')
+    expect(text).toContain('Pending inputs: 0')
+    expect(text).toContain('Cost: not tracked yet (0)')
+  })
+})
+
+describe('presentSkillList connectors (AC-3)', () => {
+  it('lists each skill with its declared connectors', () => {
+    const text = presentSkillList([
+      { name: 'refine', connectors: ['github', 'slack'] },
+      { name: 'deploy', connectors: [] },
+    ])
+    expect(text).toContain('`refine` — connectors: github, slack')
+    expect(text).toContain('`deploy`')
+    expect(text).not.toContain('`deploy` —')
+  })
+
+  it('returns the none-available notice when empty', () => {
+    expect(presentSkillList([])).toContain('No runnable skills')
   })
 })
