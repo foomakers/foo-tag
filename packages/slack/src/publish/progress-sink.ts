@@ -10,6 +10,20 @@ interface WarnLogger {
   warn(obj: object, msg: string): void
 }
 
+const SECTION_MAX = 3000
+const TRUNCATED = '…(earlier output truncated)\n'
+
+/** Keep the tail (latest output + terminal note) within one Block Kit section. */
+function fit(text: string): string {
+  if (text.length <= SECTION_MAX) return text
+  return TRUNCATED + text.slice(text.length - (SECTION_MAX - TRUNCATED.length))
+}
+
+function isMessageNotFound(err: unknown): boolean {
+  const e = err as { data?: { error?: string }; message?: string }
+  return e?.data?.error === 'message_not_found' || /message_not_found/.test(e?.message ?? '')
+}
+
 /**
  * Slack side of the coalesced progress message: `open` posts it once in the
  * thread and returns its `ts`; `update` edits that same message in place. Shapes
@@ -27,7 +41,7 @@ export class BoltProgressSink {
       channel: target.channelId,
       thread_ts: target.threadTs,
       text,
-      blocks: toBlocks(text),
+      blocks: toBlocks(fit(text)),
     })
     if (res.ts === undefined) throw new Error('chat.postMessage returned no ts')
     return res.ts
@@ -39,9 +53,10 @@ export class BoltProgressSink {
         channel: target.channelId,
         ts: messageTs,
         text,
-        blocks: toBlocks(text),
+        blocks: toBlocks(fit(text)),
       })
     } catch (err) {
+      if (!isMessageNotFound(err)) throw err
       this.logger?.warn({ err, messageTs }, 'progress update failed')
     }
   }
