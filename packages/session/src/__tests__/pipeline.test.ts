@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { SqliteInputStore, presentClarification } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
@@ -168,7 +168,11 @@ describe('handleMention pipeline', () => {
     it('posts the notice with the clarification for an attachment-only mention', async () => {
       const { deps, publisher } = makeDeps(answerable())
       await handleMention(deps, makeMentionEvent({ text: '<@U_BOT>', hasAttachments: true }))
+      expect(publisher.replies).toHaveLength(2)
       expect(notices(publisher.replies)).toBe(1)
+      expect(publisher.replies.map(r => r.text)).toContain(
+        presentClarification(deps.config.slack.botName),
+      )
     })
   })
 })
