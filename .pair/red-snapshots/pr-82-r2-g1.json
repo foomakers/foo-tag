@@ -1,0 +1,115 @@
+{
+  "$meta": {
+    "pr": "82",
+    "phase": "r2-g1",
+    "base": "b00eb99078e74f6ed34c1342b10ef25ed37718f0",
+    "trailer": "Pair-RED-Snapshot: pr=82; phase=r2-g1; base=b00eb99078e74f6ed34c1342b10ef25ed37718f0; manifest=.pair/red-snapshots/pr-82-r2-g1.json",
+    "artifacts": [
+      "packages/execution/src/docker-pi/workspace-dispose.test.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "remediation",
+  "phase": "r2-g1",
+  "sourceOfTruth": "story edge cases (crash/stream break => job failed, no leak; coordinator stays up); ADR-003",
+  "inventory": [
+    {
+      "id": "r1-4",
+      "producer": "DockerPiSandboxProvider.reap/pump/stop (provider.ts) disposing workspace via fs.rm",
+      "inputs": [
+        "workspace holding a 0555 dir with a file (agent-created)",
+        "completed job",
+        "stopped job"
+      ],
+      "representations": [
+        "<root>/<job> host clone dir"
+      ],
+      "consumers": [
+        "pump finally -> state.done",
+        "stop() awaiting state.done and reap",
+        "coordinator process (unhandledRejection)"
+      ],
+      "classes": [
+        "completed + non-removable entry",
+        "stopped + non-removable entry",
+        "removable workspace (control)"
+      ],
+      "interactions": [
+        "pump reap and stop reap both dispose; neither may throw"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "docker-pi",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/execution/src/docker-pi/provider.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "w-r1-4-a",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "completed job, workspace has 0555 dir with file",
+      "oracle": "packages/execution/src/docker-pi/workspace-dispose.test.ts :: pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "expected": "result completed, runtime stopped, no unhandled rejection",
+      "covers": [
+        "r1-4"
+      ]
+    },
+    {
+      "id": "w-r1-4-b",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "stop() on running job, workspace has 0555 dir with file",
+      "oracle": "packages/execution/src/docker-pi/workspace-dispose.test.ts :: pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "expected": "stop() resolves, status stopped, no unhandled rejection",
+      "covers": [
+        "r1-4"
+      ]
+    },
+    {
+      "id": "c-r1-4-c",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "removable workspace, completed job",
+      "oracle": "packages/execution/src/docker-pi/workspace-dispose.test.ts :: pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "expected": "workspace removed, no unhandled rejection",
+      "covers": [
+        "r1-4"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/docker-pi/workspace-dispose.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:6e51e7ea65f6ac5c740f9628bcf24e195b261ce258c1ab4b93cd648075daa503",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/workspace-dispose.test.ts",
+      "observed": "2 failed (EACCES unlink escapes dispose: unhandled rejection; stop() rejects), 1 passed control"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r2-g1",
+        "owner": "docker-pi",
+        "mode": "behavioral",
+        "findings": [
+          "r1-4"
+        ],
+        "allowedPaths": [
+          "packages/execution/src/docker-pi/provider.ts"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  }
+}
