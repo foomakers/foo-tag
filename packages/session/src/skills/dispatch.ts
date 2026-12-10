@@ -10,6 +10,7 @@ import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
+import type { ConnectorStateStore } from '@learnn/connectors'
 import {
   parseSkillCommand,
   resolveRun,
@@ -66,6 +67,8 @@ export interface SkillCommandDeps {
   readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
+  /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
+  readonly connectorState?: Pick<ConnectorStateStore, 'get'>
 }
 
 /**
@@ -106,6 +109,8 @@ export async function handleSkillCommand(
     return true
   }
 
+  if (await postIfBlocked(deps, ctx, skill)) return true
+
   deps.logger.info(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
     'running repository skill (no model triage)',
@@ -124,6 +129,26 @@ export async function handleSkillCommand(
       : presentAnswer(result.output)
   await post(deps, ctx, text2)
   return true
+}
+
+/** Post the reason and return true when a declared connector is unavailable (AC-4). */
+async function postIfBlocked(
+  deps: SkillCommandDeps,
+  ctx: SkillCommandContext,
+  skill: { name: string; frontmatter: { connectors: readonly string[] } },
+): Promise<boolean> {
+  for (const connector of skill.frontmatter.connectors) {
+    const state = deps.connectorState?.get(connector)
+    if (state?.status !== 'unavailable') continue
+    deps.logger.info({ event: 'skill.blocked', skill: skill.name, connector }, 'skill blocked')
+    await post(
+      deps,
+      ctx,
+      `Skill \`${skill.name}\` is blocked: connector \`${connector}\` is unavailable (${state.reason ?? 'unavailable'}).`,
+    )
+    return true
+  }
+  return false
 }
 
 /**
