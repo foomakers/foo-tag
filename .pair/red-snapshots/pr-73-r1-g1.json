@@ -1,0 +1,133 @@
+{
+  "$meta": {
+    "pr": "73",
+    "phase": "r1-g1",
+    "base": "749cc3f1e59c41f10e9653e8586347d7bab48c8a",
+    "trailer": "Pair-RED-Snapshot: pr=73; phase=r1-g1; base=749cc3f1e59c41f10e9653e8586347d7bab48c8a; manifest=.pair/red-snapshots/pr-73-r1-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/pipeline-later-input.red.test.ts",
+      "packages/session/src/__tests__/pipeline-later-input-control.test.ts"
+    ]
+  },
+  "run": "story-15",
+  "story": 15,
+  "pr": 73,
+  "branch": "feature/US-15-follow-ups-in-a-thread-keep",
+  "phase": "r1-g1",
+  "skill": "red-spec",
+  "mode": "remediation",
+  "attempt": 1,
+  "remediationBatchId": "r1",
+  "inputHead": "749cc3f1e59c41f10e9653e8586347d7bab48c8a",
+  "sourceOfTruth": "finding r0-1: withContext reads the conversation after the awaited triage call and excludes only the current eventId. Authority: business rule 'only prior inputs, in registration order' (story 15 AC); store orders by row id.",
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "packages/session (withContext in pipeline.ts)",
+        "mode": "behavioral",
+        "findings": [
+          "r0-1"
+        ],
+        "allowedPaths": [
+          "packages/session/src/pipeline.ts",
+          "packages/collaboration/src/input.ts"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "fixScope": {
+    "owner": "packages/session (withContext in pipeline.ts)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/pipeline.ts",
+      "packages/collaboration/src/input.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "withContext (packages/session/src/pipeline.ts) over InputStore.readConversation (packages/collaboration/src/input.ts); business rule: context = only inputs registered BEFORE the current one, in registration order",
+      "inputs": [
+        "MentionPipelineDeps.inputs (SqliteInputStore)",
+        "Conversation {teamId,channelId,threadTs,eventId}",
+        "inputs registered in the same thread while the current mention's triage classify call is pending"
+      ],
+      "representations": [
+        "canonical source: packages/session/src/pipeline.ts",
+        "store: packages/collaboration/src/input.ts (readConversation ORDER BY id)"
+      ],
+      "consumers": [
+        "answerText -> generateReply (answer prompt 'Earlier in this conversation')",
+        "replyFor answer/mixed outcomes"
+      ],
+      "classes": [
+        "later input registered during triage -> excluded from the earlier mention's context (defect)",
+        "no concurrent registration, earlier inputs present -> included oldest->newest (control)",
+        "first message / other thread / limit bound / dedup -> already covered by pipeline.test.ts (regression guard, unchanged)"
+      ],
+      "interactions": [
+        "later-input exclusion x CONTEXT_LIMIT bound: the bound must still apply after the exclusion (covered by existing 'bounds the context' test)"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r0-1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "file": "packages/session/src/__tests__/pipeline-later-input.red.test.ts",
+      "condition": "E1 'root q' answered; E2 'follow one' mentioned in E1's thread; during E2's classify call E3 'LATER message' is registered in the same thread",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/pipeline-later-input.red.test.ts",
+      "expected": "E2's answer prompt (captured by FakeAnthropicClient) contains 'root q' and does not contain 'LATER message'",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "fails at base: prompt contains '- LATER message'"
+    },
+    {
+      "id": "r0-1-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "file": "packages/session/src/__tests__/pipeline-later-input-control.test.ts",
+      "condition": "same thread, no concurrent registration",
+      "oracle": "pnpm --dir packages/session exec vitest run src/__tests__/pipeline-later-input-control.test.ts",
+      "expected": "E2's answer prompt contains '- root q' and 'follow one'",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "fix must not drop prior context"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/pipeline-later-input.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:150be376ac9ae9251790fc724b78c7a4f91630a5165bc20ce8debb1863a13adb",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/pipeline-later-input.red.test.ts",
+      "observed": "Tests 1 failed (1) at base 749cc3f1: r1-g1-w1 expected prompt not to contain 'LATER message' (prompt = 'Earlier in this conversation:\\n- root q\\n- LATER message\\n\\nCurrent message:\\nfollow one')"
+    },
+    {
+      "file": "packages/session/src/__tests__/pipeline-later-input-control.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:b3224544d93f510be919c4a9a368386a4afa6096d91642093fa9096df879d5af",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/pipeline-later-input-control.test.ts",
+      "observed": "Tests 1 passed (1)"
+    }
+  ],
+  "testExempt": false,
+  "findings": {
+    "received": [
+      "r0-1"
+    ],
+    "covered": [
+      "r0-1"
+    ]
+  },
+  "reconciled": [],
+  "preserved": []
+}
