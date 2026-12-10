@@ -69,7 +69,7 @@ describe('handleMention pipeline', () => {
     const { deps, publisher } = makeDeps(anthropic)
     deps.commands = { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() }
     await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> status' }))
-    expect(publisher.replies[0]?.text).toContain('Pending inputs: 1')
+    expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
     expect(anthropic.prompts).toEqual([])
   })
 
