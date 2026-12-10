@@ -62,11 +62,12 @@ describe('triage integration — mention → triage → reply', () => {
     expect(publisher.replies[0]?.text).toContain("haven't created one")
   })
 
-  it('bypasses triage for a `run <skill>:` command — model is never asked (AC-3)', async () => {
+  it('bypasses triage for an unwired `run <skill>:` command — one notice, model never asked (AC-3)', async () => {
     const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
     const { deliver, publisher } = wire(anthropic)
     await deliver(makeMentionEvent({ ts: '12.1', text: '<@U_BOT> run refine: #13' }))
-    expect(publisher.replies).toEqual([])
+    expect(publisher.replies).toHaveLength(1)
+    expect(publisher.replies[0]?.text.length).toBeGreaterThan(0)
     expect(anthropic.prompts).toEqual([])
   })
 })
