@@ -71,17 +71,36 @@ interface Conversation {
   channelId: string
   threadTs: string
   eventId: string
+  /** Author of the live event. */
+  authorId: string
+  /** Slack ts of the live event: context only lists inputs sent before it. */
+  eventTs: string
 }
 
-/** Prepend a conversation's earlier inputs (registration order) to the prompt; none ⇒ unchanged. */
+/** Slack ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
+const tsKey = (ts: string): [number, number] => {
+  const [s = '0', u = '0'] = ts.split('.')
+  return [Number(s), Number(u.padEnd(6, '0'))]
+}
+const sentBefore = (a: { eventTs?: string; eventId: string }, conv: Conversation): boolean => {
+  const [as, au] = tsKey(a.eventTs ?? '0')
+  const [bs, bu] = tsKey(conv.eventTs)
+  return as !== bs ? as < bs : au !== bu ? au < bu : a.eventId < conv.eventId
+}
+
+/** Author tag shown to the model; untagged when the author is unknown (legacy rows). */
+const tagged = (authorId: string | undefined, text: string): string =>
+  authorId === undefined || authorId === '' ? text : `<@${authorId}>: ${text}`
+
+/** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
 function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
   const prior = deps.inputs
-    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: CONTEXT_LIMIT + 1 })
-    .filter(i => i.eventId !== conv.eventId)
+    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: Number.MAX_SAFE_INTEGER })
+    .filter(i => sentBefore(i, conv))
     .slice(-CONTEXT_LIMIT)
-    .map(i => stripMention(i.text, deps.config.slack.botUserId))
+    .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
   if (prior.length === 0) return prompt
-  return `Earlier in this conversation:\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${prompt}`
+  return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
 }
 
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
@@ -189,8 +208,11 @@ export async function handleMention(
     eventId: event.eventId,
     threadTs,
     text: event.text,
+    authorId: event.userId,
+    eventTs: event.ts,
   })
   if (!isNew) return
+  deps.inputs.lease(event)
   if (event.hasAttachments === true) {
     await deps.publisher.publishInThread({
       channelId: event.channelId,
@@ -199,7 +221,8 @@ export async function handleMention(
     })
   }
   await processMention(deps, event, threadTs)
-  deps.inputs.markProcessed(event)
+  deps.inputs.consume(event)
+  deps.inputs.complete(event)
 }
 
 async function processMention(
@@ -228,6 +251,8 @@ async function processMention(
     channelId: event.channelId,
     threadTs,
     eventId: event.eventId,
+    authorId: event.userId,
+    eventTs: event.ts,
   }
   const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return
