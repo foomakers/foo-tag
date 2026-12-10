@@ -27,6 +27,21 @@ export const MIGRATIONS: readonly string[] = [
      created_at TEXT NOT NULL DEFAULT (datetime('now')),
      UNIQUE (team_id, channel_id, event_id)
    )`,
+  // Connector availability + durable queue. Same DDL as @learnn/connectors' CONNECTOR_MIGRATIONS
+  // (shared cannot import connectors); idempotent, so both may run.
+  `CREATE TABLE IF NOT EXISTS connector_state (
+     connector TEXT PRIMARY KEY,
+     status TEXT NOT NULL,
+     reason TEXT,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  `CREATE TABLE IF NOT EXISTS connector_queue (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     connector TEXT NOT NULL,
+     payload TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'queued',
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
 ]
 
 export function runMigrations(db: Db): void {

@@ -10,7 +10,12 @@ import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
-import type { ConnectorStateStore } from '@learnn/connectors'
+import {
+  probeAndResume,
+  type ConnectorNotice,
+  type ConnectorStateStore,
+  type WorkQueue,
+} from '@learnn/connectors'
 import {
   parseSkillCommand,
   resolveRun,
@@ -20,6 +25,7 @@ import {
   presentStatus,
   type InputStore,
   presentSkillUnavailable,
+  presentConnectorNotice,
 } from '@learnn/collaboration'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
@@ -69,6 +75,8 @@ export interface SkillCommandDeps {
   readonly logger: Logger
   /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
+  /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
+  readonly connectors?: { readonly state: ConnectorStateStore; readonly queue: WorkQueue }
 }
 
 /**
@@ -156,14 +164,68 @@ async function postIfBlocked(
  * is excluded from the pending count (it is not a pending input of its own).
  */
 export async function postStatus(
-  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher'>,
+  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'connectors'>,
   ctx: SkillCommandContext,
 ): Promise<void> {
   const pending = Math.max(
     0,
     deps.inputs.pendingCount(ctx.channelId, ctx.threadTs) - (ctx.registered ? 1 : 0),
   )
-  await post(deps, ctx, presentStatus({ repo: ctx.repo, channelId: ctx.channelId, pending }))
+  const connectors = deps.connectors?.state.list().map(c => ({
+    name: c.connector,
+    status: c.status,
+    ...(c.reason ? { reason: c.reason } : {}),
+    queued: deps.connectors?.queue.depth(c.connector) ?? 0,
+  }))
+  await post(
+    deps,
+    ctx,
+    presentStatus({
+      repo: ctx.repo,
+      channelId: ctx.channelId,
+      pending,
+      ...(connectors ? { connectors } : {}),
+    }),
+  )
+}
+
+/** Bind connector notices to thread posting (fire-and-forget; a failed post is swallowed). */
+export function makeConnectorNotifier(
+  publisher: SlackPublisher,
+  target: { channelId: string; threadTs: string },
+): (notice: ConnectorNotice) => void {
+  return notice => {
+    void publisher
+      .publishInThread({ ...target, text: presentConnectorNotice(notice) })
+      .catch(() => undefined)
+  }
+}
+
+export interface ConnectorRecoveryDeps {
+  readonly state: ConnectorStateStore
+  readonly queue: WorkQueue
+  readonly handler: (payload: string) => Promise<void | 'blocked'>
+  readonly notify: (notice: ConnectorNotice) => void
+  readonly probe: () => Promise<unknown>
+  readonly intervalMs: number
+}
+
+/** Probe unavailable connectors on an interval (revoked ones are skipped by probeAndResume). */
+export function startConnectorRecovery(deps: ConnectorRecoveryDeps): { stop(): void } {
+  let running = false
+  const timer = setInterval(() => {
+    if (running) return
+    running = true
+    void (async () => {
+      for (const c of deps.state.list()) {
+        if (c.status !== 'unavailable') continue
+        await probeAndResume(c.connector, deps.probe, deps).catch(() => undefined)
+      }
+    })().finally(() => {
+      running = false
+    })
+  }, deps.intervalMs)
+  return { stop: () => clearInterval(timer) }
 }
 
 function listText(skills: SkillSet): string {

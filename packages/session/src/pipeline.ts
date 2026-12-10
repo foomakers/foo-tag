@@ -1,5 +1,10 @@
 import type { AppConfig, Logger } from '@learnn/shared'
-import type { GitHubBacklogApi, RepoRef } from '@learnn/connectors'
+import type {
+  ConnectorStateStore,
+  GitHubBacklogApi,
+  RepoRef,
+  WorkQueue,
+} from '@learnn/connectors'
 import {
   isBoundChannel,
   parseSkillCommand,
@@ -34,6 +39,8 @@ export interface MentionPipelineDeps {
   backlog: GitHubBacklogApi
   logger: Logger
   /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
+  /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
+  connectors?: { state: ConnectorStateStore; queue: WorkQueue }
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
@@ -109,7 +116,9 @@ async function routeCommand(
   if (deps.commands !== undefined) {
     return handleSkillCommand(
       {
+        ...(deps.connectors ? { connectorState: deps.connectors.state } : {}),
         ...deps.commands,
+        ...(deps.connectors ? { connectors: deps.connectors } : {}),
         inputs: deps.inputs,
         publisher: deps.publisher,
         botName: deps.config.slack.botName,
@@ -123,7 +132,14 @@ async function routeCommand(
   if (command === null) return false
   // Unwired: no SkillSet/executor. status is answered; skills/run get a none-available notice.
   if (command.kind === 'status') {
-    await postStatus({ inputs: deps.inputs, publisher: deps.publisher }, ctx)
+    await postStatus(
+      {
+        inputs: deps.inputs,
+        publisher: deps.publisher,
+        ...(deps.connectors ? { connectors: deps.connectors } : {}),
+      },
+      ctx,
+    )
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
