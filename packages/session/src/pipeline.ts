@@ -66,7 +66,7 @@ interface Conversation {
 /** Prepend a conversation's earlier inputs (registration order) to the prompt; none ⇒ unchanged. */
 function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
   const prior = deps.inputs
-    .readConversation({ ...conv, limit: CONTEXT_LIMIT + 1 })
+    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: CONTEXT_LIMIT + 1 })
     .filter(i => i.eventId !== conv.eventId)
     .slice(-CONTEXT_LIMIT)
     .map(i => stripMention(i.text, deps.config.slack.botUserId))

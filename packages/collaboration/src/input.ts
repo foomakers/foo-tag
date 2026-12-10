@@ -21,6 +21,8 @@ export interface ConversationQuery {
   threadTs: string
   /** Max inputs returned (the most recent ones). */
   limit: number
+  /** When set, only inputs registered before this event (same team/channel) are returned. */
+  beforeEventId?: string
 }
 
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
@@ -49,9 +51,20 @@ export class SqliteInputStore implements InputStore {
       .prepare(
         `SELECT team_id, channel_id, event_id, thread_ts, text FROM inputs
          WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+           AND (? IS NULL OR id < COALESCE(
+             (SELECT id FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?), 9223372036854775807))
          ORDER BY id DESC LIMIT ?`,
       )
-      .all(q.teamId, q.channelId, q.threadTs, Math.max(0, q.limit)) as {
+      .all(
+        q.teamId,
+        q.channelId,
+        q.threadTs,
+        q.beforeEventId ?? null,
+        q.teamId,
+        q.channelId,
+        q.beforeEventId ?? null,
+        Math.max(0, q.limit),
+      ) as {
       team_id: string
       channel_id: string
       event_id: string
