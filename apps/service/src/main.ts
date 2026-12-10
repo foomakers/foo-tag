@@ -38,7 +38,9 @@ function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
   const check = <T>(r: ConnectorRead<T>): T => {
     if (r.ok) return r.value
     const m = /^HTTP (\d+)$/.exec(r.detail ?? '')
-    throw m ? new ConnectorError(Number(m[1])) : new Error(r.detail ?? 'connector unavailable')
+    throw m
+      ? new ConnectorError(Number(m[1]), r.retryAfter)
+      : new Error(r.detail ?? 'connector unavailable')
   }
   return {
     listIssues: async (repo, f) => ({ ok: true, value: check(await raw.listIssues(repo, f)) }),
