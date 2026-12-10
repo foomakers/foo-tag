@@ -1,4 +1,5 @@
-import { rm } from 'node:fs/promises'
+import { chmod, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
 import type { MountResolver } from '../managed-agents/provider.js'
 import type {
@@ -54,7 +55,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
-    const dispose = () => rm(workspaceDir, { recursive: true, force: true })
+    const dispose = () => disposeWorkspace(workspaceDir)
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
       container = await this.deps.lifecycle.start({
@@ -188,5 +189,23 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const state = this.jobs.get(jobId)
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
+  }
+}
+
+async function makeWritable(dir: string): Promise<void> {
+  await chmod(dir, 0o700).catch(() => undefined)
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  for (const e of entries) {
+    if (e.isDirectory()) await makeWritable(join(dir, e.name))
+  }
+}
+
+/** Best-effort: an agent-made undeletable entry must never crash the coordinator. */
+async function disposeWorkspace(dir: string): Promise<void> {
+  try {
+    await makeWritable(dir)
+    await rm(dir, { recursive: true, force: true })
+  } catch (e) {
+    console.error(`docker-pi: workspace disposal failed for ${dir}`, e)
   }
 }
