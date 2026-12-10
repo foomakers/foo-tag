@@ -1,0 +1,132 @@
+{
+  "$meta": {
+    "pr": "72",
+    "phase": "r2-g1",
+    "base": "d471bc3f959500e33f2b15173fa79df53e1237b0",
+    "trailer": "Pair-RED-Snapshot: pr=72; phase=r2-g1; base=d471bc3f959500e33f2b15173fa79df53e1237b0; manifest=.pair/red-snapshots/pr-72-r2-g1.json",
+    "artifacts": [
+      "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "phase": "r2-g1",
+  "inputHead": "d471bc3f959500e33f2b15173fa79df53e1237b0",
+  "sourceOfTruth": "packages/execution/src/credential-proxy/mcp-server.ts requestListener: the handler runs in `void (async()=>{...})()` with no rejection guard; pipeline.authenticate/audit (AuditSink.record) may throw. Required: fail-closed 5xx reply, connection closed, no key, no unhandled rejection.",
+  "inventory": [
+    {
+      "id": "r1-8",
+      "producer": "mcp-server.ts requestListener 'end' handler (void async) over createMcpHandler/pipeline.authenticate -> AuditSink.record",
+      "inputs": "POST /mcp; handler method/path in {tools/list forged bearer -> pipeline.authenticate, tools/call forged bearer -> pipeline.call, tools/call unknown tool valid capability -> pipeline.rejectGrant}; AuditSink.record throws",
+      "representations": [
+        "mcp-server.ts",
+        "SqliteAuditSink (audit-sqlite.ts)",
+        "HTTP response",
+        "process unhandledRejection"
+      ],
+      "consumers": [
+        "cloudflared tunnel clients (Managed Agents sessions)",
+        "process stability"
+      ],
+      "classes": [
+        "handler rejects (audit sink throws) on each of the 3 audit-reaching paths => 5xx, connection: close, no hang, no unhandledRejection, upstream untouched",
+        "healthy sink on each path => rejection audited (401/rejected-auth, 401/rejected-auth, rejected-grant), upstream untouched (controls)"
+      ],
+      "interactions": [
+        "auth failure x audit failure: the rejection path itself audits, so the audit failure must be contained, not propagated"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "credential-proxy MCP transport error containment (mcp-server.ts requestListener)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/execution/src/credential-proxy/mcp-server.ts",
+      "packages/execution/src/credential-proxy/pipeline.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "W-1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "serveMcp, throwing audit sink; POST tools/list forged bearer (pipeline.authenticate); unhandledRejection listener",
+      "oracle": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts :: witness: tools/list forged bearer + throwing audit sink => 5xx answered, connection closed, no unhandled rejection, upstream untouched",
+      "file": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts",
+      "expected": "5xx within 1.5s, connection: close, body without key, no unhandledRejection, upstream.calls empty",
+      "covers": [
+        "r1-8"
+      ]
+    },
+    {
+      "id": "W-2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "serveMcp, throwing audit sink; POST tools/call forged bearer (pipeline.call rejected-auth); unhandledRejection listener",
+      "oracle": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts :: witness: tools/call forged bearer + throwing audit sink => 5xx answered, connection closed, no unhandled rejection, upstream untouched",
+      "file": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts",
+      "expected": "5xx within 1.5s, connection: close, body without key, no unhandledRejection, upstream.calls empty",
+      "covers": [
+        "r1-8"
+      ]
+    },
+    {
+      "id": "W-3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "serveMcp, throwing audit sink; POST tools/call unknown tool, valid capability (pipeline.rejectGrant); unhandledRejection listener",
+      "oracle": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts :: witness: tools/call unknown tool, valid capability + throwing audit sink => 5xx answered, connection closed, no unhandled rejection, upstream untouched",
+      "file": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts",
+      "expected": "5xx within 1.5s, connection: close, body without key, no unhandledRejection, upstream.calls empty",
+      "covers": [
+        "r1-8"
+      ]
+    },
+    {
+      "id": "C-1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "same request (tools/list forged bearer), healthy InMemoryAuditSink",
+      "oracle": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts :: control: tools/list forged bearer + healthy audit sink => answered and the rejection is audited",
+      "file": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts",
+      "expected": "status <500, audit outcomes ['rejected-auth'], upstream.calls empty",
+      "covers": [
+        "r1-8"
+      ]
+    },
+    {
+      "id": "C-2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "same request (tools/call forged bearer), healthy InMemoryAuditSink",
+      "oracle": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts :: control: tools/call forged bearer + healthy audit sink => answered and the rejection is audited",
+      "file": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts",
+      "expected": "status <500, audit outcomes ['rejected-auth'], upstream.calls empty",
+      "covers": [
+        "r1-8"
+      ]
+    },
+    {
+      "id": "C-3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "same request (tools/call unknown tool, valid capability), healthy InMemoryAuditSink",
+      "oracle": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts :: control: tools/call unknown tool, valid capability + healthy audit sink => answered and the rejection is audited",
+      "file": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts",
+      "expected": "status <500, audit outcomes ['rejected-grant'], upstream.calls empty",
+      "covers": [
+        "r1-8"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/credential-proxy/mcp-audit-failure.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:8416a574119e51c104947e20258133a573d70e1baa405f8a650c90ae67098bd0",
+      "command": "pnpm --dir packages/execution exec vitest run src/credential-proxy/mcp-audit-failure.test.ts",
+      "observed": "3 failed | 3 passed: W-1,W-2,W-3 AssertionError expected 'no-response' to be undefined (no reply within 1.5s); C-1..C-3 pass"
+    }
+  ],
+  "testExempt": false
+}
