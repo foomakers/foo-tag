@@ -1,6 +1,12 @@
 import { ZodError } from 'zod'
-import { loadConfig, openDbReadOnly, MIGRATIONS, type AppConfig, type Db } from '@learnn/shared'
-import { INTEGRITY_MIGRATIONS } from '@learnn/integrity'
+import {
+  loadConfig,
+  openDbReadOnly,
+  tableColumns,
+  MIGRATIONS,
+  type AppConfig,
+  type Db,
+} from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
 
 export type Boot<T> = { value: T; check: Check } | { value?: undefined; check: Check }
@@ -21,7 +27,14 @@ export function bootstrapConfig(env: NodeJS.ProcessEnv): Boot<AppConfig> {
 /** Open the DB read-only; an absent or unopenable file is reported, not thrown. */
 export function bootstrapDb(path: string): Boot<Db> {
   try {
-    return { value: openDbReadOnly(path), check: pass('database', `opened ${path} read-only`) }
+    const db = openDbReadOnly(path)
+    try {
+      db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()
+    } catch (err) {
+      db.close()
+      throw err
+    }
+    return { value: db, check: pass('database', `opened ${path} read-only`) }
   } catch (err) {
     const cause = err instanceof Error ? err.message : String(err)
     return { check: fail('database', `cannot open ${path}: ${cause}`) }
@@ -30,7 +43,10 @@ export function bootstrapDb(path: string): Boot<Db> {
 
 const TABLE = /CREATE TABLE IF NOT EXISTS (\w+)/
 
-/** Read-only drift check: every table the migrations create must exist. */
+/**
+ * Read-only drift check against what the service applies at startup: every shared
+ * MIGRATIONS table plus the `inputs.processed` column (SqliteInputStore).
+ */
 export function migrationsCurrent(db: Db): Check {
   try {
     const have = new Set(
@@ -40,9 +56,11 @@ export function migrationsCurrent(db: Db): Check {
         }[]
       ).map(r => r.name),
     )
-    const missing = [...MIGRATIONS, ...INTEGRITY_MIGRATIONS]
-      .map(sql => TABLE.exec(sql)?.[1])
-      .filter((t): t is string => t !== undefined && !have.has(t))
+    const missing = MIGRATIONS.map(sql => TABLE.exec(sql)?.[1]).filter(
+      (t): t is string => t !== undefined && !have.has(t),
+    )
+    if (have.has('inputs') && !tableColumns(db, 'inputs').includes('processed'))
+      missing.push('inputs.processed')
     return missing.length === 0
       ? pass('migrations', 'current')
       : fail(
