@@ -52,9 +52,35 @@ async function backlogReply(deps: MentionPipelineDeps, prompt: string): Promise<
   )
 }
 
+/** Most recent prior inputs of a conversation included as context (bounds prompt growth). */
+export const CONTEXT_LIMIT = 10
+
+/** The conversation a mention belongs to, and the live event (excluded from its own context). */
+interface Conversation {
+  teamId: string
+  channelId: string
+  threadTs: string
+  eventId: string
+}
+
+/** Prepend a conversation's earlier inputs (registration order) to the prompt; none ⇒ unchanged. */
+function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
+  const prior = deps.inputs
+    .readConversation({ ...conv, limit: CONTEXT_LIMIT + 1 })
+    .filter(i => i.eventId !== conv.eventId)
+    .slice(-CONTEXT_LIMIT)
+    .map(i => stripMention(i.text, deps.config.slack.botUserId))
+  if (prior.length === 0) return prompt
+  return `Earlier in this conversation:\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${prompt}`
+}
+
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
-async function answerText(deps: MentionPipelineDeps, prompt: string): Promise<string | null> {
-  const result = await generateReply(deps.anthropic, prompt)
+async function answerText(
+  deps: MentionPipelineDeps,
+  conv: Conversation,
+  prompt: string,
+): Promise<string | null> {
+  const result = await generateReply(deps.anthropic, withContext(deps, conv, prompt))
   return result.ok ? result.text : null
 }
 
@@ -62,6 +88,7 @@ async function answerText(deps: MentionPipelineDeps, prompt: string): Promise<st
 async function replyFor(
   deps: MentionPipelineDeps,
   outcome: TriageOutcome,
+  conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
   const botName = deps.config.slack.botName
@@ -75,11 +102,11 @@ async function replyFor(
     case 'notice':
       return presentError(botName)
     case 'answer': {
-      const answer = await answerText(deps, prompt)
+      const answer = await answerText(deps, conv, prompt)
       return answer === null ? presentError(botName) : presentAnswer(answer)
     }
     case 'mixed': {
-      const answer = await answerText(deps, prompt)
+      const answer = await answerText(deps, conv, prompt)
       return answer === null ? presentError(botName) : presentMixed(answer, outcome.deferred)
     }
   }
@@ -121,7 +148,13 @@ export async function handleMention(
     eventId: event.eventId,
   })
 
-  const text = await replyFor(deps, outcome, prompt)
+  const conv = {
+    teamId: event.teamId,
+    channelId: event.channelId,
+    threadTs,
+    eventId: event.eventId,
+  }
+  const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }

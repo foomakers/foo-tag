@@ -14,9 +14,20 @@ export interface RegisterResult {
   isNew: boolean
 }
 
+/** Identifies one conversation (thread) and bounds how many inputs a read returns. */
+export interface ConversationQuery {
+  teamId: string
+  channelId: string
+  threadTs: string
+  /** Max inputs returned (the most recent ones). */
+  limit: number
+}
+
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
 export interface InputStore {
   register(input: InputCandidate): RegisterResult
+  /** A conversation's registered inputs, oldest→newest, bounded to the most recent `limit`. */
+  readConversation(query: ConversationQuery): InputCandidate[]
 }
 
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
@@ -31,6 +42,29 @@ export class SqliteInputStore implements InputStore {
       )
       .run(input.teamId, input.channelId, input.eventId, input.threadTs, input.text)
     return { isNew: result.changes === 1 }
+  }
+
+  readConversation(q: ConversationQuery): InputCandidate[] {
+    const rows = this.db
+      .prepare(
+        `SELECT team_id, channel_id, event_id, thread_ts, text FROM inputs
+         WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+         ORDER BY id DESC LIMIT ?`,
+      )
+      .all(q.teamId, q.channelId, q.threadTs, Math.max(0, q.limit)) as {
+      team_id: string
+      channel_id: string
+      event_id: string
+      thread_ts: string
+      text: string
+    }[]
+    return rows.reverse().map(r => ({
+      teamId: r.team_id,
+      channelId: r.channel_id,
+      eventId: r.event_id,
+      threadTs: r.thread_ts,
+      text: r.text,
+    }))
   }
 
   count(): number {
