@@ -13,6 +13,7 @@ import {
   type InputStore,
 } from '@learnn/collaboration'
 import {
+  isNote,
   replyThreadTs,
   stripMention,
   type SlackMessageEvent,
@@ -141,6 +142,7 @@ export async function handleMention(
   event: SlackMessageEvent,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
+  if (isNote(event.text, deps.config.slack.botUserId)) return
   const threadTs = replyThreadTs(event)
   const { isNew } = deps.inputs.register({
     teamId: event.teamId,
