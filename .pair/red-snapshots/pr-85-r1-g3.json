@@ -1,0 +1,134 @@
+{
+  "$meta": {
+    "pr": "85",
+    "phase": "r1-g3",
+    "base": "ec13706c47a5a173550344121cce979bee4b6992",
+    "trailer": "Pair-RED-Snapshot: pr=85; phase=r1-g3; base=ec13706c47a5a173550344121cce979bee4b6992; manifest=.pair/red-snapshots/pr-85-r1-g3.json",
+    "artifacts": [
+      "packages/session/src/__tests__/skill-revoked-connector.red.test.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r0-4",
+      "producer": "handleSkillCommand (packages/session/src/skills/dispatch.ts) consulting ConnectorStateStore.isBlocked/get (packages/connectors/src/state/connector-state.ts) via an optional deps.connectorState seam",
+      "inputs": [
+        "run <skill> with frontmatter.connectors",
+        "connector_state rows: revoked | transient-timeout | available | absent"
+      ],
+      "representations": [
+        "connector_state table",
+        "SkillRunInvocation to executor",
+        "thread reply text"
+      ],
+      "consumers": [
+        "executor.run",
+        "publisher.publishInThread"
+      ],
+      "classes": [
+        "declared connector revoked -> blocked, reply names reason",
+        "one of several declared blocked -> blocked, names it",
+        "declared transient-timeout -> blocked",
+        "declared available -> runs",
+        "undeclared connector revoked -> runs",
+        "recovered connector -> runs"
+      ],
+      "interactions": [
+        "multi-connector declaration x per-connector state"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "session",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/skills/dispatch.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r0-4.W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "connectors [github], github revoked",
+      "oracle": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts r0-4.W1",
+      "file": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts",
+      "expected": "executor calls 0; one reply naming github and revoked",
+      "covers": [
+        "r0-4"
+      ]
+    },
+    {
+      "id": "r0-4.W2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "connectors [github,slack], slack revoked",
+      "oracle": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts r0-4.W2",
+      "file": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts",
+      "expected": "executor calls 0; reply names slack",
+      "covers": [
+        "r0-4"
+      ]
+    },
+    {
+      "id": "r0-4.W3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "connectors [github], github transient-timeout",
+      "oracle": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts r0-4.W3",
+      "file": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts",
+      "expected": "executor calls 0; one reply naming github",
+      "covers": [
+        "r0-4"
+      ]
+    },
+    {
+      "id": "r0-4.C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "connectors [github], available",
+      "oracle": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts r0-4.C1",
+      "file": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts",
+      "expected": "executor calls 1",
+      "covers": [
+        "r0-4"
+      ]
+    },
+    {
+      "id": "r0-4.C2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "connectors [github], slack revoked (undeclared)",
+      "oracle": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts r0-4.C2",
+      "file": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts",
+      "expected": "executor calls 1",
+      "covers": [
+        "r0-4"
+      ]
+    },
+    {
+      "id": "r0-4.C3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "github revoked then markAvailable",
+      "oracle": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts r0-4.C3",
+      "file": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts",
+      "expected": "executor calls 1",
+      "covers": [
+        "r0-4"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/skill-revoked-connector.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:3016f2000bb4e0902f09d7df20cb2bda9a0e53bf29a9a828abb46d2b674a21c5",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/skill-revoked-connector.red.test.ts",
+      "observed": "3 failed | 3 passed: W1-W3 executor invoked once, expected 0"
+    }
+  ],
+  "testExempt": false,
+  "sourceOfTruth": "AC-4 (revoked connector: its skills are blocked) — ConnectorStateStore.isBlocked"
+}
