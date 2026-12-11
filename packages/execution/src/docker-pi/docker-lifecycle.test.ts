@@ -35,7 +35,7 @@ describe('DockerLifecycle', () => {
     const vols = buildCreateArgs(spec).flatMap((a, i, all) =>
       a === '--volume' ? [all[i + 1]] : [],
     )
-    expect(vols).toEqual(['/data/jobs/j1:/workspace:rw', '/run/cred.sock:/run/cred.sock'])
+    expect(vols).toEqual(['/data/jobs/j1:/workspace:rw', '/run/cred.sock:/run/cred.sock:ro'])
   })
 
   it('fails closed when Docker is unavailable: nothing created', async () => {
@@ -65,6 +65,9 @@ describe('DockerLifecycle', () => {
     ['memory limit', { memoryBytes: 0 }],
     ['pids limit', { pidsLimit: 0 }],
     ['cpu limit', { nanoCpus: 0 }],
+    ['missing mounts', { binds: [] }],
+    ['wrong user', { user: 'root:root' }],
+    ['weakened memory limit', { memoryBytes: ISOLATION_PROFILE.memoryBytes * 2 }],
     ['extra mount', { binds: ['/var/run/docker.sock:/var/run/docker.sock'] }],
     ['secret env', { env: ['ANTHROPIC_API_KEY=x'] }],
   ])('fails closed and reaps when the self-test finds %s', async (_name, patch) => {

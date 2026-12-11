@@ -81,6 +81,13 @@ export class FailClosedError extends Error {
 
 const DOCKER_SOCKET = /docker\.sock/
 
+function expectedBinds(spec: ContainerSpec): string[] {
+  return [
+    `${spec.workspaceDir}:${ISOLATION_PROFILE.workspaceMount}:rw`,
+    ...spec.sockets.map(s => `${s.hostPath}:${s.containerPath}:ro`),
+  ]
+}
+
 /** `docker create` argv for a spec under the ADR-003 profile. */
 export function buildCreateArgs(spec: ContainerSpec): string[] {
   const p = ISOLATION_PROFILE
@@ -108,9 +115,7 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     `HOME=${p.home}`,
     '--workdir',
     p.workspaceMount,
-    '--volume',
-    `${spec.workspaceDir}:${p.workspaceMount}:rw`,
-    ...spec.sockets.flatMap(s => ['--volume', `${s.hostPath}:${s.containerPath}`]),
+    ...expectedBinds(spec).flatMap(bind => ['--volume', bind]),
     spec.image,
     ...spec.command,
   ]
@@ -118,16 +123,10 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
 
 const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i
 
-const isRoot = (user: string): boolean => user === '' || user === 'root' || /^0(:|$)/.test(user)
-
 function mountViolations(spec: ContainerSpec, binds: readonly string[]): string[] {
-  const allowed = new Set([
-    `${spec.workspaceDir}:${ISOLATION_PROFILE.workspaceMount}:rw`,
-    ...spec.sockets.map(s => `${s.hostPath}:${s.containerPath}`),
-  ])
-  return binds
-    .filter(b => !allowed.has(b) || DOCKER_SOCKET.test(b))
-    .map(b => `unexpected-mount=${b}`)
+  const expected = expectedBinds(spec)
+  if (binds.length === expected.length && expected.every(b => binds.includes(b))) return []
+  return [`mounts expected=${JSON.stringify(expected)} actual=${JSON.stringify(binds)}`]
 }
 
 /** Violations of the ADR-003 profile in a created container (empty = passes). */
@@ -136,12 +135,12 @@ export function profileViolations(spec: ContainerSpec, c: ContainerInspect): str
   const checks: Array<[boolean, string]> = [
     [c.networkMode !== p.network, `network=${c.networkMode}`],
     [!c.readonlyRootfs, 'rootfs-writable'],
-    [isRoot(c.user), `user=${c.user || 'root'}`],
+    [c.user !== p.user, `user=${c.user || 'root'}`],
     [!c.capDrop.includes(p.capDrop), 'caps-not-dropped'],
     [!c.securityOpt.includes(p.securityOpt), 'no-new-privileges-missing'],
-    [c.memoryBytes <= 0, 'no-memory-limit'],
-    [c.pidsLimit <= 0, 'no-pids-limit'],
-    [c.nanoCpus <= 0, 'no-cpu-limit'],
+    [c.memoryBytes !== p.memoryBytes, 'no-memory-limit'],
+    [c.pidsLimit !== p.pidsLimit, 'no-pids-limit'],
+    [c.nanoCpus !== p.cpus * 1e9, 'no-cpu-limit'],
     [c.env.some(e => SECRET_ENV.test(e.split('=')[0] ?? '')), 'secret-in-env'],
   ]
   return [...checks.filter(([bad]) => bad).map(([, why]) => why), ...mountViolations(spec, c.binds)]

@@ -36,8 +36,8 @@ describe('docker-pi: no key / socket reaches the container', () => {
     const vols = args.flatMap((a, i) => (a === '--volume' ? [args[i + 1]!] : []))
     expect(vols).toEqual([
       '/data/job:/workspace:rw',
-      '/run/cred.sock:/run/cred.sock',
-      '/run/model.sock:/run/model.sock',
+      '/run/cred.sock:/run/cred.sock:ro',
+      '/run/model.sock:/run/model.sock:ro',
     ])
     expect(args.join(' ')).not.toContain('docker.sock')
     expect(args).not.toContain('--privileged')
