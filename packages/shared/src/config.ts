@@ -7,6 +7,10 @@ import { z } from 'zod'
 export const DEFAULT_MIN_DISK_BYTES = 1024 ** 3
 export const DEFAULT_MIN_MEMORY_BYTES = 512 * 1024 ** 2
 
+const admissionBytes = z
+  .union([z.number(), z.string().trim().min(1)])
+  .pipe(z.coerce.number<string | number>().int().nonnegative())
+
 export const configSchema = z.object({
   slack: z.object({
     botToken: z.string().min(1),
@@ -34,8 +38,8 @@ export const configSchema = z.object({
   /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
   admission: z
     .object({
-      minDiskBytes: z.coerce.number().int().nonnegative().default(DEFAULT_MIN_DISK_BYTES),
-      minMemoryBytes: z.coerce.number().int().nonnegative().default(DEFAULT_MIN_MEMORY_BYTES),
+      minDiskBytes: admissionBytes.default(DEFAULT_MIN_DISK_BYTES),
+      minMemoryBytes: admissionBytes.default(DEFAULT_MIN_MEMORY_BYTES),
     })
     .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
 })

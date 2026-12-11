@@ -46,6 +46,16 @@ describe('loadConfig', () => {
     expect(cfg.admission).toEqual({ minDiskBytes: 10, minMemoryBytes: 20 })
   })
 
+  it.each([
+    ['ADMISSION_MIN_DISK_BYTES', 'minDiskBytes'],
+    ['ADMISSION_MIN_MEMORY_BYTES', 'minMemoryBytes'],
+  ])('rejects empty or whitespace-only %s but accepts an explicit zero', (key, field) => {
+    for (const blank of ['', ' \t ']) {
+      expect(() => loadConfig({ ...validEnv, [key]: blank })).toThrowError(new RegExp(field))
+    }
+    expect(loadConfig({ ...validEnv, [key]: '0' }).admission).toHaveProperty(field, 0)
+  })
+
   it('rejects an invalid admission threshold', () => {
     expect(() => loadConfig({ ...validEnv, ADMISSION_MIN_DISK_BYTES: '-1' })).toThrowError(
       /minDiskBytes/,
