@@ -242,7 +242,18 @@ it.each([
   expect(records.map(record => record.obj)).toContainEqual(
     expect.objectContaining({ event: 'triage.decision', outcome: route, eventId: body.event_id }),
   )
-  if (route === 'bypass') expect(post).not.toHaveBeenCalled()
+  if (route === 'bypass') {
+    expect(complete).not.toHaveBeenCalled()
+    expect(post.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          channel: bound,
+          thread_ts: mention.thread_ts,
+          text: expect.stringContaining("isn't available"),
+        }),
+      ],
+    ])
+  }
   expect(rows(bound)).toEqual({ raw: 1, inputs: 1 })
   expect(add.mock.calls).toEqual([[eyes]])
   expect(await add.mock.results[0]!.value).toEqual({ raw: 1, inputs: 1 })
