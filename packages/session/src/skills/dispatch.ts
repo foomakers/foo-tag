@@ -45,6 +45,11 @@ export interface SkillRunInvocation {
   readonly grants: SkillGrants
 }
 
+interface SkillMetrics {
+  timings?: SessionTimings | undefined
+  activity?: PilotActivity | undefined
+}
+
 /** The outcome of a skill run, reported in the thread. */
 export interface SkillRunResult {
   readonly status: 'completed' | 'stopped' | 'failed'
@@ -56,7 +61,7 @@ export interface SkillRunResult {
  * model/triage surface — a `run` command never reaches the classifier.
  */
 export interface SkillExecutor {
-  run(invocation: SkillRunInvocation): Promise<SkillRunResult>
+  run(invocation: SkillRunInvocation, metrics?: SkillMetrics): Promise<SkillRunResult>
 }
 
 export interface SkillCommandContext {
@@ -67,7 +72,7 @@ export interface SkillCommandContext {
   readonly registered?: boolean
 }
 
-export interface SkillCommandDeps {
+export interface SkillCommandDeps extends SkillMetrics {
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
   readonly executor: SkillExecutor
@@ -125,20 +130,25 @@ export async function handleSkillCommand(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
-  const result = await deps.executor.run({
-    channelId: ctx.channelId,
-    repo: ctx.repo,
-    skill: skill.name,
-    input: command.input,
-    grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
-  })
+  const result = await deps.executor.run(
+    {
+      channelId: ctx.channelId,
+      repo: ctx.repo,
+      skill: skill.name,
+      input: command.input,
+      grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
+    },
+    { timings: deps.timings, activity: deps.activity },
+  )
 
-  const text2 =
-    result.status === 'failed' || result.output.trim() === ''
-      ? presentError(deps.botName)
-      : presentAnswer(result.output)
-  await post(deps, ctx, text2)
+  await post(deps, ctx, presentSkillResult(deps.botName, result))
   return true
+}
+
+function presentSkillResult(botName: string, result: SkillRunResult): string {
+  return result.status === 'failed' || result.output.trim() === ''
+    ? presentError(botName)
+    : presentAnswer(result.output)
 }
 
 /** Post the reason and return true when a declared connector is unavailable (AC-4). */
@@ -266,30 +276,28 @@ export class SandboxSkillExecutor implements SkillExecutor {
   constructor(
     private readonly provider: SandboxProvider,
     private readonly buildPrompt: (invocation: SkillRunInvocation) => string = defaultSkillPrompt,
-    private readonly timings?: SessionTimings,
-    private readonly activity?: PilotActivity,
   ) {}
 
-  private async start(invocation: SkillRunInvocation) {
-    const startedMs = this.timings?.now() ?? Date.now()
+  private async start(invocation: SkillRunInvocation, { timings, activity }: SkillMetrics) {
+    const startedMs = timings?.now() ?? Date.now()
     const job = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
     })
-    this.activity?.useSkill(invocation.repo, invocation.skill)
-    this.timings?.capture(job.jobId, 'ready', startedMs)
+    activity?.useSkill(invocation.repo, invocation.skill)
+    timings?.capture(job.jobId, 'ready', startedMs)
     return job
   }
 
-  async run(invocation: SkillRunInvocation): Promise<SkillRunResult> {
-    const job = await this.start(invocation)
+  async run(invocation: SkillRunInvocation, metrics: SkillMetrics = {}): Promise<SkillRunResult> {
+    const job = await this.start(invocation, metrics)
     if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
     for await (const event of this.provider.events(job.jobId)) {
       if (event.type === 'completed' || event.type === 'stopped') break
     }
     const result = await this.provider.result(job.jobId)
-    if (result.status === 'completed') this.activity?.completeJob(job.jobId)
+    if (result.status === 'completed') metrics.activity?.completeJob(job.jobId)
     return { status: result.status, output: result.output }
   }
 }

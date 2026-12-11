@@ -160,6 +160,8 @@ async function routeCommand(
       {
         ...(deps.connectors ? { connectorState: deps.connectors.state } : {}),
         ...deps.commands,
+        timings: deps.timings,
+        activity: deps.activity,
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
         inputs: deps.inputs,
         publisher: deps.publisher,

@@ -4,6 +4,7 @@ import { parseSkillCommand } from './skill-command.js'
 
 /** A thread message as ingestion sees it (raw text, mention markup included). */
 export interface ThreadMessage {
+  teamId?: string
   channelId: string
   threadTs: string
   userId: string
@@ -51,7 +52,11 @@ export async function ingestThreadMessage(
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs)
   if (jobId === undefined) return 'direct'
   const first = deps.pending.listPending(jobId).length === 0
-  deps.pending.append(jobId, prompt)
+  deps.pending.append(
+    jobId,
+    prompt,
+    message.teamId ? { ...message, teamId: message.teamId } : undefined,
+  )
   // One coalesced notice per run: only the input that starts the queue is announced.
   if (first)
     await deps.publisher.publishInThread({

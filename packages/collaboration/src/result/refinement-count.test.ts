@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import { openTestDb } from '@learnn/shared/test-utils'
+import { SqlitePendingInputs } from '../pending-input.js'
+import { ingestThreadMessage } from '../queue-input.js'
 import { SqliteInputStore } from '../input.js'
 import { FakeResultPublisher } from '../test-utils/fake-slack-publisher.js'
 import { buildFinalResult } from './result-builder.js'
@@ -38,7 +40,16 @@ it('counts distinct authors at verified issue-update publication, once per refin
   add('a', '2')
   add('b', '3', 'other-team')
   await publish('single')
-  add('b', '4')
+  const pending = new SqlitePendingInputs(db)
+  const ingest = {
+    pending,
+    runs: { activeJobId: () => 'job' },
+    isAuthorized: () => true,
+    botUserId: 'bot',
+    publisher: { publishInThread: async () => {} },
+  }
+  await ingestThreadMessage(ingest, { ...thread, userId: 'b', text: 'revise the criteria' })
+  pending.takePending('job')
   await publish('single')
   await publish('read', false)
   expect(readCollaborativeRefinements(db)).toBe(0)

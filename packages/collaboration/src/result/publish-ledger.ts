@@ -1,3 +1,4 @@
+import { QUEUED_PARTICIPANTS_SCHEMA } from '../participants.js'
 import type { ConversationKey } from '../input.js'
 import { tableColumns, type Db } from '@learnn/shared'
 
@@ -22,6 +23,7 @@ export const PUBLISH_LEDGER_MIGRATION = `CREATE TABLE IF NOT EXISTS published_re
 /** Apply the ledger schema to an open database. */
 export function runPublishLedgerMigration(db: Db): void {
   db.exec(PUBLISH_LEDGER_MIGRATION)
+  db.exec(QUEUED_PARTICIPANTS_SCHEMA)
   db.exec(`CREATE TABLE IF NOT EXISTS collaborative_refinements (
     team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
     PRIMARY KEY (team_id, channel_id, thread_ts))`)
@@ -52,11 +54,16 @@ export class SqlitePublishLedger implements PublishLedger {
       this.db
         .prepare(
           `INSERT OR IGNORE INTO collaborative_refinements
-        SELECT team_id, channel_id, thread_ts FROM inputs
-        WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND author_id <> ''
-        GROUP BY team_id, channel_id, thread_ts HAVING COUNT(DISTINCT author_id) > 1`,
+        SELECT @teamId, @channelId, @threadTs WHERE (
+          SELECT COUNT(*) FROM (
+            SELECT author_id FROM inputs
+              WHERE team_id = @teamId AND channel_id = @channelId AND thread_ts = @threadTs AND author_id <> ''
+            UNION SELECT author_id FROM queued_participants
+              WHERE team_id = @teamId AND channel_id = @channelId AND thread_ts = @threadTs
+          )
+        ) > 1`,
         )
-        .run(refinement.teamId, refinement.channelId, refinement.threadTs)
+        .run({ ...refinement })
     })()
   }
 }
