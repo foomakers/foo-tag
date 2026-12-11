@@ -380,6 +380,9 @@ importers:
 
   packages/execution:
     dependencies:
+      '@anthropic-ai/sdk':
+        specifier: 'catalog:'
+        version: 1.3.0(zod@4.6.7)
       '@learnn/connectors':
         specifier: workspace:*
         version: link:../connectors
