@@ -2,6 +2,8 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { Admission } from '@learnn/session'
+import { RunTracker } from '@learnn/execution'
 import { openDb, runMigrations } from '@learnn/shared'
 import { runIntegrityMigrations } from '@learnn/integrity'
 import { SqliteInputStore } from '@learnn/collaboration'
@@ -178,7 +180,8 @@ describe('agent doctor', () => {
 
 describe('agent status', () => {
   it('missing read-models degrade to "not available" and exit 0', async () => {
-    const r = await run(['status'], deps(envFor(tmpDb()), okFetch))
+    const path = tmpDb(db => db.exec('DROP TABLE admission_status'))
+    const r = await run(['status'], deps(envFor(path), okFetch))
     expect(r.code).toBe(0)
     expect(r.output).toContain('queue depth: 0')
     expect(r.output).toContain('active runs: not available')
@@ -188,6 +191,7 @@ describe('agent status', () => {
   })
   it('prints seeded values', async () => {
     const path = tmpDb(db => {
+      db.exec('DROP TABLE admission_status') // legacy runs read-model
       db.exec(
         `INSERT INTO inputs (team_id, channel_id, event_id, thread_ts, text) VALUES ('T','C','e1','1','hi')`,
       )
@@ -225,6 +229,54 @@ describe('agent status', () => {
     })
     const r = await run(['status'], deps(envFor(path), okFetch))
     expect(r.output).toContain('queued runs: 3')
+  })
+  it('reports zero active and queued skill runs on a fresh migrated database', async () => {
+    const result = await run(['status'], deps(envFor(tmpDb())))
+    expect(result.output.split('\n')).toEqual(
+      expect.arrayContaining(['active runs: 0', 'queued runs: 0']),
+    )
+  })
+  it('reads active skill slots and queued jobs throughout admission on a migrated database', async () => {
+    const path = tmpDb()
+    const db = openDb(path)
+    const holds = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>()
+    const tracker = new RunTracker()
+    const admission = new Admission({
+      db,
+      tracker,
+      cap: 1,
+      limits: { minDiskBytes: 1, minMemoryBytes: 1 },
+      resources: () => ({ freeDiskBytes: 2, freeMemoryBytes: 2 }),
+      start: ({ ref }) => {
+        const hold = Promise.withResolvers<void>()
+        holds.set(ref, hold)
+        return hold.promise
+      },
+    })
+    const check = async (active: number, queued: number) => {
+      const result = await run(['status'], deps(envFor(path)))
+      expect(result.code).toBe(0)
+      expect(result.output.split('\n')).toEqual(
+        expect.arrayContaining([`active runs: ${active}`, `queued runs: ${queued}`]),
+      )
+    }
+    try {
+      admission.submit({ ref: 'coordinator', kind: 'coordinator', payload: {} })
+      const first = admission.submit({ ref: 'first', kind: 'skill', payload: {} })
+      if (first.kind !== 'started') throw new Error('expected immediate start')
+      expect(admission.submit({ ref: 'next', kind: 'skill', payload: {} }).kind).toBe('queued')
+      await check(1, 1)
+      holds.get('first')!.resolve()
+      await first.done
+      await check(1, 0)
+      holds.get('next')!.reject(new Error('executor failed'))
+      await new Promise(resolve => setImmediate(resolve))
+      await check(0, 0)
+      holds.get('coordinator')!.resolve()
+      await new Promise(resolve => setImmediate(resolve))
+    } finally {
+      db.close()
+    }
   })
   it('missing DB or config is reported with non-zero exit', async () => {
     expect((await run(['status'], deps(envFor('/nonexistent/x.db')))).code).toBe(1)

@@ -53,6 +53,10 @@ export class Admission<P> {
 
   constructor(private readonly deps: AdmissionDeps<P>) {
     this.cap = deps.cap ?? SKILL_RUN_CAP
+    const gauge = deps.db.prepare(
+      'INSERT OR REPLACE INTO admission_status (id, active_skills) VALUES (1, ?)',
+    )
+    deps.tracker.onSkillCount(active => gauge.run(active))
   }
 
   submit(job: AdmissionJob<P>): AdmissionOutcome {
@@ -62,7 +66,7 @@ export class Admission<P> {
       return { kind: 'refused' }
     }
     if (job.kind === 'coordinator' || (this.queuedCount() === 0 && this.hasSlot())) {
-      return { kind: 'started', done: this.launch(job.kind, job, false) }
+      return { kind: 'started', done: this.launch(job, false, this.deps.tracker.begin(job.kind)) }
     }
     const { lastInsertRowid } = this.deps.db
       .prepare('INSERT INTO queued_jobs (job_ref, payload) VALUES (?, ?)')
@@ -77,12 +81,14 @@ export class Admission<P> {
         const row = this.deps.db
           .prepare('SELECT seq, job_ref, payload FROM queued_jobs ORDER BY seq LIMIT 1')
           .get() as { seq: number; job_ref: string; payload: string } | undefined
-        if (row) this.deps.db.prepare('DELETE FROM queued_jobs WHERE seq = ?').run(row.seq)
-        return row
+        if (!row) return
+        const job = { ref: row.job_ref, payload: JSON.parse(row.payload) as P }
+        this.deps.db.prepare('DELETE FROM queued_jobs WHERE seq = ?').run(row.seq)
+        return { job, release: this.deps.tracker.begin('skill') }
       })()
       if (!head) return
-      const job = { ref: head.job_ref, payload: JSON.parse(head.payload) as P }
-      this.launch('skill', job, true).catch((err: unknown) => {
+      const { job, release } = head
+      this.launch(job, true, release).catch((err: unknown) => {
         const logger = this.deps.logger ?? createLogger()
         logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
       })
@@ -120,11 +126,10 @@ export class Admission<P> {
   }
 
   private launch(
-    kind: RunKind,
     job: { ref: string; payload: P },
     fromQueue: boolean,
+    release: () => void,
   ): Promise<void> {
-    const release = this.deps.tracker.begin(kind)
     const start = async () => this.deps.start(job, fromQueue)
     return start().finally(() => {
       release()

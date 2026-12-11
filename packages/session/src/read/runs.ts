@@ -24,6 +24,16 @@ export function readBudgetConsumption(db: Db): Readable<number> {
   })
 }
 
+/** Skill slots in use by the scheduler. A fresh migrated database has no active slots. */
+export function readActiveSkillRuns(db: Db): Readable<number> {
+  return readIfPresent(db, 'admission_status', ['active_skills'], () => {
+    const row = db.prepare('SELECT active_skills FROM admission_status WHERE id = 1').get() as
+      | { active_skills: number }
+      | undefined
+    return row?.active_skills ?? 0
+  })
+}
+
 /** Jobs waiting in the admission FIFO queue. Unavailable until the queue table exists. */
 export function readQueuedJobs(db: Db): Readable<number> {
   return readIfPresent(db, 'queued_jobs', ['seq'], () => {

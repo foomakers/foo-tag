@@ -46,6 +46,7 @@ export {
   readRunCounts,
   readBudgetConsumption,
   readQueuedJobs,
+  readActiveSkillRuns,
   type RunCounts,
 } from './read/runs.js'
 export { composeNextRunInput } from './next-run-input.js'

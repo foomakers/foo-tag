@@ -14,16 +14,29 @@ export class RunTracker {
   private skill = 0
   private coordinator = 0
 
+  private publishSkillCount?: (active: number) => void
+
+  /** Publish the current gauge on scheduler startup and on every skill-slot change. */
+  onSkillCount(publish: (active: number) => void): void {
+    publish(this.skill)
+    this.publishSkillCount = publish
+  }
+
+  private setSkillCount(active: number): void {
+    this.publishSkillCount?.(active)
+    this.skill = active
+  }
+
   /** Register an active run; the returned release is idempotent. */
   begin(kind: RunKind): () => void {
-    if (kind === 'skill') this.skill += 1
+    if (kind === 'skill') this.setSkillCount(this.skill + 1)
     else this.coordinator += 1
     let released = false
     return () => {
       if (released) return
-      released = true
-      if (kind === 'skill') this.skill -= 1
+      if (kind === 'skill') this.setSkillCount(this.skill - 1)
       else this.coordinator -= 1
+      released = true
     }
   }
 

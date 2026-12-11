@@ -41,6 +41,11 @@ export const MIGRATIONS: readonly string[] = [
      payload TEXT NOT NULL,
      enqueued_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
+  // The single scheduler publishes its live skill-slot count for read-only clients.
+  `CREATE TABLE IF NOT EXISTS admission_status (
+     id INTEGER PRIMARY KEY CHECK (id = 1),
+     active_skills INTEGER NOT NULL CHECK (active_skills >= 0)
+   )`,
   // Connector availability + durable queue. Same DDL as @learnn/connectors' CONNECTOR_MIGRATIONS
   // (shared cannot import connectors); idempotent, so both may run.
   `CREATE TABLE IF NOT EXISTS connector_state (
