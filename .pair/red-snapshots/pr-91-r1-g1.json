@@ -1,0 +1,333 @@
+{
+  "$meta": {
+    "pr": "91",
+    "phase": "r1-g1",
+    "base": "6480b284a65682126bafe229caade271e0e7f999",
+    "trailer": "Pair-RED-Snapshot: pr=91; phase=r1-g1; base=6480b284a65682126bafe229caade271e0e7f999; manifest=.pair/red-snapshots/pr-91-r1-g1.json",
+    "artifacts": [
+      "packages/execution/src/docker-pi/lease-cleanup.test.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "repair",
+  "inputHead": "6480b284a65682126bafe229caade271e0e7f999",
+  "sourceOfTruth": "r0-review-phase/r0-1 and r1-g1-red-verify attempt 1",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "DockerPiSandboxProvider.startJob, stop, pump and reap",
+      "inputs": [
+        "ModelLease.open/close outcomes",
+        "launch, prompt, RPC termination and abort timing"
+      ],
+      "representations": [
+        "provider.ts",
+        "memoized closing promise in model-proxy/run.ts"
+      ],
+      "consumers": [
+        "startJob/stop callers",
+        "events and result readers",
+        "workspace filesystem and Node rejection handler"
+      ],
+      "classes": [
+        "no lease",
+        "launch before or after create",
+        "first prompt throws",
+        "normal settlement",
+        "aborted settlement",
+        "failed RPC outcome",
+        "abort without reply",
+        "throwing abort write",
+        "close fulfills or rejects"
+      ],
+      "interactions": [
+        "startup stage × ownership × close outcome",
+        "running or stopping × settled, aborted or failed × close outcome",
+        "abort delivery × open stream × deadline × close outcome"
+      ]
+    },
+    {
+      "id": "r1-g1-contract-hash",
+      "producer": "cycle-state.mjs hash",
+      "inputs": [
+        "attempt-2 contract"
+      ],
+      "representations": [
+        "embedded digest",
+        "published handoff",
+        "validate dispatch"
+      ],
+      "consumers": [
+        "red-verify Step 1"
+      ],
+      "classes": [
+        "canonical digest equality"
+      ],
+      "interactions": [
+        "published bytes × handoff × dispatch"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "DockerPiSandboxProvider",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/execution/src/docker-pi/provider.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r0-1-open-control",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Lease acquisition rejects",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t open-control",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "Original open error, workspace removed, no close call.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-launch-start",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Real DockerLifecycle.start creates a container, then attach throws. Close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t launch-start",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "Exact startup error, lease close invoked, created ID removed, workspace gone.",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "Inspect, isolation checks, synchronous activation and attach share the post-create catch that removes the ID before propagating to startJob. Before create returns there is no ID to remove. Both enter the same startJob lease/workspace catch."
+    },
+    {
+      "id": "r0-1-prompt-start",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "First prompt throws after attach",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t prompt-start",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "Original prompt error, container and workspace removed.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-settle-exit",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Running, normal settlement, close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t settle-exit",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "Completed once with echo: go, disposed, no unhandled rejection, diagnostic includes injected lease close E_417.",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "The same memoized rejection reaches cleanup on each acquired-lease path."
+    },
+    {
+      "id": "r0-1-crash-exit",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "RPC stream ends before settlement",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t crash-exit",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "Failed result with prior output, no completed event or unhandled rejection.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-stop-exit",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Stopping, aborted acknowledgement with the clock held at 316 of 317 ms. Close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t stop-exit",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "Close started at abort write, container live before reply, stop resolves before deadline, stopped once with prior output, disposed without unhandled rejection.",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "The RPC reply and deadline are independently controlled."
+    },
+    {
+      "id": "r0-1-timeout-exit",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Abort never settles before the stop timeout",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t timeout-exit",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "Forced stop resolves, one stopped event, output preserved, no unhandled rejection.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-close-control",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Successful memoized close on the 11 matching startup, terminal and stop inputs.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t close-control",
+      "oracle": "Real provider, temporary workspace, fake Docker runtime and process rejection listener",
+      "expected": "11 passing cases preserve startup error or job result, disposal and quiet diagnostics.",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "Each successful control runs the same path and oracle as its rejecting counterpart, changing only close settlement."
+    },
+    {
+      "id": "r0-1-terminal-outcomes",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Running, unsolicited aborted settlement, close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t aborted-exit",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Failed with prior output, no completed or stopped event, disposal, reported E_417 and zero unhandled rejections.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "pump-cleanup",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Running, command rejection, close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t rejected-exit",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Failed with prior output and no terminal success event, resources disposed, E_417 reported and contained.",
+      "covers": [
+        "r0-1"
+      ],
+      "rationale": "PiRpcAdapter.events emits failed for unsuccessful response, model error at non-aborted settlement, EOF or iterator exception. The provider consumes only type, never reason. EOF and rejected response exercise this boundary."
+    },
+    {
+      "id": "r0-1-stop-normal",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Stopping, normal RPC settlement before deadline, close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t stop-exit.settle",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Close precedes abort, stop resolves with the clock held, stopped once with prior output, disposal and reported, contained E_417.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r0-1-stop-failed",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Stopping, failed RPC outcome before deadline, close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t stop-exit.rejected",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Close precedes abort, stop resolves with the clock held, stopped once with prior output, disposal and reported, contained E_417.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "stop-revocation",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Abort write throws and RPC stream stays open, close rejects.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t timeout-exit.throws",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Close precedes abort. Container remains live through 316 ms. At 317 ms stop resolves, emits stopped once, keeps output, disposes and contains E_417.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "startup-cleanup",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Successful close on both startup catches.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t close-control.*-start",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Original startup error object, acquired lease closed, created ID and workspace removed, no failure report.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "cleanup-reporting",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Normal completion with successful close.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t close-control.settle-exit",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Completed with prior output and disposal. No cleanup-failure report.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "successful-close",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Successful close after failed RPC outcomes and during acknowledged or forced stops.",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts -t close-control",
+      "oracle": "Provider events/result, close spy, fake runtime, workspace and process rejection listener.",
+      "expected": "Failed or stopped according to state, prior output preserved, every stop resolves, workspace and container removed, quiet diagnostics.",
+      "covers": [
+        "r0-1"
+      ]
+    },
+    {
+      "id": "r1-g1-contract-hash",
+      "kind": "boundary",
+      "baseline": "pass",
+      "condition": "Attempt 2 published",
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "command": "node /Users/gianlucacarucci5/projects/learnn-tag/.claude/skills/pair-workflow-red-spec/scripts/cycle-state.mjs hash --file /Users/gianlucacarucci5/projects/learnn-tag/.pair/working/runs/story-26/26/r1-g1-red-contract.attempt-2.json",
+      "oracle": "Compare CLI digest to embedded contractHash, published handoff and resolved next.contract.hash.",
+      "expected": "All four digests agree.",
+      "covers": [
+        "r1-g1-contract-hash"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/docker-pi/lease-cleanup.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:b02b6417fcd18898d77cc760b1125b90c0faad17c7d39c363752d03333540734",
+      "command": "pnpm --filter @learnn/execution exec vitest run src/docker-pi/lease-cleanup.test.ts",
+      "observed": "11 failed, 12 passed. Close masked both startup errors and left the launch workspace. Four running terminal cases observed unhandled E_417. Five stops rejected with E_417. No matching diagnostic was captured."
+    }
+  ],
+  "testExempt": false,
+  "changedRows": [
+    "r0-1-launch-start",
+    "r0-1-settle-exit",
+    "r0-1-stop-exit",
+    "r0-1-close-control",
+    "r0-1-terminal-outcomes",
+    "pump-cleanup",
+    "r0-1-stop-normal",
+    "r0-1-stop-failed",
+    "stop-revocation",
+    "startup-cleanup",
+    "cleanup-reporting",
+    "successful-close",
+    "r1-g1-contract-hash"
+  ],
+  "contractHash": "sha256:7ee4c056630004ee11e3b71076eb936bfbae5f973f06b99efd06791c8c9c1865"
+}
