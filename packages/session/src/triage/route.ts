@@ -12,7 +12,7 @@ export type TriageOutcome =
   | { kind: 'bypass' }
   | { kind: 'clarify' }
   | { kind: 'answer' }
-  | { kind: 'sandbox-needed'; deferred: string }
+  | { kind: 'sandbox-needed'; deferred: string; deferOnly?: true }
   | { kind: 'mixed'; deferred: string }
   | { kind: 'notice' }
 
@@ -50,7 +50,11 @@ async function decide(anthropic: AnthropicClient, text: string): Promise<TriageO
     case 'answerable':
       return { kind: 'answer' }
     case 'needs-sandbox':
-      return { kind: 'sandbox-needed', deferred: classification.deferred }
+      return {
+        kind: 'sandbox-needed',
+        deferred: classification.deferred,
+        ...(classification.confidence === 'low' && { deferOnly: true as const }),
+      }
     case 'mixed':
       return { kind: 'mixed', deferred: classification.deferred }
     case 'error':

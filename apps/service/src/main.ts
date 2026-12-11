@@ -20,6 +20,8 @@ import {
   type SlackPublisher,
 } from '@learnn/slack'
 import { answerBacklog, handleMention, parseRepo, RealAnthropicClient } from '@learnn/session'
+import { configuredProvider } from './sandbox.js'
+import { publishCompletedRun } from './sandbox-result.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -161,24 +163,28 @@ export async function main(): Promise<void> {
 
   const refs: Refs = {}
   const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
-  const dispatch = async (event: SlackMessageEvent): Promise<void> => {
-    if (!refs.publisher) return
-    refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
+  const provider = configuredProvider(config)
+  const publishCompleted = publishCompletedRun(db)
+  const mentionDeps = { config, inputs, anthropic, backlog: resilientApi, logger, connectors }
+  const dispatch = async (
+    event: SlackMessageEvent,
+    acknowledge?: () => Promise<void>,
+  ): Promise<void> => {
     await handleMention(
       {
-        config,
-        inputs,
-        anthropic,
-        publisher: refs.publisher,
-        backlog: resilientApi,
-        logger,
-        connectors,
+        ...mentionDeps,
+        publisher: slack.publisher,
+        sandbox: { provider, progress: slack.progress, logger, publishCompleted },
       },
       event,
+      () => {
+        refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
+        return acknowledge?.()
+      },
     )
   }
 
-  const slack = createSlackApp({ config, rawEvents, process: dispatch })
+  const slack = createSlackApp({ config, rawEvents, logger, process: dispatch })
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

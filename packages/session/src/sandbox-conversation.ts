@@ -1,5 +1,5 @@
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider, StartJobRequest } from '@learnn/execution'
+import type { SandboxProvider, SandboxResult, StartJobRequest } from '@learnn/execution'
 import {
   CoalescedProgress,
   presentSessionNotReady,
@@ -11,7 +11,12 @@ import {
 
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
-  readonly provider: SandboxProvider
+  readonly provider: SandboxProvider | ((channelId: string) => SandboxProvider)
+  readonly publishCompleted?: (
+    result: SandboxResult,
+    target: ProgressTarget,
+    progress: CoalescedProgress,
+  ) => Promise<void>
   /** The one coalesced progress message the agent's output renders into. */
   readonly progress: ProgressSink
   readonly logger: Logger
@@ -44,9 +49,10 @@ function detailOf(error: unknown): string {
  * session's own stream (AC-4); a dropped/failed session gets a clear notice.
  */
 async function streamToProgress(
-  deps: SandboxConversationDeps,
+  deps: SandboxConversationDeps & { provider: SandboxProvider },
   jobId: string,
   progress: CoalescedProgress,
+  target: ProgressTarget,
 ): Promise<void> {
   for await (const event of deps.provider.events(jobId)) {
     if (event.type === 'output') await progress.append(event.text)
@@ -55,16 +61,20 @@ async function streamToProgress(
   if (result.status === 'failed') {
     deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())
+  } else if (result.status === 'stopped') {
+    await progress.note('Sandbox run stopped.')
+  } else if (deps.publishCompleted) {
+    await deps.publishCompleted(result, target, progress)
   }
 }
 
 async function sendMessage(
-  deps: SandboxConversationDeps,
+  provider: SandboxProvider,
   jobId: string,
   text: string,
 ): Promise<SendOutcome> {
   try {
-    await deps.provider.sendInput(jobId, text)
+    await provider.sendInput(jobId, text)
     return { ok: true }
   } catch {
     return { ok: false, notice: presentSessionNotReady() }
@@ -81,23 +91,49 @@ export async function openSandboxConversation(
   deps: SandboxConversationDeps,
   request: StartJobRequest,
   target: ProgressTarget,
+  beforeFeedback?: Promise<void>,
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
-  try {
-    const job = await deps.provider.startJob(request)
-    const done = streamToProgress(deps, job.jobId, progress)
-    return {
-      ok: true,
-      conversation: {
-        jobId: job.jobId,
-        send: (text: string) => sendMessage(deps, job.jobId, text),
-        done,
-      },
-    }
-  } catch (error) {
-    const notice = presentSessionOpenFailed(detailOf(error))
+  const openFailed = async (reason: unknown): Promise<OpenOutcome> => {
+    const notice = presentSessionOpenFailed(detailOf(reason))
     deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
+    await beforeFeedback
     await progress.note(notice)
     return { ok: false, notice }
+  }
+  let provider: SandboxProvider
+  try {
+    provider =
+      typeof deps.provider === 'function' ? deps.provider(request.channelId) : deps.provider
+  } catch (error) {
+    return openFailed(error)
+  }
+  const [job, feedback] = await Promise.allSettled([
+    provider.startJob(request),
+    beforeFeedback?.then(() => progress.note('Starting sandbox session…')),
+  ])
+  if (job.status === 'rejected') {
+    if (feedback.status === 'rejected') throw feedback.reason
+    return openFailed(job.reason)
+  }
+  const { jobId } = job.value
+  const stopAfterFailure = async (error: unknown): Promise<never> => {
+    try {
+      await provider.stop(jobId)
+    } catch {
+      deps.logger.error({ jobId }, 'could not stop sandbox after progress failure')
+    }
+    throw error
+  }
+  if (feedback.status === 'rejected') return stopAfterFailure(feedback.reason)
+  return {
+    ok: true,
+    conversation: {
+      jobId,
+      send: text => sendMessage(provider, jobId, text),
+      done: streamToProgress({ ...deps, provider }, jobId, progress, target).catch(
+        stopAfterFailure,
+      ),
+    },
   }
 }
