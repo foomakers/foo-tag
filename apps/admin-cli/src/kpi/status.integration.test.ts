@@ -4,7 +4,33 @@ import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
 import { openDb } from '@learnn/shared'
 import { PilotActivity, SessionTimings } from '@learnn/session'
+import {
+  SqliteInputStore,
+  SqlitePublishLedger,
+  runPublishLedgerMigration,
+} from '@learnn/collaboration'
+import { renderPilotKpis } from './render.js'
 import { run } from '../index.js'
+
+it('renders a closed multi-author refinement and switches sample labels at five observations', () => {
+  const db = openDb(':memory:')
+  try {
+    const thread = { teamId: 'T', channelId: 'C', threadTs: 'thread' }
+    const inputs = new SqliteInputStore(db)
+    for (const id of ['one', 'two'])
+      inputs.register({ ...thread, eventId: id, authorId: id, text: 'work' })
+    runPublishLedgerMigration(db)
+    new SqlitePublishLedger(db).record('closed', thread)
+    const timing = new SessionTimings(db, () => 6000)
+    for (const id of ['1', '2', '3', '4']) timing.capture(id, 'progress', 4000)
+    expect(renderPilotKpis(db)).toContain('Collaborative refinements: 1 (target >=5)')
+    expect(renderPilotKpis(db)).toContain('First progress p95: 2 s, n=4, low sample')
+    timing.capture('5', 'progress', 3000)
+    expect(renderPilotKpis(db)).toContain('First progress p95: 3 s, n=5 (target <=15 s)')
+  } finally {
+    db.close()
+  }
+})
 
 it('reads persisted pilot measurements and isolates a broken metric from the operational status', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pilot-'))
