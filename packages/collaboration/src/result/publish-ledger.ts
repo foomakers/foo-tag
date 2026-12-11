@@ -1,4 +1,5 @@
-import type { Db } from '@learnn/shared'
+import type { ConversationKey } from '../input.js'
+import { tableColumns, type Db } from '@learnn/shared'
 
 /**
  * The post-once ledger: a run's final result is accepted once (collaboration
@@ -9,7 +10,7 @@ export interface PublishLedger {
   /** True when the run's result was already published. */
   has(runId: string): boolean
   /** Record the run as published (idempotent). */
-  record(runId: string): void
+  record(runId: string, refinement?: ConversationKey): void
 }
 
 /** Owns its own table; applied idempotently so `:memory:` tests match production. */
@@ -21,6 +22,14 @@ export const PUBLISH_LEDGER_MIGRATION = `CREATE TABLE IF NOT EXISTS published_re
 /** Apply the ledger schema to an open database. */
 export function runPublishLedgerMigration(db: Db): void {
   db.exec(PUBLISH_LEDGER_MIGRATION)
+  db.exec(`CREATE TABLE IF NOT EXISTS collaborative_refinements (
+    team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
+    PRIMARY KEY (team_id, channel_id, thread_ts))`)
+}
+
+export function readCollaborativeRefinements(db: Db): number {
+  if (!tableColumns(db, 'collaborative_refinements').length) return 0
+  return db.prepare('SELECT COUNT(*) FROM collaborative_refinements').pluck().get() as number
 }
 
 /** SQLite-backed post-once ledger. */
@@ -34,7 +43,20 @@ export class SqlitePublishLedger implements PublishLedger {
     return row !== undefined
   }
 
-  record(runId: string): void {
-    this.db.prepare(`INSERT OR IGNORE INTO published_results (run_id) VALUES (?)`).run(runId)
+  record(runId: string, refinement?: ConversationKey): void {
+    this.db.transaction(() => {
+      const row = this.db
+        .prepare('INSERT OR IGNORE INTO published_results (run_id) VALUES (?)')
+        .run(runId)
+      if (!row.changes || !refinement) return
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO collaborative_refinements
+        SELECT team_id, channel_id, thread_ts FROM inputs
+        WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND author_id <> ''
+        GROUP BY team_id, channel_id, thread_ts HAVING COUNT(DISTINCT author_id) > 1`,
+        )
+        .run(refinement.teamId, refinement.channelId, refinement.threadTs)
+    })()
   }
 }

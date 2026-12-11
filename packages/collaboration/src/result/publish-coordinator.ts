@@ -20,6 +20,7 @@ export interface ResultSaver {
 
 /** What the single publish point needs for one run. */
 export interface PublishInput {
+  readonly teamId?: string
   readonly runId: string
   readonly channelId: string
   readonly threadTs: string
@@ -91,8 +92,18 @@ export async function publishFinalResult(
     return { status: 'publish-failed', reason }
   }
 
-  deps.ledger.record(input.runId)
+  deps.ledger.record(input.runId, updatedRefinement(input))
   return { status: 'published' }
+}
+
+function updatedRefinement(input: PublishInput) {
+  const { teamId, channelId, threadTs } = input
+  if (
+    teamId &&
+    input.result.writes.some(write => write.kind === 'refinement.issue-updated' && write.issue)
+  )
+    return { teamId, channelId, threadTs }
+  return undefined
 }
 
 /**
