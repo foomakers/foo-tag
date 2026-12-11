@@ -28,4 +28,3 @@ describe('running-container isolation checks', () => {
     },
   )
 })
-
