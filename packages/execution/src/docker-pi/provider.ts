@@ -33,7 +33,7 @@ export interface DockerPiProviderDeps {
 }
 
 interface JobState {
-  readonly lease: ModelLease
+  readonly closeLease: () => Promise<void>
   readonly containerId: string
   readonly dispose: () => Promise<void>
   readonly adapter: PiRpcAdapter
@@ -61,6 +61,8 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
     const dispose = () => disposeWorkspace(workspaceDir)
     let lease: ModelLease | undefined
+    let closing: Promise<void> | undefined
+    const closeLease = () => (closing ??= closeModelLease(lease))
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
       const modelLease = await this.deps.modelProxy.open()
@@ -75,17 +77,16 @@ export class DockerPiSandboxProvider implements SandboxProvider {
         id => modelLease.activate(id, request.run),
       )
     } catch (e) {
-      await lease?.close()
+      await closeLease()
       await dispose()
       throw e
     }
     const jobId = container.id
-    const adapter = new PiRpcAdapter(container.stdio)
     const state: JobState = {
-      lease,
+      closeLease,
       containerId: container.id,
       dispose,
-      adapter,
+      adapter: new PiRpcAdapter(container.stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       status: undefined,
@@ -95,7 +96,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
     try {
       state.events.push({ type: 'started', jobId })
-      adapter.prompt(request.prompt)
+      state.adapter.prompt(request.prompt)
       state.events.push({ type: 'input-received', jobId, text: request.prompt })
     } catch (e) {
       await this.reap(state)
@@ -121,7 +122,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const state = this.require(jobId)
     if (state.terminal || state.stopping) throw new Error(`job ${jobId} is not running`)
     state.stopping = true
-    const closing = state.lease.close()
+    void state.closeLease()
     try {
       state.adapter.abort()
     } catch {
@@ -137,7 +138,6 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     clearTimeout(timer)
     this.finish(jobId, state, 'stopped')
     await this.reap(state)
-    await closing
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -187,7 +187,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     try {
       await this.deps.lifecycle.stop(state.containerId)
     } finally {
-      await Promise.all([state.lease.close(), state.dispose()])
+      await Promise.all([state.closeLease(), state.dispose()])
     }
   }
 
@@ -195,6 +195,14 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const state = this.jobs.get(jobId)
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
+  }
+}
+
+async function closeModelLease(lease: ModelLease | undefined): Promise<void> {
+  try {
+    await lease?.close()
+  } catch (e) {
+    console.error('docker-pi: model lease cleanup failed', e)
   }
 }
 
