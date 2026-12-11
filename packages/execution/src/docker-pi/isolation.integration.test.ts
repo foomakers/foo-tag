@@ -1,0 +1,101 @@
+import { execFile } from 'node:child_process'
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { promisify } from 'node:util'
+import { expect, it } from 'vitest'
+import { DockerLifecycle } from './docker-lifecycle.js'
+import { NodeDockerRuntime } from './node-docker-runtime.js'
+import { DockerPiSandboxProvider } from './provider.js'
+
+const execFileAsync = promisify(execFile)
+const enabled = process.env['PI_ISOLATION_INTEGRATION'] === '1'
+
+// Gate B runs on the Docker host with PI_ISOLATION_INTEGRATION=1 and PI_IMAGE.
+// The RPC stand-in consumes stdin while the suite checks the running job.
+class IsolationRuntime extends NodeDockerRuntime {
+  override attach(id: string) {
+    return super.attach(id, ['node', '-e', 'process.stdin.resume()'])
+  }
+}
+
+it.skipIf(!enabled)(
+  'denies Internet, service SQLite and a sibling clone inside a started job',
+  async () => {
+    const image = process.env['PI_IMAGE']
+    if (!image) throw new Error('Gate B requires PI_IMAGE')
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gate-b-'))
+    const database = join(root, 'service.sqlite')
+    const workspace = join(root, 'job')
+    const other = join(root, 'other-job')
+    const sockets = ['credential', 'model'].map(name => ({
+      hostPath: join(root, name + '.sock'),
+      containerPath: '/run/' + name + '-proxy.sock',
+    }))
+    const servers = sockets.map(() => createServer())
+    const runtime = new IsolationRuntime(undefined, database)
+    const provider = new DockerPiSandboxProvider({
+      lifecycle: new DockerLifecycle(runtime),
+      image,
+      sockets,
+      resolveMount: async () => ({ commit: 'fixture', skills: [] }),
+      prepareWorkspace: async () => workspace,
+      stopTimeoutMs: 1,
+    })
+    let jobId: string | undefined
+    try {
+      await chmod(root, 0o755)
+      await mkdir(workspace)
+      await mkdir(other)
+      await writeFile(join(workspace, 'visible'), 'this job')
+      await writeFile(join(other, 'private'), 'another job')
+      const db = new DatabaseSync(database)
+      try {
+        db.exec('CREATE TABLE jobs (id INTEGER PRIMARY KEY)')
+      } finally {
+        db.close()
+      }
+      for (const [index, server] of servers.entries()) {
+        await new Promise<void>((ready, fail) => {
+          server.once('error', fail)
+          server.listen(sockets[index]!.hostPath, ready)
+        })
+      }
+      const start = performance.now()
+      const job = await provider.startJob({ channelId: 'C', repo: 'test/repo', prompt: 'hold' })
+      jobId = job.jobId
+      console.info(`Gate B job start: ${Math.round(performance.now() - start)} ms`)
+      const probe = async (script: string, ...args: string[]) =>
+        (
+          await execFileAsync('docker', ['exec', job.jobId, 'node', '-e', script, '--', ...args], {
+            timeout: 5000,
+          })
+        ).stdout.trim()
+      const read =
+        "try { console.log(require('node:fs').readFileSync(process.argv[1], 'utf8')) } catch (e) { console.log(e.code) }"
+      expect(await probe(read, '/workspace/visible')).toBe('this job')
+      for (const path of [database, join(other, 'private')]) {
+        expect(await probe(read, path)).toMatch(/^(ENOENT|EACCES)$/)
+      }
+      expect(
+        await probe(`
+      const s = require('node:net').connect(443, '1.1.1.1')
+      s.on('connect', () => { console.log('connected'); s.destroy() })
+      s.on('error', e => console.log(e.code))
+    `),
+      ).toMatch(/^(ENETUNREACH|EHOSTUNREACH)$/)
+    } finally {
+      try {
+        if (jobId) await provider.stop(jobId)
+      } finally {
+        for (const server of servers) {
+          if (server.listening) await new Promise<void>(done => server.close(() => done()))
+        }
+        await rm(root, { recursive: true, force: true })
+      }
+    }
+  },
+  60_000,
+)
