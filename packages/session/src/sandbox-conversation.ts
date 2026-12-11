@@ -9,6 +9,7 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 
+import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 
 export interface SandboxConversationDeps {
@@ -18,6 +19,7 @@ export interface SandboxConversationDeps {
   readonly progress: ProgressSink
   readonly logger: Logger
   readonly timings?: SessionTimings
+  readonly activity?: PilotActivity
 }
 
 /** Outcome of posting a thread message to a session as a session event. */
@@ -61,6 +63,7 @@ async function streamToProgress(
     }
   }
   const result = await deps.provider.result(jobId)
+  if (result.status === 'completed') deps.activity?.completeJob(jobId)
   if (result.status === 'failed') {
     deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())

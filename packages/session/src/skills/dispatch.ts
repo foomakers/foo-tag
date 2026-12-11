@@ -6,6 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
+import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
@@ -266,21 +267,29 @@ export class SandboxSkillExecutor implements SkillExecutor {
     private readonly provider: SandboxProvider,
     private readonly buildPrompt: (invocation: SkillRunInvocation) => string = defaultSkillPrompt,
     private readonly timings?: SessionTimings,
+    private readonly activity?: PilotActivity,
   ) {}
 
-  async run(invocation: SkillRunInvocation): Promise<SkillRunResult> {
+  private async start(invocation: SkillRunInvocation) {
     const startedMs = this.timings?.now() ?? Date.now()
     const job = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
     })
+    this.activity?.useSkill(invocation.repo, invocation.skill)
     this.timings?.capture(job.jobId, 'ready', startedMs)
+    return job
+  }
+
+  async run(invocation: SkillRunInvocation): Promise<SkillRunResult> {
+    const job = await this.start(invocation)
     if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
     for await (const event of this.provider.events(job.jobId)) {
       if (event.type === 'completed' || event.type === 'stopped') break
     }
     const result = await this.provider.result(job.jobId)
+    if (result.status === 'completed') this.activity?.completeJob(job.jobId)
     return { status: result.status, output: result.output }
   }
 }

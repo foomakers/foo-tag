@@ -24,6 +24,7 @@ import {
   handleMention,
   parseRepo,
   RealAnthropicClient,
+  PilotActivity,
   SessionTimings,
 } from '@learnn/session'
 
@@ -156,6 +157,7 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
+  const activity = new PilotActivity(db)
   const timings = new SessionTimings(db)
   const inputs = new SqliteInputStore(db)
   const rawEvents = new SqliteRawEventStore(db)
@@ -176,6 +178,7 @@ export async function main(): Promise<void> {
         config,
         inputs,
         timings,
+        activity,
         anthropic,
         publisher: refs.publisher,
         backlog: resilientApi,

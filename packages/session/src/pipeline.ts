@@ -1,3 +1,4 @@
+import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
@@ -22,7 +23,7 @@ import {
   type SlackPublisher,
 } from '@learnn/slack'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
-import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
+import { readBacklogAnswer, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 
@@ -35,6 +36,7 @@ export interface MentionPipelineDeps {
   backlog: GitHubBacklogApi
   logger: Logger
   timings?: SessionTimings
+  activity?: PilotActivity
   /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
@@ -52,8 +54,8 @@ export function parseRepo(repo: string): RepoRef {
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
-async function backlogReply(deps: MentionPipelineDeps, prompt: string): Promise<string> {
-  return answerBacklog(
+async function backlogReply(deps: MentionPipelineDeps, prompt: string) {
+  return readBacklogAnswer(
     {
       backlog: deps.backlog,
       repo: parseRepo(deps.config.channel.repo),
@@ -118,7 +120,7 @@ async function answerText(
 /** Turn a triage outcome into the thread-reply text (null = post nothing). */
 async function replyFor(
   deps: MentionPipelineDeps,
-  outcome: TriageOutcome,
+  outcome: Exclude<TriageOutcome, { kind: 'answer' }>,
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
@@ -132,10 +134,7 @@ async function replyFor(
       return presentSandboxNeeded(outcome.deferred)
     case 'notice':
       return presentError(botName)
-    case 'answer': {
-      const answer = await answerText(deps, conv, prompt)
-      return answer === null ? presentError(botName) : presentAnswer(answer)
-    }
+
     case 'mixed': {
       const answer = await answerText(deps, conv, prompt)
       return answer === null ? presentError(botName) : presentMixed(answer, outcome.deferred)
@@ -214,6 +213,7 @@ export async function handleMention(
     eventTs: event.ts,
   })
   if (!isNew) return
+  deps.activity?.mention(event.eventId)
   deps.inputs.lease(event)
   if (event.hasAttachments === true) {
     await deps.publisher.publishInThread({
@@ -243,17 +243,31 @@ async function processMention(
   threadTs: string,
 ): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await routeCommand(deps, event, threadTs, prompt)) return
+  if (await routeCommand(deps, event, threadTs, prompt)) {
+    const kind = parseSkillCommand(prompt)?.kind
+    if (kind === 'status' || kind === 'list') deps.activity?.answered(event.eventId)
+    return
+  }
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
       'triage decision',
     )
-    const text = await backlogReply(deps, prompt)
+    const { text, answered } = await backlogReply(deps, prompt)
     await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+    if (answered) deps.activity?.answered(event.eventId)
     return
   }
 
+  await postTriagedReply(deps, event, threadTs, prompt)
+}
+
+async function postTriagedReply(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+  prompt: string,
+): Promise<void> {
   const outcome = await triageMention({ anthropic: deps.anthropic, logger: deps.logger }, prompt, {
     eventId: event.eventId,
   })
@@ -265,6 +279,13 @@ async function processMention(
     eventId: event.eventId,
     authorId: event.userId,
     eventTs: event.ts,
+  }
+  if (outcome.kind === 'answer') {
+    const answer = await answerText(deps, conv, prompt)
+    const text = answer === null ? presentError(deps.config.slack.botName) : presentAnswer(answer)
+    await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+    if (answer !== null) deps.activity?.answered(event.eventId)
+    return
   }
   const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return
