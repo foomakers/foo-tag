@@ -133,3 +133,65 @@ it('fails closed with thread feedback when the selected provider is unavailable'
     vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))
   }
 })
+
+it('publishes the verified output on the progress timestamp before announcing completion', async () => {
+  terminal = { type: 'completed' }
+  const visible: string[] = []
+  edit.mockImplementation(async ({ text }) => {
+    if (
+      text === 'first second' &&
+      db.prepare("SELECT 1 FROM sqlite_master WHERE name='manifests'").get()
+    ) {
+      if (db.prepare('SELECT 1 FROM manifests WHERE run_id=? AND verified=1').get('job-19'))
+        visible.push('verified result')
+    }
+    if (/run complete/i.test(text)) visible.push('completion')
+    return {}
+  })
+  try {
+    await deliver()
+    expect(visible).toEqual(['verified result', 'completion'])
+    expect(post).toHaveBeenCalledOnce()
+    expect(edit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channel,
+        ts: anchor,
+        text: expect.stringMatching(/first second[\s\S]*run complete/i),
+      }),
+    )
+  } finally {
+    edit.mockReset()
+  }
+})
+
+it('announces a stopped run in the progress message', async () => {
+  terminal = { type: 'stopped' }
+  await deliver()
+  expect(post).toHaveBeenCalledOnce()
+  expect(edit).toHaveBeenLastCalledWith(
+    expect.objectContaining({ channel, ts: anchor, text: expect.stringMatching(/stopped/i) }),
+  )
+})
+
+it('keeps save failure on the progress message and withholds completion', async () => {
+  terminal = { type: 'completed' }
+  // Reject the verified save after streaming, including on the original broken entry.
+  open.mockImplementationOnce(async () => {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='manifests'").get()) {
+      db.exec(
+        "CREATE TEMP TRIGGER fail_verify BEFORE INSERT ON manifests BEGIN SELECT RAISE(FAIL, 'save failed'); END",
+      )
+    }
+    return { sessionId: 'save-failure' }
+  })
+  try {
+    await deliver()
+    expect(post).toHaveBeenCalledOnce()
+    expect(edit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ts: anchor, text: expect.stringMatching(/couldn't save/i) }),
+    )
+    expect(edit.mock.calls.some(([{ text }]) => /run complete/i.test(text))).toBe(false)
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS fail_verify')
+  }
+})

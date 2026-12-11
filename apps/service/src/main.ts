@@ -1,5 +1,6 @@
 import { createLogger, loadConfig, openDb } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
+import { publishCompletedRun } from './sandbox-result.js'
 import { configuredProvider } from './sandbox.js'
 import { RestGitHubBacklogApi } from '@learnn/connectors'
 import { createSlackApp, SqliteRawEventStore, type SlackMessageEvent } from '@learnn/slack'
@@ -20,6 +21,7 @@ export async function main(): Promise<void> {
     config.github.token ? { token: config.github.token } : {},
   )
 
+  const publishCompleted = publishCompletedRun(db)
   const provider = configuredProvider(config)
   const dispatch = async (event: SlackMessageEvent, onRegistered: () => void): Promise<void> => {
     await handleMention(
@@ -30,7 +32,7 @@ export async function main(): Promise<void> {
         publisher: slack.publisher,
         backlog,
         logger,
-        sandbox: { provider, progress: slack.progress, logger },
+        sandbox: { provider, progress: slack.progress, logger, publishCompleted },
       },
       event,
       onRegistered,

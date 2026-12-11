@@ -1,5 +1,5 @@
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider, StartJobRequest } from '@learnn/execution'
+import type { SandboxProvider, SandboxResult, StartJobRequest } from '@learnn/execution'
 import {
   CoalescedProgress,
   presentSessionNotReady,
@@ -14,6 +14,11 @@ export interface SandboxConversationDeps {
   readonly provider: SandboxProvider | ((channelId: string) => SandboxProvider)
   /** The one coalesced progress message the agent's output renders into. */
   readonly progress: ProgressSink
+  readonly publishCompleted?: (
+    result: SandboxResult,
+    target: ProgressTarget,
+    progress: CoalescedProgress,
+  ) => Promise<void>
   readonly logger: Logger
 }
 
@@ -44,18 +49,24 @@ function detailOf(error: unknown): string {
  * session's own stream (AC-4); a dropped/failed session gets a clear notice.
  */
 async function streamToProgress(
-  provider: SandboxProvider,
-  logger: Logger,
+  deps: SandboxConversationDeps & { provider: SandboxProvider },
+  target: ProgressTarget,
   jobId: string,
   progress: CoalescedProgress,
 ): Promise<void> {
-  for await (const event of provider.events(jobId)) {
+  for await (const event of deps.provider.events(jobId)) {
     if (event.type === 'output') await progress.append(event.text)
   }
-  const result = await provider.result(jobId)
+  const result = await deps.provider.result(jobId)
   if (result.status === 'failed') {
-    logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
+    deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())
+  } else if (result.status === 'stopped') {
+    await progress.note('Sandbox run stopped.')
+  } else if (deps.publishCompleted) {
+    await deps.publishCompleted(result, target, progress)
+  } else {
+    await progress.note('Sandbox session ended.')
   }
 }
 
@@ -88,7 +99,7 @@ export async function openSandboxConversation(
     const provider =
       typeof deps.provider === 'function' ? deps.provider(request.channelId) : deps.provider
     const job = await provider.startJob(request)
-    const done = streamToProgress(provider, deps.logger, job.jobId, progress)
+    const done = streamToProgress({ ...deps, provider }, target, job.jobId, progress)
     return {
       ok: true,
       conversation: {

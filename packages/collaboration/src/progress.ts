@@ -31,8 +31,13 @@ export class CoalescedProgress {
 
   /** Append a streamed output chunk and re-render the coalesced message. */
   async append(chunk: string): Promise<void> {
-    this.body += chunk
-    await this.render(this.body)
+    await this.replace(this.body + chunk)
+  }
+
+  /** Publish the verified result in the same message, even if it differs from the stream. */
+  async replace(text: string): Promise<void> {
+    this.body = text
+    await this.render(text)
   }
 
   /** Render a notice into the coalesced message, after any output so far. */
