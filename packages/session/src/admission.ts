@@ -1,7 +1,7 @@
 import { statfsSync } from 'node:fs'
 import { freemem } from 'node:os'
 import type { RunKind, RunTracker } from '@learnn/execution'
-import type { Db } from '@learnn/shared'
+import { createLogger, type Db, type Logger } from '@learnn/shared'
 
 /** At most this many concurrent skill runs; the coordinator run has its own budget. */
 export const SKILL_RUN_CAP = 4
@@ -31,6 +31,7 @@ export interface AdmissionDeps<P> {
   readonly resources: () => Resources
   /** Run a job to completion; `fromQueue` is true when it waited and was just admitted. */
   readonly start: (job: { ref: string; payload: P }, fromQueue: boolean) => Promise<void>
+  readonly logger?: Logger
   readonly cap?: number
 }
 
@@ -81,7 +82,10 @@ export class Admission<P> {
       })()
       if (!head) return
       const job = { ref: head.job_ref, payload: JSON.parse(head.payload) as P }
-      this.launch('skill', job, true).catch(() => undefined)
+      this.launch('skill', job, true).catch((err: unknown) => {
+        const logger = this.deps.logger ?? createLogger()
+        logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
+      })
     }
   }
 
@@ -121,7 +125,8 @@ export class Admission<P> {
     fromQueue: boolean,
   ): Promise<void> {
     const release = this.deps.tracker.begin(kind)
-    return this.deps.start(job, fromQueue).finally(() => {
+    const start = async () => this.deps.start(job, fromQueue)
+    return start().finally(() => {
       release()
       this.drain()
     })
