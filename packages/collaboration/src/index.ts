@@ -68,3 +68,4 @@ export {
   type SaveResult,
 } from './result/publish-coordinator.js'
 export { readQueueDepth } from './read/queue.js'
+export { renderMemoryProposal } from './memory-proposal.js'
