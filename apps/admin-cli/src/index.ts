@@ -10,7 +10,7 @@ const USAGE = `usage: agent <command>
 
 commands:
   init     validate Slack, binding, connectors, storage and sandbox config
-  status   print queue, runs, uncertain operations, budget and backup age
+  status   print queue, runs, uncertain operations, budget, backup age and pilot KPIs
   doctor   run non-destructive checks; non-zero exit on any failure`
 
 /** Dispatch `argv` (without node/script) to a command. Unknown command → usage, exit 2. */
@@ -20,7 +20,7 @@ export async function run(argv: readonly string[], deps: Deps): Promise<CommandR
     case 'init':
       return init(deps)
     case 'status':
-      return status(deps)
+      return argv.length === 1 ? status(deps) : { output: USAGE, code: 2 }
     case 'doctor':
       return doctor(deps)
     case '--help':
