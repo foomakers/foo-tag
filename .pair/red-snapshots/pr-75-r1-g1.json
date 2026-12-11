@@ -2,124 +2,95 @@
   "$meta": {
     "pr": "75",
     "phase": "r1-g1",
-    "base": "8022e61afd279cb130ed686807b156a614902015",
-    "trailer": "Pair-RED-Snapshot: pr=75; phase=r1-g1; base=8022e61afd279cb130ed686807b156a614902015; manifest=.pair/red-snapshots/pr-75-r1-g1.json",
+    "base": "3b43106d8b521ef66d179c2dcadd2d589be09c40",
+    "trailer": "Pair-RED-Snapshot: pr=75; phase=r1-g1; base=3b43106d8b521ef66d179c2dcadd2d589be09c40; manifest=.pair/red-snapshots/pr-75-r1-g1.json",
     "artifacts": [
-      "packages/slack/src/__tests__/receive-reaction-independent.test.ts"
+      "packages/slack/src/__tests__/receive-format.contract.ts"
     ]
   },
   "mode": "remediation",
-  "inputHead": "8022e61afd279cb130ed686807b156a614902015",
-  "sourceOfTruth": "packages/slack/src/receive.ts",
+  "inputHead": "3b43106d8b521ef66d179c2dcadd2d589be09c40",
+  "sourceOfTruth": "r0-6, root package.json quality-gate and format:check scripts",
   "inventory": [
     {
-      "id": "r0-2",
-      "producer": "receiveEvent in packages/slack/src/receive.ts (ordering of deps.react vs deps.process)",
+      "id": "r0-6",
+      "producer": "pnpm quality-gate → pnpm format:check",
       "inputs": [
-        "first-delivery actionable mention; react: never-resolving | late-rejecting | rejecting | sync-throwing | resolving"
+        "Tracked TypeScript source"
       ],
       "representations": [
-        "canonical source packages/slack/src/receive.ts; wired by transport.ts onEvent"
+        "packages/slack/src/receive.ts",
+        "Root package.json scripts",
+        "tools/prettier-config/bin/prettier-check.sh"
       ],
       "consumers": [
-        "transport.ts createSlackApp",
-        "session pipeline via process"
+        "Delivery quality gate"
       ],
       "classes": [
-        "react never settles",
-        "react settles late with error",
-        "react rejects fast",
-        "react throws sync",
-        "react succeeds"
+        "Formatted source",
+        "Source requiring formatting"
       ],
       "interactions": [
-        "react failure x process continues",
-        "react order x process (guarded by group r1-g2)"
+        "Successful Turbo tasks followed by the formatter exit status"
       ]
     }
   ],
   "fixScope": {
     "owner": "packages/slack/src/receive.ts",
-    "mode": "behavioral",
+    "mode": "structural",
     "allowedPaths": [
       "packages/slack/src/receive.ts"
     ]
   },
   "matrix": [
     {
-      "id": "W-r0-2a",
+      "id": "Q6-source",
       "kind": "witness",
       "baseline": "red",
-      "condition": "react never resolves",
-      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: W-r0-2a",
-      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
-      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t W-r0-2a",
-      "expected": "process called with the event within 50ms",
+      "condition": "Check the tracked receiver",
+      "oracle": "packages/slack/src/__tests__/receive-format.contract.ts :: Q6-source",
+      "expected": "Formatter exits 0",
       "covers": [
-        "r0-2"
-      ]
+        "r0-6"
+      ],
+      "file": "packages/slack/src/__tests__/receive-format.contract.ts",
+      "command": "node --test --test-name-pattern=Q6-source packages/slack/src/__tests__/receive-format.contract.ts"
     },
     {
-      "id": "W-r0-2b",
-      "kind": "witness",
+      "id": "Q6-control",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Check the formatted mention predicate",
+      "oracle": "packages/slack/src/__tests__/receive-format.contract.ts :: Q6-control",
+      "expected": "Formatter exits 0",
+      "covers": [
+        "r0-6"
+      ],
+      "file": "packages/slack/src/__tests__/receive-format.contract.ts",
+      "command": "node --test --test-name-pattern=Q6-control packages/slack/src/__tests__/receive-format.contract.ts"
+    },
+    {
+      "id": "Q6-gate",
+      "kind": "interaction",
       "baseline": "red",
-      "condition": "react resolves late with a rejection",
-      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: W-r0-2b",
-      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
-      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t W-r0-2b",
-      "expected": "process called before the rejection; onReactError receives it afterwards",
+      "condition": "Run the complete project gate",
+      "oracle": "packages/slack/src/__tests__/receive-format.contract.ts :: Q6-gate",
+      "expected": "All Turbo tasks and formatting pass, process exits 0",
       "covers": [
-        "r0-2"
-      ]
-    },
-    {
-      "id": "C-r0-2c",
-      "kind": "control",
-      "baseline": "pass",
-      "condition": "react rejects immediately",
-      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: C-r0-2c",
-      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
-      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t C-r0-2c",
-      "expected": "onReactError once, process once",
-      "covers": [
-        "r0-2"
-      ]
-    },
-    {
-      "id": "C-r0-2d",
-      "kind": "boundary",
-      "baseline": "pass",
-      "condition": "react throws synchronously",
-      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: C-r0-2d",
-      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
-      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t C-r0-2d",
-      "expected": "onReactError once, process once; receiveEvent does not throw",
-      "covers": [
-        "r0-2"
-      ]
-    },
-    {
-      "id": "C-r0-2e",
-      "kind": "control",
-      "baseline": "pass",
-      "condition": "react resolves immediately",
-      "oracle": "packages/slack/src/__tests__/receive-reaction-independent.test.ts :: C-r0-2e",
-      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
-      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts -t C-r0-2e",
-      "expected": "no error reported, process once",
-      "covers": [
-        "r0-2"
-      ]
+        "r0-6"
+      ],
+      "file": "packages/slack/src/__tests__/receive-format.contract.ts",
+      "command": "node --test --test-name-pattern=Q6-gate packages/slack/src/__tests__/receive-format.contract.ts"
     }
   ],
   "redTests": [
     {
-      "file": "packages/slack/src/__tests__/receive-reaction-independent.test.ts",
+      "file": "packages/slack/src/__tests__/receive-format.contract.ts",
       "kind": "test",
       "baseline": "red",
-      "sha256": "sha256:0775ab9f133d9852637d87255c4a8ccc46031d3ca4aac3769f204bafe5d9a7af",
-      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/receive-reaction-independent.test.ts",
-      "observed": "FAIL W-r0-2a, W-r0-2b: AssertionError: expected [] to have a length of 1 but got +0; Tests 2 failed | 3 passed (5)"
+      "sha256": "sha256:66d1dfb98a20cf789f8ee9c254c36fe5a1a3dc89603858c13615827cc9b79c5d",
+      "command": "node --test packages/slack/src/__tests__/receive-format.contract.ts",
+      "observed": "2 failed, 1 passed. Q6-source and Q6-gate expected exit 0, received 1. All 40 Turbo tasks succeeded. Prettier reported packages/slack/src/receive.ts."
     }
   ],
   "testExempt": false,
@@ -127,61 +98,239 @@
     "groups": [
       {
         "groupId": "r1-g1",
-        "findings": [
-          "r0-2"
-        ],
         "owner": "packages/slack/src/receive.ts",
-        "mode": "behavioral",
+        "mode": "structural",
         "allowedPaths": [
           "packages/slack/src/receive.ts"
         ],
-        "oracle": "vitest receive-reaction-independent.test.ts",
-        "dependsOn": []
+        "oracle": "pnpm quality-gate exit status and scoped Prettier output",
+        "dependsOn": [],
+        "findings": [
+          "r0-6"
+        ]
       },
       {
         "groupId": "r1-g2",
+        "owner": "Registered mention acknowledgement",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/slack/src/receive.ts",
+          "packages/slack/src/transport.ts",
+          "packages/session/src/pipeline.ts",
+          "apps/service/src/main.ts"
+        ],
+        "oracle": "Raw rows, input rows and visible reactions per event key",
+        "dependsOn": [],
         "findings": [
           "r0-3"
-        ],
-        "owner": "packages/slack/src/__tests__/receive.test.ts",
-        "mode": "test",
-        "allowedPaths": [],
-        "oracle": "ordered call log react<process; fails on injected reorder mutation",
-        "dependsOn": [
-          "r1-g1"
         ]
       },
       {
         "groupId": "r1-g3",
-        "findings": [
-          "r0-4"
-        ],
-        "owner": "packages/slack/src/publish/progress-sink.ts",
-        "mode": "behavioral",
-        "allowedPaths": [
-          "packages/slack/src/publish/progress-sink.ts",
-          "packages/slack/src/publish.ts",
-          "packages/collaboration/src/progress.ts"
-        ],
-        "oracle": "fake chat.update rejecting section text >3000 with invalid_blocks",
-        "dependsOn": []
-      },
-      {
-        "groupId": "r1-g4",
-        "findings": [
-          "r0-1"
-        ],
         "owner": "apps/service/src/main.ts",
         "mode": "behavioral",
         "allowedPaths": [
           "apps/service/src/main.ts",
-          "packages/session/src/pipeline.ts",
-          "packages/session/src/index.ts"
+          "packages/session/src/pipeline.ts"
         ],
-        "oracle": "composition-root: fake Bolt client chat.postMessage/chat.update log",
-        "dependsOn": []
+        "oracle": "Configured-provider starts and Slack writes from duplicate service deliveries",
+        "dependsOn": [],
+        "findings": [
+          "r0-1"
+        ]
+      },
+      {
+        "groupId": "r1-g4",
+        "owner": "packages/session/src/sandbox-conversation.ts",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/session/src/sandbox-conversation.ts",
+          "packages/collaboration/src/result/publish-coordinator.ts",
+          "apps/service/src/main.ts",
+          "packages/session/src/pipeline.ts"
+        ],
+        "oracle": "Verified publication outcome and terminal edit on the original Slack ts",
+        "dependsOn": [],
+        "findings": [
+          "r0-2"
+        ]
+      },
+      {
+        "groupId": "r1-g5",
+        "owner": "Slack feedback ordering",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/slack/src/receive.ts",
+          "packages/slack/src/transport.ts",
+          "packages/session/src/pipeline.ts",
+          "apps/service/src/main.ts"
+        ],
+        "oracle": "Visible acknowledgement, first reply and first progress timestamps across timed deliveries",
+        "dependsOn": [
+          "r1-g2",
+          "r1-g3"
+        ],
+        "findings": [
+          "r0-4"
+        ]
+      },
+      {
+        "groupId": "r1-g6",
+        "owner": "packages/slack/src/publish/progress-sink.ts",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/slack/src/publish/progress-sink.ts"
+        ],
+        "oracle": "Lengths and terminal suffix of both outgoing text representations on post and update",
+        "dependsOn": [],
+        "findings": [
+          "r0-5"
+        ]
       }
     ],
-    "carried": []
-  }
+    "carried": [],
+    "inventory": [
+      {
+        "id": "r0-3",
+        "producer": "receiveEvent and handleMention input registration",
+        "inputs": [
+          "Normalized Slack envelope",
+          "Channel binding",
+          "Input key"
+        ],
+        "representations": [
+          "Raw event row",
+          "Registered input row",
+          "reactions.add payload"
+        ],
+        "consumers": [
+          "Slack thread",
+          "Mention pipeline"
+        ],
+        "classes": [
+          "First eligible human mention",
+          "Unbound channel",
+          "Bot, self or missing mention",
+          "Raw redelivery",
+          "Already registered input"
+        ],
+        "interactions": [
+          "Persist before feedback",
+          "Fresh raw event × registration outcome"
+        ]
+      },
+      {
+        "id": "r0-1",
+        "producer": "main dispatch → handleMention → openSandboxConversation",
+        "inputs": [
+          "Eligible mention",
+          "Triage verdict",
+          "Configured provider",
+          "Output chunks"
+        ],
+        "representations": [
+          "Provider start request",
+          "Thread post and updates"
+        ],
+        "consumers": [
+          "Sandbox provider",
+          "Slack thread"
+        ],
+        "classes": [
+          "Sandbox route",
+          "Read-only or bypass route",
+          "Provider open error",
+          "Duplicate event",
+          "First and subsequent chunks"
+        ],
+        "interactions": [
+          "Provider selection × channel",
+          "Redelivery × streamed output × message ts"
+        ]
+      },
+      {
+        "id": "r0-2",
+        "producer": "streamToProgress and publishFinalResult",
+        "inputs": [
+          "Provider result",
+          "Verified save",
+          "Publication outcome",
+          "Progress anchor"
+        ],
+        "representations": [
+          "Job result",
+          "Publish ledger",
+          "Slack result and progress writes"
+        ],
+        "consumers": [
+          "Slack thread",
+          "SandboxConversation.done"
+        ],
+        "classes": [
+          "Published",
+          "Already published",
+          "Save or publish failure",
+          "Interrupted stream",
+          "No prior output"
+        ],
+        "interactions": [
+          "Pending publication × completed provider",
+          "Publication outcome × existing progress ts"
+        ]
+      },
+      {
+        "id": "r0-4",
+        "producer": "receiveEvent and the first visible thread write",
+        "inputs": [
+          "Eligible registration",
+          "Reaction acknowledgement",
+          "Run startup and first output"
+        ],
+        "representations": [
+          "Visible-write timestamps",
+          "Processing start time",
+          "Reaction error log"
+        ],
+        "consumers": [
+          "Mention sender",
+          "Slack thread"
+        ],
+        "classes": [
+          "Timely success",
+          "Slow or pending reaction",
+          "Rejected reaction",
+          "Fast or delayed stream startup"
+        ],
+        "interactions": [
+          "Reaction settlement × reply or progress visibility",
+          "Feedback latency distribution × 3 s and 15 s p95 limits"
+        ]
+      },
+      {
+        "id": "r0-5",
+        "producer": "BoltProgressSink.open and update",
+        "inputs": [
+          "Progress body ending in terminal text",
+          "Thread and message ts"
+        ],
+        "representations": [
+          "Top-level text",
+          "Block Kit section text"
+        ],
+        "consumers": [
+          "chat.postMessage",
+          "chat.update"
+        ],
+        "classes": [
+          "At or below 3,000",
+          "3,001 through 40,000",
+          "Above 40,000 including 41,009"
+        ],
+        "interactions": [
+          "Open and update × both limits × terminal suffix"
+        ]
+      }
+    ]
+  },
+  "contractHash": "sha256:cf722f7a41087d27dad57ed866869fbf886c666601a4596023178a82616b2e4d"
 }
