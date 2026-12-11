@@ -6,7 +6,11 @@ export type AckFn = () => Promise<void>
 
 /** A pipeline with its own input store signals when it has accepted a fresh mention. */
 export type MentionHandler =
-  | { process: (event: SlackMessageEvent) => Promise<void> }
+  | { acknowledgeOn?: 'receipt'; process: (event: SlackMessageEvent) => Promise<void> }
+  | {
+      acknowledgeOn: 'registration'
+      process: (event: SlackMessageEvent, onRegistered: () => Promise<void>) => Promise<void>
+    }
   | {
       handleMention: (event: SlackMessageEvent, onRegistered: () => Promise<void>) => Promise<void>
     }
@@ -42,6 +46,9 @@ export async function receiveEvent(
   }
   if ('handleMention' in deps) {
     return deps.handleMention(event, () => waitForReaction(acknowledge()))
+  }
+  if (deps.acknowledgeOn === 'registration') {
+    return deps.process(event, () => waitForReaction(acknowledge()))
   }
   void acknowledge()
   await deps.process(event)
