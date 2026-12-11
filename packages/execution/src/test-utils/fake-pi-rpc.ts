@@ -54,6 +54,7 @@ function inspectFromArgs(args: readonly string[]): ContainerInspect {
     args.flatMap((a, i) => (a === flag && args[i + 1] !== undefined ? [args[i + 1] as string] : []))
   const one = (flag: string): string => all(flag)[0] ?? ''
   return {
+    unsafeSettings: [],
     networkMode: one('--network'),
     readonlyRootfs: args.includes('--read-only'),
     capDrop: all('--cap-drop'),

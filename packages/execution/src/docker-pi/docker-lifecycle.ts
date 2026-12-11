@@ -11,6 +11,7 @@ export interface RpcStdio {
 
 /** The facts of a created container the isolation self-test checks. */
 export interface ContainerInspect {
+  readonly unsafeSettings: readonly string[]
   readonly networkMode: string
   readonly readonlyRootfs: boolean
   readonly capDrop: readonly string[]
@@ -50,6 +51,7 @@ export const ISOLATION_PROFILE = {
   pidsLimit: 256,
   workspaceMount: '/workspace',
   home: '/tmp',
+  idleCommand: ['-e', 'setInterval(() => {}, 60000)'],
 } as const
 
 export interface SocketMount {
@@ -161,8 +163,7 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     '--entrypoint',
     'node',
     spec.image,
-    '-e',
-    'setInterval(() => {}, 60000)',
+    ...p.idleCommand,
   ]
 }
 
@@ -183,12 +184,16 @@ export function profileViolations(spec: ContainerSpec, c: ContainerInspect): str
     [c.user !== p.user, `user=${c.user || 'root'}`],
     [!c.capDrop.includes(p.capDrop), 'caps-not-dropped'],
     [!c.securityOpt.includes(p.securityOpt), 'no-new-privileges-missing'],
-    [c.memoryBytes !== p.memoryBytes, 'no-memory-limit'],
-    [c.pidsLimit !== p.pidsLimit, 'no-pids-limit'],
-    [c.nanoCpus !== p.cpus * 1e9, 'no-cpu-limit'],
+    [c.memoryBytes !== p.memoryBytes, `memory expected=${p.memoryBytes} actual=${c.memoryBytes}`],
+    [c.pidsLimit !== p.pidsLimit, `pids expected=${p.pidsLimit} actual=${c.pidsLimit}`],
+    [c.nanoCpus !== p.cpus * 1e9, `nanoCpus expected=${p.cpus * 1e9} actual=${c.nanoCpus}`],
     [c.env.some(e => SECRET_ENV.test(e.split('=')[0] ?? '')), 'secret-in-env'],
   ]
-  return [...checks.filter(([bad]) => bad).map(([, why]) => why), ...mountViolations(spec, c.binds)]
+  return [
+    ...c.unsafeSettings,
+    ...checks.filter(([bad]) => bad).map(([, why]) => why),
+    ...mountViolations(spec, c.binds),
+  ]
 }
 
 export interface StartedContainer {
@@ -218,9 +223,9 @@ export class DockerLifecycle {
       throw new FailClosedError('create-failed', String(e))
     }
     try {
+      await this.checkProfile(id, spec)
       await this.runtime.startIdle(id)
-      const violations = profileViolations(spec, await this.runtime.inspect(id))
-      if (violations.length) throw new Error(violations.join(', '))
+      await this.checkProfile(id, spec)
       await this.runtime.verifyIsolation(id, spec)
     } catch (e) {
       await this.stop(id)
@@ -233,6 +238,11 @@ export class DockerLifecycle {
       if (e instanceof FailClosedError) throw e
       throw new FailClosedError('attach-failed', String(e))
     }
+  }
+
+  private async checkProfile(id: string, spec: ContainerSpec): Promise<void> {
+    const violations = profileViolations(spec, await this.runtime.inspect(id))
+    if (violations.length) throw new Error(violations.join(', '))
   }
 
   /** Reap the container; never throws (cleanup must not mask the outcome). */

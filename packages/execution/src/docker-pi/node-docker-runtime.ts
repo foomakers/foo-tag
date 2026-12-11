@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { mkdtemp, realpath, rmdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { runIsolationSelfTest } from './isolation-self-test.js'
+import { ISOLATION_PROFILE } from './docker-lifecycle.js'
 import type {
   ContainerInspect,
   ContainerSpec,
@@ -40,8 +41,15 @@ export async function* splitLines(chunks: AsyncIterable<Buffer | string>): Async
 
 interface RawInspect {
   Mounts?: { Type: string; Source: string; Destination: string; RW: boolean }[]
-  Config?: { User?: string; Env?: string[] }
+  Config?: { User?: string; Env?: string[]; Entrypoint?: string[]; Cmd?: string[] }
   HostConfig?: {
+    Privileged?: boolean
+    CapAdd?: string[] | null
+    Devices?: unknown[] | null
+    DeviceRequests?: unknown[] | null
+    PidMode?: string
+    IpcMode?: string
+    Tmpfs?: Record<string, string>
     NetworkMode?: string
     ReadonlyRootfs?: boolean
     CapDrop?: string[] | null
@@ -49,17 +57,37 @@ interface RawInspect {
     Memory?: number
     PidsLimit?: number | null
     NanoCpus?: number
-    Binds?: string[] | null
   }
 }
 
 const or = <T>(value: T | null | undefined, fallback: T): T => value ?? fallback
+
+function unsafeSettings(raw: RawInspect): string[] {
+  const h = or(raw.HostConfig, {})
+  const config = or(raw.Config, {})
+  const checks: Array<[boolean, string]> = [
+    [h.Privileged !== false, 'privileged setting'],
+    [Boolean(or(h.CapAdd, []).length), 'added capabilities'],
+    [or(h.Devices, []).length + or(h.DeviceRequests, []).length > 0, 'devices'],
+    [Boolean(h.PidMode), 'shared PID namespace'],
+    [!['', 'private', 'shareable', 'none'].includes(or(h.IpcMode, '')), 'shared IPC namespace'],
+    [JSON.stringify(Object.keys(h.Tmpfs ?? {})) !== '["/tmp"]', 'unexpected tmpfs'],
+    [JSON.stringify(config.Entrypoint) !== '["node"]', 'unverified entrypoint'],
+    [
+      JSON.stringify(config.Cmd) !== JSON.stringify(ISOLATION_PROFILE.idleCommand),
+      'unverified command',
+    ],
+    [!Array.isArray(config.Env), 'missing environment'],
+  ]
+  return checks.filter(([invalid]) => invalid).map(([, reason]) => reason)
+}
 
 /** Map `docker inspect` JSON onto the facts the self-test checks. */
 export function parseInspect(json: string): ContainerInspect {
   const raw = or((JSON.parse(json) as RawInspect[])[0], {})
   const h = or(raw.HostConfig, {})
   return {
+    unsafeSettings: unsafeSettings(raw),
     networkMode: or(h.NetworkMode, ''),
     readonlyRootfs: h.ReadonlyRootfs === true,
     capDrop: or(h.CapDrop, []),

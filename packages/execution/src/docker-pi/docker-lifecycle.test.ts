@@ -98,6 +98,31 @@ describe('DockerLifecycle', () => {
     expect(runtime.created).toHaveLength(0)
   })
 
+  it.each(
+    [
+      [],
+      [fakeProxySockets[0]!],
+      [fakeProxySockets[0]!, fakeProxySockets[0]!],
+      [...fakeProxySockets, { hostPath: '/host/extra', containerPath: '/run/extra' }],
+      [fakeProxySockets[0]!, { hostPath: 'relative', containerPath: '/run/model.sock' }],
+    ].map(sockets => ({ sockets })),
+  )('refuses invalid proxy bindings before creating a container', async ({ sockets }) => {
+    const runtime = new FakeDockerRuntime()
+    await expect(new DockerLifecycle(runtime).start({ ...spec, sockets })).rejects.toMatchObject({
+      reason: 'unsafe-spec',
+    })
+    expect(runtime.created).toHaveLength(0)
+  })
+
+  it('checks isolation before and after starting the idle container', async () => {
+    const runtime = new FakeDockerRuntime()
+    let inspections = 0
+    runtime.tamper = facts => (++inspections === 2 ? { ...facts, networkMode: 'bridge' } : facts)
+    await expect(new DockerLifecycle(runtime).start(spec)).rejects.toThrow('network=bridge')
+    expect(runtime.commands.size).toBe(0)
+    expect(runtime.running).toEqual([])
+  })
+
   it('stop reaps once and never throws', async () => {
     const runtime = new FakeDockerRuntime()
     const lifecycle = new DockerLifecycle(runtime)
