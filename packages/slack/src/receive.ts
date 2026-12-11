@@ -29,7 +29,7 @@ export async function receiveEvent(
   if (!isNew) return
   if (!isActionableMention(event, deps.botUserId)) return
   try {
-    Promise.resolve(deps.react?.(event)).catch((error) => deps.onReactError?.(error))
+    Promise.resolve(deps.react?.(event)).catch(error => deps.onReactError?.(error))
   } catch (error) {
     deps.onReactError?.(error)
   }
