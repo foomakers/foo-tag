@@ -7,7 +7,9 @@ export type AckFn = () => Promise<void>
 /** A pipeline with its own input store signals when it has accepted a fresh mention. */
 export type MentionHandler =
   | { process: (event: SlackMessageEvent) => Promise<void> }
-  | { handleMention: (event: SlackMessageEvent, onRegistered: () => void) => Promise<void> }
+  | {
+      handleMention: (event: SlackMessageEvent, onRegistered: () => Promise<void>) => Promise<void>
+    }
 
 export type ReceiveDeps = MentionHandler & {
   rawEvents: RawEventStore
@@ -31,14 +33,31 @@ export async function receiveEvent(
   await ack()
   if (!isNew) return
   if (!isActionableMention(event, deps.botUserId)) return
-  const acknowledge = (): void => {
+  const acknowledge = async (): Promise<void> => {
     try {
-      Promise.resolve(deps.react?.(event)).catch(error => deps.onReactError?.(error))
+      await deps.react?.(event)
     } catch (error) {
       deps.onReactError?.(error)
     }
   }
-  if ('handleMention' in deps) return deps.handleMention(event, acknowledge)
-  acknowledge()
+  if ('handleMention' in deps) {
+    return deps.handleMention(event, () => waitForReaction(acknowledge()))
+  }
+  void acknowledge()
   await deps.process(event)
+}
+
+/** Give the reaction its visibility budget without letting a stalled Slack call hold later feedback. */
+async function waitForReaction(reaction: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      reaction,
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, 3000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
 }

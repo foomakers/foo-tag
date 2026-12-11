@@ -93,25 +93,44 @@ export async function openSandboxConversation(
   deps: SandboxConversationDeps,
   request: StartJobRequest,
   target: ProgressTarget,
+  reaction?: Promise<void>,
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
-  try {
-    const provider =
-      typeof deps.provider === 'function' ? deps.provider(request.channelId) : deps.provider
-    const job = await provider.startJob(request)
-    const done = streamToProgress({ ...deps, provider }, target, job.jobId, progress)
-    return {
-      ok: true,
-      conversation: {
-        jobId: job.jobId,
-        send: (text: string) => sendMessage(provider, job.jobId, text),
-        done,
-      },
-    }
-  } catch (error) {
+  const openFailed = async (error: unknown): Promise<OpenOutcome> => {
     const notice = presentSessionOpenFailed(detailOf(error))
     deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
+    await reaction
     await progress.note(notice)
     return { ok: false, notice }
+  }
+  let provider: SandboxProvider
+  try {
+    provider =
+      typeof deps.provider === 'function' ? deps.provider(request.channelId) : deps.provider
+  } catch (error) {
+    return openFailed(error)
+  }
+  // Start independently of Slack. Serialize the first stream edit behind the startup message.
+  const [started] = await Promise.all([
+    startJob(provider, request),
+    reaction?.then(() => progress.note('Starting sandbox session…')),
+  ])
+  if ('error' in started) return openFailed(started.error)
+  const { jobId } = started
+  return {
+    ok: true,
+    conversation: {
+      jobId,
+      send: text => sendMessage(provider, jobId, text),
+      done: streamToProgress({ ...deps, provider }, target, jobId, progress),
+    },
+  }
+}
+
+async function startJob(provider: SandboxProvider, request: StartJobRequest) {
+  try {
+    return await provider.startJob(request)
+  } catch (error) {
+    return { error }
   }
 }

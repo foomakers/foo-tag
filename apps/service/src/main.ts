@@ -23,7 +23,10 @@ export async function main(): Promise<void> {
 
   const publishCompleted = publishCompletedRun(db)
   const provider = configuredProvider(config)
-  const dispatch = async (event: SlackMessageEvent, onRegistered: () => void): Promise<void> => {
+  const dispatch = async (
+    event: SlackMessageEvent,
+    onRegistered: () => Promise<void>,
+  ): Promise<void> => {
     await handleMention(
       {
         config,

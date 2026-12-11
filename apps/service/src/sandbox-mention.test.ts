@@ -195,3 +195,84 @@ it('keeps save failure on the progress message and withholds completion', async 
     db.exec('DROP TRIGGER IF EXISTS fail_verify')
   }
 })
+
+it.each(['sandbox', 'answer'])(
+  'lets %s processing proceed while the first visible write waits for the reaction',
+  async route => {
+    const ack = Promise.withResolvers<void>()
+    reaction.mockImplementationOnce(() => ack.promise)
+    if (route === 'answer')
+      classify.mockResolvedValueOnce('{"verdict":"answerable","confidence":"high"}')
+    const delivery = deliver()
+    try {
+      await new Promise(resolve => setImmediate(resolve))
+      expect(classify).toHaveBeenCalled()
+      if (route === 'sandbox') expect(open).toHaveBeenCalledOnce()
+      expect(post).not.toHaveBeenCalled()
+    } finally {
+      ack.resolve()
+      await delivery
+    }
+    expect(post).toHaveBeenCalledOnce()
+  },
+)
+
+it('shows progress while the provider is still opening', async () => {
+  const session = Promise.withResolvers<{ sessionId: string }>()
+  open.mockImplementationOnce(() => session.promise)
+  const delivery = deliver()
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel,
+        thread_ts: thread,
+        text: expect.stringMatching(/starting/i),
+      }),
+    )
+  } finally {
+    session.resolve({ sessionId: 'slow-start' })
+    await delivery
+  }
+  expect(post).toHaveBeenCalledOnce()
+})
+
+it('continues progress and terminal edits when the reaction stalls or fails', async () => {
+  vi.useFakeTimers()
+  try {
+    reaction.mockImplementationOnce(() => new Promise(() => {}))
+    const delivery = deliver()
+    await vi.advanceTimersByTimeAsync(3000)
+    await delivery
+    expect(post).toHaveBeenCalledOnce()
+    reaction.mockRejectedValueOnce(new Error('missing_scope'))
+    await deliver(mention, 'EvFailure')
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(edit.mock.calls.at(-1)?.[0].text).toMatch(/interrupted/i)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('measures receipt-to-visible reaction and first progress p95 over 20 deliveries', async () => {
+  const reactions: number[] = []
+  const messages: number[] = []
+  for (let i = 0; i < 20; i++) {
+    const received = performance.now()
+    reaction.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 5))
+      reactions.push(performance.now() - received)
+    })
+    post.mockImplementationOnce(async () => {
+      messages.push(performance.now() - received)
+      return { ts: anchor }
+    })
+    await deliver(mention, `EvLatency-${i}`)
+  }
+  await vi.waitFor(() => expect(reactions).toHaveLength(20))
+  expect(messages).toHaveLength(20)
+  expect(reactions.every((ms, i) => ms <= messages[i]!)).toBe(true)
+  const p95 = (values: number[]) => values.toSorted((a, b) => a - b)[18]!
+  expect(p95(reactions)).toBeLessThanOrEqual(3000)
+  expect(p95(messages)).toBeLessThanOrEqual(15000)
+})

@@ -60,17 +60,23 @@ async function answerText(deps: MentionPipelineDeps, prompt: string): Promise<st
   return result.ok ? result.text : null
 }
 
+interface RegisteredMention {
+  event: SlackMessageEvent
+  reaction: Promise<void>
+}
+
 async function sandboxReply(
   deps: MentionPipelineDeps,
   outcome: Extract<TriageOutcome, { kind: 'sandbox-needed' }>,
   prompt: string,
-  event: SlackMessageEvent,
+  { event, reaction }: RegisteredMention,
 ): Promise<string | null> {
   if (deps.sandbox && !outcome.deferOnly && event.userId) {
     const conversation = await openSandboxConversation(
       deps.sandbox,
       { channelId: event.channelId, repo: deps.config.channel.repo, prompt },
       { channelId: event.channelId, threadTs: replyThreadTs(event) },
+      reaction,
     )
     if (conversation.ok) await conversation.conversation.done
     return null
@@ -84,7 +90,7 @@ async function replyFor(
   deps: MentionPipelineDeps,
   outcome: TriageOutcome,
   prompt: string,
-  event: SlackMessageEvent,
+  mention: RegisteredMention,
 ): Promise<string | null> {
   const botName = deps.config.slack.botName
   switch (outcome.kind) {
@@ -93,7 +99,7 @@ async function replyFor(
     case 'clarify':
       return presentClarification(botName)
     case 'sandbox-needed':
-      return sandboxReply(deps, outcome, prompt, event)
+      return sandboxReply(deps, outcome, prompt, mention)
     case 'notice':
       return presentError(botName)
     case 'answer': {
@@ -115,7 +121,7 @@ async function replyFor(
 export async function handleMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
-  onRegistered?: () => void,
+  onRegistered?: () => void | Promise<void>,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
   const threadTs = replyThreadTs(event)
@@ -127,7 +133,7 @@ export async function handleMention(
     text: event.text,
   })
   if (!isNew) return
-  onRegistered?.()
+  const reaction = Promise.resolve(onRegistered?.())
 
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
@@ -136,6 +142,7 @@ export async function handleMention(
       'triage decision',
     )
     const text = await backlogReply(deps, prompt)
+    await reaction
     await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
     return
   }
@@ -144,7 +151,8 @@ export async function handleMention(
     eventId: event.eventId,
   })
 
-  const text = await replyFor(deps, outcome, prompt, event)
+  const text = await replyFor(deps, outcome, prompt, { event, reaction })
   if (text === null) return
+  await reaction
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }
