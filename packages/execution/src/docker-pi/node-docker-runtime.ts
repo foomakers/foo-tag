@@ -6,7 +6,7 @@ export type DockerExec = (args: readonly string[]) => Promise<string>
 
 const nodeDockerExec: DockerExec = args =>
   new Promise((resolve, reject) => {
-    execFile('docker', [...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    execFile('docker', [...args], { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
       error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(String(stdout)),
     )
   })
@@ -65,7 +65,8 @@ export class NodeDockerRuntime implements DockerRuntime {
   constructor(private readonly exec: DockerExec = nodeDockerExec) {}
 
   async ping(): Promise<void> {
-    await this.exec(['version', '--format', '{{.Server.Version}}'])
+    const version = await this.exec(['version', '--format', '{{.Server.Version}}'])
+    if (!version.trim()) throw new Error('Docker daemon returned no server version')
   }
 
   async create(args: readonly string[]): Promise<string> {

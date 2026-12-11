@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { mkdtemp, rmdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { NodeDockerRuntime, parseInspect, splitLines } from './node-docker-runtime.js'
 
@@ -49,11 +52,26 @@ describe('parseInspect', () => {
 })
 
 describe('NodeDockerRuntime', () => {
+  it('rejects a missing Docker executable', async () => {
+    const empty = await mkdtemp(join(tmpdir(), 'no-engine-'))
+    vi.stubEnv('PATH', empty)
+    try {
+      await expect(new NodeDockerRuntime().ping()).rejects.toThrow(/ENOENT/)
+    } finally {
+      vi.unstubAllEnvs()
+      await rmdir(empty)
+    }
+  })
+
+  it('requires a server version before creating a container', async () => {
+    await expect(new NodeDockerRuntime(async () => '').ping()).rejects.toThrow(/server version/)
+  })
+
   it('drives the docker CLI through the injected exec', async () => {
     const calls: string[][] = []
     const rt = new NodeDockerRuntime(async args => {
       calls.push([...args])
-      return args[0] === 'create' ? 'abc123\n' : ''
+      return args[0] === 'create' ? 'abc123\n' : '28.0.0'
     })
     await rt.ping()
     expect(await rt.create(['create', 'img'])).toBe('abc123')
