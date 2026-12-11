@@ -335,3 +335,25 @@ it.each(['open', 'edit'])(
     }
   },
 )
+
+it.each([
+  { text: '<@U_BOT> status', files: [], reply: /pending/i },
+  { text: '<@U_BOT> edit docs', files: [{ id: 'F1' }], reply: /attachment/i },
+])(
+  'waits for the reaction before posting thread feedback for $text',
+  async ({ text, files, reply }) => {
+    const ack = Promise.withResolvers<void>()
+    reaction.mockImplementationOnce(() => ack.promise)
+    const event = { ...mention, text, files }
+    const delivery = deliver(event)
+    try {
+      await new Promise(resolve => setImmediate(resolve))
+      expect(reaction).toHaveBeenCalledOnce()
+      expect(post).not.toHaveBeenCalled()
+    } finally {
+      ack.resolve()
+      await delivery
+    }
+    expect(post.mock.calls[0]?.[0].text).toMatch(reply)
+  },
+)
