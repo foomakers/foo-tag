@@ -96,12 +96,32 @@ function* pendingCalls(
   }
 }
 
-/** Map one raw beta event object onto our event union; unknown shapes are ignored. */
-export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
-  const record = recordOf(raw)
+function agentMessage(content: unknown): ManagedAgentsEvent | null {
+  if (!Array.isArray(content)) return null
+  const text = content
+    .map(recordOf)
+    .filter(block => block['type'] === 'text')
+    .map(block => str(block['text']))
+    .join('')
+  return text ? { type: 'output', text } : null
+}
+
+function idleEvent(stopReason: unknown): ManagedAgentsEvent | null {
+  const reason = recordOf(stopReason)['type']
+  switch (reason) {
+    case 'end_turn':
+      return { type: 'completed' }
+    case 'budget_reached':
+    case 'retries_exhausted':
+    case 'refusal':
+      return { type: 'failed', reason }
+    default:
+      return null
+  }
+}
+
+function legacyEvent(record: Record<string, unknown>): ManagedAgentsEvent | null {
   switch (record['type']) {
-    case 'agent.custom_tool_use':
-      return record['evaluated_permission'] === 'allow' ? memoryCall(record) : null
     case 'session.started':
       return { type: 'started' }
     case 'session.input':
@@ -112,10 +132,37 @@ export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
       return { type: 'stopped' }
     case 'session.completed':
       return { type: 'completed' }
-    case 'session.error':
-      return { type: 'failed', reason: str(record['message']) || 'session error' }
     default:
       return null
+  }
+}
+
+function sessionError(record: Record<string, unknown>): ManagedAgentsEvent | null {
+  const error = recordOf(record['error'])
+  if (recordOf(error['retry_status'])['type'] === 'retrying') return null
+  return {
+    type: 'failed',
+    reason: str(error['message']) || str(record['message']) || 'session error',
+  }
+}
+
+/** Map one raw beta event object onto our event union; unknown shapes are ignored. */
+export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
+  const record = recordOf(raw)
+  switch (record['type']) {
+    case 'agent.message':
+      return agentMessage(record['content'])
+    case 'session.status_idle':
+      return idleEvent(record['stop_reason'])
+    case 'session.status_terminated':
+    case 'session.deleted':
+      return { type: 'failed', reason: record['type'] }
+    case 'agent.custom_tool_use':
+      return record['evaluated_permission'] === 'allow' ? memoryCall(record) : null
+    case 'session.error':
+      return sessionError(record)
+    default:
+      return legacyEvent(record)
   }
 }
 
