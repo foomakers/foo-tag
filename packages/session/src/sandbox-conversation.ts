@@ -11,7 +11,7 @@ import {
 
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
-  readonly provider: SandboxProvider
+  readonly provider: SandboxProvider | ((channelId: string) => SandboxProvider)
   /** The one coalesced progress message the agent's output renders into. */
   readonly progress: ProgressSink
   readonly logger: Logger
@@ -44,27 +44,28 @@ function detailOf(error: unknown): string {
  * session's own stream (AC-4); a dropped/failed session gets a clear notice.
  */
 async function streamToProgress(
-  deps: SandboxConversationDeps,
+  provider: SandboxProvider,
+  logger: Logger,
   jobId: string,
   progress: CoalescedProgress,
 ): Promise<void> {
-  for await (const event of deps.provider.events(jobId)) {
+  for await (const event of provider.events(jobId)) {
     if (event.type === 'output') await progress.append(event.text)
   }
-  const result = await deps.provider.result(jobId)
+  const result = await provider.result(jobId)
   if (result.status === 'failed') {
-    deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
+    logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())
   }
 }
 
 async function sendMessage(
-  deps: SandboxConversationDeps,
+  provider: SandboxProvider,
   jobId: string,
   text: string,
 ): Promise<SendOutcome> {
   try {
-    await deps.provider.sendInput(jobId, text)
+    await provider.sendInput(jobId, text)
     return { ok: true }
   } catch {
     return { ok: false, notice: presentSessionNotReady() }
@@ -84,13 +85,15 @@ export async function openSandboxConversation(
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
   try {
-    const job = await deps.provider.startJob(request)
-    const done = streamToProgress(deps, job.jobId, progress)
+    const provider =
+      typeof deps.provider === 'function' ? deps.provider(request.channelId) : deps.provider
+    const job = await provider.startJob(request)
+    const done = streamToProgress(provider, deps.logger, job.jobId, progress)
     return {
       ok: true,
       conversation: {
         jobId: job.jobId,
-        send: (text: string) => sendMessage(deps, job.jobId, text),
+        send: (text: string) => sendMessage(provider, job.jobId, text),
         done,
       },
     }

@@ -1,12 +1,8 @@
 import { createLogger, loadConfig, openDb } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
+import { configuredProvider } from './sandbox.js'
 import { RestGitHubBacklogApi } from '@learnn/connectors'
-import {
-  createSlackApp,
-  SqliteRawEventStore,
-  type SlackMessageEvent,
-  type SlackPublisher,
-} from '@learnn/slack'
+import { createSlackApp, SqliteRawEventStore, type SlackMessageEvent } from '@learnn/slack'
 import { handleMention, RealAnthropicClient } from '@learnn/session'
 
 /**
@@ -24,18 +20,24 @@ export async function main(): Promise<void> {
     config.github.token ? { token: config.github.token } : {},
   )
 
-  const refs: { publisher?: SlackPublisher } = {}
+  const provider = configuredProvider(config)
   const dispatch = async (event: SlackMessageEvent, onRegistered: () => void): Promise<void> => {
-    if (!refs.publisher) return
     await handleMention(
-      { config, inputs, anthropic, publisher: refs.publisher, backlog, logger },
+      {
+        config,
+        inputs,
+        anthropic,
+        publisher: slack.publisher,
+        backlog,
+        logger,
+        sandbox: { provider, progress: slack.progress, logger },
+      },
       event,
       onRegistered,
     )
   }
 
   const slack = createSlackApp({ config, rawEvents, handleMention: dispatch })
-  refs.publisher = slack.publisher
   await slack.app.start()
   logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')
 }

@@ -1,0 +1,135 @@
+import { createRequire } from 'node:module'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import type { ManagedAgentsEvent, SessionDefinition } from '@learnn/execution'
+import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+
+const db = openTestDb()
+const config = makeTestConfig()
+const channel = config.channel.channelId
+const thread = '1.0001'
+const mention = { channel, user: 'U1', ts: '2.0001', thread_ts: thread, text: '<@U_BOT> edit docs' }
+const anchor = '3.0001'
+const reaction = vi.fn(async () => {})
+const post = vi.fn(async (_args: { text: string }) => ({ ts: anchor }))
+const edit = vi.fn(async (_args: { text: string }) => ({}))
+const classify = vi.fn(async () => JSON.stringify({ verdict: 'needs-sandbox', confidence: 'high' }))
+const head = vi.fn(async () => ({ ok: true, value: 'a'.repeat(40) }))
+const open = vi.fn(async (_definition: SessionDefinition) => ({ sessionId: 'job-19' }))
+let terminal: ManagedAgentsEvent
+type Handler = (arg: {
+  event: typeof mention
+  body: { team_id: string; event_id: string }
+}) => Promise<void>
+let handle: Handler
+
+beforeAll(async () => {
+  const require = createRequire(import.meta.url)
+  const bolt = createRequire(require.resolve('@learnn/slack')).resolve('@slack/bolt')
+  vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
+  vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))
+  vi.doMock(bolt, () => ({
+    LogLevel: { INFO: 'info' },
+    App: class {
+      client = { reactions: { add: reaction }, chat: { postMessage: post, update: edit } }
+      event(type: string, handler: Handler) {
+        if (type === 'app_mention') handle = handler
+      }
+      async start() {}
+    },
+  }))
+  vi.doMock('@learnn/shared', async original => ({
+    ...(await original<typeof import('@learnn/shared')>()),
+    loadConfig: () => config,
+    openDb: () => db,
+  }))
+  vi.doMock('@learnn/slack', () => import('../../../packages/slack/src/index.js'))
+  vi.doMock('@learnn/session', async () => ({
+    ...(await import('../../../packages/session/src/index.js')),
+    RealAnthropicClient: class {
+      complete = classify
+    },
+  }))
+  vi.doMock('@learnn/connectors', async original => ({
+    ...(await original<typeof import('@learnn/connectors')>()),
+    RestGitHubReadApi: class {
+      getRemoteHead = head
+    },
+  }))
+  vi.doMock('@learnn/execution', async original => ({
+    ...(await original<typeof import('@learnn/execution')>()),
+    AnthropicManagedAgentsSdk: class {
+      openSession = open
+      async *events(): AsyncIterable<ManagedAgentsEvent> {
+        yield { type: 'output', text: 'first' }
+        yield { type: 'output', text: ' second' }
+        yield terminal
+      }
+    },
+  }))
+  await import('./main.js')
+})
+beforeEach(() => {
+  vi.clearAllMocks()
+  db.exec('DELETE FROM raw_events; DELETE FROM inputs')
+  terminal = { type: 'failed', reason: 'stream lost' }
+})
+afterAll(() => {
+  db.close()
+  vi.unstubAllEnvs()
+})
+
+function deliver(event = mention, id = 'Ev19') {
+  return handle({ event, body: { team_id: 'T1', event_id: id } })
+}
+
+it('routes one registered sandbox mention to the configured provider and edits its thread post through failure', async () => {
+  await Promise.all([deliver(), deliver()])
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(open).toHaveBeenCalledWith(
+    expect.objectContaining({
+      agent: expect.objectContaining({ prompt: 'edit docs' }),
+      environment: { repo: config.channel.repo, commit: 'a'.repeat(40) },
+    }),
+  )
+  expect(classify).toHaveBeenCalledTimes(1)
+  expect(reaction.mock.calls).toEqual([[{ channel, name: 'eyes', timestamp: mention.ts }]])
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ channel, thread_ts: thread }))
+  expect(edit.mock.calls.map(([args]) => args.text)).toContain('first second')
+  expect(edit).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      channel,
+      ts: anchor,
+      text: expect.stringMatching(/first second[\s\S]*interrupted/i),
+    }),
+  )
+  for (const [args] of edit.mock.calls) expect(args).toMatchObject({ channel, ts: anchor })
+})
+
+it('preserves the unbound, bot, command, mixed and uncertain routing boundaries', async () => {
+  await deliver({ ...mention, channel: 'C_OTHER' })
+  await deliver({ ...mention, user: config.slack.botUserId })
+  await deliver({ ...mention, text: '<@U_BOT> run test: docs' }, 'EvCommand')
+  classify.mockResolvedValueOnce(
+    JSON.stringify({ verdict: 'mixed', confidence: 'high', deferred: 'edit docs' }),
+  )
+  await deliver(mention, 'EvMixed')
+  classify.mockResolvedValueOnce('invalid classification')
+  await deliver(mention, 'EvUncertain')
+  classify.mockResolvedValueOnce(JSON.stringify({ verdict: 'unknown', confidence: 'high' }))
+  await deliver(mention, 'EvUnknown')
+  expect(open).not.toHaveBeenCalled()
+  expect(edit).not.toHaveBeenCalled()
+})
+
+it('fails closed with thread feedback when the selected provider is unavailable', async () => {
+  vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', '{}')
+  try {
+    await deliver()
+    expect(open).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledOnce()
+    expect(post.mock.calls[0]?.[0].text).toMatch(/couldn't start/i)
+  } finally {
+    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))
+  }
+})

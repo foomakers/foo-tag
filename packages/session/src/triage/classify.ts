@@ -58,14 +58,20 @@ function parseVerdict(raw: string): Classification {
   const verdict = String(parsed['verdict'] ?? '').toLowerCase()
   const confidence: Confidence =
     String(parsed['confidence'] ?? 'low').toLowerCase() === 'high' ? 'high' : 'low'
-  const named = parsed['deferred']
-  const deferred =
-    typeof named === 'string' && named.trim() !== '' ? named.trim() : DEFAULT_DEFERRED
+  const deferred = deferredText(parsed['deferred'])
 
   // Answerable holds only at high confidence; anything else fails closed.
   if (verdict === 'answerable' && confidence === 'high') return { kind: 'answerable', confidence }
   if (verdict === 'mixed') return { kind: 'mixed', confidence, deferred }
-  return { kind: 'needs-sandbox', confidence, deferred }
+  return {
+    kind: 'needs-sandbox',
+    confidence: verdict === 'needs-sandbox' ? confidence : 'low',
+    deferred,
+  }
+}
+
+function deferredText(named: unknown): string {
+  return typeof named === 'string' && named.trim() !== '' ? named.trim() : DEFAULT_DEFERRED
 }
 
 /** Extract the first JSON object from a model response, tolerant of surrounding prose. */

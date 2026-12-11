@@ -15,6 +15,7 @@ import {
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
+import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
@@ -26,6 +27,7 @@ export interface MentionPipelineDeps {
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
+  sandbox?: SandboxConversationDeps
   logger: Logger
 }
 
@@ -58,11 +60,31 @@ async function answerText(deps: MentionPipelineDeps, prompt: string): Promise<st
   return result.ok ? result.text : null
 }
 
+async function sandboxReply(
+  deps: MentionPipelineDeps,
+  outcome: Extract<TriageOutcome, { kind: 'sandbox-needed' }>,
+  prompt: string,
+  event: SlackMessageEvent,
+): Promise<string | null> {
+  if (deps.sandbox && !outcome.deferOnly && event.userId) {
+    const conversation = await openSandboxConversation(
+      deps.sandbox,
+      { channelId: event.channelId, repo: deps.config.channel.repo, prompt },
+      { channelId: event.channelId, threadTs: replyThreadTs(event) },
+    )
+    if (conversation.ok) await conversation.conversation.done
+    return null
+  }
+
+  return presentSandboxNeeded(outcome.deferred)
+}
+
 /** Turn a triage outcome into the thread-reply text (null = post nothing). */
 async function replyFor(
   deps: MentionPipelineDeps,
   outcome: TriageOutcome,
   prompt: string,
+  event: SlackMessageEvent,
 ): Promise<string | null> {
   const botName = deps.config.slack.botName
   switch (outcome.kind) {
@@ -71,7 +93,7 @@ async function replyFor(
     case 'clarify':
       return presentClarification(botName)
     case 'sandbox-needed':
-      return presentSandboxNeeded(outcome.deferred)
+      return sandboxReply(deps, outcome, prompt, event)
     case 'notice':
       return presentError(botName)
     case 'answer': {
@@ -88,8 +110,7 @@ async function replyFor(
 /**
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
- * answer path or a "sandbox needed" deferral. No external write, no sandbox is
- * ever created here (AC-4); deterministic commands bypass triage (AC-3).
+ * answer path, a deferral, or the configured sandbox conversation.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -123,7 +144,7 @@ export async function handleMention(
     eventId: event.eventId,
   })
 
-  const text = await replyFor(deps, outcome, prompt)
+  const text = await replyFor(deps, outcome, prompt, event)
   if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }
