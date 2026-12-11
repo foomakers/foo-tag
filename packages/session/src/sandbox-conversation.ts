@@ -55,7 +55,9 @@ async function streamToProgress(
   progress: CoalescedProgress,
 ): Promise<void> {
   for await (const event of deps.provider.events(jobId)) {
-    if (event.type === 'output') await progress.append(event.text)
+    if (event.type === 'output') {
+      await progress.append(event.text).catch(error => stopAfterDeliveryFailure(deps, jobId, error))
+    }
   }
   const result = await deps.provider.result(jobId)
   if (result.status === 'failed') {
@@ -111,26 +113,39 @@ export async function openSandboxConversation(
     return openFailed(error)
   }
   // Start independently of Slack. Serialize the first stream edit behind the startup message.
-  const [started] = await Promise.all([
-    startJob(provider, request),
+  const [started, feedback] = await Promise.allSettled([
+    provider.startJob(request),
     reaction?.then(() => progress.note('Starting sandbox session…')),
   ])
-  if ('error' in started) return openFailed(started.error)
-  const { jobId } = started
+  if (started.status === 'rejected') {
+    if (feedback.status === 'rejected') throw feedback.reason
+    return openFailed(started.reason)
+  }
+  const { jobId } = started.value
+  const live = { ...deps, provider }
+  if (feedback.status === 'rejected') return stopAfterDeliveryFailure(live, jobId, feedback.reason)
   return {
     ok: true,
     conversation: {
       jobId,
       send: text => sendMessage(provider, jobId, text),
-      done: streamToProgress({ ...deps, provider }, target, jobId, progress),
+      done: streamToProgress(live, target, jobId, progress),
     },
   }
 }
 
-async function startJob(provider: SandboxProvider, request: StartJobRequest) {
+async function stopAfterDeliveryFailure(
+  deps: { provider: SandboxProvider; logger: Logger },
+  jobId: string,
+  error: unknown,
+): Promise<never> {
   try {
-    return await provider.startJob(request)
-  } catch (error) {
-    return { error }
+    await deps.provider.stop(jobId)
+  } catch (stopError) {
+    deps.logger.error(
+      { event: 'sandbox.stop.failed', jobId, err: stopError },
+      'sandbox stop failed',
+    )
   }
+  throw error
 }

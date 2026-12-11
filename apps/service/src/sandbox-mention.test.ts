@@ -15,6 +15,8 @@ const edit = vi.fn(async (_args: { text: string }) => ({}))
 const classify = vi.fn(async () => JSON.stringify({ verdict: 'needs-sandbox', confidence: 'high' }))
 const head = vi.fn(async () => ({ ok: true, value: 'a'.repeat(40) }))
 const open = vi.fn(async (_definition: SessionDefinition) => ({ sessionId: 'job-19' }))
+const close = vi.fn(async (_sessionId: string) => {})
+let running: Promise<void> | undefined
 let firstChunk: string
 let terminal: ManagedAgentsEvent
 type Handler = (arg: {
@@ -60,9 +62,11 @@ beforeAll(async () => {
     ...(await original<typeof import('@learnn/execution')>()),
     AnthropicManagedAgentsSdk: class {
       openSession = open
+      closeSession = close
       async *events(): AsyncIterable<ManagedAgentsEvent> {
         yield { type: 'output', text: firstChunk }
         yield { type: 'output', text: ' second' }
+        await running
         yield terminal
       }
     },
@@ -72,6 +76,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks()
   db.exec('DELETE FROM raw_events; DELETE FROM inputs')
+  running = undefined
   firstChunk = 'first'
   terminal = { type: 'failed', reason: 'stream lost' }
 })
@@ -312,3 +317,21 @@ it('tolerates a deleted message without recording a published result or announci
     edit.mockReset()
   }
 })
+
+it.each(['open', 'edit'])(
+  'releases the running session when Slack rejects the progress %s',
+  async operation => {
+    const end = Promise.withResolvers<void>()
+    running = end.promise
+    const error = new Error('Slack unavailable')
+    if (operation === 'open') post.mockRejectedValueOnce(error)
+    else edit.mockRejectedValueOnce(error)
+    try {
+      await expect(deliver()).rejects.toBe(error)
+      expect(close).toHaveBeenCalledExactlyOnceWith('job-19')
+      expect(post).toHaveBeenCalledOnce()
+    } finally {
+      end.resolve()
+    }
+  },
+)
