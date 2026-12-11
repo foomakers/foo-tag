@@ -11,7 +11,12 @@ export interface ProgressTarget {
  */
 export interface ProgressSink {
   open(target: ProgressTarget, text: string): Promise<string>
-  update(target: ProgressTarget, messageTs: string, text: string): Promise<void>
+  update(
+    target: ProgressTarget,
+    messageTs: string,
+    text: string,
+    onDeleted?: () => void,
+  ): Promise<void>
 }
 
 /**
@@ -23,6 +28,7 @@ export interface ProgressSink {
 export class CoalescedProgress {
   private messageTs: string | undefined
   private body = ''
+  private deleted = false
 
   constructor(
     private readonly sink: ProgressSink,
@@ -35,9 +41,10 @@ export class CoalescedProgress {
   }
 
   /** Publish the verified result in the same message, even if it differs from the stream. */
-  async replace(text: string): Promise<void> {
+  async replace(text: string): Promise<boolean> {
     this.body = text
     await this.render(text)
+    return !this.deleted
   }
 
   /** Render a notice into the coalesced message, after any output so far. */
@@ -46,7 +53,11 @@ export class CoalescedProgress {
   }
 
   private async render(text: string): Promise<void> {
+    if (this.deleted) return
     if (this.messageTs === undefined) this.messageTs = await this.sink.open(this.target, text)
-    else await this.sink.update(this.target, this.messageTs, text)
+    else
+      await this.sink.update(this.target, this.messageTs, text, () => {
+        this.deleted = true
+      })
   }
 }

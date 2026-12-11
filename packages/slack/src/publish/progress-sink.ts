@@ -11,12 +11,13 @@ interface WarnLogger {
 }
 
 const SECTION_MAX = 3000
+const FALLBACK_MAX = 40000
 const TRUNCATED = '…(earlier output truncated)\n'
 
 /** Keep the tail (latest output + terminal note) within one Block Kit section. */
-function fit(text: string): string {
-  if (text.length <= SECTION_MAX) return text
-  return TRUNCATED + text.slice(text.length - (SECTION_MAX - TRUNCATED.length))
+function fit(text: string, limit: number): string {
+  if (text.length <= limit) return text
+  return TRUNCATED + text.slice(text.length - (limit - TRUNCATED.length))
 }
 
 function isMessageNotFound(err: unknown): boolean {
@@ -40,24 +41,30 @@ export class BoltProgressSink {
     const res = await this.app.client.chat.postMessage({
       channel: target.channelId,
       thread_ts: target.threadTs,
-      text,
-      blocks: toBlocks(fit(text)),
+      text: fit(text, FALLBACK_MAX),
+      blocks: toBlocks(fit(text, SECTION_MAX)),
     })
     if (res.ts === undefined) throw new Error('chat.postMessage returned no ts')
     return res.ts
   }
 
-  async update(target: ProgressTarget, messageTs: string, text: string): Promise<void> {
+  async update(
+    target: ProgressTarget,
+    messageTs: string,
+    text: string,
+    onDeleted?: () => void,
+  ): Promise<void> {
     try {
       await this.app.client.chat.update({
         channel: target.channelId,
         ts: messageTs,
-        text,
-        blocks: toBlocks(fit(text)),
+        text: fit(text, FALLBACK_MAX),
+        blocks: toBlocks(fit(text, SECTION_MAX)),
       })
     } catch (err) {
       if (!isMessageNotFound(err)) throw err
       this.logger?.warn({ err, messageTs }, 'progress update failed')
+      onDeleted?.()
     }
   }
 }

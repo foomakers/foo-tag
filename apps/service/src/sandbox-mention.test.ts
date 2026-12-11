@@ -15,6 +15,7 @@ const edit = vi.fn(async (_args: { text: string }) => ({}))
 const classify = vi.fn(async () => JSON.stringify({ verdict: 'needs-sandbox', confidence: 'high' }))
 const head = vi.fn(async () => ({ ok: true, value: 'a'.repeat(40) }))
 const open = vi.fn(async (_definition: SessionDefinition) => ({ sessionId: 'job-19' }))
+let firstChunk: string
 let terminal: ManagedAgentsEvent
 type Handler = (arg: {
   event: typeof mention
@@ -60,7 +61,7 @@ beforeAll(async () => {
     AnthropicManagedAgentsSdk: class {
       openSession = open
       async *events(): AsyncIterable<ManagedAgentsEvent> {
-        yield { type: 'output', text: 'first' }
+        yield { type: 'output', text: firstChunk }
         yield { type: 'output', text: ' second' }
         yield terminal
       }
@@ -71,6 +72,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks()
   db.exec('DELETE FROM raw_events; DELETE FROM inputs')
+  firstChunk = 'first'
   terminal = { type: 'failed', reason: 'stream lost' }
 })
 afterAll(() => {
@@ -275,4 +277,38 @@ it('measures receipt-to-visible reaction and first progress p95 over 20 deliveri
   const p95 = (values: number[]) => values.toSorted((a, b) => a - b)[18]!
   expect(p95(reactions)).toBeLessThanOrEqual(3000)
   expect(p95(messages)).toBeLessThanOrEqual(15000)
+})
+
+it('retains the terminal notice in both Slack representations after a long stream', async () => {
+  firstChunk = 'x'.repeat(41000)
+  await deliver()
+  expect(post).toHaveBeenCalledOnce()
+  for (const [{ text }] of edit.mock.calls) expect(text.length).toBeLessThanOrEqual(40000)
+  expect(edit).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      ts: anchor,
+      text: expect.stringMatching(/interrupted/i),
+      blocks: [
+        { type: 'section', text: { type: 'mrkdwn', text: expect.stringMatching(/interrupted/i) } },
+      ],
+    }),
+  )
+})
+
+it('tolerates a deleted message without recording a published result or announcing completion', async () => {
+  terminal = { type: 'completed' }
+  open.mockResolvedValueOnce({ sessionId: 'deleted-result' })
+  edit.mockRejectedValue(
+    Object.assign(new Error('Slack API error'), { data: { error: 'message_not_found' } }),
+  )
+  try {
+    await deliver()
+    expect(post).toHaveBeenCalledOnce()
+    expect(
+      db.prepare('SELECT 1 FROM published_results WHERE run_id=?').get('deleted-result'),
+    ).toBeUndefined()
+    expect(edit.mock.calls.some(([{ text }]) => /run complete/i.test(text))).toBe(false)
+  } finally {
+    edit.mockReset()
+  }
 })
