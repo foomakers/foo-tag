@@ -9,12 +9,15 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 
+import type { SessionTimings } from './metrics/latency.js'
+
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
   readonly provider: SandboxProvider
   /** The one coalesced progress message the agent's output renders into. */
   readonly progress: ProgressSink
   readonly logger: Logger
+  readonly timings?: SessionTimings
 }
 
 /** Outcome of posting a thread message to a session as a session event. */
@@ -47,9 +50,15 @@ async function streamToProgress(
   deps: SandboxConversationDeps,
   jobId: string,
   progress: CoalescedProgress,
+  startedMs: number,
 ): Promise<void> {
+  let firstOutput = true
   for await (const event of deps.provider.events(jobId)) {
-    if (event.type === 'output') await progress.append(event.text)
+    if (event.type === 'output') {
+      await progress.append(event.text)
+      if (firstOutput) deps.timings?.capture(jobId, 'progress', startedMs)
+      firstOutput = false
+    }
   }
   const result = await deps.provider.result(jobId)
   if (result.status === 'failed') {
@@ -84,8 +93,10 @@ export async function openSandboxConversation(
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
   try {
+    const startedMs = deps.timings?.now() ?? Date.now()
     const job = await deps.provider.startJob(request)
-    const done = streamToProgress(deps, job.jobId, progress)
+    deps.timings?.capture(job.jobId, 'ready', startedMs)
+    const done = streamToProgress(deps, job.jobId, progress, startedMs)
     return {
       ok: true,
       conversation: {

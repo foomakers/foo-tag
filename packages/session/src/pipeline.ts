@@ -1,3 +1,4 @@
+import type { SessionTimings } from './metrics/latency.js'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
@@ -33,6 +34,7 @@ export interface MentionPipelineDeps {
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
   logger: Logger
+  timings?: SessionTimings
   /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
@@ -220,9 +222,19 @@ export async function handleMention(
       text: presentAttachmentsIgnored(),
     })
   }
-  await processMention(deps, event, threadTs)
+  await Promise.all([processMention(deps, event, threadTs), acknowledge(deps, event)])
   deps.inputs.consume(event)
   deps.inputs.complete(event)
+}
+
+async function acknowledge(deps: MentionPipelineDeps, event: SlackMessageEvent): Promise<void> {
+  if (!deps.publisher.acknowledgeMention) return
+  try {
+    await deps.publisher.acknowledgeMention(event.channelId, event.ts)
+    deps.timings?.capture(event.eventId, 'reaction', Math.round(Number(event.ts) * 1000))
+  } catch {
+    deps.logger.warn({ event: 'reaction.unavailable' }, 'mention acknowledgement unavailable')
+  }
 }
 
 async function processMention(

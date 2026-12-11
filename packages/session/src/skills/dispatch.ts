@@ -6,6 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
+import type { SessionTimings } from '../metrics/latency.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
@@ -264,14 +265,17 @@ export class SandboxSkillExecutor implements SkillExecutor {
   constructor(
     private readonly provider: SandboxProvider,
     private readonly buildPrompt: (invocation: SkillRunInvocation) => string = defaultSkillPrompt,
+    private readonly timings?: SessionTimings,
   ) {}
 
   async run(invocation: SkillRunInvocation): Promise<SkillRunResult> {
+    const startedMs = this.timings?.now() ?? Date.now()
     const job = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
     })
+    this.timings?.capture(job.jobId, 'ready', startedMs)
     if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
     for await (const event of this.provider.events(job.jobId)) {
       if (event.type === 'completed' || event.type === 'stopped') break

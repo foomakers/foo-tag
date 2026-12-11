@@ -32,4 +32,5 @@ export {
   type SkillCommandContext,
 } from './skills/index.js'
 export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
+export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput } from './next-run-input.js'

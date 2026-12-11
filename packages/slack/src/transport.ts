@@ -51,6 +51,10 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
 export class BoltSlackPublisher implements SlackPublisher {
   constructor(private readonly app: App) {}
 
+  async acknowledgeMention(channelId: string, ts: string): Promise<void> {
+    await this.app.client.reactions.add({ channel: channelId, timestamp: ts, name: 'eyes' })
+  }
+
   async publishInThread(reply: ThreadReply): Promise<void> {
     await this.app.client.chat.postMessage({
       channel: reply.channelId,

@@ -19,7 +19,13 @@ import {
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
-import { answerBacklog, handleMention, parseRepo, RealAnthropicClient } from '@learnn/session'
+import {
+  answerBacklog,
+  handleMention,
+  parseRepo,
+  RealAnthropicClient,
+  SessionTimings,
+} from '@learnn/session'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -150,6 +156,7 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
+  const timings = new SessionTimings(db)
   const inputs = new SqliteInputStore(db)
   const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
@@ -168,6 +175,7 @@ export async function main(): Promise<void> {
       {
         config,
         inputs,
+        timings,
         anthropic,
         publisher: refs.publisher,
         backlog: resilientApi,

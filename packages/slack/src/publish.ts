@@ -6,6 +6,7 @@ export interface ThreadReply {
 
 /** Posts replies back to Slack, always inside the originating thread. */
 export interface SlackPublisher {
+  acknowledgeMention?(channelId: string, ts: string): Promise<void>
   publishInThread(reply: ThreadReply): Promise<void>
 }
 
