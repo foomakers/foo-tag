@@ -7,6 +7,26 @@ export interface ProposalSource {
   readonly authorId: string
 }
 
+export type ProposeMemory = (input: unknown) => Promise<'posted' | 'duplicate' | 'withheld'>
+
+export const memoryTool = {
+  name: 'propose_memory',
+  description:
+    'Propose a lesson from this thread only when it is worth keeping in repository memory. A human applies the suggestion through a pull request.',
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      target: {
+        type: 'string',
+        description: 'AGENTS.md or a file under .pair/adoption/, if known.',
+      },
+      change: { type: 'string', description: 'The exact change to propose.' },
+    },
+    required: ['change'],
+    additionalProperties: false,
+  },
+}
+
 type Render = (
   input: unknown,
   source: ProposalSource,

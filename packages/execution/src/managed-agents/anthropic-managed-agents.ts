@@ -1,3 +1,4 @@
+import { memoryTool } from '../propose-memory.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
 import {
   ManagedAgentsSessionError,
@@ -49,11 +50,58 @@ function str(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+type ProposalEvent = Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+}
+
+function requiredCalls(record: Record<string, unknown>): string[] {
+  const reason = recordOf(record['stop_reason'])
+  return record['type'] === 'session.status_idle' &&
+    reason['type'] === 'requires_action' &&
+    Array.isArray(reason['event_ids'])
+    ? reason['event_ids'].filter((id): id is string => typeof id === 'string')
+    : []
+}
+
+function memoryCall(record: Record<string, unknown>): ProposalEvent | null {
+  return record['name'] === memoryTool.name &&
+    typeof record['id'] === 'string' &&
+    record['id'] !== ''
+    ? { type: 'memory-proposal', id: record['id'], input: record['input'] }
+    : null
+}
+
+/** Older events omit permission. Dispatch those only when the session requests their results. */
+function* pendingCalls(
+  raw: unknown,
+  pending: Map<string, ProposalEvent>,
+): Generator<ProposalEvent> {
+  const record = recordOf(raw)
+  if (record['type'] === 'agent.custom_tool_use') {
+    const call = memoryCall(record)
+    if (call) {
+      if (record['evaluated_permission'] === undefined) pending.set(call.id, call)
+      else pending.delete(call.id)
+    }
+    return
+  }
+  for (const id of requiredCalls(record)) {
+    const call = pending.get(id)
+    if (call) {
+      pending.delete(id)
+      yield call
+    }
+  }
+}
+
 /** Map one raw beta event object onto our event union; unknown shapes are ignored. */
 export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const record = raw as Record<string, unknown>
+  const record = recordOf(raw)
   switch (record['type']) {
+    case 'agent.custom_tool_use':
+      return record['evaluated_permission'] === 'allow' ? memoryCall(record) : null
     case 'session.started':
       return { type: 'started' }
     case 'session.input':
@@ -125,10 +173,30 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     await this.post(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/input`, { text })
   }
 
+  async sendToolResult(
+    sessionId: string,
+    id: string,
+    text: string,
+    isError = false,
+  ): Promise<void> {
+    await this.post(`/v1/sessions/${encodeURIComponent(sessionId)}/events`, {
+      events: [
+        {
+          type: 'user.custom_tool_result',
+          custom_tool_use_id: id,
+          content: [{ type: 'text', text }],
+          ...(isError ? { is_error: true } : {}),
+        },
+      ],
+    })
+  }
+
   async *events(sessionId: string): AsyncIterable<ManagedAgentsEvent> {
     const response = await this.get(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/events`)
     if (response.body === null) return
+    const pending = new Map<string, ProposalEvent>()
     for await (const raw of parseSseData(response.body)) {
+      yield* pendingCalls(raw, pending)
       const event = toManagedAgentsEvent(raw)
       if (event !== null) yield event
     }

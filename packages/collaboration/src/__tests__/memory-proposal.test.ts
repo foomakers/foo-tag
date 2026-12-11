@@ -42,6 +42,14 @@ describe('repository memory proposal', () => {
     },
   )
 
+  it('keeps long suggestions and valid Unicode paths intact', () => {
+    const target = '.pair/adoption/équipe/測試.md'
+    const change = 'a'.repeat(3100)
+    const result = renderMemoryProposal({ target, change }, source)
+    expect(result?.text).toContain(target)
+    expect(result?.text).toContain(change)
+  })
+
   it('quotes Slack control sequences in the suggestion', () => {
     expect(renderMemoryProposal({ change: '<!channel> & wait' }, source)?.text).toContain(
       '&lt;!channel&gt; &amp; wait',

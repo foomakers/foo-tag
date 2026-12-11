@@ -1,5 +1,10 @@
 import { createLogger, loadConfig, openDb, type Logger } from '@learnn/shared'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
+import { MemoryProposals } from '@learnn/execution'
+import {
+  SqliteInputStore,
+  renderMemoryProposal,
+  presentConnectorNotice,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   ConnectorStateStore,
@@ -168,6 +173,7 @@ export async function main(): Promise<void> {
       {
         config,
         inputs,
+        memory,
         anthropic,
         publisher: refs.publisher,
         backlog: resilientApi,
@@ -179,6 +185,7 @@ export async function main(): Promise<void> {
   }
 
   const slack = createSlackApp({ config, rawEvents, process: dispatch })
+  const memory = new MemoryProposals(slack.publisher, renderMemoryProposal)
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

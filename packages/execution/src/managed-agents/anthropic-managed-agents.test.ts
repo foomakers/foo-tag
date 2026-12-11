@@ -142,6 +142,45 @@ describe('toManagedAgentsEvent — beta wire mapping', () => {
     })
   })
 
+  it.each(['ask', 'deny', 'unrecognized', null])(
+    'does not execute a call with permission %s',
+    permission => {
+      expect(
+        toManagedAgentsEvent({
+          type: 'agent.custom_tool_use',
+          id: '1',
+          name: 'propose_memory',
+          input: {},
+          evaluated_permission: permission,
+        }),
+      ).toBeNull()
+    },
+  )
+
+  it('releases only an outstanding permission-less call explicitly required by the session', async () => {
+    const call = (id: string) => ({
+      type: 'agent.custom_tool_use',
+      id,
+      name: 'propose_memory',
+      input: { change: id },
+    })
+    const idle = {
+      type: 'session.status_idle',
+      stop_reason: { type: 'requires_action', event_ids: ['2', 'unknown'] },
+    }
+    const raw = [call('1'), call('2'), idle, idle, { type: 'session.completed' }]
+    const { fetch } = recordingFetch(() =>
+      streamResponse(raw.map(event => 'data: ' + JSON.stringify(event) + '\n')),
+    )
+    const sdk = new AnthropicManagedAgentsSdk({ apiKey: 'test', fetch })
+    const events = []
+    for await (const event of sdk.events('s')) events.push(event)
+    expect(events).toEqual([
+      { type: 'memory-proposal', id: '2', input: { change: '2' } },
+      { type: 'completed' },
+    ])
+  })
+
   it('ignores an unknown or malformed event shape', () => {
     expect(toManagedAgentsEvent({ type: 'session.unknown' })).toBeNull()
     expect(toManagedAgentsEvent(null)).toBeNull()

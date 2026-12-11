@@ -1,3 +1,4 @@
+import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
@@ -27,6 +28,7 @@ import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  memory?: MemoryProposals
   inputs: InputStore
   anthropic: AnthropicClient
   publisher: SlackPublisher
@@ -72,6 +74,7 @@ interface Conversation {
   threadTs: string
   eventId: string
   /** Author of the live event. */
+  proposeMemory?: ProposeMemory | undefined
   authorId: string
   /** Slack ts of the live event: context only lists inputs sent before it. */
   eventTs: string
@@ -109,7 +112,11 @@ async function answerText(
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
-  const result = await generateReply(deps.anthropic, withContext(deps, conv, prompt))
+  const result = await generateReply(
+    deps.anthropic,
+    withContext(deps, conv, prompt),
+    conv.proposeMemory,
+  )
   return result.ok ? result.text : null
 }
 
@@ -144,15 +151,15 @@ async function replyFor(
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-  threadTs: string,
+  conv: Conversation,
   prompt: string,
 ): Promise<boolean> {
   const ctx = {
-    channelId: event.channelId,
-    threadTs,
+    channelId: conv.channelId,
+    threadTs: conv.threadTs,
     repo: deps.config.channel.repo,
     registered: true,
+    proposeMemory: conv.proposeMemory,
   }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
@@ -184,7 +191,7 @@ async function routeCommand(
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
   }
   return true
 }
@@ -231,7 +238,18 @@ async function processMention(
   threadTs: string,
 ): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await routeCommand(deps, event, threadTs, prompt)) return
+  const source = { channelId: event.channelId, threadTs, authorId: event.userId }
+  const proposeMemory = event.userId ? deps.memory?.propose.bind(deps.memory, source) : undefined
+  const conv = {
+    proposeMemory,
+    teamId: event.teamId,
+    channelId: event.channelId,
+    threadTs,
+    eventId: event.eventId,
+    authorId: event.userId,
+    eventTs: event.ts,
+  }
+  if (await routeCommand(deps, conv, prompt)) return
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
@@ -246,14 +264,6 @@ async function processMention(
     eventId: event.eventId,
   })
 
-  const conv = {
-    teamId: event.teamId,
-    channelId: event.channelId,
-    threadTs,
-    eventId: event.eventId,
-    authorId: event.userId,
-    eventTs: event.ts,
-  }
   const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })

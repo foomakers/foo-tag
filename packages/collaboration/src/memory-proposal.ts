@@ -8,7 +8,12 @@ function memoryTarget(target: unknown): string {
   if (target === 'AGENTS.md') return target
   if (typeof target === 'string' && target.startsWith('.pair/adoption/')) {
     const parts = target.slice('.pair/adoption/'.length).split('/')
-    if (parts.every(part => /^[\w.-][\w .-]*$/u.test(part) && part !== '.' && part !== '..'))
+    if (
+      parts.every(
+        part =>
+          /^[\p{L}\p{N}_.-][\p{L}\p{M}\p{N}_ .-]*$/u.test(part) && part !== '.' && part !== '..',
+      )
+    )
       return target
   }
   return 'AGENTS.md or a file under .pair/adoption/'
@@ -30,5 +35,5 @@ export function renderMemoryProposal(input: unknown, source: ProposalSource) {
   const suggestion = `Suggested change to ${target}:\n${escaped}`
   const thread = `https://app.slack.com/archives/${source.channelId}/p${source.threadTs.replace('.', '')}`
   const text = `Repository memory proposal from <@${source.authorId}> · <${thread}|source thread>\n${suggestion}\nApply this suggestion through a pull request.`
-  return text.length <= 3000 ? { suggestion, text } : null
+  return text.length <= 40_000 ? { suggestion, text } : null
 }

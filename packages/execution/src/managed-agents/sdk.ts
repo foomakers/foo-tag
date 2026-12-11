@@ -8,9 +8,12 @@
  * provider itself exposes the five-operation `SandboxProvider` contract (#53).
  */
 
+import type { memoryTool } from '../propose-memory.js'
+
 /** The agent definition for a session: the instruction and the repository skills loaded. */
 export interface AgentDefinition {
   /** The instruction the agent runs. */
+  readonly tools?: readonly (typeof memoryTool & { type: 'custom' })[]
   readonly prompt: string
   /** Repository skills loaded into the session (AC-1). */
   readonly skills: readonly string[]
@@ -46,6 +49,7 @@ export interface ManagedAgentsSession {
  * a clear notice (edge case: stream interrupted / session dropped).
  */
 export type ManagedAgentsEvent =
+  | { readonly type: 'memory-proposal'; readonly id: string; readonly input: unknown }
   | { readonly type: 'started' }
   | { readonly type: 'input-received'; readonly text: string }
   | { readonly type: 'output'; readonly text: string }
@@ -73,6 +77,7 @@ export interface ManagedAgentsSdk {
   openSession(definition: SessionDefinition): Promise<ManagedAgentsSession>
   /** Post a thread message to the session as a session event (AC-2). */
   sendEvent(sessionId: string, text: string): Promise<void>
+  sendToolResult(sessionId: string, id: string, text: string, isError?: boolean): Promise<void>
   /** The session's streamed events; completes when the session is terminal. */
   events(sessionId: string): AsyncIterable<ManagedAgentsEvent>
   /** Close the session cleanly (AC-4). */

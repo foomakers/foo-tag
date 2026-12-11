@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
 import { FakeSlackPublisher } from '@learnn/slack/test-utils'
 import { renderMemoryProposal } from '@learnn/collaboration'
 import { MemoryProposals } from '@learnn/execution'
@@ -25,6 +28,26 @@ describe('propose_memory', () => {
     expect(slack.replies[0]?.text).not.toContain('fake')
   })
 
+  it('leaves both target files for a human to change through a PR', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'memory-'))
+    const cwd = process.cwd()
+    try {
+      process.chdir(repo)
+      mkdirSync('.pair/adoption', { recursive: true })
+      const slack = new FakeSlackPublisher()
+      const tool = new MemoryProposals(slack, renderMemoryProposal)
+      for (const target of ['AGENTS.md', '.pair/adoption/team.md']) {
+        writeFileSync(target, 'Existing instructions.')
+        await expect(tool.propose(source, { target, change: 'Use UTC' })).resolves.toBe('posted')
+        expect(readFileSync(target, 'utf8')).toBe('Existing instructions.')
+      }
+      expect(slack.replies).toHaveLength(2)
+    } finally {
+      process.chdir(cwd)
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
   it('withholds invalid changes without consuming the thread', async () => {
     const slack = new FakeSlackPublisher()
     const tool = new MemoryProposals(slack, renderMemoryProposal)
@@ -47,7 +70,7 @@ describe('propose_memory', () => {
 
   it('surfaces Slack failures to every waiting caller and allows a retry', async () => {
     const slack = new FakeSlackPublisher()
-    vi.spyOn(slack, 'publishInThread').mockRejectedValueOnce(new Error('Slack unavailable'))
+    slack.nextError = new Error('Slack unavailable')
     const tool = new MemoryProposals(slack, renderMemoryProposal)
     const calls = await Promise.allSettled([
       tool.propose(source, input),

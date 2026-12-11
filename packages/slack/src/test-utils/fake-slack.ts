@@ -6,7 +6,14 @@ import type { SlackMessageEvent } from '../events.js'
 export class FakeSlackPublisher implements SlackPublisher {
   readonly replies: ThreadReply[] = []
 
+  nextError?: Error
+
   async publishInThread(reply: ThreadReply): Promise<void> {
+    if (this.nextError) {
+      const error = this.nextError
+      delete this.nextError
+      throw error
+    }
     this.replies.push({ ...reply })
   }
 }
