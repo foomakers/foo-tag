@@ -86,6 +86,9 @@ export class FailClosedError extends Error {
 }
 
 const DOCKER_SOCKET = /docker\.sock/
+const SANDBOX_HOME = `HOME=${ISOLATION_PROFILE.home}`
+// Moby v28.0.0, oci/defaults.go: the default Linux executable search path.
+const DOCKER_PATH = 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
 function expectedBinds(spec: ContainerSpec): string[] {
   return [
@@ -151,7 +154,7 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     '--tmpfs',
     p.home,
     '--env',
-    `HOME=${p.home}`,
+    SANDBOX_HOME,
     '--workdir',
     p.workspaceMount,
     '--mount',
@@ -167,7 +170,12 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
   ]
 }
 
-const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i
+function approvedEnvironment(env: readonly string[]): boolean {
+  return (
+    env.includes(SANDBOX_HOME) &&
+    (env.length === 1 || (env.length === 2 && env.includes(DOCKER_PATH)))
+  )
+}
 
 function mountViolations(spec: ContainerSpec, binds: readonly string[]): string[] {
   const expected = expectedBinds(spec)
@@ -187,7 +195,7 @@ export function profileViolations(spec: ContainerSpec, c: ContainerInspect): str
     [c.memoryBytes !== p.memoryBytes, `memory expected=${p.memoryBytes} actual=${c.memoryBytes}`],
     [c.pidsLimit !== p.pidsLimit, `pids expected=${p.pidsLimit} actual=${c.pidsLimit}`],
     [c.nanoCpus !== p.cpus * 1e9, `nanoCpus expected=${p.cpus * 1e9} actual=${c.nanoCpus}`],
-    [c.env.some(e => SECRET_ENV.test(e.split('=')[0] ?? '')), 'secret-in-env'],
+    [!approvedEnvironment(c.env), 'unapproved environment'],
   ]
   return [
     ...c.unsafeSettings,

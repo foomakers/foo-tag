@@ -43,6 +43,12 @@ interface RawInspect {
   Mounts?: { Type: string; Source: string; Destination: string; RW: boolean }[]
   Config?: { User?: string; Env?: string[]; Entrypoint?: string[]; Cmd?: string[] }
   HostConfig?: {
+    Mounts?: {
+      Type: string
+      Source: string
+      Target: string
+      BindOptions?: { NonRecursive?: boolean }
+    }[]
     Privileged?: boolean
     CapAdd?: string[] | null
     Devices?: unknown[] | null
@@ -62,10 +68,28 @@ interface RawInspect {
 
 const or = <T>(value: T | null | undefined, fallback: T): T => value ?? fallback
 
+function unverifiedWorkspaceBind(raw: RawInspect): boolean {
+  const target = ISOLATION_PROFILE.workspaceMount
+  const workspace = raw.Mounts?.find(m => m.Destination === target)
+  // The profile separately requires the workspace in the effective bind list.
+  if (!workspace) return false
+  // Docker CLI v28.0.0 maps bind-recursive=disabled to BindOptions.NonRecursive.
+  // Top-level Mounts reports the effective bind paths and mode, but omits this option.
+  const configured = or(raw.HostConfig?.Mounts, []).filter(m => m.Target === target)
+  const [bind] = configured
+  return (
+    configured.length !== 1 ||
+    bind?.Type !== 'bind' ||
+    bind.Source !== workspace.Source ||
+    bind.BindOptions?.NonRecursive !== true
+  )
+}
+
 function unsafeSettings(raw: RawInspect): string[] {
   const h = or(raw.HostConfig, {})
   const config = or(raw.Config, {})
   const checks: Array<[boolean, string]> = [
+    [unverifiedWorkspaceBind(raw), 'unverified workspace bind'],
     [h.Privileged !== false, 'privileged setting'],
     [Boolean(or(h.CapAdd, []).length), 'added capabilities'],
     [or(h.Devices, []).length + or(h.DeviceRequests, []).length > 0, 'devices'],
