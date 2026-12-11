@@ -33,7 +33,7 @@ export function modelGate(options: GateOptions) {
       audit('invalid-request')
       return new Response(null, { status: 400 })
     }
-    if (!matchesModel(body, options.model)) {
+    if (!matchesModel(body, options.model) || !allowedBetas(request.beta)) {
       audit('refused-provider')
       return new Response(null, { status: 403 })
     }
@@ -58,6 +58,32 @@ function matchesModel(body: object, model: string): boolean {
   return (
     'model' in body &&
     body.model === model &&
+    !('fallbacks' in body) &&
+    !('mcp_servers' in body) &&
+    (!('tools' in body) || clientTools(body.tools)) &&
     (!('provider' in body) || body.provider === 'anthropic')
+  )
+}
+
+function clientTools(tools: unknown): boolean {
+  return (
+    Array.isArray(tools) &&
+    tools.every(
+      tool =>
+        isRequestBody(tool) && (!('type' in tool) || tool.type === 'custom') && !('model' in tool),
+    )
+  )
+}
+const supportedBetas = new Set([
+  'fine-grained-tool-streaming-2025-05-14',
+  'interleaved-thinking-2025-05-14',
+  'mid-conversation-output-config-2026-07-01',
+  'thinking-binding-controls-2026-08-01',
+])
+function allowedBetas(beta: ModelRequest['beta']): boolean {
+  return (
+    !beta ||
+    (typeof beta === 'string' &&
+      beta.split(',').every(feature => supportedBetas.has(feature.trim())))
   )
 }

@@ -22,6 +22,14 @@ it.each([
   [{ method: 'GET' }, 400, 'invalid-request'],
   [{ path: '/v1/messages?private=input' }, 400, 'invalid-request'],
   [{ body: null }, 400, 'invalid-request'],
+  [{ body: { model: 'claude', fallbacks: 'default' } }, 403, 'refused-provider'],
+  [{ body: { model: 'claude', fallbacks: [{ model: 'other' }] } }, 403, 'refused-provider'],
+  [
+    { body: { model: 'claude', tools: [{ type: 'advisor_20260301', model: 'other' }] } },
+    403,
+    'refused-provider',
+  ],
+  [{ beta: 'server-side-fallback-2026-07-01' }, 403, 'refused-provider'],
   [{ body: {} }, 403, 'refused-provider'],
   [{ body: { model: 'other' } }, 403, 'refused-provider'],
   [{ body: { model: 'claude', provider: 'other' } }, 403, 'refused-provider'],
@@ -43,7 +51,14 @@ it('refuses an expired capability and records the denial', async () => {
 })
 it('records the forwarding decision before dispatch and fails closed if recording fails', async () => {
   const { gate, request, audit, forward } = setup()
-  expect(await (await gate(request, new AbortController().signal)).text()).toBe('ok')
+  expect(
+    await (
+      await gate(
+        { ...request, beta: 'fine-grained-tool-streaming-2025-05-14' },
+        new AbortController().signal,
+      )
+    ).text(),
+  ).toBe('ok')
   expect(audit).toHaveBeenCalledBefore(forward)
   audit.mockImplementationOnce(() => {
     throw Error('db down')

@@ -6,7 +6,7 @@ export interface ProxyCallMetadata {
   generation: number
   method: string
   path: string
-  outcome: 'forward' | 'rejected-capability' | 'refused-provider' | 'invalid-request' | 'upstream-error'
+  outcome: 'forward' | 'rejected-capability' | 'refused-provider' | 'invalid-request'
   bytes: number
   timestamp: number
 }
@@ -21,13 +21,21 @@ export class ProxyAuditStore {
   }
 
   append(row: ProxyCallMetadata): void {
-    this.db.prepare(`INSERT INTO model_proxy_audit
+    this.db
+      .prepare(
+        `INSERT INTO model_proxy_audit
       (job,run,generation,method,path,outcome,bytes,timestamp)
-      VALUES (@job,@run,@generation,@method,@path,@outcome,@bytes,@timestamp)`).run(row)
+      VALUES (@job,@run,@generation,@method,@path,@outcome,@bytes,@timestamp)`,
+      )
+      .run(row)
   }
 
   rows(): ProxyCallMetadata[] {
-    return this.db.prepare(`SELECT job,run,generation,method,path,outcome,bytes,timestamp
-      FROM model_proxy_audit ORDER BY id`).all() as ProxyCallMetadata[]
+    return this.db
+      .prepare(
+        `SELECT job,run,generation,method,path,outcome,bytes,timestamp
+      FROM model_proxy_audit ORDER BY id`,
+      )
+      .all() as ProxyCallMetadata[]
   }
 }

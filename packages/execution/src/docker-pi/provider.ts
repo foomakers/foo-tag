@@ -26,7 +26,7 @@ export interface DockerPiProviderDeps {
   readonly prepareWorkspace: PrepareWorkspace
   readonly image: string
   readonly modelProxy: RunModelProxy
-  /** Additional credential proxy sockets — the only way out of the container. */
+  /** Additional credential proxy socket mounts. */
   readonly sockets: readonly SocketMount[]
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
   readonly stopTimeoutMs?: number

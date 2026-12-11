@@ -28,7 +28,13 @@ relay.listen(0, '127.0.0.1')
 await once(relay, 'listening')
 try {
   const dir = await mkdtemp(join(process.env.HOME, 'pi-agent-'))
-  const provider = { baseUrl: 'http://127.0.0.1:' + relay.address().port, apiKey: capability }
+  const provider = {
+    baseUrl: 'http://127.0.0.1:' + relay.address().port,
+    apiKey: capability,
+    modelOverrides: {
+      [model]: { compat: { allowedFallbackModels: [], supportsMidConvoToolChanges: false } },
+    },
+  }
   await writeFile(
     join(dir, 'models.json'),
     JSON.stringify({ providers: { anthropic: provider } }),
