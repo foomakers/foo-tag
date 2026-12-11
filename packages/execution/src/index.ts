@@ -124,3 +124,4 @@ export {
   splitLines,
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
+export { MemoryProposals, type ProposalSource } from './propose-memory.js'

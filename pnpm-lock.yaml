@@ -386,6 +386,9 @@ importers:
       '@learnn/shared':
         specifier: workspace:*
         version: link:../shared
+      '@learnn/slack':
+        specifier: workspace:*
+        version: link:../slack
     devDependencies:
       '@learnn/eslint-config':
         specifier: workspace:*

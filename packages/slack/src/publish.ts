@@ -1,6 +1,7 @@
 export interface ThreadReply {
   channelId: string
   threadTs: string
+  broadcast?: boolean
   text: string
 }
 
