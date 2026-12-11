@@ -1,13 +1,25 @@
 import { execFile, spawn } from 'node:child_process'
-import type { ContainerInspect, DockerRuntime, RpcStdio } from './docker-lifecycle.js'
+import { mkdtemp, realpath, rmdir, stat } from 'node:fs/promises'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { runIsolationSelfTest } from './isolation-self-test.js'
+import type {
+  ContainerInspect,
+  ContainerSpec,
+  DockerRuntime,
+  RpcStdio,
+} from './docker-lifecycle.js'
 
 /** Runs `docker <args>`; resolves stdout, rejects on non-zero exit. */
 export type DockerExec = (args: readonly string[]) => Promise<string>
 
 const nodeDockerExec: DockerExec = args =>
   new Promise((resolve, reject) => {
-    execFile('docker', [...args], { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
-      error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(String(stdout)),
+    execFile(
+      'docker',
+      [...args],
+      { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout, stderr) =>
+        error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(String(stdout)),
     )
   })
 
@@ -27,6 +39,7 @@ export async function* splitLines(chunks: AsyncIterable<Buffer | string>): Async
 }
 
 interface RawInspect {
+  Mounts?: { Type: string; Source: string; Destination: string; RW: boolean }[]
   Config?: { User?: string; Env?: string[] }
   HostConfig?: {
     NetworkMode?: string
@@ -55,14 +68,23 @@ export function parseInspect(json: string): ContainerInspect {
     memoryBytes: or(h.Memory, 0),
     pidsLimit: or(h.PidsLimit, 0),
     nanoCpus: or(h.NanoCpus, 0),
-    binds: or(h.Binds, []),
+    binds: or(raw.Mounts, [])
+      .filter(m => !(m.Type === 'tmpfs' && m.Destination === '/tmp'))
+      .map(m =>
+        m.Type === 'bind' && typeof m.RW === 'boolean'
+          ? `${m.Source}:${m.Destination}:${m.RW ? 'rw' : 'ro'}`
+          : `unexpected ${m.Type} at ${m.Destination}`,
+      ),
     env: or(raw.Config?.Env, []),
   }
 }
 
 /** Default `DockerRuntime` over the host `docker` CLI. */
 export class NodeDockerRuntime implements DockerRuntime {
-  constructor(private readonly exec: DockerExec = nodeDockerExec) {}
+  constructor(
+    private readonly exec: DockerExec = nodeDockerExec,
+    private readonly dbPath = process.env['DB_PATH'],
+  ) {}
 
   async ping(): Promise<void> {
     const version = await this.exec(['version', '--format', '{{.Server.Version}}'])
@@ -77,14 +99,67 @@ export class NodeDockerRuntime implements DockerRuntime {
     return parseInspect(await this.exec(['inspect', id]))
   }
 
-  async attach(id: string): Promise<RpcStdio> {
-    const child = spawn('docker', ['start', '--attach', '--interactive', id], {
+  async startIdle(id: string): Promise<void> {
+    await this.exec(['start', id])
+  }
+
+  async verifyIsolation(id: string, spec: ContainerSpec): Promise<void> {
+    if (!this.dbPath || this.dbPath === ':memory:')
+      throw new Error('database probe requires a host database file')
+    const database = await realpath(resolve(this.dbPath))
+    if (!(await stat(database)).isFile()) throw new Error('database probe target must be a file')
+    const workspace = await realpath(spec.workspaceDir)
+    const databaseRelative = relative(workspace, database)
+    if (!(databaseRelative === '..' || databaseRelative.startsWith('..' + sep))) {
+      throw new Error('database is inside the mounted workspace')
+    }
+    for (const mount of spec.sockets) {
+      const source = await realpath(mount.hostPath)
+      if (source.includes('docker.sock') || !(await stat(source)).isSocket()) {
+        throw new Error(`invalid proxy socket at ${mount.hostPath}`)
+      }
+    }
+    const sibling = await mkdtemp(join(dirname(workspace), '.isolation-'))
+    try {
+      await runIsolationSelfTest(this.exec, id, { database, workspace: sibling })
+    } finally {
+      await rmdir(sibling)
+    }
+  }
+
+  async attach(id: string, command: readonly string[]): Promise<RpcStdio> {
+    // A successful host-side spawn only proves the CLI exists. Wait for the
+    // process inside the verified container before handing stdin to the job.
+    const launch = `
+      const child = require('node:child_process').spawn(process.argv[1], process.argv.slice(2),
+        { stdio: ['inherit', 'pipe', 'inherit'] })
+      child.once('spawn', () => { console.log('job-started'); child.stdout.pipe(process.stdout) })
+      child.once('close', code => { process.exitCode = code ?? 1 })
+    `
+    const child = spawn('docker', ['exec', '-i', id, 'node', '-e', launch, '--', ...command], {
       stdio: ['pipe', 'pipe', 'ignore'],
     })
+    const lines = splitLines(child.stdout)
+    const started = new Promise<void>((success, fail) => {
+      child.once('error', fail)
+      lines.next().then(first => {
+        if (first.value === 'job-started' && !first.done) success()
+        else fail(new Error('job executable did not start'))
+      }, fail)
+    })
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
+    try {
+      await started
+    } catch (error) {
+      child.kill()
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
     child.stdin.on('error', () => undefined)
     return {
       write: line => void child.stdin.write(line + '\n'),
-      lines: splitLines(child.stdout),
+      lines,
       close: () => {
         child.stdin.end()
         child.kill()

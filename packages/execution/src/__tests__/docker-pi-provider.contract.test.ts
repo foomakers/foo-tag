@@ -1,3 +1,4 @@
+import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { DockerLifecycle } from '../docker-pi/docker-lifecycle.js'
 import { DockerPiSandboxProvider } from '../docker-pi/provider.js'
 import { FakeDockerRuntime } from '../test-utils/index.js'
@@ -15,7 +16,7 @@ function makeProvider(): SandboxProvider {
     resolveMount: async () => ({ commit: 'c0ffee', skills: [] }),
     prepareWorkspace: async () => '/data/job',
     image: 'learnn/pi:1.4.0',
-    sockets: [],
+    sockets: fakeProxySockets,
   })
   runtimes.set(provider, runtime)
   return provider

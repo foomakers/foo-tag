@@ -18,6 +18,7 @@ describe('parseInspect', () => {
   it('maps docker inspect JSON', () => {
     const json = JSON.stringify([
       {
+        Mounts: [{ Type: 'bind', Source: '/a', Destination: '/b', RW: true }],
         Config: { User: '10001:10001', Env: ['HOME=/tmp'] },
         HostConfig: {
           NetworkMode: 'none',

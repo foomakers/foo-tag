@@ -1,3 +1,4 @@
+import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,7 +36,7 @@ function setup() {
       return ws
     },
     image: 'learnn/pi:1.4.0',
-    sockets: [],
+    sockets: fakeProxySockets,
     stopTimeoutMs: 50,
   })
   // the agent leaves an entry the coordinator cannot unlink

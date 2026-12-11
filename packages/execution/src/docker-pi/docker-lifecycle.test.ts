@@ -1,3 +1,4 @@
+import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { describe, it, expect } from 'vitest'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import {
@@ -11,7 +12,7 @@ import {
 const spec: ContainerSpec = {
   image: 'learnn/pi:1.4.0',
   workspaceDir: '/data/jobs/j1',
-  sockets: [{ hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' }],
+  sockets: fakeProxySockets,
   command: ['pi', '--mode', 'rpc'],
 }
 
@@ -28,14 +29,16 @@ describe('DockerLifecycle', () => {
     expect(args).toEqual(expect.arrayContaining(['--security-opt', 'no-new-privileges']))
     expect(args).toEqual(expect.arrayContaining(['--user', ISOLATION_PROFILE.user]))
     for (const flag of ['--cpus', '--memory', '--pids-limit']) expect(args).toContain(flag)
-    expect(args.slice(-3)).toEqual(['pi', '--mode', 'rpc'])
+    expect(runtime.commands.get(started.id)).toEqual(['pi', '--mode', 'rpc'])
   })
 
   it('mounts only the workspace (rw) and proxy sockets', () => {
-    const vols = buildCreateArgs(spec).flatMap((a, i, all) =>
-      a === '--volume' ? [all[i + 1]] : [],
-    )
-    expect(vols).toEqual(['/data/jobs/j1:/workspace:rw', '/run/cred.sock:/run/cred.sock:ro'])
+    const vols = buildCreateArgs(spec).flatMap((a, i, all) => (a === '--mount' ? [all[i + 1]] : []))
+    expect(vols).toEqual([
+      'type=bind,src=/data/jobs/j1,dst=/workspace,bind-recursive=disabled',
+      'type=bind,src=/run/cred.sock,dst=/run/cred.sock,readonly',
+      'type=bind,src=/run/model.sock,dst=/run/model.sock,readonly',
+    ])
   })
 
   it('fails closed when Docker is unavailable: nothing created', async () => {

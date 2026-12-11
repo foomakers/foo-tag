@@ -18,6 +18,10 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
       workspaceDir: process.env['PI_WORKSPACE'] ?? '',
       sockets: [
         {
+          hostPath: process.env['PI_CREDENTIAL_PROXY_SOCKET'] ?? '',
+          containerPath: '/run/credential-proxy.sock',
+        },
+        {
           hostPath: process.env['PI_MODEL_PROXY_SOCKET'] ?? '',
           containerPath: '/run/model-proxy.sock',
         },

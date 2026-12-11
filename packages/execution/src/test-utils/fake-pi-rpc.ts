@@ -62,7 +62,10 @@ function inspectFromArgs(args: readonly string[]): ContainerInspect {
     memoryBytes: Number(one('--memory')) || 0,
     pidsLimit: Number(one('--pids-limit')) || 0,
     nanoCpus: (Number(one('--cpus')) || 0) * 1e9,
-    binds: all('--volume'),
+    binds: all('--mount').map(mount => {
+      const [, src, dst, mode] = mount.split(',')
+      return `${src!.slice(4)}:${dst!.slice(4)}:${mode === 'readonly' ? 'ro' : 'rw'}`
+    }),
     env: all('--env'),
   }
 }
@@ -101,7 +104,12 @@ export class FakeDockerRuntime implements DockerRuntime {
     return this.tamper === undefined ? real : this.tamper(real)
   }
 
-  async attach(id: string): Promise<RpcStdio> {
+  async startIdle(_id: string): Promise<void> {}
+  async verifyIsolation(_id: string): Promise<void> {}
+  readonly commands = new Map<string, readonly string[]>()
+
+  async attach(id: string, command: readonly string[]): Promise<RpcStdio> {
+    this.commands.set(id, command)
     if (this.attachError !== undefined) throw this.attachError
     const pi = this.pis.get(id)
     if (pi === undefined) throw new Error(`no such container: ${id}`)
@@ -118,3 +126,8 @@ export class FakeDockerRuntime implements DockerRuntime {
     return this.created.map(c => c.id).filter(id => !this.removed.includes(id))
   }
 }
+
+export const fakeProxySockets = [
+  { hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' },
+  { hostPath: '/run/model.sock', containerPath: '/run/model.sock' },
+]

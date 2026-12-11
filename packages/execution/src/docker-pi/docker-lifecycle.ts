@@ -1,3 +1,5 @@
+import { posix } from 'node:path'
+
 /** Line-oriented stdio of the process inside a container (pi `--mode rpc`). */
 export interface RpcStdio {
   /** Write one record (the implementation appends the LF). */
@@ -29,8 +31,10 @@ export interface DockerRuntime {
   /** `docker create <args>`; returns the container id. */
   create(args: readonly string[]): Promise<string>
   inspect(id: string): Promise<ContainerInspect>
-  /** Start the container attached to its stdio. */
-  attach(id: string): Promise<RpcStdio>
+  startIdle(id: string): Promise<void>
+  verifyIsolation(id: string, spec: ContainerSpec): Promise<void>
+  /** Launch the job in the verified container and attach its stdio. */
+  attach(id: string, command: readonly string[]): Promise<RpcStdio>
   /** Force-remove; idempotent. */
   remove(id: string): Promise<void>
 }
@@ -88,8 +92,41 @@ function expectedBinds(spec: ContainerSpec): string[] {
   ]
 }
 
+function validateSpec(spec: ContainerSpec): void {
+  const sources = [spec.workspaceDir, ...spec.sockets.map(s => s.hostPath)]
+  const invalidPath = sources.some(
+    path =>
+      !posix.isAbsolute(path) ||
+      path === '/' ||
+      posix.normalize(path) !== path ||
+      /[:,"]/.test(path) ||
+      [...path].some(ch => ch.charCodeAt(0) < 32) ||
+      DOCKER_SOCKET.test(path),
+  )
+  const roles = spec.sockets.map(s => s.containerPath)
+  const credential = roles.filter(path =>
+    ['/run/cred.sock', '/run/credential-proxy.sock'].includes(path),
+  )
+  const model = roles.filter(path => ['/run/model.sock', '/run/model-proxy.sock'].includes(path))
+  if (
+    invalidPath ||
+    new Set(sources).size !== sources.length ||
+    roles.length !== 2 ||
+    credential.length !== 1 ||
+    model.length !== 1 ||
+    !spec.image ||
+    spec.image.startsWith('-')
+  ) {
+    throw new FailClosedError(
+      'unsafe-spec',
+      'expected a job directory, image and distinct credential/model proxy sockets',
+    )
+  }
+}
+
 /** `docker create` argv for a spec under the ADR-003 profile. */
 export function buildCreateArgs(spec: ContainerSpec): string[] {
+  validateSpec(spec)
   const p = ISOLATION_PROFILE
   return [
     'create',
@@ -115,9 +152,17 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     `HOME=${p.home}`,
     '--workdir',
     p.workspaceMount,
-    ...expectedBinds(spec).flatMap(bind => ['--volume', bind]),
+    '--mount',
+    `type=bind,src=${spec.workspaceDir},dst=${p.workspaceMount},bind-recursive=disabled`,
+    ...spec.sockets.flatMap(s => [
+      '--mount',
+      `type=bind,src=${s.hostPath},dst=${s.containerPath},readonly`,
+    ]),
+    '--entrypoint',
+    'node',
     spec.image,
-    ...spec.command,
+    '-e',
+    'setInterval(() => {}, 60000)',
   ]
 }
 
@@ -160,10 +205,7 @@ export class DockerLifecycle {
   constructor(private readonly runtime: DockerRuntime) {}
 
   async start(spec: ContainerSpec): Promise<StartedContainer> {
-    const mounts = [spec.workspaceDir, ...spec.sockets.map(s => s.hostPath)]
-    if (mounts.some(m => DOCKER_SOCKET.test(m))) {
-      throw new FailClosedError('unsafe-spec', 'docker socket must never be mounted')
-    }
+    const args = buildCreateArgs(spec)
     try {
       await this.runtime.ping()
     } catch (e) {
@@ -171,15 +213,21 @@ export class DockerLifecycle {
     }
     let id: string
     try {
-      id = await this.runtime.create(buildCreateArgs(spec))
+      id = await this.runtime.create(args)
     } catch (e) {
       throw new FailClosedError('create-failed', String(e))
     }
     try {
+      await this.runtime.startIdle(id)
       const violations = profileViolations(spec, await this.runtime.inspect(id))
-      if (violations.length > 0)
-        throw new FailClosedError('self-test-failed', violations.join(', '))
-      return { id, stdio: await this.runtime.attach(id) }
+      if (violations.length) throw new Error(violations.join(', '))
+      await this.runtime.verifyIsolation(id, spec)
+    } catch (e) {
+      await this.stop(id)
+      throw new FailClosedError('self-test-failed', e instanceof Error ? e.message : String(e))
+    }
+    try {
+      return { id, stdio: await this.runtime.attach(id, spec.command) }
     } catch (e) {
       await this.stop(id)
       if (e instanceof FailClosedError) throw e

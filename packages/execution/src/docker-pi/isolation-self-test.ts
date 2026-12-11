@@ -40,11 +40,22 @@ export async function runIsolationSelfTest(
   ] as const
   for (const [check, script, ...paths] of probes) {
     try {
-      const result = await exec(['exec', '--workdir', '/', id, 'node', '-e', script, '--', check, ...paths])
-      if (result.trim() !== 'denied') throw new Error(`expected denied, received ${JSON.stringify(result)}`)
+      const result = await exec([
+        'exec',
+        '--workdir',
+        '/',
+        id,
+        'node',
+        '-e',
+        script,
+        '--',
+        check,
+        ...paths,
+      ])
+      if (result.trim() !== 'denied')
+        throw new Error(`expected denied, received ${JSON.stringify(result)}`)
     } catch (error) {
       throw new Error(`${check} isolation check failed: ${String(error)}`)
     }
   }
 }
-

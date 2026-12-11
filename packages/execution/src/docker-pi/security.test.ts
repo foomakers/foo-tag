@@ -33,11 +33,11 @@ describe('docker-pi: no key / socket reaches the container', () => {
 
   it('mounts only the workspace and the two proxy sockets — never the Docker socket', async () => {
     const args = await start()
-    const vols = args.flatMap((a, i) => (a === '--volume' ? [args[i + 1]!] : []))
+    const vols = args.flatMap((a, i) => (a === '--mount' ? [args[i + 1]!] : []))
     expect(vols).toEqual([
-      '/data/job:/workspace:rw',
-      '/run/cred.sock:/run/cred.sock:ro',
-      '/run/model.sock:/run/model.sock:ro',
+      'type=bind,src=/data/job,dst=/workspace,bind-recursive=disabled',
+      'type=bind,src=/run/cred.sock,dst=/run/cred.sock,readonly',
+      'type=bind,src=/run/model.sock,dst=/run/model.sock,readonly',
     ])
     expect(args.join(' ')).not.toContain('docker.sock')
     expect(args).not.toContain('--privileged')
