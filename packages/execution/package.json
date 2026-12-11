@@ -25,13 +25,15 @@
   },
   "dependencies": {
     "@learnn/connectors": "workspace:*",
-    "@learnn/shared": "workspace:*"
+    "@learnn/shared": "workspace:*",
+    "better-sqlite3": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@types/better-sqlite3": "catalog:"
   }
 }
