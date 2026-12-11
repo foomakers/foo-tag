@@ -124,3 +124,5 @@ export {
   splitLines,
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
+
+export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'

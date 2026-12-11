@@ -1,3 +1,4 @@
+import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +28,7 @@ afterEach(() => {
 function setup() {
   const runtime = new FakeDockerRuntime()
   const provider = new DockerPiSandboxProvider({
+    modelProxy: fakeModelProxy,
     lifecycle: new DockerLifecycle(runtime),
     resolveMount: async () => ({ commit: 'c', skills: [] }),
     prepareWorkspace: async () => {

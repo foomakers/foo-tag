@@ -1,18 +1,17 @@
+import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
 import { describe, it, expect } from 'vitest'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { DockerPiSandboxProvider } from './provider.js'
 
 describe('docker-pi: no key / socket reaches the container', () => {
-  const sockets = [
-    { hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' },
-    { hostPath: '/run/model.sock', containerPath: '/run/model.sock' },
-  ]
+  const sockets = [{ hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' }]
 
   async function start() {
     process.env['ANTHROPIC_API_KEY'] = 'sk-should-not-leak'
     const runtime = new FakeDockerRuntime()
     const provider = new DockerPiSandboxProvider({
+      modelProxy: fakeModelProxy,
       lifecycle: new DockerLifecycle(runtime),
       resolveMount: async () => ({ commit: 'c', skills: [] }),
       prepareWorkspace: async () => '/data/job',
@@ -37,7 +36,7 @@ describe('docker-pi: no key / socket reaches the container', () => {
     expect(vols).toEqual([
       '/data/job:/workspace:rw',
       '/run/cred.sock:/run/cred.sock',
-      '/run/model.sock:/run/model.sock',
+      '/run/model.sock:/run/model-proxy.sock',
     ])
     expect(args.join(' ')).not.toContain('docker.sock')
     expect(args).not.toContain('--privileged')

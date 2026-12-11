@@ -29,21 +29,11 @@ export function modelGate(options: GateOptions) {
       audit('rejected-capability')
       return new Response(null, { status: 403 })
     }
-    if (
-      !messages ||
-      method !== 'POST' ||
-      !body ||
-      typeof body !== 'object' ||
-      Array.isArray(body)
-    ) {
+    if (!messages || method !== 'POST' || !isRequestBody(body)) {
       audit('invalid-request')
       return new Response(null, { status: 400 })
     }
-    if (
-      !('model' in body) ||
-      body.model !== options.model ||
-      ('provider' in body && body.provider !== 'anthropic')
-    ) {
+    if (!matchesModel(body, options.model)) {
       audit('refused-provider')
       return new Response(null, { status: 403 })
     }
@@ -58,4 +48,16 @@ export function modelGate(options: GateOptions) {
       return new Response(null, { status: 502 })
     }
   }
+}
+
+function isRequestBody(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function matchesModel(body: object, model: string): boolean {
+  return (
+    'model' in body &&
+    body.model === model &&
+    (!('provider' in body) || body.provider === 'anthropic')
+  )
 }

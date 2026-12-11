@@ -1,3 +1,4 @@
+import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -80,6 +81,7 @@ describe('prepared workspace holds no credential (r0-1, ADR-003)', () => {
 describe('workspace disposed with the job (r0-2, story edge cases)', () => {
   function provider(runtime: FakeDockerRuntime) {
     return new DockerPiSandboxProvider({
+      modelProxy: fakeModelProxy,
       lifecycle: new DockerLifecycle(runtime),
       resolveMount: async () => ({ commit, skills: [] }),
       prepareWorkspace: prepare(),

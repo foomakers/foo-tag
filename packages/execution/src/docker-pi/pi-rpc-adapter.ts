@@ -13,6 +13,7 @@ export type PiOutcome =
  */
 export class PiRpcAdapter {
   private running = false
+  private modelFailed = false
 
   constructor(private readonly stdio: RpcStdio) {}
 
@@ -37,7 +38,9 @@ export class PiRpcAdapter {
   async *events(): AsyncGenerator<PiOutcome, void> {
     try {
       for await (const line of this.stdio.lines) {
-        const outcome = this.translate(parse(line))
+        const record = parse(line)
+        if (!record) continue
+        const outcome = this.translate(record)
         if (outcome !== undefined) yield outcome
         if (outcome?.type === 'settled' || outcome?.type === 'failed') return
       }
@@ -47,31 +50,40 @@ export class PiRpcAdapter {
     }
   }
 
-  private translate(record: PiRecord | undefined): PiOutcome | undefined {
-    if (record === undefined) return undefined
+  private translate(record: PiRecord): PiOutcome | undefined {
     if (record.type === 'response' && record.success === false) {
       return { type: 'failed', reason: String(record.error ?? 'command rejected') }
     }
+    if (record.type === 'message_end' && record.message?.role === 'assistant') {
+      this.modelFailed = record.message.stopReason === 'error'
+    }
     if (record.type === 'agent_settled') {
       this.running = false
+      if (this.modelFailed && record.aborted !== true)
+        return { type: 'failed', reason: 'model request failed' }
       return { type: 'settled', aborted: record.aborted === true }
     }
-    const update = record.assistantMessageEvent
-    if (
-      record.type === 'message_update' &&
-      update?.type === 'text_delta' &&
-      typeof update.delta === 'string'
-    ) {
-      return { type: 'output', text: update.delta }
-    }
-    return undefined
+    return outputDelta(record)
   }
+}
+
+function outputDelta(record: PiRecord): PiOutcome | undefined {
+  const update = record.assistantMessageEvent
+  if (
+    record.type === 'message_update' &&
+    update?.type === 'text_delta' &&
+    typeof update.delta === 'string'
+  ) {
+    return { type: 'output', text: update.delta }
+  }
+  return undefined
 }
 
 interface PiRecord {
   type?: unknown
   success?: unknown
   error?: unknown
+  message?: { role?: unknown; stopReason?: unknown }
   aborted?: unknown
   assistantMessageEvent?: { type?: unknown; delta?: unknown }
 }

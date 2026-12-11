@@ -1,3 +1,4 @@
+import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
 import { describe, it, expect } from 'vitest'
 import type { SandboxConfig } from '@learnn/shared'
 import { createProviderResolver, ProviderConstructionError } from '../provider-resolver.js'
@@ -8,6 +9,7 @@ import { DockerPiSandboxProvider, type DockerPiProviderDeps } from './provider.j
 
 const config: SandboxConfig = { provider: 'managed-agents', channelOverrides: { C1: 'docker-pi' } }
 const deps: DockerPiProviderDeps = {
+  modelProxy: fakeModelProxy,
   lifecycle: new DockerLifecycle(new FakeDockerRuntime()),
   resolveMount: async () => ({ commit: 'c', skills: [] }),
   prepareWorkspace: async () => '/w',

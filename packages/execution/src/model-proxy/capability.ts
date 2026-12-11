@@ -6,8 +6,11 @@ export interface Generation {
   readonly generation: number
 }
 
-export function issueCapability({ job, run, generation }: Generation, expiry: number) {
-  const token = randomBytes(32).toString('hex')
+export function issueCapability(
+  { job, run, generation }: Generation,
+  expiry: number,
+  token = randomBytes(32).toString('hex'),
+) {
   let active = true
   return {
     token,

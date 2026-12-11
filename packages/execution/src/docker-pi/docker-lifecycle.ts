@@ -160,7 +160,7 @@ export interface StartedContainer {
 export class DockerLifecycle {
   constructor(private readonly runtime: DockerRuntime) {}
 
-  async start(spec: ContainerSpec): Promise<StartedContainer> {
+  async start(spec: ContainerSpec, beforeAttach?: (id: string) => void): Promise<StartedContainer> {
     const mounts = [spec.workspaceDir, ...spec.sockets.map(s => s.hostPath)]
     if (mounts.some(m => DOCKER_SOCKET.test(m))) {
       throw new FailClosedError('unsafe-spec', 'docker socket must never be mounted')
@@ -180,6 +180,7 @@ export class DockerLifecycle {
       const violations = profileViolations(spec, await this.runtime.inspect(id))
       if (violations.length > 0)
         throw new FailClosedError('self-test-failed', violations.join(', '))
+      beforeAttach?.(id)
       return { id, stdio: await this.runtime.attach(id) }
     } catch (e) {
       await this.stop(id)

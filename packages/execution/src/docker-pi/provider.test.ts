@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
+import { describe, it, expect, vi } from 'vitest'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { UnknownJobError, type SandboxEvent } from '../sandbox-provider.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
@@ -8,6 +9,7 @@ function setup(over: Partial<DockerPiProviderDeps> = {}) {
   const runtime = new FakeDockerRuntime()
   const prepared: Array<[string, string]> = []
   const provider = new DockerPiSandboxProvider({
+    modelProxy: fakeModelProxy,
     lifecycle: new DockerLifecycle(runtime),
     resolveMount: async () => ({ commit: 'c0ffee', skills: ['.pi/skills/a'] }),
     prepareWorkspace: async (repo, commit) => {
@@ -64,6 +66,24 @@ describe('DockerPiSandboxProvider', () => {
       status: 'completed',
       output: 'echo: go!',
     })
+  })
+
+  it('activates the mounted model lease for the actual container and revokes on stop', async () => {
+    const lease = {
+      model: 'claude',
+      token: 'test-capability',
+      socket: { hostPath: '/host/s', containerPath: '/run/model-proxy.sock' },
+      activate: vi.fn(),
+      close: vi.fn(async () => {}),
+    }
+    const { runtime, provider } = setup({ modelProxy: { open: async () => lease } })
+    const run = { id: 'run-1', generation: 3 }
+    const { jobId } = await provider.startJob({ ...req, run })
+    expect(lease.activate).toHaveBeenCalledWith(jobId, run)
+    expect(runtime.created[0]!.args).toContain('/host/s:/run/model-proxy.sock')
+    expect(runtime.created[0]!.args).toContain('test-capability')
+    await provider.stop(jobId)
+    expect(lease.close).toHaveBeenCalled()
   })
 
   it('sendInput forwards a pi prompt and emits input-received (AC-3)', async () => {
