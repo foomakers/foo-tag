@@ -4,7 +4,7 @@ import type { SlackMessageEvent } from './events.js'
 import type { RawEventStore } from './event-log.js'
 import { type Reaction, type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
 import { BoltProgressSink } from './publish/progress-sink.js'
-import { receiveEvent } from './receive.js'
+import { receiveEvent, type MentionHandler } from './receive.js'
 
 interface RawBoltEvent {
   channel?: string
@@ -67,10 +67,9 @@ export class BoltSlackPublisher implements SlackPublisher {
 /** The acknowledgement glyph: carries no information alone (ux-ui.md). */
 export const ACK_REACTION = 'eyes'
 
-export interface SlackTransportDeps {
+export type SlackTransportDeps = MentionHandler & {
   config: AppConfig
   rawEvents: RawEventStore
-  process: (event: SlackMessageEvent) => Promise<void>
 }
 
 /**
@@ -102,9 +101,8 @@ export function createSlackApp(deps: SlackTransportDeps): {
     const event = normalizeEvent(args.event as RawBoltEvent, args.body as RawBoltBody)
     await receiveEvent(
       {
-        rawEvents: deps.rawEvents,
+        ...deps,
         botUserId: deps.config.slack.botUserId,
-        process: deps.process,
         react: e => publisher.addReaction({ channelId: e.channelId, ts: e.ts, name: ACK_REACTION }),
         onReactError: err => logger.warn({ err }, 'reactions.add failed'),
       },

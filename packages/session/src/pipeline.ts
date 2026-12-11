@@ -94,6 +94,7 @@ async function replyFor(
 export async function handleMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
+  onRegistered?: () => void,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
   const threadTs = replyThreadTs(event)
@@ -105,6 +106,7 @@ export async function handleMention(
     text: event.text,
   })
   if (!isNew) return
+  onRegistered?.()
 
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {

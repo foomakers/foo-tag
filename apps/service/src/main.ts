@@ -25,15 +25,16 @@ export async function main(): Promise<void> {
   )
 
   const refs: { publisher?: SlackPublisher } = {}
-  const dispatch = async (event: SlackMessageEvent): Promise<void> => {
+  const dispatch = async (event: SlackMessageEvent, onRegistered: () => void): Promise<void> => {
     if (!refs.publisher) return
     await handleMention(
       { config, inputs, anthropic, publisher: refs.publisher, backlog, logger },
       event,
+      onRegistered,
     )
   }
 
-  const slack = createSlackApp({ config, rawEvents, process: dispatch })
+  const slack = createSlackApp({ config, rawEvents, handleMention: dispatch })
   refs.publisher = slack.publisher
   await slack.app.start()
   logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')
