@@ -1,0 +1,129 @@
+{
+  "$meta": {
+    "pr": "76",
+    "phase": "r2-g1",
+    "base": "841ca553486336c0c5be449c84da4499b4138784",
+    "trailer": "Pair-RED-Snapshot: pr=76; phase=r2-g1; base=841ca553486336c0c5be449c84da4499b4138784; manifest=.pair/red-snapshots/pr-76-r2-g1.json",
+    "artifacts": [
+      "packages/session/src/__tests__/skills-unwired.red.test.ts"
+    ]
+  },
+  "mode": "remediation",
+  "phase": "r2-g1",
+  "inputHead": "841ca553486336c0c5be449c84da4499b4138784",
+  "sourceOfTruth": "finding r0-1 + AC-3",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "routeCommand in packages/session/src/pipeline.ts (grammar parseSkillCommand LIST_GRAMMAR; composition root apps/service/src/main.ts)",
+      "inputs": [
+        "stripped mention text",
+        "deps.commands (absent in main.ts)"
+      ],
+      "representations": [
+        "Slack thread reply"
+      ],
+      "consumers": [
+        "deployed service @bot skills"
+      ],
+      "classes": [
+        "skills, commands unwired",
+        "Skills case/whitespace variant, unwired",
+        "skills, commands wired",
+        "free text containing 'skills'",
+        "run <skill>: <input>, commands unwired"
+      ],
+      "interactions": [
+        "unwired skills must not reach triage (bypass => null reply)",
+        "unwired run command must not reach triage (bypass => null reply)"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "packages/session pipeline command routing",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "apps/service/src/main.ts",
+      "packages/session/src/pipeline.ts",
+      "packages/session/src/skills/dispatch.ts",
+      "packages/session/src/index.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r2-g1-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "unwired deps, '<@U_BOT> skills'",
+      "oracle": "packages/session/src/__tests__/skills-unwired.red.test.ts r2-g1-w1 (AC-3)",
+      "expected": "exactly one reply matching 'Runnable skills:' or 'No runnable skills'; no model call",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/skills-unwired.red.test.ts"
+    },
+    {
+      "id": "r2-g1-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "unwired deps, '<@U_BOT>  Skills '",
+      "oracle": "packages/session/src/__tests__/skills-unwired.red.test.ts r2-g1-w2 (AC-3)",
+      "expected": "exactly one reply matching skills notice",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/skills-unwired.red.test.ts"
+    },
+    {
+      "id": "r2-g1-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "unwired deps, '<@U_BOT> run triage: x'",
+      "oracle": "packages/session/src/__tests__/skills-unwired.red.test.ts r2-g1-w3 (AC-3)",
+      "expected": "exactly one non-empty reply (not-available notice); no model call",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/skills-unwired.red.test.ts"
+    },
+    {
+      "id": "r2-g1-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "wired commands with one runnable skill",
+      "oracle": "packages/session/src/__tests__/skills-unwired.red.test.ts r2-g1-c1 (AC-3)",
+      "expected": "'Runnable skills:' with 'connectors: github'",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/skills-unwired.red.test.ts"
+    },
+    {
+      "id": "r2-g1-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "unwired, free text 'what skills are great?'",
+      "oracle": "packages/session/src/__tests__/skills-unwired.red.test.ts r2-g1-c2 (AC-3)",
+      "expected": "reaches triage (model prompted)",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/session/src/__tests__/skills-unwired.red.test.ts"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/skills-unwired.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:11817c1d7b3e8a74b18fe2d708ffc96baa587f465d74797c0bdd0b07bae65904",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/skills-unwired.red.test.ts",
+      "observed": "Tests 3 failed | 2 passed (5): w1,w2,w3 fail with replies length 0 vs 1; c1,c2 pass (base 841ca55)"
+    }
+  ],
+  "testExempt": false,
+  "changedRows": [
+    "r2-g1-w1",
+    "r2-g1-w3"
+  ]
+}

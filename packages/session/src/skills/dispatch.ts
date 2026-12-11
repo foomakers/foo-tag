@@ -11,12 +11,21 @@ import type { SandboxProvider } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
 import {
+  probeAndResume,
+  type ConnectorNotice,
+  type ConnectorStateStore,
+  type WorkQueue,
+} from '@learnn/connectors'
+import {
   parseSkillCommand,
   resolveRun,
   presentAnswer,
   presentError,
   presentSkillList,
+  presentStatus,
+  type InputStore,
   presentSkillUnavailable,
+  presentConnectorNotice,
 } from '@learnn/collaboration'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
@@ -52,6 +61,8 @@ export interface SkillCommandContext {
   readonly channelId: string
   readonly threadTs: string
   readonly repo: string
+  /** The mention being handled is already registered as an input (excluded from status's pending count). */
+  readonly registered?: boolean
 }
 
 export interface SkillCommandDeps {
@@ -59,8 +70,13 @@ export interface SkillCommandDeps {
   readonly skills: SkillSet
   readonly executor: SkillExecutor
   readonly publisher: SlackPublisher
+  readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
+  /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
+  readonly connectorState?: Pick<ConnectorStateStore, 'get'>
+  /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
+  readonly connectors?: { readonly state: ConnectorStateStore; readonly queue: WorkQueue }
 }
 
 /**
@@ -68,7 +84,8 @@ export interface SkillCommandDeps {
  * was a command (handled here, no triage), `false` when it is not one and the
  * caller should route it through the normal pipeline.
  *
- * - `skills` lists the runnable set (or reports none).
+ * - `skills` lists the runnable set with declared connectors (or reports none).
+ * - `status` replies with repo/channel, pending inputs and cost (not yet tracked).
  * - `run <skill>: <input>` resolves the name; unknown/invalid → unavailable,
  *   nothing runs (AC-3); resolved → dispatched to the executor (AC-1).
  */
@@ -81,7 +98,12 @@ export async function handleSkillCommand(
   if (command === null) return false
 
   if (command.kind === 'list') {
-    await post(deps, ctx, presentSkillList(deps.skills.runnable.map(skill => skill.name)))
+    await post(deps, ctx, listText(deps.skills))
+    return true
+  }
+
+  if (command.kind === 'status') {
+    await postStatus(deps, ctx)
     return true
   }
 
@@ -94,6 +116,8 @@ export async function handleSkillCommand(
     await post(deps, ctx, presentSkillUnavailable(command.skill))
     return true
   }
+
+  if (await postIfBlocked(deps, ctx, skill)) return true
 
   deps.logger.info(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
@@ -115,7 +139,109 @@ export async function handleSkillCommand(
   return true
 }
 
-async function post(deps: SkillCommandDeps, ctx: SkillCommandContext, text: string): Promise<void> {
+/** Post the reason and return true when a declared connector is unavailable (AC-4). */
+async function postIfBlocked(
+  deps: SkillCommandDeps,
+  ctx: SkillCommandContext,
+  skill: { name: string; frontmatter: { connectors: readonly string[] } },
+): Promise<boolean> {
+  for (const connector of skill.frontmatter.connectors) {
+    const state = deps.connectorState?.get(connector)
+    if (state?.status !== 'unavailable') continue
+    deps.logger.info({ event: 'skill.blocked', skill: skill.name, connector }, 'skill blocked')
+    await post(
+      deps,
+      ctx,
+      `Skill \`${skill.name}\` is blocked: connector \`${connector}\` is unavailable (${state.reason ?? 'unavailable'}).`,
+    )
+    return true
+  }
+  return false
+}
+
+/**
+ * Reply with the thread status. The status mention is already registered, so it
+ * is excluded from the pending count (it is not a pending input of its own).
+ */
+export async function postStatus(
+  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'connectors'>,
+  ctx: SkillCommandContext,
+): Promise<void> {
+  const pending = Math.max(
+    0,
+    deps.inputs.pendingCount(ctx.channelId, ctx.threadTs) - (ctx.registered ? 1 : 0),
+  )
+  const connectors = deps.connectors?.state.list().map(c => ({
+    name: c.connector,
+    status: c.status,
+    ...(c.reason ? { reason: c.reason } : {}),
+    queued: deps.connectors?.queue.depth(c.connector) ?? 0,
+  }))
+  await post(
+    deps,
+    ctx,
+    presentStatus({
+      repo: ctx.repo,
+      channelId: ctx.channelId,
+      pending,
+      ...(connectors ? { connectors } : {}),
+    }),
+  )
+}
+
+/** Bind connector notices to thread posting (fire-and-forget; a failed post is swallowed). */
+export function makeConnectorNotifier(
+  publisher: SlackPublisher,
+  target: { channelId: string; threadTs: string },
+): (notice: ConnectorNotice) => void {
+  return notice => {
+    void publisher
+      .publishInThread({ ...target, text: presentConnectorNotice(notice) })
+      .catch(() => undefined)
+  }
+}
+
+export interface ConnectorRecoveryDeps {
+  readonly state: ConnectorStateStore
+  readonly queue: WorkQueue
+  readonly handler: (payload: string) => Promise<void | 'blocked'>
+  readonly notify: (notice: ConnectorNotice) => void
+  readonly probe: () => Promise<unknown>
+  readonly intervalMs: number
+}
+
+/** Probe unavailable connectors on an interval (revoked ones are skipped by probeAndResume). */
+export function startConnectorRecovery(deps: ConnectorRecoveryDeps): { stop(): void } {
+  let running = false
+  const timer = setInterval(() => {
+    if (running) return
+    running = true
+    void (async () => {
+      for (const c of deps.state.list()) {
+        if (c.status !== 'unavailable') continue
+        await probeAndResume(c.connector, deps.probe, deps).catch(() => undefined)
+      }
+    })().finally(() => {
+      running = false
+    })
+  }, deps.intervalMs)
+  return { stop: () => clearInterval(timer) }
+}
+
+function listText(skills: SkillSet): string {
+  return presentSkillList(
+    skills.runnable.map(skill => ({
+      name: skill.name,
+      connectors: skill.frontmatter.connectors,
+    })),
+  )
+}
+
+async function post(
+  deps: Pick<SkillCommandDeps, 'publisher'>,
+  ctx: SkillCommandContext,
+  text: string,
+): Promise<void> {
   await deps.publisher.publishInThread({
     channelId: ctx.channelId,
     threadTs: ctx.threadTs,

@@ -9,10 +9,12 @@
 export type SkillCommand =
   | { readonly kind: 'run'; readonly skill: string; readonly input: string }
   | { readonly kind: 'list' }
+  | { readonly kind: 'status' }
 
 /** `run <skill>: <input>` — skill name, then everything after the first colon. */
 const RUN_GRAMMAR = /^run\s+(\S+)\s*:([\s\S]*)$/i
 const LIST_GRAMMAR = /^skills$/i
+const STATUS_GRAMMAR = /^status$/i
 
 /**
  * Parse a stripped mention into a skill command, or `null` when it is not one.
@@ -22,6 +24,7 @@ const LIST_GRAMMAR = /^skills$/i
 export function parseSkillCommand(text: string): SkillCommand | null {
   const trimmed = text.trim()
   if (LIST_GRAMMAR.test(trimmed)) return { kind: 'list' }
+  if (STATUS_GRAMMAR.test(trimmed)) return { kind: 'status' }
   const run = RUN_GRAMMAR.exec(trimmed)
   if (run !== null) {
     const skill = run[1] ?? ''

@@ -12,7 +12,7 @@ export interface RepoRef {
  */
 export type ConnectorRead<T> =
   | { ok: true; value: T }
-  | { ok: false; reason: 'unavailable'; detail?: string }
+  | { ok: false; reason: 'unavailable'; detail?: string; retryAfter?: string | null }
 
 /** The explicit read-only GitHub operations the connector is allowed to perform. */
 export const GITHUB_READ_OPERATIONS = [
