@@ -1,9 +1,10 @@
 import { createRequire } from 'node:module'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { renderPublishFailure, SqliteInputStore } from '@learnn/collaboration'
 import type { ManagedAgentsEvent, SessionDefinition } from '@learnn/execution'
 import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
 import { recordingLogger } from '@learnn/session/test-utils'
+import { expectProgressBody } from './progress-body.js'
 
 const db = openTestDb()
 const config = makeTestConfig()
@@ -105,6 +106,35 @@ function deliver(event = mention, id = body.event_id) {
 }
 const turn = () => new Promise(resolve => setImmediate(resolve))
 
+function captureProgress(refuseVerified = false) {
+  const writes: { fields: string[]; verified: boolean; published: boolean }[] = []
+  edit.mockImplementation(async ({ text, blocks }) => {
+    const verified = !!db
+      .prepare('SELECT 1 FROM manifests WHERE run_id=? AND verified=1')
+      .get('session')
+    const published = !!db.prepare('SELECT 1 FROM published_results WHERE run_id=?').get('session')
+    writes.push({ fields: [text, blocks[0]!.text.text], verified, published })
+    if (refuseVerified && verified && !published) {
+      refuseVerified = false
+      throw new Error('publication refused')
+    }
+  })
+  return writes
+}
+
+function expectPublication(writes: ReturnType<typeof captureProgress>, published: boolean) {
+  expect(writes.map(w => [w.verified, w.published])).toEqual([
+    [false, false],
+    [false, false],
+    [true, false],
+    [true, published],
+  ])
+  for (const field of writes[0]!.fields) expectProgressBody(field, 'first')
+  for (const write of writes.slice(1, 3))
+    for (const field of write.fields) expectProgressBody(field, 'first tail')
+  for (const [message] of edit.mock.calls) expect(message).toMatchObject({ channel, ts: anchor })
+}
+
 it('registers before reacting, starts one configured conversation, and publishes before completion', async () => {
   const key = [body.team_id, channel, body.event_id]
   const registered: unknown[] = []
@@ -118,15 +148,7 @@ it('registers before reacting, starts one configured conversation, and publishes
       )
     }
   })
-  const writes: [string, unknown, unknown][] = []
-  edit.mockImplementation(async ({ text }) => {
-    const row = (table: string, condition: string) =>
-      db
-        .prepare('SELECT 1 FROM ' + table + ' WHERE run_id=? ' + condition)
-        .pluck()
-        .get('session')
-    writes.push([text, row('manifests', 'AND verified=1'), row('published_results', '')])
-  })
+  const writes = captureProgress()
   await Promise.all([deliver(), deliver()])
   expect(registered).toEqual([1, 1])
   expect(react.mock.calls).toEqual([[{ channel, timestamp: mention.ts, name: 'eyes' }]])
@@ -139,10 +161,8 @@ it('registers before reacting, starts one configured conversation, and publishes
   expect(post).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ channel, thread_ts: mention.thread_ts }),
   )
-  expect(writes).toContainEqual(['first tail', undefined, undefined])
-  expect(writes).toContainEqual(['first tail', 1, undefined])
-  expect(writes.at(-1)).toEqual([expect.stringMatching(/first tail[\s\S]*complete/i), 1, 1])
-  for (const [message] of edit.mock.calls) expect(message).toMatchObject({ channel, ts: anchor })
+  expectPublication(writes, true)
+  for (const field of writes[3]!.fields) expect(field).toBe('first tail\n\nRun complete.')
 })
 
 it('rejects unbound, bot, note, anonymous and already registered mentions before feedback', async () => {
@@ -289,13 +309,14 @@ it('reports an unavailable configured provider without falling back', async () =
 })
 
 it('withholds completion if Slack rejects the verified result', async () => {
-  edit.mockImplementation(async ({ text }) => {
-    if (text === 'first tail' && db.prepare('SELECT 1 FROM manifests WHERE verified=1').get())
-      throw new Error('publication refused')
-  })
+  const writes = captureProgress(true)
   await deliver()
   expect(post).toHaveBeenCalledOnce()
-  expect(edit.mock.lastCall?.[0].text).toMatch(/posting the result failed/i)
+  expectPublication(writes, false)
+  for (const field of writes[3]!.fields) {
+    expect(field).toMatch(/posting the result failed/i)
+    expect(field).toBe(renderPublishFailure('publication refused'))
+  }
   expect(db.prepare('SELECT 1 FROM published_results').get()).toBeUndefined()
 })
 

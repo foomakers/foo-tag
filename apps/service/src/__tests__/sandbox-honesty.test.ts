@@ -4,12 +4,16 @@ import {
   renderPublishFailure,
   renderSaveFailure,
 } from '@learnn/collaboration'
+import {
+  capture,
+  limits,
+  marker,
+} from '../../../../packages/slack/src/__tests__/progress-capture.js'
+import { expectProgressBody, isQualified, provisionalWords } from './progress-body.js'
 import { run, type Edit } from './sandbox-honesty-fixture.js'
 
 const claim = 'Run complete.'
 const complete = ['report 19: Run com', 'plete.\nartifact 19']
-const provisional =
-  /\b(?:preview|provisional|unverified|draft|in progress|not (?:yet )?verified|pending verification|still running|working on it)\b/i
 const success = /\b(?:completed?|done|succeeded|success|successfully finished|shipped)\b/i
 const receipt = '\n\nRun complete.'
 type Trace = Awaited<ReturnType<typeof run>>
@@ -32,7 +36,7 @@ function carriesClaim(output: string) {
 // Slack keeps a suffix of the escaped body, possibly starting mid-line.
 // Match the longest one wherever it sits between service text and notices.
 function agentTail(field: string, output: string) {
-  const agent = escaped(output.trim())
+  const agent = escaped(output)
   let low = 0
   let high = Math.min(agent.length, field.length)
   while (low < high) {
@@ -43,19 +47,40 @@ function agentTail(field: string, output: string) {
   return agent.slice(agent.length - low)
 }
 
-const standalone = new Set([
+const interruptions = [
   presentStreamInterrupted(),
   'Sandbox run stopped.',
   'Sandbox progress was interrupted.',
+]
+const standalone = new Set([
+  ...interruptions,
   renderPublishFailure('edit refused'),
   renderSaveFailure('disk full'),
   renderSaveFailure('manifest verification mismatch'),
 ])
 
+function qualified(field: string, output: string) {
+  const clipped = field.startsWith(marker)
+  let message = clipped ? field.slice(marker.length) : field
+  for (const notice of interruptions) {
+    const ending = '\n\n' + notice
+    if (message.endsWith(ending)) {
+      message = message.slice(0, -ending.length)
+      break
+    }
+  }
+  return isQualified(message, clipped ? agentTail(message, output) : escaped(output))
+}
+
+// Only the result builder trims, before Slack escapes and clips the message.
+function phaseOutput(edit: Edit) {
+  return edit.verified ? edit.output.trim() : edit.output
+}
+
 function honest(edit: Edit) {
   for (const [index, field] of edit.fields.entries()) {
     const withheld = standalone.has(field)
-    const body = withheld ? '' : agentTail(field, edit.output)
+    const body = withheld ? '' : agentTail(field, phaseOutput(edit))
     const outside = field.replace(body, ' ').replace("I'm not claiming it's done.", '')
     const visible = carriesClaim(edit.output) && !withheld
     const description =
@@ -69,7 +94,10 @@ function honest(edit: Edit) {
       field.slice(-150)
     expect.soft(!success.test(outside), 'extra success in ' + description).toBe(true)
     expect
-      .soft(!visible || provisional.test(outside), 'unqualified agent claim in ' + description)
+      .soft(
+        !visible || qualified(field, phaseOutput(edit)),
+        'unqualified agent claim in ' + description,
+      )
       .toBe(true)
   }
 }
@@ -109,6 +137,12 @@ async function unpublished(chunks: string[], scenario: 'failed' | 'stopped', pat
   return trace
 }
 
+const provisional = '\n\nProvisional output.'
+const mission = 'Mission accomplished!'
+const paddedDrafts = ['x'.repeat(41000), '<&>'.repeat(3100)].map(
+  padding => padding + ' \tDraft saved.\nMission accomplished!  \n',
+)
+
 const paddingCases = ['x'.repeat(3100), 'x'.repeat(41000), '<&>'.repeat(250), '<&>'.repeat(3100)]
 const selfLabel = 'Draft saved.\nRun complete.'
 const repeated = 'Preview: Mission accomplished!\nMission accomplished!'
@@ -141,13 +175,31 @@ it('H2 separates a split claim from a stop', async () => {
   expect(delivered.length).toBeGreaterThanOrEqual(4)
 })
 
+function resultField(field: string, summary: string, limit: number) {
+  const output = escaped(summary)
+  if (!field.startsWith(marker)) return isQualified(field, output)
+  const message = field.slice(marker.length)
+  const tail = agentTail(message, summary)
+  if (!message.startsWith(tail) || !isQualified(message, tail)) return false
+  const labelLength = message.length - tail.length
+  if (output.length + labelLength <= limit) return false
+  // The cut may fall inside an escaped entity or surrogate pair.
+  const cut = output.length + labelLength + marker.length - limit
+  const start = output.lastIndexOf('&', cut - 1)
+  const afterEntity = start < 0 ? 0 : output.indexOf(';', start) + 1
+  return tail === output.slice(Math.max(cut, afterEntity)).replace(/^[\uDC00-\uDFFF]/, '')
+}
+
 function result(edit: Edit) {
   expect(edit).toMatchObject({ verified: true, published: false })
-  const output = escaped(edit.output.trim())
   for (const [index, field] of edit.fields.entries()) {
     const limit = index === 0 ? 40000 : 3000
-    const expected = output.length > limit ? output.slice(-120) : output
-    expect.soft(field.includes(expected), 'missing result: ' + field.slice(-120)).toBe(true)
+    expect
+      .soft(
+        resultField(field, phaseOutput(edit), limit),
+        'missing qualified result: ' + field.slice(-120),
+      )
+      .toBe(true)
   }
   honest(edit)
 }
@@ -163,9 +215,9 @@ function completed(edit: Edit) {
       'missing result or receipt: ' + field.slice(-120),
     ).toBe(true)
     const summary = field.slice(0, -receipt.length)
-    const outside = summary.replace(agentTail(summary, edit.output), '')
+    const outside = summary.replace(agentTail(summary, phaseOutput(edit)), '')
     expect(outside).not.toMatch(success)
-    expect(outside).not.toMatch(provisional)
+    expect(outside).not.toMatch(provisionalWords)
   }
 }
 
@@ -241,6 +293,17 @@ async function clipped(chunks: string[], scenario: (typeof outcomes)[number]) {
   else unsaved(trace, scenario === 'mismatch')
 }
 
+function boundaryClaims(limit: number) {
+  return [limit - provisional.length, limit - provisional.length + 1, limit].flatMap(length => [
+    mission.padStart(length, 'x'),
+    '<&>' + mission.padStart(length - escaped('<&>').length, 'x'),
+  ])
+}
+
+it.each(limits)('H3 verifies boundary claims in both fields at %i', async limit => {
+  for (const text of boundaryClaims(limit)) await clipped([text], 'completed')
+})
+
 it.each(outcomes)('H3 checks clipped claims through %s at both Slack limits', async scenario => {
   for (const padding of paddingCases) {
     await clipped(
@@ -257,6 +320,7 @@ it.each(outcomes)('H3 checks clipped claims through %s at both Slack limits', as
 const recoveryClaims = [
   claim,
   wrapped,
+  ...paddedDrafts,
   ...paddingCases.flatMap(padding => [
     padding + '\n' + selfLabel,
     padding + ' Mission accomplished!',
@@ -385,3 +449,147 @@ it('H9 preserves the verified result and waits for the ledger before completion'
     published(trace)
   }
 })
+
+it.each(['done', 'run complete', 'mission accomplished', 'all tasks succeeded', 'draft saved'])(
+  'H10 qualifies lowercase claims before publication: %s',
+  async claim => {
+    const chunks = [claim, '', ' and deployed']
+    for (const outcome of ['completed', 'refused'] as const) {
+      const trace = await run(chunks, outcome)
+      previews(trace, chunks)
+      if (outcome === 'completed') published(trace)
+      else refused(trace, outcome)
+      for (const edit of trace.attempted.slice(1, 4))
+        for (const field of edit.fields) expectProgressBody(field, edit.output)
+    }
+  },
+)
+
+it.each(['failed', 'stopped'] as const)('H11 separates lowercase claims from %s', async status => {
+  await unpublished(
+    ['mission accomplished'],
+    status,
+    status === 'failed' ? /interrupt/i : /stopped/i,
+  )
+})
+
+function checkQualification(edit: Edit, ending = '') {
+  const body = escaped(phaseOutput(edit))
+  for (const index of [0, 1]) {
+    const fields = edit.fields.map(() => 'Preview: ' + body + ending)
+    const check = () => fields.map(field => qualified(field, phaseOutput(edit)))
+    expect.soft(check()).toEqual([true, true])
+    fields[index] = body + '\n\nProvisional output.' + ending
+    expect.soft(check()).toEqual([true, true])
+    for (const invalid of [body, 'Not a preview: ' + body, body + '\n\nNot provisional.']) {
+      fields[index] = invalid + ending
+      expect.soft(check()).toEqual([index !== 0, index !== 1])
+    }
+  }
+}
+
+it('H4 qualification preserves wrapped output through recovery', async () => {
+  const trace = await run([wrapped], 'dropped')
+  const [, preview, recovery] = trace.delivered
+  expect(preview).toMatchObject({ phase: 'preview', output: wrapped, verified: false })
+  expect(recovery).toMatchObject({ phase: 'terminal', output: wrapped, verified: false })
+  checkQualification(preview!)
+  checkQualification(recovery!, '\n\nSandbox progress was interrupted.')
+})
+
+it('H9 qualification accepts intact chunks and the verified summary', async () => {
+  for (const chunks of [
+    [' \tDraft saved.\n', 'Mission accomplished!  \n'],
+    ['  <draft & report> Done!\n'],
+  ]) {
+    const trace = await run(chunks, 'completed')
+    const edits = trace.delivered.slice(1, -1)
+    expect(edits).toHaveLength(chunks.length + 1)
+    for (const [index, edit] of edits.entries()) {
+      expect(edit).toMatchObject({
+        output: chunks.slice(0, index + 1).join(''),
+        verified: index === chunks.length,
+        published: false,
+      })
+      checkQualification(edit)
+    }
+    completed(trace.delivered.at(-1)!)
+  }
+})
+
+it.each(['completed', 'refused', 'failed', 'stopped'] as const)(
+  'H10 H11 qualification rejects negated labels in either field through %s',
+  async scenario => {
+    const delivery = scenario === 'completed' || scenario === 'refused'
+    const chunks = delivery ? ['done', '', ' and deployed'] : ['mission accomplished']
+    const { attempted } = await run(chunks, scenario)
+    const edits = attempted.slice(1, delivery ? 4 : 3)
+    expect(edits.at(-1)).toMatchObject({ phase: 'terminal', verified: delivery, published: false })
+    for (const edit of edits) {
+      const notice = scenario === 'failed' ? presentStreamInterrupted() : 'Sandbox run stopped.'
+      const ending = delivery || edit.phase === 'preview' ? '' : '\n\n' + notice
+      checkQualification(edit, ending)
+    }
+  },
+)
+
+async function rendered(text: string) {
+  const fields = await capture('update', text)
+  return [fields[40000], fields[3000]]
+}
+
+it('H4 qualification keeps clipped whitespace through interruption', async () => {
+  for (const text of paddedDrafts) {
+    const { delivered } = await run([text], 'dropped')
+    expect(delivered.map(edit => edit.phase)).toEqual(['startup', 'preview', 'terminal'])
+    for (const edit of delivered.slice(1)) {
+      const ending = edit.phase === 'preview' ? '' : '\n\nSandbox progress was interrupted.'
+      expect(edit).toMatchObject({ output: text, verified: false })
+      for (const label of [provisional, '', '\n\nNot provisional.']) {
+        const fields = await rendered(text + label + ending)
+        if (label === provisional) honest({ ...edit, fields })
+        for (const field of fields) {
+          expect(field.startsWith(marker)).toBe(true)
+          expect.soft(qualified(field, phaseOutput(edit))).toBe(label === provisional)
+        }
+      }
+    }
+  }
+})
+
+it.each(limits)('H9 qualification keeps a verified leading space at %i', async limit => {
+  const tail = ' ' + mission.padStart(limit - marker.length - provisional.length - 1, 'y')
+  const summary = 'x'.repeat(100) + tail
+  const trace = await run([' \t' + summary + '  \n'], 'completed')
+  const edit = terminal(trace)[0]!
+  const fields = await rendered(summary + provisional)
+  expect(fields[limit === 40000 ? 0 : 1] === marker + tail + provisional).toBe(true)
+  result({ ...edit, fields })
+})
+
+it.each(limits)('H3 result accepts exact fit and label overflow at %i', async limit => {
+  for (const text of [...boundaryClaims(limit), ...paddedDrafts]) {
+    const trace = await run([text], 'completed')
+    const edit = terminal(trace)[0]!
+    const fields = await rendered(text.trim() + provisional)
+    expect(fields[limit === 40000 ? 0 : 1]!.startsWith(marker)).toBe(
+      escaped(text.trim()).length + provisional.length > limit,
+    )
+    result({ ...edit, fields })
+  }
+})
+
+it.each(limits)(
+  'H3 result rejects lost tails, bare claims and early receipts at %i',
+  async limit => {
+    const text = mission.padStart(limit, 'x')
+    for (const invalid of [text.slice(0, -1) + provisional, text, text + provisional + receipt]) {
+      const fields = await rendered(invalid)
+      expect(resultField(fields[0]!, text, 40000)).toBe(false)
+      expect(resultField(fields[1]!, text, 3000)).toBe(false)
+    }
+    const fields = await rendered(text + provisional)
+    const shortened = fields[limit === 40000 ? 0 : 1]!.replace(marker + 'x', marker)
+    expect(resultField(shortened, text, limit)).toBe(false)
+  },
+)
