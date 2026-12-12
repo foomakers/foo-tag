@@ -4,14 +4,16 @@ import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { format } from 'node:util'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import type { RunGeneration } from '../model-proxy/run.js'
 import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
 import { FakeDockerRuntime, type FakePiRpc } from '../test-utils/fake-pi-rpc.js'
 import { DockerLifecycle, FailClosedError } from './docker-lifecycle.js'
 import { DockerPiSandboxProvider } from './provider.js'
 
-const request = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
+const standalone = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
+const request = { ...standalone, run: { id: 'run-17', generation: 3 } }
 const deadline = 317
-const closeError = new Error('injected lease close E_417')
+const closeError = Object.assign(new Error('sensitive lease detail'), { code: 'EACCES' })
 const outcomes = {
   settle: (pi: FakePiRpc) => pi.settle(),
   aborted: (pi: FakePiRpc) => pi.emit({ type: 'agent_settled', aborted: true }),
@@ -24,10 +26,13 @@ function setup(clean = false) {
   const workspace = mkdtempSync(join(tmpdir(), 'lease-cleanup-'))
   const runtime = new FakeDockerRuntime()
   const unhandled: unknown[] = []
+  const reports: unknown[][] = []
+  const activated: RunGeneration[] = []
   const diagnostics: string[] = []
   const capture = (...args: unknown[]) => {
     diagnostics.push(format(...args))
   }
+  // Trap direct console writes too, so a second, unsanitized report fails the test.
   vi.spyOn(console, 'error').mockImplementation(capture)
   vi.spyOn(console, 'warn').mockImplementation(capture)
   const onUnhandled = (reason: unknown) => unhandled.push(reason)
@@ -41,8 +46,19 @@ function setup(clean = false) {
   // Stop and reap share the real lease's memoized close outcome.
   let closing: Promise<void> | undefined
   const close = vi.fn(() => (closing ??= clean ? Promise.resolve() : Promise.reject(closeError)))
-  const open = vi.fn(async () => ({ ...(await fakeModelProxy.open()), close }))
+  const open = vi.fn(async () => ({
+    ...(await fakeModelProxy.open()),
+    close,
+    activate(_job: string, run?: RunGeneration) {
+      if (run) activated.push(run)
+    },
+  }))
   const provider = new DockerPiSandboxProvider({
+    logger: {
+      error(...args: unknown[]) {
+        reports.push(args)
+      },
+    },
     lifecycle: new DockerLifecycle(runtime),
     modelProxy: { open },
     resolveMount: async () => ({ commit: 'c', skills: [] }),
@@ -57,12 +73,39 @@ function setup(clean = false) {
     expect(runtime.running).toEqual([])
     expect.soft(unhandled).toEqual([])
   }
-  function checkReport() {
-    if (clean) expect(diagnostics).toEqual([])
-    else expect(diagnostics.join('\n')).toContain(closeError.message)
+  function checkReport(run = request.run, errorCode = 'EACCES') {
+    const fields = {
+      event: 'sandbox.model_lease.close.failed',
+      jobId: runtime.created[0]?.id,
+      runId: run.id,
+      generation: run.generation,
+      errorCode,
+    }
+    expect(reports).toEqual(clean ? [] : [[fields, 'model lease cleanup failed']])
+    expect(diagnostics).toEqual([])
   }
-  return { runtime, provider, open, close, checkReport, checkDisposal }
+  return { runtime, provider, open, close, activated, checkReport, checkDisposal }
 }
+
+it('logs the same standalone run identity used for lease activation', async () => {
+  const ctx = setup()
+  const { jobId } = await ctx.provider.startJob(standalone)
+  ctx.runtime.pis.get(jobId)!.settle()
+  await ctx.checkDisposal()
+  expect(ctx.activated).toEqual([{ id: expect.any(String), generation: 1 }])
+  ctx.checkReport(ctx.activated[0])
+})
+
+it('keeps run context before container creation and discards untrusted error fields', async () => {
+  const ctx = setup()
+  ctx.runtime.pingError = new Error('down')
+  ctx.close.mockRejectedValueOnce(Object.assign(new Error('sensitive detail'), { code: 'secret' }))
+  await expect(ctx.provider.startJob(request)).rejects.toMatchObject({
+    reason: 'docker-unavailable',
+  })
+  await ctx.checkDisposal()
+  ctx.checkReport(request.run, 'UNKNOWN')
+})
 
 it('open-control disposes the workspace when no lease was acquired', async () => {
   const { provider, open, close, checkDisposal } = setup()
