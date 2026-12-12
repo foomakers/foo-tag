@@ -12,12 +12,12 @@ export class ThreadRuns implements ActiveRuns {
   }
 
   run(
-    event: SlackMessageEvent & { inputId: number },
+    event: SlackMessageEvent & { inputId: number; botUserId?: string },
     deliver: (e: SlackMessageEvent) => Promise<void>,
   ): Promise<void> {
     const jobId = JSON.stringify([event.teamId, event.channelId, event.eventId])
     // Older queued replies precede the mention that restarted the conversation.
-    this.pending.append(jobId, event.text, { inputId: event.inputId })
+    this.pending.append(jobId, event.text, { inputId: event.inputId }, event.botUserId)
     return this.drain(event, jobId, deliver)
   }
 
@@ -75,13 +75,14 @@ export function composeNextRunInput(
   idleInputs: readonly string[] = [],
 ): string[] {
   // Registered edits retain the original Slack markup, including after a restart.
-  const queued = deps.pending.takePending(jobId, text => {
-    if (!deps.botUserId) {
-      // Older callers lack a bot ID. Check possible commands without rewriting human mentions.
+  const queued = deps.pending.takePending(jobId, (text, storedBotUserId) => {
+    const botUserId = deps.botUserId ?? storedBotUserId
+    if (!botUserId) {
+      // Only legacy rows without a known bot need the conservative command check.
       const candidate = text.replace(/<@[^>\s]+>/g, '')
       return isModelInput(text) && isModelInput(candidate) ? text : undefined
     }
-    const prompt = stripMention(text, deps.botUserId)
+    const prompt = stripMention(text, botUserId)
     return isModelInput(prompt) ? prompt : undefined
   })
   return [...queued, ...idleInputs]

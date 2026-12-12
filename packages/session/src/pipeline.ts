@@ -261,11 +261,11 @@ async function routeInput(
   const threadTs = replyThreadTs(event)
   const jobId = runs.activeJobId(event.channelId, threadTs, event.teamId)
   if (!jobId) {
-    return runs.run({ ...event, inputId }, next => deliver(deps, next))
+    return runs.run({ ...event, inputId, botUserId }, next => deliver(deps, next))
   }
   if (isDeterministicCommand(stripMention(event.text, botUserId))) {
     // Reserve the position before a notice or sandbox startup can yield to another reply.
-    runs.pending.append(jobId, event.text, { inputId })
+    runs.pending.append(jobId, event.text, { inputId }, botUserId)
     return deliverCommand(deps, runs, event, jobId)
   }
   await ingestThreadMessage(
@@ -410,9 +410,10 @@ async function processMention(
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }
 
-function applyEdit(deps: MentionPipelineDeps, key: SlackMessageChange) {
-  const { channelId, messageTs, text = '' } = key
-  const prompt = stripMention(text, deps.config.slack.botUserId)
+function applyEdit(deps: MentionPipelineDeps, change: SlackMessageChange) {
+  const { channelId, messageTs, text = '' } = change
+  const key = { ...change, botUserId: deps.config.slack.botUserId }
+  const prompt = stripMention(text, key.botUserId)
   // A command or note may be edited back into a question before dispatch.
   if (deps.pending?.edit(channelId, messageTs, prompt, key) === 'replaced') {
     return 'replaced'

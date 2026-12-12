@@ -63,7 +63,7 @@ export async function ingestThreadMessage(
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs, message.teamId)
   if (jobId === undefined) return 'direct'
   const first = deps.pending.listPending(jobId).length === 0
-  deps.pending.append(jobId, prompt, origin(message))
+  deps.pending.append(jobId, prompt, origin(message), deps.botUserId)
   // One coalesced notice per run: only the input that starts the queue is announced.
   if (first)
     await deps.publisher.publishInThread({

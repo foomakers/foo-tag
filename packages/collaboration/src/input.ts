@@ -48,6 +48,8 @@ export interface MessageKey {
   threadTs?: string
   userId?: string
   editedTs?: string
+  /** Bot identity for classifying a queued edit at dispatch. */
+  botUserId?: string
 }
 
 /** Compare Slack seconds and fractional digits separately, preserving all precision. */
@@ -182,6 +184,11 @@ export class SqliteInputStore implements InputStore {
       this.db
         .prepare('UPDATE inputs SET prior_text = text, text = ?, edited_ts = ? WHERE id = ?')
         .run(text, key.editedTs ?? null, row.id)
+      if (key.botUserId) {
+        this.db
+          .prepare('UPDATE pending_inputs SET bot_user_id = ? WHERE input_id = ?')
+          .run(key.botUserId, row.id)
+      }
       return 'replaced'
     })()
   }

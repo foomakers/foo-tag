@@ -9,13 +9,14 @@ import {
   type Row,
 } from './input.js'
 
-type PrepareInput = (text: string) => string | undefined
+type PrepareInput = (text: string, botUserId?: string) => string | undefined
 
 type PendingRow = {
   id: number | null
   state?: string | null
   text: string | null
   standalone: string
+  bot_user_id: string | null
 }
 
 type Origin =
@@ -34,7 +35,7 @@ type Origin =
  */
 export interface PendingInputs {
   /** Registered inputs reference their live row. Standalone inputs keep their text here. */
-  append(jobId: string, text: string, origin?: Origin): void
+  append(jobId: string, text: string, origin?: Origin, botUserId?: string): void
   /** Lease the oldest registered input, retaining its queue position until consumption. */
   takeNext(conversation: ConversationKey): InputCandidate | undefined
   /** Return an undispatched lease to its original position for the next run. */
@@ -75,18 +76,21 @@ function messageKey(channelId: string, messageTs: string, change?: MessageKey) {
 export class SqlitePendingInputs implements PendingInputs {
   constructor(private readonly db: Db) {}
 
-  append(jobId: string, text: string, origin?: Origin): void {
+  append(jobId: string, text: string, origin?: Origin, botUserId?: string): void {
+    const botId = botUserId ?? null
     if (origin && 'inputId' in origin) {
       this.db
-        .prepare("INSERT INTO pending_inputs (job_id, text, input_id) VALUES (?, '', ?)")
-        .run(jobId, origin.inputId)
+        .prepare(
+          "INSERT INTO pending_inputs (job_id, text, input_id, bot_user_id) VALUES (?, '', ?, ?)",
+        )
+        .run(jobId, origin.inputId, botId)
       return
     }
     const { channelId, messageTs, teamId, threadTs, userId } = origin ?? {}
     this.db
       .prepare(
-        `INSERT INTO pending_inputs (job_id, text, channel_id, message_ts, team_id, thread_ts, author_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_inputs (job_id, text, channel_id, message_ts, team_id, thread_ts, author_id, bot_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         jobId,
@@ -96,6 +100,7 @@ export class SqlitePendingInputs implements PendingInputs {
         teamId ?? null,
         threadTs ?? null,
         userId ?? null,
+        botId,
       )
   }
 
@@ -141,9 +146,10 @@ export class SqlitePendingInputs implements PendingInputs {
       if (!row || !newerEdit(row.edited_ts, editedTs)) return 'unknown'
       this.db
         .prepare(
-          'UPDATE pending_inputs SET prior_text = text, text = ?, edited_ts = ? WHERE seq = ?',
+          `UPDATE pending_inputs SET prior_text = text, text = ?, edited_ts = ?,
+           bot_user_id = COALESCE(?, bot_user_id) WHERE seq = ?`,
         )
-        .run(text, editedTs ?? null, row.seq)
+        .run(text, editedTs ?? null, change?.botUserId ?? null, row.seq)
       return 'replaced'
     })()
   }
@@ -158,7 +164,7 @@ export class SqlitePendingInputs implements PendingInputs {
   private pendingRows(jobId: string) {
     const rows = this.db
       .prepare<[string], PendingRow>(
-        `SELECT i.*, p.text AS standalone FROM pending_inputs p
+        `SELECT i.*, p.text AS standalone, p.bot_user_id FROM pending_inputs p
          LEFT JOIN inputs i ON i.id = p.input_id WHERE p.job_id = ?
          AND i.revoked_at IS NULL AND i.consumed_at IS NULL ORDER BY p.seq`,
       )
@@ -177,7 +183,7 @@ export class SqlitePendingInputs implements PendingInputs {
   takePending(jobId: string, prepare: PrepareInput = text => text): string[] {
     return this.db.transaction(() => {
       const texts = this.pendingRows(jobId).flatMap(row => {
-        const text = prepare(row.text ?? row.standalone)
+        const text = prepare(row.text ?? row.standalone, row.bot_user_id ?? undefined)
         if (text === undefined) {
           if (row.id !== null) {
             this.db.prepare("DELETE FROM inputs WHERE id = ? AND state = 'pending'").run(row.id)
