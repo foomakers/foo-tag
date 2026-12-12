@@ -100,12 +100,13 @@ export class SqlitePendingInputs implements PendingInputs {
   }
 
   takeNext(conversation: ConversationKey): InputCandidate | undefined {
+    // Choose the head before checking its lease. A command in flight can still become text.
     const row = this.db
       .prepare<[string, string, string], Row>(
-        `UPDATE inputs SET state = 'leased' WHERE id = (
+        `UPDATE inputs SET state = 'leased' WHERE state = 'pending' AND id = (
            SELECT i.id FROM pending_inputs p JOIN inputs i ON i.id = p.input_id
            WHERE i.team_id = ? AND i.channel_id = ? AND i.thread_ts = ?
-             AND i.state = 'pending' AND i.revoked_at IS NULL AND i.consumed_at IS NULL
+             AND i.state IN ('pending', 'leased') AND i.revoked_at IS NULL AND i.consumed_at IS NULL
            ORDER BY p.seq LIMIT 1
          ) RETURNING *`,
       )

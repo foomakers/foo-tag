@@ -288,20 +288,22 @@ async function deliverCommand(
   jobId: string,
 ): Promise<void> {
   if (!deps.inputs.lease(event)) return
-  let requeued
+  const { channelId, teamId } = event
+  const threadTs = replyThreadTs(event)
+  let announce = false
   try {
     await deliver(deps, event, 'command-only')
   } finally {
     // Dispatch unlinks the row. A failed or edited command keeps its original position.
-    requeued = runs.pending.release(event)
+    const requeued = runs.pending.release(event)
+    if (!runs.activeJobId(channelId, threadTs, teamId)) {
+      // The original run stopped at this lease. Resume even if the command was consumed.
+      await runs.drain({ ...event, hasAttachments: false }, jobId, next => deliver(deps, next))
+    } else {
+      announce = requeued && runs.pending.listPending(jobId).length === 1
+    }
   }
-  if (!requeued) return
-  const { channelId, teamId } = event
-  const threadTs = replyThreadTs(event)
-  if (!runs.activeJobId(channelId, threadTs, teamId)) {
-    return runs.drain({ ...event, hasAttachments: false }, jobId, next => deliver(deps, next))
-  }
-  if (runs.pending.listPending(jobId).length === 1) {
+  if (announce) {
     await deps.publisher.publishInThread({ channelId, threadTs, text: presentInputQueued() })
   }
 }
