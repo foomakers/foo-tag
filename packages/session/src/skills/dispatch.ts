@@ -6,13 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import {
-  canStartRun,
-  startSandboxRun,
-  watchSandboxRun,
-  sendRunInput,
-  type RunContext,
-} from '../sandbox-run.js'
+import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
 import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
@@ -172,6 +166,9 @@ async function runSkill(
     ctx,
   )
   if (result.status === 'stopped') return
+  if (result.status === 'failed' && ctx.jobs?.get(ctx.threadTs)?.stopPending) {
+    return post(deps, ctx, 'The session may still be running. Retry `stop` before resuming.')
+  }
 
   const text =
     result.status === 'failed' || result.output.trim() === ''
@@ -321,14 +318,11 @@ export class SandboxSkillExecutor implements SkillExecutor {
         prompt: this.buildPrompt(invocation),
       },
       context,
-      grants,
+      { grants, input: invocation.input },
     )
     if (job.cancelled) {
       const manual = context.jobs?.get(context.threadTs)?.blocks.includes('manual_stop')
       return { status: manual ? 'stopped' : 'failed', output: '' }
-    }
-    if (invocation.input !== '') {
-      await sendRunInput(this.provider, context, job.jobId, invocation.input)
     }
     const result = await watchSandboxRun(this.provider, context, job.jobId)
     return { status: result.status, output: result.output }

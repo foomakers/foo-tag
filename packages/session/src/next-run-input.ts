@@ -4,7 +4,11 @@ import type { RunContext } from './sandbox-run.js'
 /** A Slack thread outlives every provider session opened for it. */
 export const queueKey = (channelId: string, threadTs: string) => `${channelId}:${threadTs}`
 
-export function queuedForRun({ jobs, pending, threadTs }: RunContext, channelId: string) {
+export function inputsForRun(
+  { jobs, pending, threadTs }: RunContext,
+  channelId: string,
+  initial?: string,
+): { text: string; acknowledge?(): void }[] {
   const job = jobs?.get(threadTs)
   const rows = pending?.forDelivery(queueKey(channelId, threadTs), job?.jobId) ?? []
   for (const text of job?.queuedInputs ?? []) {
@@ -18,7 +22,7 @@ export function queuedForRun({ jobs, pending, threadTs }: RunContext, channelId:
       },
     })
   }
-  return rows
+  return initial ? [...rows, { text: initial }] : rows
 }
 
 /**

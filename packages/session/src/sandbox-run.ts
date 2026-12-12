@@ -9,7 +9,7 @@ import {
 } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
 import type { PendingInputs } from '@learnn/collaboration'
-import { queuedForRun } from './next-run-input.js'
+import { inputsForRun } from './next-run-input.js'
 import {
   beginStart,
   endStart,
@@ -50,10 +50,10 @@ export async function startSandboxRun(
   provider: SandboxProvider,
   request: StartJobRequest,
   ctx: RunContext,
-  grants: readonly string[] = [],
+  skill?: { grants: readonly string[]; input: string },
 ): Promise<{ jobId: string; cancelled: boolean }> {
   const { jobs, threadTs } = ctx
-  const queued = queuedForRun(ctx, request.channelId)
+  const inputs = inputsForRun(ctx, request.channelId, skill?.input)
   const starting = beginStart(jobs, threadTs)
   let jobId: string | undefined
   try {
@@ -62,29 +62,30 @@ export async function startSandboxRun(
     endStart(jobs, threadTs, starting)
     if (jobId === undefined) await starting.stop?.(null)
   }
-  const job = registerRun(ctx, jobId, grants, !!starting.stop)
+  const job = registerRun(ctx, jobId, skill?.grants ?? [], !!starting.stop)
   if (starting.stop) await starting.stop(job)
   else if (job.blocks.length) await finishSandboxRun(ctx, jobId, provider)
-  else if (queued.length) {
-    const sent = await sendQueued(provider, ctx, jobId, queued)
-    if (!sent) return { jobId, cancelled: true }
-  }
-  return { jobId, cancelled: job.blocks.length > 0 }
+  else return { jobId, cancelled: !(await sendStartupInputs(provider, ctx, jobId, inputs)) }
+  return { jobId, cancelled: true }
 }
 
-async function sendQueued(
+async function sendStartupInputs(
   provider: SandboxProvider,
   ctx: RunContext,
   jobId: string,
-  queued: ReturnType<typeof queuedForRun>,
+  inputs: ReturnType<typeof inputsForRun>,
 ): Promise<boolean> {
-  for (const input of queued) {
-    const sent = await sendRunInput(provider, ctx, jobId, input.text).catch(() => false)
-    if (!sent) {
-      await finishSandboxRun(ctx, jobId, provider, true)
-      return false
+  for (const input of inputs) {
+    try {
+      if (await sendRunInput(provider, ctx, jobId, input.text)) {
+        input.acknowledge?.()
+        continue
+      }
+    } catch {
+      // Rejected input and lost authorization both end this attempt.
     }
-    input.acknowledge()
+    await finishSandboxRun(ctx, jobId, provider, !!input.acknowledge)
+    return false
   }
   return true
 }
@@ -162,6 +163,12 @@ export async function watchSandboxRun(
   }
 }
 
+/** A send may reject because the provider already completed the run. */
+async function closeIfRunning(provider: SandboxProvider, jobId: string): Promise<void> {
+  const result = await provider.result(jobId).catch(() => undefined)
+  if (!result || result.disconnected) await provider.stop(jobId)
+}
+
 async function finishSandboxRun(
   { jobs, threadTs, execution }: RunContext,
   jobId: string,
@@ -172,7 +179,7 @@ async function finishSandboxRun(
   if (execution && !(await revokeRun(runId, execution)).revoked) {
     throw new Error('Could not revoke the finished run')
   }
-  if (!jobs) return close?.stop(jobId)
+  if (!jobs) return close && closeIfRunning(close, jobId)
   const active = () => {
     const job = jobs.get(threadTs)
     return job?.jobId === jobId &&
@@ -186,7 +193,7 @@ async function finishSandboxRun(
     if (close) {
       if (!active()) return
       try {
-        await close.stop(jobId)
+        await closeIfRunning(close, jobId)
       } catch {
         const current = active()
         if (current) jobs.set(threadTs, { ...current, stopPending: true })
