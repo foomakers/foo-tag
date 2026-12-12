@@ -110,14 +110,10 @@ async function dispatchThreadCommand(
   command: ThreadCommand,
   threadTs: string,
 ): Promise<void> {
-  const { jobs, execution, commandAllowlist } = deps
+  const { jobs, execution } = deps
   const post = (text: string): Promise<void> =>
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 
-  // Authorize first: an unauthorized command is side-effect-free (no revoke, no state change).
-  if (!isCommandAuthorized(event.userId, commandAllowlist ?? deps.config.commandAllowlist)) {
-    return post(presentUnauthorizedCommand())
-  }
   if (!jobs || !execution) return post(presentError(deps.config.slack.botName))
 
   const ctx: CommandCtx = { jobs, execution, threadTs, post }
@@ -353,6 +349,10 @@ async function routeCommand(
   return true
 }
 
+function authorized(deps: MentionPipelineDeps, userId: string): boolean {
+  return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
+}
+
 /** Handle thread controls separately from inputs that enter conversation history. */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -363,6 +363,14 @@ export async function handleMention(
   const threadTs = replyThreadTs(event)
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
   const command = parseThreadCommand(prompt)
+  const controlsRun = command !== null || parseSkillCommand(prompt)?.kind === 'run'
+  if (controlsRun && !authorized(deps, event.userId)) {
+    return deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentUnauthorizedCommand(),
+    })
+  }
   if (command) return dispatchThreadCommand(deps, event, command, threadTs)
   const { isNew } = deps.inputs.register({
     teamId: event.teamId,

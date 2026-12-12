@@ -28,7 +28,7 @@ export const configSchema = z.object({
     token: z.string().min(1).optional(),
   }),
   dbPath: z.string().min(1),
-  /** Slack user ids allowed to run thread commands (`stop`/`resume`); auth is by id. */
+  /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
   commandAllowlist: z.array(z.string()).default([]),
 })
 
