@@ -20,6 +20,8 @@ const update = vi.fn()
 const sessions: unknown[] = []
 let output = 'done'
 let tracker = 'GitHub Projects'
+let emptyTree = false
+let headStatus = 200
 let writeStatus = 200
 let wrongIssue = false
 const patches: unknown[] = []
@@ -45,11 +47,14 @@ vi.mock('@learnn/slack', async importOriginal => ({
 }))
 
 async function transport(url: string, init?: RequestInit) {
-  if (url.endsWith('/o/r/commits/HEAD')) return Response.json({ sha: commit })
+  if (url.endsWith('/o/r/commits/HEAD'))
+    return Response.json({ sha: commit }, { status: headStatus })
   if (url.endsWith('/git/trees/' + commit + '?recursive=1'))
     return Response.json({
       truncated: false,
-      tree: [manifest, adoption].map(path => ({ path, mode: '100644', type: 'blob' })),
+      tree: emptyTree
+        ? []
+        : [manifest, adoption].map(path => ({ path, mode: '100644', type: 'blob' })),
     })
   if (url.endsWith('/contents/' + manifest + '?ref=' + commit))
     return Response.json({
@@ -125,7 +130,8 @@ beforeEach(async () => {
   failingRoute = ''
   interrupts.length = 0
   output = 'done'
-  writeStatus = 200
+  writeStatus = headStatus = 200
+  emptyTree = false
   tracker = 'GitHub Projects'
   wrongIssue = false
   patches.length = 0
@@ -347,3 +353,19 @@ it.each(['POST /v1/sessions', 'POST /v1/sessions/job-1/events'])(
     expect(readPilotActivity(db).jobs).toBe(1)
   },
 )
+
+it('counts only successful skill listings, including a real empty tree', async () => {
+  headStatus = 503
+  await say('skills')
+  expect(readPilotActivity(db)).toMatchObject({ mentions: 1, answers: 0 })
+  expect(replies[0]?.text).toMatch(/try again/i)
+  headStatus = 200
+  emptyTree = true
+  await say('skills', 'E2')
+  expect(replies[1]?.text).toMatch(/no runnable skills/i)
+  emptyTree = false
+  await say('skills', 'E3')
+  expect(replies[2]?.text).toContain('refine')
+  expect(readPilotActivity(db)).toMatchObject({ mentions: 3, answers: 2 })
+  expect(sessions).toEqual([])
+})
