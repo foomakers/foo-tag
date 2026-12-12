@@ -55,7 +55,7 @@ async function streamToProgress(
   target: ProgressTarget,
 ): Promise<void> {
   for await (const event of deps.provider.events(jobId)) {
-    if (event.type === 'output') await progress.append(event.text)
+    if (event.type === 'output' && event.text !== '') await progress.append(event.text)
   }
   const result = await deps.provider.result(jobId)
   if (result.status === 'failed') {

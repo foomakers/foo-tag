@@ -74,6 +74,8 @@ function parseVerdict(raw: string): Classification {
 
 /** Extract the first JSON object from a model response, tolerant of surrounding prose. */
 function extractJson(raw: string): Record<string, unknown> | null {
+  // An array is not a verdict, even if it contains a single valid object.
+  if (raw.trimStart().startsWith('[')) return null
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
   if (start === -1 || end === -1 || end < start) return null
