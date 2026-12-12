@@ -1,9 +1,16 @@
 import { describe, it, expect } from 'vitest'
 import { RunTracker } from '@learnn/execution'
+import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { openTestDb } from '@learnn/shared/test-utils'
 import type { SkillSet } from '@learnn/execution'
 import { Admission, SKILL_RUN_CAP, type Resources } from '../admission.js'
-import { handleSkillCommand, runSkillJob, type SkillJob } from '../skills/dispatch.js'
+import {
+  handleSkillCommand,
+  runSkillJob,
+  SandboxSkillExecutor,
+  startSkillAdmission,
+  type SkillJob,
+} from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
 import type { Db } from '@learnn/shared'
@@ -172,6 +179,75 @@ describe('Admission', () => {
     after.admission.drain()
     expect(after.g.started).toHaveLength(4)
     expect(after.admission.queuedRefs()).toEqual(['j8'])
+  })
+
+  it('r1-2 keeps the head recoverable up to executor handoff and never replays accepted work', async () => {
+    const { db, admission } = make()
+    for (const ref of ['1', '2', '3', '4', 'waiting']) admission.submit(job(ref))
+    const g = gate()
+    const handoff: string[][] = []
+    const restored = make({
+      db,
+      g: {
+        ...g,
+        start(job, fromQueue) {
+          handoff.push(admission.queuedRefs())
+          return g.start(job, fromQueue)
+        },
+      },
+    })
+    restored.admission.drain()
+    expect(handoff).toEqual([['waiting']])
+    expect(g.started).toEqual([{ ref: 'waiting', fromQueue: true }])
+    const restart = make({ db })
+    restart.admission.drain()
+    expect(restart.g.started).toEqual([])
+    g.finish('waiting')
+    await tick()
+  })
+
+  it('r1-2 a rolled-back handoff cannot start a sandbox or send a start notice', async () => {
+    const db = openTestDb()
+    const publisher = new RecordingPublisher()
+    const provider = new InMemoryFakeSandboxProvider()
+    const deps = {
+      db,
+      publisher,
+      executor: new SandboxSkillExecutor(provider),
+      botName: 'tagbot',
+      logger: recordingLogger().logger,
+      limits: { minDiskBytes: 0, minMemoryBytes: 0 },
+    }
+    const payload: SkillJob = {
+      repo: 'o/r',
+      channelId: 'C1',
+      threadTs: 'T1',
+      input: 'work',
+      skill: 'refine',
+      grants: { connectors: [], levels: [] },
+    }
+    db.prepare('INSERT INTO queued_jobs (job_ref, payload) VALUES (?, ?)').run(
+      'pending',
+      JSON.stringify(payload),
+    )
+    db.exec(
+      "CREATE TRIGGER fail BEFORE DELETE ON queued_jobs BEGIN SELECT RAISE(ABORT, 'rollback queue'); END",
+    )
+    try {
+      expect(() => startSkillAdmission(deps)).toThrow('rollback queue')
+      await tick()
+      expect(provider.startedChannels).toEqual([])
+      expect(publisher.replies).toEqual([])
+      db.exec('DROP TRIGGER fail')
+      const restored = startSkillAdmission(deps)
+      await tick()
+      expect(provider.startedChannels).toEqual(['C1'])
+      expect(restored.queuedCount()).toBe(0)
+      await provider.complete('fake-job-1')
+      await tick()
+    } finally {
+      db.close()
+    }
   })
 
   it('the freed slot goes to the queue head, so a newcomer queues', async () => {
