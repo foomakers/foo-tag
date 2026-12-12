@@ -326,6 +326,45 @@ it.each(['discovery', 'open'])(
   },
 )
 
+it.each([false, true])(
+  'r11-30 keeps a delayed skill cancelled after resume with replacement %s',
+  async replace => {
+    const { pipeline, provider, publisher } = setup()
+    const thread = '330.1'
+    pipeline.commands = {
+      skills: { runnable: [refine], errors: [] },
+      executor: new SandboxSkillExecutor(provider),
+    }
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const sent = Promise.withResolvers<string>()
+    const send = provider.sendInput.bind(provider)
+    provider.sendInput = async (id, text) => {
+      if (text === 'cancelled') {
+        entered.resolve()
+        await release.promise
+      }
+      await send(id, text)
+      sent.resolve(id)
+    }
+    const interrupted = say(pipeline, thread, '<@U_BOT> run refine: cancelled')
+    await entered.promise
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, '<@U_BOT> resume')
+    const next = replace && say(pipeline, thread, '<@U_BOT> run refine: replacement')
+    if (replace) await sent.promise
+    release.resolve()
+    await interrupted
+    if (replace) await provider.complete(await sent.promise)
+    await next
+    expect(publisher.replies.map(reply => reply.text)).toEqual([
+      presentStopConfirmed(),
+      presentResumeConfirmed(),
+      ...(replace ? ['echo: replacement'] : []),
+    ])
+  },
+)
+
 it('r8-10 checks every job block before dispatch and preserves queued inputs', async () => {
   const { producer, pipeline, jobs, publisher } = setup()
   const executor = new FakeSkillExecutor()
