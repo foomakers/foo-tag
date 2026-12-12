@@ -49,6 +49,7 @@ export interface SkillRunInvocation {
 export interface SkillRunResult {
   readonly status: 'completed' | 'stopped' | 'failed'
   readonly output: string
+  readonly reason?: 'open_failed'
 }
 
 /**
@@ -166,15 +167,20 @@ async function runSkill(
     ctx,
   )
   if (result.status === 'stopped') return
-  if (result.status === 'failed' && ctx.jobs?.get(ctx.threadTs)?.stopPending) {
-    return post(deps, ctx, 'The session may still be running. Retry `stop` before resuming.')
-  }
-
+  if (result.status === 'failed') return post(deps, ctx, skillFailure(ctx, result, deps.botName))
   const text =
-    result.status === 'failed' || result.output.trim() === ''
-      ? presentError(deps.botName)
-      : presentAnswer(result.output)
+    result.output.trim() === '' ? presentError(deps.botName) : presentAnswer(result.output)
   await post(deps, ctx, text)
+}
+
+function skillFailure(ctx: SkillCommandContext, result: SkillRunResult, botName: string): string {
+  const job = ctx.jobs?.get(ctx.threadTs)
+  if (job?.stopPending) return 'The session may still be running. Retry `stop` before resuming.'
+  if (result.reason !== 'open_failed') return presentError(botName)
+  const retry = job?.blocks.includes('manual_stop')
+    ? 'Send `resume` before you retry.'
+    : 'Please try again.'
+  return `I couldn't start the skill session. ${retry}`
 }
 
 /** Post the reason and return true when a declared connector is unavailable (AC-4). */
@@ -320,6 +326,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
       context,
       { grants, input: invocation.input },
     )
+    if ('error' in job) return { status: 'failed', output: '', reason: 'open_failed' }
     if (job.cancelled) {
       const manual = context.jobs?.get(context.threadTs)?.blocks.includes('manual_stop')
       return { status: manual ? 'stopped' : 'failed', output: '' }

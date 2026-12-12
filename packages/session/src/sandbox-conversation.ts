@@ -83,7 +83,9 @@ async function openHandle(
   const { threadTs } = target
   const ctx = { ...deps, threadTs }
   const start = async () => {
-    const { jobId } = await startSandboxRun(deps.provider, request, ctx)
+    const run = await startSandboxRun(deps.provider, request, ctx)
+    if ('error' in run) throw run.error
+    const { jobId } = run
     const progress = new CoalescedProgress(deps.progress, target)
     const done = streamToProgress(deps, jobId, progress, threadTs)
     return { jobId, done }
