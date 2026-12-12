@@ -7,7 +7,12 @@ import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execu
 import { openDb } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import type { SlackPublisher } from '@learnn/slack'
-import { SandboxSkillExecutor, startSkillAdmission, type SkillJob } from '../skills/dispatch.js'
+import {
+  handleSkillCommand,
+  SandboxSkillExecutor,
+  startSkillAdmission,
+  type SkillJob,
+} from '../skills/dispatch.js'
 import { readActiveSkillRuns } from '../read/runs.js'
 import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-utils/index.js'
 
@@ -48,6 +53,65 @@ function waiting(...refs: string[]) {
 }
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
+
+it.each(['position', 'started', 'result'])(
+  'r2-4 releases slots and preserves reply order while Slack holds the %s',
+  async hold => {
+    const deps = waiting()
+    const slack = new RecordingPublisher()
+    const ack = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    const publisher: SlackPublisher = {
+      async publishInThread(reply) {
+        const phase = reply.text.includes('position')
+          ? 'position'
+          : reply.text.includes('started')
+            ? 'started'
+            : 'result'
+        if (phase === hold) await ack.promise
+        await slack.publishInThread(reply)
+      },
+    }
+    const admission = startSkillAdmission({
+      ...deps,
+      publisher,
+      executor: {
+        async run(invocation) {
+          await finish.promise
+          return deps.executor.run(invocation)
+        },
+      },
+    })
+    const mentions = ['A', 'B', 'C', 'D', 'E'].map(threadTs =>
+      handleSkillCommand(
+        { ...deps, admission, publisher, inputs: { pendingCount: () => 0 } },
+        { ...deps.channel, threadTs },
+        `run refine: ${threadTs}`,
+      ),
+    )
+    const replies = () => slack.replies.filter(r => r.threadTs === 'E').map(r => r.text)
+    try {
+      await tick()
+      expect(admission.queuedCount()).toBe(1)
+      finish.resolve()
+      await tick()
+      expect(deps.executor.invocations.map(i => i.input)).toEqual(['A', 'B', 'C', 'D', 'E'])
+      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 0 })
+      expect(replies()).toHaveLength(['position', 'started', 'result'].indexOf(hold))
+    } finally {
+      finish.resolve()
+      ack.resolve()
+      await Promise.all(mentions)
+      await tick()
+      deps.db.close()
+    }
+    expect(replies()).toEqual([
+      expect.stringContaining('position 1'),
+      expect.stringContaining('started'),
+      expect.stringContaining('with: E'),
+    ])
+  },
+)
 
 it.each([false, true])(
   'r2-1 holds a failed delivery slot until stopped (stop fails %s)',
