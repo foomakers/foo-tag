@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { presentInputQueued } from '@learnn/collaboration'
+import { presentInputQueued, SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
+import { openDb } from '@learnn/shared'
 import type { SlackTransportDeps } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 
@@ -24,7 +28,7 @@ const reply = makeMentionEvent({
   text: 'issue #2',
 })
 
-async function startRun() {
+async function startRun(dbPath = ':memory:') {
   vi.useFakeTimers()
   vi.resetModules()
   const env = {
@@ -37,7 +41,7 @@ async function startRun() {
     ANTHROPIC_MODEL: 'm',
     LEARNN_TAG_CHANNEL_ID: root.channelId,
     LEARNN_TAG_REPO: 'o/r',
-    DB_PATH: ':memory:',
+    DB_PATH: dbPath,
   }
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value)
   const started = Promise.withResolvers<void>()
@@ -63,6 +67,26 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+it('recovers a lease interrupted before dispatch on service restart', async ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'thread-recovery-'))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'service.db')
+  const db = openDb(path)
+  const inputs = new SqliteInputStore(db)
+  const origin = inputs.register({ ...reply, threadTs: root.ts, messageTs: reply.ts })
+  if (!origin.isNew) throw new Error('expected a new input')
+  new SqlitePendingInputs(db).append('old-job', reply.text, origin)
+  expect(inputs.lease(reply)).toBe(true)
+  db.close()
+
+  const { requests, release, run } = await startRun(path)
+  release()
+  await run
+  expect(requests).toEqual([2, 1])
 })
 
 it('tells Slack which workspace, channel and thread have an active run', async () => {

@@ -265,6 +265,76 @@ it('drains an edited reply once even when the first post fails', async () => {
   expect(anthropic.prompts.join('\n')).not.toContain('original')
 })
 
+async function refineCommand(provider: InMemoryFakeSandboxProvider) {
+  const reader = new InMemoryCloneSkillReader({
+    '.agents/skills': { refine: '---\nname: refine\ndescription: refine a story\n---\nbody' },
+  })
+  return { skills: await loadSkills(reader), executor: new SandboxSkillExecutor(provider) }
+}
+
+it('recovers a queued edit after sandbox startup fails without replaying the first input', async () => {
+  const { deps, db, pending, delivery, anthropic } = setup()
+  const threadTs = '10.000001'
+  deps.runs = new ThreadRuns(pending)
+  const sent: string[] = []
+  let attempts = 0
+  class Sandbox extends InMemoryFakeSandboxProvider {
+    override async startJob(request: StartJobRequest) {
+      if (++attempts === 1) throw new Error('startup failed')
+      return super.startJob(request)
+    }
+    override async sendInput(jobId: string, input: string) {
+      sent.push(input)
+      await super.sendInput(jobId, input)
+      await this.complete(jobId)
+    }
+  }
+  deps.commands = await refineCommand(new Sandbox())
+  const root = makeMentionEvent({ eventId: 'root', ts: threadTs, text: 'first' })
+  const run = handleMention(deps, root)
+  const job = deps.runs.activeJobId(root.channelId, threadTs, root.teamId)!
+  const queued = handleMention(
+    deps,
+    makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
+  )
+  const text = 'run refine: story 18'
+  await handleMessageChange(deps, change({ text }))
+  await queued
+  await expect(run).rejects.toThrow('startup failed')
+  expect(delivery()).toMatchObject({ text, consumed_at: null })
+  deps.inputs = new SqliteInputStore(db)
+  deps.inputs.recoverLeased()
+  deps.runs = new ThreadRuns(new SqlitePendingInputs(db))
+  expect.soft(pending.listPending(job)).toEqual([text])
+  await handleMention(deps, makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs }))
+  expect(sent).toEqual(['story 18'])
+  expect(delivery()).toMatchObject({ text, consumed_at: expect.any(String) })
+  expect(anthropic.prompts.filter(p => p.endsWith('Request: first'))).toHaveLength(1)
+  expect(db.prepare('SELECT * FROM pending_inputs').all()).toEqual([])
+})
+
+it('retries an edited mention before new work after its attachment notice fails', async () => {
+  const { deps, pending, anthropic, publisher } = setup()
+  const threadTs = '10.000001'
+  deps.runs = new ThreadRuns(pending)
+  deps.publisher = {
+    async publishInThread() {
+      await handleMessageChange(deps, change({ text: 'revised' }))
+      throw new Error('notice failed')
+    },
+  }
+  const event = makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', hasAttachments: true })
+  await expect(handleMention(deps, event)).rejects.toThrow('notice failed')
+  expect(anthropic.prompts).toEqual([])
+  deps.publisher = publisher
+  const next = makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs, text: 'new' })
+  await handleMention(deps, next)
+  expect(anthropic.prompts.filter(p => p.includes('Request: '))).toEqual([
+    expect.stringContaining('Request: revised'),
+    expect.stringContaining('Request: new'),
+  ])
+})
+
 it('recovers the same conversation’s queued edits before a new mention after restart', async () => {
   const { deps, db, register, pending, anthropic } = setup()
   const origin = register()
