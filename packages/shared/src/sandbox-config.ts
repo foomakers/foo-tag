@@ -1,12 +1,11 @@
+import { lstatSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
 /**
  * Sandbox-provider configuration (ADR-004). The sandbox provider is chosen by
- * configuration — globally and overridable per channel — so jobs run on Managed
- * Agents now and on Docker + pi later with no code change.
- *
- * Only `managed-agents` and `docker-pi` are valid values. `docker-pi` is a valid
- * configuration value even though its implementation is out of scope (#6).
+ * configuration globally and can be overridden per channel. Validate Docker
+ * settings only when the bound channel uses Docker.
  */
 export const SANDBOX_PROVIDERS = ['managed-agents', 'docker-pi'] as const
 
@@ -25,6 +24,30 @@ export const sandboxConfigSchema = z.object({
 })
 
 export type SandboxConfig = z.infer<typeof sandboxConfigSchema>
+
+const dockerPiEnv = z.object({
+  PI_IMAGE: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9][^\s]*$/, 'expected a Docker image reference'),
+  PI_MODEL_PROXY_SOCKET: z
+    .string()
+    .trim()
+    .refine(
+      path =>
+        isAbsolute(path) &&
+        !path.includes(':') &&
+        !path.includes('docker.sock') &&
+        lstatSync(path, { throwIfNoEntry: false })?.isSocket(),
+      'expected an absolute path to the model proxy Unix socket',
+    ),
+})
+
+/** Only the channel's effective Docker provider needs these host settings. */
+export function loadDockerPiConfig(env: NodeJS.ProcessEnv = process.env) {
+  const { PI_IMAGE, PI_MODEL_PROXY_SOCKET } = dockerPiEnv.parse(env)
+  return { image: PI_IMAGE, modelProxySocket: PI_MODEL_PROXY_SOCKET }
+}
 
 const ENV_KEYS = {
   provider: 'SANDBOX_PROVIDER',

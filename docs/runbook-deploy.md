@@ -17,9 +17,17 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
-6. **Sandbox provider**: set `SANDBOX_PROVIDER` to `managed-agents` (default) or `docker-pi`
-   (ADR-004). For `managed-agents`, ensure the credential-proxy tunnel is up (#55) and point
-   `CREDENTIAL_PROXY_SOCKET` at its socket.
+6. **Sandbox provider** — Export `SANDBOX_PROVIDER=managed-agents` or `SANDBOX_PROVIDER=docker-pi`
+   to the service process for skill runs (ADR-004). The deploy tool defaults to `managed-agents`.
+   The service can omit the provider only for coordinator-only use with no waiting jobs.
+   A channel entry in `SANDBOX_CHANNEL_PROVIDERS` overrides the global choice.
+   - For `managed-agents`, start the credential-proxy tunnel (#55) and point
+     `CREDENTIAL_PROXY_SOCKET` at its socket.
+   - For `docker-pi`, set `PI_IMAGE` to an image available to Docker with `pi@1.4.0`
+     on its PATH. The service runs `pi --mode rpc` inside that image.
+   - Start the model proxy before the Docker-backed service. Set `PI_MODEL_PROXY_SOCKET`
+     to the absolute path of its Unix socket on the host. Docker mounts the socket at
+     `/run/model-proxy.sock`. The service checks both Docker settings at startup.
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /
    `LEARNN_BUILD_CMD` let you wire the host process manager (e.g. `launchctl`). Defaults target the
    `@learnn/service` package scripts.

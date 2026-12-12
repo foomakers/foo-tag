@@ -8,6 +8,7 @@ import {
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
   NodeDockerRuntime,
+  resolveProviderName,
   RunTracker,
   type SkillSet,
 } from '@learnn/execution'
@@ -18,7 +19,13 @@ import {
   startSkillAdmission,
   type SkillExecutor,
 } from '@learnn/session'
-import { loadSandboxConfig, type AppConfig, type Db, type Logger } from '@learnn/shared'
+import {
+  loadDockerPiConfig,
+  loadSandboxConfig,
+  type AppConfig,
+  type Db,
+  type Logger,
+} from '@learnn/shared'
 import type { SlackPublisher } from '@learnn/slack'
 
 export interface SkillRuntime {
@@ -28,6 +35,10 @@ export interface SkillRuntime {
 
 async function repositoryRuntime(config: AppConfig): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
+  const docker =
+    resolveProviderName(sandbox, config.channel.channelId) === 'docker-pi'
+      ? loadDockerPiConfig()
+      : undefined
   const { owner, name } = parseRepo(config.channel.repo)
   const url = new URL(
     `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`,
@@ -48,20 +59,17 @@ async function repositoryRuntime(config: AppConfig): Promise<SkillRuntime> {
         sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
         resolveMount,
       }),
-    'docker-pi': createDockerPiFactory({
-      lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
-      image: process.env['PI_IMAGE'] ?? '',
-      resolveMount,
-      prepareWorkspace: (repo, sha) =>
-        workspace(repo, sha).catch(() => {
-          throw new Error('Cannot prepare the skill workspace')
-        }),
-      sockets: [
-        {
-          hostPath: process.env['PI_MODEL_PROXY_SOCKET'] ?? '',
-          containerPath: '/run/model-proxy.sock',
-        },
-      ],
+    ...(docker && {
+      'docker-pi': createDockerPiFactory({
+        lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
+        image: docker.image,
+        resolveMount,
+        prepareWorkspace: (repo, sha) =>
+          workspace(repo, sha).catch(() => {
+            throw new Error('Cannot prepare the skill workspace')
+          }),
+        sockets: [{ hostPath: docker.modelProxySocket, containerPath: '/run/model-proxy.sock' }],
+      }),
     }),
   })
   return { skills, executor: new SandboxSkillExecutor(providers.resolve(config.channel.channelId)) }
