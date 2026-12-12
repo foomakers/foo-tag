@@ -370,6 +370,62 @@ async function delayedStop() {
 }
 
 describe('r8-11 serializes thread transitions', () => {
+  it('r10-24 revokes an active run while a no-op resume reply is still pending', async () => {
+    const { producer, pipeline, provider, publisher, jobs, execution } = setup()
+    const thread = '322.1'
+    const opened = await openSandboxConversation(producer, request, targetFor(thread))
+    if (!opened.ok) throw new Error('open failed')
+    const { conversation } = opened
+    const runId = jobs.get(thread)!.activeRunId!
+    const reply = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<void>()
+    const publish = publisher.publishInThread.bind(publisher)
+    publisher.publishInThread = () => {
+      publisher.publishInThread = publish
+      entered.resolve()
+      return reply.promise
+    }
+    const resume = say(pipeline, thread, '<@U_BOT> resume')
+    await entered.promise
+    const stop = say(pipeline, thread, '<@U_BOT> stop')
+    await new Promise(resolve => setImmediate(resolve))
+    const valid = await execution.isCapabilityValid(runId)
+    await provider.complete(conversation.jobId)
+    await new Promise(resolve => setImmediate(resolve))
+    reply.resolve()
+    await Promise.all([resume, stop, conversation.done])
+
+    expect(valid).toBe(false)
+    expect(provider.stopped).toEqual([conversation.jobId])
+    expect(jobs.get(thread)).toMatchObject({ status: 'open', blocks: ['manual_stop'] })
+    expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+  })
+
+  it('r10-24 orders natural completion behind an accepted stop still revoking', async () => {
+    const { producer, pipeline, provider, jobs, execution } = setup()
+    const thread = '323.1'
+    const opened = await openSandboxConversation(producer, request, targetFor(thread))
+    if (!opened.ok) throw new Error('open failed')
+    const { conversation } = opened
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const revoke = execution.revokeCapability.bind(execution)
+    execution.revokeCapability = async id => {
+      execution.revokeCapability = revoke
+      entered.resolve()
+      await release.promise
+      await revoke(id)
+    }
+    const stop = say(pipeline, thread, '<@U_BOT> stop')
+    await entered.promise
+    await provider.complete(conversation.jobId)
+    await new Promise(resolve => setImmediate(resolve))
+    release.resolve()
+    await Promise.all([stop, conversation.done])
+
+    expect(jobs.get(thread)).toMatchObject({ status: 'open', blocks: ['manual_stop'] })
+  })
+
   it('closes once for overlapping stops, then applies resume in order', async () => {
     const { pipeline, jobs, provider, thread, jobId, stop, stopping, release } = await delayedStop()
     const again = stop()
