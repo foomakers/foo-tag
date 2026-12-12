@@ -25,19 +25,38 @@ interface GateOptions {
   now(): number
 }
 
+/** A lease stays busy until the response is accounted for, even after headers arrive. */
+function serializeGenerations(record: Parameters<typeof trackUsage>[1]) {
+  let ready = Promise.resolve()
+  return async (send: () => Promise<Response>) => {
+    const previous = ready
+    let release!: () => void
+    ready = new Promise(resolve => {
+      release = resolve
+    })
+    await previous
+    try {
+      return trackUsage(await send(), record, release)
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
+}
+
 export function modelGate(options: GateOptions) {
   const { model, context, cap, budget } = options
   const call = { jobId: context.job, runId: context.run, model }
+  const serialize = serializeGenerations(usage => budget.record({ ...call, ...usage }))
   return async (request: ModelRequest, signal: AbortSignal): Promise<Response> => {
-    const { method, bytes } = request
     const timestamp = options.now()
-    const messages = isMessagesPath(request.path)
+    const messages = request.path === '/v1/messages' || request.path === '/v1/messages?beta=true'
     const audit = (outcome: ProxyCallMetadata['outcome']) =>
       options.audit({
         ...context,
-        method,
+        method: request.method,
         path: messages ? '/v1/messages' : '<unknown>',
-        bytes,
+        bytes: request.bytes,
         timestamp,
         outcome,
       })
@@ -49,32 +68,31 @@ export function modelGate(options: GateOptions) {
     const parsed = validateRequest(request, model, messages)
     if (parsed.error) return refuse(parsed.error, parsed.status)
     const { body, beta } = parsed
-    let promptTokens: number | null
+    let estimate: number
     try {
-      const estimate = await options.countTokens(body, beta, signal)
-      if (!Number.isSafeInteger(estimate) || estimate < 0) return refuse('refused-budget', 502)
-      promptTokens = budget.requiresInputBound(model)
-        ? await options.inputBound(model, estimate, signal)
-        : estimate
+      estimate = await options.countTokens(body, beta, signal)
     } catch {
       return refuse('refused-budget', 502)
     }
-    if (!cap.validate(request.token, context, options.now()))
-      return refuse('rejected-capability', 403)
-    if (!budget.check({ ...call, promptTokens, maxOutputTokens: body.max_tokens }).allowed)
-      return refuse('refused-budget', 403)
-    audit('forward')
-    try {
-      const response = await options.forward(body, beta, signal)
-      return trackUsage(response, usage => budget.record({ ...call, ...usage }))
-    } catch {
-      return new Response(null, { status: 502 })
-    }
+    if (!Number.isSafeInteger(estimate) || estimate < 0) return refuse('refused-budget', 502)
+    return serialize(async () => {
+      signal.throwIfAborted()
+      const promptTokens = budget.requiresInputBound(model)
+        ? await options.inputBound(model, estimate, signal)
+        : estimate
+      signal.throwIfAborted()
+      if (!cap.validate(request.token, context, options.now()))
+        return refuse('rejected-capability', 403)
+      if (!budget.check({ ...call, promptTokens, maxOutputTokens: body.max_tokens }).allowed)
+        return refuse('refused-budget', 403)
+      audit('forward')
+      try {
+        return await options.forward(body, beta, signal)
+      } catch {
+        return new Response(null, { status: 502 })
+      }
+    })
   }
-}
-
-function isMessagesPath(path: string) {
-  return path === '/v1/messages' || path === '/v1/messages?beta=true'
 }
 
 function validateRequest({ method, body, beta }: ModelRequest, model: string, messages: boolean) {

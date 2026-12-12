@@ -97,11 +97,14 @@ function readEvent(line: string, usage: Usage) {
 export function trackUsage(
   response: Response,
   record: (usage: { inputTokens: number; outputTokens: number }) => void,
+  settled: () => void = () => {},
 ): Response {
-  if (!response.ok || !response.body) return response
   const type = response.headers.get('content-type')
   const streaming = type?.startsWith('text/event-stream')
-  if (!streaming && !type?.startsWith('application/json')) return response
+  if (!response.ok || !response.body || (!streaming && !type?.startsWith('application/json'))) {
+    settled()
+    return response
+  }
   const decoder = new TextDecoder()
   const usage: Usage = {}
   let recorded = false
@@ -113,6 +116,7 @@ export function trackUsage(
       (usage.cache_read_input_tokens ?? 0)
     record({ inputTokens, outputTokens: usage.output_tokens })
     recorded = true
+    settled()
   }
   let pending = ''
   const relay = new TransformStream<Uint8Array, Uint8Array>({
@@ -133,5 +137,10 @@ export function trackUsage(
       recordOnce()
     },
   })
-  return new Response(response.body.pipeThrough(relay), response)
+  // Cancellation and upstream errors bypass flush. Neither may strand the next request.
+  const finish = () => {
+    if (!recorded) settled()
+  }
+  void response.body.pipeTo(relay.writable).then(finish, finish)
+  return new Response(relay.readable, response)
 }
