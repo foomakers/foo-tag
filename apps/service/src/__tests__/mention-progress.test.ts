@@ -167,6 +167,7 @@ it.each([
   '{"verdict":"unexpected","confidence":"high"}',
   'not JSON',
   '[{"verdict":"needs-sandbox","confidence":"high"}]',
+  'Verdict: [{"verdict":"needs-sandbox","confidence":"high"}]',
   '```json\n[{"verdict":"needs-sandbox","confidence":"high"}]\n```',
   '{"verdict":["needs-sandbox"],"confidence":"high"}',
   '{"verdict":"needs-sandbox","confidence":["high"]}',
@@ -347,6 +348,9 @@ it.each(['open', 'update'])(
           text: expect.stringMatching(/interrupt|failed/i),
         })
       }
+      await deliver()
+      expect(open).toHaveBeenCalledOnce()
+      expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
     } finally {
       hold.resolve()
     }
