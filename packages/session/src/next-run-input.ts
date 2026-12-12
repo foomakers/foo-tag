@@ -1,4 +1,4 @@
-import type { ActiveRuns, PendingInputs } from '@learnn/collaboration'
+import { isModelInput, type ActiveRuns, type PendingInputs } from '@learnn/collaboration'
 import { replyThreadTs, type SlackMessageEvent } from '@learnn/slack'
 
 /** One in-flight request per conversation, including its queued follow-ups. */
@@ -66,5 +66,5 @@ export function composeNextRunInput(
   jobId: string,
   idleInputs: readonly string[] = [],
 ): string[] {
-  return [...deps.pending.takePending(jobId), ...idleInputs]
+  return [...deps.pending.takePending(jobId).filter(isModelInput), ...idleInputs]
 }

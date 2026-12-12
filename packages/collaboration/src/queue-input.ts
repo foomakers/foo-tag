@@ -1,4 +1,4 @@
-import { isNote, stripMention, type SlackPublisher } from '@learnn/slack'
+import { stripMention, type SlackPublisher } from '@learnn/slack'
 import type { PendingInputs } from './pending-input.js'
 import { parseSkillCommand } from './skill-command.js'
 
@@ -36,6 +36,12 @@ export function isThreadControl(prompt: string): boolean {
   return /^(stop|resume)$/i.test(prompt)
 }
 
+/** Check the stripped message again after edits, including when building history. */
+export function isModelInput(prompt: string): boolean {
+  const text = prompt.trim()
+  return !text.startsWith('//') && !isThreadControl(text) && parseSkillCommand(text) === null
+}
+
 /** Notice posted in the thread when an input is queued behind an active run. */
 export function presentInputQueued(): string {
   return 'Queued — I’ll use this as input for the next run.'
@@ -52,9 +58,8 @@ export async function ingestThreadMessage(
   message: ThreadMessage,
 ): Promise<IngestOutcome> {
   if (!deps.isAuthorized(message)) return 'ignored'
-  if (isNote(message.text, deps.botUserId)) return 'ignored'
   const prompt = stripMention(message.text, deps.botUserId)
-  if (parseSkillCommand(prompt) !== null || isThreadControl(prompt)) return 'ignored'
+  if (!isModelInput(prompt)) return 'ignored'
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs, message.teamId)
   if (jobId === undefined) return 'direct'
   const first = deps.pending.listPending(jobId).length === 0

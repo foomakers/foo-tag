@@ -70,7 +70,7 @@ export interface InputStore {
   /** Pending or leased → replace text and keep the prior text until delivery. */
   edit(key: MessageKey, text: string): EditOutcome
   /** Pending or leased → delete. Consumed or completed → revoke and keep for audit. */
-  remove(key: MessageKey): RemoveOutcome
+  remove(key: MessageKey, options?: { queuedOnly: boolean }): RemoveOutcome
   register(input: InputCandidate): RegisterResult
   findByMessageTs(key: MessageKey): InputCandidate | undefined
   /** A conversation's registered inputs in send order (event ts, then event_id), bounded to the most recent `limit`. */
@@ -186,10 +186,16 @@ export class SqliteInputStore implements InputStore {
     })()
   }
 
-  remove(key: MessageKey): RemoveOutcome {
+  remove(key: MessageKey, options?: { queuedOnly: boolean }): RemoveOutcome {
     return this.db.transaction((): RemoveOutcome => {
       const row = this.findForChange(key)
       if (row === undefined) return 'unknown'
+      if (
+        options?.queuedOnly &&
+        !this.db.prepare('SELECT 1 FROM pending_inputs WHERE input_id = ?').get(row.id)
+      ) {
+        return 'unknown'
+      }
       if (!row.delivered) {
         this.db.prepare('DELETE FROM inputs WHERE id = ?').run(row.id)
         return 'removed'

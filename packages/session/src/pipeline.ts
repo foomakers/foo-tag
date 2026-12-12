@@ -4,6 +4,7 @@ import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '
 import {
   ingestThreadMessage,
   isBoundChannel,
+  isModelInput,
   isThreadControl,
   parseSkillCommand,
   presentAnswer,
@@ -122,7 +123,9 @@ function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: stri
       excludeRevoked: true,
       deliveredOnly: true,
     })
-    .filter(i => sentBefore(i, conv) && !ignoredText(i.text, deps.config.slack.botUserId))
+    .filter(
+      i => sentBefore(i, conv) && isModelInput(stripMention(i.text, deps.config.slack.botUserId)),
+    )
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
   if (prior.length === 0) return prompt
@@ -384,15 +387,15 @@ async function processMention(
 
 function applyEdit(deps: MentionPipelineDeps, key: SlackMessageChange) {
   const { channelId, messageTs, text = '' } = key
-  const { botUserId } = deps.config.slack
+  const prompt = stripMention(text, deps.config.slack.botUserId)
   // Bulk queues have no per-message dispatch. Withdraw only an accepted revision.
-  if (deps.pending?.edit(channelId, messageTs, stripMention(text, botUserId), key) === 'replaced') {
-    if (ignoredText(text, botUserId)) deps.pending.remove(channelId, messageTs, key)
+  if (deps.pending?.edit(channelId, messageTs, prompt, key) === 'replaced') {
+    if (!isModelInput(prompt)) deps.pending.remove(channelId, messageTs, key)
     return 'replaced'
   }
   const outcome = deps.inputs.edit(key, text)
-  if (outcome === 'replaced' && deps.pending && !deps.runs && ignoredText(text, botUserId)) {
-    deps.inputs.remove(key)
+  if (outcome === 'replaced' && deps.pending && !deps.runs && !isModelInput(prompt)) {
+    deps.inputs.remove(key, { queuedOnly: true })
   }
   return outcome
 }
