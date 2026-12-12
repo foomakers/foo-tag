@@ -14,11 +14,19 @@ const body = { team_id: 'T1', event_id: 'E1' }
 const anchor = '3.2'
 const revision = 'a'.repeat(40)
 const logger = recordingLogger().logger
-const warn = vi.spyOn(logger, 'warn')
+const warnings: unknown[] = []
+const stops: string[] = []
+logger.warn = (entry: unknown) => {
+  warnings.push(entry)
+}
+
+// Mock exception for the handler installed once by main(). It closes over these
+// clients, so each test scripts individual calls without registering a new handler.
+// Pause or reject one reaction and vary classification and startup for one mention.
 const react = vi.fn(async () => {})
 const classify = vi.fn(async () => '{"verdict":"needs-sandbox","confidence":"high"}')
 const open = vi.fn(async (_definition: SessionDefinition) => ({ sessionId: 'session' }))
-const stop = vi.fn(async (_id: string) => {})
+// Post and edit failures must occur at specific points in the SQLite publication sequence.
 const post = vi.fn(async (_message: { text: string }) => ({ ts: anchor }))
 const edit = vi.fn(
   async (_message: { text: string; ts: string; blocks: { text: { text: string } }[] }) => {},
@@ -29,6 +37,9 @@ let streaming: Promise<void> | undefined
 let receive: (delivery: { event: typeof mention; body: typeof body }) => Promise<void>
 
 beforeAll(async () => {
+  // Module mock exception. Importing main constructs Bolt, database and API clients
+  // immediately. Substitute those boundaries to exercise the real startup wiring offline.
+  // Load the Slack and session entry points through Vitest so Bolt uses the fake App.
   const require = createRequire(import.meta.url)
   const bolt = createRequire(require.resolve('@learnn/slack')).resolve('@slack/bolt')
   vi.doMock(bolt, () => ({
@@ -71,7 +82,9 @@ beforeAll(async () => {
     ...(await original<typeof import('@learnn/execution')>()),
     AnthropicManagedAgentsSdk: class {
       openSession = open
-      closeSession = stop
+      async closeSession(id: string) {
+        stops.push(id)
+      }
       async *events(): AsyncIterable<ManagedAgentsEvent> {
         yield { type: 'output', text: output }
         yield { type: 'output', text: ' tail' }
@@ -86,6 +99,8 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   vi.resetAllMocks()
+  warnings.length = 0
+  stops.length = 0
   db.exec('DELETE FROM raw_events; DELETE FROM inputs')
   db.exec('DELETE FROM connector_state; DELETE FROM connector_queue')
   for (const table of ['manifests', 'published_results']) {
@@ -269,7 +284,7 @@ it('skips an empty first chunk without losing later output or completion', async
   })
   await deliver()
   expect(post).toHaveBeenCalledOnce()
-  expect(stop).not.toHaveBeenCalled()
+  expect(stops).toHaveLength(0)
   expect(edit.mock.lastCall?.[0]).toMatchObject({
     ts: anchor,
     text: expect.stringMatching(/tail[\s\S]*complete/i),
@@ -292,7 +307,7 @@ it('keeps stopped and interrupted notices visible after long output or a rejecte
     expect(message.blocks[0]!.text.text.length).toBeLessThanOrEqual(3000)
   }
   expect(post).toHaveBeenCalledTimes(2)
-  expect(warn).toHaveBeenCalled()
+  expect(warnings.length).toBeGreaterThan(0)
 })
 
 it('reports an unavailable configured provider without falling back', async () => {
@@ -345,7 +360,7 @@ it('tolerates message deletion without recording a publication or opening a repl
     Object.assign(new Error('deleted'), { data: { error: 'message_not_found' } }),
   )
   await deliver()
-  expect(warn).toHaveBeenCalled()
+  expect(warnings.length).toBeGreaterThan(0)
   expect(post).toHaveBeenCalledOnce()
   expect(db.prepare('SELECT 1 FROM published_results').get()).toBeUndefined()
   expect(edit.mock.calls.some(([m]) => /run complete/i.test(m.text))).toBe(false)
@@ -361,7 +376,7 @@ it.each(['open', 'update'])(
     else edit.mockRejectedValueOnce(error)
     try {
       await expect(deliver()).rejects.toBe(error)
-      expect(stop).toHaveBeenCalledExactlyOnceWith('session')
+      expect(stops).toEqual(['session'])
       expect(post).toHaveBeenCalledOnce()
       if (operation === 'update') {
         expect(edit.mock.lastCall?.[0]).toMatchObject({

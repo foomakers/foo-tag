@@ -123,7 +123,7 @@ it.each([false, true])(
     run.checkWire()
     run.anchored(false)
     expect(run.edits).toEqual([])
-    expect(run.publishCompleted).not.toHaveBeenCalled()
+    expect(run.publications).toHaveLength(0)
     expect(run.state()).toEqual([false, false])
   },
 )
@@ -275,7 +275,7 @@ async function expectTerminal(event: { type: string }, status: string, notice: R
   await vi.waitFor(() => expect(run.edits).toHaveLength(2))
   expect(run.state()).toEqual([false, false])
   for (const field of run.edits[1]!.fields) expectProgressBody(field, 'partial parent')
-  expect(run.publishCompleted).not.toHaveBeenCalled()
+  expect(run.publications).toHaveLength(0)
   const first = { ...event, id: 'evt_terminal' }
   run.frame(first)
   run.frame(first)
@@ -288,11 +288,7 @@ async function expectTerminal(event: { type: string }, status: string, notice: R
   expect(await run.result()).toEqual(result)
   run.anchored()
   if (status === 'completed') {
-    expect(run.publishCompleted).toHaveBeenCalledExactlyOnceWith(
-      result,
-      expect.anything(),
-      expect.anything(),
-    )
+    expect(run.publications).toEqual([[result, expect.anything(), expect.anything()]])
     expect(run.edits.map(e => e.state)).toEqual([
       [false, false],
       [false, false],

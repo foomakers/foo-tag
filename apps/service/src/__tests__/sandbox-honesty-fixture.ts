@@ -1,9 +1,9 @@
-import { expect, vi } from 'vitest'
+import { expect } from 'vitest'
 import type { SandboxJobStatus, SandboxProvider } from '@learnn/execution'
 import { createLogger, type Db } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import { openSandboxConversation } from '@learnn/session/test-utils'
-import { BoltProgressSink } from '@learnn/slack/test-utils'
+import { recordingProgress, type ProgressMessage } from '@learnn/slack/test-utils'
 import { publishCompletedRun } from '../sandbox-result.js'
 
 type Scenario =
@@ -20,7 +20,6 @@ type Scenario =
   | 'refused'
   | 'deleted'
   | 'replay'
-type Message = { text: string; blocks: { text: { text: string } }[] }
 const target = { channelId: 'C1', threadTs: '1.1' }
 const jobId = 'job-19'
 
@@ -81,7 +80,7 @@ function slack(db: Db, scenario: Scenario, stream: Stream) {
   const delivered: Edit[] = []
   let rejected = false
   let previews = 0
-  function capture(m: Message) {
+  function capture(m: ProgressMessage) {
     expect(m.blocks).toHaveLength(1)
     expect(m.text.length).toBeLessThanOrEqual(40000)
     expect(m.blocks[0]!.text.text.length).toBeLessThanOrEqual(3000)
@@ -96,23 +95,22 @@ function slack(db: Db, scenario: Scenario, stream: Stream) {
     }
     delivered.push(edit)
   }
-  const postMessage = vi.fn(async (m: Message) => {
-    capture(m)
-    return { ts: '2.1' }
-  })
-  const update = vi.fn(async (m: Message) => capture(m))
-  const app = { client: { chat: { postMessage, update } } } as unknown as ConstructorParameters<
-    typeof BoltProgressSink
-  >[0]
-  return { progress: new BoltProgressSink(app), attempted, delivered, postMessage, update }
+  return { ...recordingProgress({ postMessage: capture, update: capture }), attempted, delivered }
 }
 
-function sandbox(chunks: string[], scenario: Scenario, stream: Stream): SandboxProvider {
+function sandbox(
+  chunks: string[],
+  scenario: Scenario,
+  stream: Stream,
+  stops: string[],
+): SandboxProvider {
   const status = scenario === 'failed' || scenario === 'stopped' ? scenario : 'completed'
   return {
     startJob: async () => ({ jobId }),
     sendInput: async () => {},
-    stop: vi.fn(async () => {}),
+    async stop(id) {
+      stops.push(id)
+    },
     async *events() {
       yield { type: 'started', jobId }
       stream.phase = 'preview'
@@ -148,8 +146,9 @@ export async function run(
     const publish = publishCompletedRun(db)
     const writes = database(db, scenario)
     const stream: Stream = { phase: 'startup', output: '' }
-    const { progress, attempted, delivered, postMessage, update } = slack(db, scenario, stream)
-    const provider = sandbox(chunks, scenario, stream)
+    const { progress, attempted, delivered, posts, updates } = slack(db, scenario, stream)
+    const stops: string[] = []
+    const provider = sandbox(chunks, scenario, stream, stops)
     const outcome = await openSandboxConversation(
       {
         provider,
@@ -165,12 +164,10 @@ export async function run(
     const error = errors[scenario]
     if (error) {
       await expect(outcome.conversation.done).rejects.toThrow(error)
-      expect(provider.stop).toHaveBeenCalledExactlyOnceWith(jobId)
+      expect(stops).toEqual([jobId])
     } else await outcome.conversation.done
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ channel: 'C1', thread_ts: '1.1' }),
-    )
-    for (const [m] of update.mock.calls) expect(m).toMatchObject({ channel: 'C1', ts: '2.1' })
+    expect(posts).toMatchObject([{ channel: 'C1', thread_ts: '1.1' }])
+    for (const m of updates) expect(m).toMatchObject({ channel: 'C1', ts: '2.1' })
     const saves = db
       .prepare("SELECT status,detail FROM operations WHERE run_id=? AND type='save'")
       .all(jobId)
@@ -186,17 +183,11 @@ export async function run(
 export const limits = [3000, 40000] as const
 
 export async function rendered(text: string) {
-  const edits: Message[] = []
-  const posts: Message[] = []
-  const chat = {
-    postMessage: async (message: Message) => posts.push(message),
-    update: async (message: Message) => edits.push(message),
-  }
-  const app = { client: { chat } } as unknown as ConstructorParameters<typeof BoltProgressSink>[0]
-  await new BoltProgressSink(app).update(target, '2.1', text)
+  const { progress, posts, updates } = recordingProgress()
+  await progress.update(target, '2.1', text)
   expect(posts).toHaveLength(0)
-  expect(edits).toHaveLength(1)
-  const edit = edits[0]!
+  expect(updates).toHaveLength(1)
+  const edit = updates[0]!
   expect(edit).toMatchObject({ channel: target.channelId, ts: '2.1' })
   expect(edit.blocks).toHaveLength(1)
   const section = edit.blocks[0]!.text.text

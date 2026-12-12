@@ -1,7 +1,7 @@
 import { afterEach, expect, onTestFinished, vi } from 'vitest'
 import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
 import { openSandboxConversation, recordingLogger } from '@learnn/session/test-utils'
-import { BoltProgressSink } from '@learnn/slack/test-utils'
+import { recordingProgress } from '@learnn/slack/test-utils'
 import { configuredProvider } from '../sandbox.js'
 import { publishCompletedRun } from '../sandbox-result.js'
 
@@ -229,42 +229,34 @@ function pageResponse(
   })
 }
 
-type Payload = { text: string; blocks: { text: { text: string } }[] }
 function feedback(options: Options) {
   const db = openTestDb()
   onTestFinished(() => db.close())
-  const publishCompleted = vi.fn(publishCompletedRun(db))
+  const publish = publishCompletedRun(db)
+  const publications: Parameters<typeof publish>[] = []
+  const publishCompleted: typeof publish = (...args) => {
+    publications.push(args)
+    return publish(...args)
+  }
   const state = () => [
     !!db.prepare('SELECT 1 FROM manifests WHERE run_id=? AND verified=1').get(session),
     !!db.prepare('SELECT 1 FROM published_results WHERE run_id=?').get(session),
   ]
   const edits: { fields: string[]; state: boolean[] }[] = []
   const slackError = new Error('Slack refused')
-  const postMessage = vi.fn(async (_m: Payload) => options.post ?? { ts: '2.1' })
-  const update = vi.fn(async (m: Payload) => {
-    edits.push({ fields: [m.text, m.blocks[0]!.text.text], state: state() })
-    if (options.reject === 'edit' && m.text.includes('partial')) throw slackError
+  const slack = recordingProgress({
+    postMessage: () => options.post,
+    update(m) {
+      edits.push({ fields: [m.text, m.blocks[0]!.text.text], state: state() })
+      if (options.reject === 'edit' && m.text.includes('partial')) throw slackError
+    },
   })
-  const app = { client: { chat: { postMessage, update } } } as unknown as ConstructorParameters<
-    typeof BoltProgressSink
-  >[0]
   function anchored(requireEdit = true) {
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ channel: channelId, thread_ts: target.threadTs }),
-    )
-    if (requireEdit) expect(update).toHaveBeenCalled()
-    for (const [m] of update.mock.calls) expect(m).toMatchObject({ channel: channelId, ts: '2.1' })
+    expect(slack.posts).toMatchObject([{ channel: channelId, thread_ts: target.threadTs }])
+    if (requireEdit) expect(slack.updates.length).toBeGreaterThan(0)
+    for (const m of slack.updates) expect(m).toMatchObject({ channel: channelId, ts: '2.1' })
   }
-  return {
-    progress: new BoltProgressSink(app),
-    publishCompleted,
-    edits,
-    state,
-    anchored,
-    postMessage,
-    update,
-    slackError,
-  }
+  return { ...slack, publishCompleted, publications, edits, state, anchored, slackError }
 }
 
 function configure(options: Options) {
@@ -290,13 +282,15 @@ export function begin(options: Options = {}) {
   configure(options)
   const http = transport(options)
   const slack = feedback(options)
-  const provider = vi.fn(
-    configuredProvider(options.anonymous ? makeTestConfig({ github: {} }) : config),
-  )
+  const resolve = configuredProvider(options.anonymous ? makeTestConfig({ github: {} }) : config)
+  let resolved: ReturnType<typeof resolve> | undefined
+  function provider(id: string) {
+    resolved = resolve(id)
+    return resolved
+  }
   function result() {
-    const resolved = provider.mock.results[0]!
-    if (resolved.type !== 'return') throw new Error('No provider')
-    return resolved.value.result(session)
+    if (!resolved) throw new Error('No provider')
+    return resolved.result(session)
   }
   const opening = openSandboxConversation(
     { ...slack, provider, logger: recordingLogger().logger },
@@ -320,11 +314,11 @@ export function begin(options: Options = {}) {
   }
   function unpublished(reason: RegExp) {
     slack.anchored(!options.missing && !options.selection?.startsWith('docker'))
-    expect(slack.publishCompleted).not.toHaveBeenCalled()
+    expect(slack.publications).toHaveLength(0)
     expect(slack.state()).toEqual([false, false])
     for (const edit of slack.edits)
       for (const field of edit.fields) expect(field).not.toContain('Run complete.')
-    const post = slack.postMessage.mock.calls[0]![0]
+    const post = slack.posts[0]!
     const last = slack.edits.at(-1)?.fields ?? [post.text, post.blocks[0]!.text.text]
     for (const field of last) expect(field).toMatch(reason)
   }

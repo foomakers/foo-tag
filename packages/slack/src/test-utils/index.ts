@@ -4,4 +4,4 @@ export {
   makeRecordingAck,
   makeMentionEvent,
 } from './fake-slack.js'
-export { BoltProgressSink } from '../publish/progress-sink.js'
+export { recordingProgress, type ProgressMessage } from './recording-progress.js'

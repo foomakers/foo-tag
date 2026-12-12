@@ -1,32 +1,23 @@
-import type { App } from '@slack/bolt'
-import { expect, vi } from 'vitest'
-import { BoltProgressSink } from '../publish/progress-sink.js'
+import { expect } from 'vitest'
+import { recordingProgress } from '../test-utils/index.js'
 
 export const operations = ['open', 'update'] as const
 export const limits = [3000, 40000] as const
 export const marker = '…(earlier output truncated)\n'
 
-interface Payload {
-  text: string
-  blocks: { text: { text: string } }[]
-}
-
 export async function capture(operation: (typeof operations)[number], text: string) {
-  const postMessage = vi.fn(async (_payload: Payload) => ({ ts: '2.1' }))
-  const update = vi.fn(async (_payload: Payload) => {})
-  const app = { client: { chat: { postMessage, update } } } as unknown as App
-  const sink = new BoltProgressSink(app)
+  const { progress, posts, updates } = recordingProgress()
   const target = { channelId: 'C1', threadTs: '1.1' }
   if (operation === 'open') {
-    expect(await sink.open(target, text)).toBe('2.1')
-    expect(update).not.toHaveBeenCalled()
+    expect(await progress.open(target, text)).toBe('2.1')
+    expect(updates).toHaveLength(0)
   } else {
-    await sink.update(target, '2.1', text)
-    expect(postMessage).not.toHaveBeenCalled()
+    await progress.update(target, '2.1', text)
+    expect(posts).toHaveLength(0)
   }
-  const calls = operation === 'open' ? postMessage.mock.calls : update.mock.calls
+  const calls = operation === 'open' ? posts : updates
   expect(calls).toHaveLength(1)
-  const payload = calls[0]![0]
+  const payload = calls[0]!
   expect(payload).toMatchObject(
     operation === 'open' ? { channel: 'C1', thread_ts: '1.1' } : { channel: 'C1', ts: '2.1' },
   )

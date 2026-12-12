@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import {
   type Options,
@@ -58,8 +58,8 @@ function isolated(run: Run, token?: string) {
     [...headers].filter(([key]) => key !== (i === 0 ? 'authorization' : 'x-api-key')),
   )
   const exposed = JSON.stringify([
-    run.postMessage.mock.calls,
-    run.update.mock.calls,
+    run.posts,
+    run.updates,
     extraHeaders,
     run.reads.map(c => c.route),
   ])
@@ -109,8 +109,8 @@ async function checkout(
 }
 
 function published(run: Run) {
-  expect(run.publishCompleted).toHaveBeenCalledTimes(1)
-  expect(run.publishCompleted.mock.calls[0]![0]).toEqual({
+  expect(run.publications).toHaveLength(1)
+  expect(run.publications[0]![0]).toEqual({
     jobId: session,
     status: 'completed',
     output: 'review',
@@ -290,11 +290,16 @@ const faults = (['forbidden', 'invalid-json'] as const).flatMap(kind =>
 )
 
 it.each(faults)('M4 history-unavailable $kind on page $page cannot publish', async historyFault => {
-  const reached = vi.fn()
+  let reached = false
   const run = await open({
     history: historyFault.page === 2 ? cleanPages : [retry, denial],
     pageSize: 1,
-    historyFault: { ...historyFault, reached },
+    historyFault: {
+      ...historyFault,
+      reached: () => {
+        reached = true
+      },
+    },
   })
   if (run.outcome.ok) {
     clone(run, undefined)
@@ -303,7 +308,7 @@ it.each(faults)('M4 history-unavailable $kind on page $page cannot publish', asy
   run.checkWire()
   expect.soft(run.state()).toEqual([false, false])
   expect.soft(JSON.stringify(run.edits)).not.toContain('review')
-  expect.soft(reached).toHaveBeenCalled()
+  expect.soft(reached).toBe(true)
   expect.soft(run.reads.length).toBeGreaterThanOrEqual(historyFault.page)
   run.unpublished(/interrupt|couldn't start/i)
 })

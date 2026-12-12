@@ -78,7 +78,7 @@ type Run = Awaited<ReturnType<typeof history>>
 
 export function blocked(run: Run) {
   expect.soft(run.routes()).not.toContain(send)
-  expect.soft(run.publishCompleted).not.toHaveBeenCalled()
+  expect.soft(run.publications).toHaveLength(0)
   expect.soft(run.state()).toEqual([false, false])
   expect(run.edits).toHaveLength(1)
   if (!run.outcome.ok) {
@@ -101,7 +101,7 @@ export function startupError(run: Run) {
 }
 
 function safeFields(run: Run) {
-  const post = run.postMessage.mock.calls[0]![0]
+  const post = run.posts[0]!
   for (const field of [post.text, post.blocks[0]!.text.text, ...run.edits[0]!.fields]) {
     expect.soft(field).not.toContain(session)
     expect.soft(field).not.toContain(a)
@@ -120,7 +120,7 @@ export function published(run: Run) {
   expect(run.calls.filter(call => call.route === send).map(call => call.body)).toEqual([
     { events: [message(prompt)] },
   ])
-  expect(run.publishCompleted).toHaveBeenCalledTimes(1)
+  expect(run.publications).toHaveLength(1)
   expect(run.edits.map(edit => edit.state)).toEqual([
     [false, false],
     [true, false],
