@@ -122,10 +122,11 @@ async function dispatchThreadCommand(
   if (!jobs || !execution) return post(presentError(deps.config.slack.botName))
 
   const ctx: CommandCtx = { jobs, execution, threadTs, post }
-  await serializeCommand(jobs, threadTs, () => {
+  const reply = await serializeCommand(jobs, threadTs, () => {
     const job = jobs.get(threadTs)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
   })
+  await post(reply)
 }
 
 interface CommandCtx {
@@ -149,45 +150,47 @@ function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
   return true
 }
 
-function stopBeforeOpen({ jobs, threadTs, post }: CommandCtx): Promise<void> {
+function stopBeforeOpen({ jobs, threadTs }: CommandCtx): string {
   const job = jobs.get(threadTs) ?? { blocks: [], queuedInputs: [] }
   jobs.set(threadTs, withManualStop({ ...job, status: 'open', activeRunId: null }, false))
-  return post(presentStopConfirmed())
+  return presentStopConfirmed()
 }
 
 function stopDuringStart(
   deps: MentionPipelineDeps,
   ctx: CommandCtx,
   starting: StartingRun,
-): Promise<void> {
+): string {
   const { jobs, threadTs, post } = ctx
   if (starting.cancelDiscovery) {
     starting.cancelDiscovery()
     return stopBeforeOpen(ctx)
   }
-  starting.stop = started =>
-    serializeCommand(jobs, threadTs, async () => {
+  starting.stop = async started => {
+    const reply = await serializeCommand(jobs, threadTs, () => {
       if (!started) return stopBeforeOpen(ctx)
-      if (jobs.get(threadTs)?.activeRunId === started.activeRunId)
-        await applyStop(deps, ctx, started)
+      if (jobs.get(threadTs)?.activeRunId !== started.activeRunId) return undefined
+      return applyStop(deps, ctx, started)
     })
-  return post('Stop requested. Waiting for the session to open and close.')
+    if (reply) await post(reply)
+  }
+  return 'Stop requested. Waiting for the session to open and close.'
 }
 
 async function applyStop(
   deps: MentionPipelineDeps,
   ctx: CommandCtx,
   job: JobState | null,
-): Promise<void> {
-  const { jobs, execution, threadTs, post } = ctx
+): Promise<string> {
+  const { jobs, execution, threadTs } = ctx
   const starting = startingRun(jobs, threadTs)
   if (starting) return stopDuringStart(deps, ctx, starting)
-  if (job === null) return post(presentJobClosed())
+  if (job === null) return presentJobClosed()
   const botName = deps.config.slack.botName
   const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
-  if (result.outcome !== 'stopped') return post(stopReply(result.outcome, botName))
+  if (result.outcome !== 'stopped') return stopReply(result.outcome, botName)
   if (job.activeRunId !== null && job.jobId !== undefined) {
-    if (!recordStop(ctx, job, true)) return post(presentError(botName))
+    if (!recordStop(ctx, job, true)) return presentError(botName)
     try {
       if (!deps.provider) throw new Error('Missing sandbox provider')
       await deps.provider.stop(job.jobId)
@@ -196,26 +199,23 @@ async function applyStop(
         { event: 'sandbox.stop.failed', jobId: job.jobId, err: error },
         'stop failed',
       )
-      return post('The session may still be running. Retry `stop` before resuming.')
+      return 'The session may still be running. Retry `stop` before resuming.'
     }
   }
-  return post(recordStop(ctx, job, false) ? presentStopConfirmed() : presentError(botName))
+  return recordStop(ctx, job, false) ? presentStopConfirmed() : presentError(botName)
 }
 
-async function applyResume(
-  { jobs, threadTs, post }: CommandCtx,
-  job: JobState | null,
-): Promise<void> {
+function applyResume({ jobs, threadTs }: CommandCtx, job: JobState | null): string {
   const starting = startingRun(jobs, threadTs)
   if (starting?.stop) {
     delete starting.stop
-    return post(job?.blocks.length ? presentResumeStillBlocked() : presentResumeConfirmed())
+    return job?.blocks.length ? presentResumeStillBlocked() : presentResumeConfirmed()
   }
-  if (job === null) return post(presentNothingToResume())
-  if (job.stopPending) return post('Stop is pending. Retry `stop` before resuming.')
+  if (job === null) return presentNothingToResume()
+  if (job.stopPending) return 'Stop is pending. Retry `stop` before resuming.'
   const result = resumeJob(job)
   jobs.set(threadTs, result.job)
-  await post(resumeReply(result.outcome))
+  return resumeReply(result.outcome)
 }
 
 /** Parse the bound channel's `owner/name` repo string into a connector ref. */

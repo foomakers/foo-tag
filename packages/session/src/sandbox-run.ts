@@ -209,5 +209,5 @@ async function finishSandboxRun(
       })
     }
   }
-  return close ? serializeCommand(jobs, threadTs, finish) : finish()
+  return serializeCommand(jobs, threadTs, finish)
 }
