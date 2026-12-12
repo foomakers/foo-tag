@@ -144,6 +144,30 @@ function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
   return true
 }
 
+function stopBeforeOpen({ jobs, threadTs, post }: CommandCtx): Promise<void> {
+  const job = jobs.get(threadTs) ?? { blocks: [], queuedInputs: [] }
+  jobs.set(threadTs, withManualStop({ ...job, status: 'open', activeRunId: null }, false))
+  return post(presentStopConfirmed())
+}
+
+function stopDuringStart(
+  deps: MentionPipelineDeps,
+  ctx: CommandCtx,
+  starting: NonNullable<ReturnType<typeof startingRun>>,
+): Promise<void> {
+  const { jobs, threadTs, post } = ctx
+  if (starting.cancelDiscovery) {
+    starting.cancelDiscovery()
+    return stopBeforeOpen(ctx)
+  }
+  starting.stop = started =>
+    serializeCommand(jobs, threadTs, async () => {
+      if (jobs.get(threadTs)?.activeRunId === started.activeRunId)
+        await applyStop(deps, ctx, started)
+    })
+  return post('Stop requested. Waiting for the session to open and close.')
+}
+
 async function applyStop(
   deps: MentionPipelineDeps,
   ctx: CommandCtx,
@@ -151,14 +175,7 @@ async function applyStop(
 ): Promise<void> {
   const { jobs, execution, threadTs, post } = ctx
   const starting = startingRun(jobs, threadTs)
-  if (starting) {
-    starting.stop = started =>
-      serializeCommand(jobs, threadTs, async () => {
-        if (jobs.get(threadTs)?.activeRunId === started.activeRunId)
-          await applyStop(deps, ctx, started)
-      })
-    return post('Stop requested. Waiting for the session to open and close.')
-  }
+  if (starting) return stopDuringStart(deps, ctx, starting)
   if (job === null) return post(presentJobClosed())
   const botName = deps.config.slack.botName
   const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
@@ -383,14 +400,14 @@ export async function handleMention(
   })
   if (!isNew) return
   deps.inputs.lease(event)
-  if (event.hasAttachments === true) {
-    await deps.publisher.publishInThread({
+  const notice =
+    event.hasAttachments &&
+    deps.publisher.publishInThread({
       channelId: event.channelId,
       threadTs,
       text: presentAttachmentsIgnored(),
     })
-  }
-  await processMention(deps, event, threadTs, prompt)
+  await Promise.all([notice, processMention(deps, event, threadTs, prompt)])
   deps.inputs.consume(event)
   deps.inputs.complete(event)
 }

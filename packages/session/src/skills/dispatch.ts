@@ -13,6 +13,7 @@ import {
   sendRunInput,
   type RunContext,
 } from '../sandbox-run.js'
+import { beginStart, endStart } from '../stop-resume.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { Skill, SkillSet } from '@learnn/execution'
@@ -108,13 +109,30 @@ export async function handleSkillCommand(
     return true
   }
 
-  const skills = typeof deps.skills === 'function' ? await deps.skills() : deps.skills
+  const load = () => (typeof deps.skills === 'function' ? deps.skills() : deps.skills)
   if (command.kind === 'list') {
-    await post(deps, ctx, listText(skills))
+    await post(deps, ctx, listText(await load()))
     return true
   }
 
-  const skill = resolveRun(skills.runnable, command.skill)
+  if (!canStartRun(ctx)) {
+    await post(deps, ctx, blockedRun)
+    return true
+  }
+  const starting = beginStart(ctx.jobs, ctx.threadTs)
+  let cancelled = false
+  starting.cancelDiscovery = () => {
+    cancelled = true
+    endStart(ctx.jobs, ctx.threadTs, starting)
+  }
+  let skill: Skill | null
+  try {
+    skill = resolveRun((await load()).runnable, command.skill)
+    if (skill && (await postIfBlocked(deps, ctx, skill))) return true
+  } finally {
+    endStart(ctx.jobs, ctx.threadTs, starting)
+  }
+  if (cancelled) return true
   if (skill === null) {
     deps.logger.info(
       { event: 'skill.unavailable', skill: command.skill },
@@ -128,16 +146,15 @@ export async function handleSkillCommand(
   return true
 }
 
+const blockedRun = 'This job is blocked or already running. No skill was started.'
+
 async function runSkill(
   deps: SkillCommandDeps,
   ctx: SkillCommandContext,
   skill: Skill,
   input: string,
 ): Promise<void> {
-  if (await postIfBlocked(deps, ctx, skill)) return
-  if (!canStartRun(ctx)) {
-    return post(deps, ctx, 'This job is blocked or already running. No skill was started.')
-  }
+  if (!canStartRun(ctx)) return post(deps, ctx, blockedRun)
 
   deps.logger.info(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },

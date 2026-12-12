@@ -97,6 +97,8 @@ export function resumeJob(job: JobState): ResumeResult {
 
 /** Defer the stop confirmation until startup supplies the provider job id. */
 interface StartingRun {
+  /** Discovery can be cancelled immediately, before the provider is contacted. */
+  cancelDiscovery?: () => void
   stop?: (job: JobState) => Promise<void>
 }
 const starting = new WeakMap<object, Map<string, StartingRun>>()
