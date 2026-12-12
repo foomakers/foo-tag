@@ -89,6 +89,7 @@ export interface SkillCommandDeps {
 }
 
 interface SkillRunner {
+  readonly logger?: Logger
   readonly executor: SkillExecutor
   readonly publisher: SlackPublisher
   readonly botName: string
@@ -177,40 +178,38 @@ async function submitSkillJob(
   else await outcome.done
 }
 
-/**
- * Run an admitted skill job and report in its thread; a job that waited in the
- * queue first tells its thread it has started.
- */
+/** Hand off in FIFO order before any await. Only the result reply waits for the start notice. */
 export async function runSkillJob(
   deps: SkillRunner,
   job: SkillJob,
   fromQueue: boolean,
   committed?: Promise<boolean>,
 ): Promise<void> {
+  const { threadTs, ...invocation } = job
+  const ctx = { channelId: job.channelId, threadTs, repo: job.repo }
+  const execute = async () => deps.executor.run(invocation, committed)
+  const announce = async () => {
+    if (fromQueue && (!committed || (await committed))) {
+      await post(deps, ctx, presentQueuedStarted())
+    }
+  }
+  const [result, notice] = await Promise.allSettled([execute(), announce()])
   if (committed && !(await committed)) return
-  const ctx = { channelId: job.channelId, threadTs: job.threadTs, repo: job.repo }
-  if (fromQueue) await post(deps, ctx, presentQueuedStarted())
-  const result = await deps.executor
-    .run({
-      channelId: job.channelId,
-      repo: job.repo,
-      skill: job.skill,
-      input: job.input,
-      grants: job.grants,
-    })
-    .catch(async (error: unknown) => {
-      if (!fromQueue) throw error
-      // Nobody awaits a drained job: surface the failure in its thread instead of dropping it.
-      await post(deps, ctx, presentError(deps.botName))
-      return null
-    })
-  if (result === null) return
+  if (notice.status === 'rejected') {
+    deps.logger?.warn({ err: notice.reason, threadTs }, 'queued start notice failed')
+  }
+  if (result.status === 'rejected') {
+    if (!fromQueue) throw result.reason
+    // Nobody awaits a drained job, so surface the failure in the waiting thread.
+    return post(deps, ctx, presentError(deps.botName))
+  }
+  const { status, output } = result.value
   await post(
     deps,
     ctx,
-    result.status === 'failed' || result.output.trim() === ''
+    status === 'failed' || output.trim() === ''
       ? presentError(deps.botName)
-      : presentAnswer(result.output),
+      : presentAnswer(output),
   )
 }
 
