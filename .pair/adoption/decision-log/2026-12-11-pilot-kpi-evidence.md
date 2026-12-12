@@ -35,3 +35,9 @@ Historical events without sufficient evidence contribute no samples. The Slack b
 ## Adoption Impact
 
 [Operations Admin](../product/subdomain/operations-admin.md) exposes the pilot measures through the existing read-only status command.
+
+## GitHub refinement evidence (#47, r0-2)
+
+Use the update path from #29. An authorized channel member can target one existing issue with `run refine: #7` or `run pair-process-refine-story: #7`. The pinned repository must declare GitHub Projects or GitHub Issues under Project Management and the skill must declare GitHub write access. The sandbox proposes a complete `refinedBody` and a separate Slack `summary` in JSON. Only the service can choose the target and submit the update.
+
+The host credential proxy requires a dedicated, repository-scoped GitHub App installation token in `GITHUB_ISSUES_WRITE_TOKEN`. Leaving it unset disables updates. The proxy checks for an open issue, skips unchanged bodies and verifies the returned issue number, URL and body. A pending or uncertain entry in `external_operations` blocks replay on that identity. Only confirmed updates can contribute to the pilot measure.

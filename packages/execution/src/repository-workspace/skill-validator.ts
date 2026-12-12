@@ -231,5 +231,21 @@ export async function repositorySkills(
     if (!content.ok) throw new Error('Repository skill unavailable')
     manifests.push({ dir, root, path, manifest: content.value })
   }
-  return { commit, skills: validateSkills(manifests) }
+  const adoption = '.pair/adoption/tech/way-of-working.md'
+  const githubTracker =
+    files.value.includes(adoption) && (await declaresGitHub(github, repo, commit, adoption))
+  return { commit, skills: validateSkills(manifests), githubTracker }
+}
+
+/** Only an explicit declaration at the mounted commit permits GitHub issue updates. */
+async function declaresGitHub(
+  github: Pick<RestGitHubReadApi, 'readFile'>,
+  repo: RepoRef,
+  commit: string,
+  path: string,
+) {
+  const file = await github.readFile(repo, path, commit)
+  if (!file.ok) return false
+  const section = file.value.split(/^## Project Management\s*$/m)[1]?.split(/^## /m)[0]
+  return /^- GitHub (Projects|Issues) is adopted for project management\b/m.test(section ?? '')
 }

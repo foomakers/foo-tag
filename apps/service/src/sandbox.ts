@@ -13,7 +13,10 @@ export function prepareSandbox(config: AppConfig) {
   const github = new RestGitHubReadApi(config.github.token ? { token: config.github.token } : {})
   return async () => {
     const sandbox = loadSandboxConfig()
-    const { commit, skills } = await repositorySkills(github, parseRepo(config.channel.repo))
+    const { commit, skills, githubTracker } = await repositorySkills(
+      github,
+      parseRepo(config.channel.repo),
+    )
     const provider = createProviderResolver(sandbox, {
       'managed-agents': () =>
         new ManagedAgentsSandboxProvider({
@@ -21,6 +24,6 @@ export function prepareSandbox(config: AppConfig) {
           resolveMount: async () => ({ commit, skills: skills.runnable.map(s => s.path) }),
         }),
     }).resolve(config.channel.channelId)
-    return { provider, skills }
+    return { provider, skills, githubTracker }
   }
 }

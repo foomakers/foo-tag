@@ -54,7 +54,7 @@ export interface MentionPipelineDeps {
   timings?: SessionTimings
   activity?: PilotActivity
   sandbox?: Pick<SkillCommandDeps, 'beginPublication'> & {
-    prepare(): Promise<{ provider: SandboxProvider; skills: SkillSet }>
+    prepare(): Promise<{ provider: SandboxProvider; skills: SkillSet; githubTracker?: boolean }>
     progress: ProgressSink
   }
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
@@ -188,6 +188,7 @@ async function resolveCommands(
     skills: sandbox.skills,
     executor: new SandboxSkillExecutor(sandbox.provider),
     beginPublication: deps.sandbox?.beginPublication,
+    githubTracker: sandbox.githubTracker,
   }
 }
 

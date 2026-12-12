@@ -212,7 +212,7 @@ export async function main(): Promise<void> {
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const { connectors, backlogFor, startRecovery } = wireConnectors(config, db, logger, activity)
   const prepare = prepareSandbox(config)
-  const publish = skillPublication(db)
+  const publish = skillPublication(db, config.channel.repo)
   const inputs = new SqliteInputStore(db)
   const mention = { config, allowlist, inputs, timings, activity, anthropic, logger, connectors }
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {

@@ -36,4 +36,4 @@ export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/run
 export { PilotActivity, readPilotActivity } from './metrics/activity.js'
 export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput } from './next-run-input.js'
-export { confirmedWrites } from './skills/refinement.js'
+export { confirmedWrites, refinementProposal } from './skills/refinement.js'

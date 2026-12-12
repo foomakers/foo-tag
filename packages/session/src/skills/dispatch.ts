@@ -6,6 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
+import { refinementTarget } from './refinement.js'
 import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
 import type { Logger } from '@learnn/shared'
@@ -74,8 +75,12 @@ export interface SkillCommandContext {
 }
 
 export interface SkillCommandDeps extends SkillMetrics {
+  readonly githubTracker?: boolean | undefined
   readonly beginPublication?:
-    | ((invocation: SkillRunInvocation) => (jobId: string, output: string) => Promise<void>)
+    | ((
+        invocation: SkillRunInvocation,
+        githubTracker?: boolean,
+      ) => (jobId: string, output: string) => Promise<void>)
     | undefined
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
@@ -150,7 +155,7 @@ async function runAndPublish(
   ctx: SkillCommandContext,
   invocation: SkillRunInvocation,
 ): Promise<void> {
-  const publish = deps.beginPublication?.(invocation)
+  const publish = deps.beginPublication?.(invocation, deps.githubTracker)
   const result = await deps.executor.run(invocation, {
     timings: deps.timings,
     activity: deps.activity,
@@ -278,7 +283,12 @@ async function post(
 
 /** Default skill-invocation prompt handed to the executor. */
 function defaultSkillPrompt(invocation: SkillRunInvocation): string {
-  return `Run the repository skill "${invocation.skill}".`
+  const task = `Run the repository skill "${invocation.skill}".`
+  if (!refinementTarget(invocation)) return task
+  return (
+    task +
+    ' Propose the complete issue body as JSON with string fields "refinedBody" and "summary". Do not write to the tracker yourself.'
+  )
 }
 
 /**

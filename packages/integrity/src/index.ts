@@ -11,3 +11,4 @@ export {
 export { runOnce, unblockOperation, type OnceOutcome } from './save/once.js'
 export { readUncertainOperations, readLastBackupAgeMs } from './read/status.js'
 export { observeRefinement } from './read/refinement.js'
+export { applyOperationsMigrations, OperationsStore, recordedWrite } from './operations.js'
