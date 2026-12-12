@@ -218,7 +218,7 @@ export interface StartedContainer {
 export class DockerLifecycle {
   constructor(private readonly runtime: DockerRuntime) {}
 
-  async start(spec: ContainerSpec): Promise<StartedContainer> {
+  async start(spec: ContainerSpec, beforeAttach?: (id: string) => void): Promise<StartedContainer> {
     const args = buildCreateArgs(spec)
     try {
       await this.runtime.ping()
@@ -241,6 +241,7 @@ export class DockerLifecycle {
       throw new FailClosedError('self-test-failed', e instanceof Error ? e.message : String(e))
     }
     try {
+      beforeAttach?.(id)
       return { id, stdio: await this.runtime.attach(id, spec.command) }
     } catch (e) {
       await this.stop(id)

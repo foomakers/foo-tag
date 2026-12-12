@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { NodeDockerRuntime } from './node-docker-runtime.js'
 import { DockerPiSandboxProvider } from './provider.js'
@@ -39,7 +40,7 @@ it.skipIf(!enabled)(
     const provider = new DockerPiSandboxProvider({
       lifecycle: new DockerLifecycle(runtime),
       image,
-      sockets,
+      ...fakeProviderProxies(sockets),
       resolveMount: async () => ({ commit: 'fixture', skills: [] }),
       prepareWorkspace: async () => workspace,
       stopTimeoutMs: 1,

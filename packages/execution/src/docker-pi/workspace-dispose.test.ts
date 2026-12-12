@@ -1,4 +1,4 @@
-import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,6 +28,7 @@ afterEach(() => {
 function setup() {
   const runtime = new FakeDockerRuntime()
   const provider = new DockerPiSandboxProvider({
+    ...fakeProviderProxies(),
     lifecycle: new DockerLifecycle(runtime),
     resolveMount: async () => ({ commit: 'c', skills: [] }),
     prepareWorkspace: async () => {
@@ -36,7 +37,6 @@ function setup() {
       return ws
     },
     image: 'learnn/pi:1.4.0',
-    sockets: fakeProxySockets,
     stopTimeoutMs: 50,
   })
   // the agent leaves an entry the coordinator cannot unlink

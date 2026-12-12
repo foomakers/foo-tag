@@ -16,6 +16,8 @@
 
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
+  /** Service-assigned identity for a resumed run. New standalone jobs start generation one. */
+  readonly run?: { readonly id: string; readonly generation: number }
   /** Slack channel the job originates from; drives per-channel provider choice. */
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
