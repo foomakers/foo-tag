@@ -24,11 +24,19 @@ export interface SessionMount {
 export type MountResolver = (repo: string) => Promise<SessionMount>
 
 export interface ManagedAgentsProviderDeps {
-  readonly sdk: ManagedAgentsSdk
+  readonly sdk: ManagedAgentsSdk & {
+    /** For transports that deliver the prompt separately from session creation. */
+    startTurn?(
+      sessionId: string,
+      prompt: string,
+      signal: AbortSignal,
+    ): Promise<AsyncIterable<ManagedAgentsEvent>>
+  }
   readonly resolveMount: MountResolver
 }
 
 interface JobState {
+  readonly stream: AbortController
   readonly sessionId: string
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
@@ -58,7 +66,19 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       environment: { repo: request.repo, commit: mount.commit },
     }
     const session = await this.deps.sdk.openSession(definition)
+    const stream = new AbortController()
+    const { sdk } = this.deps
+    let events: AsyncIterable<ManagedAgentsEvent>
+    try {
+      events = sdk.startTurn
+        ? await sdk.startTurn(session.sessionId, request.prompt, stream.signal)
+        : sdk.events(session.sessionId)
+    } catch (error) {
+      stream.abort()
+      throw error
+    }
     const state: JobState = {
+      stream,
       sessionId: session.sessionId,
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
@@ -66,7 +86,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       terminal: false,
     }
     this.jobs.set(session.sessionId, state)
-    void this.pump(session.sessionId, state)
+    void this.pump(session.sessionId, state, events)
     return { jobId: session.sessionId }
   }
 
@@ -81,7 +101,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   async stop(jobId: string): Promise<void> {
-    await this.deps.sdk.closeSession(this.require(jobId).sessionId)
+    const state = this.require(jobId)
+    try {
+      await this.deps.sdk.closeSession(state.sessionId)
+      if (!state.terminal) this.translate(jobId, state, { type: 'stopped' })
+    } catch (error) {
+      this.markTerminal(state, 'failed')
+      throw error
+    } finally {
+      state.stream.abort()
+      state.events.end()
+    }
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -91,9 +121,14 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   /** Single consumer of the session stream: translation and ordering happen here. */
-  private async pump(jobId: string, state: JobState): Promise<void> {
+  private async pump(
+    jobId: string,
+    state: JobState,
+    events: AsyncIterable<ManagedAgentsEvent>,
+  ): Promise<void> {
     try {
-      for await (const event of this.deps.sdk.events(state.sessionId)) {
+      for await (const event of events) {
+        if (state.terminal) break
         this.translate(jobId, state, event)
         if (state.terminal) break
       }

@@ -14,7 +14,11 @@ export function configuredProvider(config: AppConfig) {
     createProviderResolver(loadSandboxConfig(), {
       'managed-agents': () =>
         new ManagedAgentsSandboxProvider({
-          sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
+          sdk: new AnthropicManagedAgentsSdk({
+            apiKey: config.anthropic.apiKey,
+            agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
+            environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
+          }),
           resolveMount: async repo => {
             const head = await github.getRemoteHead(parseRepo(repo))
             if (!head.ok) throw new Error('Repository revision unavailable')

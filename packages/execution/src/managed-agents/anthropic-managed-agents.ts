@@ -16,6 +16,7 @@ export interface FetchResponse {
 }
 
 export interface FetchInit {
+  readonly signal?: AbortSignal
   readonly method?: string
   readonly headers?: Record<string, string>
   readonly body?: string
@@ -26,6 +27,8 @@ export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse
 
 export interface AnthropicManagedAgentsOptions {
   readonly apiKey: string
+  readonly agentId: string
+  readonly environmentId: string
   /** Managed Agents API base (default Anthropic cloud). */
   readonly baseUrl?: string
   /** Anthropic API version header. */
@@ -45,27 +48,59 @@ const defaultFetch: FetchLike = (url, init) => {
   return globalFetch(url, init)
 }
 
-function str(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)[key]
+    : undefined
+}
+
+function message(
+  content: unknown,
+  source: 'user.message' | 'agent.message',
+): ManagedAgentsEvent | null {
+  if (!Array.isArray(content)) return null
+  let text = ''
+  for (const block of content) {
+    const value = field(block, 'text')
+    if (field(block, 'type') === 'text' && typeof value === 'string') text += value
+  }
+  if (!text) return null
+  return { type: source === 'user.message' ? 'input-received' : 'output', text }
+}
+
+function idle(reason: unknown): ManagedAgentsEvent {
+  const type = field(reason, 'type')
+  if (type === 'end_turn') return { type: 'completed' }
+  return { type: 'failed', reason: typeof type === 'string' ? type : 'invalid stop reason' }
+}
+
+function sessionError(error: unknown): ManagedAgentsEvent | null {
+  const type = field(error, 'type')
+  const retrying = field(field(error, 'retry_status'), 'type') === 'retrying'
+  // An absent repository invalidates the run even if the agent keeps working.
+  if (retrying && typeof type === 'string' && !type.startsWith('repository_')) return null
+  const reason = field(error, 'message')
+  return { type: 'failed', reason: typeof reason === 'string' ? reason : 'session error' }
 }
 
 /** Map one raw beta event object onto our event union; unknown shapes are ignored. */
 export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const record = raw as Record<string, unknown>
-  switch (record['type']) {
-    case 'session.started':
+  const type = field(raw, 'type')
+  switch (type) {
+    case 'session.status_running':
       return { type: 'started' }
-    case 'session.input':
-      return { type: 'input-received', text: str(record['text']) }
-    case 'session.output':
-      return { type: 'output', text: str(record['text']) }
-    case 'session.stopped':
-      return { type: 'stopped' }
-    case 'session.completed':
-      return { type: 'completed' }
+    case 'user.message':
+    case 'agent.message':
+      return message(field(raw, 'content'), type)
+    case 'user.interrupt':
+      return field(raw, 'session_thread_id') == null ? { type: 'stopped' } : null
+    case 'session.status_idle':
+      return idle(field(raw, 'stop_reason'))
+    case 'session.deleted':
+    case 'session.status_terminated':
+      return { type: 'failed', reason: type }
     case 'session.error':
-      return { type: 'failed', reason: str(record['message']) || 'session error' }
+      return sessionError(field(raw, 'error'))
     default:
       return null
   }
@@ -101,7 +136,10 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   private readonly fetch: FetchLike
   private readonly headers: Record<string, string>
 
-  constructor(options: AnthropicManagedAgentsOptions) {
+  constructor(private readonly options: AnthropicManagedAgentsOptions) {
+    if (!options.agentId || !options.environmentId) {
+      throw new ManagedAgentsSessionError('Managed Agents requires an agent and environment ID')
+    }
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
     this.fetch = options.fetch ?? defaultFetch
     this.headers = {
@@ -113,37 +151,64 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   }
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
-    const response = await this.post('/v1/agent_sessions', definition)
-    const payload = (await response.json()) as { id?: unknown }
-    if (typeof payload.id !== 'string') {
+    const { repo, commit } = definition.environment
+    const response = await this.post('/v1/sessions', {
+      agent: this.options.agentId,
+      environment_id: this.options.environmentId,
+      resources: [
+        {
+          type: 'github_repository',
+          url: `https://github.com/${repo}`,
+          checkout: { type: 'commit', sha: commit },
+        },
+      ],
+    })
+    const sessionId = field(await response.json(), 'id')
+    if (typeof sessionId !== 'string' || !sessionId.trim()) {
       throw new ManagedAgentsSessionError('managed-agents open returned no session id')
     }
-    return { sessionId: payload.id }
+    return { sessionId }
   }
 
   async sendEvent(sessionId: string, text: string): Promise<void> {
-    await this.post(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/input`, { text })
+    await this.post(eventsPath(sessionId), {
+      events: [{ type: 'user.message', content: [{ type: 'text', text }] }],
+    })
   }
 
   async *events(sessionId: string): AsyncIterable<ManagedAgentsEvent> {
-    const response = await this.get(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/events`)
-    if (response.body === null) return
-    for await (const raw of parseSseData(response.body)) {
+    yield* await this.startTurn(sessionId)
+  }
+
+  async startTurn(
+    sessionId: string,
+    prompt?: string,
+    signal?: AbortSignal,
+  ): Promise<AsyncIterable<ManagedAgentsEvent>> {
+    const response = await this.request(eventsPath(sessionId) + '/stream', {
+      method: 'GET',
+      headers: this.headers,
+      ...(signal && { signal }),
+    })
+    if (!response.body) throw new ManagedAgentsSessionError('session stream unavailable')
+    // Subscribe before sending. Consume buffered events only after the POST succeeds.
+    if (prompt !== undefined) await this.sendEvent(sessionId, prompt)
+    return this.decode(response.body)
+  }
+
+  private async *decode(body: AsyncIterable<Uint8Array>): AsyncIterable<ManagedAgentsEvent> {
+    for await (const raw of parseSseData(body)) {
       const event = toManagedAgentsEvent(raw)
       if (event !== null) yield event
     }
   }
 
   async closeSession(sessionId: string): Promise<void> {
-    await this.post(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/stop`, {})
+    await this.post(eventsPath(sessionId), { events: [{ type: 'user.interrupt' }] })
   }
 
   private async post(path: string, body: unknown): Promise<FetchResponse> {
     return this.request(path, { method: 'POST', headers: this.headers, body: JSON.stringify(body) })
-  }
-
-  private async get(path: string): Promise<FetchResponse> {
-    return this.request(path, { method: 'GET', headers: this.headers })
   }
 
   private async request(path: string, init: FetchInit): Promise<FetchResponse> {
@@ -155,4 +220,8 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     }
     return response
   }
+}
+
+function eventsPath(sessionId: string): string {
+  return `/v1/sessions/${encodeURIComponent(sessionId)}/events`
 }
