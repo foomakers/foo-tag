@@ -308,6 +308,7 @@ describe('agent status', () => {
         finish.resolve()
         const results = await Promise.allSettled(runs.map(r => r.kind === 'started' && r.done))
         expect(results.map(r => r.status)).toEqual(Array(4).fill('fulfilled'))
+        await vi.advanceTimersByTimeAsync(500)
         expect(tracker.counts().skill).toBe(0)
         expect(starts).toHaveLength(4)
         writer.exec('ROLLBACK')

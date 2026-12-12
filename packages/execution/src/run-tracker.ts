@@ -15,28 +15,40 @@ export class RunTracker {
   private coordinator = 0
 
   private publishSkillCount?: (active: number) => void
+  private onPublishError: ((error: unknown) => void) | undefined
 
   /** Publish the current gauge on scheduler startup and on every skill-slot change. */
-  onSkillCount(publish: (active: number) => void): void {
-    publish(this.skill)
+  onSkillCount(publish: (active: number) => void, onError?: (error: unknown) => void): void {
     this.publishSkillCount = publish
+    this.onPublishError = onError
+    this.syncSkillCount()
   }
 
-  private setSkillCount(active: number): void {
-    this.publishSkillCount?.(active)
-    this.skill = active
+  /** The status gauge is best effort. A retry always publishes the latest count. */
+  syncSkillCount(): void {
+    try {
+      this.publishSkillCount?.(this.skill)
+    } catch (error) {
+      this.onPublishError?.(error)
+    }
+  }
+
+  private change(kind: RunKind, delta: 1 | -1): void {
+    if (kind === 'coordinator') this.coordinator += delta
+    else {
+      this.skill += delta
+      this.syncSkillCount()
+    }
   }
 
   /** Register an active run; the returned release is idempotent. */
   begin(kind: RunKind): () => void {
-    if (kind === 'skill') this.setSkillCount(this.skill + 1)
-    else this.coordinator += 1
+    this.change(kind, 1)
     let released = false
     return () => {
       if (released) return
-      if (kind === 'skill') this.setSkillCount(this.skill - 1)
-      else this.coordinator -= 1
       released = true
+      this.change(kind, -1)
     }
   }
 

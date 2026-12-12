@@ -54,13 +54,19 @@ export function hostResources(path: string): () => Resources {
  */
 export class Admission<P> {
   private readonly cap: number
+  private retry: NodeJS.Timeout | undefined
 
   constructor(private readonly deps: AdmissionDeps<P>) {
     this.cap = deps.cap ?? SKILL_RUN_CAP
     const gauge = deps.db.prepare(
       'INSERT OR REPLACE INTO admission_status (id, active_skills) VALUES (1, ?)',
     )
-    deps.tracker.onSkillCount(active => gauge.run(active))
+    deps.tracker.onSkillCount(
+      active => {
+        if (!this.retry) gauge.run(active)
+      },
+      error => this.retryDrain(error),
+    )
   }
 
   submit(job: AdmissionJob<P>): AdmissionOutcome {
@@ -80,9 +86,28 @@ export class Admission<P> {
 
   /** Admit queued heads while slots are free (after a run ends, and on startup to restore the queue). */
   drain(): void {
-    while (this.hasSlot()) {
-      if (!this.handoff()) return
+    if (this.retry) {
+      clearTimeout(this.retry)
+      this.retry = undefined
+      this.deps.tracker.syncSkillCount()
     }
+    try {
+      while (this.hasSlot()) {
+        if (!this.handoff()) return
+      }
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'SQLITE_BUSY')) throw error
+      this.retryDrain(error)
+    }
+  }
+
+  /** Coalesce failed status writes and blocked dequeues, even if no more jobs finish. */
+  private retryDrain(error: unknown): void {
+    if (this.retry) return
+    this.deps.logger?.warn({ err: error }, 'retrying admission status and queue')
+    this.retry = setTimeout(() => {
+      if (this.deps.db.open) this.drain()
+    }, 250).unref()
   }
 
   private handoff(): boolean {
@@ -148,7 +173,7 @@ export class Admission<P> {
     const start = async () => this.deps.start(job, committed !== undefined, committed)
     return start().finally(async () => {
       release()
-      if (!committed || (await committed)) this.drain()
+      if ((!committed || (await committed)) && !this.retry) this.drain()
     })
   }
 }
