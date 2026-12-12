@@ -1,4 +1,4 @@
-import { assert, expect, it, vi } from 'vitest'
+import { assert, expect, it } from 'vitest'
 import { anthropicForwarder, trackUsage } from './anthropic-forwarder.js'
 
 it('injects the service key at the SDK transport and returns the open SSE stream', async () => {
@@ -67,8 +67,8 @@ it.each(['cancel', 'error', 'eof'])(
       },
     })
     const response = new Response(body, { headers: { 'content-type': 'text/event-stream' } })
-    const record = vi.fn()
-    const reader = trackUsage(response, record).body!.getReader()
+    const charges: { inputTokens: number; outputTokens: number }[] = []
+    const reader = trackUsage(response, value => charges.push(value)).body!.getReader()
     const usage = { input_tokens: 4, cache_creation_input_tokens: 3, cache_read_input_tokens: 2 }
     const first = Buffer.from(
       'data: ' +
@@ -78,11 +78,11 @@ it.each(['cancel', 'error', 'eof'])(
     )
     upstream.enqueue(first)
     expect((await reader.read()).value).toEqual(first)
-    expect(record).not.toHaveBeenCalled()
+    expect(charges).toEqual([])
     const stop = Buffer.from('stop"}\r\n\r\n')
     upstream.enqueue(stop)
     expect((await reader.read()).value).toEqual(stop)
-    expect.soft(record).toHaveBeenCalledExactlyOnceWith({ inputTokens: 9, outputTokens: 4 })
+    expect.soft(charges).toEqual([{ inputTokens: 9, outputTokens: 4 }])
     if (end === 'cancel') await reader.cancel()
     else if (end === 'error') {
       upstream.error(new Error('interrupted'))
@@ -93,6 +93,6 @@ it.each(['cancel', 'error', 'eof'])(
       await reader.read()
       await reader.closed
     }
-    expect(record).toHaveBeenCalledExactlyOnceWith({ inputTokens: 9, outputTokens: 4 })
+    expect(charges).toEqual([{ inputTokens: 9, outputTokens: 4 }])
   },
 )
