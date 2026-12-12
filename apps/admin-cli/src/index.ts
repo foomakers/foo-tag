@@ -1,3 +1,4 @@
+import { budget } from './budget.js'
 import type { CommandResult } from './check.js'
 import { doctor } from './commands/doctor.js'
 import { init } from './commands/init.js'
@@ -12,16 +13,19 @@ const USAGE = `usage: agent <command>
 commands:
   init     validate Slack, binding, connectors, storage and sandbox config
   status   print queue, runs, uncertain operations, budget and backup age
+  budget   set-limit, set-tariff or show [model] in micro-dollars
   doctor   run non-destructive checks; non-zero exit on any failure`
 
 /** Dispatch `argv` (without node/script) to a command. Unknown command → usage, exit 2. */
 export async function run(argv: readonly string[], deps: Deps): Promise<CommandResult> {
-  const [cmd] = argv
+  const [cmd, ...args] = argv
   switch (cmd) {
     case 'init':
       return init(deps)
     case 'status':
       return status(deps)
+    case 'budget':
+      return budget(args, deps)
     case 'doctor':
       return doctor(deps)
     case '--help':

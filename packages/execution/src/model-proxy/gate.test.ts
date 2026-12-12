@@ -1,21 +1,38 @@
 import { expect, it, vi } from 'vitest'
 import { issueCapability } from './capability.js'
-import { modelGate } from './gate.js'
+import { modelGate, type BudgetContract } from './gate.js'
+
 const context = { job: 'j', run: 'r', generation: 2 }
-function setup() {
+const call = { jobId: 'j', runId: 'r', model: 'claude' }
+const estimate = { ...call, promptTokens: 5, maxOutputTokens: 7 }
+
+function setup(now = 99) {
   const cap = issueCapability(context, 100)
+  // Use the existing Vitest call-order tracking to compare budget, audit and
+  // forwarding calls. Socket integration tests exercise the real SQLite budget.
   const audit = vi.fn()
   const forward = vi.fn(async () => new Response('ok'))
-  const gate = modelGate({ context, cap, model: 'claude', audit, forward, now: () => 99 })
+  const check = vi.fn<BudgetContract['check']>(() => ({ allowed: true }))
+  const record = vi.fn<BudgetContract['record']>()
+  const gate = modelGate({
+    context,
+    cap,
+    model: 'claude',
+    audit,
+    forward,
+    budget: { check, record },
+    countTokens: async () => 5,
+    now: () => now,
+  })
   const request = {
     method: 'POST',
     path: '/v1/messages',
     token: cap.token,
-    body: { model: 'claude' },
+    body: { model: 'claude', max_tokens: 7 },
     bytes: 18,
     beta: undefined,
   }
-  return { cap, audit, forward, gate, request }
+  return { audit, forward, gate, request, check, record }
 }
 it.each([
   [{ token: 'other' }, 403, 'rejected-capability'],
@@ -43,8 +60,7 @@ it.each([
   expect(JSON.stringify(audit.mock.calls)).not.toContain('private=input')
 })
 it('refuses an expired capability and records the denial', async () => {
-  const { cap, audit, forward, request } = setup()
-  const gate = modelGate({ context, cap, model: 'claude', audit, forward, now: () => 100 })
+  const { gate, audit, forward, request } = setup(100)
   expect((await gate(request, new AbortController().signal)).status).toBe(403)
   expect(audit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ outcome: 'rejected-capability' }),
@@ -68,10 +84,37 @@ it('records the forwarding decision before dispatch and fails closed if recordin
   await expect(gate(request, new AbortController().signal)).rejects.toThrow()
   expect(forward).toHaveBeenCalledTimes(1)
 })
-it('returns a generic failure when the upstream rejects', async () => {
-  const { gate, request, forward } = setup()
+it('checks the budget before forwarding and records actual usage after the response', async () => {
+  const { gate, request, check, forward, record } = setup()
+  const reply = { content: 'hi', usage: { input_tokens: 4, output_tokens: 2 } }
+  forward.mockResolvedValueOnce(Response.json(reply))
+  const res = await gate(request, new AbortController().signal)
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual(reply)
+  expect(check).toHaveBeenCalledExactlyOnceWith(estimate)
+  expect(check).toHaveBeenCalledBefore(forward)
+  expect(forward).toHaveBeenCalledTimes(1)
+  expect(forward).toHaveBeenCalledBefore(record)
+  expect(record).toHaveBeenCalledExactlyOnceWith({ ...call, inputTokens: 4, outputTokens: 2 })
+})
+it('refuses a blocked request without forwarding or recording usage', async () => {
+  const { gate, request, check, forward, record, audit } = setup()
+  check.mockReturnValueOnce({ allowed: false })
+  expect((await gate(request, new AbortController().signal)).status).toBe(403)
+  expect(check).toHaveBeenCalledExactlyOnceWith(estimate)
+  expect(audit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ outcome: 'refused-budget' }),
+  )
+  expect(forward).not.toHaveBeenCalled()
+  expect(record).not.toHaveBeenCalled()
+})
+it('returns a generic failure without recording usage when the upstream rejects', async () => {
+  const { gate, request, check, forward, record } = setup()
   forward.mockRejectedValueOnce(Error('private upstream detail'))
   const res = await gate(request, new AbortController().signal)
   expect(res.status).toBe(502)
   expect(await res.text()).not.toContain('private')
+  expect(check).toHaveBeenCalledExactlyOnceWith(estimate)
+  expect(check).toHaveBeenCalledBefore(forward)
+  expect(record).not.toHaveBeenCalled()
 })

@@ -1,4 +1,11 @@
-import { createLogger, loadConfig, openDb, type Logger } from '@learnn/shared'
+import {
+  createLogger,
+  loadConfig,
+  openDb,
+  type AppConfig,
+  type Db,
+  type Logger,
+} from '@learnn/shared'
 import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
@@ -15,11 +22,19 @@ import {
 import {
   createSlackApp,
   SqliteRawEventStore,
+  type SlackMessageEvent,
   type SlackTransportDeps,
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
-import { answerBacklog, handleMention, parseRepo, RealAnthropicClient } from '@learnn/session'
+import {
+  answerBacklog,
+  createBudget,
+  handleMention,
+  parseRepo,
+  RealAnthropicClient,
+  threadBudgetStatus,
+} from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
 import { publishCompletedRun } from './sandbox-result.js'
 
@@ -141,6 +156,18 @@ function notifier(refs: Refs) {
   }
 }
 
+function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
+  const budget = createBudget({ db })
+  return (event: SlackMessageEvent, threadTs: string) => {
+    const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
+    const runId = `${jobId}/${event.eventId}`
+    return {
+      anthropic: new RealAnthropicClient(apiKey, model, budget, { runId, jobId }),
+      budget: () => threadBudgetStatus(db, jobId, model),
+    }
+  }
+}
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
@@ -150,18 +177,16 @@ export async function main(): Promise<void> {
   const logger = createLogger()
   const db = openDb(config.dbPath)
   const rawEvents = new SqliteRawEventStore(db)
-  const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
+  const coordinator = coordinatorFor(db, config.anthropic)
   const backlog = new RestGitHubBacklogApi(
     config.github.token ? { token: config.github.token } : {},
   )
-
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
-
   const refs: Refs = {}
   const strictApi = strict(backlog)
   const provider = configuredProvider(config)
   const publishCompleted = publishCompletedRun(db)
-  const mentionDeps = { config, inputs: new SqliteInputStore(db), anthropic, logger, connectors }
+  const mentionDeps = { config, inputs: new SqliteInputStore(db), logger, connectors }
   const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
     // A concurrent mention can change the recovery target while we wait for Slack.
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
@@ -169,6 +194,7 @@ export async function main(): Promise<void> {
     return handleMention(
       {
         ...mentionDeps,
+        ...coordinator(event, thread.threadTs),
         backlog: resilient({ strictApi, connectors, refs: target, notify: notifier(target) }),
         publisher: slack.publisher,
         sandbox: { provider, progress: slack.progress, logger, publishCompleted },

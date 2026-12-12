@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
 import Database from 'better-sqlite3'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { createModelProxy } from './run.js'
 
 export function callSocket(socketPath: string, token: string, model: string) {
@@ -19,21 +19,27 @@ export function callSocket(socketPath: string, token: string, model: string) {
         res.resume().on('end', () => resolve(res.statusCode!))
       },
     )
-    req.on('error', reject).end(JSON.stringify({ model, stream: true }))
+    req.on('error', reject).end(JSON.stringify({ model, max_tokens: 10, stream: true }))
   })
 }
 
 it('mounts a per-run socket, rejects another lease and closes the socket on revocation', async () => {
   const db = new Database(':memory:')
   const root = await mkdtemp(join(tmpdir(), 'm-'))
-  const transport = vi.fn(async () => new Response('data'))
+  const paths: string[] = []
   const proxy = createModelProxy({
     db,
     socketRoot: root,
     model: 'claude',
     apiKey: 'service-key',
     ttlMs: 10000,
-    transport,
+    budget: { check: () => ({ allowed: true }), record: () => 0 },
+    transport: async (input, init) => {
+      const path = new URL(new Request(input, init).url).pathname
+      paths.push(path)
+      if (path === '/v1/messages/count_tokens') return Response.json({ input_tokens: 1 })
+      return new Response('data')
+    },
   })
   const first = await proxy.open()
   const second = await proxy.open()
@@ -42,8 +48,10 @@ it('mounts a per-run socket, rejects another lease and closes the socket on revo
     second.activate('j', { id: 'r', generation: 2 })
     expect((await stat(first.socket.hostPath)).isSocket()).toBe(true)
     expect(await callSocket(first.socket.hostPath, first.token, 'claude')).toBe(200)
+    expect(paths.filter(path => path === '/v1/messages')).toHaveLength(1)
+    const calls = paths.length
     expect(await callSocket(second.socket.hostPath, first.token, 'claude')).toBe(403)
-    expect(transport).toHaveBeenCalledTimes(1)
+    expect(paths).toHaveLength(calls)
     expect(
       db.prepare('SELECT job,run,generation,outcome FROM model_proxy_audit ORDER BY id').all(),
     ).toEqual([

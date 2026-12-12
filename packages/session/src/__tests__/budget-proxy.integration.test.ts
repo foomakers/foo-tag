@@ -1,0 +1,179 @@
+import { request, type IncomingMessage } from 'node:http'
+import { tmpdir } from 'node:os'
+import { text } from 'node:stream/consumers'
+import { createModelProxy } from '@learnn/execution'
+import { openTestDb } from '@learnn/shared/test-utils'
+import { expect, it, onTestFinished } from 'vitest'
+import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
+
+const config = { socketRoot: tmpdir(), apiKey: 'service-fixture', model: 'claude', ttlMs: 10000 }
+const context = { runId: 'run1', jobId: 'job1', now: new Date('2026-03-10T10:00:00Z') }
+const prompt = {
+  model: config.model,
+  system: 'Answer briefly.',
+  messages: [{ role: 'user', content: 'hello' }],
+  tools: [{ name: 'lookup', input_schema: { type: 'object', properties: {} } }],
+}
+const body = { ...prompt, max_tokens: 5 }
+const countPath = '/v1/messages/count_tokens'
+const usage = { input_tokens: 4, cache_creation_input_tokens: 3, cache_read_input_tokens: 2 }
+const reply = { usage: { ...usage, output_tokens: 2 } }
+
+async function setup(
+  generate = () => Response.json(reply),
+  count = () => Response.json({ input_tokens: 10 }),
+) {
+  const db = openTestDb()
+  const budget = createBudget({ db, now: () => context.now })
+  setTariff(db, config.model, { inputMicroPerToken: 1, outputMicroPerToken: 2 })
+  const paths: string[] = []
+  const counts: Request[] = []
+  const proxy = createModelProxy({
+    ...config,
+    db,
+    budget,
+    transport: async (input, init) => {
+      const req = new Request(input, init)
+      const path = new URL(req.url).pathname
+      paths.push(path)
+      if (path !== countPath) return generate()
+      counts.push(req)
+      return count()
+    },
+  })
+  const lease = await proxy.open()
+  onTestFinished(async () => {
+    await lease.close()
+    db.close()
+  })
+  lease.activate(context.jobId, { id: context.runId, generation: 1 })
+  function post(payload: object = body) {
+    return new Promise<IncomingMessage>((resolve, reject) => {
+      const req = request(
+        {
+          socketPath: lease.socket.hostPath,
+          path: '/v1/messages?beta=true',
+          method: 'POST',
+          headers: { 'x-api-key': lease.token },
+        },
+        resolve,
+      )
+      req.on('error', reject).end(JSON.stringify(payload))
+    })
+  }
+  return { db, post, paths, counts, status: () => budgetStatus(db, context) }
+}
+
+it('requires a budget even when a caller omits it at runtime', () => {
+  const db = openTestDb()
+  onTestFinished(() => {
+    db.close()
+  })
+  // @ts-expect-error Exercise a misconfigured JavaScript caller.
+  expect(() => createModelProxy({ ...config, db })).toThrow(/budget/i)
+})
+
+it('allows an exact fit, charges actual JSON usage and checks the next request again', async () => {
+  const { db, post, paths, counts, status } = await setup()
+  setLimit(db, 'run', 20) // 10 input + 5 × 2 output
+  const response = await post()
+  expect(response.statusCode).toBe(200)
+  expect(await text(response)).toBe(JSON.stringify(reply))
+  expect(status().used).toEqual({ run: 13, job: 13, day: 13 })
+  expect((await post()).statusCode).toBeGreaterThanOrEqual(400)
+  expect(paths).toEqual([countPath, '/v1/messages', countPath])
+  expect(counts[0]?.headers.get('authorization')).toBe('Bearer ' + config.apiKey)
+  expect(await counts[0]?.json()).toEqual(prompt)
+  expect(status().used.run).toBe(13)
+})
+
+it('forwards two generations then refuses the third against the same run budget', async () => {
+  const { db, post, paths, status } = await setup()
+  setLimit(db, 'run', 35) // Each generation checks 20 and spends 13.
+  for (let i = 0; i < 2; i++) {
+    const response = await post()
+    expect(response.statusCode).toBe(200)
+    expect(await text(response)).toBe(JSON.stringify(reply))
+  }
+  expect((await post()).statusCode).toBe(403)
+  expect(paths).toEqual([countPath, '/v1/messages', countPath, '/v1/messages', countPath])
+  expect(status().used.run).toBe(26)
+})
+
+it('blocks one micro-dollar over using the service count, without generating or charging', async () => {
+  const { db, post, paths, status } = await setup()
+  setLimit(db, 'job', 19)
+  const response = await post({ ...body, input_tokens: 0, promptTokens: 0 })
+  expect(response.statusCode).toBeGreaterThanOrEqual(400)
+  expect(response.statusCode).toBeLessThan(500)
+  expect(paths).toEqual([countPath])
+  expect(status().used).toEqual({ run: 0, job: 0, day: 0 })
+  expect(status().blocks).toMatchObject([{ scope: 'job:job1' }])
+  expect(db.prepare('SELECT outcome FROM model_proxy_audit').all()).toEqual([
+    { outcome: 'refused-budget' },
+  ])
+})
+
+it.each([undefined, 0, -1, 1.5, '5', Number.MAX_SAFE_INTEGER + 1])(
+  'rejects max_tokens %j before contacting the provider',
+  async max_tokens => {
+    const { post, paths } = await setup()
+    expect((await post({ ...body, max_tokens })).statusCode).toBe(400)
+    expect(paths).toEqual([])
+  },
+)
+
+it.each([undefined, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+  'fails closed on an invalid provider count %j',
+  async input_tokens => {
+    const { post, paths } = await setup(undefined, () => Response.json({ input_tokens }))
+    expect((await post()).statusCode).toBe(502)
+    expect(paths).toEqual([countPath])
+  },
+)
+
+it('does not generate when the token-count request fails', async () => {
+  const { post, paths } = await setup(undefined, () => new Response(null, { status: 503 }))
+  expect((await post()).statusCode).toBe(502)
+  expect(paths).toEqual([countPath])
+})
+
+it('rejects a provider override before sending the prompt for counting', async () => {
+  const { post, paths } = await setup()
+  expect((await post({ ...body, provider: 'other' })).statusCode).toBe(403)
+  expect(paths).toEqual([])
+})
+
+it('does not charge a rejected generation', async () => {
+  const { post, status, paths } = await setup(() => Response.json(reply, { status: 429 }))
+  expect((await post()).statusCode).toBeGreaterThanOrEqual(400)
+  expect(paths).toContain('/v1/messages')
+  expect(status().used).toEqual({ run: 0, job: 0, day: 0 })
+})
+
+it('relays split SSE before EOF and charges cached input and final cumulative output once', async () => {
+  const stream = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = stream.writable.getWriter()
+  const { post, status } = await setup(
+    () => new Response(stream.readable, { headers: { 'content-type': 'text/event-stream' } }),
+  )
+  const start = { type: 'message_start', message: { usage: { ...usage, output_tokens: 1 } } }
+  const first = 'event: message_start\ndata: ' + JSON.stringify(start) + '\n\n'
+  const tail = [
+    { type: 'message_delta', usage: { output_tokens: 2 } },
+    { type: 'message_delta', usage: { output_tokens: 4 } },
+    { type: 'message_stop' },
+  ]
+    .map(event => 'event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n')
+    .join('')
+  const pending = post({ ...body, stream: true })
+  await writer.write(Buffer.from(first.slice(0, 40)))
+  await writer.write(Buffer.from(first.slice(40)))
+  const response = await pending
+  expect(response.headers['content-type']).toBe('text/event-stream')
+  const wire = text(response)
+  await writer.write(Buffer.from(tail))
+  await writer.close()
+  expect(await wire).toBe(first + tail)
+  expect(status().used).toEqual({ run: 17, job: 17, day: 17 })
+})

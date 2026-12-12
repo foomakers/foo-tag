@@ -93,17 +93,23 @@ export function createBudget(deps: BudgetDeps): Budget {
   const now = deps.now ?? (() => new Date())
   applyBudgetSchema(db)
 
+  const checkRequest = db.transaction((req: BudgetRequest) => {
+    const at = now()
+    sweepBudgetBlocks(db, at)
+    const worst = worstCase(getTariff(db, req.model), req.promptTokens, req.maxOutputTokens)
+    const totals = totalsFor(db, keysFor(req.runId, req.jobId, at))
+    const verdict = withinLimits(worst, totals, getLimits(db))
+    if (verdict.ok && worst !== undefined) return { allowed: true, worstCase: worst } as const
+    const { block, fresh } = placeBlock(db, req, verdict.ok ? 'tariff' : verdict.binding, at)
+    return { allowed: false, block, fresh } as const
+  })
+
   return {
     check(req) {
-      const at = now()
-      sweepBudgetBlocks(db, at)
-      const worst = worstCase(getTariff(db, req.model), req.promptTokens, req.maxOutputTokens)
-      const totals = totalsFor(db, keysFor(req.runId, req.jobId, at))
-      const verdict = withinLimits(worst, totals, getLimits(db))
-      if (verdict.ok && worst !== undefined) return { allowed: true, worstCase: worst }
-      const { block, fresh } = placeBlock(db, req, verdict.ok ? 'tariff' : verdict.binding, at)
-      if (fresh) deps.onBlock?.(block)
-      return { allowed: false, block }
+      const decision = checkRequest(req)
+      if (decision.allowed) return decision
+      if (decision.fresh) deps.onBlock?.(decision.block)
+      return { allowed: false, block: decision.block }
     },
 
     record(usage) {
@@ -126,4 +132,4 @@ export { applyBudgetSchema } from './schema.js'
 export { setLimit, getLimits, setTariff, getTariff } from './config.js'
 export { worstCase, withinLimits, type Tariff, type LimitScope, type Limits } from './arithmetic.js'
 export { dayKey, sweepBudgetBlocks } from './reset.js'
-export { budgetStatus, type BudgetStatus } from './status.js'
+export { budgetStatus, readBudgetLedger, threadBudgetStatus, type BudgetStatus } from './status.js'

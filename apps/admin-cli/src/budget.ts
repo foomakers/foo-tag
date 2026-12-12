@@ -1,28 +1,63 @@
-import type { Db } from '@learnn/shared'
-import { applyBudgetSchema, getLimits, setLimit, setTariff } from '@learnn/session'
+import { openDb, type Db } from '@learnn/shared'
+import { applyBudgetSchema, getLimits, getTariff, setLimit, setTariff } from '@learnn/session'
+import { bootstrapConfig } from './bootstrap.js'
+import type { CommandResult } from './check.js'
+import type { Deps } from './probes.js'
+import { runChecks } from './render.js'
 
 const USAGE = `usage:
   budget set-limit <run|job|day> <micro-dollars>
   budget set-tariff <model> <input-micro-per-token> <output-micro-per-token>
-  budget show`
+  budget show [model]`
 
 const int = (s: string | undefined): number => {
-  if (s === undefined || !/^\d+$/.test(s)) throw new Error(`not an integer: ${s ?? '(missing)'}`)
-  return Number(s)
+  const n = Number(s)
+  if (!s || !/^\d+$/.test(s) || !Number.isSafeInteger(n))
+    throw new SyntaxError('not an integer in the supported micro-dollar range')
+  return n
+}
+
+function modelName(value: string | undefined): string {
+  if (!value?.trim()) throw new SyntaxError(USAGE)
+  return value
+}
+
+function updateLimit(db: Db, scope: string | undefined, amount: string | undefined): string {
+  if (scope !== 'run' && scope !== 'job' && scope !== 'day') throw new SyntaxError(USAGE)
+  const limit = int(amount)
+  setLimit(db, scope, limit)
+  return `${scope} limit = ${limit} micro-dollars`
 }
 
 /** Operator-managed budget limits and tariffs (integer micro-dollars). Returns the output line(s). */
 export function runBudgetCommand(db: Db, argv: readonly string[]): string {
   applyBudgetSchema(db)
   const [cmd, a, b, c] = argv
-  if (cmd === 'set-limit' && (a === 'run' || a === 'job' || a === 'day')) {
-    setLimit(db, a, int(b))
-    return `${a} limit = ${int(b)} micro-dollars`
+  if (cmd === 'set-limit' && argv.length === 3) return updateLimit(db, a, b)
+  if (cmd === 'set-tariff' && argv.length === 4) {
+    const model = modelName(a)
+    const input = int(b)
+    const output = int(c)
+    setTariff(db, model, { inputMicroPerToken: input, outputMicroPerToken: output })
+    return `tariff ${model} = ${input} in / ${output} out micro-dollars per token`
   }
-  if (cmd === 'set-tariff' && a) {
-    setTariff(db, a, { inputMicroPerToken: int(b), outputMicroPerToken: int(c) })
-    return `tariff ${a} = ${int(b)} in / ${int(c)} out micro-dollars per token`
+  if (cmd === 'show' && argv.length === 1) return JSON.stringify(getLimits(db))
+  if (cmd === 'show' && argv.length === 2)
+    return JSON.stringify(getTariff(db, modelName(a)) ?? null)
+  throw new SyntaxError(USAGE)
+}
+
+export function budget(argv: readonly string[], deps: Pick<Deps, 'env'>): CommandResult {
+  const { value: config, check } = bootstrapConfig(deps.env)
+  if (!config) return runChecks([check])
+  let db: Db | undefined
+  try {
+    db = openDb(config.dbPath)
+    return { output: runBudgetCommand(db, argv), code: 0 }
+  } catch (err) {
+    if (err instanceof SyntaxError) return { output: err.message, code: 2 }
+    return { output: 'FAIL budget: cannot access database', code: 1 }
+  } finally {
+    db?.close()
   }
-  if (cmd === 'show') return JSON.stringify(getLimits(db))
-  throw new Error(USAGE)
 }

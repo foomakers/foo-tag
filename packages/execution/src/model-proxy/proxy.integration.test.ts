@@ -13,7 +13,7 @@ const fs=require('node:fs')
 const config=JSON.parse(fs.readFileSync(process.env.PI_CODING_AGENT_DIR+'/models.json'))
 const provider=config.providers.anthropic
 const model=process.argv[process.argv.indexOf('--model')+1]
-fetch(provider.baseUrl+'/v1/messages?beta=true',{method:'POST',headers:{'x-api-key':provider.apiKey},body:JSON.stringify({model,stream:true,messages:[{role:'user',content:'sandbox prompt'}]})})
+fetch(provider.baseUrl+'/v1/messages?beta=true',{method:'POST',headers:{'x-api-key':provider.apiKey},body:JSON.stringify({model,max_tokens:10,stream:true,messages:[{role:'user',content:'sandbox prompt'}]})})
   .then(async res=>console.log(JSON.stringify({status:res.status,text:await res.text(),args:process.argv,env:process.env})))
   .catch(()=>process.exitCode=1)
 `
@@ -31,8 +31,12 @@ it('runs the configured RPC executable through the socket and fails closed on so
     model: 'claude',
     apiKey: serviceKey,
     ttlMs: 30000,
+    budget: { check: () => ({ allowed: true }), record: () => 0 },
     transport: async (input, init) => {
-      requests.push(new Request(input, init))
+      const request = new Request(input, init)
+      if (new URL(request.url).pathname === '/v1/messages/count_tokens')
+        return Response.json({ input_tokens: 1 })
+      requests.push(request)
       return new Response('data: delta\n\n', { headers: { 'content-type': 'text/event-stream' } })
     },
   })

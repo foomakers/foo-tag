@@ -71,11 +71,31 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 | Path | What it contains |
 | ---- | ---------------- |
 | `apps/service` | Slack frontend and composition root |
-| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `doctor`, `unblock`, `restore`) |
+| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `unblock`, `restore`) |
 | `packages/*` | One package per bounded context (target: `collaboration`, `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
 
 > The current `packages/` scaffold predates the bounded-context mapping and will be reshaped into the target list.
+
+## Model budgets
+
+The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. The separate Managed Agents service runs its own model loop outside this proxy. These limits do not cap that remote spend.
+
+Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
+
+The following values are examples. Replace them with your model prices and spending limits.
+
+```sh
+agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
+agent budget set-limit run 500000
+agent budget set-limit job 2000000
+agent budget set-limit day 10000000
+agent budget show
+agent budget show "$ANTHROPIC_MODEL"
+agent status
+```
+
+Each configured limit must cover the prompt and the maximum output. Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Concurrent requests can share the same remaining balance until their responses arrive.
 
 ## Development
 

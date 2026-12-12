@@ -4,6 +4,7 @@ import {
   isBoundChannel,
   parseSkillCommand,
   presentAnswer,
+  presentBudgetBlock,
   presentError,
   presentSandboxNeeded,
   presentMixed,
@@ -25,7 +26,7 @@ import { openSandboxConversation, type SandboxConversationDeps } from './sandbox
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
-import { generateReply, type AnthropicClient } from './coordinator.js'
+import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
@@ -227,7 +228,17 @@ export async function handleMention(
       text: presentAttachmentsIgnored(),
     })
   }
-  await processMention(deps, event, threadTs, reaction)
+  try {
+    await processMention(deps, event, threadTs, reaction)
+  } catch (error) {
+    if (!(error instanceof BudgetRefusal)) throw error
+    await reaction
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentBudgetBlock(error.block),
+    })
+  }
   deps.inputs.consume(event)
   deps.inputs.complete(event)
 }

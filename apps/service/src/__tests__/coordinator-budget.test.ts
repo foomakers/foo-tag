@@ -1,0 +1,153 @@
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { presentBudgetBlock } from '@learnn/collaboration'
+import { applyBudgetSchema, setLimit, setTariff } from '@learnn/session'
+import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
+import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import type { SlackTransportDeps } from '@learnn/slack'
+import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+
+const config = makeTestConfig()
+const { model } = config.anthropic
+const { channelId } = config.channel
+const count = '/v1/messages/count_tokens'
+const generate = '/v1/messages'
+const worst = (10 + 2 * 1024) * 10_000
+const actual = (4 + 3 + 2 + 2 * 2) * 10_000
+
+async function setup(mode: 'priced' | 'unpriced' | 'busy' = 'priced') {
+  const db = openTestDb()
+  applyBudgetSchema(db)
+  if (mode !== 'unpriced')
+    setTariff(db, model, { inputMicroPerToken: 10_000, outputMicroPerToken: 20_000 })
+  const publisher = new FakeSlackPublisher()
+  let dispatch: SlackTransportDeps['process']
+  const paths: string[] = []
+  const bodies: { messages: { content: string }[] }[] = []
+
+  // Importing main starts Slack and opens SQLite. Replace those startup boundaries
+  // and HTTP only, leaving the real coordinator, Anthropic SDK and pipeline intact.
+  vi.resetModules()
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.setSystemTime(new Date('2026-03-10T10:00:00Z'))
+  onTestFinished(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    db.close()
+  })
+  vi.doMock('@learnn/shared', async original => ({
+    ...(await original<typeof import('@learnn/shared')>()),
+    openDb: () => db,
+    loadConfig: () => config,
+    createLogger: () => recordingLogger().logger,
+  }))
+  vi.doMock('@learnn/slack', async original => ({
+    ...(await original<typeof import('@learnn/slack')>()),
+    createSlackApp(deps: SlackTransportDeps) {
+      dispatch = deps.process
+      return { app: { async start() {} }, publisher }
+    },
+  }))
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    const request = new Request(input, init)
+    const path = new URL(request.url).pathname
+    paths.push(path)
+    const body = await request.json()
+    bodies.push(body)
+    if (path === count) return Response.json({ input_tokens: 10 })
+    if (mode === 'busy')
+      return Response.json({}, { status: 503, headers: { 'retry-after-ms': '1' } })
+    const text = isClassifyPrompt(body.messages[0].content)
+      ? '{"verdict":"answerable","confidence":"high"}'
+      : 'Hello'
+    return Response.json({
+      content: [{ type: 'text', text }],
+      usage: {
+        input_tokens: 4,
+        cache_creation_input_tokens: 3,
+        cache_read_input_tokens: 2,
+        output_tokens: 2,
+      },
+    })
+  })
+  await import('../main.js')
+  const send = (eventId: string, threadTs = '1.1', text = 'hello', ack = async () => {}) =>
+    dispatch(makeMentionEvent({ eventId, threadTs, text: '<@U_BOT> ' + text }), ack)
+  const spent = (scope: string) =>
+    db.prepare('SELECT spent_micro FROM budget_ledger WHERE scope = ?').pluck().all(scope)
+  return { db, send, paths, bodies, spent, replies: publisher.replies }
+}
+
+it('counts and charges both calls once per Slack event, sharing the job across the thread', async () => {
+  const { db, send, paths, bodies, spent, replies } = await setup()
+  setLimit(db, 'run', worst + actual)
+  await send('E1')
+  await send('E1')
+  await send('E2')
+  expect(replies.map(r => r.text)).toEqual(['Hello', 'Hello'])
+  expect(paths).toEqual([count, generate, count, generate, count, generate, count, generate])
+  for (const i of [1, 3, 5, 7]) {
+    expect(bodies[i]).toMatchObject({ model, max_tokens: 1024 })
+    expect(bodies[i - 1]).toMatchObject({ model, messages: bodies[i]!.messages })
+  }
+  expect(spent('run')).toEqual([actual * 2, actual * 2])
+  expect(spent('job')).toEqual([actual * 4])
+  expect(spent('day')).toEqual([actual * 4])
+})
+
+it('refuses the answer one micro-dollar over the run cap, charging classification only', async () => {
+  const { db, send, paths, spent, replies } = await setup()
+  setLimit(db, 'run', worst + actual - 1)
+  await send('E1')
+  expect(paths).toEqual([count, generate, count])
+  expect(spent('run')).toEqual([actual])
+  const text = presentBudgetBlock({ reason: 'run budget limit would be exceeded' })
+  expect(replies).toEqual([{ channelId, threadTs: '1.1', text }])
+  expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
+})
+
+it('waits for acknowledgement and reports the same unpriced model once in each thread', async () => {
+  const { db, send, paths, replies } = await setup('unpriced')
+  const ack = Promise.withResolvers<void>()
+  const first = send('E1', '1.1', 'hello', () => ack.promise)
+  await send('E2', '2.1')
+  const beforeAck = [...replies]
+  ack.resolve()
+  await first
+  const text = presentBudgetBlock({ reason: 'no price for model ' + model })
+  expect(beforeAck).toEqual([{ channelId, threadTs: '2.1', text }])
+  expect(replies).toEqual([...beforeAck, { channelId, threadTs: '1.1', text }])
+  expect(paths).not.toContain(generate)
+  expect(db.prepare('SELECT state FROM inputs').pluck().all()).toEqual(['completed', 'completed'])
+  expect(db.prepare("SELECT count(*) FROM blocks WHERE type='budget'").pluck().get()).toBe(1)
+})
+
+it('shows latest run, thread job and shared day totals with only applicable blocks', async () => {
+  const { db, send, paths, replies } = await setup()
+  await send('E1')
+  await send('E2')
+  await send('E3', '2.1')
+  setLimit(db, 'job', 0)
+  await send('E4')
+  const calls = paths.length
+  await send('E5', '1.1', 'status')
+  await send('E6', '2.1', 'status')
+  expect(paths).toHaveLength(calls)
+  expect(replies.at(-2)?.text).toContain('run $0.26 · job $0.52 / $0.00 · day $0.78')
+  expect(replies.at(-2)?.text).toContain('job budget limit would be exceeded')
+  expect(replies.at(-1)?.text).toContain('run $0.26 · job $0.26 / $0.00 · day $0.78')
+  expect(replies.at(-1)?.text).toContain('Budget blocks: none')
+})
+
+it('does not retry or charge a rejected generation', async () => {
+  const { send, paths, spent } = await setup('busy')
+  await send('E1')
+  expect(paths.filter(path => path === generate)).toHaveLength(1)
+  expect(spent('day')).toEqual([])
+})
+
+it('keeps deterministic commands available with no tariff or provider calls', async () => {
+  const { send, paths, replies } = await setup('unpriced')
+  await send('E1', '1.1', 'skills')
+  expect(paths).toEqual([])
+  expect(replies[0]?.text).toContain('No runnable skills')
+})

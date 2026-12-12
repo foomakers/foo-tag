@@ -1,5 +1,21 @@
 import Anthropic from '@anthropic-ai/sdk'
 
+// Only prompt fields accepted by count_tokens. Never take token counts from pi.
+const promptFields = new Set([
+  'model',
+  'messages',
+  'system',
+  'tools',
+  'tool_choice',
+  'thinking',
+  'cache_control',
+  'compaction',
+  'context_management',
+  'output_config',
+  'output_format',
+  'speed',
+])
+
 export function anthropicForwarder(apiKey: string, transport?: typeof fetch) {
   if (!apiKey.trim()) throw new Error('model proxy requires a service API key')
   const client = new Anthropic({
@@ -11,7 +27,7 @@ export function anthropicForwarder(apiKey: string, transport?: typeof fetch) {
     logLevel: 'off',
     ...(transport && { fetch: transport }),
   })
-  return (body: object, beta: string | undefined, signal: AbortSignal) =>
+  const forward = (body: object, beta: string | undefined, signal: AbortSignal) =>
     client
       .post('/v1/messages?beta=true', {
         body,
@@ -19,4 +35,74 @@ export function anthropicForwarder(apiKey: string, transport?: typeof fetch) {
         headers: beta === undefined ? {} : { 'anthropic-beta': beta },
       })
       .asResponse()
+  forward.countTokens = async (body: object, beta: string | undefined, signal: AbortSignal) => {
+    const prompt = Object.entries(body).filter(([key]) => promptFields.has(key))
+    const result = await client.post<{ input_tokens: number }>('/v1/messages/count_tokens', {
+      body: Object.fromEntries(prompt),
+      signal,
+      headers: beta === undefined ? {} : { 'anthropic-beta': beta },
+    })
+    return result.input_tokens
+  }
+  return forward
+}
+
+type Usage = Partial<Anthropic.Usage>
+
+function readEvent(line: string, usage: Usage) {
+  if (!line.startsWith('data:')) return
+  let event: Anthropic.RawMessageStreamEvent
+  try {
+    event = JSON.parse(line.slice(5))
+  } catch {
+    return
+  }
+  if (event?.type === 'message_start') Object.assign(usage, event.message.usage)
+  // Delta counters are cumulative. Null input fields leave the starting counts intact.
+  if (event?.type === 'message_delta') {
+    for (const key of [
+      'input_tokens',
+      'cache_creation_input_tokens',
+      'cache_read_input_tokens',
+      'output_tokens',
+    ] as const) {
+      if (event.usage[key] != null) usage[key] = event.usage[key]
+    }
+  }
+}
+
+export function trackUsage(
+  response: Response,
+  record: (usage: { inputTokens: number; outputTokens: number }) => void,
+): Response {
+  if (!response.ok || !response.body) return response
+  const type = response.headers.get('content-type')
+  const streaming = type?.startsWith('text/event-stream')
+  if (!streaming && !type?.startsWith('application/json')) return response
+  const decoder = new TextDecoder()
+  const usage: Usage = {}
+  let pending = ''
+  const relay = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      pending += decoder.decode(chunk, { stream: true })
+      if (streaming) {
+        const lines = pending.split('\n')
+        pending = lines.pop()!
+        for (const line of lines) readEvent(line, usage)
+      }
+      controller.enqueue(chunk)
+    },
+    flush() {
+      pending += decoder.decode()
+      if (streaming) readEvent(pending, usage)
+      else Object.assign(usage, JSON.parse(pending).usage)
+      if (usage.input_tokens == null || usage.output_tokens == null) return
+      const inputTokens =
+        usage.input_tokens +
+        (usage.cache_creation_input_tokens ?? 0) +
+        (usage.cache_read_input_tokens ?? 0)
+      record({ inputTokens, outputTokens: usage.output_tokens })
+    },
+  })
+  return new Response(response.body.pipeThrough(relay), response)
 }

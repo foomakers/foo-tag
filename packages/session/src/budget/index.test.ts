@@ -75,6 +75,17 @@ describe('budget check/record (AC1, AC2)', () => {
 })
 
 describe('day rollover (AC3)', () => {
+  it('rolls back the sweep if the same check cannot persist its new block', () => {
+    const { db, budget, setClock } = setup({ day: 0 })
+    expect(budget.check(req(1, 0)).allowed).toBe(false)
+    setClock(new Date('2026-03-11T10:00:00Z'))
+    db.exec(
+      "CREATE TRIGGER reject_block BEFORE INSERT ON blocks BEGIN SELECT RAISE(ABORT, 'full'); END",
+    )
+    expect(() => budget.check(req(1, 0))).toThrow('full')
+    expect(db.prepare('SELECT cleared_at FROM blocks').get()).toEqual({ cleared_at: null })
+  })
+
   it('daily totals roll to the new Europe/Rome day; a run continues under the new day budget', () => {
     const { budget, db, setClock } = setup({ day: 100 })
     budget.record({ runId: 'r1', jobId: 'j1', model: 'm', inputTokens: 30, outputTokens: 0 })

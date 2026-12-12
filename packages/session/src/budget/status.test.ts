@@ -3,6 +3,18 @@ import { openTestDb } from '@learnn/shared/test-utils'
 import { createBudget, setLimit, setTariff, budgetStatus } from './index.js'
 
 describe('budgetStatus (AC4)', () => {
+  it('hides an unswept block at Rome midnight without clearing it', () => {
+    const db = openTestDb()
+    const now = new Date('2026-03-10T22:59:59Z')
+    const budget = createBudget({ db, now: () => now })
+    const scope = { runId: 'r', jobId: 'j' }
+    budget.check({ ...scope, model: 'unpriced', promptTokens: 1, maxOutputTokens: 1 })
+    expect(budgetStatus(db, { ...scope, now }).blocks).toHaveLength(1)
+    const midnight = new Date('2026-03-10T23:00:00Z')
+    expect(budgetStatus(db, { ...scope, now: midnight }).blocks).toEqual([])
+    expect(db.prepare('SELECT cleared_at FROM blocks').get()).toEqual({ cleared_at: null })
+  })
+
   it('shows used per run/job/day, limits and active budget blocks, and mutates nothing', () => {
     const db = openTestDb()
     const now = new Date('2026-03-10T10:00:00Z')

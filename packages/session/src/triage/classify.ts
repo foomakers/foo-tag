@@ -1,4 +1,4 @@
-import { type AnthropicClient } from '../coordinator.js'
+import { BudgetRefusal, type AnthropicClient } from '../coordinator.js'
 
 export type Confidence = 'high' | 'low'
 
@@ -44,7 +44,8 @@ export async function classifyMention(
   let raw: string
   try {
     raw = await withTimeout(client.complete(CLASSIFY_PROMPT(mention)), timeoutMs)
-  } catch {
+  } catch (error) {
+    if (error instanceof BudgetRefusal) throw error
     return { kind: 'error' }
   }
   return parseVerdict(raw)

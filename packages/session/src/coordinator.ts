@@ -1,4 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk'
+import type { Budget, BudgetBlock } from './budget/index.js'
+
+const MAX_OUTPUT_TOKENS = 1024
+
+export class BudgetRefusal extends Error {
+  constructor(readonly block: BudgetBlock) {
+    super(block.reason)
+  }
+}
 
 /** The coordinator's view of the model provider — a seam the tests fake. */
 export interface AnthropicClient {
@@ -15,7 +24,8 @@ export async function generateReply(client: AnthropicClient, prompt: string): Pr
   try {
     const text = await client.complete(prompt)
     return { ok: true, text }
-  } catch {
+  } catch (error) {
+    if (error instanceof BudgetRefusal) throw error
     return { ok: false }
   }
 }
@@ -34,16 +44,38 @@ export class RealAnthropicClient implements AnthropicClient {
   constructor(
     apiKey: string,
     private readonly model: string,
+    private readonly budget: Budget,
+    private readonly run: { runId: string; jobId: string },
   ) {
-    this.client = new Anthropic({ apiKey })
+    this.client = new Anthropic({ apiKey, maxRetries: 0 })
   }
 
   async complete(prompt: string): Promise<string> {
-    const response = await this.client.messages.create({
+    const request = {
       model: this.model,
-      max_tokens: 1024,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'user' as const, content: prompt }],
+    }
+    const { input_tokens } = await this.client.messages.countTokens(request)
+    const scope = { ...this.run, model: this.model }
+    const decision = this.budget.check({
+      ...scope,
+      promptTokens: input_tokens,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
     })
-    return extractText(response.content)
+    if (!decision.allowed) throw new BudgetRefusal(decision.block)
+
+    const { content, usage } = await this.client.messages.create({
+      ...request,
+      max_tokens: MAX_OUTPUT_TOKENS,
+    })
+    this.budget.record({
+      ...scope,
+      inputTokens:
+        usage.input_tokens +
+        (usage.cache_creation_input_tokens ?? 0) +
+        (usage.cache_read_input_tokens ?? 0),
+      outputTokens: usage.output_tokens,
+    })
+    return extractText(content)
   }
 }

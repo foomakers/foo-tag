@@ -1,8 +1,8 @@
-# Decision: Budget Control — session-owned ledger, contract-only model proxy, Intl for Europe/Rome
+# Decision: Check model spend in the service
 
 ## Date
 
-2026-11-02
+2026-11-02, updated 2026-12-12 after #26
 
 ## Status
 
@@ -14,15 +14,24 @@ Design
 
 ## Context
 
-US-36: bound model spend per run/job/day, enforced before every model request.
-`packages/model-proxy` did not exist; no `blocks` table existed.
+#36 limits model spend per run, job and Rome calendar day. [ADR-005](../tech/adr/adr-005-pi-model-transport.md) supplies the executor proxy, and the coordinator makes its own model requests.
 
 ## Decision
 
-- `packages/session/src/budget` owns tables `budget_tariffs`, `budget_limits`, `budget_ledger`, `blocks` (additive, idempotent DDL).
-- All amounts integer micro-dollars; tariffs are integer micro-dollars **per token**; non-integer/negative input is rejected, unknown tariff fails closed.
-- An unset limit does not bind (limits are operator-configured; no defaults ship).
-- Europe/Rome day via `Intl.DateTimeFormat` (platform tz database): no new dependency, DST-safe.
-- A `budget` block is cleared lazily (every `check`) when its Rome day is past; only `type='budget'` rows are touched.
-- New `packages/model-proxy` depends on a structural `BudgetContract`, never on session; session's `Budget` satisfies it (proved by a test).
-- Live wiring of `onBlock` / `status` budget provider into `apps/service` waits for the thread-aware run path (not in this story's reachable surface).
+Session owns the SQLite tables `budget_tariffs`, `budget_limits`, `budget_ledger` and `blocks`. The execution proxy receives a budget contract so the packages stay acyclic. The service counts prompt tokens with the provider and checks the requested maximum output before generation. The proxy uses its lease's run and job IDs. For coordinator calls the Slack event identifies the run and its thread identifies the job.
+
+Operators set integer micro-dollar prices for each input and output token. One dollar equals 1,000,000 micro-dollars. An unset limit imposes no cap. A missing tariff prevents generation. Each request must fit all configured limits, with equality allowed. The ledger records actual usage once, including cached input at the configured input rate.
+
+A block records a refusal. A smaller request that fits can still proceed. The next check after Rome midnight clears only prior-day budget blocks. Read-only status excludes expired blocks immediately. Node's `Intl.DateTimeFormat` supplies the Europe/Rome calendar, including daylight saving transitions.
+
+## Alternatives Considered
+
+A caller-supplied token count could understate the prompt cost. A fixed UTC offset would move the daily reset by one hour for part of the year.
+
+## Consequences
+
+Set tariffs before sending model requests. Prices require whole micro-dollars per token. The check and block update share one transaction. Charging follows the response, so concurrent requests can spend against the same available balance. Reservations and tariff versioning remain deferred.
+
+## Adoption Impact
+
+[Architecture](../tech/architecture.md#sandbox-providers) describes the budget contract on the model path.

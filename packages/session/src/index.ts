@@ -38,6 +38,8 @@ export {
   getLimits,
   getTariff,
   budgetStatus,
+  readBudgetLedger,
+  threadBudgetStatus,
   applyBudgetSchema,
   sweepBudgetBlocks,
   type Budget,
