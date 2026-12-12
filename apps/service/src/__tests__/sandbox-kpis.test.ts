@@ -66,28 +66,51 @@ async function transport(url: string, init?: RequestInit) {
       ).toString('base64'),
     })
   if (url.includes('/repos/o/r/issues/')) return issueResponse(url, init)
-  if (url.endsWith('/agent_sessions')) {
+  return sessionResponse(url, init)
+}
+
+const routes: string[] = []
+const messages: string[] = []
+let history: unknown[] = []
+
+function sessionResponse(url: string, init: RequestInit = {}) {
+  const path = new URL(url).pathname
+  const route = init.method + ' ' + path
+  routes.push(route)
+  if (route === 'POST /v1/sessions') {
     sessions.push(JSON.parse(String(init?.body)))
     return Response.json({ id: 'job-' + sessions.length })
   }
-  if (url.endsWith('/input')) {
-    return Response.json({})
+  if (path.endsWith('/events/stream')) return eventStream()
+  if (init.method === 'GET' && url.includes('/events?'))
+    return Response.json({ data: history, next_page: null })
+  if (init.method === 'POST' && path.endsWith('/events')) {
+    const [event] = JSON.parse(String(init.body)).events
+    if (event.type === 'user.message') messages.push(event.content[0].text)
+    return Response.json({ data: [] })
   }
-  if (url.endsWith('/events'))
-    return new Response(
-      'data: {"type":"session.started"}\n' +
-        'data: ' +
-        JSON.stringify({ type: 'session.output', text: output }) +
-        '\n' +
-        'data: {"type":"session.completed"}\n',
-    )
   throw new Error('Unexpected request ' + url)
+}
+
+function eventStream() {
+  const frames = [
+    { type: 'session.status_running' },
+    { type: 'agent.message', content: [{ type: 'text', text: output }] },
+    { type: 'session.status_idle', stop_reason: { type: 'end_turn' } },
+  ]
+  return new Response(
+    frames
+      .map(event => 'event: ' + event.type + '\r\ndata: ' + JSON.stringify(event) + '\r\n\r\n')
+      .join(''),
+    { headers: { 'Content-Type': 'text/event-stream' } },
+  )
 }
 
 beforeEach(async () => {
   vi.useFakeTimers()
   vi.resetModules()
-  replies.length = sessions.length = 0
+  replies.length = sessions.length = routes.length = messages.length = 0
+  history = []
   output = 'done'
   writeStatus = 200
   tracker = 'GitHub Projects'
@@ -100,6 +123,9 @@ beforeEach(async () => {
     SLACK_BOT_USER_ID: 'UB',
     SLACK_BOT_NAME: 'Learnn',
     ANTHROPIC_API_KEY: 'x',
+    ANTHROPIC_AGENT_ID: 'agent_Test',
+    ANTHROPIC_ENVIRONMENT_ID: 'env_Test',
+    ANTHROPIC_GITHUB_READ_TOKEN: 'clone-grant',
     ANTHROPIC_MODEL: 'm',
     LEARNN_TAG_CHANNEL_ID: 'C1',
     LEARNN_TAG_ALLOWLIST: 'U1',
@@ -140,9 +166,29 @@ it('runs a validated repository skill at the recorded commit and counts it once'
   await say('run refine: #7')
   await say('run refine: #7')
   expect(readPilotActivity(db)).toEqual({ jobs: 1, skills: 1, mentions: 1, answers: 0 })
-  expect(sessions).toMatchObject([
-    { environment: { repo: 'o/r', commit }, agent: { skills: [manifest] } },
+  expect(sessions).toEqual([
+    {
+      agent: 'agent_Test',
+      environment_id: 'env_Test',
+      resources: [
+        {
+          type: 'github_repository',
+          url: 'https://github.com/o/r',
+          checkout: { type: 'commit', sha: commit },
+          authorization_token: 'clone-grant',
+        },
+      ],
+    },
   ])
+  expect(routes).toEqual([
+    'POST /v1/sessions',
+    'GET /v1/sessions/job-1/events/stream',
+    'GET /v1/sessions/job-1/events',
+    'POST /v1/sessions/job-1/events',
+  ])
+  expect(messages).toHaveLength(1)
+  expect(messages[0]).toContain('#7')
+  expect(messages[0]).toContain(manifest)
   expect(readTimings(db).map(t => t.kind)).toContain('ready')
   expect(replies[0]?.text).toContain('done')
   expect(complete).not.toHaveBeenCalled()
@@ -150,6 +196,7 @@ it('runs a validated repository skill at the recorded commit and counts it once'
 
 it('streams a triaged sandbox run and measures first visible progress', async () => {
   await say('fix the build')
+  expect(messages).toEqual(['fix the build'])
   expect(readPilotActivity(db)).toMatchObject({ jobs: 1, skills: 0, answers: 0 })
   expect(readTimings(db).map(t => t.kind)).toEqual(['ready', 'progress'])
   expect(open).toHaveBeenCalledWith({ channelId: 'C1', threadTs: '1700000000.0' }, 'done')
@@ -259,3 +306,14 @@ function issueResponse(url: string, init?: RequestInit) {
     { status: writeStatus },
   )
 }
+
+it('blocks prompts on repository setup errors and keeps the write grant out of the mount', async () => {
+  vi.stubEnv('ANTHROPIC_GITHUB_READ_TOKEN', 'write-only-fixture')
+  history = [{ type: 'session.error', error: { type: 'repository_clone_error' } }]
+  await say('run refine: #7')
+  expect(sessions).toHaveLength(1)
+  expect(JSON.stringify(sessions)).not.toContain('write-only-fixture')
+  expect(messages).toEqual([])
+  expect(readPilotActivity(db).jobs).toBe(0)
+  expect(readTimings(db)).toEqual([])
+})
