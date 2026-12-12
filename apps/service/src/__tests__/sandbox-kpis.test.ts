@@ -427,3 +427,49 @@ it('includes repository preparation in both ready samples and first visible prog
     { kind: 'progress', ms: 65000 },
   ])
 })
+
+it.each(['run refine: #7', 'fix the build'])(
+  'queues %s behind four jobs across both routes',
+  async fifth => {
+    const holds = Array.from({ length: 4 }, () => Promise.withResolvers<void>())
+    streamHolds.push(...holds.map(h => h.promise))
+    const jobs = ['run refine: #7', 'fix code', 'run refine: #8', 'change code'].map((text, i) =>
+      say(text, 'J' + i),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sessions).toHaveLength(4)
+    jobs.push(say(fifth, 'J4'))
+    await vi.advanceTimersByTimeAsync(0)
+    const whileBusy = sessions.length
+    await say('status', 'S')
+    await say('skills', 'L')
+    expect(readPilotActivity(db).answers).toBe(2)
+    holds[0]!.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sessions).toHaveLength(5)
+    for (const hold of holds) hold.resolve()
+    await Promise.all(jobs)
+    expect(whileBusy).toBe(4)
+    expect(readPilotActivity(db).jobs).toBe(5)
+  },
+)
+
+it('releases the waiting slot after a failed launch and checks queued grants again', async () => {
+  const hold = Promise.withResolvers<void>()
+  streamHolds.push(hold.promise, hold.promise, hold.promise)
+  const jobs = ['fix one', 'fix two', 'fix three'].map((text, i) => say(text, 'H' + i))
+  await vi.advanceTimersByTimeAsync(0)
+  failingRoute = 'POST /v1/sessions'
+  await say('run refine: #7', 'J4')
+  streamHolds.push(hold.promise)
+  jobs.push(say('run refine: #8', 'J5'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(sessions).toHaveLength(4)
+  jobs.push(say('fix five', 'J6', 'U2'))
+  await vi.advanceTimersByTimeAsync(0)
+  db.exec("DELETE FROM allowlist WHERE slack_user_id = 'U2'")
+  hold.resolve()
+  await Promise.all(jobs)
+  expect(sessions).toHaveLength(4)
+  expect(replies.at(-1)?.text).toMatch(/autorizzat/i)
+})
