@@ -41,13 +41,18 @@ export async function classifyMention(
   mention: string,
   timeoutMs = 10_000,
 ): Promise<Classification> {
-  let raw: string
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  timer.unref()
   try {
-    raw = await withTimeout(client.complete(CLASSIFY_PROMPT(mention)), timeoutMs)
+    // Keep the coordinator occupied through cancellation, even for a late reply.
+    const raw = await client.complete(CLASSIFY_PROMPT(mention), controller.signal)
+    return controller.signal.aborted ? { kind: 'error' } : parseVerdict(raw)
   } catch {
     return { kind: 'error' }
+  } finally {
+    clearTimeout(timer)
   }
-  return parseVerdict(raw)
 }
 
 function parseVerdict(raw: string): Classification {
@@ -79,13 +84,4 @@ function extractJson(raw: string): Record<string, unknown> | null {
   } catch {
     return null
   }
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('coordinator timeout')), ms)
-    timer.unref?.()
-  })
-  return Promise.race([promise.finally(() => clearTimeout(timer)), timeout])
 }

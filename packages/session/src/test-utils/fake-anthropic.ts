@@ -1,6 +1,9 @@
 import type { AnthropicClient } from '../coordinator.js'
 
-export type FakeBehavior = { reply: string } | { fail: true } | ((prompt: string) => string)
+export type FakeBehavior =
+  | { reply: string }
+  | { fail: true }
+  | ((prompt: string) => string | Promise<string>)
 
 /**
  * A fake coordinator. Scripts a single scripted reply, a failure (error path),
@@ -12,9 +15,19 @@ export class FakeAnthropicClient implements AnthropicClient {
 
   constructor(private readonly behavior: FakeBehavior = { reply: 'Hello from the bot.' }) {}
 
-  async complete(prompt: string): Promise<string> {
+  async complete(prompt: string, signal?: AbortSignal): Promise<string> {
     this.prompts.push(prompt)
-    if (typeof this.behavior === 'function') return this.behavior(prompt)
+    if (typeof this.behavior === 'function') {
+      signal?.throwIfAborted()
+      const reply = this.behavior(prompt)
+      if (!signal || typeof reply === 'string') return reply
+      // Like the SDK, reject a pending request when the caller cancels it.
+      return new Promise<string>((resolve, reject) => {
+        const cancel = () => reject(signal.reason)
+        signal.addEventListener('abort', cancel, { once: true })
+        void reply.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+      })
+    }
     if ('fail' in this.behavior) throw new Error('anthropic failure (fake)')
     return this.behavior.reply
   }

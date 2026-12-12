@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 
 /** The coordinator's view of the model provider — a seam the tests fake. */
 export interface AnthropicClient {
-  complete(prompt: string): Promise<string>
+  complete(prompt: string, signal?: AbortSignal): Promise<string>
 }
 
 export type ReplyResult = { ok: true; text: string } | { ok: false }
@@ -38,12 +38,15 @@ export class RealAnthropicClient implements AnthropicClient {
     this.client = new Anthropic({ apiKey })
   }
 
-  async complete(prompt: string): Promise<string> {
-    const response = await this.client.messages.create({
-      model: this.model,
-      max_tokens: 1024,
-      messages: [{ role: 'user', content: prompt }],
-    })
+  async complete(prompt: string, signal?: AbortSignal): Promise<string> {
+    const response = await this.client.messages.create(
+      {
+        model: this.model,
+        max_tokens: 1024,
+        messages: [{ role: 'user', content: prompt }],
+      },
+      { signal },
+    )
     return extractText(response.content)
   }
 }
