@@ -280,3 +280,68 @@ it('r8-10 checks every job block before dispatch and preserves queued inputs', a
   await run()
   expect(executor.invocations).toHaveLength(1)
 })
+
+async function delayedStop() {
+  const ctx = setup()
+  const { provider, producer, pipeline } = ctx
+  const thread = '311.1'
+  const jobId = await start(producer, thread)
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const close = provider.stop.bind(provider)
+  provider.stop = async id => {
+    entered.resolve()
+    await release.promise
+    await close(id)
+  }
+  const stop = () => say(pipeline, thread, '<@U_BOT> stop')
+  const stopping = stop()
+  await entered.promise
+  return { ...ctx, thread, jobId, stop, stopping, release: release.resolve }
+}
+
+describe('r8-11 serializes thread transitions', () => {
+  it('closes once for overlapping stops, then applies resume in order', async () => {
+    const { pipeline, jobs, provider, thread, jobId, stop, stopping, release } = await delayedStop()
+    const again = stop()
+    const resume = say(pipeline, thread, '<@U_BOT> resume')
+    await new Promise(resolve => setImmediate(resolve))
+    release()
+    await Promise.all([stopping, again, resume])
+    expect(provider.stopped).toEqual([jobId])
+    expect(jobs.get(thread)).toMatchObject({ activeRunId: null, blocks: [] })
+  })
+
+  it('never overwrites a replacement job after a delayed close', async () => {
+    const { jobs, thread, stopping, release, publisher } = await delayedStop()
+    const newer = { ...jobs.get(thread)!, jobId: 'new', activeRunId: 'run-new', blocks: [] }
+    jobs.set(thread, newer)
+    release()
+    await stopping
+    expect(jobs.get(thread)).toEqual(newer)
+    expect(publisher.replies.at(-1)?.text).not.toBe(presentStopConfirmed())
+  })
+
+  it('keeps new inputs and blocks for the same run and leaves other threads independent', async () => {
+    const { jobs, producer, thread, stopping, release } = await delayedStop()
+    const other = await start(producer, '312.1')
+    jobs.set(thread, { ...jobs.get(thread)!, blocks: ['budget'], queuedInputs: ['new'] })
+    release()
+    await stopping
+    expect(jobs.get(thread)).toMatchObject({
+      activeRunId: null,
+      blocks: ['budget', 'manual_stop'],
+      queuedInputs: ['new'],
+    })
+    expect(jobs.get('312.1')?.jobId).toBe(other)
+  })
+
+  it('prevents a second provider session while close is pending', async () => {
+    const { producer, provider, thread, stopping, release } = await delayedStop()
+    const attempt = await openSandboxConversation(producer, request, targetFor(thread))
+    release()
+    await stopping
+    expect(attempt.ok).toBe(false)
+    expect(provider.startedChannels).toHaveLength(1)
+  })
+})
