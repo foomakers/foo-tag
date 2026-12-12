@@ -1,4 +1,4 @@
-import { createLogger, loadConfig, openDb, type Logger } from '@learnn/shared'
+import { createLogger, loadConfig, openDb, type Db, type Logger } from '@learnn/shared'
 import {
   SqliteInputStore,
   SqlitePendingInputs,
@@ -155,6 +155,12 @@ function wireConnectors(backlog: RestGitHubBacklogApi, connectors: Connectors, r
   return { notify, strictApi, resilientApi: resilient({ strictApi, connectors, refs, notify }) }
 }
 
+function openThreadInputs(db: Db) {
+  const inputs = new SqliteInputStore(db)
+  inputs.recoverLeased()
+  return { inputs, runs: new ThreadRuns(new SqlitePendingInputs(db)) }
+}
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
@@ -163,8 +169,7 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
-  const inputs = new SqliteInputStore(db)
-  const runs = new ThreadRuns(new SqlitePendingInputs(db))
+  const { inputs, runs } = openThreadInputs(db)
   const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const backlog = new RestGitHubBacklogApi(

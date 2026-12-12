@@ -228,7 +228,6 @@ export async function handleMention(
   if (!isBoundChannel(deps.config, event.channelId)) return
   const { botUserId } = deps.config.slack
   if (isFromBotOrSelf(event, botUserId) || ignoredText(event.text, botUserId)) return
-  const prompt = stripMention(event.text, botUserId)
   const threadTs = replyThreadTs(event)
   const registered = deps.inputs.register({
     teamId: event.teamId,
@@ -241,12 +240,20 @@ export async function handleMention(
     messageTs: event.ts,
   })
   if (!registered.isNew) return
+  await routeInput(deps, event, registered.inputId)
+}
+
+async function routeInput(deps: MentionPipelineDeps, event: SlackMessageEvent, inputId: number) {
   const { runs } = deps
-  if (!runs) return deliver(deps, event)
-  if (!runs.activeJobId(event.channelId, threadTs, event.teamId)) {
-    return runs.run({ ...event, inputId: registered.inputId }, next => deliver(deps, next))
+  const { botUserId } = deps.config.slack
+  const threadTs = replyThreadTs(event)
+  if (runs && !runs.activeJobId(event.channelId, threadTs, event.teamId)) {
+    return runs.run({ ...event, inputId }, next => deliver(deps, next))
   }
-  if (isDeterministicCommand(prompt)) return deliver(deps, event)
+  if (!runs || isDeterministicCommand(stripMention(event.text, botUserId))) {
+    if (deps.inputs.lease(event)) await deliver(deps, event)
+    return
+  }
   await ingestThreadMessage(
     {
       pending: runs.pending,
@@ -255,7 +262,7 @@ export async function handleMention(
       botUserId,
       isAuthorized: message => isBoundChannel(deps.config, message.channelId),
     },
-    { ...event, threadTs, inputId: registered.inputId },
+    { ...event, threadTs, inputId },
   )
   if (event.hasAttachments) await notifyAttachments(deps, event)
 }
@@ -279,7 +286,6 @@ function skillArgument(prompt: string, skill: string): string | false {
 }
 
 async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Promise<void> {
-  if (!deps.inputs.lease(event)) return
   const threadTs = replyThreadTs(event)
   const key = { ...event, threadTs, messageTs: event.ts }
   const latest = () => deps.inputs.findByMessageTs(key)

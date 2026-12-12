@@ -39,16 +39,21 @@ export class ThreadRuns implements ActiveRuns {
               event.hasAttachments && { hasAttachments: true }),
           })
         } catch (error) {
-          // A failed post must not abandon the other inputs.
           failures.push(error)
+          // Keep FIFO on startup failure. After dispatch, a failed post cannot block replies.
+          if (this.pending.release(input)) break
         }
       }
-      if (failures.length === 1) throw failures[0]
-      if (failures.length > 1) throw new AggregateError(failures, 'Thread deliveries failed')
     } finally {
       this.active.delete(key)
     }
+    throwDeliveryFailures(failures)
   }
+}
+
+function throwDeliveryFailures(failures: unknown[]): void {
+  if (failures.length === 1) throw failures[0]
+  if (failures.length > 1) throw new AggregateError(failures, 'Thread deliveries failed')
 }
 
 /**

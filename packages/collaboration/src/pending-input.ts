@@ -4,6 +4,7 @@ import {
   toCandidate,
   type ConversationKey,
   type InputCandidate,
+  type InputKey,
   type MessageKey,
   type Row,
 } from './input.js'
@@ -25,8 +26,10 @@ type Origin =
 export interface PendingInputs {
   /** Registered inputs reference their live row. Standalone inputs keep their text here. */
   append(jobId: string, text: string, origin?: Origin): void
-  /** Take one registered input, including replies left behind by a previous job. */
+  /** Lease the oldest registered input, retaining its queue position until consumption. */
   takeNext(conversation: ConversationKey): InputCandidate | undefined
+  /** Return an undispatched lease to its original position for the next run. */
+  release(input: InputKey): boolean
   /** Replace a still-queued input's text in place (FIFO position kept). */
   edit(
     channelId: string,
@@ -88,21 +91,27 @@ export class SqlitePendingInputs implements PendingInputs {
   }
 
   takeNext(conversation: ConversationKey): InputCandidate | undefined {
-    return this.db.transaction(() => {
-      const row = this.db
-        .prepare(
-          `SELECT p.seq, i.* FROM pending_inputs p JOIN inputs i ON i.id = p.input_id
+    const row = this.db
+      .prepare<[string, string, string], Row>(
+        `UPDATE inputs SET state = 'leased' WHERE id = (
+           SELECT i.id FROM pending_inputs p JOIN inputs i ON i.id = p.input_id
            WHERE i.team_id = ? AND i.channel_id = ? AND i.thread_ts = ?
              AND i.state = 'pending' AND i.revoked_at IS NULL AND i.consumed_at IS NULL
-           ORDER BY p.seq LIMIT 1`,
-        )
-        .get(conversation.teamId, conversation.channelId, conversation.threadTs) as
-        | (Row & { seq: number })
-        | undefined
-      if (!row) return undefined
-      this.db.prepare('DELETE FROM pending_inputs WHERE seq = ?').run(row.seq)
-      return toCandidate(row)
-    })()
+           ORDER BY p.seq LIMIT 1
+         ) RETURNING *`,
+      )
+      .get(conversation.teamId, conversation.channelId, conversation.threadTs)
+    return row && toCandidate(row)
+  }
+
+  release(input: InputKey): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE inputs SET state = 'pending' WHERE team_id = ? AND channel_id = ? AND event_id = ?
+         AND state = 'leased' AND revoked_at IS NULL AND consumed_at IS NULL`,
+      )
+      .run(input.teamId, input.channelId, input.eventId)
+    return result.changes === 1
   }
 
   edit(
@@ -139,12 +148,12 @@ export class SqlitePendingInputs implements PendingInputs {
   listPending(jobId: string): string[] {
     const rows = this.db
       .prepare(
-        `SELECT COALESCE(i.text, p.text) AS text FROM pending_inputs p
+        `SELECT i.*, p.text AS standalone FROM pending_inputs p
          LEFT JOIN inputs i ON i.id = p.input_id WHERE p.job_id = ?
          AND i.revoked_at IS NULL AND i.consumed_at IS NULL ORDER BY p.seq`,
       )
-      .all(jobId) as { text: string }[]
-    return rows.map(r => r.text)
+      .all(jobId) as { state?: string; text: string | null; standalone: string }[]
+    return rows.filter(r => r.state !== 'leased').map(r => r.text ?? r.standalone)
   }
 
   clearPending(jobId: string): void {
@@ -170,7 +179,15 @@ export class SqlitePendingInputs implements PendingInputs {
           .get(row.input_id)
         return input ? [input.text] : []
       })
-      this.clearPending(jobId)
+      // An in-flight lease still needs its queue link if dispatch fails.
+      this.db
+        .prepare(
+          `DELETE FROM pending_inputs WHERE job_id = ? AND NOT EXISTS (
+             SELECT 1 FROM inputs WHERE id = pending_inputs.input_id
+               AND consumed_at IS NULL AND revoked_at IS NULL
+           )`,
+        )
+        .run(jobId)
       return texts
     })()
   }

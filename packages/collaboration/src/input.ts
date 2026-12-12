@@ -207,15 +207,15 @@ export class SqliteInputStore implements InputStore {
       .run(input.teamId, input.channelId, input.eventId)
   }
 
-  private move(input: InputKey, from: string, update: string): string | undefined {
+  private move(input: InputKey, from: string, update: string) {
     const live = from === 'consumed' ? '' : 'AND revoked_at IS NULL AND consumed_at IS NULL'
     return this.db
-      .prepare<[string, string, string, string], { text: string }>(
+      .prepare<[string, string, string, string], { id: number; text: string }>(
         `UPDATE inputs SET ${update}
          WHERE team_id = ? AND channel_id = ? AND event_id = ? AND state = ? ${live}
-         RETURNING text`,
+         RETURNING id, text`,
       )
-      .get(input.teamId, input.channelId, input.eventId, from)?.text
+      .get(input.teamId, input.channelId, input.eventId, from)
   }
 
   lease(input: InputKey): boolean {
@@ -227,7 +227,11 @@ export class SqliteInputStore implements InputStore {
   }
 
   consumeText(input: InputKey): string | undefined {
-    return this.move(input, 'leased', "state = 'consumed', consumed_at = datetime('now')")
+    return this.db.transaction(() => {
+      const row = this.move(input, 'leased', "state = 'consumed', consumed_at = datetime('now')")
+      if (row) this.db.prepare('DELETE FROM pending_inputs WHERE input_id = ?').run(row.id)
+      return row?.text
+    })()
   }
 
   complete(input: InputKey): boolean {
