@@ -34,7 +34,7 @@ import { triageMention, isDeterministicCommand, type TriageOutcome } from './tri
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
-import { stopJob, resumeJob, resumeStarting, stopStarting, type JobState } from './stop-resume.js'
+import { stopJob, resumeJob, startingRun, type JobState } from './stop-resume.js'
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
@@ -141,27 +141,25 @@ async function applyStop(
   { jobs, execution, threadTs, post }: CommandCtx,
   job: JobState | null,
 ): Promise<void> {
-  if (job === null) {
-    const starting = stopStarting(jobs, threadTs)
-    if (starting === null) return post(presentJobClosed())
-    return post(starting === 'stopped' ? presentStopConfirmed() : presentAlreadyStopped())
+  const starting = startingRun(jobs, threadTs)
+  if (starting) {
+    starting.stop = started => applyStop(deps, { jobs, execution, threadTs, post }, started)
+    return post('Stop requested. Waiting for the session to open and close.')
   }
+  if (job === null) return post(presentJobClosed())
   const botName = deps.config.slack.botName
   const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
-  if (
-    result.outcome === 'stopped' &&
-    job.activeRunId !== null &&
-    job.jobId !== undefined &&
-    deps.provider !== undefined
-  ) {
+  if (result.outcome === 'stopped' && job.activeRunId !== null && job.jobId !== undefined) {
+    jobs.set(threadTs, { ...job, blocks: result.job.blocks, stopPending: true })
     try {
+      if (!deps.provider) throw new Error('Missing sandbox provider')
       await deps.provider.stop(job.jobId)
     } catch (error) {
       deps.logger.error(
         { event: 'sandbox.stop.failed', jobId: job.jobId, err: error },
         'stop failed',
       )
-      return post(presentError(botName))
+      return post('The session may still be running. Retry `stop` before resuming.')
     }
   }
   jobs.set(threadTs, result.job)
@@ -172,11 +170,13 @@ async function applyResume(
   { jobs, threadTs, post }: CommandCtx,
   job: JobState | null,
 ): Promise<void> {
-  if (job === null) {
-    return post(
-      resumeStarting(jobs, threadTs) ? presentResumeConfirmed() : presentNothingToResume(),
-    )
+  const starting = startingRun(jobs, threadTs)
+  if (starting?.stop) {
+    delete starting.stop
+    return post(presentResumeConfirmed())
   }
+  if (job === null) return post(presentNothingToResume())
+  if (job.stopPending) return post('Stop is pending. Retry `stop` before resuming.')
   const result = resumeJob(job)
   jobs.set(threadTs, result.job)
   await post(resumeReply(result.outcome))

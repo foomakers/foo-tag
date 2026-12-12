@@ -10,7 +10,7 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 import type { JobStore } from './pipeline.js'
-import { beginStart, endStart } from './stop-resume.js'
+import { beginStart, endStart, type JobState } from './stop-resume.js'
 
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
@@ -76,9 +76,14 @@ async function streamToProgress(
 async function sendMessage(
   deps: SandboxConversationDeps,
   jobId: string,
+  threadTs: string,
   text: string,
 ): Promise<SendOutcome> {
   try {
+    const job = deps.jobs?.get(threadTs)
+    if (job && (job.jobId !== jobId || job.blocks.length > 0)) {
+      return { ok: false, notice: presentSessionNotReady() }
+    }
     await deps.provider.sendInput(jobId, text)
     return { ok: true }
   } catch {
@@ -89,20 +94,12 @@ async function sendMessage(
 /** Register the started job; a stop received during startup stops the run and issues no capability. */
 async function registerStarted(
   deps: SandboxConversationDeps,
-  start: { readonly threadTs: string; readonly jobId: string; readonly stopped: boolean },
-  progress: CoalescedProgress,
+  threadTs: string,
+  jobId: string,
+  starting: ReturnType<typeof beginStart>,
 ): Promise<void> {
-  const { threadTs, jobId, stopped } = start
   const runId = `run-${jobId}`
-  if (stopped) {
-    // A failing provider stop must not lose the started job: it stays tracked (manual_stop) and stoppable.
-    try {
-      await deps.provider.stop(jobId)
-    } catch (error) {
-      deps.logger.error({ event: 'sandbox.stop.failed', jobId, err: error }, 'stop failed')
-      await progress.note(`Stopping the run failed; the provider session may still be running.`)
-    }
-  } else {
+  if (!starting.stop) {
     deps.execution?.issue({
       runId,
       jobId,
@@ -111,13 +108,16 @@ async function registerStarted(
       expiresAt: Date.now() + CAPABILITY_TTL_MS,
     })
   }
-  deps.jobs?.set(threadTs, {
+  const job: JobState = {
     status: 'open',
-    blocks: stopped ? ['manual_stop'] : [],
-    activeRunId: stopped ? null : runId,
+    blocks: starting.stop ? ['manual_stop'] : [],
+    stopPending: !!starting.stop,
+    activeRunId: runId,
     queuedInputs: [],
     jobId,
-  })
+  }
+  deps.jobs?.set(threadTs, job)
+  await starting.stop?.(job)
 }
 
 /**
@@ -136,8 +136,8 @@ export async function openSandboxConversation(
   const starting = beginStart(deps.jobs, target.threadTs)
   try {
     const job = await deps.provider.startJob(request)
-    const stopped = endStart(deps.jobs, target.threadTs, starting)
-    await registerStarted(deps, { threadTs: target.threadTs, jobId: job.jobId, stopped }, progress)
+    endStart(deps.jobs, target.threadTs, starting)
+    await registerStarted(deps, target.threadTs, job.jobId, starting)
     const done = streamToProgress(deps, job.jobId, progress).then(() => {
       const current = deps.jobs?.get(target.threadTs)
       if (
@@ -152,7 +152,7 @@ export async function openSandboxConversation(
       ok: true,
       conversation: {
         jobId: job.jobId,
-        send: (text: string) => sendMessage(deps, job.jobId, text),
+        send: (text: string) => sendMessage(deps, job.jobId, target.threadTs, text),
         done,
       },
     }

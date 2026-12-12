@@ -22,6 +22,8 @@ export interface JobState {
   readonly queuedInputs: readonly string[]
   /** The sandbox provider job this thread runs; the target of a provider stop. */
   readonly jobId?: string
+  /** Revoked or withheld, but the provider has yet to confirm close. */
+  readonly stopPending?: boolean
 }
 
 /** The execution revoke operation (T-1), injected as a narrow contract dependency. */
@@ -53,7 +55,7 @@ export async function stopJob(job: JobState, deps: StopDeps): Promise<StopResult
   if (job.status !== 'open') {
     return { outcome: 'job_closed', job }
   }
-  if (job.blocks.includes('manual_stop')) {
+  if (job.blocks.includes('manual_stop') && !job.stopPending) {
     return { outcome: 'already_stopped', job }
   }
   if (job.activeRunId !== null) {
@@ -67,9 +69,9 @@ export async function stopJob(job: JobState, deps: StopDeps): Promise<StopResult
   }
   const stopped: JobState = {
     ...job,
-    status: job.status,
+    stopPending: false,
     activeRunId: null,
-    blocks: [...job.blocks, 'manual_stop'],
+    blocks: job.blocks.includes('manual_stop') ? job.blocks : [...job.blocks, 'manual_stop'],
     queuedInputs: job.queuedInputs,
   }
   return { outcome: 'stopped', job: stopped }
@@ -91,15 +93,14 @@ export function resumeJob(job: JobState): ResumeResult {
   }
 }
 
-/** A run being started: `stopped` is set when a `stop` arrives before startJob resolves. */
+/** Defer the stop confirmation until startup supplies the provider job id. */
 interface StartingRun {
-  stopped: boolean
+  stop?: (job: JobState) => Promise<void>
 }
 const starting = new WeakMap<object, Map<string, StartingRun>>()
 
-/** Mark a thread's run as starting (no-op without a job store). */
 export function beginStart(jobs: object | undefined, threadTs: string): StartingRun {
-  const run: StartingRun = { stopped: false }
+  const run: StartingRun = {}
   if (jobs === undefined) return run
   const map = starting.get(jobs) ?? new Map<string, StartingRun>()
   starting.set(jobs, map)
@@ -107,26 +108,11 @@ export function beginStart(jobs: object | undefined, threadTs: string): Starting
   return run
 }
 
-/** Clear the starting mark; true when a stop was received during startup. */
-export function endStart(jobs: object | undefined, threadTs: string, run: StartingRun): boolean {
+export function endStart(jobs: object | undefined, threadTs: string, run: StartingRun): void {
   const map = jobs === undefined ? undefined : starting.get(jobs)
   if (map?.get(threadTs) === run) map.delete(threadTs)
-  return run.stopped
 }
 
-/** Stop a thread's still-starting run: `stopped` the first time, `already_stopped` after; null if none. */
-export function stopStarting(jobs: object, threadTs: string): 'stopped' | 'already_stopped' | null {
-  const run = starting.get(jobs)?.get(threadTs)
-  if (run === undefined) return null
-  if (run.stopped) return 'already_stopped'
-  run.stopped = true
-  return 'stopped'
-}
-
-/** Resume a thread's still-starting run that was stopped: true when its stop was cleared. */
-export function resumeStarting(jobs: object, threadTs: string): boolean {
-  const run = starting.get(jobs)?.get(threadTs)
-  if (run === undefined || !run.stopped) return false
-  run.stopped = false
-  return true
+export function startingRun(jobs: object, threadTs: string): StartingRun | undefined {
+  return starting.get(jobs)?.get(threadTs)
 }
