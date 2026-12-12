@@ -27,7 +27,6 @@ describe('mention→reply flow contract', () => {
     runAllowlistMigration(db)
     const allowlist = new SqliteAllowlistStore(db)
     allowlist.add(config.channel.channelId, 'U_HUMAN', 'allowlist')
-    const rawEvents = new SqliteRawEventStore(db)
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
     const anthropic = scriptCoordinator({
@@ -44,8 +43,14 @@ describe('mention→reply flow contract', () => {
     const commands = { skills: { runnable: [refine], errors: [] }, executor }
     const deps = { config, allowlist, inputs, anthropic, publisher, backlog, logger, commands }
     const process = (event: SlackMessageEvent): Promise<void> => handleMention(deps, event)
-    const deliver = (event: SlackMessageEvent): Promise<void> =>
-      receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
+    const deliver = (event: SlackMessageEvent): Promise<void> => {
+      const rawEvents = new SqliteRawEventStore(db)
+      return receiveEvent(
+        { rawEvents, botUserId: config.slack.botUserId, process },
+        event,
+        async () => {},
+      )
+    }
     return { deliver, publisher, inputs, allowlist, anthropic, backlog, executor }
   }
 
@@ -133,6 +138,47 @@ describe('mention→reply flow contract', () => {
     await deliver({ ...event, eventId: 'Ev2', ts: '1700000000.000200' })
     expect(publisher.replies[1]?.text).toBe('the answer')
     expect(inputs.count()).toBe(1)
+  })
+
+  it('retries only the unsent refusal after a grant, even on concurrent redelivery', async () => {
+    const { deliver, allowlist, publisher, inputs, executor } = wire()
+    const event = makeMentionEvent({
+      userId: 'U2',
+      threadTs: '10.1',
+      text: '<@U_BOT> run refine: #21',
+    })
+    const publish = publisher.publishInThread.bind(publisher)
+    const unsent = Object.assign(new Error('before send'), { posted: false })
+    publisher.publishInThread = async () => {
+      throw unsent
+    }
+    await expect(deliver(event)).rejects.toThrow('before send')
+    allowlist.add(event.channelId, event.userId, 'allowlist')
+    await expect(deliver(event)).rejects.toThrow('before send')
+    publisher.publishInThread = publish
+    const retry = { ...event, threadTs: '20.2' }
+    await Promise.all([deliver(retry), deliver(retry)])
+    await deliver(event)
+    expect(publisher.replies).toEqual([
+      { channelId: event.channelId, threadTs: '10.1', text: refusal },
+    ])
+    expect(inputs.count()).toBe(0)
+    expect(executor.invocations).toEqual([])
+  })
+
+  it('leaves a refusal with unknown delivery status alone on retry', async () => {
+    const { deliver, publisher, inputs } = wire()
+    const event = makeMentionEvent({ userId: 'U2' })
+    const publish = publisher.publishInThread.bind(publisher)
+    publisher.publishInThread = async reply => {
+      await publish(reply)
+      throw new Error('response lost')
+    }
+    await expect(deliver(event)).rejects.toThrow('response lost')
+    publisher.publishInThread = publish
+    await deliver(event)
+    expect(publisher.replies).toHaveLength(1)
+    expect(inputs.count()).toBe(0)
   })
 
   it('keeps accepted input but refuses new messages after removal mid-thread', async () => {
