@@ -172,7 +172,14 @@ async function routeCommand(
   deps: MentionPipelineDeps,
   ctx: SkillCommandContext,
   prompt: string,
+  claim: () => boolean,
 ): Promise<boolean> {
+  // A command without a sandbox is acted on when its reply is dispatched.
+  const publisher: SlackPublisher = {
+    async publishInThread(reply) {
+      if (claim()) await deps.publisher.publishInThread(reply)
+    },
+  }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
       {
@@ -180,7 +187,7 @@ async function routeCommand(
         ...deps.commands,
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
         inputs: deps.inputs,
-        publisher: deps.publisher,
+        publisher,
         botName: deps.config.slack.botName,
         logger: deps.logger,
       },
@@ -195,7 +202,7 @@ async function routeCommand(
     await postStatus(
       {
         inputs: deps.inputs,
-        publisher: deps.publisher,
+        publisher,
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
       },
       ctx,
@@ -203,7 +210,7 @@ async function routeCommand(
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
+    await publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
   }
   return true
 }
@@ -276,6 +283,8 @@ async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Pro
   const threadTs = replyThreadTs(event)
   const key = { ...event, threadTs, messageTs: event.ts }
   const latest = () => deps.inputs.findByMessageTs(key)
+  let consumed = false
+  const claim = () => (consumed ||= deps.inputs.consume(event))
   const { botUserId } = deps.config.slack
   let live: { text: string } | undefined = event
   if (event.hasAttachments) {
@@ -290,7 +299,7 @@ async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Pro
     const prompt = stripMention(live.text, botUserId)
     const command = parseSkillCommand(prompt)
     if (!command) {
-      if (deps.runs && !deps.inputs.consume(event)) return
+      if (!claim()) return
       await processMention(deps, event, threadTs, prompt)
       break
     }
@@ -308,17 +317,15 @@ async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Pro
           reroute = true
           return false
         }
-        return deps.inputs.consume(event) ? argument : false
+        return claim() ? argument : false
       },
     }
-    await routeCommand(deps, ctx, prompt)
+    await routeCommand(deps, ctx, prompt, claim)
     if (!reroute) break
     // The old sandbox has stopped. Resolve the latest intent with fresh grants.
     live = latest()
   }
-  if (!live) return
-  deps.inputs.consume(event)
-  deps.inputs.complete(event)
+  if (consumed) deps.inputs.complete(event)
 }
 
 async function processMention(
