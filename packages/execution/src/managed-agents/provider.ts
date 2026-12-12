@@ -33,6 +33,7 @@ interface JobState {
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
   status: SandboxJobStatus | undefined
+  close: Promise<void> | undefined
   terminal: boolean
 }
 
@@ -63,6 +64,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       status: undefined,
+      close: undefined,
       terminal: false,
     }
     this.jobs.set(session.sessionId, state)
@@ -81,7 +83,13 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   async stop(jobId: string): Promise<void> {
-    await this.deps.sdk.closeSession(this.require(jobId).sessionId)
+    const state = this.require(jobId)
+    // Share an in-flight or acknowledged close with stream recovery.
+    state.close ??= this.deps.sdk.closeSession(state.sessionId).catch(error => {
+      state.close = undefined
+      throw error
+    })
+    await state.close
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -98,12 +106,20 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         if (state.terminal) break
       }
     } catch {
-      this.markTerminal(state, 'failed')
-    } finally {
-      // A stream that ends without a terminal event is a dropped session (edge case).
-      this.markTerminal(state, 'failed')
-      state.events.end()
+      // Transport loss and early EOF both leave the remote session uncertain.
     }
+    // Keep the run counted until the SDK confirms closure.
+    let delay = 1000
+    while (!state.terminal) {
+      try {
+        await this.stop(jobId)
+        this.markTerminal(state, 'failed')
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, delay).unref())
+        delay = Math.min(delay * 2, 30000)
+      }
+    }
+    state.events.end()
   }
 
   private translate(jobId: string, state: JobState, event: ManagedAgentsEvent): void {
