@@ -54,11 +54,13 @@ describe('queued job whose start fails is not silently dropped (r0-1)', () => {
     expect(admission.queuedCount()).toBe(0)
   })
 
-  it('C1 immediate-start path still propagates the executor error to its caller', async () => {
+  it('r2-6 gives an immediate failure the same safe error without a queued notice', async () => {
     const g = wire()
     const out = g.admission.submit({ ref: 'z', kind: 'skill', payload: skillJob('T9', 'y') })
     if (out.kind !== 'started') throw new Error('expected started')
-    await expect(out.done).rejects.toThrow('docker down')
+    await out.done
+    expect(textsOf(g.publisher, 'T9')).toEqual([expect.stringContaining("couldn't")])
+    expect(textsOf(g.publisher, 'T9')[0]).not.toContain('docker down')
   })
 
   it('C2 queued job that succeeds gets "started" then its answer and no error reply', async () => {

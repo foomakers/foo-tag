@@ -2,7 +2,7 @@ import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { presentError, SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
@@ -89,6 +89,34 @@ it('r1-1 refuses legacy runnable commands without shared admission', async () =>
 })
 
 describe('pending (unprocessed) input count (r1-4)', () => {
+  it('r2-6 completes the input only after an immediate open error reaches its thread', async () => {
+    const executor = new FakeSkillExecutor(() => {
+      throw new Error('private provider details')
+    })
+    const { deps, publisher } = setup('answerable', { commands: wired(executor) })
+    const event = mention('E1', '<@U_BOT> run refine: story 1')
+    const sent = Promise.withResolvers<void>()
+    const original = publisher.publishInThread.bind(publisher)
+    publisher.publishInThread = async reply => {
+      await sent.promise
+      await original(reply)
+    }
+    const done = handleMention(deps, event)
+    const pending = () => deps.inputs.pendingCount(event.channelId, T)
+    const settled = Promise.allSettled([done])
+    await new Promise(resolve => setImmediate(resolve))
+    expect(pending()).toBe(1)
+    sent.resolve()
+    await settled
+    await handleMention(deps, event)
+    expect(publisher.replies).toEqual([
+      { channelId: event.channelId, threadTs: T, text: presentError('tagbot') },
+    ])
+    expect(executor.invocations).toHaveLength(1)
+    expect(pending()).toBe(0)
+    await expect(done).resolves.toBeUndefined()
+  })
+
   it('r2-g3-w1: an answered mention is not pending when status follows in the thread', async () => {
     const { deps, publisher } = setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> what does this repo do?'))
