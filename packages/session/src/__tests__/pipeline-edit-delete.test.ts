@@ -1,12 +1,13 @@
 import { describe, it, expect, vi } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { receiveChange, SqliteRawEventStore, type SlackMessageChange } from '@learnn/slack'
 import { handleMention, handleMessageChange, type MentionPipelineDeps } from '../pipeline.js'
-import { scriptCoordinator } from '../test-utils/index.js'
+import { ThreadRuns } from '../next-run-input.js'
+import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
 
 const TS = '10.000002'
 const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
@@ -57,7 +58,62 @@ function setup() {
   return { deps, publisher, register, texts, db }
 }
 
+describe.each(['edited', 'deleted'] as const)('in-flight message %s', kind => {
+  it.each(['status', 'skills', 'run missing: test', 'question'])(
+    'freezes "%s" before the reply and marks it processed only after publication',
+    async text => {
+      const { deps, publisher, db } = setup()
+      if (text !== 'question') deps.runs = new ThreadRuns(new SqlitePendingInputs(db))
+      if (text !== 'status') {
+        deps.commands = { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() }
+      }
+      const posting = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      deps.publisher = {
+        async publishInThread(reply) {
+          await publisher.publishInThread(reply)
+          if (publisher.replies.length === 1) {
+            posting.resolve()
+            await release.promise
+          }
+        },
+      }
+      const row = () =>
+        db.prepare('SELECT text, consumed_at, revoked_at, processed FROM inputs').get()
+      const run = handleMention(deps, makeMentionEvent({ ts: TS, threadTs: '10.000001', text }))
+      await posting.promise
+      const before = row()
+      await handleMessageChange(deps, change({ kind }))
+      release.resolve()
+      await run
+      expect.soft(before).toMatchObject({ text, consumed_at: expect.any(String), processed: 0 })
+      expect.soft(row()).toMatchObject({
+        text,
+        consumed_at: expect.any(String),
+        revoked_at: kind === 'deleted' ? expect.any(String) : null,
+        processed: 1,
+      })
+      const notices = publisher.replies.slice(1).map(reply => reply.text)
+      expect(notices).toEqual(
+        kind === 'edited' ? [expect.stringMatching(/already acted on.*redo/)] : [],
+      )
+    },
+  )
+})
+
 describe('edits and deletions in the pipeline', () => {
+  it('freezes a standalone input when triage receives it', async () => {
+    const { deps, publisher, texts } = setup()
+    const run = handleMention(
+      deps,
+      makeMentionEvent({ ts: TS, threadTs: '10.000001', text: 'one' }),
+    )
+    await handleMessageChange(deps, change({ text: 'two' }))
+    await run
+    expect(texts()).toEqual(['one'])
+    expect(publisher.replies[0]?.text).toContain('already acted on')
+  })
+
   it('pending edit replaces silently; pending delete removes', async () => {
     const { deps, publisher, register, texts } = setup()
     register()

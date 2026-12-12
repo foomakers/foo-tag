@@ -63,13 +63,27 @@ describe('input lifecycle through the session (AC-3, AC-4)', () => {
     expect(inputs.leaseConversation(conv).map(i => i.eventId)).toEqual(['E2'])
   })
 
-  it('a crash mid-run leaves the input leased; recovery re-leases it once', async () => {
-    const { deps, inputs } = setup()
+  it('a crash during the attachment notice leaves the input leased for one recovery', async () => {
+    const { deps, inputs, anthropic } = setup()
     deps.publisher.publishInThread = () => Promise.reject(new Error('boom'))
-    await expect(handleMention(deps, mention('UA', '10.000001', 'one', 'E1'))).rejects.toThrow()
+    const event = { ...mention('UA', '10.000001', 'one', 'E1'), hasAttachments: true }
+    await expect(handleMention(deps, event)).rejects.toThrow('boom')
+    expect(anthropic.prompts).toEqual([])
     expect(inputs.leaseConversation(conv)).toEqual([])
     expect(inputs.recoverLeased()).toBe(1)
     expect(inputs.leaseConversation(conv).map(i => i.eventId)).toEqual(['E1'])
     expect(inputs.leaseConversation(conv)).toEqual([])
+  })
+
+  it('keeps a failed post unprocessed without redelivering the input to the model', async () => {
+    const { deps, inputs, anthropic } = setup()
+    deps.publisher.publishInThread = () => Promise.reject(new Error('boom'))
+    const event = mention('UA', '10.000001', 'one', 'E1')
+    await expect(handleMention(deps, event)).rejects.toThrow('boom')
+    expect(anthropic.prompts).toHaveLength(2)
+    expect(inputs.pendingCount(conv.channelId, conv.threadTs)).toBe(1)
+    expect(inputs.recoverLeased()).toBe(0)
+    expect(inputs.leaseConversation(conv)).toEqual([])
+    expect(inputs.edit({ ...conv, messageTs: event.ts, userId: 'UA' }, 'new')).toBe('acted-on')
   })
 })
