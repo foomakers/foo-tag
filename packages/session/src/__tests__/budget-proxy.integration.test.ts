@@ -132,6 +132,48 @@ it('forwards two generations then refuses the third against the same run budget'
   expect(status().used.run).toBe(26)
 })
 
+it('rechecks the run balance after the other request on this lease settles', async () => {
+  const stream = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = stream.writable.getWriter()
+  const counted = Promise.withResolvers<void>()
+  let requests = 0
+  let generations = 0
+  const { db, post, status } = await setup(
+    () =>
+      ++generations === 1
+        ? new Response(stream.readable, { headers: { 'content-type': 'text/event-stream' } })
+        : Response.json({ usage: { input_tokens: 10, output_tokens: 5 } }),
+    () => {
+      if (++requests === 2) counted.resolve()
+      return Response.json({ input_tokens: 10 })
+    },
+  )
+  setLimit(db, 'run', 20)
+  const first = post({ ...body, stream: true })
+  await writer.write(
+    Buffer.from('data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}\n\n'),
+  )
+  const response = await first
+  expect(response.statusCode).toBe(200)
+  const wire = text(response)
+  const second = post()
+  await counted.promise
+  await new Promise(resolve => setImmediate(resolve))
+  expect.soft(generations).toBe(1)
+  await writer.write(
+    Buffer.from(
+      'data: {"type":"message_delta","usage":{"output_tokens":5}}\n\ndata: {"type":"message_stop"}\n\n',
+    ),
+  )
+  const next = await second
+  await text(next)
+  await writer.close()
+  await wire
+  expect.soft(next.statusCode).toBe(403)
+  expect(status().used).toEqual({ run: 20, job: 20, day: 20 })
+  expect(status().blocks).toMatchObject([{ scope: 'run:run1' }])
+})
+
 it('blocks one micro-dollar over using the service count, without generating or charging', async () => {
   const { db, post, paths, status } = await setup()
   setLimit(db, 'job', 19)

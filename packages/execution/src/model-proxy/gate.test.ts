@@ -109,6 +109,39 @@ it('refuses a blocked request without forwarding or recording usage', async () =
   expect(forward).not.toHaveBeenCalled()
   expect(record).not.toHaveBeenCalled()
 })
+
+it('holds one lease until JSON accounting and lets a separate lease proceed', async () => {
+  const { gate, request, check, forward, record } = setup()
+  const signal = new AbortController().signal
+  forward.mockResolvedValueOnce(Response.json({ usage: { input_tokens: 2, output_tokens: 1 } }))
+  const first = await gate(request, signal)
+  const second = gate(request, signal)
+  const other = setup()
+  expect((await other.gate(other.request, signal)).status).toBe(200)
+  await first.json()
+  expect((await second).status).toBe(200)
+  expect(record.mock.invocationCallOrder[0]).toBeLessThan(check.mock.invocationCallOrder[1]!)
+})
+
+it('skips a cancelled waiter and releases the lease on failure or cancellation', async () => {
+  const { gate, request, forward } = setup()
+  const signal = new AbortController().signal
+  const stalled = new ReadableStream()
+  forward.mockResolvedValueOnce(
+    new Response(stalled, { headers: { 'content-type': 'text/event-stream' } }),
+  )
+  const first = await gate(request, signal)
+  const waiting = new AbortController()
+  const second = gate(request, waiting.signal)
+  await new Promise(resolve => setImmediate(resolve))
+  waiting.abort()
+  await first.body!.cancel()
+  await expect(second).rejects.toMatchObject({ name: 'AbortError' })
+  forward.mockRejectedValueOnce(new Error('offline'))
+  expect((await gate(request, signal)).status).toBe(502)
+  expect((await gate(request, signal)).status).toBe(200)
+  expect(forward).toHaveBeenCalledTimes(3)
+})
 it('returns a generic failure without recording usage when the upstream rejects', async () => {
   const { gate, request, check, forward, record } = setup()
   forward.mockRejectedValueOnce(Error('private upstream detail'))
