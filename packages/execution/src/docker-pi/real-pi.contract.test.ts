@@ -1,6 +1,9 @@
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import Database from 'better-sqlite3'
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { createModelProxy } from '../model-proxy/run.js'
 import { modelCommand } from '../model-proxy/command.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
@@ -11,6 +14,29 @@ import { PiRpcAdapter } from './pi-rpc-adapter.js'
 // PI_SOCKET_ROOT must be on a filesystem Docker can bind-mount as a Unix socket.
 const enabled = process.env['PI_REAL_CONTRACT'] === '1'
 const model = 'claude-sonnet-4-6'
+const marker = randomUUID()
+
+function inspectSandbox(id: string, plant = false) {
+  const probe = readFileSync(new URL('./__tests__/inspect-sandbox.mjs', import.meta.url), 'utf8')
+  const control = marker + '-planted'
+  const args = [
+    'exec',
+    '-i',
+    ...(plant ? ['--env', 'CONTROL=' + control] : []),
+    id,
+    'node',
+    '--input-type=module',
+    '-e',
+    probe,
+    '--',
+    ...(plant ? [control] : []),
+  ]
+  // The inspector receives only the random prefix of the synthetic key.
+  return JSON.parse(
+    execFileSync('docker', args, { input: marker, encoding: 'utf8', timeout: 30000 }),
+  )
+}
+
 function anthropicStream() {
   const events = [
     {
@@ -46,14 +72,21 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
   it('settles one turn through the service socket under the isolation profile', async () => {
     const lifecycle = new DockerLifecycle(new NodeDockerRuntime())
     const db = new Database(':memory:')
-    const transport = vi.fn(anthropicStream)
+    const apiKey = marker + '-' + randomUUID()
+    const requests: { url: string; authorized: boolean }[] = []
     const proxy = createModelProxy({
       db,
       socketRoot: process.env['PI_SOCKET_ROOT'] ?? tmpdir(),
-      apiKey: 'contract-fixture',
+      apiKey,
       model,
       ttlMs: 120000,
-      transport,
+      transport: async (url, init) => {
+        requests.push({
+          url: String(url),
+          authorized: new Headers(init?.headers).get('authorization') === 'Bearer ' + apiKey,
+        })
+        return anthropicStream()
+      },
     })
     const lease = await proxy.open()
     let id: string | undefined
@@ -82,10 +115,19 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
       expect(kinds.at(-1)).toBe('settled')
       expect(settled?.aborted).toBe(false)
       expect(output.join('')).toBe('socket reply')
-      expect(transport).toHaveBeenCalledTimes(1)
+      expect(requests).toEqual([
+        { url: 'https://api.anthropic.com/v1/messages?beta=true', authorized: true },
+      ])
       expect(db.prepare('SELECT job,outcome FROM model_proxy_audit').all()).toEqual([
         { job: id, outcome: 'forward' },
       ])
+      expect(inspectSandbox(id)).toEqual({
+        pi: true,
+        leaks: [],
+        sockets: [lease.socket.containerPath],
+        interfaces: ['lo'],
+      })
+      expect(inspectSandbox(id, true).leaks).toEqual(['argv', 'env', 'file'])
     } finally {
       if (id) await lifecycle.stop(id)
       await lease.close()
