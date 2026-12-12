@@ -55,18 +55,33 @@ async function streamToProgress(
   startedMs: number,
 ): Promise<void> {
   let firstOutput = true
+  let deliveryFailed = false
   for await (const event of deps.provider.events(jobId)) {
-    if (event.type === 'output') {
+    if (event.type !== 'output' || deliveryFailed) continue
+    try {
       await progress.append(event.text)
-      if (firstOutput) deps.timings?.capture(jobId, 'progress', startedMs)
-      firstOutput = false
+    } catch {
+      // A rejected post may already be visible. Drain the session without posting again.
+      deliveryFailed = true
+      deps.logger.warn({ event: 'sandbox.progress.unavailable', jobId }, 'progress delivery failed')
+      continue
     }
+    if (firstOutput) deps.timings?.capture(jobId, 'progress', startedMs)
+    firstOutput = false
   }
+  await finishConversation(deps, jobId, deliveryFailed ? undefined : progress)
+}
+
+async function finishConversation(
+  deps: SandboxConversationDeps,
+  jobId: string,
+  progress: CoalescedProgress | undefined,
+): Promise<void> {
   const result = await deps.provider.result(jobId)
   if (result.status === 'completed') deps.activity?.completeJob(jobId)
   if (result.status === 'failed') {
     deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
-    await progress.note(presentStreamInterrupted())
+    await progress?.note(presentStreamInterrupted())
   }
 }
 
