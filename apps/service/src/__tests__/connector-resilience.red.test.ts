@@ -2,6 +2,8 @@ import type { Db } from '@learnn/shared'
 import { readPilotActivity } from '@learnn/session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// Mock exception: main opens a private in-memory database on import. Capture
+// its real connection to check replay credits and close it after each test.
 let db: Db
 vi.mock('@learnn/shared', async importOriginal => {
   const shared = await importOriginal<typeof import('@learnn/shared')>()

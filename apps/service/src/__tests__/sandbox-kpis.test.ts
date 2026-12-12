@@ -1,22 +1,25 @@
-import { readCollaborativeRefinements } from '@learnn/collaboration'
+import { readCollaborativeRefinements, type ProgressTarget } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Db } from '@learnn/shared'
 import type { SlackMessageEvent, ThreadReply } from '@learnn/slack'
 import { readPilotActivity, readTimings } from '@learnn/session'
+import { FakeAnthropicClient } from '@learnn/session/test-utils'
 
-const complete = vi.hoisted(() => vi.fn())
+// Mock exception: importing main constructs its own coordinator. Substitute only
+// the client constructor so the real triage path runs without a model call.
+let verdict: string
+const coordinator = new FakeAnthropicClient(() => verdict)
 vi.mock('@learnn/session', async importOriginal => ({
   ...(await importOriginal<typeof import('@learnn/session')>()),
   RealAnthropicClient: class {
-    complete = complete
+    complete = coordinator.complete.bind(coordinator)
   },
 }))
 
 let db: Db
 let dispatch: (event: SlackMessageEvent) => Promise<void>
 const replies: ThreadReply[] = []
-const open = vi.fn(async () => 'anchor')
-const update = vi.fn()
+const progress: ThreadReply[] = []
 const sessions: unknown[] = []
 let output = 'done'
 let tracker = 'GitHub Projects'
@@ -30,11 +33,15 @@ const adoption = '.pair/adoption/tech/way-of-working.md'
 const commit = 'a'.repeat(40)
 const manifest = '.agents/skills/refine/SKILL.md'
 
+// Mock exception: main owns a private SQLite connection. Capture that same
+// handle for assertions and teardown while retaining the real migrations.
 vi.mock('@learnn/shared', async importOriginal => {
   const shared = await importOriginal<typeof import('@learnn/shared')>()
   return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
 })
 
+// Mock exception: main starts Socket Mode on import. Intercept app creation
+// to deliver events to the production callback without connecting to Slack.
 vi.mock('@learnn/slack', async importOriginal => ({
   ...(await importOriginal<typeof import('@learnn/slack')>()),
   createSlackApp: (deps: { process: typeof dispatch }) => {
@@ -42,7 +49,13 @@ vi.mock('@learnn/slack', async importOriginal => ({
     return {
       app: { start: async () => {} },
       publisher: { publishInThread: async (reply: ThreadReply) => replies.push(reply) },
-      progress: { open, update },
+      progress: {
+        open: async (target: ProgressTarget, text: string) => {
+          progress.push({ ...target, text })
+          return 'anchor'
+        },
+        update: async () => {},
+      },
     }
   },
 }))
@@ -170,14 +183,13 @@ beforeEach(async () => {
   }))
     vi.stubEnv(key, value)
   vi.stubGlobal('fetch', transport)
-  complete.mockResolvedValue('{"verdict":"needs-sandbox","confidence":"high"}')
+  verdict = '{"verdict":"needs-sandbox","confidence":"high"}'
+  coordinator.prompts.length = progress.length = 0
   await import('../main.js')
 })
 
 afterEach(() => {
   db.close()
-  vi.restoreAllMocks()
-  vi.clearAllMocks()
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -224,7 +236,7 @@ it('runs a validated repository skill at the recorded commit and counts it once'
   expect(messages[0]).toContain(manifest)
   expect(readTimings(db).map(t => t.kind)).toContain('ready')
   expect(replies[0]?.text).toContain('done')
-  expect(complete).not.toHaveBeenCalled()
+  expect(coordinator.prompts).toEqual([])
 })
 
 it('streams a triaged sandbox run and measures first visible progress', async () => {
@@ -232,11 +244,11 @@ it('streams a triaged sandbox run and measures first visible progress', async ()
   expect(messages).toEqual(['fix the build'])
   expect(readPilotActivity(db)).toMatchObject({ jobs: 1, skills: 0, answers: 0 })
   expect(readTimings(db).map(t => t.kind)).toEqual(['ready', 'progress'])
-  expect(open).toHaveBeenCalledWith({ channelId: 'C1', threadTs: '1700000000.0' }, 'done')
+  expect(progress).toEqual([{ channelId: 'C1', threadTs: '1700000000.0', text: 'done' }])
 })
 
 it('defers uncertain triage and refuses unknown skills without opening a session', async () => {
-  complete.mockResolvedValue('invalid')
+  verdict = 'invalid'
   await say('something')
   await say('run missing: #7', 'E2')
   expect(sessions).toEqual([])
@@ -305,7 +317,7 @@ it.each(['run refine: #7', 'fix the build'])(
     await say(text, 'ED', 'U3')
     expect(db.prepare('SELECT count(*) FROM inputs').pluck().get()).toBe(0)
     expect(sessions).toEqual([])
-    expect(complete).not.toHaveBeenCalled()
+    expect(coordinator.prompts).toEqual([])
     expect(replies[0]?.text).toMatch(/autorizzat/i)
   },
 )
