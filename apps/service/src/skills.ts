@@ -15,6 +15,7 @@ import {
 import {
   parseRepo,
   readQueuedJobs,
+  restoreRefusals,
   SandboxSkillExecutor,
   startSkillAdmission,
   type SkillExecutor,
@@ -84,7 +85,10 @@ export async function startCommands(
   // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
   if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
     const queued = readQueuedJobs(db, true)
-    if (queued.available && queued.value === 0) return { tracker }
+    if (queued.available && queued.value === 0) {
+      restoreRefusals(deps)
+      return { tracker }
+    }
   }
   const { skills, executor } = runtime ?? (await repositoryRuntime(config))
   const admission = startSkillAdmission({

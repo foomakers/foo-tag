@@ -48,18 +48,28 @@ async function retryBusy<T>(write: () => T): Promise<T> {
 
 // A crash during open or a locked acknowledgment must never turn this attempt
 // back into queued work. Move it out of the replayable set before calling out.
-function markOpening(db: Db, seq: number): Promise<boolean> {
+async function markOpening(
+  db: Db,
+  seq: number,
+  check: () => (() => void) | undefined,
+): Promise<boolean> {
   const move = db.transaction(() => {
-    const moved = db
-      .prepare(
-        `INSERT INTO unconfirmed_starts (job_ref, payload)
-       SELECT job_ref, payload FROM starting_jobs WHERE seq = ?`,
-      )
-      .run(seq)
-    db.prepare('DELETE FROM starting_jobs WHERE seq = ?').run(seq)
-    return moved.changes === 1
+    const row = db
+      .prepare('DELETE FROM starting_jobs WHERE seq = ? RETURNING job_ref, payload')
+      .get(seq) as { job_ref: string; payload: string } | undefined
+    if (!row) return false
+    const notify = check()
+    if (notify) return notify
+    db.prepare('INSERT INTO unconfirmed_starts (job_ref, payload) VALUES (?, ?)').run(
+      row.job_ref,
+      row.payload,
+    )
+    return true
   })
-  return retryBusy(move.immediate)
+  const result = await retryBusy(move.immediate)
+  if (typeof result === 'boolean') return result
+  result()
+  return false
 }
 
 export interface AdmissionDeps<P> {
@@ -75,6 +85,11 @@ export interface AdmissionDeps<P> {
   ) => Promise<void>
   /** Report a capacity refusal to a caller that already received a queue position. */
   readonly onRefused?: (payload: P) => Promise<void>
+  /** Persist any refusal in the dequeue transaction. Deliver only after commit. */
+  readonly recordRefusal?: (
+    job: { ref: string; payload: P },
+    atCapacity: boolean,
+  ) => (() => void) | undefined
   readonly logger?: Logger
   readonly cap?: number
 }
@@ -162,7 +177,7 @@ export class Admission<P> {
   }
 
   private handoff(): boolean {
-    const { db, tracker } = this.deps
+    const { db, tracker, recordRefusal } = this.deps
     let committed = false
     committed = db
       .transaction(() => {
@@ -179,7 +194,7 @@ export class Admission<P> {
           committed: ready,
           async deferStart() {
             deferred = true
-            return (await ready) && markOpening(db, row.seq)
+            return (await ready) && markOpening(db, row.seq, () => recordRefusal?.(job, false))
           },
           async acknowledge() {
             if (!deferred) return
@@ -191,7 +206,7 @@ export class Admission<P> {
         }
         const done = this.hasResources()
           ? this.launch(job, tracker.begin('skill'), claim)
-          : ready.then(ok => (ok ? this.refuse(job) : undefined))
+          : this.refuse(job, ready)
         done.catch((err: unknown) => {
           const logger = this.deps.logger ?? createLogger()
           logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
@@ -239,10 +254,15 @@ export class Admission<P> {
     )
   }
 
-  private refuse(job: { ref: string; payload: P }): void | Promise<void> {
-    if (this.deps.onRefused) return this.deps.onRefused(job.payload)
-    const logger = this.deps.logger ?? createLogger()
-    logger.warn({ jobRef: job.ref }, 'queued job refused at capacity')
+  private refuse(job: { ref: string; payload: P }, committed: Promise<boolean>): Promise<void> {
+    const notify = this.deps.recordRefusal?.(job, true)
+    return committed.then(ok => {
+      if (!ok) return
+      if (notify) return notify()
+      if (this.deps.onRefused) return this.deps.onRefused(job.payload)
+      const logger = this.deps.logger ?? createLogger()
+      logger.warn({ jobRef: job.ref }, 'queued job refused at capacity')
+    })
   }
 
   private positionOf(seq: number): number {

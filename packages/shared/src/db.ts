@@ -53,6 +53,13 @@ export const MIGRATIONS: readonly string[] = [
      job_ref TEXT PRIMARY KEY,
      payload TEXT NOT NULL
    )`,
+  // Refused jobs are never executable again. Only the thread reply needs delivery.
+  `CREATE TABLE IF NOT EXISTS pending_refusals (
+     job_ref TEXT PRIMARY KEY,
+     channel_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     text TEXT NOT NULL
+   )`,
   // The single scheduler publishes its live skill-slot count for read-only clients.
   `CREATE TABLE IF NOT EXISTS admission_status (
      id INTEGER PRIMARY KEY CHECK (id = 1),

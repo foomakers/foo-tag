@@ -24,6 +24,7 @@ export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.j
 export {
   handleSkillCommand,
   startSkillAdmission,
+  restoreRefusals,
   runSkillJob,
   type SkillJob,
   SandboxSkillExecutor,

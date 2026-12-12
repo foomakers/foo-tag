@@ -8,7 +8,7 @@
  */
 import type { AppConfig, Db, Logger } from '@learnn/shared'
 import { RunTracker, type SandboxProvider, type SkillSet } from '@learnn/execution'
-import type { SlackPublisher } from '@learnn/slack'
+import type { SlackPublisher, ThreadReply } from '@learnn/slack'
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -121,6 +121,38 @@ function queuedRefusal(
   return connectorBlock(deps, skill)
 }
 
+type RefusalDeps = Pick<SkillAdmissionDeps, 'db' | 'publisher' | 'logger'>
+
+/** Retry the reply independently of skill slots, including after a service restart. */
+async function deliverRefusal(deps: RefusalDeps, ref: string, reply: ThreadReply): Promise<void> {
+  let posted = false
+  let delay = 1000
+  while (deps.db.open) {
+    try {
+      if (!posted) {
+        await post(deps, reply, reply.text)
+        posted = true
+      }
+      deps.db.prepare('DELETE FROM pending_refusals WHERE job_ref = ?').run(ref)
+      return
+    } catch (err) {
+      if (!deps.db.open) return
+      deps.logger.warn({ jobRef: ref, err }, 'retrying queued refusal')
+      await new Promise(resolve => setTimeout(resolve, delay).unref())
+      delay = Math.min(delay * 2, 30000)
+    }
+  }
+}
+
+export function restoreRefusals(deps: RefusalDeps): void {
+  const rows = deps.db
+    .prepare(
+      'SELECT job_ref, channel_id AS channelId, thread_ts AS threadTs, text FROM pending_refusals',
+    )
+    .all() as (ThreadReply & { job_ref: string })[]
+  for (const row of rows) void deliverRefusal(deps, row.job_ref, row)
+}
+
 /** One scheduler per service, restored before accepting new mentions. */
 export function startSkillAdmission(
   deps: SkillAdmissionDeps,
@@ -135,17 +167,24 @@ export function startSkillAdmission(
     logger: deps.logger,
     start: async (job, queued, claim) => {
       if (claim && !(await claim.deferStart())) return
-      const started = claim?.acknowledge
-      const refusal = queued && queuedRefusal(current, job.payload)
-      if (refusal) {
-        await started?.()
-        await job.finish?.()
-        return post(deps, job.payload, refusal)
-      }
-      await runSkillJob(deps, job.payload, queued, { started, finish: job.finish })
+      await runSkillJob(deps, job.payload, queued, {
+        started: claim?.acknowledge,
+        finish: job.finish,
+      })
     },
-    onRefused: job => post(deps, job, presentAtCapacity()),
+    recordRefusal: ({ ref, payload }, atCapacity) => {
+      const text = atCapacity ? presentAtCapacity() : queuedRefusal(current, payload)
+      if (!text) return
+      const { channelId, threadTs } = payload
+      deps.db
+        .prepare(
+          'INSERT INTO pending_refusals (job_ref, channel_id, thread_ts, text) VALUES (?, ?, ?, ?)',
+        )
+        .run(ref, channelId, threadTs, text)
+      return () => void deliverRefusal(deps, ref, { channelId, threadTs, text })
+    },
   })
+  restoreRefusals(deps)
   admission.drain()
   return admission
 }
@@ -361,7 +400,7 @@ const pendingPosts = new WeakMap<SlackPublisher, Map<string, Promise<void>>>()
 
 async function post(
   deps: Pick<SkillCommandDeps, 'publisher'>,
-  ctx: SkillCommandContext,
+  ctx: Pick<SkillCommandContext, 'channelId' | 'threadTs'>,
   text: string,
 ): Promise<void> {
   const { publisher } = deps
