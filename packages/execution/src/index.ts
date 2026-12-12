@@ -35,6 +35,7 @@ export {
   type SandboxResult,
   type StartJobRequest,
 } from './sandbox-provider.js'
+export { RunTracker, type RunKind, type RunCounts as ActiveRunCounts } from './run-tracker.js'
 export {
   createProviderResolver,
   resolveProviderName,
@@ -124,4 +125,3 @@ export {
   splitLines,
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
-export { RunTracker, type RunKind, type RunCounts as ActiveRunCounts } from './run-tracker.js'
