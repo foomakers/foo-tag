@@ -16,6 +16,25 @@ const promptFields = new Set([
   'speed',
 ])
 
+/** count_tokens is an estimate. Only a fixed model's input window bounds a paid prompt. */
+export async function anthropicInputBound(
+  client: Anthropic,
+  model: string,
+  estimate: number,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  if (!Number.isSafeInteger(estimate) || estimate < 0) return null
+  try {
+    const info = await client.models.retrieve(model, {}, { signal })
+    const limit = info.max_input_tokens
+    if (info.id !== model || limit === null || !Number.isSafeInteger(limit)) return null
+    return limit > 0 && limit >= estimate ? limit : null
+  } catch {
+    signal?.throwIfAborted()
+    return null
+  }
+}
+
 export function anthropicForwarder(apiKey: string, transport?: typeof fetch) {
   if (!apiKey.trim()) throw new Error('model proxy requires a service API key')
   const client = new Anthropic({
@@ -44,6 +63,8 @@ export function anthropicForwarder(apiKey: string, transport?: typeof fetch) {
     })
     return result.input_tokens
   }
+  forward.inputBound = (model: string, estimate: number, signal: AbortSignal) =>
+    anthropicInputBound(client, model, estimate, signal)
   return forward
 }
 

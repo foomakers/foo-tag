@@ -6,7 +6,10 @@ import type { ModelRequest } from './server.js'
 type Call = { jobId: string; runId: string; model: string }
 
 export interface BudgetContract {
-  check(request: Call & { promptTokens: number; maxOutputTokens: number }): { allowed: boolean }
+  requiresInputBound(model: string): boolean
+  check(request: Call & { promptTokens: number | null; maxOutputTokens: number }): {
+    allowed: boolean
+  }
   record(usage: Call & { inputTokens: number; outputTokens: number }): void
 }
 
@@ -16,6 +19,7 @@ interface GateOptions {
   model: string
   budget: BudgetContract
   countTokens(body: object, beta: string | undefined, signal: AbortSignal): Promise<number>
+  inputBound(model: string, estimate: number, signal: AbortSignal): Promise<number | null>
   audit(row: ProxyCallMetadata): void
   forward(body: object, beta: string | undefined, signal: AbortSignal): Promise<Response>
   now(): number
@@ -27,7 +31,7 @@ export function modelGate(options: GateOptions) {
   return async (request: ModelRequest, signal: AbortSignal): Promise<Response> => {
     const { method, bytes } = request
     const timestamp = options.now()
-    const messages = request.path === '/v1/messages' || request.path === '/v1/messages?beta=true'
+    const messages = isMessagesPath(request.path)
     const audit = (outcome: ProxyCallMetadata['outcome']) =>
       options.audit({
         ...context,
@@ -45,14 +49,16 @@ export function modelGate(options: GateOptions) {
     const parsed = validateRequest(request, model, messages)
     if (parsed.error) return refuse(parsed.error, parsed.status)
     const { body, beta } = parsed
-    let promptTokens: number
+    let promptTokens: number | null
     try {
-      promptTokens = await options.countTokens(body, beta, signal)
+      const estimate = await options.countTokens(body, beta, signal)
+      if (!Number.isSafeInteger(estimate) || estimate < 0) return refuse('refused-budget', 502)
+      promptTokens = budget.requiresInputBound(model)
+        ? await options.inputBound(model, estimate, signal)
+        : estimate
     } catch {
       return refuse('refused-budget', 502)
     }
-    if (!Number.isSafeInteger(promptTokens) || promptTokens < 0)
-      return refuse('refused-budget', 502)
     if (!cap.validate(request.token, context, options.now()))
       return refuse('rejected-capability', 403)
     if (!budget.check({ ...call, promptTokens, maxOutputTokens: body.max_tokens }).allowed)
@@ -65,6 +71,10 @@ export function modelGate(options: GateOptions) {
       return new Response(null, { status: 502 })
     }
   }
+}
+
+function isMessagesPath(path: string) {
+  return path === '/v1/messages' || path === '/v1/messages?beta=true'
 }
 
 function validateRequest({ method, body, beta }: ModelRequest, model: string, messages: boolean) {

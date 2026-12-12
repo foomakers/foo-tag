@@ -8,7 +8,8 @@ export interface BudgetRequest {
   readonly runId: string
   readonly jobId: string
   readonly model: string
-  readonly promptTokens: number
+  /** Upper bound for capped input spend, or null if unavailable. */
+  readonly promptTokens: number | null
   readonly maxOutputTokens: number
 }
 
@@ -23,8 +24,7 @@ export interface BudgetUsage {
 export interface BudgetBlock {
   readonly id: number
   readonly type: 'budget'
-  /** The limit that bound, or `tariff` for an unpriced model. */
-  readonly binding: LimitScope | 'tariff'
+  readonly binding: LimitScope | 'tariff' | 'input'
   readonly reason: string
 }
 
@@ -34,6 +34,7 @@ export type BudgetDecision =
 
 /** The Budget Control contract consumed by the model proxy. */
 export interface Budget {
+  requiresInputBound(model: string): boolean
   check(request: BudgetRequest): BudgetDecision
   record(usage: BudgetUsage): number
 }
@@ -92,14 +93,15 @@ export function managedBudgetBlock(db: Db, runId: string): BudgetBlock | undefin
   })()
 }
 
-export function createBudget(deps: BudgetDeps): Budget {
-  const { db } = deps
-  const now = deps.now ?? (() => new Date())
-  applyBudgetSchema(db)
-
-  const checkRequest = db.transaction((req: BudgetRequest) => {
+function budgetCheck(db: Db, now: () => Date) {
+  return db.transaction((req: BudgetRequest) => {
     const at = now()
     sweepBudgetBlocks(db, at)
+    if (req.promptTokens === null) {
+      const reason = `no reliable input token limit for model ${req.model}`
+      const block = placeBlock(db, { scope: `run:${req.runId}`, binding: 'input', reason }, at)
+      return { allowed: false, ...block } as const
+    }
     const worst = worstCase(getTariff(db, req.model), req.promptTokens, req.maxOutputTokens)
     const keys = keysFor(req.runId, req.jobId, at)
     const totals = totalsFor(db, keys)
@@ -111,11 +113,21 @@ export function createBudget(deps: BudgetDeps): Budget {
       binding === 'tariff'
         ? `no price for model ${req.model}`
         : `${binding} budget limit would be exceeded`
-    const { block, fresh } = placeBlock(db, { scope, binding, reason }, at)
-    return { allowed: false, block, fresh } as const
+    return { allowed: false, ...placeBlock(db, { scope, binding, reason }, at) } as const
   })
+}
+
+export function createBudget(deps: BudgetDeps): Budget {
+  const { db } = deps
+  const now = deps.now ?? (() => new Date())
+  applyBudgetSchema(db)
+  const checkRequest = budgetCheck(db, now)
 
   return {
+    requiresInputBound(model) {
+      return !!getTariff(db, model)?.inputMicroPerToken && Object.keys(getLimits(db)).length > 0
+    },
+
     check(req) {
       const decision = checkRequest(req)
       if (decision.allowed) return decision

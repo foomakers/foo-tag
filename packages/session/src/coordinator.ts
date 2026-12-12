@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { anthropicInputBound } from '@learnn/execution'
 import type { Budget, BudgetBlock } from './budget/index.js'
 
 const MAX_OUTPUT_TOKENS = 1024
@@ -58,10 +59,14 @@ export class RealAnthropicClient implements AnthropicClient {
     const options = signal && { signal }
     const { input_tokens } = await this.client.messages.countTokens(request, options)
     signal?.throwIfAborted()
+    const promptTokens = this.budget.requiresInputBound(this.model)
+      ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
+      : input_tokens
+    signal?.throwIfAborted()
     const scope = { ...this.run, model: this.model }
     const decision = this.budget.check({
       ...scope,
-      promptTokens: input_tokens,
+      promptTokens,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
     })
     if (!decision.allowed) throw new BudgetRefusal(decision.block)

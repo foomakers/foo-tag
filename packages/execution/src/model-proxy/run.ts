@@ -49,6 +49,7 @@ export function createModelProxy({
           model,
           budget,
           countTokens: forward.countTokens,
+          inputBound: forward.inputBound,
           audit: row => store.append(row),
           forward,
           now: Date.now,

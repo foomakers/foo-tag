@@ -83,19 +83,21 @@ The service checks coordinator requests and Docker pi requests that pass through
 
 Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
 
+For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. Only actual usage is charged.
+
 The following values are examples. Replace them with your model prices and spending limits.
 
 ```sh
 agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
-agent budget set-limit run 500000
-agent budget set-limit job 2000000
-agent budget set-limit day 10000000
+agent budget set-limit run 4000000
+agent budget set-limit job 8000000
+agent budget set-limit day 20000000
 agent budget show
 agent budget show "$ANTHROPIC_MODEL"
 agent status
 ```
 
-Each configured limit must cover the prompt and the maximum output. Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Concurrent requests can share the same remaining balance until their responses arrive.
+Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Concurrent requests can share the same remaining balance until their responses arrive.
 
 ## Development
 

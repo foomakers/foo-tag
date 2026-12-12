@@ -22,6 +22,8 @@ Session owns the SQLite tables `budget_tariffs`, `budget_limits`, `budget_ledger
 
 Operators set integer micro-dollar prices for each input and output token. One dollar equals 1,000,000 micro-dollars. An unset limit imposes no cap. A missing tariff prevents generation. Each request must fit all configured limits, with equality allowed. The ledger records actual usage once, including cached input at the configured input rate.
 
+Anthropic's [token count](https://platform.claude.com/docs/en/build-with-claude/token-counting) has no guaranteed error margin. For priced input under any cap, both callers budget the configured model's full [`max_input_tokens`](https://platform.claude.com/docs/en/models/overview) plus the requested output maximum. They refuse a missing, invalid or inconsistent ceiling, including a model ID that resolves to a different ID. This adds a metadata lookup and can reject short prompts when the remaining balance is low.
+
 A block records a refusal. A smaller request that fits can still proceed. The next check after Rome midnight clears only prior-day budget blocks. Read-only status excludes expired blocks immediately. Node's `Intl.DateTimeFormat` supplies the Europe/Rome calendar, including daylight saving transitions.
 
 The service checks the resolved sandbox provider after triage. Managed Agents cannot bound or reconcile its remote model loop through the proxy. With any configured limit, the service blocks the run before startup and notifies the thread. Uncapped deployments retain the managed route.
