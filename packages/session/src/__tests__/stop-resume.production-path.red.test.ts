@@ -281,6 +281,47 @@ it('r9-19 cancels a skill stopped during cold discovery before any session opens
   expect(jobs.get(thread)?.blocks).toEqual([])
 })
 
+it.each(['discovery', 'open'])(
+  'r9-22 sends the initial input once when a no-op resume overlaps %s',
+  async phase => {
+    const { pipeline, jobs, provider, publisher } = setup()
+    const thread = '319.1'
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const reply = Promise.withResolvers<void>()
+    const hold = () => {
+      entered.resolve()
+      return release.promise
+    }
+    const startJob = provider.startJob.bind(provider)
+    provider.startJob = async req => {
+      if (phase === 'open') await hold()
+      return startJob(req)
+    }
+    pipeline.commands = {
+      skills: async () => {
+        if (phase === 'discovery') await hold()
+        return { runnable: [refine], errors: [] }
+      },
+      executor: new SandboxSkillExecutor(provider),
+    }
+    publisher.publishInThread = () => reply.promise
+    const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
+    await entered.promise
+    const resume = say(pipeline, thread, '<@U_BOT> resume')
+    release.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    reply.resolve()
+    await resume
+    await new Promise(resolve => setImmediate(resolve))
+    const jobId = jobs.get(thread)?.jobId
+    expect(jobId).toBeDefined()
+    await provider.complete(jobId!)
+    await run
+    expect((await provider.result(jobId!)).output).toBe('echo: story 28')
+  },
+)
+
 it('r8-10 checks every job block before dispatch and preserves queued inputs', async () => {
   const { producer, pipeline, jobs, publisher } = setup()
   const executor = new FakeSkillExecutor()
