@@ -9,6 +9,7 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 import type { JobStore } from './pipeline.js'
+import { commandPending } from './stop-resume.js'
 import { canStartRun, startSandboxRun, finishSandboxRun, type RunIssuer } from './sandbox-run.js'
 export type { RunIssuer } from './sandbox-run.js'
 
@@ -29,10 +30,11 @@ export type SendOutcome = { readonly ok: true } | { readonly ok: false; readonly
 
 /** A live conversation with a sandbox session, bound to its thread. */
 export interface SandboxConversation {
+  /** Current session id, renewed on the first input after resume. */
   readonly jobId: string
   /** Post a thread message to the session as a session event (AC-2). */
   send(text: string): Promise<SendOutcome>
-  /** Resolves when the session is terminal and the thread message is final (AC-4). */
+  /** Resolves when the current run is terminal and the thread message is final (AC-4). */
   readonly done: Promise<void>
 }
 
@@ -65,21 +67,56 @@ async function streamToProgress(
   }
 }
 
-async function sendMessage(
+/** A terminal or replaced handle must never send to another session. */
+function canSend(deps: SandboxConversationDeps, threadTs: string, jobId: string): boolean {
+  if (!deps.jobs) return true
+  const job = deps.jobs.get(threadTs)
+  return (
+    job?.jobId === jobId &&
+    job.status === 'open' &&
+    job.activeRunId !== null &&
+    !job.blocks.length &&
+    !commandPending(deps.jobs, threadTs)
+  )
+}
+
+/** A handle follows the current run. Each stream still finishes against its own provider id. */
+async function openHandle(
   deps: SandboxConversationDeps,
-  jobId: string,
-  threadTs: string,
-  text: string,
-): Promise<SendOutcome> {
-  try {
-    const job = deps.jobs?.get(threadTs)
-    if (job && (job.jobId !== jobId || job.blocks.length > 0)) {
-      return { ok: false, notice: presentSessionNotReady() }
-    }
-    await deps.provider.sendInput(jobId, text)
-    return { ok: true }
-  } catch {
-    return { ok: false, notice: presentSessionNotReady() }
+  request: StartJobRequest,
+  target: ProgressTarget,
+): Promise<SandboxConversation> {
+  const { threadTs } = target
+  const ctx = { ...deps, threadTs }
+  const start = async () => {
+    const { jobId } = await startSandboxRun(deps.provider, request, ctx)
+    const progress = new CoalescedProgress(deps.progress, target)
+    const done = streamToProgress(deps, jobId, progress).then(() => finishSandboxRun(ctx, jobId))
+    return { jobId, done }
+  }
+  let live = await start()
+  return {
+    get jobId() {
+      return live.jobId
+    },
+    get done() {
+      return live.done
+    },
+    async send(text) {
+      const job = deps.jobs?.get(threadTs)
+      const unavailable = { ok: false, notice: presentSessionNotReady() } as const
+      try {
+        if (job?.jobId === live.jobId && job.status === 'open' && job.activeRunId === null) {
+          if (!deps.execution || !canStartRun(ctx)) return unavailable
+          live = await start()
+        }
+        if (!canSend(deps, threadTs, live.jobId)) return unavailable
+        await deps.provider.sendInput(live.jobId, text)
+        return { ok: true }
+      } catch {
+        return unavailable
+      }
+    },
   }
 }
 
@@ -94,30 +131,17 @@ export async function openSandboxConversation(
   request: StartJobRequest,
   target: ProgressTarget,
 ): Promise<OpenOutcome> {
-  const progress = new CoalescedProgress(deps.progress, target)
-  const ctx = { ...deps, threadTs: target.threadTs }
-  if (!canStartRun(ctx)) {
+  if (!canStartRun({ ...deps, threadTs: target.threadTs })) {
     const notice = presentSessionNotReady()
-    await progress.note(notice)
+    await new CoalescedProgress(deps.progress, target).note(notice)
     return { ok: false, notice }
   }
   try {
-    const job = await startSandboxRun(deps.provider, request, ctx)
-    const done = streamToProgress(deps, job.jobId, progress).then(() =>
-      finishSandboxRun(ctx, job.jobId),
-    )
-    return {
-      ok: true,
-      conversation: {
-        jobId: job.jobId,
-        send: (text: string) => sendMessage(deps, job.jobId, target.threadTs, text),
-        done,
-      },
-    }
+    return { ok: true, conversation: await openHandle(deps, request, target) }
   } catch (error) {
     const notice = presentSessionOpenFailed(detailOf(error))
     deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
-    await progress.note(notice)
+    await new CoalescedProgress(deps.progress, target).note(notice)
     return { ok: false, notice }
   }
 }
