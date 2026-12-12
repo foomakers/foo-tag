@@ -56,18 +56,22 @@ export async function deliverInput(
   const key = input.id ?? ctx.threadTs
   const rows = sending.get(store) ?? new Map<number | string, Promise<boolean>>()
   sending.set(store, rows)
-  while (rows.has(key)) {
-    if (await rows.get(key)) return true
+  const previous = rows.get(key)
+  if (previous) {
+    if (!(await previous)) return deliverInput(ctx, input, send)
+    if (rows.get(key) !== previous) return true
+  } else {
+    const delivery = send().catch(() => false)
+    rows.set(key, delivery)
+    if (!(await delivery)) {
+      rows.delete(key)
+      return false
+    }
   }
-  const delivery = send().catch(() => false)
-  rows.set(key, delivery)
-  try {
-    if (!(await delivery)) return false
-    input.acknowledge()
-    return true
-  } finally {
-    rows.delete(key)
-  }
+  // A failed delete leaves the accepted send reserved. Retry only the acknowledgement.
+  input.acknowledge()
+  rows.delete(key)
+  return true
 }
 
 /**
