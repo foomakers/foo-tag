@@ -18,6 +18,7 @@ import {
 } from '@learnn/collaboration'
 import {
   isActionableMention,
+  publishRefusal,
   replyThreadTs,
   stripMention,
   type SlackMessageEvent,
@@ -195,7 +196,7 @@ async function routeCommand(
 }
 
 /**
- * Slack receiveEvent deduplicates deliveries before this gate, including refusals.
+ * A claimed refusal retry keeps the original decision across grant changes.
  * Only authorized mentions enter registration, command dispatch or triage.
  */
 export async function handleMention(
@@ -205,9 +206,8 @@ export async function handleMention(
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (!isActionableMention(event, deps.config.slack.botUserId)) return
   const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
-  if (!authorize(deps.allowlist, event.channelId, event.userId)) {
-    await deps.publisher.publishInThread({ ...thread, text: presentUnauthorized() })
-    return
+  if (event.retryRefusal || !authorize(deps.allowlist, event.channelId, event.userId)) {
+    return publishRefusal(deps.publisher, { ...thread, text: presentUnauthorized() })
   }
   const { isNew } = deps.inputs.register({
     ...thread,

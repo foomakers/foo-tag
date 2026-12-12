@@ -20,6 +20,8 @@ export interface SlackMessageEvent {
   threadTs?: string
   /** Set when the message carries one or more files; they are never downloaded or read. */
   hasAttachments?: boolean
+  /** Set by receiveEvent only. The original denial is final, even after a grant. */
+  retryRefusal?: true
 }
 
 /** The ts a reply must be posted under: the thread root, or the message itself. */

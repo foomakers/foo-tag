@@ -1,4 +1,4 @@
-import { App, LogLevel } from '@slack/bolt'
+import { App, LogLevel, webApi } from '@slack/bolt'
 import type { AppConfig } from '@learnn/shared'
 import type { SlackMessageEvent } from './events.js'
 import type { RawEventStore } from './event-log.js'
@@ -47,17 +47,47 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
   return withAttachments(base, raw)
 }
 
+// Slack can report partial success for internal_error and fatal_error.
+// Only known rejections establish that no message was posted.
+const POST_REJECTIONS = new Set([
+  'rate_limited',
+  'ratelimited',
+  'not_authed',
+  'invalid_auth',
+  'token_expired',
+  'token_revoked',
+  'missing_scope',
+  'no_permission',
+  'channel_not_found',
+  'is_archived',
+  'not_in_channel',
+  'posting_to_channel_denied',
+  'restricted_action',
+])
+
 /** Publishes replies through the Bolt web client, keyed to the thread. */
 export class BoltSlackPublisher implements SlackPublisher {
   constructor(private readonly app: App) {}
 
   async publishInThread(reply: ThreadReply): Promise<void> {
-    await this.app.client.chat.postMessage({
-      channel: reply.channelId,
-      thread_ts: reply.threadTs,
-      text: reply.text,
-      blocks: toBlocks(reply.text),
-    })
+    try {
+      await this.app.client.chat.postMessage({
+        channel: reply.channelId,
+        thread_ts: reply.threadTs,
+        text: reply.text,
+        blocks: toBlocks(reply.text),
+      })
+    } catch (error) {
+      if (
+        error instanceof webApi.WebAPIRateLimitedError ||
+        (error instanceof webApi.WebAPIPlatformError &&
+          error.data.ok === false &&
+          POST_REJECTIONS.has(error.data.error))
+      ) {
+        Object.assign(error, { posted: false })
+      }
+      throw error
+    }
   }
 }
 

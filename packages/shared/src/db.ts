@@ -17,6 +17,13 @@ export const MIGRATIONS: readonly string[] = [
      received_at TEXT NOT NULL DEFAULT (datetime('now')),
      UNIQUE (team_id, channel_id, event_id)
    )`,
+  `CREATE TABLE IF NOT EXISTS pending_refusals (
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     event_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     PRIMARY KEY (team_id, channel_id, event_id)
+   )`,
   `CREATE TABLE IF NOT EXISTS inputs (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      team_id TEXT NOT NULL,

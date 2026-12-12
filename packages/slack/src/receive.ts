@@ -1,13 +1,14 @@
 import type { SlackMessageEvent } from './events.js'
 import type { RawEventStore } from './event-log.js'
 import { isActionableMention } from './mention.js'
+import { UnsentRefusal } from './publish.js'
 
 export type AckFn = () => Promise<void>
 
 export interface ReceiveDeps {
   rawEvents: RawEventStore
   botUserId: string
-  /** Downstream pipeline, invoked only for a first-delivery actionable mention. */
+  /** First actionable mention, or a refusal-only retry on the original thread. */
   process: (event: SlackMessageEvent) => Promise<void>
 }
 
@@ -23,7 +24,17 @@ export async function receiveEvent(
 ): Promise<void> {
   const { isNew } = deps.rawEvents.persist(event)
   await ack()
-  if (!isNew) return
   if (!isActionableMention(event, deps.botUserId)) return
-  await deps.process(event)
+  if (!isNew) {
+    const threadTs = deps.rawEvents.claimRefusal(event)
+    if (threadTs === undefined) return
+    event = { ...event, threadTs, retryRefusal: true }
+  }
+  try {
+    await deps.process(event)
+  } catch (error) {
+    if (!(error instanceof UnsentRefusal)) throw error
+    deps.rawEvents.deferRefusal(event)
+    throw error.cause
+  }
 }
