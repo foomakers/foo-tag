@@ -11,10 +11,11 @@ const { model } = config.anthropic
 const { channelId } = config.channel
 const count = '/v1/messages/count_tokens'
 const generate = '/v1/messages'
+const modelPath = '/v1/models/' + model
 const worst = (10 + 2 * 1024) * 10_000
 const actual = (4 + 3 + 2 + 2 * 2) * 10_000
 
-async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced') {
+async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced', ceiling = 10) {
   const db = openTestDb()
   applyBudgetSchema(db)
   if (mode !== 'unpriced')
@@ -61,6 +62,10 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
     const request = new Request(input, init)
     const path = new URL(request.url).pathname
     paths.push(path)
+    if (path === modelPath)
+      return ceiling
+        ? Response.json({ id: model, max_input_tokens: ceiling })
+        : Response.json({}, { status: 503 })
     if (path.endsWith('/commits/HEAD')) return Response.json({ sha: 'a'.repeat(40) })
     if (path !== count && path !== generate) return Response.json({}, { status: 400 })
     const body = await request.json()
@@ -94,17 +99,19 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
   return { db, send, paths, bodies, spent, replies: publisher.replies, posts }
 }
 
-it.each(['count', 'refusal', 'generation'])(
+it.each(['count', 'refusal', 'generation', 'model'])(
   'cancels triage during %s and ignores a late count after completing the input',
   async stage => {
     const { db, send, paths, replies } = await setup()
     if (stage === 'refusal') setLimit(db, 'run', 0)
+    if (stage === 'model') setLimit(db, 'day', worst)
+    const delayPath = stage === 'generation' ? generate : stage === 'model' ? modelPath : count
     const respond = globalThis.fetch
     const delayed = Promise.withResolvers<void>()
     const started = Promise.withResolvers<AbortSignal>()
     vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
       const response = await respond(input, init)
-      if (new URL(input).pathname === (stage === 'generation' ? generate : count)) {
+      if (new URL(input).pathname === delayPath) {
         started.resolve(init.signal!)
         await delayed.promise // A transport can return a result despite cancellation.
       }
@@ -118,9 +125,22 @@ it.each(['count', 'refusal', 'generation'])(
     expect.soft(signal.aborted).toBe(true)
     delayed.resolve()
     await vi.advanceTimersByTimeAsync(0)
-    expect(paths).toEqual(stage === 'generation' ? [count, generate] : [count])
+    expect(paths).toEqual(delayPath === count ? [count] : [count, delayPath])
     expect(db.prepare('SELECT * FROM blocks').all()).toEqual([])
     expect(replies).toHaveLength(1)
+  },
+)
+
+it.each([11, 0])(
+  'blocks triage on an underestimated or unavailable input bound (%i)',
+  async ceiling => {
+    const { db, send, paths, replies, spent } = await setup('managed', ceiling)
+    setLimit(db, 'day', worst)
+    await send('E1')
+    expect(paths).toEqual([count, modelPath])
+    expect(spent('day')).toEqual([])
+    expect(replies[0]?.text).toMatch(/Budget block/)
+    expect(db.prepare("SELECT count(*) FROM blocks WHERE type='budget'").pluck().get()).toBe(1)
   },
 )
 
@@ -130,7 +150,7 @@ it.each(['day', 'run', 'job'] as const)(
     const { db, send, paths, spent, posts } = await setup('managed')
     setLimit(db, scope, scope === 'day' ? worst : worst * 2)
     await send('E1')
-    expect(paths).toEqual([count, generate])
+    expect(paths).toEqual([count, modelPath, generate])
     expect(spent('day')).toEqual([worst])
     const reason = `Managed Agents cannot enforce the ${scope} budget limit`
     expect(db.prepare("SELECT reason FROM blocks WHERE type='budget'").pluck().all()).toEqual([
@@ -150,7 +170,8 @@ it('counts and charges both calls once per Slack event, sharing the job across t
   await send('E1')
   await send('E2')
   expect(replies.map(r => r.text)).toEqual(['Hello', 'Hello'])
-  expect(paths).toEqual([count, generate, count, generate, count, generate, count, generate])
+  const call = [count, modelPath, generate]
+  expect(paths).toEqual([...call, ...call, ...call, ...call])
   for (const i of [1, 3, 5, 7]) {
     expect(bodies[i]).toMatchObject({ model, max_tokens: 1024 })
     expect(bodies[i - 1]).toMatchObject({ model, messages: bodies[i]!.messages })
@@ -164,7 +185,7 @@ it('refuses the answer one micro-dollar over the run cap, charging classificatio
   const { db, send, paths, spent, replies } = await setup()
   setLimit(db, 'run', worst + actual - 1)
   await send('E1')
-  expect(paths).toEqual([count, generate, count])
+  expect(paths).toEqual([count, modelPath, generate, count, modelPath])
   expect(spent('run')).toEqual([actual])
   const text = presentBudgetBlock({ reason: 'run budget limit would be exceeded' })
   expect(replies).toEqual([{ channelId, threadTs: '1.1', text }])

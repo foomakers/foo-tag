@@ -20,8 +20,9 @@ function setup(now = 99) {
     model: 'claude',
     audit,
     forward,
-    budget: { check, record },
+    budget: { check, record, requiresInputBound: () => true },
     countTokens: async () => 5,
+    inputBound: async () => 5,
     now: () => now,
   })
   const request = {

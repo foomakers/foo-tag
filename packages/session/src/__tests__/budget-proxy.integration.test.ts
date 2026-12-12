@@ -16,12 +16,14 @@ const prompt = {
 }
 const body = { ...prompt, max_tokens: 5 }
 const countPath = '/v1/messages/count_tokens'
+const modelPath = '/v1/models/' + config.model
 const usage = { input_tokens: 4, cache_creation_input_tokens: 3, cache_read_input_tokens: 2 }
 const reply = { usage: { ...usage, output_tokens: 2 } }
 
 async function setup(
   generate = () => Response.json(reply),
   count = () => Response.json({ input_tokens: 10 }),
+  modelInfo = () => Response.json({ id: config.model, max_input_tokens: 10 }),
 ) {
   const db = openTestDb()
   const budget = createBudget({ db, now: () => context.now })
@@ -36,6 +38,7 @@ async function setup(
       const req = new Request(input, init)
       const path = new URL(req.url).pathname
       paths.push(path)
+      if (path === modelPath) return modelInfo()
       if (path !== countPath) return generate()
       counts.push(req)
       return count()
@@ -73,6 +76,34 @@ it('requires a budget even when a caller omits it at runtime', () => {
   expect(() => createModelProxy({ ...config, db })).toThrow(/budget/i)
 })
 
+it('blocks an estimated 20 µ$ call that can spend 21 on the configured model', async () => {
+  const { db, post, paths, status } = await setup(
+    () => Response.json({ usage: { input_tokens: 11, output_tokens: 5 } }),
+    undefined,
+    () => Response.json({ id: config.model, max_input_tokens: 11 }),
+  )
+  setLimit(db, 'run', 20)
+  const response = await post({ ...body, max_input_tokens: 10 })
+  await text(response)
+  expect(response.statusCode).toBe(403)
+  expect(paths).toEqual([countPath, modelPath])
+  expect(status().used.run).toBe(0)
+  expect(status().blocks).toMatchObject([{ scope: 'run:run1' }])
+})
+
+it.each([null, 0, 9, 10.1, '10', Number.MAX_SAFE_INTEGER + 1])(
+  'refuses a capped prompt without a usable input ceiling (%j)',
+  async max_input_tokens => {
+    const { db, post, paths, status } = await setup(undefined, undefined, () =>
+      Response.json({ id: config.model, max_input_tokens }),
+    )
+    setLimit(db, 'day', 100)
+    expect((await post()).statusCode).toBe(403)
+    expect(paths).toEqual([countPath, modelPath])
+    expect(status().blocks[0]?.reason).toMatch(/input/i)
+  },
+)
+
 it('allows an exact fit, charges actual JSON usage and checks the next request again', async () => {
   const { db, post, paths, counts, status } = await setup()
   setLimit(db, 'run', 20) // 10 input + 5 × 2 output
@@ -81,7 +112,7 @@ it('allows an exact fit, charges actual JSON usage and checks the next request a
   expect(await text(response)).toBe(JSON.stringify(reply))
   expect(status().used).toEqual({ run: 13, job: 13, day: 13 })
   expect((await post()).statusCode).toBeGreaterThanOrEqual(400)
-  expect(paths).toEqual([countPath, '/v1/messages', countPath])
+  expect(paths).toEqual([countPath, modelPath, '/v1/messages', countPath, modelPath])
   expect(counts[0]?.headers.get('authorization')).toBe('Bearer ' + config.apiKey)
   expect(await counts[0]?.json()).toEqual(prompt)
   expect(status().used.run).toBe(13)
@@ -96,7 +127,8 @@ it('forwards two generations then refuses the third against the same run budget'
     expect(await text(response)).toBe(JSON.stringify(reply))
   }
   expect((await post()).statusCode).toBe(403)
-  expect(paths).toEqual([countPath, '/v1/messages', countPath, '/v1/messages', countPath])
+  const allowed = [countPath, modelPath, '/v1/messages']
+  expect(paths).toEqual([...allowed, ...allowed, countPath, modelPath])
   expect(status().used.run).toBe(26)
 })
 
@@ -106,7 +138,7 @@ it('blocks one micro-dollar over using the service count, without generating or 
   const response = await post({ ...body, input_tokens: 0, promptTokens: 0 })
   expect(response.statusCode).toBeGreaterThanOrEqual(400)
   expect(response.statusCode).toBeLessThan(500)
-  expect(paths).toEqual([countPath])
+  expect(paths).toEqual([countPath, modelPath])
   expect(status().used).toEqual({ run: 0, job: 0, day: 0 })
   expect(status().blocks).toMatchObject([{ scope: 'job:job1' }])
   expect(db.prepare('SELECT outcome FROM model_proxy_audit').all()).toEqual([

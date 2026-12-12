@@ -31,7 +31,7 @@ it('runs the configured RPC executable through the socket and fails closed on so
     model: 'claude',
     apiKey: serviceKey,
     ttlMs: 30000,
-    budget: { check: () => ({ allowed: true }), record: () => 0 },
+    budget: { requiresInputBound: () => false, check: () => ({ allowed: true }), record: () => 0 },
     transport: async (input, init) => {
       const request = new Request(input, init)
       if (new URL(request.url).pathname === '/v1/messages/count_tokens')
