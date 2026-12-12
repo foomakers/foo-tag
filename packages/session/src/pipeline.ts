@@ -2,7 +2,9 @@ import type { AppConfig, Logger } from '@learnn/shared'
 import type { PendingInputs } from '@learnn/collaboration'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
+  ingestThreadMessage,
   isBoundChannel,
+  isThreadControl,
   parseSkillCommand,
   presentAnswer,
   presentError,
@@ -16,6 +18,7 @@ import {
   type InputStore,
 } from '@learnn/collaboration'
 import {
+  isFromBotOrSelf,
   isNote,
   replyThreadTs,
   stripMention,
@@ -25,13 +28,21 @@ import {
 } from '@learnn/slack'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
-import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
+import {
+  handleSkillCommand,
+  postStatus,
+  type SkillCommandContext,
+  type SkillCommandDeps,
+} from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
+import type { ThreadRuns } from './next-run-input.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
   inputs: InputStore
-  /** Inputs queued behind an active run; edits/deletes apply there first. */
+  /** Service-wide in-flight requests and their registered replies. */
+  runs?: ThreadRuns
+  /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
   anthropic: AnthropicClient
   publisher: SlackPublisher
@@ -100,7 +111,12 @@ const tagged = (authorId: string | undefined, text: string): string =>
 /** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
 function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
   const prior = deps.inputs
-    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: Number.MAX_SAFE_INTEGER })
+    .readConversation({
+      ...conv,
+      beforeEventId: conv.eventId,
+      limit: Number.MAX_SAFE_INTEGER,
+      excludeRevoked: true,
+    })
     .filter(i => sentBefore(i, conv))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
@@ -149,16 +165,9 @@ async function replyFor(
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-  threadTs: string,
+  ctx: SkillCommandContext,
   prompt: string,
 ): Promise<boolean> {
-  const ctx = {
-    channelId: event.channelId,
-    threadTs,
-    repo: deps.config.channel.repo,
-    registered: true,
-  }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
       {
@@ -189,7 +198,7 @@ async function routeCommand(
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
   }
   return true
 }
@@ -205,9 +214,12 @@ export async function handleMention(
   event: SlackMessageEvent,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
-  if (isNote(event.text, deps.config.slack.botUserId)) return
+  const { botUserId } = deps.config.slack
+  if (isFromBotOrSelf(event, botUserId) || isNote(event.text, botUserId)) return
+  const prompt = stripMention(event.text, botUserId)
+  if (isThreadControl(prompt)) return
   const threadTs = replyThreadTs(event)
-  const { isNew } = deps.inputs.register({
+  const registered = deps.inputs.register({
     teamId: event.teamId,
     channelId: event.channelId,
     eventId: event.eventId,
@@ -215,28 +227,91 @@ export async function handleMention(
     text: event.text,
     authorId: event.userId,
     eventTs: event.ts,
+    messageTs: event.ts,
   })
-  if (!isNew) return
-  deps.inputs.lease(event)
-  if (event.hasAttachments === true) {
-    await deps.publisher.publishInThread({
+  if (!registered.isNew) return
+  const { runs } = deps
+  if (!runs) return deliver(deps, event)
+  if (!runs.activeJobId(event.channelId, threadTs, event.teamId)) {
+    return runs.run(event, next => deliver(deps, next))
+  }
+  if (isDeterministicCommand(prompt)) return deliver(deps, event)
+  await ingestThreadMessage(
+    {
+      pending: runs.pending,
+      runs,
+      publisher: deps.publisher,
+      botUserId,
+      isAuthorized: message => isBoundChannel(deps.config, message.channelId),
+    },
+    { ...event, threadTs, inputId: registered.inputId },
+  )
+  if (event.hasAttachments) await notifyAttachments(deps, event)
+}
+
+async function notifyAttachments(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+): Promise<void> {
+  await deps.publisher.publishInThread({
+    channelId: event.channelId,
+    threadTs: replyThreadTs(event),
+    text: presentAttachmentsIgnored(),
+  })
+}
+
+/** An edit during an attachment notice may update a skill argument, never select another skill. */
+function authorizedCommand(prompt: string, event: SlackMessageEvent, botUserId: string) {
+  const command = parseSkillCommand(prompt)
+  if (command?.kind !== 'run' || !event.hasAttachments) return command
+  const original = parseSkillCommand(stripMention(event.text, botUserId))
+  return original?.kind === 'run' && original.skill === command.skill ? command : null
+}
+
+async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Promise<void> {
+  if (!deps.inputs.lease(event)) return
+  const threadTs = replyThreadTs(event)
+  if (event.hasAttachments) await notifyAttachments(deps, event)
+  const live = event.hasAttachments
+    ? deps.inputs.findByMessageTs({ ...event, threadTs, messageTs: event.ts })
+    : event
+  if (!live) return
+  let consumed: string | false | undefined
+  const claim = () => (consumed ??= deps.inputs.consumeText(event) ?? false)
+  const { botUserId } = deps.config.slack
+  const prompt = stripMention(live.text, botUserId)
+  const command = authorizedCommand(prompt, event, botUserId)
+  if (command) {
+    const ctx = {
       channelId: event.channelId,
       threadTs,
-      text: presentAttachmentsIgnored(),
-    })
+      repo: deps.config.channel.repo,
+      registered: true,
+      consumeInput: () => {
+        const text = claim()
+        if (text === false || command.kind !== 'run') return false
+        const edited = stripMention(text, botUserId)
+        if (edited === '') return ''
+        const latest = parseSkillCommand(edited)
+        return latest?.kind === 'run' && latest.skill === command.skill ? latest.input : false
+      },
+    }
+    await routeCommand(deps, ctx, prompt)
+  } else {
+    const text = deps.runs ? claim() : live.text
+    if (text === false) return
+    await processMention(deps, event, threadTs, stripMention(text, botUserId))
   }
-  await processMention(deps, event, threadTs)
-  deps.inputs.consume(event)
-  deps.inputs.complete(event)
+  // A standalone mention stays recoverable until its reply succeeds.
+  if (claim() !== false) deps.inputs.complete(event)
 }
 
 async function processMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
   threadTs: string,
+  prompt: string,
 ): Promise<void> {
-  const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await routeCommand(deps, event, threadTs, prompt)) return
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
@@ -274,27 +349,28 @@ export async function handleMessageChange(
   change: SlackMessageChange,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, change.channelId)) return
-  const { teamId, channelId, messageTs } = change
-  const key = { teamId, channelId, messageTs }
+  const { channelId, messageTs } = change
   if (deps.pending !== undefined) {
     const queued =
       change.kind === 'deleted'
-        ? deps.pending.remove(channelId, messageTs) === 'removed'
+        ? deps.pending.remove(channelId, messageTs, change) === 'removed'
         : deps.pending.edit(
             channelId,
             messageTs,
             stripMention(change.text ?? '', deps.config.slack.botUserId),
+            change,
           ) === 'replaced'
     if (queued) return
   }
   if (change.kind === 'deleted') {
-    deps.inputs.remove(key)
+    deps.inputs.remove(change)
     return
   }
-  if (deps.inputs.edit(key, change.text ?? '') !== 'acted-on') return
+  const threadTs = change.threadTs ?? messageTs
+  if (deps.inputs.edit({ ...change, threadTs }, change.text ?? '') !== 'acted-on') return
   await deps.publisher.publishInThread({
     channelId,
-    threadTs: change.threadTs ?? messageTs,
+    threadTs,
     text: presentAlreadyActedOn(),
   })
 }

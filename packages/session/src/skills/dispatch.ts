@@ -40,6 +40,8 @@ export interface SkillRunInvocation {
   readonly repo: string
   readonly skill: string
   readonly input: string
+  /** Claim the current argument at handoff. False withdraws the invocation. */
+  readonly consumeInput?: () => string | false
   readonly grants: SkillGrants
 }
 
@@ -47,6 +49,7 @@ export interface SkillRunInvocation {
 export interface SkillRunResult {
   readonly status: 'completed' | 'stopped' | 'failed'
   readonly output: string
+  readonly inputWithdrawn?: true
 }
 
 /**
@@ -63,6 +66,7 @@ export interface SkillCommandContext {
   readonly repo: string
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
   readonly registered?: boolean
+  readonly consumeInput?: () => string | false
 }
 
 export interface SkillCommandDeps {
@@ -128,9 +132,10 @@ export async function handleSkillCommand(
     repo: ctx.repo,
     skill: skill.name,
     input: command.input,
+    ...(ctx.consumeInput && { consumeInput: ctx.consumeInput }),
     grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
   })
-
+  if (result.inputWithdrawn) return true
   const text2 =
     result.status === 'failed' || result.output.trim() === ''
       ? presentError(deps.botName)
@@ -272,7 +277,12 @@ export class SandboxSkillExecutor implements SkillExecutor {
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
     })
-    if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
+    const input = invocation.consumeInput?.() ?? invocation.input
+    if (input === false) {
+      await this.provider.stop(job.jobId)
+      return { status: 'stopped', output: '', inputWithdrawn: true }
+    }
+    if (input !== '') await this.provider.sendInput(job.jobId, input)
     for await (const event of this.provider.events(job.jobId)) {
       if (event.type === 'completed' || event.type === 'stopped') break
     }

@@ -1,7 +1,8 @@
 import { App, LogLevel } from '@slack/bolt'
 import type { AppConfig } from '@learnn/shared'
 import type { SlackMessageChange, SlackMessageEvent } from './events.js'
-import type { RawEventStore } from './event-log.js'
+import type { ChangeEventStore } from './event-log.js'
+import { detectMention, isFromBotOrSelf, isNote } from './mention.js'
 import { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
 import { receiveChange, receiveEvent } from './receive.js'
 
@@ -12,6 +13,8 @@ export interface RawBoltEvent {
   subtype?: string
   text?: string
   ts?: string
+  event_ts?: string
+  edited?: { ts?: string }
   thread_ts?: string
   files?: unknown[]
   message?: RawBoltEvent
@@ -53,17 +56,22 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
 const defined = (o: object): SlackMessageChange =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as SlackMessageChange
 
+function editRevision(raw: RawBoltEvent): string | undefined {
+  return raw.message?.edited?.ts ?? raw.event_ts ?? raw.ts
+}
+
 /** Edit: the NEW message is `message`, the prior text rides in `previous_message`. */
 function editedChange(common: Common, raw: RawBoltEvent): SlackMessageChange | null {
   const m = raw.message
-  if (m === undefined || m.bot_id !== undefined) return null
+  if (!m?.ts || !m.user || m.bot_id !== undefined || m.subtype === 'bot_message') return null
   // Unfurl / attachment updates re-send the message with unchanged text: not an edit.
   if (raw.previous_message?.text === m.text) return null
   return defined({
     ...common,
     kind: 'edited' as const,
-    userId: m.user ?? '',
-    messageTs: m.ts ?? '',
+    userId: m.user,
+    messageTs: m.ts,
+    editedTs: editRevision(raw),
     threadTs: m.thread_ts,
     text: m.text ?? '',
     previousText: raw.previous_message?.text,
@@ -120,10 +128,27 @@ export class BoltSlackPublisher implements SlackPublisher {
 
 export interface SlackTransportDeps {
   config: AppConfig
-  rawEvents: RawEventStore
+  rawEvents: ChangeEventStore
   process: (event: SlackMessageEvent) => Promise<void>
+  /** Accept plain replies only while this conversation has an active run. */
+  isActiveThread?: (event: SlackMessageEvent) => boolean
   /** Edits/deletions of earlier messages; absent ⇒ they are not subscribed. */
   processChange?: (change: SlackMessageChange) => Promise<void>
+}
+
+function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): boolean {
+  const { botUserId } = deps.config.slack
+  return (
+    event.channelId === deps.config.channel.channelId &&
+    !!event.threadTs &&
+    event.threadTs !== event.ts &&
+    !!event.userId &&
+    !!event.text.trim() &&
+    !isFromBotOrSelf(event, botUserId) &&
+    !detectMention(event.text, botUserId) &&
+    !isNote(event.text, botUserId) &&
+    deps.isActiveThread?.(event) === true
+  )
 }
 
 /**
@@ -134,8 +159,8 @@ export interface SlackTransportDeps {
  * logical human mention yields exactly one in-thread reply (finding r0-1). Slack
  * delivers a mention as two distinct envelopes (an `app_mention` and a
  * `message`, each with its own `event_id`); subscribing to both let both escape
- * the event_id-keyed dedup and produced two replies. Non-mention messages need
- * no handler (AC-2), so `app.message` is intentionally not wired.
+ * the event_id-keyed dedup and produced two replies. Only changes and plain
+ * replies in active threads are handled by the `message` listener.
  */
 export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher: SlackPublisher } {
   const app = new App({
@@ -145,26 +170,27 @@ export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher:
     socketMode: true,
     logLevel: LogLevel.INFO,
   })
-  const onEvent = async (args: BoltArgs): Promise<void> => {
+  const { rawEvents, process, processChange, isActiveThread } = deps
+  const incoming = { rawEvents, botUserId: deps.config.slack.botUserId, process }
+  app.event('app_mention', async (args: BoltArgs): Promise<void> => {
     const event = normalizeEvent(args.event as RawBoltEvent, args.body as RawBoltBody)
-    await receiveEvent(
-      { rawEvents: deps.rawEvents, botUserId: deps.config.slack.botUserId, process: deps.process },
-      event,
-      async () => {},
-    )
-  }
-  app.event('app_mention', onEvent)
-  const { processChange } = deps
-  if (processChange !== undefined) {
-    // `message` carries every subtype; only edits/deletions are handled (mentions stay single-source).
+    await receiveEvent(incoming, event, async () => {})
+  })
+  if (processChange || isActiveThread) {
     app.event('message', async (args: BoltArgs): Promise<void> => {
-      const change = normalizeChange(args.event as RawBoltEvent, args.body as RawBoltBody)
-      if (change === null) return
-      await receiveChange(
-        { rawEvents: deps.rawEvents, process: processChange },
-        change,
-        async () => {},
-      )
+      const raw = args.event as RawBoltEvent
+      const body = args.body as RawBoltBody
+      if (raw.subtype === undefined) {
+        const event = normalizeEvent(raw, body)
+        if (isThreadReply(deps, event)) {
+          await receiveEvent(incoming, event, async () => {}, 'thread_reply')
+        }
+        return
+      }
+      if (!processChange) return
+      const change = normalizeChange(raw, body)
+      if (change === null || change.userId === incoming.botUserId) return
+      await receiveChange({ rawEvents, process: processChange }, change, async () => {}, raw)
     })
   }
   return { app, publisher: new BoltSlackPublisher(app) }

@@ -1,0 +1,133 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { presentInputQueued } from '@learnn/collaboration'
+import type { SlackTransportDeps } from '@learnn/slack'
+import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+
+const publisher = new FakeSlackPublisher()
+let slack: SlackTransportDeps
+
+// main starts Socket Mode on import. Replace Slack boot to drive its real callbacks offline.
+vi.mock('@learnn/slack', async importOriginal => ({
+  ...(await importOriginal<typeof import('@learnn/slack')>()),
+  createSlackApp(deps: SlackTransportDeps) {
+    slack = deps
+    return { app: { start: async () => undefined }, publisher }
+  },
+}))
+
+const root = makeMentionEvent({ text: '<@U_BOT> issue #1' })
+const reply = makeMentionEvent({
+  eventId: 'Ev2',
+  userId: 'U_TWO',
+  threadTs: root.ts,
+  ts: '1700000000.000200',
+  text: 'issue #2',
+})
+
+async function startRun() {
+  vi.useFakeTimers()
+  vi.resetModules()
+  const env = {
+    SLACK_BOT_TOKEN: 'x',
+    SLACK_APP_TOKEN: 'x',
+    SLACK_SIGNING_SECRET: 'x',
+    SLACK_BOT_USER_ID: 'U_BOT',
+    SLACK_BOT_NAME: 'Learnn',
+    ANTHROPIC_API_KEY: 'x',
+    ANTHROPIC_MODEL: 'm',
+    LEARNN_TAG_CHANNEL_ID: root.channelId,
+    LEARNN_TAG_REPO: 'o/r',
+    DB_PATH: ':memory:',
+  }
+  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value)
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const requests: number[] = []
+  vi.stubGlobal('fetch', async (url: string) => {
+    const number = Number(url.split('/').at(-1))
+    requests.push(number)
+    if (number === 1) {
+      started.resolve()
+      await release.promise
+    }
+    return Response.json({ number, title: 'Bug', state: 'open', html_url: url, labels: [] })
+  })
+  await import('../main.js')
+  const run = slack.process(root)
+  await started.promise
+  return { requests, release: release.resolve, run }
+}
+
+afterEach(() => {
+  publisher.replies.length = 0
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+it('tells Slack which workspace, channel and thread have an active run', async () => {
+  const { release, run } = await startRun()
+  const active = [
+    reply,
+    { ...reply, teamId: 'T2' },
+    { ...reply, channelId: 'C_OTHER' },
+    { ...reply, threadTs: '1700000000.000010' },
+  ].map(event => slack.isActiveThread?.(event))
+  release()
+  await run
+  expect(active).toEqual([true, false, false, false])
+  expect(slack.isActiveThread?.(reply)).toBe(false)
+})
+
+it.each([
+  { kind: 'edited', expected: [1, 3] },
+  { kind: 'deleted', expected: [1] },
+] as const)(
+  'handles "$kind" while a human reply waits for the active request to finish',
+  async ({ kind, expected }) => {
+    const { requests, release, run } = await startRun()
+    await slack.process(reply)
+    await slack.processChange!({
+      kind,
+      teamId: reply.teamId,
+      channelId: reply.channelId,
+      threadTs: root.ts,
+      userId: reply.userId,
+      eventId: 'Ev3',
+      messageTs: reply.ts,
+      previousText: reply.text,
+      ...(kind === 'edited' ? { text: 'issue #3' } : {}),
+    })
+    const active = [...requests]
+    release()
+    await run
+    expect({ active, requests }).toEqual({ active: [1], requests: expected })
+    expect(publisher.replies).toContainEqual({
+      channelId: root.channelId,
+      threadTs: root.ts,
+      text: presentInputQueued(),
+    })
+  },
+)
+
+it('ignores notes and unbound channels during the run', async () => {
+  const { requests, release, run } = await startRun()
+  await slack.process({ ...reply, text: '// issue #2' })
+  await slack.process({ ...reply, eventId: 'Ev3', channelId: 'C_OTHER' })
+  release()
+  await run
+  expect(requests).toEqual([1])
+  expect(publisher.replies).toHaveLength(1)
+})
+
+it.each([{ teamId: 'T2' }, { threadTs: '1700000000.000010' }])(
+  'allows another conversation to run independently (%o)',
+  async other => {
+    const { requests, release, run } = await startRun()
+    await slack.process({ ...reply, ...other, text: '<@U_BOT> issue #2' })
+    const active = [...requests]
+    release()
+    await run
+    expect(active).toEqual([1, 2])
+  },
+)

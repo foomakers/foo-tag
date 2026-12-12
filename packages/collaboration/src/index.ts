@@ -13,6 +13,7 @@ export {
 export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
 export {
   ingestThreadMessage,
+  isThreadControl,
   presentInputQueued,
   type ActiveRuns,
   type IngestDeps,

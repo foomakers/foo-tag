@@ -1,5 +1,9 @@
 import { createLogger, loadConfig, openDb, type Logger } from '@learnn/shared'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
+import {
+  SqliteInputStore,
+  SqlitePendingInputs,
+  presentConnectorNotice,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   ConnectorStateStore,
@@ -26,6 +30,7 @@ import {
   handleMessageChange,
   parseRepo,
   RealAnthropicClient,
+  ThreadRuns,
   type MentionPipelineDeps,
 } from '@learnn/session'
 
@@ -159,6 +164,7 @@ export async function main(): Promise<void> {
   const logger = createLogger()
   const db = openDb(config.dbPath)
   const inputs = new SqliteInputStore(db)
+  const runs = new ThreadRuns(new SqlitePendingInputs(db))
   const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const backlog = new RestGitHubBacklogApi(
@@ -166,19 +172,19 @@ export async function main(): Promise<void> {
   )
 
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
-
   const refs: Refs = {}
   const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
   const pipelineDeps = (publisher: SlackPublisher): MentionPipelineDeps => ({
     config,
     inputs,
+    runs,
     anthropic,
     publisher,
     backlog: resilientApi,
     logger,
     connectors,
   })
-  const dispatch = async (event: SlackMessageEvent): Promise<void> => {
+  const process = async (event: SlackMessageEvent): Promise<void> => {
     if (!refs.publisher) return
     refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
     await handleMention(pipelineDeps(refs.publisher), event)
@@ -187,7 +193,9 @@ export async function main(): Promise<void> {
     if (refs.publisher) await handleMessageChange(pipelineDeps(refs.publisher), change)
   }
 
-  const slack = createSlackApp({ config, rawEvents, process: dispatch, processChange })
+  const isActiveThread = ({ teamId, channelId, threadTs }: SlackMessageEvent) =>
+    threadTs !== undefined && runs.activeJobId(channelId, threadTs, teamId) !== undefined
+  const slack = createSlackApp({ config, rawEvents, process, processChange, isActiveThread })
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

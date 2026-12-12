@@ -33,6 +33,8 @@ export interface SlackMessageChange {
   userId: string
   /** ts of the message that was edited/deleted (not of the change event). */
   messageTs: string
+  /** Slack revision timestamp when supplied for an edit. */
+  editedTs?: string
   threadTs?: string
   /** New text (edits only). */
   text?: string

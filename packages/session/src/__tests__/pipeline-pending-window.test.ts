@@ -5,13 +5,17 @@ import {
   SqliteInputStore,
   SqlitePendingInputs,
   ingestThreadMessage,
+  presentInputQueued,
   type IngestDeps,
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
+import { loadSkills, type StartJobRequest } from '@learnn/execution'
+import { InMemoryCloneSkillReader, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import type { SlackMessageChange } from '@learnn/slack'
 import { handleMention, handleMessageChange, type MentionPipelineDeps } from '../pipeline.js'
-import { composeNextRunInput } from '../next-run-input.js'
+import { composeNextRunInput, ThreadRuns } from '../next-run-input.js'
+import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { scriptCoordinator } from '../test-utils/index.js'
 
 const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
@@ -30,14 +34,15 @@ function setup() {
   const db = openTestDb()
   const pending = new SqlitePendingInputs(db)
   const publisher = new FakeSlackPublisher()
+  const anthropic = scriptCoordinator({
+    verdict: { verdict: 'answerable', confidence: 'high' },
+    answer: 'ok',
+  })
   const deps = {
     config: makeTestConfig(),
     inputs: new SqliteInputStore(db),
     pending,
-    anthropic: scriptCoordinator({
-      verdict: { verdict: 'answerable', confidence: 'high' },
-      answer: 'ok',
-    }),
+    anthropic,
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger: createLogger('silent'),
@@ -51,6 +56,7 @@ function setup() {
   }
   const ingest = (ts: string, text: string) =>
     ingestThreadMessage(ingestDeps, {
+      teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       threadTs: '10.000001',
       userId: 'U1',
@@ -62,6 +68,7 @@ function setup() {
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       eventId: 'E1',
+      authorId: 'U1',
       threadTs: '10.000001',
       text: 'orig',
       eventTs: '10.000002',
@@ -75,8 +82,212 @@ function setup() {
         limit: 5,
       })
       .map(i => i.text)
-  return { deps, pending, publisher, ingest, register, texts }
+  const delivery = () =>
+    db
+      .prepare<
+        [string],
+        Record<string, unknown>
+      >('SELECT id, text, prior_text, consumed_at, revoked_at FROM inputs WHERE message_ts = ?')
+      .get('10.000002')
+  return { deps, pending, publisher, ingest, register, texts, delivery, anthropic, db }
 }
+
+async function runCommand(duringStart?: SlackMessageChange['kind']) {
+  const { deps, delivery, publisher } = setup()
+  const text = '<@U_BOT> run refine: story 13'
+  let atDelivery: ReturnType<typeof delivery>
+  const sent: string[] = []
+  class Sandbox extends InMemoryFakeSandboxProvider {
+    override async startJob(request: StartJobRequest) {
+      expect(delivery()).toMatchObject({ consumed_at: null })
+      if (duringStart) {
+        await handleMessageChange(
+          deps,
+          change({ kind: duringStart, text: '<@U_BOT> run refine: story 14' }),
+        )
+      }
+      return super.startJob(request)
+    }
+    override async sendInput(jobId: string, input: string) {
+      sent.push(input)
+      atDelivery = delivery()
+      await super.sendInput(jobId, input)
+      if (duringStart === 'edited') await handleMessageChange(deps, change({ eventId: 'Ev-late' }))
+      await this.complete(jobId)
+    }
+  }
+  const reader = new InMemoryCloneSkillReader({
+    '.agents/skills': { refine: '---\nname: refine\ndescription: refine a story\n---\nbody' },
+  })
+  const sandbox = new Sandbox()
+  deps.commands = {
+    skills: await loadSkills(reader),
+    executor: new SandboxSkillExecutor(sandbox),
+  }
+  await handleMention(
+    deps,
+    makeMentionEvent({ ts: '10.000002', threadTs: '10.000001', userId: 'U1', text }),
+  )
+  expect(sandbox.startedChannels).toEqual(['C_LEARNN_TAG'])
+  if (duringStart !== 'deleted') {
+    expect(atDelivery).toMatchObject({ consumed_at: expect.any(String) })
+    expect(delivery()).toEqual(atDelivery)
+  }
+  return { replies: publisher.replies, atDelivery, text, sent }
+}
+
+it('marks a leased command at sendInput and keeps the same marker through completion', async () => {
+  const { replies } = await runCommand()
+  expect(replies.at(-1)?.text).toContain('echo: story 13')
+})
+
+it('sends the argument edited during sandbox startup and only warns after sendInput', async () => {
+  const { replies, atDelivery, text } = await runCommand('edited')
+  expect
+    .soft(replies)
+    .toMatchObject([
+      { threadTs: '10.000001', text: expect.stringMatching(/already acted on.*redo/) },
+      { text: expect.stringContaining('echo: story 14') },
+    ])
+  expect(atDelivery).toMatchObject({ text: '<@U_BOT> run refine: story 14', prior_text: text })
+})
+
+it('skips sendInput and the reply when the command is deleted during sandbox startup', async () => {
+  const { sent, replies } = await runCommand('deleted')
+  expect(sent).toEqual([])
+  expect(replies).toEqual([])
+})
+
+it('uses the edit made while the attachment notice is being published', async () => {
+  const { deps, pending, anthropic, delivery, publisher } = setup()
+  deps.runs = new ThreadRuns(pending)
+  const event = makeMentionEvent({
+    userId: 'U1',
+    ts: '10.000002',
+    threadTs: '10.000001',
+    hasAttachments: true,
+  })
+  const run = handleMention(deps, event)
+  expect(publisher.replies).toHaveLength(1)
+  expect(delivery()).toMatchObject({ consumed_at: null })
+  await handleMessageChange(deps, change({}))
+  await run
+  expect.soft(anthropic.prompts.at(-1)).toBe('edited')
+  expect(delivery()).toMatchObject({ text: '<@U_BOT> edited', prior_text: event.text })
+})
+
+it.each(['composeNextRunInput', 'ThreadRuns'])(
+  '%s keeps the consumed reply for late edit notices and revocation',
+  async path => {
+    const { deps, pending, publisher, delivery } = setup()
+    const threadTs = '10.000001'
+    const reply = makeMentionEvent({ userId: 'U1', ts: '10.000002', threadTs, text: 'orig' })
+    let original: ReturnType<typeof delivery>
+    if (path === 'composeNextRunInput') {
+      const origin = deps.inputs.register({
+        ...reply,
+        threadTs,
+        authorId: reply.userId,
+        messageTs: reply.ts,
+      })
+      if (!origin.isNew) throw new Error('expected a new input')
+      pending.append('J1', reply.text, origin)
+      original = delivery()
+      expect(composeNextRunInput({ pending }, 'J1')).toEqual([reply.text])
+    } else {
+      delete deps.pending
+      deps.runs = new ThreadRuns(pending)
+      const run = handleMention(deps, makeMentionEvent({ eventId: 'root', ts: threadTs }))
+      const queued = handleMention(deps, reply)
+      original = delivery()
+      await Promise.all([run, queued])
+      expect(publisher.replies).toContainEqual(
+        expect.objectContaining({ text: presentInputQueued() }),
+      )
+    }
+    expect(original).toMatchObject({ text: reply.text, consumed_at: null, revoked_at: null })
+    const consumed = delivery()
+    const before = publisher.replies.length
+    await handleMessageChange(deps, change({}))
+    await handleMessageChange(deps, change({ kind: 'deleted', eventId: 'Ev-delete' }))
+    expect.soft(consumed).toEqual({ ...original, consumed_at: expect.any(String) })
+    expect
+      .soft(publisher.replies.slice(before))
+      .toMatchObject([{ threadTs, text: expect.stringContaining('already acted on') }])
+    expect(delivery()).toEqual({ ...consumed, revoked_at: expect.any(String) })
+  },
+)
+
+it('preserves revoked text for audit but omits it from the next prompt after recovery', async () => {
+  const { deps, db, texts, anthropic } = setup()
+  const threadTs = '10.000001'
+  await handleMention(deps, makeMentionEvent({ ts: threadTs, text: 'keep', eventId: 'root' }))
+  await handleMention(
+    deps,
+    makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'withdrawn' }),
+  )
+  await handleMessageChange(deps, change({ kind: 'deleted' }))
+  deps.inputs = new SqliteInputStore(db)
+  expect(deps.inputs.recoverLeased()).toBe(0)
+  expect(texts()).toEqual(['keep', 'withdrawn'])
+  await handleMention(
+    deps,
+    makeMentionEvent({ ts: '10.000003', threadTs, text: 'follow-up', eventId: 'next' }),
+  )
+  const prompt = anthropic.prompts.at(-1)
+  expect(prompt).toContain('follow-up')
+  expect(prompt).toContain('keep')
+  expect(prompt).not.toContain('withdrawn')
+})
+
+describe.each(['registered', 'standalone'])('%s queued changes', path => {
+  async function queued() {
+    const { deps, pending, publisher, register, ingest, delivery, db } = setup()
+    if (path === 'registered') {
+      const origin = register()
+      if (!origin.isNew) throw new Error('expected a new input')
+      pending.append('J1', 'orig', origin)
+    } else {
+      await ingest('10.000002', 'orig')
+    }
+    const row =
+      path === 'registered' ? delivery : () => db.prepare('SELECT * FROM pending_inputs').get()
+    return { deps, pending, publisher, row }
+  }
+
+  it('ignores a delayed older revision without changing the audit, then accepts a newer empty edit', async () => {
+    const { deps, pending, publisher, row } = await queued()
+    const before = publisher.replies.length
+    await handleMessageChange(deps, change({ editedTs: '11.000002', text: 'latest' }))
+    await handleMessageChange(
+      deps,
+      change({ editedTs: '11.000001', text: 'stale', eventId: 'Ev-stale' }),
+    )
+    expect.soft(row()).toMatchObject({ text: 'latest', prior_text: 'orig' })
+    await handleMessageChange(
+      deps,
+      change({ editedTs: '11.000003', text: '', eventId: 'Ev-empty' }),
+    )
+    expect.soft(row()).toMatchObject({ text: '', prior_text: 'latest' })
+    expect(composeNextRunInput({ pending }, 'J1')).toEqual([''])
+    expect(publisher.replies).toHaveLength(before)
+  })
+
+  describe.each(['edited', 'deleted'] as const)('message %s', kind => {
+    it.each([{ userId: 'U2' }, { teamId: 'T2' }, { threadTs: '10.000009' }])(
+      'silently ignores a mismatch %o',
+      async mismatch => {
+        const { deps, pending, publisher, row } = await queued()
+        const before = publisher.replies.length
+        const original = row()
+        await handleMessageChange(deps, change({ ...mismatch, kind }))
+        expect(row()).toEqual(original)
+        expect(composeNextRunInput({ pending }, 'J1')).toEqual(['orig'])
+        expect(publisher.replies).toHaveLength(before)
+      },
+    )
+  })
+})
 
 describe('edit/delete of an input waiting in the pending queue (AC-1, AC-3)', () => {
   it('an edit reaches the next run as the edited text, silently', async () => {
@@ -127,6 +338,7 @@ describe('inputs-store path is unchanged when deps.pending is wired (not in the 
     await handleMention(
       deps,
       makeMentionEvent({
+        userId: 'U1',
         ts: '10.000002',
         threadTs: '10.000001',
         text: '<@U_BOT> hello',

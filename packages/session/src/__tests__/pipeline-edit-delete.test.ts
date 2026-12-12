@@ -1,10 +1,10 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import type { SlackMessageChange } from '@learnn/slack'
+import { receiveChange, SqliteRawEventStore, type SlackMessageChange } from '@learnn/slack'
 import { handleMention, handleMessageChange, type MentionPipelineDeps } from '../pipeline.js'
 import { scriptCoordinator } from '../test-utils/index.js'
 
@@ -14,7 +14,7 @@ const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
   teamId: 'T1',
   channelId: 'C_LEARNN_TAG',
   eventId: 'Ev-change',
-  userId: 'U1',
+  userId: 'U_HUMAN',
   messageTs: TS,
   threadTs: '10.000001',
   text: 'edited',
@@ -81,6 +81,33 @@ describe('edits and deletions in the pipeline', () => {
     expect(notice).toHaveLength(1)
     expect(notice[0]).toMatchObject({ threadTs: '10.000001' })
     expect(notice[0]?.text).toMatch(/already acted on/)
+    expect(notice[0]?.text).toContain('redo')
+  })
+
+  it('retries a failed consumed-edit notice and posts it just once', async () => {
+    const { deps, publisher, db } = setup()
+    await handleMention(deps, makeMentionEvent({ ts: TS, threadTs: '10.000001' }))
+    const before = publisher.replies.length
+    vi.spyOn(publisher, 'publishInThread').mockRejectedValueOnce(new Error('Slack unavailable'))
+    const process = (event: SlackMessageChange) => handleMessageChange(deps, event)
+    const deliver = () =>
+      receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change({}), async () => {})
+
+    await expect(deliver()).rejects.toThrow('Slack unavailable')
+    await deliver()
+    await deliver()
+    expect(publisher.replies.slice(before)).toEqual([
+      { channelId: 'C_LEARNN_TAG', threadTs: '10.000001', text: expect.stringContaining('redo') },
+    ])
+    db.close()
+  })
+
+  it('does not post a consumed-edit notice for another user', async () => {
+    const { deps, publisher } = setup()
+    await handleMention(deps, makeMentionEvent({ ts: TS, threadTs: '10.000001' }))
+    const before = publisher.replies.length
+    await handleMessageChange(deps, change({ userId: 'U_OTHER' }))
+    expect(publisher.replies).toHaveLength(before)
   })
 
   it('delete of a consumed input revokes it, no notice; later events are no-ops', async () => {

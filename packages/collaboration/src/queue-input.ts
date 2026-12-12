@@ -4,6 +4,9 @@ import { parseSkillCommand } from './skill-command.js'
 
 /** A thread message as ingestion sees it (raw text, mention markup included). */
 export interface ThreadMessage {
+  /** A registered reply keeps its text and Slack identity in the input store. */
+  inputId?: number
+  teamId?: string
   channelId: string
   threadTs: string
   userId: string
@@ -14,7 +17,7 @@ export interface ThreadMessage {
 
 /** The active-run signal: the job running in a thread, if any. */
 export interface ActiveRuns {
-  activeJobId(channelId: string, threadTs: string): string | undefined
+  activeJobId(channelId: string, threadTs: string, teamId?: string): string | undefined
 }
 
 export interface IngestDeps {
@@ -29,7 +32,9 @@ export interface IngestDeps {
 /** queued: stored for the next run · direct: no active run, caller handles it · ignored: not model input. */
 export type IngestOutcome = 'queued' | 'direct' | 'ignored'
 
-const CONTROL = /^(stop|resume)$/i
+export function isThreadControl(prompt: string): boolean {
+  return /^(stop|resume)$/i.test(prompt)
+}
 
 /** Notice posted in the thread when an input is queued behind an active run. */
 export function presentInputQueued(): string {
@@ -49,15 +54,11 @@ export async function ingestThreadMessage(
   if (!deps.isAuthorized(message)) return 'ignored'
   if (isNote(message.text, deps.botUserId)) return 'ignored'
   const prompt = stripMention(message.text, deps.botUserId)
-  if (parseSkillCommand(prompt) !== null || CONTROL.test(prompt)) return 'ignored'
-  const jobId = deps.runs.activeJobId(message.channelId, message.threadTs)
+  if (parseSkillCommand(prompt) !== null || isThreadControl(prompt)) return 'ignored'
+  const jobId = deps.runs.activeJobId(message.channelId, message.threadTs, message.teamId)
   if (jobId === undefined) return 'direct'
   const first = deps.pending.listPending(jobId).length === 0
-  deps.pending.append(
-    jobId,
-    prompt,
-    message.ts === undefined ? undefined : { channelId: message.channelId, messageTs: message.ts },
-  )
+  deps.pending.append(jobId, prompt, origin(message))
   // One coalesced notice per run: only the input that starts the queue is announced.
   if (first)
     await deps.publisher.publishInThread({
@@ -66,4 +67,11 @@ export async function ingestThreadMessage(
       text: presentInputQueued(),
     })
   return 'queued'
+}
+
+function origin(message: ThreadMessage) {
+  if (message.inputId !== undefined) return { inputId: message.inputId }
+  if (message.ts === undefined) return undefined
+  const { teamId, channelId, threadTs, userId, ts } = message
+  return { ...(teamId && { teamId }), channelId, threadTs, userId, messageTs: ts }
 }
