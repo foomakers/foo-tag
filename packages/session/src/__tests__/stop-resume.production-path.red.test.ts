@@ -21,6 +21,7 @@ import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
 import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
+import { SandboxSkillExecutor } from '../skills/dispatch.js'
 
 /**
  * Finding r0-1 (Major), round 1: the stop kill-switch must work for a job STARTED
@@ -249,14 +250,40 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
   })
 })
 
+const refine = {
+  name: 'refine',
+  path: '.agents/skills/refine/SKILL.md',
+  frontmatter: { name: 'refine', description: 'refine', connectors: [], levels: [] },
+}
+
+it('r9-19 cancels a skill stopped during cold discovery before any session opens', async () => {
+  const { pipeline, jobs, provider, publisher } = setup()
+  const lookup = Promise.withResolvers<void>()
+  const thread = '317.1'
+  pipeline.commands = {
+    skills: async () => {
+      await lookup.promise
+      return { runnable: [refine], errors: [] }
+    },
+    executor: new SandboxSkillExecutor(provider),
+  }
+  const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
+  await say(pipeline, thread, '<@U_BOT> stop')
+  lookup.resolve()
+  await new Promise(resolve => setImmediate(resolve))
+  const id = jobs.get(thread)?.jobId
+  if (id) await provider.complete(id)
+  await run
+  expect(provider.startedChannels).toEqual([])
+  expect(jobs.get(thread)).toMatchObject({ blocks: ['manual_stop'], activeRunId: null })
+  expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+  await say(pipeline, thread, '<@U_BOT> resume')
+  expect(jobs.get(thread)?.blocks).toEqual([])
+})
+
 it('r8-10 checks every job block before dispatch and preserves queued inputs', async () => {
   const { producer, pipeline, jobs, publisher } = setup()
   const executor = new FakeSkillExecutor()
-  const refine = {
-    name: 'refine',
-    path: '.agents/skills/refine/SKILL.md',
-    frontmatter: { name: 'refine', description: 'refine', connectors: [], levels: [] },
-  }
   pipeline.commands = { skills: { runnable: [refine], errors: [] }, executor }
   const thread = '310.1'
   await start(producer, thread)
