@@ -48,6 +48,7 @@ export interface SkillRunInvocation {
 }
 
 interface SkillMetrics {
+  requestedMs?: number | undefined
   timings?: SessionTimings | undefined
   activity?: PilotActivity | undefined
 }
@@ -160,6 +161,7 @@ async function runAndPublish(
   invocation: SkillRunInvocation,
 ): Promise<void> {
   const result = await deps.executor.run(invocation, {
+    requestedMs: deps.requestedMs,
     timings: deps.timings,
     activity: deps.activity,
   })
@@ -308,7 +310,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
   ) {}
 
   async run(invocation: SkillRunInvocation, metrics: SkillMetrics = {}): Promise<SkillRunResult> {
-    const startedMs = metrics.timings?.now() ?? Date.now()
+    const startedMs = metrics.requestedMs ?? metrics.timings?.now() ?? Date.now()
     let job: SandboxJob | undefined
     try {
       job = await this.provider.startJob({

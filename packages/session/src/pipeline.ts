@@ -164,7 +164,9 @@ async function replyFor(
 
 async function prepareSandbox(deps: MentionPipelineDeps) {
   try {
-    return await deps.sandbox?.prepare()
+    const requestedMs = deps.timings?.now() ?? Date.now()
+    const sandbox = await deps.sandbox?.prepare()
+    return sandbox && { ...sandbox, requestedMs }
   } catch {
     deps.logger.warn(
       { event: 'sandbox.unavailable' },
@@ -180,6 +182,7 @@ async function resolveCommands(deps: MentionPipelineDeps) {
   if (!sandbox) return undefined
   return {
     skills: sandbox.skills,
+    requestedMs: sandbox.requestedMs,
     executor: new SandboxSkillExecutor(sandbox.provider),
     publishSkill: deps.sandbox?.publishSkill,
     githubTracker: sandbox.githubTracker,
@@ -359,7 +362,12 @@ async function runSandbox(deps: MentionPipelineDeps, event: SlackMessageEvent, p
   const sandbox = await prepareSandbox(deps)
   if (!sandbox) return false
   const opened = await openSandboxConversation(
-    { ...deps, provider: sandbox.provider, progress: deps.sandbox.progress },
+    {
+      ...deps,
+      requestedMs: sandbox.requestedMs,
+      provider: sandbox.provider,
+      progress: deps.sandbox.progress,
+    },
     { channelId: event.channelId, repo: deps.config.channel.repo, prompt },
     { channelId: event.channelId, threadTs: replyThreadTs(event) },
   )

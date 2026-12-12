@@ -18,6 +18,7 @@ export interface SandboxConversationDeps {
   /** The one coalesced progress message the agent's output renders into. */
   readonly progress: ProgressSink
   readonly logger: Logger
+  readonly requestedMs?: number
   readonly timings?: SessionTimings
   readonly activity?: PilotActivity
 }
@@ -112,7 +113,7 @@ export async function openSandboxConversation(
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
   try {
-    const startedMs = deps.timings?.now() ?? Date.now()
+    const startedMs = deps.requestedMs ?? deps.timings?.now() ?? Date.now()
     const job = await deps.provider.startJob(request)
     const done = streamToProgress(deps, job.jobId, progress, startedMs)
     return {
