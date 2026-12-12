@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { makeMentionEvent } from '@learnn/slack/test-utils'
 import { presentStopConfirmed, presentUnauthorizedCommand } from '@learnn/collaboration'
 import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
@@ -146,9 +146,42 @@ const say = (text: string, eventId: string) =>
 
 describe("main() composition of the stop path's provider and shared stores (r0-1)", () => {
   beforeEach(() => {
+    vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
+    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', undefined)
+    h.sdk = undefined
     h.calls.length = 0
     h.replies.length = 0
     h.callThrough = false
+  })
+
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each([
+    ['docker-pi', undefined],
+    ['managed-agents', '{"C_LEARNN_TAG":"docker-pi"}'],
+    ['managed-agents', 'invalid'],
+    [undefined, undefined],
+  ])('r9-18 refuses cloud execution for %s with overrides %s', async (provider, overrides) => {
+    vi.stubEnv('SANDBOX_PROVIDER', provider)
+    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', overrides)
+    const { dispatch, deps } = await boot()
+    h.callThrough = true
+    const run = dispatch(say('run refine: 28', 'Ev-provider'))
+    await new Promise(resolve => setImmediate(resolve))
+    const jobId = deps.jobs?.get('700.1')?.jobId
+    if (jobId) h.sdk?.completeSession(jobId)
+    await run
+    expect(h.sdk?.opened ?? []).toHaveLength(0)
+    expect(jobId).toBeUndefined()
+    expect(h.replies).toHaveLength(1)
+  })
+
+  it('r9-18 honors a managed channel override on a Docker host', async () => {
+    vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
+    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', '{"C_LEARNN_TAG":"managed-agents"}')
+    const { deps } = await boot()
+    expect(deps.commands?.executor).toBeDefined()
+    expect(h.sdk).toBeDefined()
   })
 
   it('r0-1-composition: main() hands handleMention a provider carrying stop(jobId)', async () => {
