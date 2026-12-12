@@ -345,3 +345,54 @@ describe('r8-11 serializes thread transitions', () => {
     expect(provider.startedChannels).toHaveLength(1)
   })
 })
+
+describe('r8-13 sends input after resume', () => {
+  it('opens a fresh authorized run lazily and keeps the conversation stoppable', async () => {
+    const { producer, pipeline, provider, jobs, execution } = setup()
+    const thread = '313.1'
+    const opened = await openSandboxConversation(producer, request, targetFor(thread))
+    if (!opened.ok) throw new Error('open failed')
+    const { conversation } = opened
+    const oldJob = conversation.jobId
+    const oldRun = jobs.get(thread)!.activeRunId!
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await conversation.done
+    expect((await conversation.send('still blocked')).ok).toBe(false)
+    await say(pipeline, thread, '<@U_BOT> resume')
+    expect(provider.startedChannels).toHaveLength(1)
+
+    expect(await conversation.send('new work')).toEqual({ ok: true })
+    const fresh = jobs.get(thread)!
+    expect(fresh.jobId).not.toBe(oldJob)
+    expect(conversation.jobId).toBe(fresh.jobId)
+    expect(await execution.isCapabilityValid(oldRun)).toBe(false)
+    expect(await execution.isCapabilityValid(fresh.activeRunId!)).toBe(true)
+    expect(await conversation.send('follow up')).toEqual({ ok: true })
+    expect(provider.startedChannels).toHaveLength(2)
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await conversation.done
+    expect(provider.stopped).toEqual([oldJob, fresh.jobId])
+    expect((await provider.result(fresh.jobId!)).output).toBe('echo: new work\necho: follow up')
+    expect(await execution.isCapabilityValid(fresh.activeRunId!)).toBe(false)
+  })
+
+  it('does not reopen while another block remains or after natural completion', async () => {
+    const { producer, pipeline, provider, jobs } = setup()
+    const thread = '314.1'
+    const opened = await openSandboxConversation(producer, request, targetFor(thread))
+    if (!opened.ok) throw new Error('open failed')
+    const { conversation } = opened
+    jobs.set(thread, { ...jobs.get(thread)!, blocks: ['budget'] })
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await conversation.done
+    await say(pipeline, thread, '<@U_BOT> resume')
+    expect((await conversation.send('blocked')).ok).toBe(false)
+    expect(provider.startedChannels).toHaveLength(1)
+    jobs.set(thread, { ...jobs.get(thread)!, blocks: [] })
+    expect((await conversation.send('ready')).ok).toBe(true)
+    await provider.complete(conversation.jobId)
+    await conversation.done
+    expect((await conversation.send('late')).ok).toBe(false)
+    expect(provider.startedChannels).toHaveLength(2)
+  })
+})
