@@ -249,8 +249,6 @@ export async function runSkillJob(
     deps.logger?.warn({ err: notice.reason, threadTs }, 'queued start notice failed')
   }
   if (result.status === 'rejected') {
-    if (!fromQueue) throw result.reason
-    // Nobody awaits a drained job, so surface the failure in the waiting thread.
     return post(deps, ctx, presentError(deps.botName))
   }
   const { status, output } = result.value
