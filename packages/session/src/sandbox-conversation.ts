@@ -12,7 +12,7 @@ import type { JobStore } from './pipeline.js'
 import {
   canStartRun,
   startSandboxRun,
-  finishSandboxRun,
+  watchSandboxRun,
   sendRunInput,
   type RunIssuer,
 } from './sandbox-run.js'
@@ -61,11 +61,11 @@ async function streamToProgress(
   deps: SandboxConversationDeps,
   jobId: string,
   progress: CoalescedProgress,
+  threadTs: string,
 ): Promise<void> {
-  for await (const event of deps.provider.events(jobId)) {
-    if (event.type === 'output') await progress.append(event.text)
-  }
-  const result = await deps.provider.result(jobId)
+  const result = await watchSandboxRun(deps.provider, { ...deps, threadTs }, jobId, text =>
+    progress.append(text),
+  )
   if (result.status === 'failed') {
     deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())
@@ -83,7 +83,7 @@ async function openHandle(
   const start = async () => {
     const { jobId } = await startSandboxRun(deps.provider, request, ctx)
     const progress = new CoalescedProgress(deps.progress, target)
-    const done = streamToProgress(deps, jobId, progress).finally(() => finishSandboxRun(ctx, jobId))
+    const done = streamToProgress(deps, jobId, progress, threadTs)
     return { jobId, done }
   }
   let live = await start()

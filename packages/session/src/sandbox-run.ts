@@ -4,10 +4,18 @@ import {
   type RunCapabilityStore,
   type RunCapability,
   type SandboxProvider,
+  type SandboxResult,
   type StartJobRequest,
 } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
-import { beginStart, endStart, commandPending, startingRun, type JobState } from './stop-resume.js'
+import {
+  beginStart,
+  endStart,
+  commandPending,
+  serializeCommand,
+  startingRun,
+  type JobState,
+} from './stop-resume.js'
 
 export interface RunIssuer extends RunCapabilityStore {
   issue(capability: RunCapability, grants?: readonly string[]): void
@@ -97,21 +105,58 @@ export async function sendRunInput(
   return true
 }
 
-export async function finishSandboxRun(
+/** A disconnected stream is not evidence that the remote session stopped. */
+export async function watchSandboxRun(
+  provider: SandboxProvider,
+  ctx: RunContext,
+  jobId: string,
+  onOutput?: (text: string) => Promise<void>,
+): Promise<SandboxResult> {
+  let result: SandboxResult | undefined
+  try {
+    for await (const event of provider.events(jobId)) {
+      if (event.type === 'output') await onOutput?.(event.text)
+      if (event.type === 'completed' || event.type === 'stopped') break
+    }
+    result = await provider.result(jobId)
+    return result
+  } finally {
+    await finishSandboxRun(ctx, jobId, !result || result.disconnected ? provider : undefined)
+  }
+}
+
+async function finishSandboxRun(
   { jobs, threadTs, execution }: RunContext,
   jobId: string,
+  close?: SandboxProvider,
 ): Promise<void> {
   const runId = `run-${jobId}`
   if (execution && !(await revokeRun(runId, execution)).revoked) {
     throw new Error('Could not revoke the finished run')
   }
-  const current = jobs?.get(threadTs)
-  if (
-    current?.jobId === jobId &&
-    current.status === 'open' &&
-    current.activeRunId === runId &&
-    !current.stopPending
-  ) {
-    jobs?.set(threadTs, { ...current, status: 'done', activeRunId: null })
+  if (!jobs) return close?.stop(jobId)
+  const active = () => {
+    const job = jobs.get(threadTs)
+    return job?.jobId === jobId &&
+      job.activeRunId === runId &&
+      job.status === 'open' &&
+      !job.stopPending
+      ? job
+      : null
   }
+  const finish = async () => {
+    if (close) {
+      if (!active()) return
+      try {
+        await close.stop(jobId)
+      } catch {
+        const current = active()
+        if (current) jobs.set(threadTs, { ...current, stopPending: true })
+        return
+      }
+    }
+    const current = active()
+    if (current) jobs.set(threadTs, { ...current, status: 'done', activeRunId: null })
+  }
+  return close ? serializeCommand(jobs, threadTs, finish) : finish()
 }

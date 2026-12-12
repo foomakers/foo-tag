@@ -45,6 +45,8 @@ export interface SandboxResult {
   readonly jobId: string
   readonly status: SandboxJobStatus
   readonly output: string
+  /** The stream ended without confirming that the remote session ended. */
+  readonly disconnected?: boolean
 }
 
 /**

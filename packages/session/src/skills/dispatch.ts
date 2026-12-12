@@ -9,7 +9,7 @@
 import {
   canStartRun,
   startSandboxRun,
-  finishSandboxRun,
+  watchSandboxRun,
   sendRunInput,
   type RunContext,
 } from '../sandbox-run.js'
@@ -308,14 +308,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
     if (!job.cancelled && invocation.input !== '') {
       await sendRunInput(this.provider, context, job.jobId, invocation.input)
     }
-    try {
-      for await (const event of this.provider.events(job.jobId)) {
-        if (event.type === 'completed' || event.type === 'stopped') break
-      }
-      const result = await this.provider.result(job.jobId)
-      return { status: result.status, output: result.output }
-    } finally {
-      await finishSandboxRun(context, job.jobId)
-    }
+    const result = await watchSandboxRun(this.provider, context, job.jobId)
+    return { status: result.status, output: result.output }
   }
 }
