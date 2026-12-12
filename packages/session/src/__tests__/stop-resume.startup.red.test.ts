@@ -4,7 +4,6 @@ import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
   presentAlreadyStopped,
-  presentJobClosed,
   presentNothingToResume,
   presentResumeConfirmed,
   presentStopConfirmed,
@@ -169,16 +168,33 @@ describe('a failing provider.stop during startup keeps the started job tracked (
     const opening = openSandboxConversation(producer, request, targetFor('910.1'))
     await tick()
     await say(pipeline, '910.1', '<@U_BOT> stop')
+    expect(publisher.replies.map(r => r.text)).not.toContain(presentStopConfirmed())
     provider.release()
     const outcome = await opening
 
     const tracked = jobs.get('910.1')
-    expect(tracked?.jobId).toBeDefined()
-    expect(tracked?.blocks).toContain('manual_stop')
-    if (!outcome.ok) expect(outcome.notice).not.toContain('Nothing is running')
+    if (!tracked) throw new Error('lost job')
+    expect(tracked.jobId).toBeDefined()
+    expect(tracked.blocks).toContain('manual_stop')
+    expect(tracked.activeRunId).toBeTruthy()
+    if (!outcome.ok) throw new Error('lost the live session')
+    expect((await outcome.conversation.send('blocked')).ok).toBe(false)
+    await say(pipeline, '910.1', '<@U_BOT> resume')
+    expect(jobs.get('910.1')).toEqual(tracked)
+    expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
 
     await say(pipeline, '910.1', '<@U_BOT> stop')
-    expect(publisher.replies.at(-1)?.text).not.toBe(presentJobClosed())
+    expect(publisher.replies.map(r => r.text)).not.toContain(presentStopConfirmed())
+    expect(publisher.replies.at(-1)?.text).not.toBe(presentAlreadyStopped())
+    expect(provider.stopped).toEqual([tracked.jobId, tracked.jobId])
+
+    provider.failStop = false
+    await say(pipeline, '910.1', '<@U_BOT> stop')
+    expect(provider.stopped).toHaveLength(3)
+    expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+    expect(jobs.get('910.1')).toMatchObject({ activeRunId: null })
+    await outcome.conversation.done
+    await say(pipeline, '910.1', '<@U_BOT> stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
   })
 
