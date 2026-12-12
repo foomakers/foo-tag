@@ -2,8 +2,16 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { ManagedAgentsSandboxProvider } from '@learnn/execution'
-import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
+import {
+  DockerLifecycle,
+  DockerPiSandboxProvider,
+  ManagedAgentsSandboxProvider,
+} from '@learnn/execution'
+import {
+  FakeDockerRuntime,
+  FakeManagedAgentsSdk,
+  InMemoryFakeSandboxProvider,
+} from '@learnn/execution/test-utils'
 import { openDb } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import type { SlackPublisher } from '@learnn/slack'
@@ -223,6 +231,80 @@ it('r2-1 keeps E queued after failed input, stop and stream until close succeeds
     deps.db.close()
   }
 })
+
+it.each(['settle', 'crash', 'stop', 'forced stop', 'remove failed'])(
+  'r3-4 keeps E queued until Docker removes A (%s)',
+  async mode => {
+    const deps = waiting('A', 'B', 'C', 'D', 'E')
+    const dir = mkdtempSync(join(tmpdir(), 'teardown-'))
+    const hold = Promise.withResolvers<void>()
+    const first = 'fake-container-1'
+    let attempts = 0
+    class SlowDocker extends FakeDockerRuntime {
+      override async remove(id: string) {
+        if (id === first) {
+          attempts++
+          if (mode === 'remove failed' && attempts === 1) throw new Error('daemon unavailable')
+          await hold.promise
+        }
+        await super.remove(id)
+      }
+    }
+    const runtime = new SlowDocker()
+    const provider = new DockerPiSandboxProvider({
+      lifecycle: new DockerLifecycle(runtime),
+      resolveMount: async () => ({ commit: 'abc', skills: [] }),
+      prepareWorkspace: async () => mkdtempSync(join(dir, 'job-')),
+      image: 'learnn/pi:1.4.0',
+      sockets: [],
+      stopTimeoutMs: 10,
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const admission = startSkillAdmission({
+        ...deps,
+        publisher: new RecordingPublisher(),
+        executor: new SandboxSkillExecutor(provider),
+      })
+      await tick()
+      const pi = runtime.pis.get(first)!
+      if (mode === 'forced stop') pi.write = () => undefined
+      const stop = mode.endsWith('stop') ? provider.stop(first) : undefined
+      if (!stop && mode === 'crash') pi.crash()
+      else if (!stop) pi.settle()
+      await vi.advanceTimersByTimeAsync(100)
+      await tick()
+      expect(attempts).toBe(1)
+      expect(runtime.running).toHaveLength(4)
+      expect(admission.queuedRefs()).toEqual(['E'])
+      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 4 })
+      let settled = false
+      const result = provider.result(first).then(r => {
+        settled = true
+        return r.status
+      })
+      await tick()
+      expect(settled).toBe(false)
+      hold.resolve()
+      await vi.advanceTimersByTimeAsync(5000)
+      await stop
+      expect(await result).toBe(stop ? 'stopped' : mode === 'crash' ? 'failed' : 'completed')
+      await tick()
+      expect(runtime.removed).toEqual([first])
+      expect(runtime.created).toHaveLength(5)
+      expect(runtime.running).toHaveLength(4)
+      expect(admission.queuedRefs()).toEqual([])
+    } finally {
+      hold.resolve()
+      await vi.advanceTimersByTimeAsync(5000)
+      vi.useRealTimers()
+      await Promise.allSettled(runtime.running.map(id => provider.stop(id)))
+      await tick()
+      deps.db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
 
 it.each(['before open', 'after open', 'restart while busy'])(
   'r3-1 retries a busy writer without replaying an opened job (%s)',

@@ -49,6 +49,16 @@ describe('parseInspect', () => {
 })
 
 describe('NodeDockerRuntime', () => {
+  it('r3-4 treats an already removed container as gone and propagates daemon failures', async () => {
+    const runtime = new NodeDockerRuntime(async args => {
+      if (args.at(-1) === 'gone')
+        throw new Error('Error response from daemon: No such container: gone')
+      throw new Error('daemon unavailable')
+    })
+    await expect(runtime.remove('gone')).resolves.toBeUndefined()
+    await expect(runtime.remove('live')).rejects.toThrow('daemon unavailable')
+  })
+
   it('drives the docker CLI through the injected exec', async () => {
     const calls: string[][] = []
     const rt = new NodeDockerRuntime(async args => {
