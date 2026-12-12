@@ -203,6 +203,75 @@ it.each(['// humans only', '<@U_BOT> // private', 'stop', '<@U_BOT> RESUME'])(
   },
 )
 
+it('drains an edited reply once even when the first post fails', async () => {
+  const { deps, pending, publisher, anthropic, delivery } = setup()
+  const threadTs = '10.000001'
+  deps.runs = new ThreadRuns(pending)
+  let fail = true
+  deps.publisher = {
+    async publishInThread(reply) {
+      if (fail && reply.text !== presentInputQueued()) {
+        fail = false
+        throw new Error('post failed')
+      }
+      await publisher.publishInThread(reply)
+    },
+  }
+  const run = handleMention(deps, makeMentionEvent({ eventId: 'root', ts: threadTs }))
+  const queued = handleMention(
+    deps,
+    makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
+  )
+  await handleMessageChange(deps, change({ text: 'revised' }))
+  await queued
+  await expect(run).rejects.toThrow('post failed')
+  expect(delivery()).toMatchObject({ text: 'revised', consumed_at: expect.any(String) })
+  expect(deps.runs.activeJobId('C_LEARNN_TAG', threadTs, 'T1')).toBeUndefined()
+  await handleMention(deps, makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs }))
+  expect(anthropic.prompts.filter(p => p.endsWith('Request: revised'))).toHaveLength(1)
+  expect(anthropic.prompts.join('\n')).not.toContain('original')
+})
+
+it('recovers the same conversation’s queued edits before a new mention after restart', async () => {
+  const { deps, db, register, pending, anthropic } = setup()
+  const origin = register()
+  if (!origin.isNew) throw new Error('expected a new input')
+  pending.append('old-job', 'orig', origin)
+  await handleMessageChange(deps, change({ text: 'recovered' }))
+  deps.runs = new ThreadRuns(new SqlitePendingInputs(db))
+  const event = makeMentionEvent({
+    eventId: 'next',
+    ts: '10.000003',
+    threadTs: '10.000001',
+    text: 'new',
+  })
+  await handleMention(deps, { ...event, teamId: 'T2' })
+  expect(pending.listPending('old-job')).toEqual(['recovered'])
+  await handleMention(deps, event)
+  expect(anthropic.prompts.filter(p => p.includes('Request: '))).toEqual([
+    expect.stringContaining('Request: new'),
+    expect.stringContaining('Request: recovered'),
+    expect.stringContaining('Request: new'),
+  ])
+  expect(pending.listPending('old-job')).toEqual([])
+})
+
+it('excludes pending and leased inputs from model history until dispatch', async () => {
+  const { deps, register, anthropic } = setup()
+  register()
+  const threadTs = '10.000001'
+  const other = makeMentionEvent({
+    eventId: 'waiting',
+    threadTs,
+    text: 'reserved',
+    ts: '10.000003',
+  })
+  deps.inputs.register({ ...other, threadTs, eventTs: other.ts })
+  deps.inputs.lease(other)
+  await handleMention(deps, makeMentionEvent({ threadTs, ts: '10.000004', text: 'current' }))
+  expect(anthropic.prompts.at(-1)).toBe('current')
+})
+
 it.each(['composeNextRunInput', 'ThreadRuns'])(
   '%s keeps the consumed reply for late edit notices and revocation',
   async path => {
