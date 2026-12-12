@@ -307,6 +307,61 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     },
   )
 
+  it.each(['accepted', 'rejected'])(
+    'r10-25 waits for a delayed %s row across stop and resume before continuing FIFO',
+    async outcome => {
+      const { dispatch, deps } = await boot()
+      const { jobs } = wired(deps)
+      const sdk = h.sdk!
+      h.callThrough = true
+      const first = dispatch(say('run refine: first', 'Ev-first'))
+      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+      await dispatch(say('one', 'Ev-one'))
+      await dispatch(say('two', 'Ev-two'))
+      await dispatch(say('stop', 'Ev-stop'))
+      await first
+      await dispatch(say('resume', 'Ev-resume'))
+
+      const entered = Promise.withResolvers<string>()
+      const release = Promise.withResolvers<void>()
+      const send = sdk.sendEvent.bind(sdk)
+      const accepted: string[][] = []
+      sdk.sendEvent = async (id, text) => {
+        const hold = sdk.opened.length === 2
+        if (!hold || outcome === 'accepted') {
+          await send(id, text)
+          accepted.push([id, text])
+        }
+        if (hold) {
+          entered.resolve(id)
+          await release.promise
+          if (outcome === 'rejected') throw new Error('not delivered')
+        }
+      }
+      const second = dispatch(say('run refine: interrupted', 'Ev-second'))
+      const old = await entered.promise
+      await dispatch(say('stop', 'Ev-stop2'))
+      await dispatch(say('resume', 'Ev-resume2'))
+      const third = dispatch(say('run refine: next', 'Ev-third'))
+      await vi.waitFor(() => expect(sdk.opened).toHaveLength(3))
+      const fresh = jobs.get('700.1')!.jobId!
+      const beforeAck = deps.pending!.listPending('C_LEARNN_TAG:700.1')
+      release.resolve()
+      await second
+      await vi.waitFor(() => expect(accepted.at(-1)).toEqual([fresh, 'next']))
+      sdk.completeSession(fresh)
+      await third
+
+      expect(accepted).toEqual([
+        [outcome === 'accepted' ? old : fresh, 'one'],
+        [fresh, 'two'],
+        [fresh, 'next'],
+      ])
+      expect(beforeAck).toEqual(['one', 'two'])
+      expect(deps.pending!.listPending('C_LEARNN_TAG:700.1')).toEqual([])
+    },
+  )
+
   it('r9-16 keeps a disconnected live session stoppable if close fails', async () => {
     const { dispatch, deps } = await boot()
     const { jobs, execution } = wired(deps)

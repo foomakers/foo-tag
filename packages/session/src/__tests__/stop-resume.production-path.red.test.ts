@@ -471,6 +471,43 @@ describe('r8-11 serializes thread transitions', () => {
   })
 })
 
+it('r10-25 preserves distinct identical queued inputs when the first acknowledgement is late', async () => {
+  const { producer, pipeline, provider, jobs } = setup()
+  const thread = '325.1'
+  const opened = await openSandboxConversation(producer, request, targetFor(thread))
+  if (!opened.ok) throw new Error('open failed')
+  const { conversation } = opened
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await conversation.done
+  jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['same', 'same'] })
+  await say(pipeline, thread, '<@U_BOT> resume')
+  const entered = Promise.withResolvers<string>()
+  const release = Promise.withResolvers<void>()
+  const send = provider.sendInput.bind(provider)
+  provider.sendInput = async (id, text) => {
+    provider.sendInput = send
+    await send(id, text)
+    entered.resolve(id)
+    await release.promise
+  }
+  const interrupted = conversation.send('interrupted')
+  const old = await entered.promise
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, '<@U_BOT> resume')
+  const next = openSandboxConversation(producer, request, targetFor(thread))
+  await new Promise(resolve => setImmediate(resolve))
+  release.resolve()
+  await interrupted
+  const fresh = await next
+  if (!fresh.ok) throw new Error('reopen failed')
+  await provider.complete(fresh.conversation.jobId)
+  await fresh.conversation.done
+
+  expect((await provider.result(old)).output).toBe('echo: same')
+  expect((await provider.result(fresh.conversation.jobId)).output).toBe('echo: same')
+  expect(jobs.get(thread)?.queuedInputs).toEqual([])
+})
+
 it('r9-23 only clears inputs accepted by the provider', async () => {
   const { producer, pipeline, provider, jobs } = setup()
   const thread = '321.1'
