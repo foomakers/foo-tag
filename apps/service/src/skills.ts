@@ -73,7 +73,7 @@ export async function startCommands(
   const { config, db } = deps
   // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
   if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
-    const queued = readQueuedJobs(db)
+    const queued = readQueuedJobs(db, true)
     if (queued.available && queued.value === 0) return {}
   }
   const { skills, executor } = runtime ?? (await repositoryRuntime(config))

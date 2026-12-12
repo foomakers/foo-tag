@@ -35,8 +35,11 @@ export function readActiveSkillRuns(db: Db): Readable<number> {
 }
 
 /** Jobs waiting in the admission FIFO queue. Unavailable until the queue table exists. */
-export function readQueuedJobs(db: Db): Readable<number> {
+export function readQueuedJobs(db: Db, includeStarting = false): Readable<number> {
   return readIfPresent(db, 'queued_jobs', ['seq'], () => {
-    return (db.prepare('SELECT COUNT(*) AS n FROM queued_jobs').get() as { n: number }).n
+    const sql = includeStarting
+      ? 'SELECT (SELECT COUNT(*) FROM queued_jobs) + (SELECT COUNT(*) FROM starting_jobs) AS n'
+      : 'SELECT COUNT(*) AS n FROM queued_jobs'
+    return (db.prepare(sql).get() as { n: number }).n
   })
 }

@@ -59,8 +59,8 @@ export interface SkillRunResult {
  * model/triage surface — a `run` command never reaches the classifier.
  */
 export interface SkillExecutor {
-  /** Accept the job now. A failed queue commit cancels it before sandbox I/O. */
-  run(invocation: SkillRunInvocation, committed?: Promise<boolean>): Promise<SkillRunResult>
+  /** Acknowledge an opened job before delivering input or performing writes. */
+  run(invocation: SkillRunInvocation, started?: () => void): Promise<SkillRunResult>
 }
 
 /** A skill run bound to the thread it reports in; this is what the admission queue persists. */
@@ -106,7 +106,11 @@ export function startSkillAdmission(
     limits: deps.limits,
     resources,
     logger: deps.logger,
-    start: (job, queued, committed) => runSkillJob(deps, job.payload, queued, committed),
+    start: async (job, queued, claim) => {
+      const started = claim?.deferStart()
+      if (claim && !(await claim.committed)) return
+      await runSkillJob(deps, job.payload, queued, started)
+    },
     onRefused: job => post(deps, job, presentAtCapacity()),
   })
   admission.drain()
@@ -185,18 +189,24 @@ export async function runSkillJob(
   deps: SkillRunner,
   job: SkillJob,
   fromQueue: boolean,
-  committed?: Promise<boolean>,
+  started?: () => void,
 ): Promise<void> {
   const { threadTs, ...invocation } = job
   const ctx = { channelId: job.channelId, threadTs, repo: job.repo }
-  const execute = async () => deps.executor.run(invocation, committed)
+  const execute = async () => {
+    try {
+      return await deps.executor.run(invocation, started)
+    } finally {
+      // A definitive failure or a completed executor also ends the claim.
+      started?.()
+    }
+  }
   const announce = async () => {
-    if (fromQueue && (!committed || (await committed))) {
+    if (fromQueue) {
       await post(deps, ctx, presentQueuedStarted())
     }
   }
   const [result, notice] = await Promise.allSettled([execute(), announce()])
-  if (committed && !(await committed)) return
   if (notice.status === 'rejected') {
     deps.logger?.warn({ err: notice.reason, threadTs }, 'queued start notice failed')
   }
@@ -342,13 +352,13 @@ export class SandboxSkillExecutor implements SkillExecutor {
     private readonly buildPrompt: (invocation: SkillRunInvocation) => string = defaultSkillPrompt,
   ) {}
 
-  async run(invocation: SkillRunInvocation, committed?: Promise<boolean>): Promise<SkillRunResult> {
-    if (committed && !(await committed)) return { status: 'stopped', output: '' }
+  async run(invocation: SkillRunInvocation, started?: () => void): Promise<SkillRunResult> {
     const job = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
     })
+    started?.()
     if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
     for await (const event of this.provider.events(job.jobId)) {
       if (event.type === 'completed' || event.type === 'stopped') break

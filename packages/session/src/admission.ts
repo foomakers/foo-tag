@@ -24,16 +24,22 @@ export interface Resources {
   readonly freeMemoryBytes: number
 }
 
+interface QueueClaim {
+  readonly committed: Promise<boolean>
+  /** Keep this job recoverable until the returned acknowledgement is called. */
+  deferStart(): () => void
+}
+
 export interface AdmissionDeps<P> {
   readonly db: Db
   readonly tracker: RunTracker
   readonly limits: { readonly minDiskBytes: number; readonly minMemoryBytes: number }
   readonly resources: () => Resources
-  /** Receive synchronously. Queued work must await commit before external effects. */
+  /** Synchronous acceptance by default. Defer asynchronous starts before the first await. */
   readonly start: (
     job: { ref: string; payload: P },
     fromQueue: boolean,
-    committed?: Promise<boolean>,
+    claim?: QueueClaim,
   ) => Promise<void>
   /** Report a capacity refusal to a caller that already received a queue position. */
   readonly onRefused?: (payload: P) => Promise<void>
@@ -60,6 +66,14 @@ export class Admission<P> {
 
   constructor(private readonly deps: AdmissionDeps<P>) {
     this.cap = deps.cap ?? SKILL_RUN_CAP
+    // One scheduler owns this database. An interrupted handoff keeps its original seq.
+    deps.db
+      .transaction(() => {
+        deps.db.exec(`INSERT INTO queued_jobs (seq, job_ref, payload, enqueued_at)
+        SELECT seq, job_ref, payload, enqueued_at FROM starting_jobs`)
+        deps.db.exec('DELETE FROM starting_jobs')
+      })
+      .immediate()
     const gauge = deps.db.prepare(
       'INSERT OR REPLACE INTO admission_status (id, active_skills) VALUES (1, ?)',
     )
@@ -121,13 +135,31 @@ export class Admission<P> {
         // SQLite finishes synchronously. A throw (including COMMIT failure)
         // leaves committed false when the executor resumes on the next turn.
         const ready = Promise.resolve().then(() => committed)
+        let deferred = false
+        const claim = {
+          committed: ready,
+          deferStart() {
+            deferred = true
+            return () => {
+              if (!deferred) return
+              db.prepare('DELETE FROM starting_jobs WHERE seq = ?').run(row.seq)
+              deferred = false
+            }
+          },
+        }
         const done = this.hasResources()
-          ? this.launch(job, tracker.begin('skill'), ready)
+          ? this.launch(job, tracker.begin('skill'), claim)
           : ready.then(ok => (ok ? this.refuse(job) : undefined))
         done.catch((err: unknown) => {
           const logger = this.deps.logger ?? createLogger()
           logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
         })
+        if (deferred) {
+          db.prepare(
+            `INSERT INTO starting_jobs (seq, job_ref, payload, enqueued_at)
+            SELECT seq, job_ref, payload, enqueued_at FROM queued_jobs WHERE seq = ?`,
+          ).run(row.seq)
+        }
         db.prepare('DELETE FROM queued_jobs WHERE seq = ?').run(row.seq)
         return true
       })
@@ -182,12 +214,12 @@ export class Admission<P> {
   private launch(
     job: { ref: string; payload: P },
     release: () => void,
-    committed?: Promise<boolean>,
+    claim?: QueueClaim,
   ): Promise<void> {
-    const start = async () => this.deps.start(job, committed !== undefined, committed)
+    const start = async () => this.deps.start(job, claim !== undefined, claim)
     return start().finally(async () => {
       release()
-      if ((!committed || (await committed)) && !this.retry) this.drain()
+      if ((!claim || (await claim.committed)) && !this.retry) this.drain()
     })
   }
 }

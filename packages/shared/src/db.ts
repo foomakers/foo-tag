@@ -41,6 +41,13 @@ export const MIGRATIONS: readonly string[] = [
      payload TEXT NOT NULL,
      enqueued_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
+  // The scheduler moves a row here until its sandbox opens, retaining its FIFO position.
+  `CREATE TABLE IF NOT EXISTS starting_jobs (
+     seq INTEGER PRIMARY KEY,
+     job_ref TEXT NOT NULL UNIQUE,
+     payload TEXT NOT NULL,
+     enqueued_at TEXT NOT NULL
+   )`,
   // The single scheduler publishes its live skill-slot count for read-only clients.
   `CREATE TABLE IF NOT EXISTS admission_status (
      id INTEGER PRIMARY KEY CHECK (id = 1),
