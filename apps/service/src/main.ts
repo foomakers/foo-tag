@@ -19,8 +19,19 @@ import {
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
-import { ManagedAgentsSandboxProvider, AnthropicManagedAgentsSdk } from '@learnn/execution'
-import { answerBacklog, handleMention, parseRepo, RealAnthropicClient } from '@learnn/session'
+import {
+  ManagedAgentsSandboxProvider,
+  AnthropicManagedAgentsSdk,
+  checkoutSkills,
+  nodeGitRunner,
+} from '@learnn/execution'
+import {
+  answerBacklog,
+  handleMention,
+  parseRepo,
+  RealAnthropicClient,
+  SandboxSkillExecutor,
+} from '@learnn/session'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
@@ -145,15 +156,33 @@ function wireConnectors(backlog: RestGitHubBacklogApi, connectors: Connectors, r
 }
 
 /** Reuse the same provider and stores across thread messages. */
-function wireJobControl(config: AppConfig) {
+function wireJobControl(config: AppConfig, logger: Logger) {
+  let checkout: ReturnType<typeof checkoutSkills> | undefined
+  const load = () => (checkout ??= checkoutSkills(config.channel.repo, nodeGitRunner))
+  const provider = new ManagedAgentsSandboxProvider({
+    sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
+    resolveMount: async () => {
+      const { commit, skills } = await load()
+      return { commit, skills: skills.runnable.map(skill => skill.name) }
+    },
+  })
   return {
     execution: new InMemoryRunCapabilityStore(),
     jobs: new InMemoryJobStore(),
     commandAllowlist: config.commandAllowlist,
-    provider: new ManagedAgentsSandboxProvider({
-      sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
-      resolveMount: async () => ({ commit: 'HEAD', skills: [] }),
-    }),
+    provider,
+    commands: {
+      executor: new SandboxSkillExecutor(provider),
+      skills: async () => {
+        try {
+          return (await load()).skills
+        } catch {
+          checkout = undefined
+          logger.error({ event: 'skills.unavailable' }, 'Bound checkout unavailable')
+          return { runnable: [], errors: [] }
+        }
+      },
+    },
   }
 }
 
@@ -171,7 +200,7 @@ export async function main(): Promise<void> {
   const backlog = new RestGitHubBacklogApi(
     config.github.token ? { token: config.github.token } : {},
   )
-  const jobControl = wireJobControl(config)
+  const jobControl = wireJobControl(config, logger)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
 
   const refs: Refs = {}

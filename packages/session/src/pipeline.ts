@@ -34,6 +34,7 @@ import { triageMention, isDeterministicCommand, type TriageOutcome } from './tri
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
+import type { RunIssuer } from './sandbox-run.js'
 import { stopJob, resumeJob, startingRun, type JobState } from './stop-resume.js'
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
@@ -55,7 +56,7 @@ export interface MentionPipelineDeps {
   /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
   /** Execution capability store; a `stop` revokes the active run through it. */
-  execution?: RunCapabilityStore
+  execution?: RunCapabilityStore & RunIssuer
   /** Per-thread job state the `stop`/`resume` dispatch reads and writes. */
   jobs?: JobStore
   /** Slack user ids allowed to run thread commands (authorization is by id). */
@@ -296,6 +297,8 @@ async function routeCommand(
     threadTs,
     repo: deps.config.channel.repo,
     registered: true,
+    ...(deps.jobs && { jobs: deps.jobs }),
+    ...(deps.execution && { execution: deps.execution }),
   }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
