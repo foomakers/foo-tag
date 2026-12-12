@@ -1,4 +1,12 @@
+import type { Db } from '@learnn/shared'
+import { readPilotActivity } from '@learnn/session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+let db: Db
+vi.mock('@learnn/shared', async importOriginal => {
+  const shared = await importOriginal<typeof import('@learnn/shared')>()
+  return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
+})
 
 // r2-g2 / r1-6: service-level AC-1/2/3 — the composition root routes real GitHub calls through
 // retry/queue/availability. Real session, connectors and sqlite (:memory:); only Slack transport
@@ -91,6 +99,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  db.close()
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -157,4 +166,32 @@ describe('service-level connector resilience (AC-1/2/3)', () => {
     expect(calls).toBe(1)
     expect(unavailableNotices()).toHaveLength(1)
   })
+})
+
+it('credits a replay once in its original thread, excluding a queued mixed request', async () => {
+  fallback = 503
+  const listing = slack.process!({
+    eventId: 'original',
+    teamId: 'T1',
+    channelId: 'C1',
+    userId: 'U1',
+    text: '<@U_BOT> list open issues',
+    ts: '1700000000.1',
+    threadTs: 'root',
+  })
+  await vi.advanceTimersByTimeAsync(1)
+  await say('status', 30_000)
+  await listing
+  await say('close issue #7', 100)
+  expect(readPilotActivity(db)).toMatchObject({ answers: 1, mentions: 3 })
+  fallback = 'ok'
+  await vi.advanceTimersByTimeAsync(180_000)
+  expect(readPilotActivity(db)).toMatchObject({ answers: 2, mentions: 3 })
+  expect(db.prepare('SELECT event_id FROM pilot_answers').pluck().all().sort()).toEqual([
+    'Ev1',
+    'original',
+  ])
+  const posted = slack.replies.filter(r => r.text.includes('Fix login'))
+  expect(posted.filter(r => r.threadTs === 'root')).toHaveLength(1)
+  expect(posted.at(-1)?.text).toContain('I can only read')
 })
