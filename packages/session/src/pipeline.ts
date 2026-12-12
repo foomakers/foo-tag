@@ -243,16 +243,29 @@ export async function handleMention(
   await routeInput(deps, event, registered.inputId)
 }
 
-async function routeInput(deps: MentionPipelineDeps, event: SlackMessageEvent, inputId: number) {
+async function routeInput(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  inputId: number,
+): Promise<void> {
   const { runs } = deps
-  const { botUserId } = deps.config.slack
-  const threadTs = replyThreadTs(event)
-  if (runs && !runs.activeJobId(event.channelId, threadTs, event.teamId)) {
-    return runs.run({ ...event, inputId }, next => deliver(deps, next))
-  }
-  if (!runs || isDeterministicCommand(stripMention(event.text, botUserId))) {
+  if (!runs) {
     if (deps.inputs.lease(event)) await deliver(deps, event)
     return
+  }
+  const { botUserId } = deps.config.slack
+  const threadTs = replyThreadTs(event)
+  if (!runs.activeJobId(event.channelId, threadTs, event.teamId)) {
+    return runs.run({ ...event, inputId }, next => deliver(deps, next))
+  }
+  if (isDeterministicCommand(stripMention(event.text, botUserId))) {
+    if (!deps.inputs.lease(event)) return
+    // Only commands bypass the queue. The original run may finish during startup.
+    return deliver(deps, event, async text => {
+      if (runs.pending.release(event)) {
+        await routeInput(deps, { ...event, text, hasAttachments: false }, inputId)
+      }
+    })
   }
   await ingestThreadMessage(
     {
@@ -285,18 +298,19 @@ function skillArgument(prompt: string, skill: string): string | false {
   return command?.kind === 'run' && command.skill === skill ? command.input : false
 }
 
-async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Promise<void> {
+async function deliver(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  rerouteText?: (text: string) => Promise<void>,
+): Promise<void> {
   const threadTs = replyThreadTs(event)
   const key = { ...event, threadTs, messageTs: event.ts }
   const latest = () => deps.inputs.findByMessageTs(key)
   let consumed = false
   const claim = () => (consumed ||= deps.inputs.consume(event))
   const { botUserId } = deps.config.slack
-  let live: { text: string } | undefined = event
-  if (event.hasAttachments) {
-    await notifyAttachments(deps, event)
-    live = latest()
-  }
+  if (event.hasAttachments) await notifyAttachments(deps, event)
+  let live: { text: string } | undefined = event.hasAttachments ? latest() : event
   while (live) {
     if (ignoredText(live.text, botUserId)) {
       deps.inputs.remove(key)
@@ -305,6 +319,7 @@ async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Pro
     const prompt = stripMention(live.text, botUserId)
     const command = parseSkillCommand(prompt)
     if (!command) {
+      if (rerouteText) return rerouteText(live.text)
       if (!claim()) return
       await processMention(deps, event, threadTs, prompt)
       break
