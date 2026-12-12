@@ -59,3 +59,45 @@ it('counts distinct authors at verified issue-update publication, once per refin
   expect(readCollaborativeRefinements(db)).toBe(1)
   db.close()
 })
+
+it('keeps the post receipt when measurement fails and retries with the original participants', async () => {
+  const db = openTestDb()
+  const inputs = new SqliteInputStore(db)
+  runPublishLedgerMigration(db)
+  const publisher = new FakeResultPublisher()
+  const thread = { teamId: 'team', channelId: 'channel', threadTs: 'root' }
+  const register = (authorId: string, threadTs = 'root') =>
+    inputs.register({ ...thread, threadTs, authorId, eventId: authorId + threadTs, text: 'input' })
+  register('A')
+  register('B')
+  register('A', 'solo')
+  const result = buildFinalResult({
+    summary: 'updated',
+    toolsRead: [],
+    writes: [
+      { summary: 'updated', kind: 'refinement.issue-updated', issue: { title: 'issue', url: 'u' } },
+    ],
+  })
+  const publish = (runId: string) =>
+    publishFinalResult(
+      { ...thread, threadTs: runId, runId, result, files: [] },
+      {
+        ledger: new SqlitePublishLedger(db),
+        publisher,
+        saver: { save: async () => ({ verified: true as const }) },
+      },
+    )
+  db.exec('ALTER TABLE inputs RENAME COLUMN author_id TO offline_author')
+  await expect(publish('root')).resolves.toEqual({ status: 'published' })
+  await publish('solo')
+  expect(readCollaborativeRefinements(db)).toBe(0)
+  expect(new SqlitePublishLedger(db).has('root')).toBe(true)
+  db.exec('ALTER TABLE inputs RENAME COLUMN offline_author TO author_id')
+  register('B', 'solo')
+  expect(await publish('solo')).toEqual({ status: 'already-published' })
+  expect(readCollaborativeRefinements(db)).toBe(0)
+  expect(await publish('root')).toEqual({ status: 'already-published' })
+  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(publisher.published).toHaveLength(2)
+  db.close()
+})
