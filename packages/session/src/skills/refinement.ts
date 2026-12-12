@@ -1,5 +1,5 @@
 import type { WriteRecord } from '@learnn/collaboration'
-import { refinementUpdate } from '@learnn/connectors'
+import type { writeRefinedIssue } from '@learnn/execution'
 import type { SkillRunInvocation } from './dispatch.js'
 
 export function refinementTarget({ skill, grants, input }: SkillRunInvocation) {
@@ -26,13 +26,15 @@ export function refinementProposal(invocation: SkillRunInvocation, output: strin
 }
 
 export function confirmedWrites(
-  proposal: { repo: string; issueNumber: number; refinedBody: string },
-  confirmed: (key: string, target: string, number: number, url: string) => boolean,
+  runId: string,
+  receipt: Awaited<ReturnType<typeof writeRefinedIssue>>,
 ): WriteRecord[] {
-  const { repo, issueNumber, refinedBody } = proposal
-  const { key, target, url } = refinementUpdate(repo, issueNumber, refinedBody)
-  if (!confirmed(key, target, issueNumber, url)) return []
+  if (!receipt || receipt.runId !== runId) return []
   return [
-    { kind: 'refinement.issue-updated', summary: 'Updated issue', issue: { title: target, url } },
+    {
+      kind: 'refinement.issue-updated',
+      summary: 'Updated issue',
+      issue: { title: receipt.target, url: receipt.result.url },
+    },
   ]
 }

@@ -226,7 +226,7 @@ export async function main(): Promise<void> {
         sandbox: {
           prepare,
           progress: slack.progress,
-          beginPublication: publish({ teamId: event.teamId, ...thread }, publisher),
+          publishSkill: publish({ teamId: event.teamId, ...thread }, publisher),
         },
       },
       event,

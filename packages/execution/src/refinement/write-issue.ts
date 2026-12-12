@@ -9,16 +9,24 @@ interface RefinementWriteDeps {
 /** Update-only path from #29. The sandbox supplies content, never the destination or credentials. */
 export async function writeRefinedIssue(
   deps: RefinementWriteDeps,
-  req: { repo: string; issueNumber: number; refinedBody: string },
-): Promise<void> {
+  req: { runId: string; repo: string; issueNumber: number; refinedBody: string },
+) {
   const { repo, issueNumber, refinedBody } = req
-  const { key, target } = refinementUpdate(repo, issueNumber, refinedBody)
-  await recordedWrite(
+  const { key, target, url } = refinementUpdate(repo, issueNumber, refinedBody)
+  return recordedWrite(
     deps.operations,
-    { connector: 'github', operation: 'updateIssue', idempotencyKey: key, target },
+    {
+      runId: req.runId,
+      connector: 'github',
+      operation: 'updateIssue',
+      idempotencyKey: key,
+      target,
+    },
     async () => {
       const issue = await deps.writeApi.updateIssue(issueNumber, refinedBody)
-      return issue ? { ok: true, result: JSON.stringify(issue) } : { ok: false }
+      if (issue && (issue.number !== issueNumber || issue.url !== url))
+        throw new Error('Unconfirmed issue update')
+      return issue
     },
   )
 }

@@ -53,7 +53,7 @@ export interface MentionPipelineDeps {
   logger: Logger
   timings?: SessionTimings
   activity?: PilotActivity
-  sandbox?: Pick<SkillCommandDeps, 'beginPublication'> & {
+  sandbox?: Pick<SkillCommandDeps, 'publishSkill'> & {
     prepare(): Promise<{ provider: SandboxProvider; skills: SkillSet; githubTracker?: boolean }>
     progress: ProgressSink
   }
@@ -181,7 +181,7 @@ async function resolveCommands(deps: MentionPipelineDeps) {
   return {
     skills: sandbox.skills,
     executor: new SandboxSkillExecutor(sandbox.provider),
-    beginPublication: deps.sandbox?.beginPublication,
+    publishSkill: deps.sandbox?.publishSkill,
     githubTracker: sandbox.githubTracker,
   }
 }

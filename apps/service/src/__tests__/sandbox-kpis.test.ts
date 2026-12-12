@@ -394,6 +394,20 @@ it('credits only the originating run when identical refinements overlap across t
   hold.resolve()
   await slow
   expect(patches).toHaveLength(1)
+  expect(db.prepare('SELECT run_id FROM external_operations').pluck().all()).toEqual(['job-2'])
   expect(readCollaborativeRefinements(db)).toBe(1)
   expect(replies.filter(r => r.text.includes('github.com')).map(r => r.threadTs)).toEqual([other])
+})
+
+it('issues a receipt for a retry only after a definite rejection', async () => {
+  output = proposal
+  writeStatus = 403
+  await say('run refine: #7')
+  writeStatus = 200
+  await say('run refine: #7', 'E2', 'U2')
+  expect(patches).toHaveLength(2)
+  expect(db.prepare('SELECT run_id, state FROM external_operations').all()).toEqual([
+    { run_id: 'job-2', state: 'succeeded' },
+  ])
+  expect(readCollaborativeRefinements(db)).toBe(1)
 })

@@ -10,7 +10,6 @@ import { writeRefinedIssue } from '@learnn/execution'
 import {
   applyOperationsMigrations,
   OperationsStore,
-  observeRefinement,
   runIntegrityMigrations,
   saveRun,
 } from '@learnn/integrity'
@@ -28,26 +27,32 @@ export function skillPublication(db: Db, repo: string) {
   runPublishLedgerMigration(db)
   const ledger = new SqlitePublishLedger(db)
   return (thread: ConversationKey, publisher: SlackPublisher) =>
-    (invocation: SkillRunInvocation, githubTracker?: boolean) => {
-      const confirmed = observeRefinement(db)
-      return async (runId: string, output: string) => {
-        const proposal = refinementProposal(invocation, output)
-        const permitted = proposal && githubTracker && proposal.repo === repo && token
-        if (permitted) await writeRefinedIssue({ operations, writeApi }, proposal)
-        const writes = permitted ? confirmedWrites(proposal, confirmed) : []
-        const summary =
-          proposal && !writes.length
-            ? 'No new issue update confirmed.'
-            : (proposal?.summary ?? output)
-        const result = buildFinalResult({ summary, toolsRead: [], writes })
-        await publishFinalResult(
-          { ...thread, runId, result, files: [] },
-          {
-            ledger,
-            saver: { save: async () => saveRun(db, { runId, output, workspace: [] }) },
-            publisher: { publishResult: reply => publisher.publishInThread(reply) },
-          },
-        )
-      }
+    async (
+      invocation: SkillRunInvocation,
+      runId: string,
+      output: string,
+      githubTracker?: boolean,
+    ) => {
+      const proposal = refinementProposal(invocation, output)
+      const receipt =
+        proposal && githubTracker && proposal.repo === repo && token
+          ? await writeRefinedIssue({ operations, writeApi }, { ...proposal, runId }).catch(
+              () => undefined,
+            )
+          : undefined
+      const writes = confirmedWrites(runId, receipt)
+      const summary =
+        proposal && !writes.length
+          ? 'No new issue update confirmed.'
+          : (proposal?.summary ?? output)
+      const result = buildFinalResult({ summary, toolsRead: [], writes })
+      await publishFinalResult(
+        { ...thread, runId, result, files: [] },
+        {
+          ledger,
+          saver: { save: async () => saveRun(db, { runId, output, workspace: [] }) },
+          publisher: { publishResult: reply => publisher.publishInThread(reply) },
+        },
+      )
     }
 }

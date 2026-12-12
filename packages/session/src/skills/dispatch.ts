@@ -77,11 +77,13 @@ export interface SkillCommandContext {
 
 export interface SkillCommandDeps extends SkillMetrics {
   readonly githubTracker?: boolean | undefined
-  readonly beginPublication?:
+  readonly publishSkill?:
     | ((
         invocation: SkillRunInvocation,
+        jobId: string,
+        output: string,
         githubTracker?: boolean,
-      ) => (jobId: string, output: string) => Promise<void>)
+      ) => Promise<void>)
     | undefined
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
@@ -157,13 +159,12 @@ async function runAndPublish(
   ctx: SkillCommandContext,
   invocation: SkillRunInvocation,
 ): Promise<void> {
-  const publish = deps.beginPublication?.(invocation, deps.githubTracker)
   const result = await deps.executor.run(invocation, {
     timings: deps.timings,
     activity: deps.activity,
   })
-  if (publish && result.status === 'completed' && result.jobId)
-    await publish(result.jobId, result.output)
+  if (deps.publishSkill && result.status === 'completed' && result.jobId)
+    await deps.publishSkill(invocation, result.jobId, result.output, deps.githubTracker)
   else await post(deps, ctx, presentSkillResult(deps.botName, result))
 }
 
