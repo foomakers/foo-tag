@@ -101,3 +101,14 @@ it('keeps the post receipt when measurement fails and retries with the original 
   expect(publisher.published).toHaveLength(2)
   db.close()
 })
+
+it('keeps queued input when the participant metric cannot be inserted', () => {
+  const db = openTestDb()
+  const pending = new SqlitePendingInputs(db)
+  db.exec(
+    "CREATE TRIGGER reject BEFORE INSERT ON queued_participants BEGIN SELECT RAISE(ABORT, 'unavailable'); END",
+  )
+  pending.append('job', 'keep me', { teamId: 'T', channelId: 'C', threadTs: 'root', userId: 'U' })
+  expect(pending.takePending('job')).toEqual(['keep me'])
+  db.close()
+})

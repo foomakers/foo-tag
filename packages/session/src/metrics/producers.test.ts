@@ -93,3 +93,49 @@ it('observes sandbox readiness, visible progress and terminal job outcomes', asy
   ])
   db.close()
 })
+
+it.each([
+  [
+    'additional columns',
+    'ALTER TABLE pilot_mentions ADD COLUMN extra TEXT; ALTER TABLE pilot_answers ADD COLUMN extra TEXT',
+    1,
+    1,
+  ],
+  [
+    'mention insert error',
+    "CREATE TRIGGER reject BEFORE INSERT ON pilot_mentions BEGIN SELECT RAISE(ABORT, 'unavailable'); END",
+    0,
+    0,
+  ],
+  [
+    'answer insert error',
+    "CREATE TRIGGER reject BEFORE INSERT ON pilot_answers BEGIN SELECT RAISE(ABORT, 'unavailable'); END",
+    1,
+    0,
+  ],
+] as const)('finishes the input and replies once despite %s', async (_, ddl, mentions, answers) => {
+  const db = openTestDb()
+  const activity = new PilotActivity(db)
+  const inputs = new SqliteInputStore(db)
+  const publisher = new FakeSlackPublisher()
+  const deps = {
+    config: makeTestConfig(),
+    inputs,
+    activity,
+    publisher,
+    backlog: new FakeGitHubBacklogApi(),
+    logger: recordingLogger().logger,
+    anthropic: scriptCoordinator({
+      verdict: { verdict: 'answerable', confidence: 'high' },
+      answer: 'yes',
+    }),
+  }
+  db.exec(ddl)
+  const event = makeMentionEvent({ text: '<@U_BOT> hello' })
+  await handleMention(deps, event)
+  await handleMention(deps, event)
+  expect(publisher.replies.map(r => r.text)).toEqual(['yes'])
+  expect(db.prepare('SELECT state FROM inputs').pluck().all()).toEqual(['completed'])
+  expect(readPilotActivity(db)).toMatchObject({ mentions, answers })
+  db.close()
+})
