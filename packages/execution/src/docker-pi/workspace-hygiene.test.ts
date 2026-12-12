@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nodeGitRunner, type GitRunner } from '../repository-workspace/git-runner.js'
+import { loadSkillSnapshot } from '../repository-workspace/skill-snapshot.js'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { DockerPiSandboxProvider } from './provider.js'
@@ -58,6 +60,18 @@ beforeEach(() => {
 })
 
 afterEach(() => rmSync(tmp, { recursive: true, force: true }))
+
+it('r2-2 mounts the pinned skill snapshot after the bound branch advances', async () => {
+  const url = pathToFileURL(source).href
+  const snapshot = await loadSkillSnapshot(url)
+  const workspace = gitWorkspace({ root, branch: snapshot.branch, cloneUrl: () => url })
+  writeFileSync(join(source, 'a.txt'), 'new tip')
+  sh(['commit', '-am', 'advance branch'], source)
+  expect(sh(['rev-parse', 'HEAD'], source)).not.toBe(snapshot.commit)
+  const dir = await workspace('o/r', snapshot.commit)
+  expect(sh(['rev-parse', 'HEAD'], dir)).toBe(commit)
+  expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('a')
+})
 
 describe('prepared workspace holds no credential (r0-1, ADR-003)', () => {
   it('no file under <dir>/.git contains the clone token or userinfo', async () => {
