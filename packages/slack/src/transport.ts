@@ -93,8 +93,10 @@ export class BoltSlackPublisher implements SlackPublisher {
   constructor(private readonly app: App) {}
 
   private getRefusalClient(): webApi.WebClient {
-    // Surface 429 directly so the event log can retain a confirmed rejection.
+    // A later rejection cannot rule out delivery of an earlier POST whose response was lost.
     this.refusalClient ??= new webApi.WebClient(this.app.client.token, {
+      slackApiUrl: this.app.client.slackApiUrl,
+      retryConfig: { retries: 0 },
       rejectRateLimitedCalls: true,
     })
     return this.refusalClient
