@@ -7,6 +7,7 @@ export {
   type AllowlistGrant,
   type AllowlistStore,
 } from './allowlist.js'
+export { authorize, isAdmin } from './authorize.js'
 export {
   SqliteInputStore,
   type InputStore,
