@@ -47,7 +47,7 @@ console.log(
   JSON.stringify({
     pi,
     leaks: [...leaks].sort(),
-    sockets,
+    sockets: sockets.sort(),
     interfaces: Object.keys(networkInterfaces()),
   }),
 )

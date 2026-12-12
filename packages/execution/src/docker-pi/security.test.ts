@@ -1,26 +1,23 @@
-import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { describe, it, expect } from 'vitest'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { DockerPiSandboxProvider } from './provider.js'
 
 describe('docker-pi: no key / socket reaches the container', () => {
-  const sockets = [{ hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' }]
-
   async function start() {
     process.env['ANTHROPIC_API_KEY'] = 'sk-should-not-leak'
     const runtime = new FakeDockerRuntime()
     const provider = new DockerPiSandboxProvider({
-      modelProxy: fakeModelProxy,
+      ...fakeProviderProxies(),
       lifecycle: new DockerLifecycle(runtime),
       resolveMount: async () => ({ commit: 'c', skills: [] }),
       prepareWorkspace: async () => '/data/job',
       image: 'img',
-      sockets,
     })
-    await provider.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
+    const { jobId } = await provider.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
     delete process.env['ANTHROPIC_API_KEY']
-    return runtime.created[0]!.args
+    return [...runtime.created[0]!.args, ...runtime.commands.get(jobId)!]
   }
 
   it('passes no credential via env and never forwards the host environment', async () => {
@@ -32,11 +29,11 @@ describe('docker-pi: no key / socket reaches the container', () => {
 
   it('mounts only the workspace and the two proxy sockets — never the Docker socket', async () => {
     const args = await start()
-    const vols = args.flatMap((a, i) => (a === '--volume' ? [args[i + 1]!] : []))
+    const vols = args.flatMap((a, i) => (a === '--mount' ? [args[i + 1]!] : []))
     expect(vols).toEqual([
-      '/data/job:/workspace:rw',
-      '/run/cred.sock:/run/cred.sock',
-      '/run/model.sock:/run/model-proxy.sock',
+      'type=bind,src=/data/job,dst=/workspace,bind-recursive=disabled',
+      'type=bind,src=/run/cred.sock,dst=/run/cred.sock,readonly',
+      'type=bind,src=/run/model.sock,dst=/run/model-proxy.sock,readonly',
     ])
     expect(args.join(' ')).not.toContain('docker.sock')
     expect(args).not.toContain('--privileged')

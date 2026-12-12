@@ -1,4 +1,4 @@
-import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { DockerLifecycle } from '../docker-pi/docker-lifecycle.js'
 import { DockerPiSandboxProvider } from '../docker-pi/provider.js'
 import { FakeDockerRuntime } from '../test-utils/index.js'
@@ -12,12 +12,11 @@ const runtimes = new WeakMap<DockerPiSandboxProvider, FakeDockerRuntime>()
 function makeProvider(): SandboxProvider {
   const runtime = new FakeDockerRuntime()
   const provider = new DockerPiSandboxProvider({
-    modelProxy: fakeModelProxy,
+    ...fakeProviderProxies(),
     lifecycle: new DockerLifecycle(runtime),
     resolveMount: async () => ({ commit: 'c0ffee', skills: [] }),
     prepareWorkspace: async () => '/data/job',
     image: 'learnn/pi:1.4.0',
-    sockets: [],
   })
   runtimes.set(provider, runtime)
   return provider

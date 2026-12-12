@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import Database from 'better-sqlite3'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, onTestFinished } from 'vitest'
 import { createModelProxy } from '../model-proxy/run.js'
 import { modelCommand } from '../model-proxy/command.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
@@ -12,6 +16,7 @@ import { PiRpcAdapter } from './pi-rpc-adapter.js'
 
 // PI_REAL_CONTRACT=1 PI_IMAGE=<image with pi@1.4.0> PI_WORKSPACE=<dir> pnpm test
 // PI_SOCKET_ROOT must be on a filesystem Docker can bind-mount as a Unix socket.
+// Rerun on every pi version bump (RPC drift mitigation).
 const enabled = process.env['PI_REAL_CONTRACT'] === '1'
 const model = 'claude-sonnet-4-6'
 const marker = randomUUID()
@@ -70,13 +75,22 @@ function anthropicStream() {
 
 describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
   it('settles one turn through the service socket under the isolation profile', async () => {
-    const lifecycle = new DockerLifecycle(new NodeDockerRuntime())
-    const db = new Database(':memory:')
+    const root = await mkdtemp(join(process.env['PI_SOCKET_ROOT'] ?? tmpdir(), 'pi-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const db = new Database(join(root, 'service.sqlite'))
+    onTestFinished(() => {
+      db.close()
+    })
+    const lifecycle = new DockerLifecycle(new NodeDockerRuntime(undefined, db.name))
+    const credentialPath = join(root, 'credential.sock')
+    const credential = createServer(socket => socket.destroy())
+    await once(credential.listen(credentialPath), 'listening')
+    onTestFinished(() => new Promise<void>(done => credential.close(() => done())))
     const apiKey = marker + '-' + randomUUID()
     const requests: { url: string; authorized: boolean }[] = []
     const proxy = createModelProxy({
       db,
-      socketRoot: process.env['PI_SOCKET_ROOT'] ?? tmpdir(),
+      socketRoot: root,
       apiKey,
       model,
       ttlMs: 120000,
@@ -95,7 +109,10 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
         {
           image: process.env['PI_IMAGE'] ?? '',
           workspaceDir: process.env['PI_WORKSPACE'] ?? '',
-          sockets: [{ hostPath: lease.socket.hostPath, containerPath: lease.socket.containerPath }],
+          sockets: [
+            { hostPath: credentialPath, containerPath: '/run/credential-proxy.sock' },
+            lease.socket,
+          ],
           command: modelCommand(lease, []),
         },
         container => lease.activate(container),
@@ -124,14 +141,13 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
       expect(inspectSandbox(id)).toEqual({
         pi: true,
         leaks: [],
-        sockets: [lease.socket.containerPath],
+        sockets: ['/run/credential-proxy.sock', lease.socket.containerPath],
         interfaces: ['lo'],
       })
       expect(inspectSandbox(id, true).leaks).toEqual(['argv', 'env', 'file'])
     } finally {
       if (id) await lifecycle.stop(id)
       await lease.close()
-      db.close()
     }
   }, 120_000)
 })

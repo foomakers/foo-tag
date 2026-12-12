@@ -1,13 +1,18 @@
-import type { RunModelProxy } from '../model-proxy/run.js'
+import { modelSocketPath, type RunModelProxy } from '../model-proxy/run.js'
+import { fakeProxySockets } from './fake-pi-rpc.js'
 
-export const fakeModelProxy: RunModelProxy = {
-  async open() {
-    return {
-      model: 'claude',
-      token: 'fake-capability',
-      socket: { hostPath: '/run/model.sock', containerPath: '/run/model-proxy.sock' },
-      activate() {},
-      async close() {},
-    }
-  },
+/** The provider adds the leased model socket to the credential mount. */
+export function fakeProviderProxies([credential, model] = fakeProxySockets) {
+  const modelProxy: RunModelProxy = {
+    async open() {
+      return {
+        model: 'claude',
+        token: 'fake-capability',
+        socket: { hostPath: model!.hostPath, containerPath: modelSocketPath },
+        activate() {},
+        async close() {},
+      }
+    },
+  }
+  return { sockets: [credential!], modelProxy }
 }

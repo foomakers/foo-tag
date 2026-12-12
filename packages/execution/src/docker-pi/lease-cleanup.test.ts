@@ -5,7 +5,7 @@ import { setImmediate } from 'node:timers/promises'
 import { format } from 'node:util'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { RunGeneration } from '../model-proxy/run.js'
-import { fakeModelProxy } from '../test-utils/fake-model-proxy.js'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { FakeDockerRuntime, type FakePiRpc } from '../test-utils/fake-pi-rpc.js'
 import { DockerLifecycle, FailClosedError } from './docker-lifecycle.js'
 import { DockerPiSandboxProvider } from './provider.js'
@@ -46,8 +46,9 @@ function setup(clean = false) {
   // Stop and reap share the real lease's memoized close outcome.
   let closing: Promise<void> | undefined
   const close = vi.fn(() => (closing ??= clean ? Promise.resolve() : Promise.reject(closeError)))
+  const { modelProxy, sockets } = fakeProviderProxies()
   const open = vi.fn(async () => ({
-    ...(await fakeModelProxy.open()),
+    ...(await modelProxy.open()),
     close,
     activate(_job: string, run?: RunGeneration) {
       if (run) activated.push(run)
@@ -64,7 +65,7 @@ function setup(clean = false) {
     resolveMount: async () => ({ commit: 'c', skills: [] }),
     prepareWorkspace: async () => workspace,
     image: 'fixture',
-    sockets: [],
+    sockets,
     stopTimeoutMs: deadline,
   })
   async function checkDisposal() {
@@ -123,8 +124,8 @@ async function startup(stage: 'launch' | 'prompt', clean: boolean) {
   if (stage === 'launch') runtime.attachError = original
   else {
     const attach = runtime.attach.bind(runtime)
-    vi.spyOn(runtime, 'attach').mockImplementationOnce(async id => {
-      const stdio = await attach(id)
+    vi.spyOn(runtime, 'attach').mockImplementationOnce(async (id, command) => {
+      const stdio = await attach(id, command)
       vi.spyOn(stdio, 'write').mockImplementationOnce(() => {
         throw original
       })
