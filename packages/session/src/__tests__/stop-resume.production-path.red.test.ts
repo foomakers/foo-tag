@@ -3,6 +3,7 @@ import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
+  SqlitePendingInputs,
   presentError,
   presentJobClosed,
   presentResumeConfirmed,
@@ -412,6 +413,69 @@ describe('r8-11 serializes thread transitions', () => {
     expect(attempt.ok).toBe(false)
     expect(provider.startedChannels).toHaveLength(1)
   })
+})
+
+it('r9-23 only clears inputs accepted by the provider', async () => {
+  const { producer, pipeline, provider, jobs } = setup()
+  const thread = '321.1'
+  const opened = await openSandboxConversation(producer, request, targetFor(thread))
+  if (!opened.ok) throw new Error('open failed')
+  const { conversation } = opened
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await conversation.done
+  jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['accepted', 'retry', 'later'] })
+  await say(pipeline, thread, '<@U_BOT> resume')
+  const send = provider.sendInput.bind(provider)
+  provider.sendInput = async (id, text) => {
+    if (text === 'retry') throw new Error('offline')
+    await send(id, text)
+  }
+  expect((await conversation.send('new')).ok).toBe(false)
+  expect(jobs.get(thread)?.queuedInputs).toEqual(['retry', 'later'])
+  expect(jobs.get(thread)?.activeRunId).toBeNull()
+  provider.sendInput = send
+  expect((await conversation.send('again')).ok).toBe(true)
+  await provider.complete(conversation.jobId)
+  await conversation.done
+  expect((await provider.result(conversation.jobId)).output).toBe(
+    'echo: retry\necho: later\necho: again',
+  )
+})
+
+it('r9-23 drains the previous session queue on reopen and keeps later messages for the next run', async () => {
+  const { producer, pipeline, provider, jobs } = setup()
+  const pending = new SqlitePendingInputs(openTestDb())
+  const thread = '320.1'
+  const deps = { ...producer, pending }
+  const opened = await openSandboxConversation(deps, request, targetFor(thread))
+  if (!opened.ok) throw new Error('open failed')
+  const { conversation } = opened
+  const previous = conversation.jobId
+  pending.append(previous, 'one')
+  pending.append(previous, 'two')
+  pending.append('another job', 'other')
+  const restart = async () => {
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await conversation.done
+    await say(pipeline, thread, '<@U_BOT> resume')
+  }
+  await restart()
+  const send = provider.sendInput.bind(provider)
+  provider.sendInput = async (id, text) => {
+    await send(id, text)
+    if (text === 'one') await say({ ...pipeline, pending }, thread, '<@U_BOT> later')
+  }
+  expect((await conversation.send('three')).ok).toBe(true)
+  const current = conversation.jobId
+  await restart()
+  expect((await provider.result(current)).output).toBe('echo: one\necho: two\necho: three')
+  expect(pending.listPending(previous)).toEqual([])
+  expect(pending.listPending('another job')).toEqual(['other'])
+  expect((await conversation.send('last')).ok).toBe(true)
+  await provider.complete(conversation.jobId)
+  await conversation.done
+  expect((await provider.result(conversation.jobId)).output).toBe('echo: later\necho: last')
+  expect(jobs.get(thread)?.queuedInputs).toEqual([])
 })
 
 describe('r8-13 sends input after resume', () => {

@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { makeMentionEvent } from '@learnn/slack/test-utils'
-import { presentStopConfirmed, presentUnauthorizedCommand } from '@learnn/collaboration'
+import {
+  presentInputQueued,
+  presentStopConfirmed,
+  presentUnauthorizedCommand,
+} from '@learnn/collaboration'
 import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
 import type { RunCapability } from '@learnn/execution'
 import { type MentionPipelineDeps } from '@learnn/session'
@@ -224,6 +228,40 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     expect(register).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
     expect(h.replies).toEqual([presentUnauthorizedCommand()])
+  })
+
+  it('r9-23 queues authorized follow-ups once and delivers FIFO before the next skill input', async () => {
+    const { dispatch, deps } = await boot()
+    const { jobs } = wired(deps)
+    const send = vi.spyOn(h.sdk!, 'sendEvent')
+    const triage = vi.spyOn(deps.anthropic, 'complete')
+    h.callThrough = true
+    const first = dispatch(say('run refine: first', 'Ev-first'))
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    const old = jobs.get('700.1')!.jobId!
+    await dispatch(say('one', 'Ev-one'))
+    await dispatch(say('one', 'Ev-one'))
+    await dispatch({ ...say('denied', 'Ev-denied'), userId: 'U_MALLORY' })
+    await dispatch(say('two', 'Ev-two'))
+    await dispatch(say('stop', 'Ev-stop'))
+    await first
+    await dispatch(say('resume', 'Ev-resume'))
+    expect(send.mock.calls).toEqual([[old, 'first']])
+    const second = dispatch(say('run refine: next', 'Ev-next'))
+    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+    const fresh = jobs.get('700.1')!.jobId!
+    h.sdk!.completeSession(fresh)
+    await second
+
+    expect(fresh).not.toBe(old)
+    expect(send.mock.calls.slice(1)).toEqual([
+      [fresh, 'one'],
+      [fresh, 'two'],
+      [fresh, 'next'],
+    ])
+    expect(triage).not.toHaveBeenCalled()
+    expect(h.replies.filter(text => text === presentInputQueued())).toHaveLength(1)
+    expect(h.replies).toContain(presentUnauthorizedCommand())
   })
 
   it('r9-16 keeps a disconnected live session stoppable if close fails', async () => {
