@@ -60,6 +60,21 @@ const mention = (eventId: string, text: string): ReturnType<typeof makeMentionEv
     text,
   })
 
+it('r1-1 refuses legacy runnable commands without shared admission', async () => {
+  const executor = new FakeSkillExecutor()
+  const { deps, publisher } = setup('answerable')
+  // Simulate a JS caller still providing only the old executor.
+  deps.commands = { skills: wired().skills, executor } as unknown as MentionPipelineDeps['commands']
+  await Promise.all(
+    Array.from({ length: 5 }, (_, i) =>
+      handleMention(deps, mention(`E${i}`, '<@U_BOT> run refine: story 1')),
+    ),
+  )
+  expect(executor.invocations).toHaveLength(0)
+  expect(publisher.replies).toHaveLength(5)
+  expect(publisher.replies.every(r => r.text.includes("isn't available"))).toBe(true)
+})
+
 describe('pending (unprocessed) input count (r1-4)', () => {
   it('r2-g3-w1: an answered mention is not pending when status follows in the thread', async () => {
     const { deps, publisher } = setup('answerable')

@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { readActiveSkillRuns, readQueuedJobs, type SkillJob } from '@learnn/session'
+import { FakeSkillExecutor } from '@learnn/session/test-utils'
 
 // r2-g2 / r1-6: service-level AC-1/2/3 — the composition root routes real GitHub calls through
 // retry/queue/availability. Real session, connectors and sqlite (:memory:); only Slack transport
@@ -95,6 +98,72 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   process.exitCode = undefined
+})
+
+it('r1-1 restores before new mentions and shares all four slots with them', async () => {
+  const { main } = await import('../main.js')
+  const config = makeTestConfig({ channel: { channelId: 'C1', repo: 'o/r' } })
+  const db = openTestDb()
+  const job: SkillJob = {
+    ...config.channel,
+    skill: 'refine',
+    threadTs: 'old',
+    input: 'waiting',
+    grants: { connectors: [], levels: [] },
+  }
+  db.prepare('INSERT INTO queued_jobs (job_ref, payload) VALUES (?, ?)').run(
+    'old',
+    JSON.stringify(job),
+  )
+  const release = Promise.withResolvers<void>()
+  const starts: string[] = []
+  const fake = new FakeSkillExecutor()
+  await main(config, db, {
+    skills: {
+      runnable: [
+        {
+          name: job.skill,
+          path: '.agents/skills/refine/SKILL.md',
+          frontmatter: { ...job.grants, name: job.skill, description: 'refine' },
+        },
+      ],
+      errors: [],
+    },
+    executor: {
+      async run(invocation) {
+        starts.push(invocation.input)
+        await release.promise
+        return fake.run(invocation)
+      },
+    },
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(starts).toEqual(['waiting'])
+  const mentions = ['a', 'b', 'c', 'd'].map(input =>
+    slack.process!({
+      teamId: 'T1',
+      channelId: 'C1',
+      userId: 'U1',
+      eventId: input,
+      text: `<@U_BOT> run refine: ${input}`,
+      ts: input,
+    }),
+  )
+  await vi.advanceTimersByTimeAsync(0)
+  expect(starts).toEqual(['waiting', 'a', 'b', 'c'])
+  expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 4 })
+  expect(readQueuedJobs(db)).toEqual({ available: true, value: 1 })
+  expect(slack.replies.at(-1)).toMatchObject({
+    threadTs: 'd',
+    text: expect.stringContaining('Queued, position 1'),
+  })
+  release.resolve()
+  await Promise.all(mentions)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(starts.at(-1)).toBe('d')
+  expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 0 })
+  expect(readQueuedJobs(db)).toEqual({ available: true, value: 0 })
+  db.close()
 })
 
 describe('service-level connector resilience (AC-1/2/3)', () => {
