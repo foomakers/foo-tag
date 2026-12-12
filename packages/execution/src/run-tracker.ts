@@ -13,6 +13,7 @@ export interface RunCounts {
 export class RunTracker {
   private skill = 0
   private coordinator = 0
+  private coordinatorTail?: Promise<void>
 
   private publishSkillCount?: (active: number) => void
   private onPublishError: ((error: unknown) => void) | undefined
@@ -50,6 +51,25 @@ export class RunTracker {
       released = true
       this.change(kind, -1)
     }
+  }
+
+  /** One coordinator at a time, independent of the skill queue. */
+  runCoordinator<T>(work: () => Promise<T>): Promise<T> {
+    const execute = async () => {
+      const release = this.begin('coordinator')
+      try {
+        return await work()
+      } finally {
+        release()
+      }
+    }
+    const result = this.coordinatorTail ? this.coordinatorTail.then(execute) : execute()
+    // A caller receives its own error without cancelling subsequent mentions.
+    this.coordinatorTail = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
   }
 
   counts(): RunCounts {

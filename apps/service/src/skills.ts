@@ -8,6 +8,7 @@ import {
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
   NodeDockerRuntime,
+  RunTracker,
   type SkillSet,
 } from '@learnn/execution'
 import {
@@ -71,19 +72,21 @@ export async function startCommands(
   runtime?: SkillRuntime,
 ) {
   const { config, db } = deps
+  const tracker = new RunTracker()
   // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
   if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
     const queued = readQueuedJobs(db, true)
-    if (queued.available && queued.value === 0) return {}
+    if (queued.available && queued.value === 0) return { tracker }
   }
   const { skills, executor } = runtime ?? (await repositoryRuntime(config))
   const admission = startSkillAdmission({
     ...deps,
     channel: config.channel,
+    tracker,
     skills,
     executor,
     limits: config.admission,
     botName: config.slack.botName,
   })
-  return { commands: { skills, admission } }
+  return { tracker, commands: { skills, admission } }
 }

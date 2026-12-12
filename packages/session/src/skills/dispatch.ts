@@ -98,6 +98,7 @@ interface SkillRunner {
 
 interface SkillAdmissionDeps extends SkillRunner {
   readonly db: Db
+  readonly tracker?: RunTracker
   readonly limits: AppConfig['admission']
   readonly logger: Logger
   readonly channel: AppConfig['channel']
@@ -128,7 +129,7 @@ export function startSkillAdmission(
   const current = { ...deps, connectorState: new ConnectorStateStore(deps.db) }
   const admission = new Admission<SkillJob>({
     db: deps.db,
-    tracker: new RunTracker(),
+    tracker: deps.tracker ?? new RunTracker(),
     limits: deps.limits,
     resources,
     logger: deps.logger,
@@ -138,7 +139,7 @@ export function startSkillAdmission(
       const refusal = queued && queuedRefusal(current, job.payload)
       if (refusal) {
         started?.()
-        await job.finish()
+        await job.finish?.()
         return post(deps, job.payload, refusal)
       }
       await runSkillJob(deps, job.payload, queued, { started, finish: job.finish })
@@ -225,7 +226,7 @@ export async function runSkillJob(
   deps: SkillRunner,
   job: SkillJob,
   fromQueue: boolean,
-  lifecycle?: { started: (() => void) | undefined; finish: () => Promise<void> },
+  lifecycle?: { started: (() => void) | undefined; finish: (() => Promise<void>) | undefined },
 ): Promise<void> {
   const { threadTs, ...invocation } = job
   const ctx = { channelId: job.channelId, threadTs, repo: job.repo }
@@ -235,7 +236,7 @@ export async function runSkillJob(
     } finally {
       // A definitive failure or a completed executor also ends the claim.
       lifecycle?.started?.()
-      await lifecycle?.finish()
+      await lifecycle?.finish?.()
     }
   }
   const announce = async () => {

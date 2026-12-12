@@ -1,4 +1,5 @@
 import type { AppConfig, Logger } from '@learnn/shared'
+import type { RunTracker } from '@learnn/execution'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   isBoundChannel,
@@ -29,6 +30,7 @@ export interface MentionPipelineDeps {
   config: AppConfig
   inputs: InputStore
   anthropic: AnthropicClient
+  tracker?: RunTracker
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
@@ -219,17 +221,17 @@ async function processMention(
     return
   }
 
-  const outcome = await triageMention({ anthropic: deps.anthropic, logger: deps.logger }, prompt, {
-    eventId: event.eventId,
-  })
-
-  const conv = {
-    teamId: event.teamId,
-    channelId: event.channelId,
-    threadTs,
-    eventId: event.eventId,
+  const coordinate = async () => {
+    const outcome = await triageMention(deps, prompt, { eventId: event.eventId })
+    const conv = {
+      teamId: event.teamId,
+      channelId: event.channelId,
+      threadTs,
+      eventId: event.eventId,
+    }
+    return replyFor(deps, outcome, conv, prompt)
   }
-  const text = await replyFor(deps, outcome, conv, prompt)
+  const text = await (deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate())
   if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }

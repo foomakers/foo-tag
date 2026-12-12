@@ -37,7 +37,7 @@ export interface AdmissionDeps<P> {
   readonly resources: () => Resources
   /** Synchronous acceptance by default. Defer asynchronous starts before the first await. */
   readonly start: (
-    job: { ref: string; payload: P; finish: () => Promise<void> },
+    job: { ref: string; payload: P; finish?: () => Promise<void> },
     fromQueue: boolean,
     claim?: QueueClaim,
   ) => Promise<void>
@@ -87,7 +87,11 @@ export class Admission<P> {
 
   submit(job: AdmissionJob<P>): AdmissionOutcome {
     if (!this.hasResources()) return { kind: 'refused' }
-    if (job.kind === 'coordinator' || (this.queuedCount() === 0 && this.hasSlot())) {
+    if (job.kind === 'coordinator') {
+      const done = this.deps.tracker.runCoordinator(() => this.deps.start(job, false))
+      return { kind: 'started', done }
+    }
+    if (this.queuedCount() === 0 && this.hasSlot()) {
       return { kind: 'started', done: this.launch(job, this.deps.tracker.begin(job.kind)) }
     }
     const { lastInsertRowid } = this.deps.db
