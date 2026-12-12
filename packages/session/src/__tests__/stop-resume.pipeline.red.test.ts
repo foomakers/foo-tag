@@ -10,6 +10,7 @@ import {
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { InMemoryRunCapabilityStore } from '@learnn/execution/test-utils'
 import type { RunCapabilityStore } from '@learnn/execution'
+import { receiveEvent, SqliteRawEventStore } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import type { JobState } from '../stop-resume.js'
@@ -133,4 +134,55 @@ describe('handleMention wires stop/resume into the production pipeline (finding 
     expect(jobs.get('113.1')).toEqual(job)
     expect(publisher.replies.at(-1)?.text).toBe(presentUnauthorizedCommand())
   })
+})
+
+it('r8-12 deduplicates raw commands without recording them as conversation inputs', async () => {
+  const { deps, publisher } = makeDeps(new FakeJobStore())
+  const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
+  deps.anthropic = anthropic
+  const rawEvents = new SqliteRawEventStore(openTestDb())
+  const threadTs = '114.1'
+  const deliver = (eventId: string, text: string, userId = 'U_DENIED') =>
+    receiveEvent(
+      { rawEvents, botUserId: 'U_BOT', process: event => handleMention(deps, event) },
+      makeMentionEvent({
+        eventId,
+        userId,
+        ts: `114.${eventId}`,
+        threadTs,
+        text: `<@U_BOT> ${text}`,
+      }),
+      async () => {},
+    )
+
+  await deliver('1', 'stop')
+  await deliver('1', 'stop')
+  await deliver('2', 'RESUME')
+  expect(publisher.replies.map(r => r.text)).toEqual([
+    presentUnauthorizedCommand(),
+    presentUnauthorizedCommand(),
+  ])
+  await deliver('3', 'resume', 'U_ALICE')
+  await deliver('4', 'tell me more', 'U_ALICE')
+  expect(anthropic.prompts.at(-1)).toBe('tell me more')
+  const history = deps.inputs.readConversation({
+    teamId: 'T1',
+    channelId: 'C_LEARNN_TAG',
+    threadTs,
+    limit: 10,
+  })
+  expect(history.map(input => input.eventId)).toEqual(['4'])
+})
+
+it('r8-12 also excludes commands stored by earlier versions', async () => {
+  const { deps } = makeDeps(new FakeJobStore())
+  const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
+  deps.anthropic = anthropic
+  const old = makeMentionEvent({ userId: 'U_DENIED', text: '<@U_BOT> stop', ts: '115.1' })
+  deps.inputs.register({ ...old, threadTs: old.ts, authorId: old.userId, eventTs: old.ts })
+  await handleMention(
+    deps,
+    makeMentionEvent({ eventId: 'later', text: '<@U_BOT> help', ts: '115.2', threadTs: old.ts }),
+  )
+  expect(anthropic.prompts.at(-1)).toBe('help')
 })
