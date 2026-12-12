@@ -1,3 +1,4 @@
+import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
@@ -9,7 +10,10 @@ import { scriptCoordinator, FakeAnthropicClient, FakeSkillExecutor } from '../te
 
 const wired = (
   executor: FakeSkillExecutor = new FakeSkillExecutor(),
-): NonNullable<MentionPipelineDeps['commands']> => ({
+): {
+  skills: NonNullable<MentionPipelineDeps['commands']>['skills']
+  executor: FakeSkillExecutor
+} => ({
   skills: {
     runnable: [
       {
@@ -31,7 +35,7 @@ const wired = (
 // r1-4: AC-1 'pending (unprocessed)' — an answered mention is not pending.
 function setup(
   verdict: string,
-  extra: Partial<MentionPipelineDeps> & { failAnswer?: boolean; failTriage?: boolean } = {},
+  extra: { commands?: ReturnType<typeof wired>; failAnswer?: boolean; failTriage?: boolean } = {},
 ): { deps: MentionPipelineDeps; publisher: FakeSlackPublisher } {
   const publisher = new FakeSlackPublisher()
   const deps: MentionPipelineDeps = {
@@ -46,7 +50,14 @@ function setup(
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger: createLogger('silent'),
-    ...(extra.commands === undefined ? {} : { commands: extra.commands }),
+    ...(extra.commands === undefined
+      ? {}
+      : {
+          commands: {
+            skills: extra.commands.skills,
+            admission: testAdmission(publisher, extra.commands.executor),
+          },
+        }),
   }
   return { deps, publisher }
 }
@@ -64,7 +75,9 @@ it('r1-1 refuses legacy runnable commands without shared admission', async () =>
   const executor = new FakeSkillExecutor()
   const { deps, publisher } = setup('answerable')
   // Simulate a JS caller still providing only the old executor.
-  deps.commands = { skills: wired().skills, executor } as unknown as MentionPipelineDeps['commands']
+  deps.commands = { skills: wired().skills, executor } as unknown as NonNullable<
+    MentionPipelineDeps['commands']
+  >
   await Promise.all(
     Array.from({ length: 5 }, (_, i) =>
       handleMention(deps, mention(`E${i}`, '<@U_BOT> run refine: story 1')),

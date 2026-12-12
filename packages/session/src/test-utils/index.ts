@@ -6,3 +6,4 @@ export {
 } from './fake-anthropic.js'
 export { recordingLogger, type RecordedLog } from './recording-logger.js'
 export { FakeSkillExecutor, RecordingPublisher } from './fake-skill-executor.js'
+export { testAdmission } from './test-admission.js'

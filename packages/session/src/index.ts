@@ -23,6 +23,7 @@ export {
 export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
 export {
   handleSkillCommand,
+  startSkillAdmission,
   runSkillJob,
   type SkillJob,
   SandboxSkillExecutor,

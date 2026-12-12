@@ -1,0 +1,87 @@
+import { tmpdir } from 'node:os'
+import {
+  AnthropicManagedAgentsSdk,
+  createDockerPiFactory,
+  createProviderResolver,
+  DockerLifecycle,
+  gitWorkspace,
+  loadSkillSnapshot,
+  ManagedAgentsSandboxProvider,
+  NodeDockerRuntime,
+  type SkillSet,
+} from '@learnn/execution'
+import {
+  parseRepo,
+  readQueuedJobs,
+  SandboxSkillExecutor,
+  startSkillAdmission,
+  type SkillExecutor,
+} from '@learnn/session'
+import { loadSandboxConfig, type AppConfig, type Db, type Logger } from '@learnn/shared'
+import type { SlackPublisher } from '@learnn/slack'
+
+export interface SkillRuntime {
+  skills: SkillSet
+  executor: SkillExecutor
+}
+
+async function repositoryRuntime(config: AppConfig): Promise<SkillRuntime> {
+  const sandbox = loadSandboxConfig()
+  const { owner, name } = parseRepo(config.channel.repo)
+  const url = new URL(
+    `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`,
+  )
+  if (config.github.token) {
+    url.username = 'x-access-token'
+    url.password = config.github.token
+  }
+  const { skills, commit, branch } = await loadSkillSnapshot(url.href)
+  const resolveMount = async (repo: string) => {
+    if (repo !== config.channel.repo) throw new Error('Unbound repository')
+    return { commit, skills: skills.runnable.map(skill => skill.path) }
+  }
+  const workspace = gitWorkspace({ root: tmpdir(), cloneUrl: () => url.href, branch })
+  const providers = createProviderResolver(sandbox, {
+    'managed-agents': () =>
+      new ManagedAgentsSandboxProvider({
+        sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
+        resolveMount,
+      }),
+    'docker-pi': createDockerPiFactory({
+      lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
+      image: process.env['PI_IMAGE'] ?? '',
+      resolveMount,
+      prepareWorkspace: (repo, sha) =>
+        workspace(repo, sha).catch(() => {
+          throw new Error('Cannot prepare the skill workspace')
+        }),
+      sockets: [
+        {
+          hostPath: process.env['PI_MODEL_PROXY_SOCKET'] ?? '',
+          containerPath: '/run/model-proxy.sock',
+        },
+      ],
+    }),
+  })
+  return { skills, executor: new SandboxSkillExecutor(providers.resolve(config.channel.channelId)) }
+}
+
+export async function startCommands(
+  deps: { config: AppConfig; db: Db; publisher: SlackPublisher; logger: Logger },
+  runtime?: SkillRuntime,
+) {
+  const { config, db } = deps
+  // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
+  if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
+    const queued = readQueuedJobs(db)
+    if (queued.available && queued.value === 0) return {}
+  }
+  const { skills, executor } = runtime ?? (await repositoryRuntime(config))
+  const admission = startSkillAdmission({
+    ...deps,
+    executor,
+    limits: config.admission,
+    botName: config.slack.botName,
+  })
+  return { commands: { skills, admission } }
+}

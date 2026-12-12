@@ -1,3 +1,4 @@
+import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import type { SkillSet } from '@learnn/execution'
 import { handleSkillCommand, SandboxSkillExecutor } from '../skills/dispatch.js'
@@ -19,7 +20,7 @@ function deps(skills: SkillSet, executor = new FakeSkillExecutor(), pending = 0)
   return {
     deps: {
       skills,
-      executor,
+      admission: testAdmission(publisher, executor),
       publisher,
       inputs: { pendingCount: () => pending },
       botName: 'tagbot',

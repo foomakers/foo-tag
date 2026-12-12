@@ -1,3 +1,4 @@
+import { testAdmission } from '../test-utils/test-admission.js'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
@@ -11,7 +12,7 @@ import {
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { postStatus, makeConnectorNotifier, startConnectorRecovery } from '../skills/dispatch.js'
-import { FakeSkillExecutor, RecordingPublisher } from '../test-utils/fake-skill-executor.js'
+import { RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 
@@ -96,7 +97,7 @@ function pipelineDeps(withCommands: boolean) {
     connectors: { state, queue },
   }
   if (withCommands) {
-    deps.commands = { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() }
+    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
   }
   return { deps, publisher }
 }

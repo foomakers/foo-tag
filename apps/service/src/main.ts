@@ -1,4 +1,11 @@
-import { createLogger, loadConfig, openDb, type Logger } from '@learnn/shared'
+import {
+  createLogger,
+  loadConfig,
+  openDb,
+  type AppConfig,
+  type Db,
+  type Logger,
+} from '@learnn/shared'
 import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
@@ -20,6 +27,7 @@ import {
   type SlackPublisher,
 } from '@learnn/slack'
 import { answerBacklog, handleMention, parseRepo, RealAnthropicClient } from '@learnn/session'
+import { startCommands, type SkillRuntime } from './skills.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -146,12 +154,13 @@ function wireConnectors(backlog: RestGitHubBacklogApi, connectors: Connectors, r
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
  */
-export async function main(): Promise<void> {
-  const config = loadConfig()
+export async function main(
+  config: AppConfig = loadConfig(),
+  db: Db = openDb(config.dbPath),
+  runtime?: SkillRuntime,
+): Promise<void> {
   const logger = createLogger()
-  const db = openDb(config.dbPath)
   const inputs = new SqliteInputStore(db)
-  const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const backlog = new RestGitHubBacklogApi(
     config.github.token ? { token: config.github.token } : {},
@@ -162,23 +171,22 @@ export async function main(): Promise<void> {
   const refs: Refs = {}
   const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
-    if (!refs.publisher) return
     refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
-    await handleMention(
-      {
-        config,
-        inputs,
-        anthropic,
-        publisher: refs.publisher,
-        backlog: resilientApi,
-        logger,
-        connectors,
-      },
-      event,
-    )
+    await handleMention(pipeline, event)
   }
 
+  const rawEvents = new SqliteRawEventStore(db)
   const slack = createSlackApp({ config, rawEvents, process: dispatch })
+  const pipeline = {
+    config,
+    inputs,
+    anthropic,
+    publisher: slack.publisher,
+    backlog: resilientApi,
+    logger,
+    connectors,
+    ...(await startCommands({ config, db, publisher: slack.publisher, logger }, runtime)),
+  }
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

@@ -1,3 +1,4 @@
+import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import { loadSkills } from '@learnn/execution'
 import { InMemoryCloneSkillReader, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
@@ -32,7 +33,7 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
     const run = handleSkillCommand(
       {
         skills,
-        executor: new SandboxSkillExecutor(provider),
+        admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
         publisher,
         inputs: { pendingCount: () => 0 },
         botName: 'tagbot',
@@ -66,8 +67,9 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
     const handled = await handleSkillCommand(
       {
         skills,
-        executor: new SandboxSkillExecutor(provider),
+        admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
         publisher,
+        inputs: { pendingCount: () => 0 },
         botName: 'tagbot',
         logger: recordingLogger().logger,
       },

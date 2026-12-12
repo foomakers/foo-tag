@@ -1,3 +1,4 @@
+import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import type { SkillSet } from '@learnn/execution'
 import { openTestDb } from '@learnn/shared/test-utils'
@@ -23,7 +24,7 @@ function setup(skills: ReturnType<typeof skill>[]) {
   const set: SkillSet = { runnable: skills, errors: [] }
   const deps = {
     skills: set,
-    executor,
+    admission: testAdmission(publisher, executor),
     publisher,
     inputs: { pendingCount: () => 0 },
     botName: 'tagbot',

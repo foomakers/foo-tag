@@ -1,10 +1,10 @@
+import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 
@@ -61,7 +61,7 @@ describe('skills command with production-shaped deps (r0-1)', () => {
         runnable: [{ name: 'triage', frontmatter: { connectors: ['github'], levels: [] } }],
         errors: [],
       } as never,
-      executor: new FakeSkillExecutor(),
+      admission: testAdmission(publisher),
     }
     await handleMention(deps, makeMentionEvent({ ts: '912.1', text: '<@U_BOT> skills' }))
     expect(publisher.replies).toHaveLength(1)

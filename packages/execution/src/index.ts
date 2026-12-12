@@ -125,3 +125,5 @@ export {
   splitLines,
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
+
+export { loadSkillSnapshot } from './repository-workspace/skill-snapshot.js'

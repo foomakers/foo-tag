@@ -6,12 +6,12 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import type { Logger } from '@learnn/shared'
-import type { SandboxProvider } from '@learnn/execution'
-import type { SkillSet } from '@learnn/execution'
+import type { AppConfig, Db, Logger } from '@learnn/shared'
+import { RunTracker, type SandboxProvider, type SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
 import { randomUUID } from 'node:crypto'
-import type { Admission } from '../admission.js'
+import { dirname } from 'node:path'
+import { Admission, hostResources } from '../admission.js'
 import {
   probeAndResume,
   type ConnectorNotice,
@@ -76,7 +76,7 @@ export interface SkillCommandContext {
 export interface SkillCommandDeps {
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
-  readonly executor: SkillExecutor
+  readonly admission: Admission<SkillJob>
   readonly publisher: SlackPublisher
   readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
@@ -85,8 +85,28 @@ export interface SkillCommandDeps {
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
   /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
   readonly connectors?: { readonly state: ConnectorStateStore; readonly queue: WorkQueue }
-  /** When set, runs are admitted (cap 4, FIFO queue, disk/memory checks) via `runSkillJob`. */
-  readonly admission?: Admission<SkillJob>
+}
+
+interface SkillRunner {
+  readonly executor: SkillExecutor
+  readonly publisher: SlackPublisher
+  readonly botName: string
+}
+
+/** One scheduler per service, restored before accepting new mentions. */
+export function startSkillAdmission(
+  deps: SkillRunner & { db: Db; limits: AppConfig['admission']; logger: Logger },
+): Admission<SkillJob> {
+  const admission = new Admission<SkillJob>({
+    db: deps.db,
+    tracker: new RunTracker(),
+    limits: deps.limits,
+    resources: hostResources(dirname(deps.db.name)),
+    logger: deps.logger,
+    start: (job, queued) => runSkillJob(deps, job.payload, queued),
+  })
+  admission.drain()
+  return admission
 }
 
 /**
@@ -118,7 +138,7 @@ export async function handleSkillCommand(
   }
 
   const skill = resolveRun(deps.skills.runnable, command.skill)
-  if (skill === null) {
+  if (skill === null || !deps.admission) {
     deps.logger.info(
       { event: 'skill.unavailable', skill: command.skill },
       'run command named an unavailable skill',
@@ -144,13 +164,12 @@ export async function handleSkillCommand(
   return true
 }
 
-/** Run the job now, or through admission (immediate start, queued position, or visible refusal). */
+/** Every runnable command shares the scheduler, including immediate starts. */
 async function submitSkillJob(
   deps: SkillCommandDeps,
   ctx: SkillCommandContext,
   job: SkillJob,
 ): Promise<void> {
-  if (!deps.admission) return runSkillJob(deps, job, false)
   const outcome = deps.admission.submit({ ref: randomUUID(), kind: 'skill', payload: job })
   if (outcome.kind === 'refused') await post(deps, ctx, presentAtCapacity())
   else if (outcome.kind === 'queued') await post(deps, ctx, presentQueued(outcome.position))
@@ -162,7 +181,7 @@ async function submitSkillJob(
  * queue first tells its thread it has started.
  */
 export async function runSkillJob(
-  deps: Pick<SkillCommandDeps, 'executor' | 'publisher' | 'botName'>,
+  deps: SkillRunner,
   job: SkillJob,
   fromQueue: boolean,
 ): Promise<void> {
