@@ -117,12 +117,9 @@ export async function openSandboxConversation(
     return openFailed(job.reason)
   }
   const { jobId } = job.value
+  const anchor = beforeFeedback && feedback.status === 'fulfilled' ? progress : undefined
   const stopAfterFailure = async (error: unknown): Promise<never> => {
-    try {
-      await provider.stop(jobId)
-    } catch {
-      deps.logger.error({ jobId }, 'could not stop sandbox after progress failure')
-    }
+    await stopAfterProgressFailure(provider, jobId, deps.logger, anchor)
     throw error
   }
   if (feedback.status === 'rejected') return stopAfterFailure(feedback.reason)
@@ -135,5 +132,24 @@ export async function openSandboxConversation(
         stopAfterFailure,
       ),
     },
+  }
+}
+
+async function stopAfterProgressFailure(
+  provider: SandboxProvider,
+  jobId: string,
+  logger: Logger,
+  progress?: CoalescedProgress,
+): Promise<void> {
+  try {
+    await provider.stop(jobId)
+  } catch {
+    logger.error({ jobId }, 'could not stop sandbox after progress failure')
+  }
+  // Only attempt a terminal edit if the startup post succeeded. Never retry a post.
+  try {
+    await progress?.note('Sandbox progress was interrupted.')
+  } catch {
+    logger.warn({ jobId }, 'could not deliver progress interruption notice')
   }
 }

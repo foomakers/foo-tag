@@ -68,14 +68,18 @@ function parseVerdict(raw: string): Classification {
   // Answerable holds only at high confidence; anything else fails closed.
   if (verdict === 'answerable' && confidence === 'high') return { kind: 'answerable', confidence }
   if (verdict === 'mixed') return { kind: 'mixed', confidence, deferred }
-  if (verdict === 'needs-sandbox') return { kind: 'needs-sandbox', confidence, deferred }
+  // Only a standalone JSON object can start a job. Prose extraction is for read-only replies.
+  if (verdict === 'needs-sandbox' && isStandaloneObject(raw))
+    return { kind: 'needs-sandbox', confidence, deferred }
   return { kind: 'needs-sandbox', confidence: 'low', deferred }
+}
+
+function isStandaloneObject(raw: string): boolean {
+  return raw.trimStart().startsWith('{') && raw.trimEnd().endsWith('}')
 }
 
 /** Extract the first JSON object from a model response, tolerant of surrounding prose. */
 function extractJson(raw: string): Record<string, unknown> | null {
-  // An array is not a verdict, even if it contains a single valid object.
-  if (raw.trimStart().startsWith('[')) return null
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
   if (start === -1 || end === -1 || end < start) return null

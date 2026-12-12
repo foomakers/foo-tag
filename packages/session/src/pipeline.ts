@@ -255,14 +255,7 @@ async function processMention(
     return
   }
   if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
-    const opened = await openSandboxConversation(
-      deps.sandbox,
-      { channelId: event.channelId, repo: deps.config.channel.repo, prompt },
-      { channelId: event.channelId, threadTs },
-      reaction,
-    )
-    if (opened.ok) await opened.conversation.done
-    return
+    return runSandbox({ ...deps, sandbox: deps.sandbox }, event, prompt, reaction)
   }
 
   const conv = {
@@ -274,4 +267,26 @@ async function processMention(
   const text = await replyFor(deps, outcome, conv, prompt)
   await reaction
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+}
+
+async function runSandbox(
+  { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
+  event: SlackMessageEvent,
+  prompt: string,
+  reaction: Promise<void>,
+): Promise<void> {
+  try {
+    const opened = await openSandboxConversation(
+      sandbox,
+      { channelId: event.channelId, repo: config.channel.repo, prompt },
+      { channelId: event.channelId, threadTs: replyThreadTs(event) },
+      reaction,
+    )
+    if (opened.ok) await opened.conversation.done
+  } catch (error) {
+    // The sandbox has already handled this input. Recovery must not start another run.
+    inputs.consume(event)
+    inputs.complete(event)
+    throw error
+  }
 }
