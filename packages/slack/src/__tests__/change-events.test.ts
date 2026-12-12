@@ -132,6 +132,37 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
     expect(process).toHaveBeenCalledExactlyOnceWith(change)
   })
 
+  it('uses an overlapping retry when the first handler fails after both acks', async () => {
+    const db = openTestDb()
+    onTestFinished(() => db.close())
+    const started = Promise.withResolvers<void>()
+    const firstPost = Promise.withResolvers<void>()
+    let attempts = 0
+    let acks = 0
+    const process = async () => {
+      if (++attempts === 1) {
+        started.resolve()
+        await firstPost.promise
+      }
+    }
+    const ack = async () => {
+      acks++
+    }
+    const deliver = () =>
+      receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change, ack, event)
+    const first = expect(deliver()).rejects.toThrow('Slack unavailable')
+    await started.promise
+    const duplicate = deliver()
+    await Promise.resolve()
+    expect({ attempts, acks }).toEqual({ attempts: 1, acks: 2 })
+    firstPost.reject(new Error('Slack unavailable'))
+    await Promise.all([first, duplicate])
+    expect(attempts).toBe(2)
+    expect(db.prepare('SELECT change_pending FROM raw_events').get()).toEqual({ change_pending: 0 })
+    await deliver()
+    expect(attempts).toBe(2)
+  })
+
   it('acks concurrent duplicates while processing only once', async () => {
     const db = openTestDb()
     onTestFinished(() => db.close())
