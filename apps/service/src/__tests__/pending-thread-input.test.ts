@@ -2,12 +2,17 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { presentInputQueued, SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
+import {
+  presentAttachmentsIgnored,
+  presentInputQueued,
+  SqliteInputStore,
+  SqlitePendingInputs,
+} from '@learnn/collaboration'
 import { openDb } from '@learnn/shared'
-import type { SlackTransportDeps } from '@learnn/slack'
+import type { SlackTransportDeps, ThreadReply } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 
-const publisher = new FakeSlackPublisher()
+let publisher = new FakeSlackPublisher()
 let slack: SlackTransportDeps
 
 // main starts Socket Mode on import. Replace Slack boot to drive its real callbacks offline.
@@ -27,6 +32,7 @@ const reply = makeMentionEvent({
   ts: '1700000000.000200',
   text: 'issue #2',
 })
+const later = { ...reply, eventId: 'Ev3', ts: '1700000000.000300', text: '<@U_BOT> issue #3' }
 
 async function startRun(dbPath = ':memory:') {
   vi.useFakeTimers()
@@ -63,10 +69,40 @@ async function startRun(dbPath = ':memory:') {
 }
 
 afterEach(() => {
-  publisher.replies.length = 0
+  publisher = new FakeSlackPublisher()
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+async function editDuringNotice() {
+  const posting = Promise.withResolvers<void>()
+  const notice = Promise.withResolvers<void>()
+  class Publisher extends FakeSlackPublisher {
+    override async publishInThread(post: ThreadReply) {
+      await super.publishInThread(post)
+      if (post.text === presentAttachmentsIgnored()) {
+        posting.resolve()
+        await notice.promise
+      }
+    }
+  }
+  publisher = new Publisher()
+  const active = await startRun()
+  const command = slack.process({ ...reply, text: '<@U_BOT> status', hasAttachments: true })
+  await posting.promise
+  await slack.processChange!({ ...reply, kind: 'edited', eventId: 'edit', messageTs: reply.ts })
+  return { ...active, command, notice }
+}
+
+it('retries an edited command after its attachment notice fails during an active run', async () => {
+  const { requests, release, run, command, notice } = await editDuringNotice()
+  notice.reject(new Error('notice failed'))
+  await expect(command).rejects.toThrow('notice failed')
+  release()
+  await run
+  await slack.process(later)
+  expect(requests).toEqual([1, 2, 3])
 })
 
 it('recovers a lease interrupted before dispatch on service restart', async ({
