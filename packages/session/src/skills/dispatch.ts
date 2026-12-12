@@ -358,12 +358,20 @@ export class SandboxSkillExecutor implements SkillExecutor {
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
     })
-    started?.()
-    if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
+    let deliveryFailed = false
+    try {
+      started?.()
+      if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
+    } catch {
+      deliveryFailed = true
+      // A stop request can race completion or fail. Keep the slot until the terminal event.
+      await this.provider.stop(job.jobId).catch(() => undefined)
+    }
     for await (const event of this.provider.events(job.jobId)) {
       if (event.type === 'completed' || event.type === 'stopped') break
     }
     const result = await this.provider.result(job.jobId)
+    if (deliveryFailed) return { status: 'failed', output: '' }
     return { status: result.status, output: result.output }
   }
 }
