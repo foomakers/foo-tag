@@ -29,6 +29,8 @@ export interface AnthropicManagedAgentsOptions {
   readonly apiKey: string
   readonly agentId: string
   readonly environmentId: string
+  /** Repository-scoped read grant for private checkouts only. */
+  readonly githubReadToken?: string | undefined
   /** Managed Agents API base (default Anthropic cloud). */
   readonly baseUrl?: string
   /** Anthropic API version header. */
@@ -128,8 +130,8 @@ export async function* parseSseData(body: AsyncIterable<Uint8Array>): AsyncItera
 /**
  * The real Managed Agents SDK wrapper (ADR-004). It pins the beta header
  * `managed-agents-2026-04-01` on EVERY request — the pinned-beta contract test
- * proves it at the request the wrapper actually emits — and never places a
- * credential in the session body (ADR-004 invariant).
+ * proves it at the request the wrapper actually emits. Only the repository
+ * resource can receive a clone grant. Service secrets stay outside the sandbox.
  */
 export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   private readonly baseUrl: string
@@ -160,6 +162,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
           type: 'github_repository',
           url: `https://github.com/${repo}`,
           checkout: { type: 'commit', sha: commit },
+          authorization_token: this.options.githubReadToken,
         },
       ],
     })
@@ -191,12 +194,44 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       ...(signal && { signal }),
     })
     if (!response.body) throw new ManagedAgentsSessionError('session stream unavailable')
-    // Subscribe before sending. Consume buffered events only after the POST succeeds.
-    if (prompt !== undefined) await this.sendEvent(sessionId, prompt)
-    return this.decode(response.body)
+    // The stream doesn't replay checkout errors from before the subscription was ready.
+    const failure = prompt === undefined ? null : await this.setupFailure(sessionId)
+    if (!failure && prompt !== undefined) await this.sendEvent(sessionId, prompt)
+    return this.decode(response.body, failure)
   }
 
-  private async *decode(body: AsyncIterable<Uint8Array>): AsyncIterable<ManagedAgentsEvent> {
+  private async setupFailure(sessionId: string): Promise<ManagedAgentsEvent | null> {
+    const path = eventsPath(sessionId)
+    const query = new URLSearchParams({ 'types[]': 'session.error' })
+    for (;;) {
+      const response = await this.request(`${path}?${query}`, {
+        method: 'GET',
+        headers: this.headers,
+      })
+      const page = await response.json()
+      const data = field(page, 'data')
+      if (!Array.isArray(data)) throw new ManagedAgentsSessionError('invalid session history')
+      for (const raw of data) {
+        const event = toManagedAgentsEvent(raw)
+        if (event?.type === 'failed') return event
+      }
+      const next = field(page, 'next_page')
+      if (next === null) return null
+      if (typeof next !== 'string' || !next || next === query.get('page')) {
+        throw new ManagedAgentsSessionError('invalid session history cursor')
+      }
+      query.set('page', next)
+    }
+  }
+
+  private async *decode(
+    body: AsyncIterable<Uint8Array>,
+    failure: ManagedAgentsEvent | null,
+  ): AsyncIterable<ManagedAgentsEvent> {
+    if (failure) {
+      yield failure
+      return
+    }
     for await (const raw of parseSseData(body)) {
       const event = toManagedAgentsEvent(raw)
       if (event !== null) yield event

@@ -51,8 +51,8 @@ interface JobState {
  *
  * Job state, budget and triage stay in our service — this provider only runs the
  * agent: it derives status and coalesced output from the session's own event
- * stream and never asks the provider for either (AC-4). No credential is placed
- * in the session (ADR-004); writes are the credential proxy's job (#55).
+ * stream and never asks the provider for either (AC-4). Writes remain the
+ * credential proxy's job (#55), separate from the repository read grant.
  */
 export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
@@ -137,6 +137,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     } finally {
       // A stream that ends without a terminal event is a dropped session (edge case).
       this.markTerminal(state, 'failed')
+      state.stream.abort()
       state.events.end()
     }
   }
