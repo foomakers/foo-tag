@@ -272,6 +272,70 @@ async function refineCommand(provider: InMemoryFakeSandboxProvider) {
   return { skills: await loadSkills(reader), executor: new SandboxSkillExecutor(provider) }
 }
 
+it.each(['active', 'finished'])(
+  'routes a command edited into text in FIFO order when the original run is %s',
+  async state => {
+    const { deps, pending, publisher, anthropic } = setup()
+    const threadTs = '10.000001'
+    const runs = new ThreadRuns(pending)
+    deps.runs = runs
+    const posted = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const activeAtPost: boolean[] = []
+    deps.publisher = {
+      async publishInThread(reply) {
+        await publisher.publishInThread(reply)
+        if (reply.text === presentInputQueued()) return
+        activeAtPost.push(!!runs.activeJobId(reply.channelId, threadTs, 'T1'))
+        if (activeAtPost.length === 1) {
+          posted.resolve()
+          await release.promise
+        }
+      },
+    }
+    const root = makeMentionEvent({ eventId: 'root', ts: threadTs, text: 'first' })
+    const run = handleMention(deps, root)
+    await posted.promise
+    await handleMention(
+      deps,
+      makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'earlier reply' }),
+    )
+    const ts = '10.000003'
+    const text = 'what is the plan?'
+    class Sandbox extends InMemoryFakeSandboxProvider {
+      override async startJob(request: StartJobRequest) {
+        await handleMessageChange(deps, change({ messageTs: ts, text }))
+        if (state === 'finished') {
+          release.resolve()
+          await run
+        }
+        return super.startJob(request)
+      }
+    }
+    deps.commands = await refineCommand(new Sandbox())
+    const command = makeMentionEvent({
+      ts,
+      threadTs,
+      userId: 'U1',
+      eventId: 'command',
+      text: 'run refine: story 18',
+    })
+    await handleMention(deps, command)
+    const beforeRelease = [...anthropic.prompts]
+    release.resolve()
+    await run
+    if (state === 'active') expect.soft(beforeRelease).toHaveLength(2)
+    expect.soft(activeAtPost).toEqual([true, true, true])
+    expect(anthropic.prompts.filter(p => p.includes('Request: '))).toEqual([
+      expect.stringContaining('Request: first'),
+      expect.stringContaining('Request: earlier reply'),
+      expect.stringContaining('Request: what is the plan?'),
+    ])
+    expect(anthropic.prompts.at(-1)).toContain('<@U1>: earlier reply')
+    expect(publisher.replies.filter(r => r.text === presentInputQueued())).toHaveLength(1)
+  },
+)
+
 it('recovers a queued edit after sandbox startup fails without replaying the first input', async () => {
   const { deps, db, pending, delivery, anthropic } = setup()
   const threadTs = '10.000001'
