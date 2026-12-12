@@ -192,3 +192,14 @@ it('rejects stale, uncertain and unrelated tracker evidence for the same thread'
   expect(readCollaborativeRefinements(db)).toBe(0)
   expect(replies.map(r => r.text).join(' ')).not.toContain('github.com')
 })
+
+it.each(['run refine: #7', 'fix the build'])(
+  'denies %s before registration and execution',
+  async text => {
+    await say(text, 'ED', 'U3')
+    expect(db.prepare('SELECT count(*) FROM inputs').pluck().get()).toBe(0)
+    expect(sessions).toEqual([])
+    expect(complete).not.toHaveBeenCalled()
+    expect(replies[0]?.text).toMatch(/autorizzat/i)
+  },
+)
