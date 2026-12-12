@@ -225,6 +225,12 @@ describe('mention→reply flow contract', () => {
       return Response.json({ ok: false, error })
     }
 
+    function rateLimit(error: string): Response {
+      const headers = { 'Retry-After': '2' }
+      if (error === 'HTTP 429') return new Response(null, { status: 429, headers })
+      return Response.json({ ok: false, error }, { headers })
+    }
+
     it.each([
       'request_timeout',
       'invalid_form_data',
@@ -253,9 +259,7 @@ describe('mention→reply flow contract', () => {
           return Response.json({ ok: true })
         }
         rejected++
-        if (rejection === 'HTTP 429') {
-          return new Response(null, { status: 429, headers: { 'Retry-After': '2' } })
-        }
+        if (rejection === 'HTTP 429') return rateLimit(rejection)
         return failPost(rejection)
       })
       const failed = expect(deliver(event)).rejects.toThrow()
@@ -273,11 +277,62 @@ describe('mention→reply flow contract', () => {
       await deliveries
       await deliver(event)
       expect(accepted).toHaveLength(1)
-      expect(rejected).toBe(1)
+      // Repeated rate limits exhaust one automatic retry, then need redelivery.
+      expect(rejected).toBe(rejection === 'HTTP 429' ? 2 : 1)
       expect(accepted[0]?.get('thread_ts')).toBe('10.1')
       expect(accepted[0]?.get('text')).toEqual(refusal)
       expect(inputs.count()).toBe(0)
       expect(executor.invocations).toEqual([])
+    })
+
+    it.each([
+      { error: 'HTTP 429', duplicate: false },
+      { error: 'HTTP 429', duplicate: true },
+      { error: 'ratelimited', duplicate: false },
+      { error: 'rate_limited', duplicate: false },
+    ])(
+      'retries $error once at Retry-After (duplicate=$duplicate)',
+      async ({ error, duplicate }) => {
+        vi.useFakeTimers()
+        const accepted: URLSearchParams[] = []
+        let attempts = 0
+        const { deliver, allowlist, inputs, executor } = wire(body => {
+          attempts++
+          if (attempts === 1) return rateLimit(error)
+          accepted.push(body)
+          return Response.json({ ok: true })
+        })
+        const first = Promise.allSettled([deliver(event)])
+        await vi.advanceTimersByTimeAsync(1000)
+        allowlist.add(event.channelId, event.userId, 'allowlist')
+        const retry = duplicate ? deliver({ ...event, threadTs: '20.2' }) : undefined
+        await vi.advanceTimersByTimeAsync(999)
+        expect(attempts).toBe(1)
+        await vi.advanceTimersByTimeAsync(1)
+        await retry
+        expect(accepted).toHaveLength(1)
+        expect(accepted[0]?.get('thread_ts')).toBe('10.1')
+        expect(accepted[0]?.get('text')).toEqual(refusal)
+        expect(await first).toMatchObject([{ status: 'fulfilled' }])
+        expect(inputs.count()).toBe(0)
+        expect(executor.invocations).toEqual([])
+      },
+    )
+
+    it('stops when the rate-limit retry loses its response', async () => {
+      vi.useFakeTimers()
+      let attempts = 0
+      const { deliver } = wire(() => {
+        attempts++
+        if (attempts === 1) return rateLimit('HTTP 429')
+        return failPost('ECONNRESET')
+      })
+      await Promise.all([
+        expect(deliver(event)).rejects.toThrow('fetch failed'),
+        vi.runAllTimersAsync(),
+      ])
+      await deliver(event)
+      expect(attempts).toBe(2)
     })
 
     it.each(['ECONNRESET', 'ETIMEDOUT', 'internal_error', 'fatal_error', 'unknown_error'])(
