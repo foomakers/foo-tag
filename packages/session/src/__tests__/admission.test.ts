@@ -148,6 +148,20 @@ describe('Admission', () => {
     for (const r of ['1', '2', '3', '4']) expect(admission.submit(job(r)).kind).toBe('started')
   })
 
+  it('r2-5 shares one coordinator slot across overlapping submissions', async () => {
+    const { admission, tracker, g } = make()
+    admission.submit(job('one', 'coordinator'))
+    admission.submit(job('two', 'coordinator'))
+    expect(tracker.counts().coordinator).toBe(1)
+    expect(g.started.map(s => s.ref)).toEqual(['one'])
+    g.finish('one')
+    await tick()
+    expect(g.started.map(s => s.ref)).toEqual(['one', 'two'])
+    g.finish('two')
+    await tick()
+    expect(tracker.counts().coordinator).toBe(0)
+  })
+
   it('never exceeds 4 skill runs under a burst at the cap boundary', () => {
     const { admission, tracker } = make()
     const outcomes = Array.from({ length: 12 }, (_, i) => admission.submit(job(`j${i}`)))

@@ -1,8 +1,16 @@
 import { expect, it } from 'vitest'
 import { ConnectorStateStore } from '@learnn/connectors'
+import { SqliteInputStore } from '@learnn/collaboration'
+import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
+import { makeMentionEvent } from '@learnn/slack/test-utils'
 import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
-import { handleSkillCommand, type SkillJob } from '@learnn/session'
-import { FakeSkillExecutor, recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
+import { handleMention, handleSkillCommand, type SkillJob } from '@learnn/session'
+import {
+  FakeSkillExecutor,
+  isClassifyPrompt,
+  recordingLogger,
+  RecordingPublisher,
+} from '@learnn/session/test-utils'
 import { startCommands } from '../skills.js'
 
 const config = makeTestConfig()
@@ -25,6 +33,59 @@ function setup() {
     connectorState: new ConnectorStateStore(db),
   }
 }
+
+it.each([false, true])(
+  'r2-5 serializes coordinator runs at the skill cap (failure %s)',
+  async fail => {
+    const deps = setup()
+    const release = Promise.withResolvers<void>()
+    const answer = Promise.withResolvers<void>()
+    const prompts: string[] = []
+    const pipeline = {
+      ...deps,
+      ...(await startCommands(deps, {
+        skills,
+        executor: {
+          async run() {
+            await release.promise
+            return { status: 'completed', output: 'done' }
+          },
+        },
+      })),
+      inputs: new SqliteInputStore(deps.db),
+      backlog: new FakeGitHubBacklogApi({ issues: [] }),
+      anthropic: {
+        async complete(prompt: string) {
+          prompts.push(prompt)
+          if (isClassifyPrompt(prompt)) return '{"verdict":"answerable","confidence":"high"}'
+          await answer.promise
+          if (fail) throw new Error('answer failed')
+          return 'reply'
+        },
+      },
+    }
+    const mention = (eventId: string, text: string) =>
+      handleMention(pipeline, makeMentionEvent({ eventId, ts: eventId, text: `<@U_BOT> ${text}` }))
+    const running = ['A', 'B', 'C', 'D'].map(id => mention(id, 'run refine: work'))
+    await tick()
+    const mentions = [mention('1', 'What is this?'), mention('2', 'How does it work?')]
+    try {
+      await tick()
+      expect(prompts.filter(isClassifyPrompt)).toHaveLength(1)
+      expect(prompts).toHaveLength(2)
+      expect(pipeline.tracker.counts()).toEqual({ skill: 4, coordinator: 1 })
+      answer.resolve()
+      await Promise.all(mentions)
+      expect(prompts.map(isClassifyPrompt)).toEqual([true, false, true, false])
+      expect(pipeline.tracker.counts()).toEqual({ skill: 4, coordinator: 0 })
+    } finally {
+      answer.resolve()
+      release.resolve()
+      await Promise.all([...running, ...mentions])
+      deps.db.close()
+    }
+  },
+)
 
 it.each([
   ['different channel', { channelId: 'old-channel' }],
