@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { RunCapability, SandboxProvider, StartJobRequest } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
-import { beginStart, endStart, type JobState } from './stop-resume.js'
+import { beginStart, endStart, commandPending, startingRun, type JobState } from './stop-resume.js'
 
 export interface RunIssuer {
   issue(capability: RunCapability, grants?: readonly string[]): void
@@ -14,6 +14,17 @@ export interface RunContext {
 }
 
 const CAPABILITY_TTL_MS = 24 * 60 * 60 * 1000
+
+export function canStartRun({ jobs, threadTs }: RunContext): boolean {
+  if (!jobs) return true
+  const job = jobs.get(threadTs)
+  return (
+    !job?.blocks.length &&
+    !job?.activeRunId &&
+    !startingRun(jobs, threadTs) &&
+    !commandPending(jobs, threadTs)
+  )
+}
 
 /** Conversation and skill runs share registration and startup cancellation. */
 export async function startSandboxRun(

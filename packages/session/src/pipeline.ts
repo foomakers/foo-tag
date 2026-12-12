@@ -35,7 +35,14 @@ import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.j
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 import type { RunIssuer } from './sandbox-run.js'
-import { stopJob, resumeJob, startingRun, type JobState } from './stop-resume.js'
+import {
+  stopJob,
+  resumeJob,
+  startingRun,
+  serializeCommand,
+  withManualStop,
+  type JobState,
+} from './stop-resume.js'
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
@@ -122,10 +129,11 @@ async function dispatchThreadCommand(
     return true
   }
 
-  const job = jobs.get(threadTs)
   const ctx: CommandCtx = { jobs, execution, threadTs, post }
-  if (command === 'stop') await applyStop(deps, ctx, job)
-  else await applyResume(ctx, job)
+  await serializeCommand(jobs, threadTs, () => {
+    const job = jobs.get(threadTs)
+    return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
+  })
   return true
 }
 
@@ -136,22 +144,41 @@ interface CommandCtx {
   post: (text: string) => Promise<void>
 }
 
-/** Stop: revoke first (fail-closed), then stop the provider job, then record the block. */
+/** Apply the block to the latest state of the same run, preserving concurrent updates. */
+function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
+  const current = ctx.jobs.get(ctx.threadTs)
+  if (
+    current?.status !== 'open' ||
+    current.jobId !== job.jobId ||
+    current.activeRunId !== job.activeRunId
+  ) {
+    return false
+  }
+  ctx.jobs.set(ctx.threadTs, withManualStop(current, pending))
+  return true
+}
+
 async function applyStop(
   deps: MentionPipelineDeps,
-  { jobs, execution, threadTs, post }: CommandCtx,
+  ctx: CommandCtx,
   job: JobState | null,
 ): Promise<void> {
+  const { jobs, execution, threadTs, post } = ctx
   const starting = startingRun(jobs, threadTs)
   if (starting) {
-    starting.stop = started => applyStop(deps, { jobs, execution, threadTs, post }, started)
+    starting.stop = started =>
+      serializeCommand(jobs, threadTs, async () => {
+        if (jobs.get(threadTs)?.activeRunId === started.activeRunId)
+          await applyStop(deps, ctx, started)
+      })
     return post('Stop requested. Waiting for the session to open and close.')
   }
   if (job === null) return post(presentJobClosed())
   const botName = deps.config.slack.botName
   const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
-  if (result.outcome === 'stopped' && job.activeRunId !== null && job.jobId !== undefined) {
-    jobs.set(threadTs, { ...job, blocks: result.job.blocks, stopPending: true })
+  if (result.outcome !== 'stopped') return post(stopReply(result.outcome, botName))
+  if (job.activeRunId !== null && job.jobId !== undefined) {
+    if (!recordStop(ctx, job, true)) return post(presentError(botName))
     try {
       if (!deps.provider) throw new Error('Missing sandbox provider')
       await deps.provider.stop(job.jobId)
@@ -163,8 +190,7 @@ async function applyStop(
       return post('The session may still be running. Retry `stop` before resuming.')
     }
   }
-  jobs.set(threadTs, result.job)
-  await post(stopReply(result.outcome, botName))
+  return post(recordStop(ctx, job, false) ? presentStopConfirmed() : presentError(botName))
 }
 
 async function applyResume(

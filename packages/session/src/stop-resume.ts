@@ -67,14 +67,16 @@ export async function stopJob(job: JobState, deps: StopDeps): Promise<StopResult
         : { outcome: 'revoke_failed', job, reason: outcome.reason }
     }
   }
-  const stopped: JobState = {
+  return { outcome: 'stopped', job: withManualStop(job, false) }
+}
+
+export function withManualStop(job: JobState, pending: boolean): JobState {
+  return {
     ...job,
-    stopPending: false,
-    activeRunId: null,
+    stopPending: pending,
+    activeRunId: pending ? job.activeRunId : null,
     blocks: job.blocks.includes('manual_stop') ? job.blocks : [...job.blocks, 'manual_stop'],
-    queuedInputs: job.queuedInputs,
   }
-  return { outcome: 'stopped', job: stopped }
 }
 
 /**
@@ -115,4 +117,28 @@ export function endStart(jobs: object | undefined, threadTs: string, run: Starti
 
 export function startingRun(jobs: object, threadTs: string): StartingRun | undefined {
   return starting.get(jobs)?.get(threadTs)
+}
+
+const commands = new WeakMap<object, Map<string, Promise<void>>>()
+
+/** Serialize commands only. A long-running provider stream must never hold this queue. */
+export async function serializeCommand(
+  jobs: object,
+  threadTs: string,
+  apply: () => Promise<void>,
+): Promise<void> {
+  const queue = commands.get(jobs) ?? new Map<string, Promise<void>>()
+  commands.set(jobs, queue)
+  const previous = queue.get(threadTs) ?? Promise.resolve()
+  const next = previous.then(apply, apply)
+  queue.set(threadTs, next)
+  try {
+    await next
+  } finally {
+    if (queue.get(threadTs) === next) queue.delete(threadTs)
+  }
+}
+
+export function commandPending(jobs: object, threadTs: string): boolean {
+  return commands.get(jobs)?.has(threadTs) ?? false
 }

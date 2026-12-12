@@ -9,7 +9,7 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 import type { JobStore } from './pipeline.js'
-import { startSandboxRun, finishSandboxRun, type RunIssuer } from './sandbox-run.js'
+import { canStartRun, startSandboxRun, finishSandboxRun, type RunIssuer } from './sandbox-run.js'
 export type { RunIssuer } from './sandbox-run.js'
 
 export interface SandboxConversationDeps {
@@ -96,6 +96,11 @@ export async function openSandboxConversation(
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
   const ctx = { ...deps, threadTs: target.threadTs }
+  if (!canStartRun(ctx)) {
+    const notice = presentSessionNotReady()
+    await progress.note(notice)
+    return { ok: false, notice }
+  }
   try {
     const job = await startSandboxRun(deps.provider, request, ctx)
     const done = streamToProgress(deps, job.jobId, progress).then(() =>

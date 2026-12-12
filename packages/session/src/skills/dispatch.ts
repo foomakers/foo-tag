@@ -6,7 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import { startSandboxRun, finishSandboxRun, type RunContext } from '../sandbox-run.js'
+import { canStartRun, startSandboxRun, finishSandboxRun, type RunContext } from '../sandbox-run.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { Skill, SkillSet } from '@learnn/execution'
@@ -129,8 +129,8 @@ async function runSkill(
   input: string,
 ): Promise<void> {
   if (await postIfBlocked(deps, ctx, skill)) return
-  if (ctx.jobs?.get(ctx.threadTs)?.blocks.length) {
-    return post(deps, ctx, 'This job is blocked. No skill was started.')
+  if (!canStartRun(ctx)) {
+    return post(deps, ctx, 'This job is blocked or already running. No skill was started.')
   }
 
   deps.logger.info(
@@ -285,6 +285,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
 
   async run(invocation: SkillRunInvocation, ctx?: RunContext): Promise<SkillRunResult> {
     const context = ctx ?? { threadTs: '' }
+    if (!canStartRun(context)) return { status: 'failed', output: '' }
     const grants = invocation.grants.connectors.flatMap(connector =>
       invocation.grants.levels.map(level => `${connector}:${level}`),
     )
