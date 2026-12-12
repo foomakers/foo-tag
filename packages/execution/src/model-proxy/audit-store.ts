@@ -6,7 +6,12 @@ export interface ProxyCallMetadata {
   generation: number
   method: string
   path: string
-  outcome: 'forward' | 'rejected-capability' | 'refused-provider' | 'invalid-request'
+  outcome:
+    | 'forward'
+    | 'rejected-capability'
+    | 'refused-provider'
+    | 'refused-budget'
+    | 'invalid-request'
   bytes: number
   timestamp: number
 }

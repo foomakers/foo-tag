@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3'
 import { ProxyAuditStore } from './audit-store.js'
 import { anthropicForwarder } from './anthropic-forwarder.js'
 import { issueCapability } from './capability.js'
-import { modelGate } from './gate.js'
+import { modelGate, type BudgetContract } from './gate.js'
 import { listenModelSocket } from './server.js'
 
 export const modelSocketPath = '/run/model-proxy.sock'
@@ -16,6 +16,7 @@ export interface RunGeneration {
 
 interface ModelProxyOptions {
   db: Database.Database
+  budget: BudgetContract
   socketRoot: string
   model: string
   apiKey: string
@@ -25,12 +26,14 @@ interface ModelProxyOptions {
 
 export function createModelProxy({
   db,
+  budget,
   socketRoot,
   model,
   apiKey,
   ttlMs,
   transport,
 }: ModelProxyOptions) {
+  if (!budget) throw new Error('model proxy requires a budget')
   if (!model.trim() || !Number.isSafeInteger(ttlMs) || ttlMs <= 0)
     throw new Error('invalid model proxy configuration')
   const store = new ProxyAuditStore(db)
@@ -44,6 +47,9 @@ export function createModelProxy({
           context,
           cap,
           model,
+          budget,
+          countTokens: forward.countTokens,
+          inputBound: forward.inputBound,
           audit: row => store.append(row),
           forward,
           now: Date.now,

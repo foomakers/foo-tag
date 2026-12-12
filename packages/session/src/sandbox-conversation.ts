@@ -8,16 +8,19 @@ import {
 } from '@learnn/execution'
 import {
   CoalescedProgress,
+  presentBudgetBlock,
   presentSessionNotReady,
   presentSessionOpenFailed,
   presentStreamInterrupted,
   type ProgressSink,
   type ProgressTarget,
 } from '@learnn/collaboration'
+import type { BudgetBlock } from './budget/index.js'
 
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
   readonly provider: SandboxProvider | ((channelId: string) => SandboxProvider)
+  readonly checkBudget?: (provider: SandboxProvider) => BudgetBlock | undefined
   readonly publishCompleted?: (
     result: SandboxResult,
     target: ProgressTarget,
@@ -101,6 +104,10 @@ async function sendMessage(
   }
 }
 
+function resolveProvider(source: SandboxConversationDeps['provider'], channelId: string) {
+  return typeof source === 'function' ? source(channelId) : source
+}
+
 /**
  * Open a Managed Agents (or any configured provider) session for a request and
  * wire it to the thread: a session-open failure is surfaced in the thread and
@@ -114,20 +121,23 @@ export async function openSandboxConversation(
   beforeFeedback?: Promise<void>,
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
-  const openFailed = async (reason: unknown): Promise<OpenOutcome> => {
-    const notice = startupNotice(reason)
-    deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
+  const notify = async (notice: string): Promise<OpenOutcome> => {
     await beforeFeedback
     await progress.note(notice)
     return { ok: false, notice }
   }
+  const openFailed = (reason: unknown) => {
+    deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
+    return notify(startupNotice(reason))
+  }
   let provider: SandboxProvider
   try {
-    provider =
-      typeof deps.provider === 'function' ? deps.provider(request.channelId) : deps.provider
+    provider = resolveProvider(deps.provider, request.channelId)
   } catch (error) {
     return openFailed(error)
   }
+  const block = deps.checkBudget?.(provider)
+  if (block) return notify(presentBudgetBlock(block))
   const [job, feedback] = await Promise.allSettled([
     provider.startJob(request),
     beforeFeedback?.then(() => progress.note('Starting sandbox session…')),
@@ -143,14 +153,13 @@ export async function openSandboxConversation(
     throw error
   }
   if (feedback.status === 'rejected') return stopAfterFailure(feedback.reason)
+  const stream = streamToProgress({ ...deps, provider }, jobId, progress, target)
   return {
     ok: true,
     conversation: {
       jobId,
       send: text => sendMessage(provider, jobId, text),
-      done: streamToProgress({ ...deps, provider }, jobId, progress, target).catch(
-        stopAfterFailure,
-      ),
+      done: stream.catch(stopAfterFailure),
     },
   }
 }

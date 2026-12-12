@@ -1,53 +1,116 @@
 import type { ProxyCallMetadata } from './audit-store.js'
+import { trackUsage } from './anthropic-forwarder.js'
 import type { Generation, issueCapability } from './capability.js'
 import type { ModelRequest } from './server.js'
+
+type Call = { jobId: string; runId: string; model: string }
+
+export interface BudgetContract {
+  requiresInputBound(model: string): boolean
+  check(request: Call & { promptTokens: number | null; maxOutputTokens: number }): {
+    allowed: boolean
+  }
+  record(usage: Call & { inputTokens: number; outputTokens: number }): void
+}
 
 interface GateOptions {
   context: Generation
   cap: ReturnType<typeof issueCapability>
   model: string
+  budget: BudgetContract
+  countTokens(body: object, beta: string | undefined, signal: AbortSignal): Promise<number>
+  inputBound(model: string, estimate: number, signal: AbortSignal): Promise<number | null>
   audit(row: ProxyCallMetadata): void
   forward(body: object, beta: string | undefined, signal: AbortSignal): Promise<Response>
   now(): number
 }
 
+/** A lease stays busy until the response is accounted for, even after headers arrive. */
+function serializeGenerations(record: Parameters<typeof trackUsage>[1]) {
+  let ready = Promise.resolve()
+  return async (send: () => Promise<Response>) => {
+    const previous = ready
+    let release!: () => void
+    ready = new Promise(resolve => {
+      release = resolve
+    })
+    await previous
+    try {
+      return trackUsage(await send(), record, release)
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
+}
+
 export function modelGate(options: GateOptions) {
+  const { model, context, cap, budget } = options
+  const call = { jobId: context.job, runId: context.run, model }
+  const serialize = serializeGenerations(usage => budget.record({ ...call, ...usage }))
   return async (request: ModelRequest, signal: AbortSignal): Promise<Response> => {
-    const { method, body, bytes } = request
     const timestamp = options.now()
     const messages = request.path === '/v1/messages' || request.path === '/v1/messages?beta=true'
     const audit = (outcome: ProxyCallMetadata['outcome']) =>
       options.audit({
-        ...options.context,
-        method,
+        ...context,
+        method: request.method,
         path: messages ? '/v1/messages' : '<unknown>',
-        bytes,
+        bytes: request.bytes,
         timestamp,
         outcome,
       })
-    if (!options.cap.validate(request.token, options.context, timestamp)) {
-      audit('rejected-capability')
-      return new Response(null, { status: 403 })
+    const refuse = (outcome: ProxyCallMetadata['outcome'], status: number) => {
+      audit(outcome)
+      return new Response(null, { status })
     }
-    if (!messages || method !== 'POST' || !isRequestBody(body)) {
-      audit('invalid-request')
-      return new Response(null, { status: 400 })
-    }
-    if (!matchesModel(body, options.model) || !allowedBetas(request.beta)) {
-      audit('refused-provider')
-      return new Response(null, { status: 403 })
-    }
-    audit('forward')
+    if (!cap.validate(request.token, context, timestamp)) return refuse('rejected-capability', 403)
+    const parsed = validateRequest(request, model, messages)
+    if (parsed.error) return refuse(parsed.error, parsed.status)
+    const { body, beta } = parsed
+    let estimate: number
     try {
-      return await options.forward(
-        body,
-        typeof request.beta === 'string' ? request.beta : undefined,
-        signal,
-      )
+      estimate = await options.countTokens(body, beta, signal)
     } catch {
-      return new Response(null, { status: 502 })
+      return refuse('refused-budget', 502)
     }
+    if (!Number.isSafeInteger(estimate) || estimate < 0) return refuse('refused-budget', 502)
+    return serialize(async () => {
+      signal.throwIfAborted()
+      const promptTokens = budget.requiresInputBound(model)
+        ? await options.inputBound(model, estimate, signal)
+        : estimate
+      signal.throwIfAborted()
+      if (!cap.validate(request.token, context, options.now()))
+        return refuse('rejected-capability', 403)
+      if (!budget.check({ ...call, promptTokens, maxOutputTokens: body.max_tokens }).allowed)
+        return refuse('refused-budget', 403)
+      audit('forward')
+      try {
+        return await options.forward(body, beta, signal)
+      } catch {
+        return new Response(null, { status: 502 })
+      }
+    })
   }
+}
+
+function validateRequest({ method, body, beta }: ModelRequest, model: string, messages: boolean) {
+  if (!messages || method !== 'POST' || !isRequestBody(body))
+    return { error: 'invalid-request', status: 400 } as const
+  if (!matchesModel(body, model) || !allowedBetas(beta))
+    return { error: 'refused-provider', status: 403 } as const
+  if (!hasOutputLimit(body)) return { error: 'invalid-request', status: 400 } as const
+  return { body, beta }
+}
+
+function hasOutputLimit(body: object): body is { max_tokens: number } {
+  return (
+    'max_tokens' in body &&
+    typeof body.max_tokens === 'number' &&
+    Number.isSafeInteger(body.max_tokens) &&
+    body.max_tokens > 0
+  )
 }
 
 function isRequestBody(value: unknown): value is object {
@@ -80,7 +143,7 @@ const supportedBetas = new Set([
   'mid-conversation-output-config-2026-07-01',
   'thinking-binding-controls-2026-08-01',
 ])
-function allowedBetas(beta: ModelRequest['beta']): boolean {
+function allowedBetas(beta: ModelRequest['beta']): beta is string | undefined {
   return (
     !beta ||
     (typeof beta === 'string' &&

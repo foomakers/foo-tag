@@ -94,7 +94,14 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
       apiKey,
       model,
       ttlMs: 120000,
+      budget: {
+        requiresInputBound: () => false,
+        check: () => ({ allowed: true }),
+        record: () => 0,
+      },
       transport: async (url, init) => {
+        if (new URL(String(url)).pathname === '/v1/messages/count_tokens')
+          return Response.json({ input_tokens: 1 })
         requests.push({
           url: String(url),
           authorized: new Headers(init?.headers).get('authorization') === 'Bearer ' + apiKey,

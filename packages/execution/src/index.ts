@@ -127,3 +127,4 @@ export {
 } from './docker-pi/node-docker-runtime.js'
 
 export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
+export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'

@@ -4,6 +4,7 @@ import {
   isBoundChannel,
   parseSkillCommand,
   presentAnswer,
+  presentBudgetBlock,
   presentError,
   presentSandboxNeeded,
   presentMixed,
@@ -12,6 +13,7 @@ import {
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
+  type BudgetView,
 } from '@learnn/collaboration'
 import {
   isNote,
@@ -24,7 +26,7 @@ import { openSandboxConversation, type SandboxConversationDeps } from './sandbox
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
-import { generateReply, type AnthropicClient } from './coordinator.js'
+import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
@@ -35,9 +37,11 @@ export interface MentionPipelineDeps {
   backlog: GitHubBacklogApi
   sandbox?: SandboxConversationDeps
   logger: Logger
-  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
+  /** Budget view for `status` (read-only). */
+  budget?: () => BudgetView
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
@@ -162,6 +166,7 @@ async function routeCommand(
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
         inputs: deps.inputs,
         publisher: deps.publisher,
+        ...(deps.budget && { budget: deps.budget }),
         botName: deps.config.slack.botName,
         logger: deps.logger,
       },
@@ -177,6 +182,7 @@ async function routeCommand(
       {
         inputs: deps.inputs,
         publisher: deps.publisher,
+        ...(deps.budget && { budget: deps.budget }),
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
       },
       ctx,
@@ -222,7 +228,17 @@ export async function handleMention(
       text: presentAttachmentsIgnored(),
     })
   }
-  await processMention(deps, event, threadTs, reaction)
+  try {
+    await processMention(deps, event, threadTs, reaction)
+  } catch (error) {
+    if (!(error instanceof BudgetRefusal)) throw error
+    await reaction
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentBudgetBlock(error.block),
+    })
+  }
   deps.inputs.consume(event)
   deps.inputs.complete(event)
 }

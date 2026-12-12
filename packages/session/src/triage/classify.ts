@@ -1,4 +1,4 @@
-import { type AnthropicClient } from '../coordinator.js'
+import { BudgetRefusal, type AnthropicClient } from '../coordinator.js'
 
 export type Confidence = 'high' | 'low'
 
@@ -43,8 +43,9 @@ export async function classifyMention(
 ): Promise<Classification> {
   let raw: string
   try {
-    raw = await withTimeout(client.complete(CLASSIFY_PROMPT(mention)), timeoutMs)
-  } catch {
+    raw = await withTimeout(signal => client.complete(CLASSIFY_PROMPT(mention), signal), timeoutMs)
+  } catch (error) {
+    if (error instanceof BudgetRefusal) throw error
     return { kind: 'error' }
   }
   return parseVerdict(raw)
@@ -91,10 +92,15 @@ function extractJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController()
+  const promise = run(controller.signal)
   let timer: ReturnType<typeof setTimeout>
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('coordinator timeout')), ms)
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error('coordinator timeout'))
+    }, ms)
     timer.unref?.()
   })
   return Promise.race([promise.finally(() => clearTimeout(timer)), timeout])
