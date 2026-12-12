@@ -413,16 +413,11 @@ async function processMention(
 function applyEdit(deps: MentionPipelineDeps, key: SlackMessageChange) {
   const { channelId, messageTs, text = '' } = key
   const prompt = stripMention(text, deps.config.slack.botUserId)
-  // Bulk queues have no per-message dispatch. Withdraw only an accepted revision.
+  // A command or note may be edited back into a question before dispatch.
   if (deps.pending?.edit(channelId, messageTs, prompt, key) === 'replaced') {
-    if (!isModelInput(prompt)) deps.pending.remove(channelId, messageTs, key)
     return 'replaced'
   }
-  const outcome = deps.inputs.edit(key, text)
-  if (outcome === 'replaced' && deps.pending && !deps.runs && !isModelInput(prompt)) {
-    deps.inputs.remove(key, { queuedOnly: true })
-  }
-  return outcome
+  return deps.inputs.edit(key, text)
 }
 
 /**
