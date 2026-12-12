@@ -20,6 +20,8 @@ export interface JobState {
   readonly blocks: readonly Block[]
   readonly activeRunId: string | null
   readonly queuedInputs: readonly string[]
+  /** This run has queued a follow-up, independently of inputs draining at startup. */
+  readonly hasQueuedFollowUp?: boolean
   /** The sandbox provider job this thread runs; the target of a provider stop. */
   readonly jobId?: string
   /** Previous provider queue until its inputs move to the thread FIFO. */

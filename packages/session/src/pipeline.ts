@@ -462,16 +462,21 @@ function queueMention(
   prompt: string,
   pending: PendingInputs,
 ) {
-  const onQueued = () => completeMention(deps.inputs, event)
+  const job = deps.jobs?.get(event.threadTs)
   // Idle inputs join the same FIFO without a queued-during-run notice.
-  if (!deps.jobs?.get(event.threadTs)?.activeRunId) {
+  if (!job?.activeRunId) {
     pending.append(queueKey(event.channelId, event.threadTs), prompt)
-    return onQueued()
+    return completeMention(deps.inputs, event)
   }
+  const firstInRun = !job.hasQueuedFollowUp
   return ingestThreadMessage(
     {
       pending,
-      onQueued,
+      firstInRun,
+      onQueued() {
+        if (firstInRun) deps.jobs?.set(event.threadTs, { ...job, hasQueuedFollowUp: true })
+        completeMention(deps.inputs, event)
+      },
       runs: { activeJobId: queueKey },
       isAuthorized: message => authorized(deps, message.userId),
       publisher: deps.publisher,
