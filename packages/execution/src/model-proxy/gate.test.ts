@@ -46,7 +46,9 @@ it('refuses an expired capability and records the denial', async () => {
   const { cap, audit, forward, request } = setup()
   const gate = modelGate({ context, cap, model: 'claude', audit, forward, now: () => 100 })
   expect((await gate(request, new AbortController().signal)).status).toBe(403)
-  expect(audit.mock.calls[0][0].outcome).toBe('rejected-capability')
+  expect(audit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ outcome: 'rejected-capability' }),
+  )
   expect(forward).not.toHaveBeenCalled()
 })
 it('records the forwarding decision before dispatch and fails closed if recording fails', async () => {

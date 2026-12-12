@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import Database from 'better-sqlite3'
-import { expect, it, vi } from 'vitest'
+import { assert, expect, it } from 'vitest'
 import { createModelProxy } from './run.js'
 import { modelCommand } from './command.js'
 
@@ -24,17 +24,17 @@ it('runs the configured RPC executable through the socket and fails closed on so
     bin = join(root, 'bin')
   const db = new Database(':memory:')
   const serviceKey = 'service-fixture-only'
-  const transport = vi.fn(
-    async () =>
-      new Response('data: delta\n\n', { headers: { 'content-type': 'text/event-stream' } }),
-  )
+  const requests: Request[] = []
   const proxy = createModelProxy({
     db,
     socketRoot: root,
     model: 'claude',
     apiKey: serviceKey,
     ttlMs: 30000,
-    transport,
+    transport: async (input, init) => {
+      requests.push(new Request(input, init))
+      return new Response('data: delta\n\n', { headers: { 'content-type': 'text/event-stream' } })
+    },
   })
   const lease = await proxy.open()
   try {
@@ -56,14 +56,15 @@ it('runs the configured RPC executable through the socket and fails closed on so
     for (const dir of await readdir(home)) {
       expect(await readFile(join(home, dir, 'models.json'), 'utf8')).not.toContain(serviceKey)
     }
-    const [, options] = transport.mock.calls[0]!
-    expect(new Headers(options.headers).get('authorization')).toBe('Bearer ' + serviceKey)
+    const [request] = requests
+    assert.isDefined(request)
+    expect(request.headers.get('authorization')).toBe('Bearer ' + serviceKey)
     const rows = db.prepare('SELECT * FROM model_proxy_audit').all()
     expect(rows).toHaveLength(1)
     expect(JSON.stringify(rows)).not.toMatch(/sandbox prompt|data: delta|service-fixture-only/)
     await lease.close()
     expect(JSON.parse((await launch()).stdout).status).toBe(502)
-    expect(transport).toHaveBeenCalledTimes(1)
+    expect(requests).toHaveLength(1)
   } finally {
     await lease.close()
     db.close()
