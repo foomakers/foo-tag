@@ -6,6 +6,7 @@ import {
   presentAlreadyStopped,
   presentJobClosed,
   presentResumeConfirmed,
+  presentResumeStillBlocked,
   presentStopConfirmed,
   type ProgressSink,
   type ProgressTarget,
@@ -180,6 +181,41 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
 })
 
 describe('stop during startup is honoured (finding r1-3)', () => {
+  it.each(['no stop', 'stop', 'stop and resume'])(
+    'r9-21 preserves a concurrent budget block before issuing grants with %s',
+    async control => {
+      const { provider, jobs, execution, publisher, producer, pipeline } = setup()
+      const thread = '703.1'
+      provider.hold()
+      const opening = openSandboxConversation(producer, request, targetFor(thread))
+      jobs.set(thread, {
+        status: 'open',
+        activeRunId: null,
+        blocks: ['budget'],
+        queuedInputs: ['later'],
+      })
+      if (control !== 'no stop') await say(pipeline, thread, '<@U_BOT> stop')
+      if (control === 'stop and resume') await say(pipeline, thread, '<@U_BOT> resume')
+      provider.release()
+      const opened = await opening
+      if (control === 'stop') await say(pipeline, thread, '<@U_BOT> resume')
+
+      expect(execution.issued).toEqual([])
+      expect(provider.stopped).toHaveLength(1)
+      expect(jobs.get(thread)).toMatchObject({
+        activeRunId: null,
+        blocks: ['budget'],
+        queuedInputs: ['later'],
+      })
+      if (control !== 'no stop')
+        expect(publisher.replies.at(-1)?.text).toBe(presentResumeStillBlocked())
+      if (opened.ok) {
+        expect((await opened.conversation.send('blocked')).ok).toBe(false)
+        await opened.conversation.done
+      }
+    },
+  )
+
   it('r1-3-w1: stop while startJob is pending → manual_stop, revoked, provider stopped, confirmed', async () => {
     const { provider, jobs, execution, publisher, producer, pipeline } = setup()
     provider.hold()
