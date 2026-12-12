@@ -14,10 +14,24 @@ const SECTION_MAX = 3000
 const FALLBACK_MAX = 40000
 const TRUNCATED = '…(earlier output truncated)\n'
 
-/** Keep the tail (latest output + terminal note) within one Block Kit section. */
-function fit(text: string, limit: number): string {
-  if (text.length <= limit) return text
-  return TRUNCATED + text.slice(text.length - (limit - TRUNCATED.length))
+/** Keep the latest output and terminal note without splitting an entity or code point. */
+function fit(escaped: string, limit: number): string {
+  if (escaped.length <= limit) return escaped
+  let start = escaped.length - (limit - TRUNCATED.length)
+  const entity = escaped.lastIndexOf('&', start - 1)
+  if (entity >= 0) start = Math.max(start, escaped.indexOf(';', entity) + 1)
+  if (escaped.codePointAt(start - 1)! > 0xffff) start++
+  return TRUNCATED + escaped.slice(start)
+}
+
+function progressPayload(text: string) {
+  // One extra unit distinguishes overflow from an exact fit before escaping.
+  const escaped = text
+    .slice(-FALLBACK_MAX - 1)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+  return { text: fit(escaped, FALLBACK_MAX), blocks: toBlocks(fit(escaped, SECTION_MAX)) }
 }
 
 function isMessageNotFound(err: unknown): boolean {
@@ -40,8 +54,7 @@ export class BoltProgressSink {
     const res = await this.app.client.chat.postMessage({
       channel: target.channelId,
       thread_ts: target.threadTs,
-      text: fit(text, FALLBACK_MAX),
-      blocks: toBlocks(fit(text, SECTION_MAX)),
+      ...progressPayload(text),
     })
     if (res.ts === undefined) throw new Error('chat.postMessage returned no ts')
     return res.ts
@@ -52,8 +65,7 @@ export class BoltProgressSink {
       await this.app.client.chat.update({
         channel: target.channelId,
         ts: messageTs,
-        text: fit(text, FALLBACK_MAX),
-        blocks: toBlocks(fit(text, SECTION_MAX)),
+        ...progressPayload(text),
       })
     } catch (err) {
       if (!isMessageNotFound(err)) throw err
