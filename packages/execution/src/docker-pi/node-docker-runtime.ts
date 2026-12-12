@@ -141,6 +141,19 @@ export function parseInspect(json: string): ContainerInspect {
   }
 }
 
+async function hostCheck<T>(name: string, operation: Promise<T>): Promise<T> {
+  try {
+    return await operation
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    throw new Error(`${name} host check failed: ${detail}`, { cause })
+  }
+}
+
+function socketRole(containerPath: string): string {
+  return containerPath.startsWith('/run/model') ? 'model socket' : 'credential socket'
+}
+
 /** Default `DockerRuntime` over the host `docker` CLI. */
 export class NodeDockerRuntime implements DockerRuntime {
   constructor(
@@ -168,17 +181,19 @@ export class NodeDockerRuntime implements DockerRuntime {
   async verifyIsolation(id: string, spec: ContainerSpec): Promise<void> {
     if (!this.dbPath || this.dbPath === ':memory:')
       throw new Error('database probe requires a host database file')
-    const database = await realpath(resolve(this.dbPath))
-    if (!(await stat(database)).isFile()) throw new Error('database probe target must be a file')
-    const workspace = await realpath(spec.workspaceDir)
+    const database = await hostCheck('database', realpath(resolve(this.dbPath)))
+    if (!(await hostCheck('database', stat(database))).isFile())
+      throw new Error('database probe target must be a file')
+    const workspace = await hostCheck('workspace', realpath(spec.workspaceDir))
     const databaseRelative = relative(workspace, database)
     if (!(databaseRelative === '..' || databaseRelative.startsWith('..' + sep))) {
       throw new Error('database is inside the mounted workspace')
     }
     const identities = new Set<string>()
     for (const mount of spec.sockets) {
-      const source = await realpath(mount.hostPath)
-      const socket = await stat(source, { bigint: true })
+      const role = socketRole(mount.containerPath)
+      const source = await hostCheck(role, realpath(mount.hostPath))
+      const socket = await hostCheck(role, stat(source, { bigint: true }))
       if (source.includes('docker.sock') || !socket.isSocket()) {
         throw new Error(`invalid proxy socket at ${mount.hostPath}`)
       }
@@ -187,11 +202,11 @@ export class NodeDockerRuntime implements DockerRuntime {
     if (identities.size !== spec.sockets.length) {
       throw new Error('credential and model proxies must use distinct sockets')
     }
-    const sibling = await mkdtemp(join(dirname(workspace), '.isolation-'))
+    const sibling = await hostCheck('workspace', mkdtemp(join(dirname(workspace), '.isolation-')))
     try {
       await runIsolationSelfTest(this.exec, id, { database, workspace: sibling })
     } finally {
-      await rmdir(sibling)
+      await hostCheck('workspace', rmdir(sibling))
     }
   }
 
