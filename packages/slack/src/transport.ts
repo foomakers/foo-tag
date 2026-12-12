@@ -52,42 +52,86 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
 const POST_REJECTIONS = new Set([
   'rate_limited',
   'ratelimited',
+  'message_limit_exceeded',
+  // Slack rejected a missing or truncated POST body. A network timeout is ambiguous.
+  'request_timeout',
+  'invalid_form_data',
+  'invalid_post_type',
+  'missing_post_type',
+  'invalid_arguments',
+  'invalid_blocks',
+  'invalid_blocks_format',
+  'missing_argument',
+  'no_text',
   'not_authed',
   'invalid_auth',
+  'account_inactive',
   'token_expired',
   'token_revoked',
   'missing_scope',
   'no_permission',
+  'access_denied',
+  'ekm_access_denied',
+  'team_access_not_granted',
   'channel_not_found',
+  'cannot_reply_to_message',
   'is_archived',
   'not_in_channel',
   'posting_to_channel_denied',
   'restricted_action',
+  'restricted_action_non_threadable_channel',
+  'restricted_action_read_only_channel',
+  'restricted_action_thread_locked',
+  'restricted_action_thread_only_channel',
 ])
 
 /** Publishes replies through the Bolt web client, keyed to the thread. */
 export class BoltSlackPublisher implements SlackPublisher {
+  private refusalClient?: webApi.WebClient
+  private retryAt = 0
+
   constructor(private readonly app: App) {}
 
-  async publishInThread(reply: ThreadReply): Promise<void> {
+  private getRefusalClient(): webApi.WebClient {
+    // Surface 429 directly so the event log can retain a confirmed rejection.
+    this.refusalClient ??= new webApi.WebClient(this.app.client.token, {
+      rejectRateLimitedCalls: true,
+    })
+    return this.refusalClient
+  }
+
+  async publishInThread(reply: ThreadReply, kind: 'reply' | 'refusal' = 'reply'): Promise<void> {
+    const client = kind === 'refusal' ? this.getRefusalClient() : this.app.client
+    // Slack limits chat.postMessage per workspace. A concurrent 429 can extend the wait.
+    while (this.retryAt > Date.now()) {
+      await new Promise(resolve => setTimeout(resolve, this.retryAt - Date.now()))
+    }
     try {
-      await this.app.client.chat.postMessage({
+      await client.chat.postMessage({
         channel: reply.channelId,
         thread_ts: reply.threadTs,
         text: reply.text,
         blocks: toBlocks(reply.text),
       })
     } catch (error) {
-      if (
-        error instanceof webApi.WebAPIRateLimitedError ||
-        (error instanceof webApi.WebAPIPlatformError &&
-          error.data.ok === false &&
-          POST_REJECTIONS.has(error.data.error))
-      ) {
-        Object.assign(error, { posted: false })
-      }
+      this.recordRejection(error)
       throw error
     }
+  }
+
+  private recordRejection(error: unknown): void {
+    let retryAfter: number
+    if (error instanceof webApi.WebAPIRateLimitedError) {
+      retryAfter = error.retryAfter
+    } else if (
+      error instanceof webApi.WebAPIPlatformError &&
+      error.data.ok === false &&
+      POST_REJECTIONS.has(error.data.error)
+    ) {
+      retryAfter = error.data.response_metadata?.retryAfter ?? 0
+    } else return
+    this.retryAt = Math.max(this.retryAt, Date.now() + retryAfter * 1000)
+    Object.assign(error, { posted: false })
   }
 }
 
