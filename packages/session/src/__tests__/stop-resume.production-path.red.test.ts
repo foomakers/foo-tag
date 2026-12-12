@@ -20,7 +20,7 @@ import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
-import { scriptCoordinator } from '../test-utils/index.js'
+import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
 
 /**
  * Finding r0-1 (Major), round 1: the stop kill-switch must work for a job STARTED
@@ -247,4 +247,36 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     expect(outcome.ok).toBe(false)
     expect(jobs.get('306.1')).toBeNull()
   })
+})
+
+it('r8-10 checks every job block before dispatch and preserves queued inputs', async () => {
+  const { producer, pipeline, jobs, publisher } = setup()
+  const executor = new FakeSkillExecutor()
+  const refine = {
+    name: 'refine',
+    path: '.agents/skills/refine/SKILL.md',
+    frontmatter: { name: 'refine', description: 'refine', connectors: [], levels: [] },
+  }
+  pipeline.commands = { skills: { runnable: [refine], errors: [] }, executor }
+  const thread = '310.1'
+  await start(producer, thread)
+  await say(pipeline, thread, '<@U_BOT> stop')
+  const stopped = jobs.get(thread)!
+  const run = () => say(pipeline, thread, '<@U_BOT> run refine: story 28')
+  await run()
+  expect(executor.invocations).toHaveLength(0)
+  expect(publisher.replies.at(-1)?.text).toMatch(/blocked/i)
+
+  for (const block of ['budget', 'policy', 'question', 'uncertain_operation'] as const) {
+    jobs.set(thread, { ...stopped, blocks: ['manual_stop', block], queuedInputs: ['keep'] })
+    await say(pipeline, thread, '<@U_BOT> resume')
+    await run()
+    expect(executor.invocations).toHaveLength(0)
+    expect(jobs.get(thread)).toMatchObject({ blocks: [block], queuedInputs: ['keep'] })
+  }
+
+  jobs.set(thread, stopped)
+  await say(pipeline, thread, '<@U_BOT> resume')
+  await run()
+  expect(executor.invocations).toHaveLength(1)
 })
