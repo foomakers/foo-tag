@@ -259,6 +259,30 @@ describe('mention→reply flow contract', () => {
       expect(inputs.count()).toBe(0)
       expect(executor.invocations).toEqual([])
     })
+
+    it('never sends a second POST when Slack accepts a refusal but the response is lost', async () => {
+      vi.useFakeTimers()
+      let attempts = 0
+      const accepted: Array<string | null> = []
+      const { deliver, allowlist, inputs, executor } = wire(body => {
+        attempts++
+        // A rejection on a hidden SDK retry says nothing about the first POST.
+        if (attempts === 2) return Response.json({ ok: false, error: 'rate_limited' })
+        accepted.push(body.get('text'))
+        if (attempts === 1) throw new Error('request_timeout')
+        return Response.json({ ok: true })
+      })
+      const failed = expect(deliver(event)).rejects.toThrow()
+      await vi.runAllTimersAsync()
+      await failed
+      allowlist.add(event.channelId, event.userId, 'allowlist')
+      await deliver(event)
+      await deliver(event)
+      expect.soft(accepted).toEqual([refusal])
+      expect(attempts).toBe(1)
+      expect(inputs.count()).toBe(0)
+      expect(executor.invocations).toEqual([])
+    })
   })
 
   it('keeps accepted input but refuses new messages after removal mid-thread', async () => {
