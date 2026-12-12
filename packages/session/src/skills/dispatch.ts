@@ -308,17 +308,24 @@ export class SandboxSkillExecutor implements SkillExecutor {
 
   async run(invocation: SkillRunInvocation, metrics: SkillMetrics = {}): Promise<SkillRunResult> {
     const startedMs = metrics.timings?.now() ?? Date.now()
-    const job = await this.provider.startJob({
-      channelId: invocation.channelId,
-      repo: invocation.repo,
-      prompt: this.buildPrompt(invocation),
-      initialInput: invocation.input,
-    })
-    const { jobId } = job
-    await this.consume(job, invocation, metrics, startedMs)
-    const result = await this.provider.result(jobId)
-    if (result.status === 'completed') metrics.activity?.completeJob(jobId)
-    return result
+    let job: SandboxJob | undefined
+    try {
+      job = await this.provider.startJob({
+        channelId: invocation.channelId,
+        repo: invocation.repo,
+        prompt: this.buildPrompt(invocation),
+        initialInput: invocation.input,
+      })
+      const { jobId } = job
+      await this.consume(job, invocation, metrics, startedMs)
+      const result = await this.provider.result(jobId)
+      if (result.status === 'completed') metrics.activity?.completeJob(jobId)
+      return result
+    } catch {
+      // A transport failure can leave an allocated job waiting for input.
+      if (job) await this.provider.stop(job.jobId).catch(() => undefined)
+      return { status: 'failed', output: '' }
+    }
   }
 
   private async consume(
