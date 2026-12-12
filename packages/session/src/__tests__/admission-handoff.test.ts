@@ -378,6 +378,87 @@ it('r1-3 a failed notice neither drops the job nor frees a live slot early', asy
   expect(replies.sort()).toEqual(['B', 'C', 'D', 'E', 'F'])
 })
 
+it.each(['capacity', 'eligibility'])(
+  'r3-3 retries a failed queued %s notice without running the refused job',
+  async reason => {
+    const deps = waiting('A', 'B', 'C')
+    const slack = new RecordingPublisher()
+    let offline = true
+    const publisher: SlackPublisher = {
+      async publishInThread(reply) {
+        if (offline) throw new Error('Slack unavailable')
+        await slack.publishInThread(reply)
+      },
+    }
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      const admission = startSkillAdmission({
+        ...deps,
+        publisher,
+        ...(reason === 'capacity'
+          ? { limits: { minDiskBytes: Number.MAX_SAFE_INTEGER, minMemoryBytes: 0 } }
+          : { skills: { runnable: [], errors: [] } }),
+      })
+      await tick()
+      expect(admission.queuedCount()).toBe(0)
+      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 0 })
+      offline = false
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(slack.replies.map(r => r.threadTs).sort()).toEqual(['A', 'B', 'C'])
+      for (const reply of slack.replies) {
+        expect(reply.text).toContain(reason === 'capacity' ? 'at capacity' : "isn't available")
+      }
+      startSkillAdmission({ ...deps, publisher })
+      await tick()
+      expect(slack.replies).toHaveLength(3)
+      expect(deps.executor.invocations).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      deps.db.close()
+    }
+  },
+)
+
+it.each(['capacity', 'eligibility'])(
+  'r3-3 restores only pending %s notices when the refused jobs become eligible again',
+  async reason => {
+    const deps = waiting('A', 'B', 'C', 'D', 'E')
+    const dir = mkdtempSync(join(tmpdir(), 'refusals-'))
+    const path = join(dir, 'snapshot.db')
+    const held = Promise.withResolvers<void>()
+    const publisher = new RecordingPublisher()
+    try {
+      startSkillAdmission({
+        ...deps,
+        publisher: { publishInThread: () => held.promise },
+        ...(reason === 'capacity'
+          ? { limits: { minDiskBytes: Number.MAX_SAFE_INTEGER, minMemoryBytes: 0 } }
+          : { skills: { runnable: [], errors: [] } }),
+      })
+      // Crash immediately after low-disk drain, or during delivery of the eligibility notice.
+      if (reason === 'eligibility') await tick()
+      deps.db.prepare('VACUUM INTO ?').run(path)
+      const db = openDb(path)
+      try {
+        startSkillAdmission({ ...deps, db, publisher })
+        await tick()
+        expect(deps.executor.invocations).toEqual([])
+        expect(publisher.replies.map(r => r.threadTs).sort()).toEqual(['A', 'B', 'C', 'D', 'E'])
+        for (const reply of publisher.replies) {
+          expect(reply.text).toContain(reason === 'capacity' ? 'at capacity' : "isn't available")
+        }
+      } finally {
+        db.close()
+      }
+    } finally {
+      held.resolve()
+      await tick()
+      deps.db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
 it.each(['freeDiskBytes', 'freeMemoryBytes'] as const)(
   'r1-5 refuses a waiting job if %s falls below threshold before a slot opens',
   async resource => {
