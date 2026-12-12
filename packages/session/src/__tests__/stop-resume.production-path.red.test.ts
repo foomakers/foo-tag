@@ -535,6 +535,44 @@ it('r9-23 drains the previous session queue on reopen and keeps later messages f
 })
 
 describe('r8-13 sends input after resume', () => {
+  it.each([
+    ['resume', 'stop'],
+    ['stop', 'resume'],
+  ])('r9-20 honors %s then %s across a rejected open and delayed reply', async (first, last) => {
+    const { producer, pipeline, provider, jobs, publisher } = setup()
+    const thread = '324.1'
+    const startJob = provider.startJob.bind(provider)
+    const pending = Promise.withResolvers<{ jobId: string }>()
+    provider.startJob = () => pending.promise
+    const reply = Promise.withResolvers<void>()
+    const publish = publisher.publishInThread.bind(publisher)
+    publisher.publishInThread = () => {
+      publisher.publishInThread = publish
+      return reply.promise
+    }
+    const opening = openSandboxConversation(producer, request, targetFor(thread))
+    const before = say(pipeline, thread, `<@U_BOT> ${first}`)
+    const after = say(pipeline, thread, `<@U_BOT> ${last}`)
+    pending.reject(new Error('open rejected'))
+    await new Promise(resolve => setImmediate(resolve))
+    reply.resolve()
+    await Promise.all([before, after])
+    expect((await opening).ok).toBe(false)
+
+    const stopped = last === 'stop'
+    expect(jobs.get(thread)?.blocks ?? []).toEqual(stopped ? ['manual_stop'] : [])
+    expect(publisher.replies.at(-1)?.text).toBe(
+      stopped ? presentStopConfirmed() : presentResumeConfirmed(),
+    )
+    provider.startJob = startJob
+    const retry = await openSandboxConversation(producer, request, targetFor(thread))
+    expect(retry.ok).toBe(!stopped)
+    if (retry.ok) {
+      await provider.complete(retry.conversation.jobId)
+      await retry.conversation.done
+    }
+  })
+
   it('r9-20 keeps a stop requested while reopening fails until explicit resume', async () => {
     const { producer, pipeline, provider, jobs, publisher } = setup()
     const thread = '318.1'
