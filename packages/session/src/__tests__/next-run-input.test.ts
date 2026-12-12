@@ -31,6 +31,14 @@ describe('composeNextRunInput (AC-3)', () => {
     expect(composeNextRunInput({ pending: store() }, 'J1')).toEqual([])
   })
 
+  it('filters commands already stored by a queued edit before composing model input', () => {
+    const pending = store()
+    pending.append('J1', 'first')
+    pending.append('J1', 'original', { channelId: 'C', messageTs: '1.2' })
+    pending.edit('C', '1.2', 'run refine: unique-arg')
+    expect(composeNextRunInput({ pending }, 'J1', ['last'])).toEqual(['first', 'last'])
+  })
+
   it('does not consume another job’s queue, nor consume twice', () => {
     const pending = store()
     pending.append('J1', 'a')

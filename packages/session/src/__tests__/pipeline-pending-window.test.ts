@@ -209,10 +209,22 @@ it('uses the edit made while the attachment notice is being published', async ()
   expect(delivery()).toMatchObject({ text: '<@U_BOT> edited', prior_text: event.text })
 })
 
-it.each(['// humans only', '<@U_BOT> // private', 'stop', '<@U_BOT> RESUME'])(
-  'keeps a queued edit to "%s" out of triage, answers and later context',
-  async text => {
-    const { deps, pending, anthropic } = setup()
+const commands = [
+  { text: 'status', reply: 'Conversation status' },
+  { text: '<@U_BOT> SKILLS', reply: 'No runnable skills' },
+  { text: 'run refine: unique-arg', reply: "isn't available" },
+]
+
+it.each([
+  ...['// humans only', '<@U_BOT> // private', 'stop', '<@U_BOT> RESUME'].map(text => ({
+    text,
+    reply: undefined,
+  })),
+  ...commands,
+])(
+  'keeps a queued edit to "$text" out of triage, answers and later context',
+  async ({ text, reply }) => {
+    const { deps, pending, anthropic, publisher } = setup()
     deps.runs = new ThreadRuns(pending)
     const threadTs = '10.000001'
     const run = handleMention(
@@ -225,6 +237,7 @@ it.each(['// humans only', '<@U_BOT> // private', 'stop', '<@U_BOT> RESUME'])(
     )
     await handleMessageChange(deps, change({ text }))
     await Promise.all([run, queued])
+    if (reply) expect(publisher.replies.filter(r => r.text.includes(reply))).toHaveLength(1)
     await handleMention(
       deps,
       makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs, text: 'last' }),
@@ -232,6 +245,7 @@ it.each(['// humans only', '<@U_BOT> // private', 'stop', '<@U_BOT> RESUME'])(
     expect(anthropic.prompts).toHaveLength(4)
     expect(anthropic.prompts.at(-1)).toContain('first')
     expect(anthropic.prompts.join('\n')).not.toContain(text.replace('<@U_BOT> ', ''))
+    expect(anthropic.prompts.join('\n')).not.toContain('unique-arg')
     expect(deps.inputs.pendingCount('C_LEARNN_TAG', threadTs)).toBe(0)
   },
 )
@@ -522,6 +536,13 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
     const { deps, pending } = await queued()
     await handleMessageChange(deps, change({ text: '<@U_BOT> // humans only' }))
     expect(composeNextRunInput({ pending }, 'J1')).toEqual([])
+  })
+
+  it.each(commands)('omits a reply edited to "$text" from bulk input', async ({ text }) => {
+    const { deps, pending } = await queued()
+    pending.append('J1', 'what skills are available?')
+    await handleMessageChange(deps, change({ text }))
+    expect(composeNextRunInput({ pending }, 'J1')).toEqual(['what skills are available?'])
   })
 
   it('ignores a delayed older revision without changing the audit, then accepts a newer empty edit', async () => {
