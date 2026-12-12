@@ -1,3 +1,4 @@
+import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { describe, it, expect } from 'vitest'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { UnknownJobError, type SandboxEvent } from '../sandbox-provider.js'
@@ -15,7 +16,7 @@ function setup(over: Partial<DockerPiProviderDeps> = {}) {
       return `/data/${repo}@${commit}`
     },
     image: 'learnn/pi:1.4.0',
-    sockets: [{ hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' }],
+    sockets: fakeProxySockets,
     stopTimeoutMs: 50,
     ...over,
   })
@@ -31,14 +32,29 @@ async function drain(it: AsyncIterable<SandboxEvent>): Promise<SandboxEvent[]> {
 }
 
 describe('DockerPiSandboxProvider', () => {
+  it.each(['network', 'database', 'workspace', 'probe unavailable'])(
+    'rejects %s before handing a prompt to pi',
+    async check => {
+      const { provider, runtime } = setup()
+      runtime.verifyIsolation = async () => {
+        throw new Error(check)
+      }
+      await expect(provider.startJob(req)).rejects.toThrow(`self-test-failed): ${check}`)
+      expect(runtime.running).toEqual([])
+      expect([...runtime.pis.values()].flatMap(pi => pi.commands)).toEqual([])
+    },
+  )
+
   it('startJob: clone at the pinned commit, one container, started then input-received (AC-1/2)', async () => {
     const { runtime, provider, prepared } = setup()
     const { jobId } = await provider.startJob(req)
     expect(prepared).toEqual([['o/r', 'c0ffee']])
     expect(runtime.created).toHaveLength(1)
-    expect(runtime.created[0]!.args).toContain('/data/o/r@c0ffee:/workspace:rw')
+    expect(runtime.created[0]!.args).toContain(
+      'type=bind,src=/data/o/r@c0ffee,dst=/workspace,bind-recursive=disabled',
+    )
     // skills only from the clone
-    const args = runtime.created[0]!.args
+    const args = runtime.commands.get(jobId)
     expect(args).toEqual(
       expect.arrayContaining(['--no-skills', '--skill', '/workspace/.pi/skills/a']),
     )

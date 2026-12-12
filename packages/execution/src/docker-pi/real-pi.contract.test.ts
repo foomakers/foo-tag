@@ -6,7 +6,8 @@ import { PiRpcAdapter } from './pi-rpc-adapter.js'
 // Slow, opt-in: real Docker + real `pi@1.4.0 --mode rpc`. Not part of the fast
 // gate; run on the learnn-tag host with
 //   PI_REAL_CONTRACT=1 PI_IMAGE=<image with pi@1.4.0> PI_WORKSPACE=<dir> \
-//   PI_MODEL_PROXY_SOCKET=<host socket> pnpm test
+//   PI_MODEL_PROXY_SOCKET=<host socket> PI_CREDENTIAL_PROXY_SOCKET=<host socket> \
+//   DB_PATH=<service SQLite file> pnpm test
 // Rerun on every pi version bump (RPC drift mitigation).
 const enabled = process.env['PI_REAL_CONTRACT'] === '1'
 
@@ -17,6 +18,10 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
       image: process.env['PI_IMAGE'] ?? '',
       workspaceDir: process.env['PI_WORKSPACE'] ?? '',
       sockets: [
+        {
+          hostPath: process.env['PI_CREDENTIAL_PROXY_SOCKET'] ?? '',
+          containerPath: '/run/credential-proxy.sock',
+        },
         {
           hostPath: process.env['PI_MODEL_PROXY_SOCKET'] ?? '',
           containerPath: '/run/model-proxy.sock',

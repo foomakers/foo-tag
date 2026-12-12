@@ -1,3 +1,4 @@
+import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -84,7 +85,7 @@ describe('workspace disposed with the job (r0-2, story edge cases)', () => {
       resolveMount: async () => ({ commit, skills: [] }),
       prepareWorkspace: prepare(),
       image: 'learnn/pi:1.4.0',
-      sockets: [],
+      sockets: fakeProxySockets,
       stopTimeoutMs: 50,
     })
   }

@@ -1,3 +1,4 @@
+import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { describe, it, expect } from 'vitest'
 import type { SandboxConfig } from '@learnn/shared'
 import { createProviderResolver, ProviderConstructionError } from '../provider-resolver.js'
@@ -12,7 +13,7 @@ const deps: DockerPiProviderDeps = {
   resolveMount: async () => ({ commit: 'c', skills: [] }),
   prepareWorkspace: async () => '/w',
   image: 'img',
-  sockets: [],
+  sockets: fakeProxySockets,
 }
 
 describe('docker-pi factory registration', () => {
