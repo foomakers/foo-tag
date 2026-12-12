@@ -74,7 +74,8 @@ describe('openSandboxConversation — end-to-end over the managed-agents provide
 
     expect(outcome.ok).toBe(false)
     expect(sink.edits).toHaveLength(1)
-    expect(sink.last).toContain('beta down')
+    expect(sink.last).toMatch(/couldn't start/i)
+    expect(sink.last).not.toContain('beta down')
   })
 
   it('surfaces a stream interruption and does not resume (edge case)', async () => {

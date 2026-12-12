@@ -64,6 +64,9 @@ export interface SandboxProvider {
   result(jobId: string): Promise<SandboxResult>
 }
 
+/** The initial prompt may have reached the sandbox despite a failed start. */
+export class PromptDeliveryUnknownError extends Error {}
+
 /** Raised when a job is referenced that the provider does not know. */
 export class UnknownJobError extends Error {
   constructor(readonly jobId: string) {

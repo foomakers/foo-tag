@@ -69,7 +69,7 @@ export interface SkillCommandDeps {
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
   readonly executor: SkillExecutor
-  readonly publisher: SlackPublisher
+  readonly publisher: Pick<SlackPublisher, 'publishInThread'>
   readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
@@ -191,7 +191,7 @@ export async function postStatus(
 
 /** Bind connector notices to thread posting (fire-and-forget; a failed post is swallowed). */
 export function makeConnectorNotifier(
-  publisher: SlackPublisher,
+  publisher: Pick<SlackPublisher, 'publishInThread'>,
   target: { channelId: string; threadTs: string },
 ): (notice: ConnectorNotice) => void {
   return notice => {
