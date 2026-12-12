@@ -55,6 +55,11 @@ export function runMigrations(db: Db): void {
   for (const statement of MIGRATIONS) db.exec(statement)
 }
 
+/** Open the running service's database for writes without creating or migrating it. */
+export function openExistingDb(path: string): Db {
+  return new Database(path, { fileMustExist: true })
+}
+
 /** Open a SQLite database in WAL mode with the schema applied. */
 export function openDb(path: string): Db {
   const db = new Database(path)
