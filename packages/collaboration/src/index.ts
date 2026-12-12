@@ -4,8 +4,19 @@ export {
   type InputStore,
   type InputCandidate,
   type RegisterResult,
+  type InputKey,
+  type ConversationKey,
 } from './input.js'
 export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
+export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
+export {
+  ingestThreadMessage,
+  presentInputQueued,
+  type ActiveRuns,
+  type IngestDeps,
+  type IngestOutcome,
+  type ThreadMessage,
+} from './queue-input.js'
 export {
   presentAnswer,
   presentError,
@@ -26,6 +37,8 @@ export {
   presentSkillUnavailable,
   presentSkillList,
   presentStatus,
+  presentConnectorNotice,
+  type ConnectorStatusView,
   type StatusView,
 } from './present.js'
 export { CoalescedProgress, type ProgressSink, type ProgressTarget } from './progress.js'
@@ -62,3 +75,4 @@ export {
   type ResultSaver,
   type SaveResult,
 } from './result/publish-coordinator.js'
+export { readQueueDepth } from './read/queue.js'

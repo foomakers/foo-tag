@@ -10,6 +10,7 @@ describe('openDb + migrations', () => {
       .map(r => (r as { name: string }).name)
     expect(tables).toContain('raw_events')
     expect(tables).toContain('inputs')
+    expect(tables).toContain('pending_inputs')
     db.close()
   })
 

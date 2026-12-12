@@ -51,6 +51,10 @@ export async function revokeRun(runId: string, store: RunCapabilityStore): Promi
   try {
     await store.revokeCapability(runId)
     await store.revokeGrants(runId)
+    if (await store.isCapabilityValid(runId)) {
+      return { runId, revoked: false, reason: 'capability still valid after revoke' }
+    }
+    return { runId, revoked: true }
   } catch (error) {
     return {
       runId,
@@ -58,8 +62,4 @@ export async function revokeRun(runId: string, store: RunCapabilityStore): Promi
       reason: error instanceof Error ? error.message : String(error),
     }
   }
-  if (await store.isCapabilityValid(runId)) {
-    return { runId, revoked: false, reason: 'capability still valid after revoke' }
-  }
-  return { runId, revoked: true }
 }

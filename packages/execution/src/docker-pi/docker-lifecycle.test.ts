@@ -1,0 +1,106 @@
+import { describe, it, expect } from 'vitest'
+import { FakeDockerRuntime } from '../test-utils/index.js'
+import {
+  DockerLifecycle,
+  FailClosedError,
+  ISOLATION_PROFILE,
+  buildCreateArgs,
+  type ContainerSpec,
+} from './docker-lifecycle.js'
+
+const spec: ContainerSpec = {
+  image: 'learnn/pi:1.4.0',
+  workspaceDir: '/data/jobs/j1',
+  sockets: [{ hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' }],
+  command: ['pi', '--mode', 'rpc'],
+}
+
+describe('DockerLifecycle', () => {
+  it('creates one container with the full ADR-003 profile (AC-1)', async () => {
+    const runtime = new FakeDockerRuntime()
+    const started = await new DockerLifecycle(runtime).start(spec)
+    const args = runtime.created[0]!.args
+    expect(runtime.created).toHaveLength(1)
+    expect(started.id).toBe(runtime.created[0]!.id)
+    expect(args).toEqual(
+      expect.arrayContaining(['--network', 'none', '--read-only', '--cap-drop', 'ALL']),
+    )
+    expect(args).toEqual(expect.arrayContaining(['--security-opt', 'no-new-privileges']))
+    expect(args).toEqual(expect.arrayContaining(['--user', ISOLATION_PROFILE.user]))
+    for (const flag of ['--cpus', '--memory', '--pids-limit']) expect(args).toContain(flag)
+    expect(args.slice(-3)).toEqual(['pi', '--mode', 'rpc'])
+  })
+
+  it('mounts only the workspace (rw) and proxy sockets', () => {
+    const vols = buildCreateArgs(spec).flatMap((a, i, all) =>
+      a === '--volume' ? [all[i + 1]] : [],
+    )
+    expect(vols).toEqual(['/data/jobs/j1:/workspace:rw', '/run/cred.sock:/run/cred.sock'])
+  })
+
+  it('fails closed when Docker is unavailable: nothing created', async () => {
+    const runtime = new FakeDockerRuntime()
+    runtime.pingError = new Error('daemon down')
+    await expect(new DockerLifecycle(runtime).start(spec)).rejects.toMatchObject({
+      reason: 'docker-unavailable',
+    })
+    expect(runtime.created).toHaveLength(0)
+  })
+
+  it('fails closed on image pull / create failure', async () => {
+    const runtime = new FakeDockerRuntime()
+    runtime.createError = new Error('pull access denied')
+    await expect(new DockerLifecycle(runtime).start(spec)).rejects.toMatchObject({
+      reason: 'create-failed',
+    })
+    expect(runtime.running).toEqual([])
+  })
+
+  it.each([
+    ['network', { networkMode: 'bridge' }],
+    ['rootfs', { readonlyRootfs: false }],
+    ['root user', { user: '0' }],
+    ['caps', { capDrop: [] }],
+    ['no-new-privileges', { securityOpt: [] }],
+    ['memory limit', { memoryBytes: 0 }],
+    ['pids limit', { pidsLimit: 0 }],
+    ['cpu limit', { nanoCpus: 0 }],
+    ['extra mount', { binds: ['/var/run/docker.sock:/var/run/docker.sock'] }],
+    ['secret env', { env: ['ANTHROPIC_API_KEY=x'] }],
+  ])('fails closed and reaps when the self-test finds %s', async (_name, patch) => {
+    const runtime = new FakeDockerRuntime()
+    runtime.tamper = real => ({ ...real, ...patch })
+    await expect(new DockerLifecycle(runtime).start(spec)).rejects.toMatchObject({
+      reason: 'self-test-failed',
+    })
+    expect(runtime.running).toEqual([])
+  })
+
+  it('reaps the container when attach fails', async () => {
+    const runtime = new FakeDockerRuntime()
+    runtime.attachError = new Error('start failed')
+    await expect(new DockerLifecycle(runtime).start(spec)).rejects.toBeInstanceOf(FailClosedError)
+    expect(runtime.running).toEqual([])
+  })
+
+  it('refuses to mount the Docker socket before touching the daemon', async () => {
+    const runtime = new FakeDockerRuntime()
+    const bad = { ...spec, sockets: [{ hostPath: '/var/run/docker.sock', containerPath: '/s' }] }
+    await expect(new DockerLifecycle(runtime).start(bad)).rejects.toMatchObject({
+      reason: 'unsafe-spec',
+    })
+    expect(runtime.created).toHaveLength(0)
+  })
+
+  it('stop reaps once and never throws', async () => {
+    const runtime = new FakeDockerRuntime()
+    const lifecycle = new DockerLifecycle(runtime)
+    const { id } = await lifecycle.start(spec)
+    await lifecycle.stop(id)
+    expect(runtime.running).toEqual([])
+    runtime.remove = async () => {
+      throw new Error('gone')
+    }
+    await expect(lifecycle.stop(id)).resolves.toBeUndefined()
+  })
+})

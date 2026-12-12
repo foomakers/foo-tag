@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { stopJob, resumeJob, type Block, type JobState, type StopDeps } from '../stop-resume.js'
 
 function job(overrides: Partial<JobState> = {}): JobState {
@@ -11,8 +11,15 @@ function job(overrides: Partial<JobState> = {}): JobState {
   }
 }
 
-function okDeps(): StopDeps {
-  return { revoke: vi.fn(async () => ({ revoked: true })) }
+function okDeps() {
+  const revoked: string[] = []
+  return {
+    revoked,
+    async revoke(runId: string) {
+      revoked.push(runId)
+      return { revoked: true }
+    },
+  }
 }
 
 describe('stopJob (session, T-2)', () => {
@@ -20,7 +27,7 @@ describe('stopJob (session, T-2)', () => {
     const deps = okDeps()
     const result = await stopJob(job(), deps)
     expect(result.outcome).toBe('stopped')
-    expect(deps.revoke).toHaveBeenCalledWith('run-1')
+    expect(deps.revoked).toEqual(['run-1'])
     expect(result.job.blocks).toContain('manual_stop')
     expect(result.job.activeRunId).toBeNull()
     expect(result.job.queuedInputs).toEqual(['queued-1', 'queued-2'])
@@ -31,7 +38,7 @@ describe('stopJob (session, T-2)', () => {
     const result = await stopJob(job({ activeRunId: null }), deps)
     expect(result.outcome).toBe('stopped')
     expect(result.job.blocks).toContain('manual_stop')
-    expect(deps.revoke).not.toHaveBeenCalled()
+    expect(deps.revoked).toEqual([])
   })
 
   it('AC3: double stop is idempotent — second confirms already-stopped state', async () => {
@@ -43,7 +50,7 @@ describe('stopJob (session, T-2)', () => {
   })
 
   it('fail-closed: a failed revoke does not acknowledge the stop and changes no state', async () => {
-    const deps: StopDeps = { revoke: vi.fn(async () => ({ revoked: false, reason: 'boom' })) }
+    const deps: StopDeps = { revoke: async () => ({ revoked: false, reason: 'boom' }) }
     const input = job()
     const result = await stopJob(input, deps)
     expect(result.outcome).toBe('revoke_failed')
@@ -56,7 +63,7 @@ describe('stopJob (session, T-2)', () => {
     const result = await stopJob(job({ status: 'done' }), deps)
     expect(result.outcome).toBe('job_closed')
     expect(result.job.blocks).not.toContain('manual_stop')
-    expect(deps.revoke).not.toHaveBeenCalled()
+    expect(deps.revoked).toEqual([])
   })
 })
 

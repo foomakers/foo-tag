@@ -161,6 +161,20 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
   })
 
+  it('stop after resume blocks the idle job without stopping the old provider job again', async () => {
+    const { provider, jobs, publisher, producer, pipeline } = setup()
+    const jobId = await start(producer, '308.1')
+    await say(pipeline, '308.1', '<@U_BOT> stop')
+    await say(pipeline, '308.1', '<@U_BOT> resume')
+    expect(jobs.get('308.1')).toMatchObject({ jobId, activeRunId: null, blocks: [] })
+
+    await say(pipeline, '308.1', '<@U_BOT> stop')
+
+    expect(provider.stopped).toEqual([jobId])
+    expect(jobs.get('308.1')?.blocks).toContain('manual_stop')
+    expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+  })
+
   it('r0-1-w4: a failed revoke is fail-closed — provider NOT stopped, no block, error reply', async () => {
     const { provider, jobs, publisher, producer, pipeline } = setup(new FailingRevokeStore())
     await start(producer, '303.1')
@@ -170,6 +184,20 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
 
     expect(provider.stopped).toEqual([])
     expect(jobs.get('303.1')?.blocks).not.toContain('manual_stop')
+    expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.slack.botName))
+  })
+
+  it('reports an error without stopping or blocking when capability verification rejects', async () => {
+    const { provider, jobs, execution, publisher, producer, pipeline } = setup()
+    await start(producer, '309.1')
+    execution.isCapabilityValid = async () => {
+      throw new Error('capability verification failed')
+    }
+
+    await say(pipeline, '309.1', '<@U_BOT> stop')
+
+    expect(provider.stopped).toEqual([])
+    expect(jobs.get('309.1')?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.slack.botName))
   })
 
