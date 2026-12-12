@@ -542,6 +542,48 @@ it.each(['stop', 'failed close', 'queue failure'])(
   },
 )
 
+it('r10-25 retries only deletion when SQLite was locked after provider acceptance', async () => {
+  const { producer, pipeline, provider } = setup()
+  const { pending, writer } = sharedQueue()
+  const thread = '328.1'
+  const key = `${request.channelId}:${thread}`
+  const deps = { ...producer, pending }
+  const first = await openSandboxConversation(deps, request, targetFor(thread))
+  if (!first.ok) throw new Error('open failed')
+  const { conversation } = first
+  await say({ ...pipeline, pending }, thread, '<@U_BOT> one')
+  await say({ ...pipeline, pending }, thread, '<@U_BOT> two')
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await conversation.done
+  await say(pipeline, thread, '<@U_BOT> resume')
+
+  const accepted = Promise.withResolvers<string>()
+  const release = Promise.withResolvers<void>()
+  const send = provider.sendInput.bind(provider)
+  provider.sendInput = async (id, text) => {
+    provider.sendInput = send
+    await send(id, text)
+    accepted.resolve(id)
+    await release.promise
+  }
+  const interrupted = conversation.send('interrupted')
+  const second = await accepted.promise
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, '<@U_BOT> resume')
+  writer.exec('BEGIN IMMEDIATE')
+  release.resolve()
+  await interrupted
+  writer.exec('ROLLBACK')
+  expect(pending.listPending(key)).toEqual(['one', 'two'])
+  expect((await provider.result(second)).output).toBe('echo: one')
+
+  expect(await conversation.send('next')).toEqual({ ok: true })
+  await provider.complete(conversation.jobId)
+  await conversation.done
+  expect((await provider.result(conversation.jobId)).output).toBe('echo: two\necho: next')
+  expect(pending.listPending(key)).toEqual([])
+})
+
 it('r10-25 preserves distinct identical queued inputs when the first acknowledgement is late', async () => {
   const { producer, pipeline, provider, jobs } = setup()
   const thread = '325.1'
