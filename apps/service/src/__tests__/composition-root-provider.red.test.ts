@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { createLogger } from '@learnn/shared'
 import { makeMentionEvent } from '@learnn/slack/test-utils'
-import { presentStopConfirmed, type ProgressSink } from '@learnn/collaboration'
-import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
+import { presentStopConfirmed } from '@learnn/collaboration'
+import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
 import type { RunCapability } from '@learnn/execution'
-import { openSandboxConversation, type JobState, type MentionPipelineDeps } from '@learnn/session'
+import { type MentionPipelineDeps } from '@learnn/session'
 import type { SlackMessageEvent } from '@learnn/slack'
 
 /**
@@ -17,6 +16,7 @@ import type { SlackMessageEvent } from '@learnn/slack'
 
 const h = vi.hoisted(() => ({
   calls: [] as unknown[],
+  sdk: undefined as FakeManagedAgentsSdk | undefined,
   callThrough: false,
   replies: [] as string[],
   dispatchRef: { current: undefined as ((e: unknown) => Promise<void>) | undefined },
@@ -36,6 +36,36 @@ const h = vi.hoisted(() => ({
     commandAllowlist: ['U_ALICE'],
   },
 }))
+
+const manifest = `---
+name: refine
+description: Refine a story
+connectors: [github]
+levels: [read]
+---
+`
+
+vi.mock('@learnn/execution', async importOriginal => {
+  const actual = await importOriginal<typeof import('@learnn/execution')>()
+  return {
+    ...actual,
+    AnthropicManagedAgentsSdk: class extends FakeManagedAgentsSdk {
+      constructor() {
+        super()
+        h.sdk = this
+      }
+    },
+    nodeGitRunner: async ([operation]: string[]) => {
+      const stdout = {
+        remote: 'git@github.com:learnn-com/learnn-tag.git',
+        'rev-parse': 'a'.repeat(40),
+        'ls-tree': `100644 blob ${'b'.repeat(40)}\t.agents/skills/refine/SKILL.md\0`,
+        'cat-file': manifest,
+      }[operation]
+      return { stdout: stdout ?? '', stderr: '', exitCode: stdout === undefined ? 1 : 0 }
+    },
+  }
+})
 
 vi.mock('@learnn/shared', async importOriginal => {
   const actual = await importOriginal<typeof import('@learnn/shared')>()
@@ -83,13 +113,6 @@ interface ComposedDeps extends MentionPipelineDeps {
   }
 }
 
-class NullSink implements ProgressSink {
-  async open(): Promise<string> {
-    return 'ts'
-  }
-  async update(): Promise<void> {}
-}
-
 async function boot(): Promise<{
   dispatch: (e: SlackMessageEvent) => Promise<void>
   deps: ComposedDeps
@@ -112,28 +135,14 @@ function wired(deps: ComposedDeps): Wired {
   return deps as Wired
 }
 
-async function startInto(
-  jobs: Wired['jobs'],
-  execution: Wired['execution'],
-  threadTs: string,
-): Promise<{ jobId: string; runId: string }> {
-  const producer = {
-    provider: new InMemoryFakeSandboxProvider(),
-    progress: new NullSink(),
-    logger: createLogger('silent'),
-    jobs,
-    execution,
-  }
-  const outcome = await openSandboxConversation(
-    producer as never,
-    { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag', prompt: 'go' },
-    { channelId: 'C_LEARNN_TAG', threadTs },
-  )
-  if (!outcome.ok) throw new Error('expected an open conversation')
-  const job: JobState | null = jobs.get(threadTs)
-  expect(job?.status).toBe('open')
-  return { jobId: outcome.conversation.jobId, runId: job?.activeRunId ?? '' }
-}
+const say = (text: string, eventId: string) =>
+  makeMentionEvent({
+    userId: 'U_ALICE',
+    eventId,
+    threadTs: '700.1',
+    ts: '700.2',
+    text: `<@U_BOT> ${text}`,
+  })
 
 describe("main() composition of the stop path's provider and shared stores (r0-1)", () => {
   beforeEach(() => {
@@ -147,20 +156,26 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     expect(typeof deps.provider?.stop).toBe('function')
   })
 
-  it("r0-1-composition-shared: a job started into main()'s composed stores is stopped through main()'s dispatch via provider.stop", async () => {
+  it('r0-1 stops the actual skill session and revokes its declared grants', async () => {
     const { dispatch, deps } = await boot()
-    const { jobs, execution, provider } = wired(deps)
-    const stopSpy = vi.spyOn(provider, 'stop').mockResolvedValue(undefined)
-    const { jobId, runId } = await startInto(jobs, execution, '700.1')
-
+    const { jobs, execution } = wired(deps)
+    const issue = vi.spyOn(execution, 'issue')
+    const revoke = vi.spyOn(execution, 'revokeGrants')
     h.callThrough = true
-    await dispatch(
-      makeMentionEvent({ userId: 'U_ALICE', eventId: 'Ev-s', ts: '700.1', text: '<@U_BOT> stop' }),
-    )
+    const running = dispatch(say('run refine: story 28', 'Ev-run'))
+    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+    const runId = jobs.get('700.1')!.activeRunId!
+    const jobId = jobs.get('700.1')!.jobId!
+    expect(await execution.isCapabilityValid(runId)).toBe(true)
+    expect(issue).toHaveBeenCalledWith(expect.objectContaining({ runId, jobId }), ['github:read'])
+    expect(h.sdk?.opened[0]?.agent.skills).toContain('refine')
 
-    expect(stopSpy).toHaveBeenCalledWith(jobId)
+    await dispatch(say('stop', 'Ev-stop'))
+    await running
+    expect(revoke).toHaveBeenCalledWith(runId)
     expect(await execution.isCapabilityValid(runId)).toBe(false)
     expect(jobs.get('700.1')?.blocks).toContain('manual_stop')
     expect(h.replies.at(-1)).toBe(presentStopConfirmed())
+    await expect(h.sdk!.sendEvent(jobId, 'late')).rejects.toThrow('closed')
   })
 })
