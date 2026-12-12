@@ -52,6 +52,7 @@ interface SkillMetrics {
 
 /** The outcome of a skill run, reported in the thread. */
 export interface SkillRunResult {
+  readonly jobId?: string
   readonly status: 'completed' | 'stopped' | 'failed'
   readonly output: string
 }
@@ -73,6 +74,9 @@ export interface SkillCommandContext {
 }
 
 export interface SkillCommandDeps extends SkillMetrics {
+  readonly beginPublication?:
+    | ((invocation: SkillRunInvocation) => (jobId: string, output: string) => Promise<void>)
+    | undefined
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
   readonly executor: SkillExecutor
@@ -130,19 +134,30 @@ export async function handleSkillCommand(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
-  const result = await deps.executor.run(
-    {
-      channelId: ctx.channelId,
-      repo: ctx.repo,
-      skill: skill.name,
-      input: command.input,
-      grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
-    },
-    { timings: deps.timings, activity: deps.activity },
-  )
-
-  await post(deps, ctx, presentSkillResult(deps.botName, result))
+  const invocation = {
+    channelId: ctx.channelId,
+    repo: ctx.repo,
+    skill: skill.name,
+    input: command.input,
+    grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
+  }
+  await runAndPublish(deps, ctx, invocation)
   return true
+}
+
+async function runAndPublish(
+  deps: SkillCommandDeps,
+  ctx: SkillCommandContext,
+  invocation: SkillRunInvocation,
+): Promise<void> {
+  const publish = deps.beginPublication?.(invocation)
+  const result = await deps.executor.run(invocation, {
+    timings: deps.timings,
+    activity: deps.activity,
+  })
+  if (publish && result.status === 'completed' && result.jobId)
+    await publish(result.jobId, result.output)
+  else await post(deps, ctx, presentSkillResult(deps.botName, result))
 }
 
 function presentSkillResult(botName: string, result: SkillRunResult): string {
@@ -298,6 +313,6 @@ export class SandboxSkillExecutor implements SkillExecutor {
     }
     const result = await this.provider.result(job.jobId)
     if (result.status === 'completed') metrics.activity?.completeJob(job.jobId)
-    return { status: result.status, output: result.output }
+    return result
   }
 }

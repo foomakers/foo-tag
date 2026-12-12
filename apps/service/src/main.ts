@@ -28,6 +28,7 @@ import {
   SessionTimings,
 } from '@learnn/session'
 
+import { skillPublication } from './skill-result.js'
 import { prepareSandbox } from './sandbox.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
@@ -166,10 +167,9 @@ export async function main(): Promise<void> {
   const backlog = new RestGitHubBacklogApi(
     config.github.token ? { token: config.github.token } : {},
   )
-
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
-
   const prepare = prepareSandbox(config)
+  const publish = skillPublication(db)
   const inputs = new SqliteInputStore(db)
   const mention = { config, inputs, timings, activity, anthropic, logger, connectors }
   const refs: Refs = {}
@@ -182,7 +182,11 @@ export async function main(): Promise<void> {
         ...mention,
         publisher: refs.publisher,
         backlog: resilientApi,
-        sandbox: { prepare, progress: slack.progress },
+        sandbox: {
+          prepare,
+          progress: slack.progress,
+          beginPublication: publish({ teamId: event.teamId, ...refs.thread }, refs.publisher),
+        },
       },
       event,
     )

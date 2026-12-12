@@ -45,7 +45,7 @@ export interface MentionPipelineDeps {
   logger: Logger
   timings?: SessionTimings
   activity?: PilotActivity
-  sandbox?: {
+  sandbox?: Pick<SkillCommandDeps, 'beginPublication'> & {
     prepare(): Promise<{ provider: SandboxProvider; skills: SkillSet }>
     progress: ProgressSink
   }
@@ -175,7 +175,11 @@ async function resolveCommands(
   if (!event.userId || !command || command.kind === 'status') return undefined
   const sandbox = await prepareSandbox(deps)
   if (!sandbox) return undefined
-  return { skills: sandbox.skills, executor: new SandboxSkillExecutor(sandbox.provider) }
+  return {
+    skills: sandbox.skills,
+    executor: new SandboxSkillExecutor(sandbox.provider),
+    beginPublication: deps.sandbox?.beginPublication,
+  }
 }
 
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
