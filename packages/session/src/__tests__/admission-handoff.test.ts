@@ -224,6 +224,60 @@ it('r2-1 keeps E queued after failed input, stop and stream until close succeeds
   }
 })
 
+it.each(['before open', 'after open', 'restart while busy'])(
+  'r3-1 retries a busy writer without replaying an opened job (%s)',
+  async when => {
+    const dir = mkdtempSync(join(tmpdir(), 'busy-claim-'))
+    const path = join(dir, 'queue.db')
+    const deps = { ...waiting('A'), publisher: new RecordingPublisher() }
+    deps.db.prepare('VACUUM INTO ?').run(path)
+    deps.db.close()
+    const db = openDb(path)
+    db.pragma('busy_timeout = 0')
+    const writer = openDb(path)
+    class Locked extends InMemoryFakeSandboxProvider {
+      override async startJob(request: Parameters<InMemoryFakeSandboxProvider['startJob']>[0]) {
+        const job = await super.startJob(request)
+        if (when !== 'before open') writer.exec('BEGIN IMMEDIATE')
+        return job
+      }
+
+      override async sendInput(id: string, text: string) {
+        await super.sendInput(id, text)
+        await this.complete(id)
+      }
+    }
+    const provider = new Locked()
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      startSkillAdmission({ ...deps, db, executor: new SandboxSkillExecutor(provider) })
+      if (when === 'before open') writer.exec('BEGIN IMMEDIATE')
+      await tick()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(provider.startedChannels).toHaveLength(when === 'before open' ? 0 : 1)
+      if (when === 'restart while busy') db.close()
+      writer.exec('ROLLBACK')
+      await vi.advanceTimersByTimeAsync(1000)
+      await tick()
+      if (db.open) {
+        expect(provider.startedChannels).toEqual(['C1'])
+        expect(deps.publisher.replies.at(-1)?.text).toContain('echo: A')
+        expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 0 })
+        expect(db.prepare('SELECT job_ref FROM starting_jobs').all()).toEqual([])
+        db.close()
+      }
+      startSkillAdmission({ ...deps, db: writer })
+      await tick()
+      expect(deps.executor.invocations).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      if (db.open) db.close()
+      writer.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
 it('r1-2 recovers a crash after drain in FIFO order, excluding opened sandboxes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'admission-'))
   const deps = { ...waiting('A', 'B', 'C', 'D', 'E'), publisher: new RecordingPublisher() }
