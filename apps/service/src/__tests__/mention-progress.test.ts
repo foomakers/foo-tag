@@ -55,6 +55,11 @@ beforeAll(async () => {
   }))
   vi.doMock('@learnn/connectors', async original => ({
     ...(await original<typeof import('@learnn/connectors')>()),
+    RestGitHubBacklogApi: class {
+      async listIssues() {
+        return { ok: false, detail: 'HTTP 401' }
+      }
+    },
     RestGitHubReadApi: class {
       async getRemoteHead() {
         return { ok: true, value: revision }
@@ -81,6 +86,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.resetAllMocks()
   db.exec('DELETE FROM raw_events; DELETE FROM inputs')
+  db.exec('DELETE FROM connector_state; DELETE FROM connector_queue')
   for (const table of ['manifests', 'published_results']) {
     if (db.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table))
       db.exec('DELETE FROM ' + table)
@@ -161,6 +167,7 @@ it.each([
   '{"verdict":"unexpected","confidence":"high"}',
   'not JSON',
   '[{"verdict":"needs-sandbox","confidence":"high"}]',
+  '```json\n[{"verdict":"needs-sandbox","confidence":"high"}]\n```',
   '{"verdict":["needs-sandbox"],"confidence":"high"}',
   '{"verdict":"needs-sandbox","confidence":["high"]}',
   '{"verdict":"needs-sandbox","confidence":"low"}',
@@ -195,6 +202,23 @@ it.each(['sandbox', 'status', 'answer'])(
     expect(post).toHaveBeenCalledOnce()
   },
 )
+
+it('keeps outage notices and queued replies on the thread waiting for its reaction', async () => {
+  const reaction = Promise.withResolvers<void>()
+  react.mockImplementationOnce(() => reaction.promise)
+  const first = deliver({ ...mention, text: '<@U_BOT> list open issues' })
+  try {
+    await turn()
+    await deliver({ ...mention, thread_ts: '8.1', ts: '8.2', text: '<@U_BOT> status' }, 'other')
+  } finally {
+    reaction.resolve()
+    await first
+  }
+  const notice = post.mock.calls.find(([m]) => m.text.includes('is unavailable'))
+  expect(notice?.[0]).toMatchObject({ thread_ts: mention.thread_ts })
+  const payload = db.prepare('SELECT payload FROM connector_queue').pluck().get() as string
+  expect(JSON.parse(payload).thread).toEqual({ channelId: channel, threadTs: mention.thread_ts })
+})
 
 it('shows startup before a slow provider returns and reports open failure on that post', async () => {
   const started = Promise.withResolvers<void>()
@@ -317,6 +341,12 @@ it.each(['open', 'update'])(
       await expect(deliver()).rejects.toBe(error)
       expect(stop).toHaveBeenCalledExactlyOnceWith('session')
       expect(post).toHaveBeenCalledOnce()
+      if (operation === 'update') {
+        expect(edit.mock.lastCall?.[0]).toMatchObject({
+          ts: anchor,
+          text: expect.stringMatching(/interrupt|failed/i),
+        })
+      }
     } finally {
       hold.resolve()
     }
