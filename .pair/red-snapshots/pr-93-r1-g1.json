@@ -1,0 +1,340 @@
+{
+  "$meta": {
+    "pr": "93",
+    "phase": "r1-g1",
+    "base": "c7cba3d8b34cf15f6800ea0741b7239020d7e61d",
+    "trailer": "Pair-RED-Snapshot: pr=93; phase=r1-g1; base=c7cba3d8b34cf15f6800ea0741b7239020d7e61d; manifest=.pair/red-snapshots/pr-93-r1-g1.json",
+    "artifacts": [
+      "packages/slack/src/__tests__/progress-literal.test.ts",
+      "packages/slack/src/__tests__/progress-control.test.ts",
+      "packages/slack/src/__tests__/progress-capture.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "repair",
+  "inputHead": "c7cba3d8b34cf15f6800ea0741b7239020d7e61d",
+  "sourceOfTruth": "r0-review-phase r0-3/r0-4, story 19 AC2–3, [Slack escaping](https://docs.slack.dev/messaging/formatting-message-text/#escaping), progress-sink.ts limits and String.isWellFormed()",
+  "inventory": [
+    {
+      "id": "r0-3",
+      "producer": "BoltProgressSink.open/update → fit and toBlocks",
+      "inputs": [
+        "Coalesced output and notices",
+        "literal &, <, >, mentions and entity-like text"
+      ],
+      "representations": [
+        "text (40000)",
+        "blocks[0].text.text (3000, mrkdwn)"
+      ],
+      "consumers": [
+        "chat.postMessage",
+        "chat.update"
+      ],
+      "classes": [
+        "plain",
+        "literal controls",
+        "3000, 3001, 40000 or 40001 encoded units, each field judged independently",
+        "cut through encoded entity"
+      ],
+      "interactions": [
+        "both writes × both fields × escape expansion × tail boundary"
+      ]
+    },
+    {
+      "id": "r0-4",
+      "producer": "progress-sink.ts fit",
+      "inputs": [
+        "UTF-16 progress text with BMP and astral characters",
+        "terminal suffix"
+      ],
+      "representations": [
+        "fallback (40000)",
+        "section (3000)"
+      ],
+      "consumers": [
+        "BoltProgressSink.open",
+        "BoltProgressSink.update"
+      ],
+      "classes": [
+        "under, at and over capacity",
+        "cut before, inside or after a pair"
+      ],
+      "interactions": [
+        "open/update × section/fallback × 0/1/2 UTF-16 units left for 😀 after escaping the terminal suffix"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "BoltProgressSink",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/slack/src/publish/progress-sink.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Plain mixed Unicode below both limits",
+      "oracle": "C1 · open and update, fallback and section",
+      "expected": "Unchanged message, channel, thread or edit anchor",
+      "covers": [
+        "r0-3",
+        "r0-4"
+      ],
+      "file": "packages/slack/src/__tests__/progress-control.test.ts"
+    },
+    {
+      "id": "C2",
+      "kind": "boundary",
+      "baseline": "pass",
+      "condition": "Exactly 3000/40000 units",
+      "oracle": "C2 · open and update, fallback and section",
+      "expected": "Full unmarked text with intact emoji",
+      "covers": [
+        "r0-3",
+        "r0-4"
+      ],
+      "file": "packages/slack/src/__tests__/progress-control.test.ts"
+    },
+    {
+      "id": "C3",
+      "kind": "boundary",
+      "baseline": "pass",
+      "condition": "One over either limit, cut immediately before or after emoji",
+      "oracle": "C3 · open and update, fallback and section",
+      "expected": "Marked tail retains precisely the fitting whole characters",
+      "covers": [
+        "r0-4"
+      ],
+      "file": "packages/slack/src/__tests__/progress-control.test.ts"
+    },
+    {
+      "id": "E1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Literal user and broadcast mentions, ampersand and entity-like input",
+      "oracle": "E1 · open and update, fallback and section",
+      "expected": "Encode only &, < and > once in both fields",
+      "covers": [
+        "r0-3"
+      ],
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts"
+    },
+    {
+      "id": "E2",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "3000, 3001, 40000 or 40001 encoded units on open and update",
+      "oracle": "pnpm --dir packages/slack exec vitest run src/__tests__/progress-literal.test.ts -t E2",
+      "expected": "Both fields end in the escaped mention and notice. Each is exact and unmarked through its own limit, then marked with the full fitting tail.",
+      "covers": [
+        "r0-3"
+      ],
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts"
+    },
+    {
+      "id": "E3",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Cut inside each escaped control",
+      "oracle": "E3 · open and update, fallback and section",
+      "expected": "No orphan entity fragment, keep remaining tail",
+      "covers": [
+        "r0-3"
+      ],
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts"
+    },
+    {
+      "id": "E4",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Encoded control fits exactly at tail start",
+      "oracle": "E4 · open and update, fallback and section",
+      "expected": "Retain the complete leading entity and following text",
+      "covers": [
+        "r0-3"
+      ],
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts"
+    },
+    {
+      "id": "U1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "30 x, 😀 and 2971/39971 trailing units",
+      "oracle": "U1 · open and update, fallback and section",
+      "expected": "Both fields well formed, skip split pair and preserve suffix",
+      "covers": [
+        "r0-4"
+      ],
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts"
+    },
+    {
+      "id": "X1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Open and update at each limit with 0, 1 or 2 units free before the escaped suffix",
+      "oracle": "pnpm --dir packages/slack exec vitest run src/__tests__/progress-literal.test.ts -t X1",
+      "expected": "Exact section and fallback. The marked tail retains 😀 only with 2 units free and always keeps the escaped mention and notice.",
+      "covers": [
+        "r0-3",
+        "r0-4"
+      ],
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:c5b22b8091c0cf73b69cae9aa931d3f62acdbc0edc58b09b7573c34e4c024777",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/progress-literal.test.ts",
+      "observed": "Exit 1. Tests 82 failed (82). E1 received raw <!channel> and <@U123> & test in both fields. E2 escaped suffix and exact text at 3000 and 40000, X1 exact section and exact fallback, and U1 well-formed at both limits all received false instead of true. E3 received \"&a\", \"<a\" or \">a\" instead of \"aa\" with one unit free. E4 expected true, received false."
+    },
+    {
+      "file": "packages/slack/src/__tests__/progress-control.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:b1068fab57b3b4e8c069b0d158ecd31c1f238b93fee953af15364bac037866bb",
+      "command": "pnpm --dir packages/slack exec vitest run src/__tests__/progress-control.test.ts",
+      "observed": "Exit 0. Tests 14 passed (14)."
+    },
+    {
+      "file": "packages/slack/src/__tests__/progress-capture.ts",
+      "kind": "fixture",
+      "baseline": "red",
+      "sha256": "sha256:43edd1005390aa5270e810ab21f246ad2751c07b7dab5a62506aa2e74b646516",
+      "consumedBy": "packages/slack/src/__tests__/progress-literal.test.ts"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r1-g1",
+        "owner": "BoltProgressSink",
+        "mode": "behavioral",
+        "findings": [
+          "r0-3",
+          "r0-4"
+        ],
+        "allowedPaths": [
+          "packages/slack/src/publish/progress-sink.ts"
+        ],
+        "oracle": "Slack literal text within 3000/40000 UTF-16 units, complete entities and code points, terminal tail intact",
+        "dependsOn": []
+      },
+      {
+        "groupId": "r1-g2",
+        "owner": "SandboxConversation",
+        "mode": "behavioral",
+        "findings": [
+          "r0-2"
+        ],
+        "allowedPaths": [
+          "packages/session/src/sandbox-conversation.ts",
+          "apps/service/src/sandbox-result.ts"
+        ],
+        "oracle": "Story 19 AC2–3 and status honesty through verified publication, interruption and stop",
+        "dependsOn": [],
+        "inventory": [
+          {
+            "id": "r0-2",
+            "producer": "streamToProgress and publishCompletedRun",
+            "inputs": [
+              "empty, partial or completion-claiming output",
+              "failed/stopped/completed result",
+              "verification and publication outcome"
+            ],
+            "representations": [
+              "CoalescedProgress append, replace and note"
+            ],
+            "consumers": [
+              "ProgressSink.open/update",
+              "Slack thread readers"
+            ],
+            "classes": [
+              "provisional preview",
+              "interrupted",
+              "stopped",
+              "unsaved",
+              "unpublished/deleted",
+              "verified and published"
+            ],
+            "interactions": [
+              "claim across chunks and long tails × terminal outcome × publication order"
+            ]
+          }
+        ]
+      },
+      {
+        "groupId": "r1-g3",
+        "owner": "AnthropicManagedAgentsSdk",
+        "mode": "behavioral",
+        "findings": [
+          "r0-1"
+        ],
+        "allowedPaths": [
+          "apps/service/src/sandbox.ts",
+          "packages/execution/src/managed-agents/anthropic-managed-agents.ts",
+          "packages/execution/src/managed-agents/provider.ts"
+        ],
+        "oracle": "@anthropic-ai/sdk 1.3.0 beta.sessions, ADR-004 and story 19 AC2–3 via configuredProvider with fake HTTP",
+        "dependsOn": [],
+        "inventory": [
+          {
+            "id": "r0-1",
+            "producer": "configuredProvider → ManagedAgentsSandboxProvider.startJob/pump/stop → AnthropicManagedAgentsSdk and toManagedAgentsEvent",
+            "inputs": [
+              "channel configuration, repo HEAD, prompt, session ID",
+              "HTTP responses and SSE frames"
+            ],
+            "representations": [
+              "pinned beta.sessions create, user.message, events/stream and user.interrupt",
+              "SandboxEvent and SandboxResult"
+            ],
+            "consumers": [
+              "openSandboxConversation",
+              "publishCompletedRun",
+              "Slack progress anchor"
+            ],
+            "classes": [
+              "valid/rejected setup",
+              "initial and subsequent input",
+              "agent.message text and non-text",
+              "unknown/malformed events",
+              "idle end_turn vs non-success, error, dropped stream",
+              "cancel"
+            ],
+            "interactions": [
+              "mount × prompt delivery × fragmented event stream × verified publication",
+              "Slack rejection × cancellation"
+            ]
+          }
+        ]
+      }
+    ],
+    "carried": []
+  },
+  "reconciled": [
+    {
+      "file": "packages/slack/src/__tests__/progress-literal.test.ts",
+      "sha256": "sha256:4ce62c9cf7f01ee4000a3dbe3c03578c823c2553f1fdb6227b560a212a0a57eb"
+    },
+    {
+      "file": "packages/slack/src/__tests__/progress-control.test.ts",
+      "sha256": "sha256:b1068fab57b3b4e8c069b0d158ecd31c1f238b93fee953af15364bac037866bb"
+    },
+    {
+      "file": "packages/slack/src/__tests__/progress-capture.ts",
+      "sha256": "sha256:43edd1005390aa5270e810ab21f246ad2751c07b7dab5a62506aa2e74b646516"
+    }
+  ],
+  "preserved": [],
+  "changedRows": [
+    "E2",
+    "X1"
+  ]
+}
