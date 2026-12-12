@@ -79,7 +79,7 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 
 ## Model budgets
 
-The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. The separate Managed Agents service runs its own model loop outside this proxy. These limits do not cap that remote spend.
+The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit is configured. Without limits, remote spend remains unmetered.
 
 Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
 

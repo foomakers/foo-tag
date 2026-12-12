@@ -63,18 +63,9 @@ function totalsFor(db: Db, k: Keys): Totals {
 /** Place (or reuse the active) `budget` block; `fresh` is true only for a newly inserted one. */
 function placeBlock(
   db: Db,
-  req: BudgetRequest,
-  binding: LimitScope | 'tariff',
+  { scope, binding, reason }: { scope: string; binding: BudgetBlock['binding']; reason: string },
   at: Date,
 ): { block: BudgetBlock; fresh: boolean } {
-  const scope =
-    binding === 'tariff'
-      ? `model:${req.model}`
-      : `${binding}:${keysFor(req.runId, req.jobId, at)[binding]}`
-  const reason =
-    binding === 'tariff'
-      ? `no price for model ${req.model}`
-      : `${binding} budget limit would be exceeded`
   const active = db
     .prepare(`SELECT id FROM blocks WHERE type = 'budget' AND scope = ? AND cleared_at IS NULL`)
     .get(scope) as { id: number } | undefined
@@ -88,6 +79,19 @@ function placeBlock(
   return { block: { id, type: 'budget', binding, reason }, fresh: !active }
 }
 
+/** Managed Agents runs its own model loop. No finite cap can cover it. */
+export function managedBudgetBlock(db: Db, runId: string): BudgetBlock | undefined {
+  return db.transaction(() => {
+    const at = new Date()
+    sweepBudgetBlocks(db, at)
+    const limits = getLimits(db)
+    const binding = (['day', 'job', 'run'] as const).find(scope => limits[scope] !== undefined)
+    if (!binding) return
+    const reason = `Managed Agents cannot enforce the ${binding} budget limit`
+    return placeBlock(db, { scope: `run:${runId}`, binding, reason }, at).block
+  })()
+}
+
 export function createBudget(deps: BudgetDeps): Budget {
   const { db } = deps
   const now = deps.now ?? (() => new Date())
@@ -97,10 +101,17 @@ export function createBudget(deps: BudgetDeps): Budget {
     const at = now()
     sweepBudgetBlocks(db, at)
     const worst = worstCase(getTariff(db, req.model), req.promptTokens, req.maxOutputTokens)
-    const totals = totalsFor(db, keysFor(req.runId, req.jobId, at))
+    const keys = keysFor(req.runId, req.jobId, at)
+    const totals = totalsFor(db, keys)
     const verdict = withinLimits(worst, totals, getLimits(db))
     if (verdict.ok && worst !== undefined) return { allowed: true, worstCase: worst } as const
-    const { block, fresh } = placeBlock(db, req, verdict.ok ? 'tariff' : verdict.binding, at)
+    const binding = verdict.ok ? 'tariff' : verdict.binding
+    const scope = binding === 'tariff' ? `model:${req.model}` : `${binding}:${keys[binding]}`
+    const reason =
+      binding === 'tariff'
+        ? `no price for model ${req.model}`
+        : `${binding} budget limit would be exceeded`
+    const { block, fresh } = placeBlock(db, { scope, binding, reason }, at)
     return { allowed: false, block, fresh } as const
   })
 

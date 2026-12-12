@@ -33,6 +33,7 @@ export {
 } from './skills/index.js'
 export {
   createBudget,
+  managedBudgetBlock,
   setLimit,
   setTariff,
   getLimits,

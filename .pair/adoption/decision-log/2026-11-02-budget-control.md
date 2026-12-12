@@ -24,6 +24,8 @@ Operators set integer micro-dollar prices for each input and output token. One d
 
 A block records a refusal. A smaller request that fits can still proceed. The next check after Rome midnight clears only prior-day budget blocks. Read-only status excludes expired blocks immediately. Node's `Intl.DateTimeFormat` supplies the Europe/Rome calendar, including daylight saving transitions.
 
+The service checks the resolved sandbox provider after triage. Managed Agents cannot bound or reconcile its remote model loop through the proxy. With any configured limit, the service blocks the run before startup and notifies the thread. Uncapped deployments retain the managed route.
+
 ## Alternatives Considered
 
 A caller-supplied token count could understate the prompt cost. A fixed UTC offset would move the daily reset by one hour for part of the year.

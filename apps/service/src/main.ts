@@ -27,10 +27,12 @@ import {
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
+import { ManagedAgentsSandboxProvider, type SandboxProvider } from '@learnn/execution'
 import {
   answerBacklog,
   createBudget,
   handleMention,
+  managedBudgetBlock,
   parseRepo,
   RealAnthropicClient,
   threadBudgetStatus,
@@ -164,6 +166,10 @@ function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
     return {
       anthropic: new RealAnthropicClient(apiKey, model, budget, { runId, jobId }),
       budget: () => threadBudgetStatus(db, jobId, model),
+      checkBudget: (provider: SandboxProvider) =>
+        provider instanceof ManagedAgentsSandboxProvider
+          ? managedBudgetBlock(db, runId)
+          : undefined,
     }
   }
 }
@@ -191,13 +197,14 @@ export async function main(): Promise<void> {
     // A concurrent mention can change the recovery target while we wait for Slack.
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
     const target = { publisher: slack.publisher, thread }
+    const { checkBudget, ...client } = coordinator(event, thread.threadTs)
     return handleMention(
       {
         ...mentionDeps,
-        ...coordinator(event, thread.threadTs),
+        ...client,
         backlog: resilient({ strictApi, connectors, refs: target, notify: notifier(target) }),
         publisher: slack.publisher,
-        sandbox: { provider, progress: slack.progress, logger, publishCompleted },
+        sandbox: { provider, checkBudget, progress: slack.progress, logger, publishCompleted },
       },
       event,
       () => {
