@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openDb } from '@learnn/shared'
 import { expect, it } from 'vitest'
 import { ManagedAgentsSandboxProvider, type ManagedAgentsEvent } from '@learnn/execution'
-import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
+import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { openTestDb } from '@learnn/shared/test-utils'
 import { openSandboxConversation } from '../sandbox-conversation.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
@@ -57,3 +61,61 @@ it.each([false, true])(
     db.close()
   },
 )
+
+it.each(['activity', 'timings', 'both'])(
+  'retains both job lifecycles when SQLite rejects %s writes',
+  async kind => {
+    const dir = mkdtempSync(join(tmpdir(), 'pilot-lock-'))
+    const path = join(dir, 'pilot.db')
+    const db = openDb(path)
+    const writer = openDb(path)
+    try {
+      db.pragma('busy_timeout = 0')
+      const metrics = {
+        ...(kind === 'activity' ? {} : { timings: new SessionTimings(db) }),
+        ...(kind === 'timings' ? {} : { activity: new PilotActivity(db) }),
+      }
+      const provider = new InMemoryFakeSandboxProvider()
+      writer.exec('BEGIN IMMEDIATE')
+      const opened = await openSandboxConversation(
+        { provider, progress, logger, ...metrics },
+        request,
+        target,
+      )
+      if (!opened.ok) throw new Error(opened.notice)
+      const { conversation } = opened
+      const conversationDone = conversation.done.catch((error: unknown) => error)
+      expect(await conversation.send('still running')).toEqual({ ok: true })
+      await provider.complete(conversation.jobId)
+      const executor = new SandboxSkillExecutor(provider)
+      const result = executor
+        .run({ ...invocation, input: 'initial input' }, metrics)
+        .catch((error: unknown) => error)
+      await new Promise(resolve => setImmediate(resolve))
+      await provider.complete('fake-job-2')
+      expect.soft(await conversationDone).toBeUndefined()
+      expect(await result).toMatchObject({ status: 'completed', output: 'echo: initial input' })
+      expect(readTimings(db)).toEqual([])
+      expect(readPilotActivity(db)).toMatchObject({ skills: 0, jobs: 0 })
+    } finally {
+      writer.close()
+      db.close()
+      rmSync(dir, { recursive: true })
+    }
+  },
+)
+
+it('records sandbox observations across additive schema changes', () => {
+  const db = openTestDb()
+  const activity = new PilotActivity(db)
+  const timings = new SessionTimings(db, () => 150)
+  db.exec(`ALTER TABLE pilot_jobs ADD COLUMN extra TEXT;
+    ALTER TABLE pilot_skills ADD COLUMN extra TEXT;
+    ALTER TABLE session_timings ADD COLUMN extra TEXT`)
+  activity.useSkill('o/r', 'refine')
+  activity.completeJob('job')
+  timings.capture('job', 'ready', 100)
+  expect(readPilotActivity(db)).toMatchObject({ jobs: 1, skills: 1 })
+  expect(readTimings(db)).toEqual([{ kind: 'ready', ms: 50 }])
+  db.close()
+})
