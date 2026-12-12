@@ -17,6 +17,17 @@ import type { Db } from '@learnn/shared'
 
 const ROOMY: Resources = { freeDiskBytes: 1e12, freeMemoryBytes: 1e12 }
 
+const skills: SkillSet = {
+  runnable: [
+    {
+      name: 'refine',
+      path: '.agents/skills/refine/SKILL.md',
+      frontmatter: { name: 'refine', description: 'd', connectors: [], levels: [] },
+    },
+  ],
+  errors: [],
+}
+
 /** A start fn whose runs finish only when the test says so. */
 function gate() {
   const started: Array<{ ref: string; fromQueue: boolean }> = []
@@ -214,6 +225,8 @@ describe('Admission', () => {
       db,
       publisher,
       executor: new SandboxSkillExecutor(provider),
+      channel: { channelId: 'C1', repo: 'o/r' },
+      skills,
       botName: 'tagbot',
       logger: recordingLogger().logger,
       limits: { minDiskBytes: 0, minMemoryBytes: 0 },
@@ -261,16 +274,6 @@ describe('Admission', () => {
 })
 
 describe('skill dispatch through admission (integration)', () => {
-  const skills: SkillSet = {
-    runnable: [
-      {
-        name: 'refine',
-        path: '.agents/skills/refine/SKILL.md',
-        frontmatter: { name: 'refine', description: 'd', connectors: [], levels: [] },
-      },
-    ],
-    errors: [],
-  }
   function wire(res: Resources = ROOMY) {
     const publisher = new RecordingPublisher()
     const executor = new FakeSkillExecutor()

@@ -29,6 +29,17 @@ function waiting(...refs: string[]) {
   }
   return {
     db,
+    channel: { channelId: 'C1', repo: 'o/r' },
+    skills: {
+      runnable: [
+        {
+          name: 'refine',
+          path: '.agents/skills/refine/SKILL.md',
+          frontmatter: { name: 'refine', description: 'refine', connectors: [], levels: [] },
+        },
+      ],
+      errors: [],
+    },
     limits: { minDiskBytes: 0, minMemoryBytes: 0 },
     logger: recordingLogger().logger,
     executor: new FakeSkillExecutor(),
