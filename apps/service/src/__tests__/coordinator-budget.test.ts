@@ -15,7 +15,11 @@ const modelPath = '/v1/models/' + model
 const worst = (10 + 2 * 1024) * 10_000
 const actual = (4 + 3 + 2 + 2 * 2) * 10_000
 
-async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced', ceiling = 10) {
+async function setup(
+  mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced',
+  ceiling = 10,
+  answer?: () => Promise<Response>,
+) {
   const db = openTestDb()
   applyBudgetSchema(db)
   if (mode !== 'unpriced')
@@ -71,6 +75,10 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
     const body = await request.json()
     bodies.push(body)
     if (path === count) return Response.json({ input_tokens: 10 })
+    return generation(body.messages[0].content)
+  })
+
+  function generation(prompt: string) {
     if (mode === 'managed')
       return Response.json({
         content: [{ type: 'text', text: '{"verdict":"needs-sandbox","confidence":"high"}' }],
@@ -78,9 +86,9 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
       })
     if (mode === 'busy')
       return Response.json({}, { status: 503, headers: { 'retry-after-ms': '1' } })
-    const text = isClassifyPrompt(body.messages[0].content)
-      ? '{"verdict":"answerable","confidence":"high"}'
-      : 'Hello'
+    const classify = isClassifyPrompt(prompt)
+    if (!classify && answer) return answer()
+    const text = classify ? '{"verdict":"answerable","confidence":"high"}' : 'Hello'
     return Response.json({
       content: [{ type: 'text', text }],
       usage: {
@@ -90,7 +98,8 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
         output_tokens: 2,
       },
     })
-  })
+  }
+
   await import('../main.js')
   const send = (eventId: string, threadTs = '1.1', text = 'hello', ack = async () => {}) =>
     dispatch(makeMentionEvent({ eventId, threadTs, text: '<@U_BOT> ' + text }), ack)
@@ -98,6 +107,55 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
     db.prepare('SELECT spent_micro FROM budget_ledger WHERE scope = ?').pluck().all(scope)
   return { db, send, paths, bodies, spent, replies: publisher.replies, posts }
 }
+
+async function holdFirstAnswer() {
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let answers = 0
+  const fixture = await setup('priced', 10, async () => {
+    if (++answers === 1) {
+      started.resolve()
+      await release.promise
+    }
+    return Response.json({
+      content: [{ type: 'text', text: 'Hello' }],
+      usage: { input_tokens: 10, output_tokens: 1024 },
+    })
+  })
+  setTariff(fixture.db, model, { inputMicroPerToken: 1, outputMicroPerToken: 2 })
+  setLimit(fixture.db, 'job', 2084) // Two classifications at 13 and one answer at 2058.
+  const first = fixture.send('E1')
+  await started.promise
+  return { ...fixture, first, release: release.resolve }
+}
+
+it('rechecks the shared job budget after a concurrent answer in the same thread', async () => {
+  const { first, release, send, spent, paths, replies } = await holdFirstAnswer()
+  const second = send('E2')
+  await vi.advanceTimersByTimeAsync(0)
+  expect.soft(paths.filter(path => path === generate)).toHaveLength(2)
+  release()
+  await Promise.all([first, second])
+  expect.soft(spent('job')).toEqual([2071])
+  expect(spent('day')).toEqual([2071])
+  const text = presentBudgetBlock({ reason: 'job budget limit would be exceeded' })
+  expect(replies).toContainEqual({ channelId, threadTs: '1.1', text })
+})
+
+it('lets another thread proceed and skips timed-out triage waiting for the same job', async () => {
+  const { db, first, release, send, spent, paths } = await holdFirstAnswer()
+  const waiting = send('E2')
+  await send('E3', '2.1')
+  await vi.advanceTimersByTimeAsync(10_000)
+  await waiting
+  expect.soft(spent('day')).toEqual([13 + 2071])
+  release()
+  await first
+  await vi.advanceTimersByTimeAsync(0)
+  expect(paths.filter(path => path === generate)).toHaveLength(4)
+  expect(spent('job')).toEqual([2071, 2071])
+  expect(db.prepare('SELECT * FROM blocks').all()).toEqual([])
+})
 
 it.each(['count', 'refusal', 'generation', 'model'])(
   'cancels triage during %s and ignores a late count after completing the input',
