@@ -75,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function editDuringNotice() {
+async function commandDuringRun() {
   const posting = Promise.withResolvers<void>()
   const notice = Promise.withResolvers<void>()
   class Publisher extends FakeSlackPublisher {
@@ -91,18 +91,52 @@ async function editDuringNotice() {
   const active = await startRun()
   const command = slack.process({ ...reply, text: '<@U_BOT> status', hasAttachments: true })
   await posting.promise
-  await slack.processChange!({ ...reply, kind: 'edited', eventId: 'edit', messageTs: reply.ts })
   return { ...active, command, notice }
 }
 
+const editCommand = () =>
+  slack.processChange!({ ...reply, kind: 'edited', eventId: 'edit', messageTs: reply.ts })
+
 it('retries an edited command after its attachment notice fails during an active run', async () => {
-  const { requests, release, run, command, notice } = await editDuringNotice()
+  const { requests, release, run, command, notice } = await commandDuringRun()
+  await editCommand()
   notice.reject(new Error('notice failed'))
   await expect(command).rejects.toThrow('notice failed')
   release()
   await run
   await slack.process(later)
   expect(requests).toEqual([1, 2, 3])
+})
+
+it.each(['notice', 'run'])(
+  'keeps the edited command ahead of a later reply when the %s finishes first',
+  async first => {
+    const { requests, release, run, command, notice } = await commandDuringRun()
+    await editCommand()
+    await slack.process(later)
+    if (first === 'run') {
+      release()
+      await run
+    }
+    expect.soft(requests).toEqual([1])
+    notice.resolve()
+    await command
+    release()
+    await run
+    expect(requests).toEqual([1, 2, 3])
+    expect(publisher.replies.filter(r => r.text === presentInputQueued())).toHaveLength(1)
+  },
+)
+
+it('drains later replies when a delayed command stays a command', async () => {
+  const { requests, release, run, command, notice } = await commandDuringRun()
+  await slack.process(later)
+  release()
+  await run
+  notice.resolve()
+  await command
+  expect(requests).toEqual([1, 3])
+  expect(publisher.replies.filter(r => r.text.includes('Conversation status'))).toHaveLength(1)
 })
 
 it('recovers a lease interrupted before dispatch on service restart', async ({
