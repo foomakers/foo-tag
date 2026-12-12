@@ -2,11 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
+import { ManagedAgentsSandboxProvider } from '@learnn/execution'
+import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { openDb } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import type { SlackPublisher } from '@learnn/slack'
 import { SandboxSkillExecutor, startSkillAdmission, type SkillJob } from '../skills/dispatch.js'
+import { readActiveSkillRuns } from '../read/runs.js'
 import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-utils/index.js'
 
 function waiting(...refs: string[]) {
@@ -35,6 +37,63 @@ function waiting(...refs: string[]) {
 }
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
+
+it.each([false, true])(
+  'r2-1 holds a failed delivery slot until stopped (stop fails %s)',
+  async failStop => {
+    const deps = waiting('A', 'B', 'C', 'D', 'E')
+    const stop = Promise.withResolvers<void>()
+    class FailedDelivery extends FakeManagedAgentsSdk {
+      override async sendEvent(id: string, input: string) {
+        if (input === 'A') throw new Error('delivery failed')
+        await super.sendEvent(id, input)
+      }
+
+      override async closeSession(id: string) {
+        await stop.promise
+        if (failStop) throw new Error('stop failed')
+        await super.closeSession(id)
+      }
+    }
+    const sdk = new FailedDelivery()
+    const provider = new ManagedAgentsSandboxProvider({
+      sdk,
+      resolveMount: async () => ({ commit: 'abc', skills: [] }),
+    })
+    const publisher = new RecordingPublisher()
+    try {
+      const admission = startSkillAdmission({
+        ...deps,
+        publisher,
+        executor: new SandboxSkillExecutor(provider),
+      })
+      await tick()
+      expect(sdk.opened).toHaveLength(4)
+      expect(admission.queuedRefs()).toEqual(['E'])
+      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 4 })
+      stop.resolve()
+      await tick()
+      if (failStop) {
+        expect(sdk.opened).toHaveLength(4)
+        sdk.completeSession('fake-session-1')
+        await tick()
+      }
+      expect((await provider.result('fake-session-1')).status).toBe(
+        failStop ? 'completed' : 'stopped',
+      )
+      expect(sdk.opened).toHaveLength(5)
+      expect(admission.queuedRefs()).toEqual([])
+      expect(publisher.replies.filter(r => r.threadTs === 'A').at(-1)?.text).toMatch(
+        /error|wrong|fail|couldn/i,
+      )
+    } finally {
+      stop.resolve()
+      for (let i = 1; i <= sdk.opened.length; i++) sdk.completeSession(`fake-session-${i}`)
+      await tick()
+      deps.db.close()
+    }
+  },
+)
 
 it('r1-2 recovers a crash after drain in FIFO order, excluding opened sandboxes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'admission-'))
