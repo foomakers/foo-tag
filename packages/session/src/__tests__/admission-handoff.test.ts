@@ -93,3 +93,60 @@ it('r1-3 a failed notice neither drops the job nor frees a live slot early', asy
   }
   expect(replies.sort()).toEqual(['B', 'C', 'D', 'E', 'F'])
 })
+
+it.each(['freeDiskBytes', 'freeMemoryBytes'] as const)(
+  'r1-5 refuses a waiting job if %s falls below threshold before a slot opens',
+  async resource => {
+    const deps = waiting('A', 'B', 'C', 'D', 'E', 'F')
+    const publisher = new RecordingPublisher()
+    const finish = Promise.withResolvers<void>()
+    const free = { freeDiskBytes: 100, freeMemoryBytes: 100 }
+    const starts: string[] = []
+    const admission = startSkillAdmission(
+      {
+        ...deps,
+        publisher,
+        limits: { minDiskBytes: 100, minMemoryBytes: 100 },
+        executor: {
+          async run(invocation) {
+            starts.push(invocation.input)
+            await finish.promise
+            return deps.executor.run(invocation)
+          },
+        },
+      },
+      () => {
+        const sample = { ...free }
+        free[resource] = 100
+        return sample
+      },
+    )
+    expect(admission.queuedRefs()).toEqual(['E', 'F'])
+    free[resource] = 99
+    finish.resolve()
+    await tick()
+    expect(starts).toEqual(['A', 'B', 'C', 'D', 'F'])
+    expect(publisher.replies.filter(r => r.threadTs === 'E')).toEqual([
+      { channelId: 'C1', threadTs: 'E', text: expect.stringContaining('at capacity') },
+    ])
+    expect(admission.queuedCount()).toBe(0)
+    deps.db.close()
+  },
+)
+
+it('r1-5 refuses an over-limit head on startup without reporting a start', async () => {
+  const deps = waiting('old')
+  const publisher = new RecordingPublisher()
+  const admission = startSkillAdmission({
+    ...deps,
+    publisher,
+    limits: { minDiskBytes: Number.MAX_SAFE_INTEGER, minMemoryBytes: Number.MAX_SAFE_INTEGER },
+  })
+  await tick()
+  expect(deps.executor.invocations).toEqual([])
+  expect(publisher.replies).toEqual([
+    { channelId: 'C1', threadTs: 'old', text: expect.stringContaining('at capacity') },
+  ])
+  expect(admission.queuedCount()).toBe(0)
+  deps.db.close()
+})
