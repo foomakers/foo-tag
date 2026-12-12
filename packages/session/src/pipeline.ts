@@ -43,6 +43,7 @@ import {
   serializeCommand,
   withManualStop,
   type JobState,
+  type StartingRun,
 } from './stop-resume.js'
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
@@ -153,7 +154,7 @@ function stopBeforeOpen({ jobs, threadTs, post }: CommandCtx): Promise<void> {
 function stopDuringStart(
   deps: MentionPipelineDeps,
   ctx: CommandCtx,
-  starting: NonNullable<ReturnType<typeof startingRun>>,
+  starting: StartingRun,
 ): Promise<void> {
   const { jobs, threadTs, post } = ctx
   if (starting.cancelDiscovery) {
@@ -162,6 +163,7 @@ function stopDuringStart(
   }
   starting.stop = started =>
     serializeCommand(jobs, threadTs, async () => {
+      if (!started) return stopBeforeOpen(ctx)
       if (jobs.get(threadTs)?.activeRunId === started.activeRunId)
         await applyStop(deps, ctx, started)
     })

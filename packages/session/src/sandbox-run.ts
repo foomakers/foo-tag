@@ -47,16 +47,28 @@ export async function startSandboxRun(
   ctx: RunContext,
   grants: readonly string[] = [],
 ): Promise<{ jobId: string; cancelled: boolean }> {
-  const { jobs, threadTs, execution } = ctx
+  const { jobs, threadTs } = ctx
   const starting = beginStart(jobs, threadTs)
-  let jobId: string
+  let jobId: string | undefined
   try {
     jobId = (await provider.startJob(request)).jobId
   } finally {
     endStart(jobs, threadTs, starting)
+    if (jobId === undefined) await starting.stop?.(null)
   }
-  const runId = `run-${jobId}`
   const cancelled = !!starting.stop
+  const job = registerRun(ctx, jobId, grants, cancelled)
+  await starting.stop?.(job)
+  return { jobId, cancelled }
+}
+
+function registerRun(
+  { jobs, threadTs, execution }: RunContext,
+  jobId: string,
+  grants: readonly string[],
+  cancelled: boolean,
+): JobState {
+  const runId = `run-${jobId}`
   if (!cancelled) {
     execution?.issue(
       {
@@ -78,8 +90,7 @@ export async function startSandboxRun(
     jobId,
   }
   jobs?.set(threadTs, job)
-  await starting.stop?.(job)
-  return { jobId, cancelled }
+  return job
 }
 
 /** Recheck the thread after verifying the capability, immediately before sending. */
