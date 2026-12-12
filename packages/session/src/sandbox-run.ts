@@ -3,6 +3,7 @@ import {
   revokeRun,
   type RunCapabilityStore,
   type RunCapability,
+  type SandboxJob,
   type SandboxProvider,
   type SandboxResult,
   type StartJobRequest,
@@ -55,13 +56,20 @@ export async function startSandboxRun(
   const { jobs, threadTs } = ctx
   const inputs = inputsForRun(ctx, request.channelId, skill?.input)
   const starting = beginStart(jobs, threadTs)
-  let jobId: string | undefined
+  let opened: SandboxJob | { error: unknown }
   try {
-    jobId = (await provider.startJob(request)).jobId
-  } finally {
-    endStart(jobs, threadTs, starting)
-    if (jobId === undefined) await starting.stop?.(null)
+    opened = await provider.startJob(request)
+  } catch (error) {
+    opened = { error }
   }
+  // Keep startup visible through the last queued control, even on a failed open.
+  while (commandPending(jobs, threadTs)) await waitForCommands(jobs, threadTs)
+  endStart(jobs, threadTs, starting)
+  if ('error' in opened) {
+    await starting.stop?.(null)
+    throw opened.error
+  }
+  const { jobId } = opened
   const job = registerRun(ctx, jobId, skill?.grants ?? [], !!starting.stop)
   if (starting.stop) await starting.stop(job)
   else if (job.blocks.length) await finishSandboxRun(ctx, jobId, provider)
@@ -134,7 +142,7 @@ export async function sendRunInput(
   do {
     await waitForCommands(jobs, threadTs)
     if (execution && !(await execution.isCapabilityValid(runId))) return false
-  } while (jobs && commandPending(jobs, threadTs))
+  } while (commandPending(jobs, threadTs))
   if (jobs) {
     const job = jobs.get(threadTs)
     if (job?.activeRunId !== runId || job.status !== 'open' || job.blocks.length) return false

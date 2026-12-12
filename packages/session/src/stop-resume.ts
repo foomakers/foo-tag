@@ -142,8 +142,8 @@ export async function serializeCommand<T>(
   }
 }
 
-export function commandPending(jobs: object, threadTs: string): boolean {
-  return commands.get(jobs)?.has(threadTs) ?? false
+export function commandPending(jobs: object | undefined, threadTs: string): boolean {
+  return jobs !== undefined && (commands.get(jobs)?.has(threadTs) ?? false)
 }
 
 /** Recheck state even if a command failed. Never hold the queue for input. */
