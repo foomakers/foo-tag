@@ -47,6 +47,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
         channelId: 'C1',
         repo: 'learnn/learnn-tag',
         skill: 'refine',
+        manifestPath: '.agents/skills/refine/SKILL.md',
         input: 'story 13',
         grants: { connectors: ['github'], levels: ['write'] },
       },

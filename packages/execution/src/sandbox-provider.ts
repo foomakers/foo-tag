@@ -22,11 +22,14 @@ export interface StartJobRequest {
   readonly repo: string
   /** The instruction the agent runs. */
   readonly prompt: string
+  /** A provider that can start a single turn with input acknowledges it on the handle. */
+  readonly initialInput?: string
 }
 
 /** Handle to a started job. */
 export interface SandboxJob {
   readonly jobId: string
+  readonly initialInputSent?: boolean
 }
 
 /** Terminal outcome of a job. */
@@ -63,6 +66,9 @@ export interface SandboxProvider {
   /** The job's terminal result. */
   result(jobId: string): Promise<SandboxResult>
 }
+
+/** The initial prompt may have reached the sandbox despite a failed start. */
+export class PromptDeliveryUnknownError extends Error {}
 
 /** Raised when a job is referenced that the provider does not know. */
 export class UnknownJobError extends Error {

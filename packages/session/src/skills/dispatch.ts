@@ -10,7 +10,7 @@ import { refinementTarget } from './refinement.js'
 import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider } from '@learnn/execution'
+import type { SandboxJob, SandboxProvider } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
 import {
@@ -42,6 +42,7 @@ export interface SkillRunInvocation {
   readonly channelId: string
   readonly repo: string
   readonly skill: string
+  readonly manifestPath?: string
   readonly input: string
   readonly grants: SkillGrants
 }
@@ -143,6 +144,7 @@ export async function handleSkillCommand(
     channelId: ctx.channelId,
     repo: ctx.repo,
     skill: skill.name,
+    manifestPath: skill.path,
     input: command.input,
     grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
   }
@@ -283,7 +285,8 @@ async function post(
 
 /** Default skill-invocation prompt handed to the executor. */
 function defaultSkillPrompt(invocation: SkillRunInvocation): string {
-  const task = `Run the repository skill "${invocation.skill}".`
+  const path = invocation.manifestPath ? ' from ' + JSON.stringify(invocation.manifestPath) : ''
+  const task = `Run the repository skill ${JSON.stringify(invocation.skill)}${path}.`
   if (!refinementTarget(invocation)) return task
   return (
     task +
@@ -305,19 +308,21 @@ export class SandboxSkillExecutor implements SkillExecutor {
 
   async run(invocation: SkillRunInvocation, metrics: SkillMetrics = {}): Promise<SkillRunResult> {
     const startedMs = metrics.timings?.now() ?? Date.now()
-    const { jobId } = await this.provider.startJob({
+    const job = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
+      initialInput: invocation.input,
     })
-    await this.consume(jobId, invocation, metrics, startedMs)
+    const { jobId } = job
+    await this.consume(job, invocation, metrics, startedMs)
     const result = await this.provider.result(jobId)
     if (result.status === 'completed') metrics.activity?.completeJob(jobId)
     return result
   }
 
   private async consume(
-    jobId: string,
+    { jobId, initialInputSent }: SandboxJob,
     invocation: SkillRunInvocation,
     metrics: SkillMetrics,
     startedMs: number,
@@ -329,7 +334,8 @@ export class SandboxSkillExecutor implements SkillExecutor {
       started = true
       metrics.timings?.capture(jobId, 'ready', startedMs)
       metrics.activity?.useSkill(invocation.repo, invocation.skill)
-      if (invocation.input !== '') await this.provider.sendInput(jobId, invocation.input)
+      if (!initialInputSent && invocation.input !== '')
+        await this.provider.sendInput(jobId, invocation.input)
     }
   }
 }
