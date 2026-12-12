@@ -6,7 +6,12 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
+import {
+  runAllowlistMigration,
+  SqliteAllowlistStore,
+  SqliteInputStore,
+  presentConnectorNotice,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   ConnectorStateStore,
@@ -169,10 +174,11 @@ function wireConnectors(config: AppConfig, db: Db, logger: Logger, activity: Pil
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
   function backlogFor(eventId: string, thread: Source['thread'], publisher: SlackPublisher) {
-    refs.thread = thread
     const notify = notifier({ thread, publisher })
-    return ({ write }: BacklogQuery) =>
-      resilient({ strictApi, connectors, notify, source: { eventId, thread, write } })
+    return ({ write }: BacklogQuery) => {
+      refs.thread = thread
+      return resilient({ strictApi, connectors, notify, source: { eventId, thread, write } })
+    }
   }
   function startRecovery(publisher: SlackPublisher) {
     refs.publisher = publisher
@@ -198,6 +204,9 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
+  runAllowlistMigration(db)
+  const allowlist = new SqliteAllowlistStore(db)
+  allowlist.seedFromConfig(config.channel)
   const activity = new PilotActivity(db, logger)
   const timings = new SessionTimings(db, Date.now, logger)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
@@ -205,7 +214,7 @@ export async function main(): Promise<void> {
   const prepare = prepareSandbox(config)
   const publish = skillPublication(db)
   const inputs = new SqliteInputStore(db)
-  const mention = { config, inputs, timings, activity, anthropic, logger, connectors }
+  const mention = { config, allowlist, inputs, timings, activity, anthropic, logger, connectors }
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
     const publisher = slack.publisher

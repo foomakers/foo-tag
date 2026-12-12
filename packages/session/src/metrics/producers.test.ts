@@ -18,6 +18,7 @@ it('counts posted answers, excluding deferrals, failures, retries and notes', as
   const publisher = Object.assign(new FakeSlackPublisher(), { acknowledgeMention: async () => {} })
   const deps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     activity,
     timings,
@@ -120,6 +121,7 @@ it.each([
   const publisher = new FakeSlackPublisher()
   const deps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs,
     activity,
     publisher,

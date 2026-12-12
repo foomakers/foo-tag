@@ -6,6 +6,8 @@ import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   isBoundChannel,
+  presentUnauthorized,
+  type SqliteAllowlistStore,
   parseSkillCommand,
   presentAnswer,
   presentError,
@@ -42,6 +44,7 @@ import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  allowlist: Pick<SqliteAllowlistStore, 'isAllowed'>
   inputs: InputStore
   anthropic: AnthropicClient
   publisher: SlackPublisher
@@ -251,6 +254,20 @@ export async function handleMention(
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (isNote(event.text, deps.config.slack.botUserId)) return
   const threadTs = replyThreadTs(event)
+  let allowed = false
+  try {
+    allowed = Boolean(event.userId) && deps.allowlist.isAllowed(event.channelId, event.userId)
+  } catch {
+    deps.logger.warn({ event: 'allowlist.unavailable' }, 'channel policy unavailable')
+  }
+  if (!allowed) {
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentUnauthorized(),
+    })
+    return
+  }
   const { isNew } = deps.inputs.register({
     teamId: event.teamId,
     channelId: event.channelId,

@@ -31,7 +31,18 @@ describe('mention→reply flow contract', () => {
     })
     const backlog = new FakeGitHubBacklogApi()
     const process = (event: SlackMessageEvent): Promise<void> =>
-      handleMention({ config, inputs, anthropic, publisher, backlog, logger }, event)
+      handleMention(
+        {
+          config,
+          allowlist: { isAllowed: () => true },
+          inputs,
+          anthropic,
+          publisher,
+          backlog,
+          logger,
+        },
+        event,
+      )
     const deliver = (event: SlackMessageEvent): Promise<void> =>
       receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
     return { deliver, publisher }

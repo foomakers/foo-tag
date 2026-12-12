@@ -85,6 +85,8 @@ beforeEach(async () => {
     ANTHROPIC_API_KEY: 'x',
     ANTHROPIC_MODEL: 'm',
     LEARNN_TAG_CHANNEL_ID: 'C1',
+    LEARNN_TAG_ALLOWLIST: 'U1',
+    LEARNN_TAG_ADMINS: 'U2',
     LEARNN_TAG_REPO: 'o/r',
     DB_PATH: ':memory:',
     SANDBOX_PROVIDER: 'managed-agents',
@@ -203,3 +205,13 @@ it.each(['run refine: #7', 'fix the build'])(
     expect(replies[0]?.text).toMatch(/autorizzat/i)
   },
 )
+
+it('denies cross-channel grants and an unavailable policy', async () => {
+  db.exec("INSERT INTO allowlist VALUES ('C2','U3',1,0)")
+  await say('fix the build', 'E3', 'U3')
+  db.exec('DROP TABLE allowlist')
+  await say('run refine: #7')
+  expect(readPilotActivity(db).mentions).toBe(0)
+  expect(replies).toHaveLength(2)
+  expect(sessions).toEqual([])
+})

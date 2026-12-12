@@ -26,7 +26,10 @@ function wire(anthropic: FakeAnthropicClient): {
   const inputs = new SqliteInputStore(db)
   const publisher = new FakeSlackPublisher()
   const process = (event: SlackMessageEvent): Promise<void> =>
-    handleMention({ config, inputs, anthropic, publisher, logger }, event)
+    handleMention(
+      { config, allowlist: { isAllowed: () => true }, inputs, anthropic, publisher, logger },
+      event,
+    )
   const deliver = (event: SlackMessageEvent): Promise<void> =>
     receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
   return { deliver, publisher }

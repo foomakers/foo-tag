@@ -36,6 +36,7 @@ function setup(
   const publisher = new FakeSlackPublisher()
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: extra.failTriage
       ? new FakeAnthropicClient({ fail: true })

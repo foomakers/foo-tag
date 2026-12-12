@@ -1,3 +1,4 @@
+export { SqliteAllowlistStore, runAllowlistMigration } from './allowlist.js'
 export { isBoundChannel, boundRepo } from './binding.js'
 export {
   SqliteInputStore,
@@ -17,6 +18,7 @@ export {
   type ThreadMessage,
 } from './queue-input.js'
 export {
+  presentUnauthorized,
   presentAnswer,
   presentError,
   presentSandboxNeeded,

@@ -120,3 +120,7 @@ export function presentStatus(view: StatusView): string {
     }),
   ].join('\n')
 }
+
+export function presentUnauthorized(): string {
+  return 'Non sei autorizzato a usare il bot in questo canale.'
+}
