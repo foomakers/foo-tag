@@ -54,7 +54,6 @@ export async function startSandboxRun(
   skill?: { grants: readonly string[]; input: string },
 ): Promise<{ jobId: string; cancelled: boolean }> {
   const { jobs, threadTs } = ctx
-  const inputs = inputsForRun(ctx, request.channelId, skill?.input)
   const starting = beginStart(jobs, threadTs)
   let opened: SandboxJob | { error: unknown }
   try {
@@ -70,6 +69,7 @@ export async function startSandboxRun(
     throw opened.error
   }
   const { jobId } = opened
+  const inputs = inputsForRun(ctx, request.channelId, skill?.input)
   const job = registerRun(ctx, jobId, skill?.grants ?? [], !!starting.stop)
   if (starting.stop) await starting.stop(job)
   else if (job.blocks.length) await finishSandboxRun(ctx, jobId, provider)

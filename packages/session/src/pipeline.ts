@@ -387,8 +387,11 @@ function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string)
   if (command || skill) {
     return { command, requiresAuth: command !== null || skill?.kind === 'run' }
   }
-  const job = deps.jobs?.get(threadTs)
-  const queue = job?.activeRunId || job?.blocks.length ? deps.pending : undefined
+  const { jobs } = deps
+  const queue =
+    jobs && (jobs.get(threadTs)?.status === 'open' || startingRun(jobs, threadTs))
+      ? deps.pending
+      : undefined
   return { queue, requiresAuth: !!queue }
 }
 
@@ -439,20 +442,33 @@ async function registerMention(
       text: presentAttachmentsIgnored(),
     })
   const processing = queue
-    ? ingestThreadMessage(
-        {
-          pending: queue,
-          runs: { activeJobId: queueKey },
-          isAuthorized: message => authorized(deps, message.userId),
-          publisher: deps.publisher,
-          botUserId: deps.config.slack.botUserId,
-        },
-        event,
-      )
+    ? queueMention(deps, event, prompt, queue)
     : processMention(deps, event, threadTs, prompt)
   await Promise.all([notice, processing])
   deps.inputs.consume(event)
   deps.inputs.complete(event)
+}
+
+function queueMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent & { threadTs: string },
+  prompt: string,
+  pending: PendingInputs,
+) {
+  // Idle inputs join the same FIFO without a queued-during-run notice.
+  if (!deps.jobs?.get(event.threadTs)?.activeRunId) {
+    return pending.append(queueKey(event.channelId, event.threadTs), prompt)
+  }
+  return ingestThreadMessage(
+    {
+      pending,
+      runs: { activeJobId: queueKey },
+      isAuthorized: message => authorized(deps, message.userId),
+      publisher: deps.publisher,
+      botUserId: deps.config.slack.botUserId,
+    },
+    event,
+  )
 }
 
 async function processMention(
