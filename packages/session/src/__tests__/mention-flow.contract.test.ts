@@ -217,10 +217,30 @@ describe('mention→reply flow contract', () => {
       vi.useRealTimers()
     })
 
+    function failPost(error: string): Response {
+      if (['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT'].includes(error)) {
+        const cause = Object.assign(new Error(error), { code: error })
+        throw new TypeError('fetch failed', { cause })
+      }
+      return Response.json({ ok: false, error })
+    }
+
     it.each([
       'request_timeout',
       'invalid_form_data',
       'restricted_action_thread_locked',
+      'accesslimited',
+      'org_login_required',
+      'team_added_to_org',
+      'app_access_restricted',
+      'enterprise_is_restricted',
+      'two_factor_setup_required',
+      'not_allowed_token_type',
+      'messages_tab_disabled',
+      'team_not_found',
+      'ENOTFOUND',
+      'EAI_AGAIN',
+      'ECONNREFUSED',
       'HTTP 429',
     ])('retries a confirmed %s rejection once after recovery and a grant', async rejection => {
       vi.useFakeTimers()
@@ -236,7 +256,7 @@ describe('mention→reply flow contract', () => {
         if (rejection === 'HTTP 429') {
           return new Response(null, { status: 429, headers: { 'Retry-After': '2' } })
         }
-        return Response.json({ ok: false, error: rejection })
+        return failPost(rejection)
       })
       const failed = expect(deliver(event)).rejects.toThrow()
       await vi.runAllTimersAsync()
@@ -259,6 +279,22 @@ describe('mention→reply flow contract', () => {
       expect(inputs.count()).toBe(0)
       expect(executor.invocations).toEqual([])
     })
+
+    it.each(['ECONNRESET', 'ETIMEDOUT', 'internal_error', 'fatal_error', 'unknown_error'])(
+      'does not replay a refusal after an ambiguous %s failure',
+      async failure => {
+        let attempts = 0
+        const { deliver, inputs, executor } = wire(() => {
+          attempts++
+          return failPost(failure)
+        })
+        await expect(deliver(event)).rejects.toThrow()
+        await Promise.all([deliver(event), deliver(event)])
+        expect(attempts).toBe(1)
+        expect(inputs.count()).toBe(0)
+        expect(executor.invocations).toEqual([])
+      },
+    )
 
     it('never sends a second POST when Slack accepts a refusal but the response is lost', async () => {
       vi.useFakeTimers()
