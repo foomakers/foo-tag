@@ -174,14 +174,8 @@ async function prepareSandbox(deps: MentionPipelineDeps) {
   }
 }
 
-async function resolveCommands(
-  deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-  prompt: string,
-) {
+async function resolveCommands(deps: MentionPipelineDeps) {
   if (deps.commands) return deps.commands
-  const command = parseSkillCommand(prompt)
-  if (!event.userId || !command || command.kind === 'status') return undefined
   const sandbox = await prepareSandbox(deps)
   if (!sandbox) return undefined
   return {
@@ -205,41 +199,41 @@ async function routeCommand(
     repo: deps.config.channel.repo,
     registered: true,
   }
-  const commands = await resolveCommands(deps, event, prompt)
-  if (commands) {
-    return handleSkillCommand(
-      {
-        ...(deps.connectors ? { connectorState: deps.connectors.state } : {}),
-        ...commands,
-        timings: deps.timings,
-        activity: deps.activity,
-        ...(deps.connectors ? { connectors: deps.connectors } : {}),
-        inputs: deps.inputs,
-        publisher: deps.publisher,
-        botName: deps.config.slack.botName,
-        logger: deps.logger,
-      },
-      ctx,
-      prompt,
-    )
-  }
   const command = parseSkillCommand(prompt)
-  if (command === null) return false
-  // Unwired: no SkillSet/executor. status is answered; skills/run get a none-available notice.
+  if (!command) return false
   if (command.kind === 'status') {
-    await postStatus(
-      {
-        inputs: deps.inputs,
-        publisher: deps.publisher,
-        ...(deps.connectors ? { connectors: deps.connectors } : {}),
-      },
-      ctx,
-    )
-  } else {
-    const text =
-      command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    await postStatus(deps, ctx)
+    deps.activity?.answered(event.eventId)
+    return true
   }
+  const commands = await resolveCommands(deps)
+  if (!commands) {
+    const text =
+      command.kind === 'run'
+        ? presentSkillUnavailable(command.skill)
+        : deps.sandbox
+          ? presentError(deps.config.slack.botName)
+          : presentSkillList([])
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    return true
+  }
+  await handleSkillCommand(
+    {
+      ...(deps.connectors
+        ? { connectorState: deps.connectors.state, connectors: deps.connectors }
+        : {}),
+      ...commands,
+      timings: deps.timings,
+      activity: deps.activity,
+      inputs: deps.inputs,
+      publisher: deps.publisher,
+      botName: deps.config.slack.botName,
+      logger: deps.logger,
+    },
+    ctx,
+    prompt,
+  )
+  if (command.kind === 'list') deps.activity?.answered(event.eventId)
   return true
 }
 
@@ -309,11 +303,7 @@ async function processMention(
   threadTs: string,
 ): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await routeCommand(deps, event, threadTs, prompt)) {
-    const kind = parseSkillCommand(prompt)?.kind
-    if (kind === 'status' || kind === 'list') deps.activity?.answered(event.eventId)
-    return
-  }
+  if (await routeCommand(deps, event, threadTs, prompt)) return
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
