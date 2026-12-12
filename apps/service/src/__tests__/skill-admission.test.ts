@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { ConnectorStateStore } from '@learnn/connectors'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
@@ -86,6 +86,54 @@ it.each([false, true])(
     }
   },
 )
+
+it('r3-2 aborts timed-out triage and waits for settlement before the next mention', async () => {
+  const deps = setup()
+  const first = Promise.withResolvers<string>()
+  const signals: Array<AbortSignal | undefined> = []
+  const pipeline = {
+    ...deps,
+    ...(await startCommands(deps, { skills, executor: new FakeSkillExecutor() })),
+    inputs: new SqliteInputStore(deps.db),
+    backlog: new FakeGitHubBacklogApi({ issues: [] }),
+    anthropic: {
+      async complete(_prompt: string, signal?: AbortSignal) {
+        signals.push(signal)
+        if (signals.length === 1) return first.promise
+        return '{"verdict":"needs-sandbox","deferred":"second"}'
+      },
+    },
+  }
+  const release = Array.from({ length: 4 }, () => pipeline.tracker.begin('skill'))
+  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  const mentions = ['1', '2'].map(eventId =>
+    handleMention(
+      pipeline,
+      makeMentionEvent({ eventId, ts: eventId, text: '<@U_BOT> What is this?' }),
+    ),
+  )
+  try {
+    await tick()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(signals).toHaveLength(1)
+    expect(signals[0]?.aborted).toBe(true)
+    expect(pipeline.tracker.counts()).toEqual({ skill: 4, coordinator: 1 })
+    first.resolve('{"verdict":"answerable","confidence":"high"}')
+    await Promise.all(mentions)
+    expect(signals).toHaveLength(2)
+    expect(deps.publisher.replies.map(r => r.text)).toEqual([
+      expect.stringContaining("couldn't"),
+      expect.stringContaining('second'),
+    ])
+    expect(pipeline.tracker.counts().coordinator).toBe(0)
+  } finally {
+    first.resolve('')
+    await Promise.all(mentions)
+    vi.useRealTimers()
+    release.forEach(finish => finish())
+    deps.db.close()
+  }
+})
 
 it.each([
   ['different channel', { channelId: 'old-channel' }],
