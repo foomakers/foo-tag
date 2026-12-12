@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readCollaborativeRefinements } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Db } from '@learnn/shared'
 import type { SlackMessageEvent, ThreadReply } from '@learnn/slack'
@@ -17,6 +19,7 @@ const replies: ThreadReply[] = []
 const open = vi.fn(async () => 'anchor')
 const update = vi.fn()
 const sessions: unknown[] = []
+let onInput: (() => void) | undefined
 const commit = 'a'.repeat(40)
 const manifest = '.agents/skills/refine/SKILL.md'
 
@@ -47,15 +50,18 @@ async function transport(url: string, init?: RequestInit) {
   if (url.endsWith('/contents/' + manifest + '?ref=' + commit))
     return Response.json({
       encoding: 'base64',
-      content: Buffer.from('---\nname: refine\ndescription: refine a story\n---\n').toString(
-        'base64',
-      ),
+      content: Buffer.from(
+        '---\nname: refine\ndescription: refine a story\nconnectors: [github]\nlevels: [write]\n---\n',
+      ).toString('base64'),
     })
   if (url.endsWith('/agent_sessions')) {
     sessions.push(JSON.parse(String(init?.body)))
     return Response.json({ id: 'job-' + sessions.length })
   }
-  if (url.endsWith('/input')) return Response.json({})
+  if (url.endsWith('/input')) {
+    onInput?.()
+    return Response.json({})
+  }
   if (url.endsWith('/events'))
     return new Response(
       'data: {"type":"session.started"}\n' +
@@ -69,6 +75,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.resetModules()
   replies.length = sessions.length = 0
+  onInput = undefined
   for (const [key, value] of Object.entries({
     SLACK_BOT_TOKEN: 'x',
     SLACK_APP_TOKEN: 'x',
@@ -135,4 +142,53 @@ it('defers uncertain triage and refuses unknown skills without opening a session
   expect(sessions).toEqual([])
   expect(readTimings(db)).toEqual([])
   expect(replies).toHaveLength(2)
+})
+
+// The #29 writer records the target and body identity before forwarding the update.
+// Only the proxy-confirmed result supplies the issue link.
+function writerReceipt(state = 'succeeded', body = 'done', number = 7) {
+  const target = 'o/r#' + number
+  const hash = createHash('sha256')
+    .update('updateIssue:' + target + '::' + body)
+    .digest('hex')
+  db.prepare(
+    `INSERT INTO external_operations (connector, operation, idempotency_key, target, state, result)
+    VALUES ('github', 'updateIssue', ?, ?, ?, ?)`,
+  ).run(
+    'github:' + hash.slice(0, 32),
+    target,
+    state,
+    JSON.stringify({ number, url: 'https://github.com/o/r/issues/' + number }),
+  )
+}
+
+function installWriter() {
+  db.exec(`CREATE TABLE external_operations (id INTEGER PRIMARY KEY AUTOINCREMENT, connector TEXT,
+    operation TEXT, idempotency_key TEXT UNIQUE, target TEXT, state TEXT, result TEXT)`)
+}
+
+it('publishes the verified update in the originating workspace and counts the thread once', async () => {
+  installWriter()
+  await say('status')
+  onInput = () => writerReceipt()
+  await say('run refine: #7', 'E2', 'U2')
+  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(replies.at(-1)?.text).toContain('https://github.com/o/r/issues/7')
+  expect(db.prepare('SELECT verified FROM manifests WHERE run_id = ?').pluck().get('job-1')).toBe(1)
+  onInput = () => writerReceipt('succeeded', 'done', 8)
+  await say('run refine: #8', 'E3', 'U2')
+  expect(readCollaborativeRefinements(db)).toBe(1)
+})
+
+it('rejects stale, uncertain and unrelated tracker evidence for the same thread', async () => {
+  installWriter()
+  await say('status')
+  writerReceipt()
+  await say('run refine: #7', 'E2', 'U2')
+  onInput = () => writerReceipt('uncertain', 'done', 8)
+  await say('run refine: #8', 'E3', 'U2')
+  onInput = () => writerReceipt('succeeded', 'other body', 9)
+  await say('run refine: #9', 'E4', 'U2')
+  expect(readCollaborativeRefinements(db)).toBe(0)
+  expect(replies.map(r => r.text).join(' ')).not.toContain('github.com')
 })
