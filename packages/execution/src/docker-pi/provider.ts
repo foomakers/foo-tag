@@ -35,8 +35,7 @@ interface JobState {
   readonly adapter: PiRpcAdapter
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
-  status: SandboxJobStatus | undefined
-  terminal: boolean
+  result?: Promise<SandboxResult>
   stopping: boolean
   done: Promise<void>
 }
@@ -83,8 +82,6 @@ export class DockerPiSandboxProvider implements SandboxProvider {
       adapter,
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
-      status: undefined,
-      terminal: false,
       stopping: false,
       done: Promise.resolve(),
     }
@@ -104,7 +101,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
   async sendInput(jobId: string, input: string): Promise<void> {
     const state = this.require(jobId)
-    if (state.terminal || state.stopping) throw new Error(`job ${jobId} is not running`)
+    if (state.result || state.stopping) throw new Error(`job ${jobId} is not running`)
     state.adapter.prompt(input)
     state.events.push({ type: 'input-received', jobId, text: input })
   }
@@ -115,7 +112,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
   async stop(jobId: string): Promise<void> {
     const state = this.require(jobId)
-    if (state.terminal || state.stopping) throw new Error(`job ${jobId} is not running`)
+    if (state.result || state.stopping) throw new Error(`job ${jobId} is not running`)
     state.stopping = true
     try {
       state.adapter.abort()
@@ -130,59 +127,52 @@ export class DockerPiSandboxProvider implements SandboxProvider {
       }),
     ])
     clearTimeout(timer)
-    this.finish(jobId, state, 'stopped')
-    await this.reap(state)
+    await this.finish(jobId, state, 'stopped')
   }
 
   async result(jobId: string): Promise<SandboxResult> {
     const state = this.require(jobId)
-    if (!state.terminal) throw new Error(`job ${jobId} has no result yet`)
-    return { jobId, status: state.status ?? 'failed', output: state.outputs.join('') }
+    if (!state.result) throw new Error(`job ${jobId} has no result yet`)
+    return state.result
   }
 
   /** Single consumer of pi's stream: translation and ordering happen here. */
   private async pump(jobId: string, state: JobState): Promise<void> {
+    let status: SandboxJobStatus = 'failed'
     try {
       for await (const outcome of state.adapter.events()) {
-        if (state.terminal) break
-        if (outcome.type === 'output') {
-          state.outputs.push(outcome.text)
-          state.events.push({ type: 'output', jobId, text: outcome.text })
-        } else if (outcome.type === 'settled') {
-          this.finish(
-            jobId,
-            state,
-            state.stopping ? 'stopped' : outcome.aborted ? 'failed' : 'completed',
-          )
-        } else {
-          this.finish(jobId, state, state.stopping ? 'stopped' : 'failed')
+        if (state.result) break
+        if (outcome.type !== 'output') {
+          if (outcome.type === 'settled' && !outcome.aborted) status = 'completed'
+          break
         }
+        state.outputs.push(outcome.text)
+        state.events.push({ type: 'output', jobId, text: outcome.text })
       }
     } catch {
-      // stream break: handled as failure below
-    } finally {
-      this.finish(jobId, state, state.stopping ? 'stopped' : 'failed')
-      await this.reap(state)
+      status = 'failed'
     }
+    await this.finish(jobId, state, state.stopping ? 'stopped' : status)
   }
 
-  /** Terminal transition: exactly once; closes the event stream. */
-  private finish(jobId: string, state: JobState, status: SandboxJobStatus): void {
-    if (state.terminal) return
-    state.terminal = true
-    state.status = status
-    if (status === 'stopped') state.events.push({ type: 'stopped', jobId })
-    if (status === 'completed') state.events.push({ type: 'completed', jobId })
-    state.events.end()
+  /** A forced stop and the stream share teardown. Completion releases a scheduler slot. */
+  private finish(jobId: string, state: JobState, status: SandboxJobStatus): Promise<SandboxResult> {
+    state.result ??= this.reap(state).then(() => {
+      if (status === 'stopped' || status === 'completed') state.events.push({ type: status, jobId })
+      state.events.end()
+      return { jobId, status, output: state.outputs.join('') }
+    })
+    return state.result
   }
 
   private async reap(state: JobState): Promise<void> {
-    state.adapter.close()
     try {
-      await this.deps.lifecycle.stop(state.containerId)
-    } finally {
-      await state.dispose()
+      state.adapter.close()
+    } catch {
+      // A broken stdio pipe must not prevent container removal.
     }
+    await this.deps.lifecycle.stop(state.containerId)
+    await state.dispose()
   }
 
   private require(jobId: string): JobState {

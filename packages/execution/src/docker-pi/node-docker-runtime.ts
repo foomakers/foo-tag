@@ -92,6 +92,11 @@ export class NodeDockerRuntime implements DockerRuntime {
   }
 
   async remove(id: string): Promise<void> {
-    await this.exec(['rm', '--force', id])
+    try {
+      await this.exec(['rm', '--force', id])
+    } catch (error) {
+      if (!(error instanceof Error && error.message.endsWith(`No such container: ${id}`)))
+        throw error
+    }
   }
 }
