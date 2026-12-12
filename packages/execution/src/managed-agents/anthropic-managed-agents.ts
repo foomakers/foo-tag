@@ -200,26 +200,34 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     return this.decode(response.body, failure)
   }
 
+  private async historyPage(path: string): Promise<unknown> {
+    try {
+      const response = await this.request(path, { method: 'GET', headers: this.headers })
+      return await response.json()
+    } catch {
+      // Startup errors reach Slack. Keep the request URL and response body private.
+      throw new ManagedAgentsSessionError('could not read session history')
+    }
+  }
+
   private async setupFailure(sessionId: string): Promise<ManagedAgentsEvent | null> {
     const path = eventsPath(sessionId)
     const query = new URLSearchParams({ 'types[]': 'session.error' })
+    const seen = new Set<string>()
     for (;;) {
-      const response = await this.request(`${path}?${query}`, {
-        method: 'GET',
-        headers: this.headers,
-      })
-      const page = await response.json()
+      const page = await this.historyPage(`${path}?${query}`)
       const data = field(page, 'data')
       if (!Array.isArray(data)) throw new ManagedAgentsSessionError('invalid session history')
       for (const raw of data) {
-        const event = toManagedAgentsEvent(raw)
-        if (event?.type === 'failed') return event
+        const failure = historyError(raw)
+        if (failure) return failure
       }
       const next = field(page, 'next_page')
       if (next === null) return null
-      if (typeof next !== 'string' || !next || next === query.get('page')) {
+      if (typeof next !== 'string' || !next || seen.has(next)) {
         throw new ManagedAgentsSessionError('invalid session history cursor')
       }
+      seen.add(next)
       query.set('page', next)
     }
   }
@@ -255,6 +263,21 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     }
     return response
   }
+}
+
+function historyError(raw: unknown): ManagedAgentsEvent | null {
+  // Unlike the live stream, filtered history must contain only session errors.
+  const error = field(raw, 'error')
+  const type = field(error, 'type')
+  if (
+    field(raw, 'type') !== 'session.error' ||
+    typeof type !== 'string' ||
+    !type ||
+    type.trim() !== type
+  ) {
+    throw new ManagedAgentsSessionError('invalid session history entry')
+  }
+  return sessionError(error)
 }
 
 function eventsPath(sessionId: string): string {
