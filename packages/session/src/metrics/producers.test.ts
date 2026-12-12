@@ -139,3 +139,42 @@ it.each([
   expect(readPilotActivity(db)).toMatchObject({ mentions, answers })
   db.close()
 })
+
+it.each(['open', 'update'])(
+  'counts completed jobs when Slack rejects progress %s',
+  async failure => {
+    const db = openTestDb()
+    const provider = new InMemoryFakeSandboxProvider()
+    const activity = new PilotActivity(db)
+    const timings = new SessionTimings(db, () => 100)
+    let opens = 0
+    const progress = {
+      open: async () => {
+        opens++
+        if (failure === 'open') throw new Error('Slack post rejected')
+        return 'anchor'
+      },
+      update: async () => {
+        throw new Error('Slack edit rejected')
+      },
+    }
+    const opened = await openSandboxConversation(
+      { provider, activity, timings, progress, logger: recordingLogger().logger },
+      { repo: 'repo', channelId: 'C', prompt: 'work' },
+      { channelId: 'C', threadTs: 'root' },
+    )
+    if (!opened.ok) throw new Error('expected an open conversation')
+    const { conversation } = opened
+    await conversation.send('one')
+    await conversation.send('two')
+    await provider.complete(conversation.jobId)
+    const outcome = await conversation.done.catch((error: unknown) => error)
+    expect(readPilotActivity(db).jobs).toBe(1)
+    expect(opens).toBe(1)
+    expect(readTimings(db).filter(t => t.kind === 'progress')).toHaveLength(
+      failure === 'open' ? 0 : 1,
+    )
+    expect(outcome).toBeUndefined()
+    db.close()
+  },
+)
