@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, it, expect, onTestFinished } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
-import { createLogger } from '@learnn/shared'
+import { createLogger, openDb } from '@learnn/shared'
 import {
   SqliteInputStore,
   SqlitePendingInputs,
@@ -470,6 +473,74 @@ describe('r8-11 serializes thread transitions', () => {
     expect(provider.startedChannels).toHaveLength(1)
   })
 })
+
+function sharedQueue() {
+  const dir = mkdtempSync(join(tmpdir(), 'stop-resume-'))
+  const path = join(dir, 'queue.db')
+  const db = openDb(path)
+  const writer = openDb(path)
+  db.pragma('busy_timeout = 0')
+  onTestFinished(() => {
+    writer.close()
+    db.close()
+    rmSync(dir, { recursive: true })
+  })
+  return { pending: new SqlitePendingInputs(db), writer }
+}
+
+it.each(['stop', 'failed close', 'queue failure'])(
+  'r11-28 tracks the reopened session under a SQLite writer lock on %s',
+  async scenario => {
+    const { producer, pipeline, provider, jobs, execution, publisher } = setup()
+    const { pending, writer } = sharedQueue()
+    const deps = { ...producer, pending }
+    const thread = '327.1'
+    const first = await start(deps, thread)
+    pending.append(first, 'keep')
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, '<@U_BOT> resume')
+    const opened = Promise.withResolvers<string>()
+    const release = Promise.withResolvers<void>()
+    const open = provider.startJob.bind(provider)
+    provider.startJob = async req => {
+      const job = await open(req)
+      opened.resolve(job.jobId)
+      await release.promise
+      return job
+    }
+    const reopening = openSandboxConversation(deps, request, targetFor(thread))
+    const second = await opened.promise
+    const close = provider.stop.bind(provider)
+    if (scenario === 'failed close') {
+      provider.stop = async () => {
+        throw new Error('offline')
+      }
+    }
+    if (scenario !== 'queue failure') await say(pipeline, thread, '<@U_BOT> stop')
+    writer.exec('BEGIN IMMEDIATE')
+    release.resolve()
+    await reopening
+    writer.exec('ROLLBACK')
+
+    expect(jobs.get(thread)?.jobId).toBe(second)
+    expect(await execution.isCapabilityValid(`run-${second}`)).toBe(false)
+    if (scenario === 'failed close') {
+      expect(jobs.get(thread)?.stopPending).toBe(true)
+      await say(pipeline, thread, '<@U_BOT> resume')
+      expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
+      provider.stop = close
+      await say(pipeline, thread, '<@U_BOT> stop')
+    }
+    await expect(provider.sendInput(second, 'late')).rejects.toThrow('not running')
+    if (scenario !== 'queue failure') {
+      expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+      await say(pipeline, thread, '<@U_BOT> resume')
+    }
+    const third = await start(deps, thread)
+    await provider.complete(third)
+    expect((await provider.result(third)).output).toBe('echo: keep')
+  },
+)
 
 it('r10-25 preserves distinct identical queued inputs when the first acknowledgement is late', async () => {
   const { producer, pipeline, provider, jobs } = setup()
