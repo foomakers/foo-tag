@@ -13,6 +13,8 @@ export interface InputCandidate {
   eventTs?: string
   /** Slack message ts: the target of an edit or deletion. */
   messageTs?: string
+  /** The attachment notice is still due, even if another event resumes delivery. */
+  attachmentNoticePending?: boolean
 }
 
 /** Identifies one registered input. */
@@ -74,6 +76,8 @@ export interface InputStore {
   /** Pending or leased → delete. Consumed or completed → revoke and keep for audit. */
   remove(key: MessageKey): RemoveOutcome
   register(input: InputCandidate): RegisterResult
+  /** Claim the notice once across immediate and queued delivery. */
+  takeAttachmentNotice(input: InputKey): boolean
   findByMessageTs(key: MessageKey): InputCandidate | undefined
   /** A conversation's registered inputs in send order (event ts, then event_id), bounded to the most recent `limit`. */
   readConversation(query: ConversationQuery): InputCandidate[]
@@ -104,9 +108,11 @@ export type Row = {
   author_id: string | null
   event_ts: string
   message_ts: string | null
+  attachment_notice_pending: number
 }
 
-const COLS = 'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts'
+const COLS =
+  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending'
 
 export const toCandidate = (r: Row): InputCandidate => ({
   teamId: r.team_id,
@@ -117,6 +123,7 @@ export const toCandidate = (r: Row): InputCandidate => ({
   ...(r.author_id === null ? {} : { authorId: r.author_id }),
   ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
   ...(r.message_ts === null ? {} : { messageTs: r.message_ts }),
+  ...(r.attachment_notice_pending && { attachmentNoticePending: true }),
 })
 
 /** Registers mention inputs, collapsing Slack retries via the idempotency key. */
@@ -132,6 +139,7 @@ export class SqliteInputStore implements InputStore {
       'author_id TEXT',
       "event_ts TEXT NOT NULL DEFAULT ''",
       'message_ts TEXT',
+      'attachment_notice_pending INTEGER NOT NULL DEFAULT 0',
       "state TEXT NOT NULL DEFAULT 'pending'",
       'prior_text TEXT',
       'edited_ts TEXT',
@@ -282,7 +290,7 @@ export class SqliteInputStore implements InputStore {
 
   register(input: InputCandidate): RegisterResult {
     const result = this.db
-      .prepare(`INSERT OR IGNORE INTO inputs (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(`INSERT OR IGNORE INTO inputs (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         input.teamId,
         input.channelId,
@@ -292,10 +300,21 @@ export class SqliteInputStore implements InputStore {
         input.authorId ?? null,
         input.eventTs ?? '',
         input.messageTs ?? input.eventTs ?? null,
+        Number(input.attachmentNoticePending ?? false),
       )
     return result.changes === 1
       ? { isNew: true, inputId: Number(result.lastInsertRowid) }
       : { isNew: false }
+  }
+
+  takeAttachmentNotice(input: InputKey): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE inputs SET attachment_notice_pending = 0
+         WHERE team_id = ? AND channel_id = ? AND event_id = ? AND attachment_notice_pending = 1`,
+      )
+      .run(input.teamId, input.channelId, input.eventId)
+    return result.changes === 1
   }
 
   readConversation(q: ConversationQuery): InputCandidate[] {

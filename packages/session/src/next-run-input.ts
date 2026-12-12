@@ -43,8 +43,7 @@ export class ThreadRuns implements ActiveRuns {
             userId: input.authorId ?? '',
             ts: input.messageTs ?? '',
             text: input.text,
-            ...(input.eventId === event.eventId &&
-              event.hasAttachments && { hasAttachments: true }),
+            ...(input.attachmentNoticePending && { hasAttachments: true }),
           })
         } catch (error) {
           failures.push(error)

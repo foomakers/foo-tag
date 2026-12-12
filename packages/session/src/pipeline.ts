@@ -242,6 +242,7 @@ export async function handleMention(
     authorId: event.userId,
     eventTs: event.ts,
     messageTs: event.ts,
+    attachmentNoticePending: !!event.hasAttachments,
   })
   if (!registered.isNew) return
   await routeInput(deps, event, registered.inputId)
@@ -298,7 +299,7 @@ async function deliverCommand(
     const requeued = runs.pending.release(event)
     if (!runs.activeJobId(channelId, threadTs, teamId)) {
       // The original run stopped at this lease. Resume even if the command was consumed.
-      await runs.drain({ ...event, hasAttachments: false }, jobId, next => deliver(deps, next))
+      await runs.drain(event, jobId, next => deliver(deps, next))
     } else {
       announce = requeued && runs.pending.listPending(jobId).length === 1
     }
@@ -312,6 +313,7 @@ async function notifyAttachments(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
 ): Promise<void> {
+  if (!deps.inputs.takeAttachmentNotice(event)) return
   await deps.publisher.publishInThread({
     channelId: event.channelId,
     threadTs: replyThreadTs(event),
