@@ -10,7 +10,7 @@ import {
 } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
 import type { PendingInputs } from '@learnn/collaboration'
-import { deliverInput, inputsForRun } from './next-run-input.js'
+import { deliverInput, inputsForRun, previousQueueId } from './next-run-input.js'
 import {
   beginStart,
   endStart,
@@ -69,11 +69,20 @@ export async function startSandboxRun(
     return opened
   }
   const { jobId } = opened
-  const inputs = inputsForRun(ctx, request.channelId, skill?.input)
-  const job = registerRun(ctx, jobId, skill?.grants ?? [], !!starting.stop)
+  const { grants = [], input } = skill ?? {}
+  const job = registerRun(ctx, jobId, grants, !!starting.stop)
   if (starting.stop) await starting.stop(job)
   else if (job.blocks.length) await finishSandboxRun(ctx, jobId, provider)
-  else return { jobId, cancelled: !(await sendStartupInputs(provider, ctx, jobId, inputs)) }
+  else {
+    let inputs: ReturnType<typeof inputsForRun>
+    try {
+      inputs = inputsForRun(ctx, request.channelId, input)
+    } catch {
+      await finishSandboxRun(ctx, jobId, provider, true)
+      return { jobId, cancelled: true }
+    }
+    return { jobId, cancelled: !(await sendStartupInputs(provider, ctx, jobId, inputs)) }
+  }
   return { jobId, cancelled: true }
 }
 
@@ -103,13 +112,16 @@ function registerRun(
   stopping: boolean,
 ): JobState {
   const runId = `run-${jobId}`
-  const current = jobs?.get(threadTs) ?? { blocks: [], queuedInputs: [] }
+  const current = jobs?.get(threadTs)
+  const legacyQueueId = previousQueueId(current)
+  const { blocks, queuedInputs } = current ?? { blocks: [], queuedInputs: [] }
   const job: JobState = {
     status: 'open',
-    blocks: current.blocks,
+    blocks,
     stopPending: false,
     activeRunId: runId,
-    queuedInputs: current.queuedInputs,
+    queuedInputs,
+    ...(legacyQueueId && { legacyQueueId }),
     jobId,
   }
   const registered = stopping ? withManualStop(job, true) : job

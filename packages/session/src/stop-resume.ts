@@ -22,6 +22,8 @@ export interface JobState {
   readonly queuedInputs: readonly string[]
   /** The sandbox provider job this thread runs; the target of a provider stop. */
   readonly jobId?: string
+  /** Previous provider queue until its inputs move to the thread FIFO. */
+  readonly legacyQueueId?: string
   /** Revoked or withheld, but the provider has yet to confirm close. */
   readonly stopPending?: boolean
 }

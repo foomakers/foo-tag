@@ -1,8 +1,12 @@
 import type { PendingInputs } from '@learnn/collaboration'
 import type { RunContext } from './sandbox-run.js'
+import type { JobState } from './stop-resume.js'
 
 /** A Slack thread outlives every provider session opened for it. */
 export const queueKey = (channelId: string, threadTs: string) => `${channelId}:${threadTs}`
+
+export const previousQueueId = (job: JobState | null | undefined) =>
+  job?.legacyQueueId ?? job?.jobId
 
 interface RunInput {
   id?: number
@@ -10,14 +14,21 @@ interface RunInput {
   acknowledge?(): void
 }
 
-export function inputsForRun(
-  { jobs, pending, threadTs }: RunContext,
-  channelId: string,
-  initial?: string,
-): RunInput[] {
+function pendingForRun({ jobs, pending, threadTs }: RunContext, channelId: string): RunInput[] {
+  if (!pending) return []
+  const key = queueKey(channelId, threadTs)
   const job = jobs?.get(threadTs)
-  const rows: RunInput[] = pending?.forDelivery(queueKey(channelId, threadTs), job?.jobId) ?? []
-  for (const text of job?.queuedInputs ?? []) {
+  if (!job?.legacyQueueId) return pending.forDelivery(key)
+  const { legacyQueueId, ...migrated } = job
+  const rows = pending.forDelivery(key, legacyQueueId)
+  jobs?.set(threadTs, migrated)
+  return rows
+}
+
+export function inputsForRun(ctx: RunContext, channelId: string, initial?: string): RunInput[] {
+  const { jobs, threadTs } = ctx
+  const rows = pendingForRun(ctx, channelId)
+  for (const text of jobs?.get(threadTs)?.queuedInputs ?? []) {
     rows.push({
       text,
       acknowledge() {
