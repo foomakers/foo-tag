@@ -21,6 +21,7 @@ import {
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
+  type ThreadCommand,
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
 import {
@@ -102,39 +103,28 @@ function resumeReply(outcome: ReturnType<typeof resumeJob>['outcome']): string {
   }
 }
 
-/**
- * Dispatch a thread `stop`/`resume` command from the production pipeline: parse,
- * authorize by Slack user id, then drive session stop/resume with execution's
- * revoke (fail-closed, revoke-first) and post the outcome confirmation. Returns
- * true when the message was a command (handled here, triage bypassed); false
- * when it is not a command or the stop/resume deps are not wired.
- */
+/** Slack has already deduplicated the raw command. Never add it to model history. */
 async function dispatchThreadCommand(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
-  prompt: string,
+  command: ThreadCommand,
   threadTs: string,
-): Promise<boolean> {
-  const command = parseThreadCommand(prompt)
-  if (command === null) return false
+): Promise<void> {
   const { jobs, execution, commandAllowlist } = deps
-  if (jobs === undefined || execution === undefined || commandAllowlist === undefined) return false
-
   const post = (text: string): Promise<void> =>
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 
   // Authorize first: an unauthorized command is side-effect-free (no revoke, no state change).
-  if (!isCommandAuthorized(event.userId, commandAllowlist)) {
-    await post(presentUnauthorizedCommand())
-    return true
+  if (!isCommandAuthorized(event.userId, commandAllowlist ?? deps.config.commandAllowlist)) {
+    return post(presentUnauthorizedCommand())
   }
+  if (!jobs || !execution) return post(presentError(deps.config.slack.botName))
 
   const ctx: CommandCtx = { jobs, execution, threadTs, post }
   await serializeCommand(jobs, threadTs, () => {
     const job = jobs.get(threadTs)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
   })
-  return true
 }
 
 interface CommandCtx {
@@ -267,6 +257,8 @@ function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: stri
   const prior = deps.inputs
     .readConversation({ ...conv, beforeEventId: conv.eventId, limit: Number.MAX_SAFE_INTEGER })
     .filter(i => sentBefore(i, conv))
+    // Earlier versions stored thread controls as inputs.
+    .filter(i => parseThreadCommand(stripMention(i.text, deps.config.slack.botUserId)) === null)
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
   if (prior.length === 0) return prompt
@@ -361,12 +353,7 @@ async function routeCommand(
   return true
 }
 
-/**
- * The mention→triage→reply pipeline: bound-channel gate, input registration
- * (dedup collapses a retry), model-based triage, then route to the existing
- * answer path or a "sandbox needed" deferral. No external write, no sandbox is
- * ever created here (AC-4); deterministic commands bypass triage (AC-3).
- */
+/** Handle thread controls separately from inputs that enter conversation history. */
 export async function handleMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
@@ -374,6 +361,9 @@ export async function handleMention(
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (isNote(event.text, deps.config.slack.botUserId)) return
   const threadTs = replyThreadTs(event)
+  const prompt = stripMention(event.text, deps.config.slack.botUserId)
+  const command = parseThreadCommand(prompt)
+  if (command) return dispatchThreadCommand(deps, event, command, threadTs)
   const { isNew } = deps.inputs.register({
     teamId: event.teamId,
     channelId: event.channelId,
@@ -392,7 +382,7 @@ export async function handleMention(
       text: presentAttachmentsIgnored(),
     })
   }
-  await processMention(deps, event, threadTs)
+  await processMention(deps, event, threadTs, prompt)
   deps.inputs.consume(event)
   deps.inputs.complete(event)
 }
@@ -401,9 +391,8 @@ async function processMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
   threadTs: string,
+  prompt: string,
 ): Promise<void> {
-  const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await dispatchThreadCommand(deps, event, prompt, threadTs)) return
   if (await routeCommand(deps, event, threadTs, prompt)) return
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
