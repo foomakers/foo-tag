@@ -78,6 +78,7 @@ const routes: string[] = []
 const interrupts: string[] = []
 const messages: string[] = []
 let history: unknown[] = []
+const streamHolds: Promise<void>[] = []
 let failingRoute = ''
 
 function sessionResponse(url: string, init: RequestInit = {}) {
@@ -114,12 +115,20 @@ function eventStream() {
     { type: 'agent.message', content: [{ type: 'text', text: output }] },
     { type: 'session.status_idle', stop_reason: { type: 'end_turn' } },
   ]
-  return new Response(
-    frames
-      .map(event => 'event: ' + event.type + '\r\ndata: ' + JSON.stringify(event) + '\r\n\r\n')
-      .join(''),
-    { headers: { 'Content-Type': 'text/event-stream' } },
-  )
+  const hold = streamHolds.shift()
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      if (hold) await hold
+      for (const frame of frames)
+        controller.enqueue(
+          new TextEncoder().encode(
+            'event: ' + frame.type + '\r\ndata: ' + JSON.stringify(frame) + '\r\n\r\n',
+          ),
+        )
+      controller.close()
+    },
+  })
+  return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
 beforeEach(async () => {
@@ -127,6 +136,7 @@ beforeEach(async () => {
   vi.resetModules()
   replies.length = sessions.length = routes.length = messages.length = 0
   history = []
+  streamHolds.length = 0
   failingRoute = ''
   interrupts.length = 0
   output = 'done'
@@ -169,7 +179,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function say(text: string, eventId = 'E1', userId = 'U1') {
+function say(text: string, eventId = 'E1', userId = 'U1', threadTs = '1700000000.0') {
   return dispatch({
     eventId,
     teamId: 'T1',
@@ -177,7 +187,7 @@ function say(text: string, eventId = 'E1', userId = 'U1') {
     userId,
     text: '<@UB> ' + text,
     ts: '1700000000.1',
-    threadTs: '1700000000.0',
+    threadTs,
   })
 }
 
@@ -368,4 +378,22 @@ it('counts only successful skill listings, including a real empty tree', async (
   expect(replies[2]?.text).toContain('refine')
   expect(readPilotActivity(db)).toMatchObject({ mentions: 3, answers: 2 })
   expect(sessions).toEqual([])
+})
+
+it('credits only the originating run when identical refinements overlap across threads', async () => {
+  const other = '1700000001.0'
+  await say('status')
+  await say('status', 'E2', 'U1', other)
+  output = proposal
+  const hold = Promise.withResolvers<void>()
+  streamHolds.push(hold.promise)
+  const slow = say('run refine: #7', 'E3', 'U2')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(sessions).toHaveLength(1)
+  await say('run refine: #7', 'E4', 'U2', other)
+  hold.resolve()
+  await slow
+  expect(patches).toHaveLength(1)
+  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(replies.filter(r => r.text.includes('github.com')).map(r => r.threadTs)).toEqual([other])
 })
