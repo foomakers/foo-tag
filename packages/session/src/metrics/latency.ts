@@ -1,4 +1,4 @@
-import { tableColumns, type Db } from '@learnn/shared'
+import { tableColumns, type Db, type Logger } from '@learnn/shared'
 
 export type TimingKind = 'reaction' | 'progress' | 'ready'
 export interface TimingSample {
@@ -10,6 +10,7 @@ export class SessionTimings {
   constructor(
     private readonly db: Db,
     readonly now: () => number = Date.now,
+    private readonly logger?: Logger,
   ) {
     db.exec(`CREATE TABLE IF NOT EXISTS session_timings (
       correlation TEXT NOT NULL, kind TEXT NOT NULL, started_ms INTEGER NOT NULL,
@@ -19,12 +20,19 @@ export class SessionTimings {
   capture(correlation: string, kind: TimingKind, startedMs: number): void {
     const observedMs = this.now()
     if (!Number.isSafeInteger(startedMs) || startedMs <= 0 || observedMs < startedMs) return
-    this.db
-      .prepare(
-        `INSERT INTO session_timings VALUES (?, ?, ?, ?)
-      ON CONFLICT(correlation, kind) DO NOTHING`,
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO session_timings (correlation, kind, started_ms, observed_ms)
+          VALUES (?, ?, ?, ?) ON CONFLICT(correlation, kind) DO NOTHING`,
+        )
+        .run(correlation, kind, startedMs, observedMs)
+    } catch {
+      this.logger?.warn(
+        { event: 'pilot.timing.unavailable', kind },
+        'pilot timing could not be recorded',
       )
-      .run(correlation, kind, startedMs, observedMs)
+    }
   }
 }
 

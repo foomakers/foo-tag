@@ -14,11 +14,11 @@ export class PilotActivity {
   }
 
   completeJob(jobId: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO pilot_jobs VALUES (?)').run(jobId)
+    this.insert('INSERT OR IGNORE INTO pilot_jobs (job_id) VALUES (?)', jobId)
   }
 
   useSkill(repo: string, skill: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO pilot_skills VALUES (?, ?)').run(repo, skill)
+    this.insert('INSERT OR IGNORE INTO pilot_skills (repo, skill) VALUES (?, ?)', repo, skill)
   }
 
   mention(eventId: string): void {
