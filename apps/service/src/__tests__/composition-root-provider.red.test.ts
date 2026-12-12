@@ -405,6 +405,32 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     },
   )
 
+  it('r10-27 counts stopped inputs once alongside unprocessed mentions until delivery', async () => {
+    const { dispatch, deps } = await boot()
+    const { jobs } = wired(deps)
+    h.callThrough = true
+    const first = dispatch(say('run refine: first', 'Ev-first'))
+    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+    await dispatch(say('one', 'Ev-one'))
+    await dispatch(say('two', 'Ev-two'))
+    await dispatch(say('stop', 'Ev-stop'))
+    await first
+    await dispatch(say('status', 'Ev-status'))
+    expect(h.replies.at(-1)).toContain('Pending inputs: 2')
+    deps.inputs.register({ ...say('pending', 'Ev-pending'), threadTs: '700.1' })
+    deps.pending!.append('C_LEARNN_TAG:another', 'unrelated')
+    await dispatch(say('status', 'Ev-again'))
+    expect(h.replies.at(-1)).toContain('Pending inputs: 3')
+
+    await dispatch(say('resume', 'Ev-resume'))
+    const second = dispatch(say('run refine: next', 'Ev-next'))
+    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+    h.sdk!.completeSession(jobs.get('700.1')!.jobId!)
+    await second
+    await dispatch(say('status', 'Ev-after'))
+    expect(h.replies.at(-1)).toContain('Pending inputs: 1')
+  })
+
   it('r9-16 keeps a disconnected live session stoppable if close fails', async () => {
     const { dispatch, deps } = await boot()
     const { jobs, execution } = wired(deps)

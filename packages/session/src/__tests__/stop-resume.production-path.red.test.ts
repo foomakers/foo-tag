@@ -508,6 +508,31 @@ it('r10-25 preserves distinct identical queued inputs when the first acknowledge
   expect(jobs.get(thread)?.queuedInputs).toEqual([])
 })
 
+it('r10-27 counts each input once while its queue notice is in flight', async () => {
+  const { producer, pipeline, publisher, jobs } = setup()
+  const thread = '326.1'
+  const pending = new SqlitePendingInputs(openTestDb())
+  const jobId = await start(producer, thread)
+  const deps = { ...pipeline, pending }
+  jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['memory'] })
+  pending.append(jobId, 'legacy')
+  const notice = Promise.withResolvers<void>()
+  const publish = publisher.publishInThread.bind(publisher)
+  publisher.publishInThread = () => notice.promise
+  const queued = say(deps, thread, '<@U_BOT> first')
+  publisher.publishInThread = publish
+  await say(deps, thread, '<@U_BOT> second')
+  await say(deps, thread, '<@U_BOT> status')
+  const during = publisher.replies.at(-1)?.text
+  notice.resolve()
+  await queued
+  await say(deps, thread, '<@U_BOT> stop')
+  await say(deps, thread, '<@U_BOT> status')
+  expect(during).toContain('Pending inputs: 4')
+  expect(publisher.replies.at(-1)?.text).toContain('Pending inputs: 4')
+  expect(pending.listPending(jobId)).toEqual(['legacy'])
+})
+
 it('r9-23 only clears inputs accepted by the provider', async () => {
   const { producer, pipeline, provider, jobs } = setup()
   const thread = '321.1'
