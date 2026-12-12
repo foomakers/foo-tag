@@ -17,6 +17,10 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
+   Set `COMMAND_ALLOWLIST` to the comma-separated Slack member IDs allowed to issue `stop` and
+   `resume` in the bound channel. For example, use `COMMAND_ALLOWLIST=U012ABC3456,U078DEF9012`.
+   Copy each member ID from their Slack profile. Spaces around IDs and empty entries are ignored.
+   **An unset or empty list denies both commands to everyone.** Restart the service after changes.
 6. **Sandbox provider**: set `SANDBOX_PROVIDER` to `managed-agents` (default) or `docker-pi`
    (ADR-004). For `managed-agents`, ensure the credential-proxy tunnel is up (#55) and point
    `CREDENTIAL_PROXY_SOCKET` at its socket.
