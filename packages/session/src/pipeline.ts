@@ -44,6 +44,7 @@ import {
   resumeJob,
   startingRun,
   serializeCommand,
+  serializeReply,
   withManualStop,
   type JobState,
   type StartingRun,
@@ -116,11 +117,12 @@ async function dispatchThreadCommand(
   threadTs: string,
 ): Promise<void> {
   const { jobs, execution } = deps
-  const post = (text: string): Promise<void> =>
+  const publish = (text: string): Promise<void> =>
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 
-  if (!jobs || !execution) return post(presentError(deps.config.slack.botName))
+  if (!jobs || !execution) return publish(presentError(deps.config.slack.botName))
 
+  const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
   const ctx: CommandCtx = { jobs, execution, threadTs, post }
   const reply = await serializeCommand(jobs, threadTs, () => {
     const job = jobs.get(threadTs)

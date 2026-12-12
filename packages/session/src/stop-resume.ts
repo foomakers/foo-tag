@@ -124,32 +124,34 @@ export function startingRun(jobs: object, threadTs: string): StartingRun | undef
   return starting.get(jobs)?.get(threadTs)
 }
 
-const commands = new WeakMap<object, Map<string, Promise<unknown>>>()
-
-/** Serialize state transitions. Slack posts and provider streams stay outside the queue. */
-export async function serializeCommand<T>(
-  jobs: object,
-  threadTs: string,
-  apply: () => T | Promise<T>,
-): Promise<T> {
-  const queue = commands.get(jobs) ?? new Map<string, Promise<unknown>>()
-  commands.set(jobs, queue)
-  const previous = queue.get(threadTs) ?? Promise.resolve()
-  const next = previous.then(apply, apply)
-  queue.set(threadTs, next)
-  try {
-    return await next
-  } finally {
-    if (queue.get(threadTs) === next) queue.delete(threadTs)
+function threadQueue() {
+  const pending = new WeakMap<object, Map<string, Promise<unknown>>>()
+  async function enqueue<T>(jobs: object, threadTs: string, apply: () => T | Promise<T>) {
+    const queue = pending.get(jobs) ?? new Map<string, Promise<unknown>>()
+    pending.set(jobs, queue)
+    const previous = queue.get(threadTs) ?? Promise.resolve()
+    const next = previous.then(apply, apply)
+    queue.set(threadTs, next)
+    try {
+      return await next
+    } finally {
+      if (queue.get(threadTs) === next) queue.delete(threadTs)
+    }
   }
+  return { pending, enqueue }
 }
 
+// Keep replies in command order without making revocation wait for Slack.
+const commands = threadQueue()
+export const serializeCommand = commands.enqueue
+export const serializeReply = threadQueue().enqueue
+
 export function commandPending(jobs: object | undefined, threadTs: string): boolean {
-  return jobs !== undefined && (commands.get(jobs)?.has(threadTs) ?? false)
+  return jobs !== undefined && (commands.pending.get(jobs)?.has(threadTs) ?? false)
 }
 
 /** Recheck state even if a command failed. Never hold the queue for input. */
 export async function waitForCommands(jobs: object | undefined, threadTs: string): Promise<void> {
-  const queue = jobs && commands.get(jobs)
+  const queue = jobs && commands.pending.get(jobs)
   while (queue?.has(threadTs)) await queue.get(threadTs)?.catch(() => undefined)
 }
