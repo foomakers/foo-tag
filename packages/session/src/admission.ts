@@ -35,6 +35,8 @@ export interface AdmissionDeps<P> {
     fromQueue: boolean,
     committed?: Promise<boolean>,
   ) => Promise<void>
+  /** Report a capacity refusal to a caller that already received a queue position. */
+  readonly onRefused?: (payload: P) => Promise<void>
   readonly logger?: Logger
   readonly cap?: number
 }
@@ -70,11 +72,7 @@ export class Admission<P> {
   }
 
   submit(job: AdmissionJob<P>): AdmissionOutcome {
-    const { resources, limits } = this.deps
-    const free = resources()
-    if (free.freeDiskBytes < limits.minDiskBytes || free.freeMemoryBytes < limits.minMemoryBytes) {
-      return { kind: 'refused' }
-    }
+    if (!this.hasResources()) return { kind: 'refused' }
     if (job.kind === 'coordinator' || (this.queuedCount() === 0 && this.hasSlot())) {
       return { kind: 'started', done: this.launch(job, this.deps.tracker.begin(job.kind)) }
     }
@@ -123,7 +121,9 @@ export class Admission<P> {
         // SQLite finishes synchronously. A throw (including COMMIT failure)
         // leaves committed false when the executor resumes on the next turn.
         const ready = Promise.resolve().then(() => committed)
-        const done = this.launch(job, tracker.begin('skill'), ready)
+        const done = this.hasResources()
+          ? this.launch(job, tracker.begin('skill'), ready)
+          : ready.then(ok => (ok ? this.refuse(job) : undefined))
         done.catch((err: unknown) => {
           const logger = this.deps.logger ?? createLogger()
           logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
@@ -155,6 +155,20 @@ export class Admission<P> {
 
   private hasSlot(): boolean {
     return this.deps.tracker.counts().skill < this.cap
+  }
+
+  private hasResources(): boolean {
+    const { resources, limits } = this.deps
+    const free = resources()
+    return (
+      free.freeDiskBytes >= limits.minDiskBytes && free.freeMemoryBytes >= limits.minMemoryBytes
+    )
+  }
+
+  private refuse(job: { ref: string; payload: P }): void | Promise<void> {
+    if (this.deps.onRefused) return this.deps.onRefused(job.payload)
+    const logger = this.deps.logger ?? createLogger()
+    logger.warn({ jobRef: job.ref }, 'queued job refused at capacity')
   }
 
   private positionOf(seq: number): number {

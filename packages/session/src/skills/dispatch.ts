@@ -98,14 +98,16 @@ interface SkillRunner {
 /** One scheduler per service, restored before accepting new mentions. */
 export function startSkillAdmission(
   deps: SkillRunner & { db: Db; limits: AppConfig['admission']; logger: Logger },
+  resources = hostResources(dirname(deps.db.name)),
 ): Admission<SkillJob> {
   const admission = new Admission<SkillJob>({
     db: deps.db,
     tracker: new RunTracker(),
     limits: deps.limits,
-    resources: hostResources(dirname(deps.db.name)),
+    resources,
     logger: deps.logger,
     start: (job, queued, committed) => runSkillJob(deps, job.payload, queued, committed),
+    onRefused: job => post(deps, job, presentAtCapacity()),
   })
   admission.drain()
   return admission
