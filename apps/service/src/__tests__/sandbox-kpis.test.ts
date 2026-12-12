@@ -22,6 +22,7 @@ let output = 'done'
 let tracker = 'GitHub Projects'
 let emptyTree = false
 let headStatus = 200
+let manifestMs = 0
 let writeStatus = 200
 let wrongIssue = false
 const patches: unknown[] = []
@@ -56,13 +57,15 @@ async function transport(url: string, init?: RequestInit) {
         ? []
         : [manifest, adoption].map(path => ({ path, mode: '100644', type: 'blob' })),
     })
-  if (url.endsWith('/contents/' + manifest + '?ref=' + commit))
+  if (url.endsWith('/contents/' + manifest + '?ref=' + commit)) {
+    vi.setSystemTime(Date.now() + manifestMs)
     return Response.json({
       encoding: 'base64',
       content: Buffer.from(
         '---\nname: refine\ndescription: refine a story\nconnectors: [github]\nlevels: [write]\n---\n',
       ).toString('base64'),
     })
+  }
   if (url.endsWith('/contents/' + adoption + '?ref=' + commit))
     return Response.json({
       encoding: 'base64',
@@ -142,6 +145,7 @@ beforeEach(async () => {
   output = 'done'
   writeStatus = headStatus = 200
   emptyTree = false
+  manifestMs = 0
   tracker = 'GitHub Projects'
   wrongIssue = false
   patches.length = 0
@@ -374,6 +378,7 @@ it('counts only successful skill listings, including a real empty tree', async (
   await say('skills', 'E2')
   expect(replies[1]?.text).toMatch(/no runnable skills/i)
   emptyTree = false
+  manifestMs = 0
   await say('skills', 'E3')
   expect(replies[2]?.text).toContain('refine')
   expect(readPilotActivity(db)).toMatchObject({ mentions: 3, answers: 2 })
@@ -410,4 +415,15 @@ it('issues a receipt for a retry only after a definite rejection', async () => {
     { run_id: 'job-2', state: 'succeeded' },
   ])
   expect(readCollaborativeRefinements(db)).toBe(1)
+})
+
+it('includes repository preparation in both ready samples and first visible progress', async () => {
+  manifestMs = 65000
+  await say('run refine: #7')
+  await say('fix the build', 'E2')
+  expect(readTimings(db)).toEqual([
+    { kind: 'ready', ms: 65000 },
+    { kind: 'ready', ms: 65000 },
+    { kind: 'progress', ms: 65000 },
+  ])
 })
