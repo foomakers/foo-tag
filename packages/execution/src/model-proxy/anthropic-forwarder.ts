@@ -57,9 +57,10 @@ function readEvent(line: string, usage: Usage) {
   } catch {
     return
   }
-  if (event?.type === 'message_start') Object.assign(usage, event.message.usage)
+  const type = event?.type
+  if (type === 'message_start') Object.assign(usage, event.message.usage)
   // Delta counters are cumulative. Null input fields leave the starting counts intact.
-  if (event?.type === 'message_delta') {
+  if (type === 'message_delta') {
     for (const key of [
       'input_tokens',
       'cache_creation_input_tokens',
@@ -69,6 +70,7 @@ function readEvent(line: string, usage: Usage) {
       if (event.usage[key] != null) usage[key] = event.usage[key]
     }
   }
+  return type === 'message_stop'
 }
 
 export function trackUsage(
@@ -81,6 +83,16 @@ export function trackUsage(
   if (!streaming && !type?.startsWith('application/json')) return response
   const decoder = new TextDecoder()
   const usage: Usage = {}
+  let recorded = false
+  const recordOnce = () => {
+    if (recorded || usage.input_tokens == null || usage.output_tokens == null) return
+    const inputTokens =
+      usage.input_tokens +
+      (usage.cache_creation_input_tokens ?? 0) +
+      (usage.cache_read_input_tokens ?? 0)
+    record({ inputTokens, outputTokens: usage.output_tokens })
+    recorded = true
+  }
   let pending = ''
   const relay = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
@@ -88,7 +100,8 @@ export function trackUsage(
       if (streaming) {
         const lines = pending.split('\n')
         pending = lines.pop()!
-        for (const line of lines) readEvent(line, usage)
+        // A disconnect after message_stop can skip flush entirely.
+        for (const line of lines) if (readEvent(line, usage)) recordOnce()
       }
       controller.enqueue(chunk)
     },
@@ -96,12 +109,7 @@ export function trackUsage(
       pending += decoder.decode()
       if (streaming) readEvent(pending, usage)
       else Object.assign(usage, JSON.parse(pending).usage)
-      if (usage.input_tokens == null || usage.output_tokens == null) return
-      const inputTokens =
-        usage.input_tokens +
-        (usage.cache_creation_input_tokens ?? 0) +
-        (usage.cache_read_input_tokens ?? 0)
-      record({ inputTokens, outputTokens: usage.output_tokens })
+      recordOnce()
     },
   })
   return new Response(response.body.pipeThrough(relay), response)
