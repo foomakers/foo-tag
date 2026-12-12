@@ -25,16 +25,21 @@ export async function receiveEvent(
   const { isNew } = deps.rawEvents.persist(event)
   await ack()
   if (!isActionableMention(event, deps.botUserId)) return
-  if (!isNew) {
-    const threadTs = deps.rawEvents.claimRefusal(event)
-    if (threadTs === undefined) return
-    event = { ...event, threadTs, retryRefusal: true }
-  }
-  try {
-    await deps.process(event)
-  } catch (error) {
-    if (!(error instanceof UnsentRefusal)) throw error
-    deps.rawEvents.deferRefusal(event)
-    throw error.cause
+  for (let attempt = 0; ; attempt++) {
+    // The timer and Slack redelivery compete for the same atomic claim.
+    if (!isNew || attempt > 0) {
+      const threadTs = deps.rawEvents.claimRefusal(event)
+      if (threadTs === undefined) return
+      event = { ...event, threadTs, retryRefusal: true }
+    }
+    try {
+      return await deps.process(event)
+    } catch (error) {
+      if (!(error instanceof UnsentRefusal)) throw error
+      deps.rawEvents.deferRefusal(event)
+      const { retryAt } = error
+      if (attempt > 0 || retryAt === undefined) throw error.cause
+      await new Promise(resolve => setTimeout(resolve, retryAt - Date.now()))
+    }
   }
 }

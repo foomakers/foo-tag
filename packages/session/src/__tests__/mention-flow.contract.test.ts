@@ -319,6 +319,21 @@ describe('mention→reply flow contract', () => {
       },
     )
 
+    it('waits one second for a platform rate limit without Retry-After', async () => {
+      vi.useFakeTimers()
+      let attempts = 0
+      const { deliver } = wire(() => {
+        attempts++
+        return attempts === 1 ? failPost('rate_limited') : Response.json({ ok: true })
+      })
+      const first = deliver(event)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(attempts).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await first
+      expect(attempts).toBe(2)
+    })
+
     it('stops when the rate-limit retry loses its response', async () => {
       vi.useFakeTimers()
       let attempts = 0

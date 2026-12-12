@@ -49,9 +49,9 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
 
 // Slack can report partial success for internal_error and fatal_error.
 // Only known rejections establish that no message was posted.
+const RATE_LIMITS = new Set(['rate_limited', 'ratelimited'])
 const POST_REJECTIONS = new Set([
-  'rate_limited',
-  'ratelimited',
+  ...RATE_LIMITS,
   'message_limit_exceeded',
   // Slack rejected a missing or truncated POST body. A network timeout is ambiguous.
   'request_timeout',
@@ -146,20 +146,26 @@ export class BoltSlackPublisher implements SlackPublisher {
   }
 
   private recordRejection(error: unknown): void {
-    let retryAfter: number
     if (error instanceof webApi.WebAPIRateLimitedError) {
-      retryAfter = error.retryAfter
+      this.markUnsent(error, true, error.retryAfter)
     } else if (error instanceof webApi.WebAPIRequestError && failedBeforeSend(error.original)) {
-      retryAfter = 0
+      this.markUnsent(error, false)
     } else if (
       error instanceof webApi.WebAPIPlatformError &&
       error.data.ok === false &&
       POST_REJECTIONS.has(error.data.error)
     ) {
-      retryAfter = error.data.response_metadata?.retryAfter ?? 0
-    } else return
+      this.markUnsent(
+        error,
+        RATE_LIMITS.has(error.data.error),
+        error.data.response_metadata?.retryAfter,
+      )
+    }
+  }
+
+  private markUnsent(error: Error, rateLimited: boolean, retryAfter = rateLimited ? 1 : 0): void {
     this.retryAt = Math.max(this.retryAt, Date.now() + retryAfter * 1000)
-    Object.assign(error, { posted: false })
+    Object.assign(error, { posted: false, retryAt: rateLimited ? this.retryAt : undefined })
   }
 }
 

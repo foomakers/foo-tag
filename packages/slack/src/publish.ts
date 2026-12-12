@@ -6,11 +6,18 @@ export interface ThreadReply {
 
 /** Posts replies back to Slack, always inside the originating thread. */
 export interface SlackPublisher {
-  /** A rejection with posted: false confirms that Slack did not post the message. */
+  /** posted: false confirms no post. Rate limits also give a retryAt time in ms. */
   publishInThread(reply: ThreadReply, kind?: 'reply' | 'refusal'): Promise<void>
 }
 
-export class UnsentRefusal extends Error {}
+export class UnsentRefusal extends Error {
+  constructor(
+    cause: Error,
+    readonly retryAt?: number,
+  ) {
+    super(cause.message, { cause })
+  }
+}
 
 /** Only a confirmed failure of the refusal itself can reopen delivery. */
 export async function publishRefusal(publisher: SlackPublisher, reply: ThreadReply): Promise<void> {
@@ -18,7 +25,9 @@ export async function publishRefusal(publisher: SlackPublisher, reply: ThreadRep
     await publisher.publishInThread(reply, 'refusal')
   } catch (error) {
     if (error instanceof Error && 'posted' in error && error.posted === false) {
-      throw new UnsentRefusal(error.message, { cause: error })
+      const retryAt =
+        'retryAt' in error && typeof error.retryAt === 'number' ? error.retryAt : undefined
+      throw new UnsentRefusal(error, retryAt)
     }
     throw error
   }
