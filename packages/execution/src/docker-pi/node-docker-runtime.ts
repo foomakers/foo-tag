@@ -41,7 +41,13 @@ export async function* splitLines(chunks: AsyncIterable<Buffer | string>): Async
 
 interface RawInspect {
   Mounts?: { Type: string; Source: string; Destination: string; RW: boolean }[]
-  Config?: { User?: string; Env?: string[]; Entrypoint?: string[]; Cmd?: string[] }
+  Config?: {
+    User?: string
+    Env?: string[]
+    Entrypoint?: string[]
+    Cmd?: string[]
+    Healthcheck?: { Test?: unknown } | null
+  }
   HostConfig?: {
     Mounts?: {
       Type: string
@@ -97,6 +103,10 @@ function unsafeSettings(raw: RawInspect): string[] {
     [!['', 'private', 'shareable', 'none'].includes(or(h.IpcMode, '')), 'shared IPC namespace'],
     [JSON.stringify(Object.keys(h.Tmpfs ?? {})) !== '["/tmp"]', 'unexpected tmpfs'],
     [JSON.stringify(config.Entrypoint) !== '["node"]', 'unverified entrypoint'],
+    [
+      config.Healthcheck != null && JSON.stringify(config.Healthcheck.Test) !== '["NONE"]',
+      'unverified healthcheck',
+    ],
     [
       JSON.stringify(config.Cmd) !== JSON.stringify(ISOLATION_PROFILE.idleCommand),
       'unverified command',

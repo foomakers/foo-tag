@@ -135,6 +135,7 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
   const p = ISOLATION_PROFILE
   return [
     'create',
+    '--no-healthcheck',
     '-i',
     '--network',
     p.network,
