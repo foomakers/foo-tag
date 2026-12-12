@@ -138,9 +138,10 @@ export function startSkillAdmission(
       const refusal = queued && queuedRefusal(current, job.payload)
       if (refusal) {
         started?.()
+        await job.finish()
         return post(deps, job.payload, refusal)
       }
-      await runSkillJob(deps, job.payload, queued, started)
+      await runSkillJob(deps, job.payload, queued, { started, finish: job.finish })
     },
     onRefused: job => post(deps, job, presentAtCapacity()),
   })
@@ -219,21 +220,22 @@ async function submitSkillJob(
   else await outcome.done
 }
 
-/** Hand off in FIFO order before any await. Only the result reply waits for the start notice. */
+/** The executor owns the slot. Notification completion still belongs to the caller. */
 export async function runSkillJob(
   deps: SkillRunner,
   job: SkillJob,
   fromQueue: boolean,
-  started?: () => void,
+  lifecycle?: { started: (() => void) | undefined; finish: () => Promise<void> },
 ): Promise<void> {
   const { threadTs, ...invocation } = job
   const ctx = { channelId: job.channelId, threadTs, repo: job.repo }
   const execute = async () => {
     try {
-      return await deps.executor.run(invocation, started)
+      return await deps.executor.run(invocation, lifecycle?.started)
     } finally {
       // A definitive failure or a completed executor also ends the claim.
-      started?.()
+      lifecycle?.started?.()
+      await lifecycle?.finish()
     }
   }
   const announce = async () => {
@@ -352,16 +354,28 @@ function listText(skills: SkillSet): string {
   )
 }
 
+// Keep queue, start and result posts ordered without holding a slot or delaying other threads.
+const pendingPosts = new WeakMap<SlackPublisher, Map<string, Promise<void>>>()
+
 async function post(
   deps: Pick<SkillCommandDeps, 'publisher'>,
   ctx: SkillCommandContext,
   text: string,
 ): Promise<void> {
-  await deps.publisher.publishInThread({
-    channelId: ctx.channelId,
-    threadTs: ctx.threadTs,
-    text,
-  })
+  const { publisher } = deps
+  const { channelId, threadTs } = ctx
+  const key = `${channelId}:${threadTs}`
+  const threads = pendingPosts.get(publisher) ?? new Map<string, Promise<void>>()
+  pendingPosts.set(publisher, threads)
+  const previous = threads.get(key)
+  const send = () => publisher.publishInThread({ channelId, threadTs, text })
+  const sent = previous ? previous.then(send, send) : send()
+  threads.set(key, sent)
+  try {
+    await sent
+  } finally {
+    if (threads.get(key) === sent) threads.delete(key)
+  }
 }
 
 /** Default skill-invocation prompt handed to the executor. */

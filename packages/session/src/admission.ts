@@ -37,7 +37,7 @@ export interface AdmissionDeps<P> {
   readonly resources: () => Resources
   /** Synchronous acceptance by default. Defer asynchronous starts before the first await. */
   readonly start: (
-    job: { ref: string; payload: P },
+    job: { ref: string; payload: P; finish: () => Promise<void> },
     fromQueue: boolean,
     claim?: QueueClaim,
   ) => Promise<void>
@@ -216,10 +216,15 @@ export class Admission<P> {
     release: () => void,
     claim?: QueueClaim,
   ): Promise<void> {
-    const start = async () => this.deps.start(job, claim !== undefined, claim)
-    return start().finally(async () => {
+    // The executor can release its slot while the caller still awaits a thread reply.
+    let finished = false
+    const finish = async () => {
+      if (finished) return
+      finished = true
       release()
       if ((!claim || (await claim.committed)) && !this.retry) this.drain()
-    })
+    }
+    const start = async () => this.deps.start({ ...job, finish }, claim !== undefined, claim)
+    return start().finally(finish)
   }
 }
