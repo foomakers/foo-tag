@@ -1,6 +1,7 @@
 import type { Logger } from '@learnn/shared'
 import {
   PromptDeliveryUnknownError,
+  ProviderConstructionError,
   type SandboxProvider,
   type SandboxResult,
   type StartJobRequest,
@@ -44,8 +45,18 @@ export type OpenOutcome =
   | { readonly ok: true; readonly conversation: SandboxConversation }
   | { readonly ok: false; readonly notice: string }
 
-function detailOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function startupNotice(error: unknown): string {
+  if (error instanceof PromptDeliveryUnknownError) {
+    return "I couldn't confirm prompt delivery. The sandbox may still be running. Please avoid duplicate requests."
+  }
+  // Only service-owned messages are safe for the thread.
+  if (error instanceof ProviderConstructionError && error.provider === 'docker-pi') {
+    return presentSessionOpenFailed('docker-pi is unavailable')
+  }
+  if (error instanceof Error && error.message === 'Repository revision unavailable') {
+    return presentSessionOpenFailed('Repository revision unavailable')
+  }
+  return presentSessionOpenFailed('the sandbox is unavailable')
 }
 
 /**
@@ -104,10 +115,7 @@ export async function openSandboxConversation(
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
   const openFailed = async (reason: unknown): Promise<OpenOutcome> => {
-    const notice =
-      reason instanceof PromptDeliveryUnknownError
-        ? "I couldn't confirm prompt delivery. The sandbox may still be running. Please avoid duplicate requests."
-        : presentSessionOpenFailed(detailOf(reason))
+    const notice = startupNotice(reason)
     deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
     await beforeFeedback
     await progress.note(notice)
