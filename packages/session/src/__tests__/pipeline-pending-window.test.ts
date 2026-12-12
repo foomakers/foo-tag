@@ -56,8 +56,9 @@ function setup() {
     publisher,
     botUserId,
   }
-  const ingest = (ts: string, text: string) =>
+  const ingest = (ts: string, text: string, inputId?: number) =>
     ingestThreadMessage(ingestDeps, {
+      ...(inputId !== undefined && { inputId }),
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       threadTs: '10.000001',
@@ -519,6 +520,23 @@ it('preserves revoked text for audit but omits it from the next prompt after rec
   expect(prompt).not.toContain('withdrawn')
 })
 
+it('retains the bot identity from ingestion across store edits in both queues', async () => {
+  const { deps, db, register, pending, ingest } = setup()
+  const origin = register()
+  if (!origin.isNew) throw new Error('expected a new input')
+  await ingest('10.000002', 'orig', origin.inputId)
+  await ingest('10.000003', 'another')
+  const second = change({ messageTs: '10.000003' })
+  expect(deps.inputs.edit(change({}), '<@U_BOT> <@U_OTHER> status')).toBe('replaced')
+  expect(pending.edit(second.channelId, second.messageTs, '<@U_OTHER> skills', second)).toBe(
+    'replaced',
+  )
+  expect(composeNextRunInput({ pending: new SqlitePendingInputs(db) }, 'J1')).toEqual([
+    '<@U_OTHER> status',
+    '<@U_OTHER> skills',
+  ])
+})
+
 describe.each(['registered', 'standalone'])('%s queued changes', path => {
   async function queued() {
     const { deps, pending, publisher, register, ingest, delivery, db } = setup()
@@ -533,6 +551,28 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
       path === 'registered' ? delivery : () => db.prepare('SELECT * FROM pending_inputs').get()
     return { deps, pending, publisher, row }
   }
+
+  it('keeps an edit mentioning a teammate in order without a bot ID at dispatch', async () => {
+    const { deps, pending, row } = await queued()
+    const text = '<@U_OTHER> status'
+    await handleMessageChange(deps, change({ text }))
+    pending.append('J1', 'last')
+    expect(row()).toMatchObject({ text, prior_text: 'orig' })
+    expect(composeNextRunInput({ pending }, 'J1')).toEqual([text, 'last'])
+    if (path === 'registered') {
+      expect(row()).toMatchObject({ text, prior_text: 'orig', consumed_at: expect.any(String) })
+    }
+    expect(pending.listPending('J1')).toEqual([])
+  })
+
+  it.each(['status', 'run refine: private', '// private'])(
+    'omits an edit addressed to the bot without a bot ID at dispatch (%s)',
+    async prompt => {
+      const { deps, pending } = await queued()
+      await handleMessageChange(deps, change({ text: `<@${botUserId}> ${prompt}` }))
+      expect(composeNextRunInput({ pending }, 'J1')).toEqual([])
+    },
+  )
 
   it('omits a reply edited into a human note from the next run', async () => {
     const { deps, pending, publisher } = await queued()
