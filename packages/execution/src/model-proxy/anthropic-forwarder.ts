@@ -90,6 +90,8 @@ function readEvent(line: string, usage: Usage) {
     ] as const) {
       if (event.usage[key] != null) usage[key] = event.usage[key]
     }
+    // The final counts can arrive even if the stream breaks before message_stop.
+    return event.delta?.stop_reason != null
   }
   return type === 'message_stop'
 }
@@ -125,7 +127,7 @@ export function trackUsage(
       if (streaming) {
         const lines = pending.split('\n')
         pending = lines.pop()!
-        // A disconnect after message_stop can skip flush entirely.
+        // A disconnect after a terminal event can skip flush entirely.
         for (const line of lines) if (readEvent(line, usage)) recordOnce()
       }
       controller.enqueue(chunk)
