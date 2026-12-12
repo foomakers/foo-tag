@@ -1,5 +1,13 @@
 export { isBoundChannel, boundRepo } from './binding.js'
 export {
+  SqliteAllowlistStore,
+  runAllowlistMigration,
+  ALLOWLIST_MIGRATION,
+  type AllowlistEntry,
+  type AllowlistGrant,
+  type AllowlistStore,
+} from './allowlist.js'
+export {
   SqliteInputStore,
   type InputStore,
   type InputCandidate,
