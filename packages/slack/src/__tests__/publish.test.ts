@@ -21,6 +21,16 @@ describe('BoltSlackPublisher delivery status', () => {
     })
   })
 
+  it.each([{ syscall: 'connect', code: 'ETIMEDOUT' }, { code: 'UND_ERR_CONNECT_TIMEOUT' }])(
+    'marks a timeout during connection setup as unsent',
+    async details => {
+      const error = new webApi.WebAPIRequestError(Object.assign(new Error('timeout'), details))
+      await expect(rejectingPublisher(error).publishInThread(reply)).rejects.toMatchObject({
+        posted: false,
+      })
+    },
+  )
+
   it.each([
     new webApi.WebAPIRequestError(new Error('timeout')),
     new webApi.WebAPIPlatformError({ ok: false, error: 'internal_error' }),

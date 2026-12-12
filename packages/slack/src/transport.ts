@@ -65,14 +65,23 @@ const POST_REJECTIONS = new Set([
   'no_text',
   'not_authed',
   'invalid_auth',
+  'not_allowed_token_type',
   'account_inactive',
   'token_expired',
   'token_revoked',
+  'two_factor_setup_required',
   'missing_scope',
   'no_permission',
   'access_denied',
+  'accesslimited',
+  'app_access_restricted',
   'ekm_access_denied',
+  'enterprise_is_restricted',
+  'org_login_required',
   'team_access_not_granted',
+  'team_added_to_org',
+  'team_not_found',
+  'messages_tab_disabled',
   'channel_not_found',
   'cannot_reply_to_message',
   'is_archived',
@@ -84,6 +93,21 @@ const POST_REJECTIONS = new Set([
   'restricted_action_thread_locked',
   'restricted_action_thread_only_channel',
 ])
+
+// Node fetch wraps DNS and connection failures in a TypeError. A reset or
+// timeout without evidence of the failed phase may follow a successful POST.
+function failedBeforeSend(error: Error): boolean {
+  const cause = error.cause ?? error
+  if (typeof cause !== 'object') return false
+  if ('syscall' in cause && (cause.syscall === 'getaddrinfo' || cause.syscall === 'connect')) {
+    return true
+  }
+  return (
+    'code' in cause &&
+    typeof cause.code === 'string' &&
+    ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(cause.code)
+  )
+}
 
 /** Publishes replies through the Bolt web client, keyed to the thread. */
 export class BoltSlackPublisher implements SlackPublisher {
@@ -125,6 +149,8 @@ export class BoltSlackPublisher implements SlackPublisher {
     let retryAfter: number
     if (error instanceof webApi.WebAPIRateLimitedError) {
       retryAfter = error.retryAfter
+    } else if (error instanceof webApi.WebAPIRequestError && failedBeforeSend(error.original)) {
+      retryAfter = 0
     } else if (
       error instanceof webApi.WebAPIPlatformError &&
       error.data.ok === false &&
