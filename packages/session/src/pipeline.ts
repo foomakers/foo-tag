@@ -1,3 +1,4 @@
+import type { SandboxQueue } from './sandbox-queue.js'
 import type { SandboxProvider, SkillSet } from '@learnn/execution'
 import { openSandboxConversation } from './sandbox-conversation.js'
 import type { PilotActivity } from './metrics/activity.js'
@@ -54,6 +55,7 @@ export interface MentionPipelineDeps {
   timings?: SessionTimings
   activity?: PilotActivity
   sandbox?: Pick<SkillCommandDeps, 'publishSkill'> & {
+    queue: SandboxQueue
     prepare(): Promise<{ provider: SandboxProvider; skills: SkillSet; githubTracker?: boolean }>
     progress: ProgressSink
   }
@@ -189,6 +191,24 @@ async function resolveCommands(deps: MentionPipelineDeps) {
   }
 }
 
+function commandDeps(
+  deps: MentionPipelineDeps,
+  commands: NonNullable<MentionPipelineDeps['commands']>,
+): SkillCommandDeps {
+  return {
+    ...(deps.connectors
+      ? { connectorState: deps.connectors.state, connectors: deps.connectors }
+      : {}),
+    ...commands,
+    timings: deps.timings,
+    activity: deps.activity,
+    inputs: deps.inputs,
+    publisher: deps.publisher,
+    botName: deps.config.slack.botName,
+    logger: deps.logger,
+  }
+}
+
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
@@ -220,24 +240,39 @@ async function routeCommand(
     await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
     return true
   }
-  await handleSkillCommand(
-    {
-      ...(deps.connectors
-        ? { connectorState: deps.connectors.state, connectors: deps.connectors }
-        : {}),
-      ...commands,
-      timings: deps.timings,
-      activity: deps.activity,
-      inputs: deps.inputs,
-      publisher: deps.publisher,
-      botName: deps.config.slack.botName,
-      logger: deps.logger,
-    },
-    ctx,
-    prompt,
-  )
-  if (command.kind === 'list') deps.activity?.answered(event.eventId)
+  const dispatch = () => handleSkillCommand(commandDeps(deps, commands), ctx, prompt)
+  if (command.kind === 'run') await withSandboxSlot(deps, event, dispatch)
+  else {
+    await dispatch()
+    deps.activity?.answered(event.eventId)
+  }
   return true
+}
+
+async function authorizeMention(deps: MentionPipelineDeps, event: SlackMessageEvent) {
+  try {
+    if (event.userId && deps.allowlist.isAllowed(event.channelId, event.userId)) return true
+  } catch {
+    deps.logger.warn({ event: 'allowlist.unavailable' }, 'channel policy unavailable')
+  }
+  await deps.publisher.publishInThread({
+    channelId: event.channelId,
+    threadTs: replyThreadTs(event),
+    text: presentUnauthorized(),
+  })
+  return false
+}
+
+async function withSandboxSlot(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  run: () => Promise<unknown>,
+) {
+  if (!deps.sandbox) return run()
+  return deps.sandbox.queue.run(async () => {
+    // A grant can be revoked while repository preparation or another job is pending.
+    if (await authorizeMention(deps, event)) await run()
+  })
 }
 
 /**
@@ -252,20 +287,7 @@ export async function handleMention(
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (isNote(event.text, deps.config.slack.botUserId)) return
   const threadTs = replyThreadTs(event)
-  let allowed = false
-  try {
-    allowed = Boolean(event.userId) && deps.allowlist.isAllowed(event.channelId, event.userId)
-  } catch {
-    deps.logger.warn({ event: 'allowlist.unavailable' }, 'channel policy unavailable')
-  }
-  if (!allowed) {
-    await deps.publisher.publishInThread({
-      channelId: event.channelId,
-      threadTs,
-      text: presentUnauthorized(),
-    })
-    return
-  }
+  if (!(await authorizeMention(deps, event))) return
   const { isNew } = deps.inputs.register({
     teamId: event.teamId,
     channelId: event.channelId,
@@ -361,16 +383,19 @@ async function runSandbox(deps: MentionPipelineDeps, event: SlackMessageEvent, p
   if (!event.userId || !deps.sandbox) return false
   const sandbox = await prepareSandbox(deps)
   if (!sandbox) return false
-  const opened = await openSandboxConversation(
-    {
-      ...deps,
-      requestedMs: sandbox.requestedMs,
-      provider: sandbox.provider,
-      progress: deps.sandbox.progress,
-    },
-    { channelId: event.channelId, repo: deps.config.channel.repo, prompt },
-    { channelId: event.channelId, threadTs: replyThreadTs(event) },
-  )
-  if (opened.ok) await opened.conversation.done
+  const progress = deps.sandbox.progress
+  await withSandboxSlot(deps, event, async () => {
+    const opened = await openSandboxConversation(
+      {
+        ...deps,
+        requestedMs: sandbox.requestedMs,
+        provider: sandbox.provider,
+        progress,
+      },
+      { channelId: event.channelId, repo: deps.config.channel.repo, prompt },
+      { channelId: event.channelId, threadTs: replyThreadTs(event) },
+    )
+    if (opened.ok) await opened.conversation.done
+  })
   return true
 }

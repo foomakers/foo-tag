@@ -21,6 +21,7 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
+export { SandboxQueue } from './sandbox-queue.js'
 export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
 export {
   handleSkillCommand,

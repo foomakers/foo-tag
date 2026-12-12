@@ -39,6 +39,7 @@ import {
   RealAnthropicClient,
   PilotActivity,
   SessionTimings,
+  SandboxQueue,
 } from '@learnn/session'
 
 import { skillPublication } from './skill-result.js'
@@ -211,6 +212,7 @@ export async function main(): Promise<void> {
   const timings = new SessionTimings(db, Date.now, logger)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const { connectors, backlogFor, startRecovery } = wireConnectors(config, db, logger, activity)
+  const queue = new SandboxQueue()
   const prepare = prepareSandbox(config)
   const publish = skillPublication(db, config.channel.repo)
   const inputs = new SqliteInputStore(db)
@@ -224,6 +226,7 @@ export async function main(): Promise<void> {
         publisher,
         backlog: backlogFor(event.eventId, thread, publisher),
         sandbox: {
+          queue,
           prepare,
           progress: slack.progress,
           publishSkill: publish({ teamId: event.teamId, ...thread }, publisher),
