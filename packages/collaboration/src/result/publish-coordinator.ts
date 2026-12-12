@@ -55,7 +55,10 @@ export async function publishFinalResult(
   input: PublishInput,
   deps: PublishDeps,
 ): Promise<PublishOutcome> {
-  if (deps.ledger.has(input.runId)) return { status: 'already-published' }
+  if (deps.ledger.has(input.runId)) {
+    deps.ledger.retryMeasurement?.(input.runId)
+    return { status: 'already-published' }
+  }
 
   const save = await deps.saver.save()
   if (!save.verified) {
