@@ -38,6 +38,18 @@ function extractText(blocks: Anthropic.ContentBlock[]): string {
     .join('')
 }
 
+// Each mention gets a new client, but all mentions in a thread spend from the same job.
+const pendingByJob = new Map<string, Promise<string>>()
+
+function serializeJob(jobId: string, generate: () => Promise<string>): Promise<string> {
+  const previous = pendingByJob.get(jobId) ?? Promise.resolve()
+  const current = previous.then(generate, generate)
+  pendingByJob.set(jobId, current)
+  return current.finally(() => {
+    if (pendingByJob.get(jobId) === current) pendingByJob.delete(jobId)
+  })
+}
+
 /** Real coordinator over `@anthropic-ai/sdk`; the key stays in the service. */
 export class RealAnthropicClient implements AnthropicClient {
   private readonly client: Anthropic
@@ -59,30 +71,33 @@ export class RealAnthropicClient implements AnthropicClient {
     const options = signal && { signal }
     const { input_tokens } = await this.client.messages.countTokens(request, options)
     signal?.throwIfAborted()
-    const promptTokens = this.budget.requiresInputBound(this.model)
-      ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
-      : input_tokens
-    signal?.throwIfAborted()
-    const scope = { ...this.run, model: this.model }
-    const decision = this.budget.check({
-      ...scope,
-      promptTokens,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-    })
-    if (!decision.allowed) throw new BudgetRefusal(decision.block)
+    return serializeJob(this.run.jobId, async () => {
+      signal?.throwIfAborted()
+      const promptTokens = this.budget.requiresInputBound(this.model)
+        ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
+        : input_tokens
+      signal?.throwIfAborted()
+      const scope = { ...this.run, model: this.model }
+      const decision = this.budget.check({
+        ...scope,
+        promptTokens,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+      })
+      if (!decision.allowed) throw new BudgetRefusal(decision.block)
 
-    const { content, usage } = await this.client.messages.create(
-      { ...request, max_tokens: MAX_OUTPUT_TOKENS },
-      options,
-    )
-    this.budget.record({
-      ...scope,
-      inputTokens:
-        usage.input_tokens +
-        (usage.cache_creation_input_tokens ?? 0) +
-        (usage.cache_read_input_tokens ?? 0),
-      outputTokens: usage.output_tokens,
+      const { content, usage } = await this.client.messages.create(
+        { ...request, max_tokens: MAX_OUTPUT_TOKENS },
+        options,
+      )
+      this.budget.record({
+        ...scope,
+        inputTokens:
+          usage.input_tokens +
+          (usage.cache_creation_input_tokens ?? 0) +
+          (usage.cache_read_input_tokens ?? 0),
+        outputTokens: usage.output_tokens,
+      })
+      return extractText(content)
     })
-    return extractText(content)
   }
 }

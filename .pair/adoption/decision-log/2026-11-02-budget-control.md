@@ -34,7 +34,7 @@ A caller-supplied token count could understate the prompt cost. A fixed UTC offs
 
 ## Consequences
 
-Set tariffs before sending model requests. Prices require whole micro-dollars per token. The check and block update share one transaction. A proxy lease serializes budget checks and generation through reconciliation. Separate runs can spend against the same available daily balance. Reservations and tariff versioning remain deferred.
+Set tariffs before sending model requests. Prices require whole micro-dollars per token. The check and block update share one transaction. A proxy lease serializes budget checks and generation through reconciliation. Coordinator clients in the service process serialize the same steps by Slack thread job ID. A request that times out while waiting skips the check and generation. Separate jobs can spend against the same available daily balance. Reservations and tariff versioning remain deferred.
 
 ## Adoption Impact
 
