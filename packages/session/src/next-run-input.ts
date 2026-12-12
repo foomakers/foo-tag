@@ -12,26 +12,39 @@ export class ThreadRuns implements ActiveRuns {
   }
 
   async run(
-    event: SlackMessageEvent,
+    event: SlackMessageEvent & { inputId: number },
     deliver: (e: SlackMessageEvent) => Promise<void>,
   ): Promise<void> {
-    const key = JSON.stringify([event.teamId, event.channelId, replyThreadTs(event)])
+    const { teamId, channelId, inputId } = event
+    const threadTs = replyThreadTs(event)
+    const conversation = { teamId, channelId, threadTs }
+    const key = JSON.stringify([teamId, channelId, threadTs])
     const jobId = JSON.stringify([event.teamId, event.channelId, event.eventId])
+    // Older queued replies precede the mention that restarted the conversation.
+    this.pending.append(jobId, event.text, { inputId })
     this.active.set(key, jobId)
+    const failures: unknown[] = []
     try {
-      await deliver(event)
-      // Take one at a time. Later replies can change while this one is running.
-      for (let input = this.pending.takeNext(jobId); input; input = this.pending.takeNext(jobId)) {
-        await deliver({
-          teamId: input.teamId,
-          channelId: input.channelId,
-          threadTs: input.threadTs,
-          eventId: input.eventId,
-          userId: input.authorId ?? '',
-          ts: input.messageTs ?? '',
-          text: input.text,
-        })
+      for (;;) {
+        const input = this.pending.takeNext(conversation)
+        if (!input) break
+        try {
+          await deliver({
+            ...conversation,
+            eventId: input.eventId,
+            userId: input.authorId ?? '',
+            ts: input.messageTs ?? '',
+            text: input.text,
+            ...(input.eventId === event.eventId &&
+              event.hasAttachments && { hasAttachments: true }),
+          })
+        } catch (error) {
+          // A failed post must not abandon the other inputs.
+          failures.push(error)
+        }
       }
+      if (failures.length === 1) throw failures[0]
+      if (failures.length > 1) throw new AggregateError(failures, 'Thread deliveries failed')
     } finally {
       this.active.delete(key)
     }

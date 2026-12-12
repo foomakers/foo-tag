@@ -1,5 +1,12 @@
 import type { Db } from '@learnn/shared'
-import { newerEdit, toCandidate, type InputCandidate, type MessageKey, type Row } from './input.js'
+import {
+  newerEdit,
+  toCandidate,
+  type ConversationKey,
+  type InputCandidate,
+  type MessageKey,
+  type Row,
+} from './input.js'
 
 type Origin =
   | { inputId: number }
@@ -18,8 +25,8 @@ type Origin =
 export interface PendingInputs {
   /** Registered inputs reference their live row. Standalone inputs keep their text here. */
   append(jobId: string, text: string, origin?: Origin): void
-  /** Take one registered reply at delivery time, leaving later replies editable. */
-  takeNext(jobId: string): InputCandidate | undefined
+  /** Take one registered input, including replies left behind by a previous job. */
+  takeNext(conversation: ConversationKey): InputCandidate | undefined
   /** Replace a still-queued input's text in place (FIFO position kept). */
   edit(
     channelId: string,
@@ -80,15 +87,18 @@ export class SqlitePendingInputs implements PendingInputs {
       )
   }
 
-  takeNext(jobId: string): InputCandidate | undefined {
+  takeNext(conversation: ConversationKey): InputCandidate | undefined {
     return this.db.transaction(() => {
       const row = this.db
         .prepare(
           `SELECT p.seq, i.* FROM pending_inputs p JOIN inputs i ON i.id = p.input_id
-           WHERE p.job_id = ? AND i.revoked_at IS NULL AND i.consumed_at IS NULL
+           WHERE i.team_id = ? AND i.channel_id = ? AND i.thread_ts = ?
+             AND i.state = 'pending' AND i.revoked_at IS NULL AND i.consumed_at IS NULL
            ORDER BY p.seq LIMIT 1`,
         )
-        .get(jobId) as (Row & { seq: number }) | undefined
+        .get(conversation.teamId, conversation.channelId, conversation.threadTs) as
+        | (Row & { seq: number })
+        | undefined
       if (!row) return undefined
       this.db.prepare('DELETE FROM pending_inputs WHERE seq = ?').run(row.seq)
       return toCandidate(row)

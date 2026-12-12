@@ -120,6 +120,7 @@ function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: stri
       beforeEventId: conv.eventId,
       limit: Number.MAX_SAFE_INTEGER,
       excludeRevoked: true,
+      deliveredOnly: true,
     })
     .filter(i => sentBefore(i, conv) && !ignoredText(i.text, deps.config.slack.botUserId))
     .slice(-CONTEXT_LIMIT)
@@ -236,7 +237,7 @@ export async function handleMention(
   const { runs } = deps
   if (!runs) return deliver(deps, event)
   if (!runs.activeJobId(event.channelId, threadTs, event.teamId)) {
-    return runs.run(event, next => deliver(deps, next))
+    return runs.run({ ...event, inputId: registered.inputId }, next => deliver(deps, next))
   }
   if (isDeterministicCommand(prompt)) return deliver(deps, event)
   await ingestThreadMessage(

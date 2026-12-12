@@ -35,6 +35,8 @@ export interface ConversationQuery {
   beforeEventId?: string
   /** Exclude withdrawn text from prompts. Audit reads retain it by default. */
   excludeRevoked?: boolean
+  /** Only include inputs already dispatched, including completed legacy rows. */
+  deliveredOnly?: boolean
 }
 
 /** Identifies a registered input by its Slack message ts (what edit/delete events carry). */
@@ -292,6 +294,7 @@ export class SqliteInputStore implements InputStore {
            SELECT ${COLS} FROM inputs
            WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
              ${q.excludeRevoked ? 'AND revoked_at IS NULL' : ''}
+             ${q.deliveredOnly ? "AND state IN ('consumed', 'completed')" : ''}
              AND (? IS NULL OR id < COALESCE(
                (SELECT id FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?), 9223372036854775807))
            ORDER BY event_ts DESC, event_id DESC LIMIT ?)
