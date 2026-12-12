@@ -27,6 +27,7 @@ export {
   type LocalSource,
 } from './repository-workspace/ground-local-copy.js'
 export {
+  PromptDeliveryUnknownError,
   UnknownJobError,
   type SandboxProvider,
   type SandboxJob,
@@ -97,3 +98,32 @@ export {
   type SkipReason,
   type SkippedFile,
 } from './out/out.types.js'
+export {
+  DockerLifecycle,
+  FailClosedError,
+  ISOLATION_PROFILE,
+  buildCreateArgs,
+  profileViolations,
+  type ContainerInspect,
+  type ContainerSpec,
+  type DockerRuntime,
+  type RpcStdio,
+  type SocketMount,
+  type StartedContainer,
+} from './docker-pi/docker-lifecycle.js'
+export { PiRpcAdapter, type PiOutcome } from './docker-pi/pi-rpc-adapter.js'
+export {
+  DockerPiSandboxProvider,
+  type DockerPiProviderDeps,
+  type PrepareWorkspace,
+} from './docker-pi/provider.js'
+export { createDockerPiFactory } from './docker-pi/factory.js'
+export { gitWorkspace, type GitWorkspaceOptions } from './docker-pi/workspace.js'
+export {
+  NodeDockerRuntime,
+  parseInspect,
+  splitLines,
+  type DockerExec,
+} from './docker-pi/node-docker-runtime.js'
+
+export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'

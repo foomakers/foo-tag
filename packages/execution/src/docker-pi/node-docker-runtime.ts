@@ -1,0 +1,269 @@
+import { execFile, spawn } from 'node:child_process'
+import { mkdtemp, realpath, rmdir, stat } from 'node:fs/promises'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { runIsolationSelfTest } from './isolation-self-test.js'
+import { ISOLATION_PROFILE } from './docker-lifecycle.js'
+import type {
+  ContainerInspect,
+  ContainerSpec,
+  DockerRuntime,
+  RpcStdio,
+} from './docker-lifecycle.js'
+
+/** Runs `docker <args>`; resolves stdout, rejects on non-zero exit. */
+export type DockerExec = (args: readonly string[]) => Promise<string>
+
+const nodeDockerExec: DockerExec = args =>
+  new Promise((resolve, reject) => {
+    execFile(
+      'docker',
+      [...args],
+      { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout, stderr) =>
+        error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(String(stdout)),
+    )
+  })
+
+/** Split a byte stream into records on LF only (CR stripped), per the pi RPC framing. */
+export async function* splitLines(chunks: AsyncIterable<Buffer | string>): AsyncGenerator<string> {
+  let rest = ''
+  for await (const chunk of chunks) {
+    rest += String(chunk)
+    let i = rest.indexOf('\n')
+    while (i >= 0) {
+      yield rest.slice(0, i).replace(/\r$/, '')
+      rest = rest.slice(i + 1)
+      i = rest.indexOf('\n')
+    }
+  }
+  if (rest !== '') yield rest.replace(/\r$/, '')
+}
+
+interface RawInspect {
+  Mounts?: { Type: string; Source: string; Destination: string; RW: boolean }[]
+  Config?: {
+    User?: string
+    Env?: string[]
+    Entrypoint?: string[]
+    Cmd?: string[]
+    Healthcheck?: { Test?: unknown } | null
+  }
+  HostConfig?: {
+    Mounts?: {
+      Type: string
+      Source: string
+      Target: string
+      BindOptions?: { NonRecursive?: boolean }
+    }[]
+    Privileged?: boolean
+    CapAdd?: string[] | null
+    Devices?: unknown[] | null
+    DeviceRequests?: unknown[] | null
+    PidMode?: string
+    IpcMode?: string
+    Tmpfs?: Record<string, string>
+    NetworkMode?: string
+    ReadonlyRootfs?: boolean
+    CapDrop?: string[] | null
+    SecurityOpt?: string[] | null
+    Memory?: number
+    PidsLimit?: number | null
+    NanoCpus?: number
+  }
+}
+
+const or = <T>(value: T | null | undefined, fallback: T): T => value ?? fallback
+
+function unverifiedWorkspaceBind(raw: RawInspect): boolean {
+  const target = ISOLATION_PROFILE.workspaceMount
+  const workspace = raw.Mounts?.find(m => m.Destination === target)
+  // The profile separately requires the workspace in the effective bind list.
+  if (!workspace) return false
+  // Docker CLI v28.0.0 maps bind-recursive=disabled to BindOptions.NonRecursive.
+  // Top-level Mounts reports the effective bind paths and mode, but omits this option.
+  const configured = or(raw.HostConfig?.Mounts, []).filter(m => m.Target === target)
+  const [bind] = configured
+  return (
+    configured.length !== 1 ||
+    bind?.Type !== 'bind' ||
+    bind.Source !== workspace.Source ||
+    bind.BindOptions?.NonRecursive !== true
+  )
+}
+
+function unsafeSettings(raw: RawInspect): string[] {
+  const h = or(raw.HostConfig, {})
+  const config = or(raw.Config, {})
+  const checks: Array<[boolean, string]> = [
+    [unverifiedWorkspaceBind(raw), 'unverified workspace bind'],
+    [h.Privileged !== false, 'privileged setting'],
+    [Boolean(or(h.CapAdd, []).length), 'added capabilities'],
+    [or(h.Devices, []).length + or(h.DeviceRequests, []).length > 0, 'devices'],
+    [Boolean(h.PidMode), 'shared PID namespace'],
+    [!['', 'private', 'shareable', 'none'].includes(or(h.IpcMode, '')), 'shared IPC namespace'],
+    [JSON.stringify(Object.keys(h.Tmpfs ?? {})) !== '["/tmp"]', 'unexpected tmpfs'],
+    [JSON.stringify(config.Entrypoint) !== '["node"]', 'unverified entrypoint'],
+    [
+      config.Healthcheck != null && JSON.stringify(config.Healthcheck.Test) !== '["NONE"]',
+      'unverified healthcheck',
+    ],
+    [
+      JSON.stringify(config.Cmd) !== JSON.stringify(ISOLATION_PROFILE.idleCommand),
+      'unverified command',
+    ],
+    [!Array.isArray(config.Env), 'missing environment'],
+  ]
+  return checks.filter(([invalid]) => invalid).map(([, reason]) => reason)
+}
+
+/** Map `docker inspect` JSON onto the facts the self-test checks. */
+export function parseInspect(json: string): ContainerInspect {
+  const raw = or((JSON.parse(json) as RawInspect[])[0], {})
+  const h = or(raw.HostConfig, {})
+  return {
+    unsafeSettings: unsafeSettings(raw),
+    networkMode: or(h.NetworkMode, ''),
+    readonlyRootfs: h.ReadonlyRootfs === true,
+    capDrop: or(h.CapDrop, []),
+    securityOpt: or(h.SecurityOpt, []),
+    user: or(raw.Config?.User, ''),
+    memoryBytes: or(h.Memory, 0),
+    pidsLimit: or(h.PidsLimit, 0),
+    nanoCpus: or(h.NanoCpus, 0),
+    binds: or(raw.Mounts, [])
+      .filter(m => !(m.Type === 'tmpfs' && m.Destination === '/tmp'))
+      .map(m =>
+        m.Type === 'bind' && typeof m.RW === 'boolean'
+          ? `${m.Source}:${m.Destination}:${m.RW ? 'rw' : 'ro'}`
+          : `unexpected ${m.Type} at ${m.Destination}`,
+      ),
+    env: or(raw.Config?.Env, []),
+  }
+}
+
+async function hostCheck<T>(name: string, operation: Promise<T>): Promise<T> {
+  try {
+    return await operation
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    throw new Error(`${name} host check failed: ${detail}`, { cause })
+  }
+}
+
+function socketRole(containerPath: string): string {
+  return containerPath.startsWith('/run/model') ? 'model socket' : 'credential socket'
+}
+
+/** Default `DockerRuntime` over the host `docker` CLI. */
+export class NodeDockerRuntime implements DockerRuntime {
+  constructor(
+    private readonly exec: DockerExec = nodeDockerExec,
+    private readonly dbPath = process.env['DB_PATH'],
+  ) {}
+
+  async ping(): Promise<void> {
+    const version = await this.exec(['version', '--format', '{{.Server.Version}}'])
+    if (!version.trim()) throw new Error('Docker daemon returned no server version')
+  }
+
+  async create(args: readonly string[]): Promise<string> {
+    return (await this.exec(args)).trim()
+  }
+
+  async inspect(id: string): Promise<ContainerInspect> {
+    return parseInspect(await this.exec(['inspect', id]))
+  }
+
+  async startIdle(id: string): Promise<void> {
+    await this.exec(['start', id])
+  }
+
+  async verifyIsolation(id: string, spec: ContainerSpec): Promise<void> {
+    if (!this.dbPath || this.dbPath === ':memory:')
+      throw new Error('database probe requires a host database file')
+    const database = await hostCheck('database', realpath(resolve(this.dbPath)))
+    if (!(await hostCheck('database', stat(database))).isFile())
+      throw new Error('database probe target must be a file')
+    const workspace = await hostCheck('workspace', realpath(spec.workspaceDir))
+    const databaseRelative = relative(workspace, database)
+    if (!(databaseRelative === '..' || databaseRelative.startsWith('..' + sep))) {
+      throw new Error('database is inside the mounted workspace')
+    }
+    const identities = new Set<string>()
+    for (const mount of spec.sockets) {
+      const role = socketRole(mount.containerPath)
+      const source = await hostCheck(role, realpath(mount.hostPath))
+      const socket = await hostCheck(role, stat(source, { bigint: true }))
+      if (source.includes('docker.sock') || !socket.isSocket()) {
+        throw new Error(`invalid proxy socket at ${mount.hostPath}`)
+      }
+      identities.add(`${socket.dev}:${socket.ino}`)
+    }
+    if (identities.size !== spec.sockets.length) {
+      throw new Error('credential and model proxies must use distinct sockets')
+    }
+    const sibling = await hostCheck('workspace', mkdtemp(join(dirname(workspace), '.isolation-')))
+    await this.probeAndCleanUp(id, database, sibling)
+  }
+
+  private async probeAndCleanUp(id: string, database: string, sibling: string): Promise<void> {
+    let probeError: Error | undefined
+    try {
+      await runIsolationSelfTest(this.exec, id, { database, workspace: sibling })
+    } catch (cause) {
+      probeError = cause instanceof Error ? cause : new Error(String(cause))
+    }
+    try {
+      await hostCheck('workspace', rmdir(sibling))
+    } catch (cleanup) {
+      if (!probeError) throw cleanup
+      const detail = cleanup instanceof Error ? cleanup.message : String(cleanup)
+      throw new AggregateError([probeError, cleanup], `${probeError.message}; ${detail}`)
+    }
+    if (probeError) throw probeError
+  }
+
+  async attach(id: string, command: readonly string[]): Promise<RpcStdio> {
+    // A successful host-side spawn only proves the CLI exists. Wait for the
+    // process inside the verified container before handing stdin to the job.
+    const launch = `
+      const child = require('node:child_process').spawn(process.argv[1], process.argv.slice(2),
+        { stdio: ['inherit', 'pipe', 'inherit'] })
+      child.once('spawn', () => { console.log('job-started'); child.stdout.pipe(process.stdout) })
+      child.once('close', code => { process.exitCode = code ?? 1 })
+    `
+    const child = spawn('docker', ['exec', '-i', id, 'node', '-e', launch, '--', ...command], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    const lines = splitLines(child.stdout)
+    const started = new Promise<void>((success, fail) => {
+      child.once('error', fail)
+      lines.next().then(first => {
+        if (first.value === 'job-started' && !first.done) success()
+        else fail(new Error('job executable did not start'))
+      }, fail)
+    })
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
+    try {
+      await started
+    } catch (error) {
+      child.kill()
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+    child.stdin.on('error', () => undefined)
+    return {
+      write: line => void child.stdin.write(line + '\n'),
+      lines,
+      close: () => {
+        child.stdin.end()
+        child.kill()
+      },
+    }
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.exec(['rm', '--force', id])
+  }
+}

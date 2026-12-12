@@ -14,7 +14,10 @@
   "dependencies": {
     "@learnn/shared": "workspace:*",
     "@learnn/collaboration": "workspace:*",
-    "@learnn/session": "workspace:*"
+    "@learnn/connectors": "workspace:*",
+    "@learnn/integrity": "workspace:*",
+    "@learnn/session": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
@@ -22,5 +25,8 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "bin": {
+    "agent": "./dist/bin.js"
   }
 }

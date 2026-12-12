@@ -16,6 +16,8 @@
 
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
+  /** Service-assigned identity for a resumed run. New standalone jobs start generation one. */
+  readonly run?: { readonly id: string; readonly generation: number }
   /** Slack channel the job originates from; drives per-channel provider choice. */
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
@@ -63,6 +65,9 @@ export interface SandboxProvider {
   /** The job's terminal result. */
   result(jobId: string): Promise<SandboxResult>
 }
+
+/** The initial prompt may have reached the sandbox despite a failed start. */
+export class PromptDeliveryUnknownError extends Error {}
 
 /** Raised when a job is referenced that the provider does not know. */
 export class UnknownJobError extends Error {

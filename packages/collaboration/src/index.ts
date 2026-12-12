@@ -4,7 +4,18 @@ export {
   type InputStore,
   type InputCandidate,
   type RegisterResult,
+  type InputKey,
+  type ConversationKey,
 } from './input.js'
+export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
+export {
+  ingestThreadMessage,
+  presentInputQueued,
+  type ActiveRuns,
+  type IngestDeps,
+  type IngestOutcome,
+  type ThreadMessage,
+} from './queue-input.js'
 export {
   presentAnswer,
   presentError,
@@ -19,6 +30,8 @@ export {
   presentSkillList,
   presentStatus,
   presentBudgetBlock,
+  presentConnectorNotice,
+  type ConnectorStatusView,
   type StatusView,
   type BudgetView,
 } from './present.js'
@@ -56,3 +69,4 @@ export {
   type ResultSaver,
   type SaveResult,
 } from './result/publish-coordinator.js'
+export { readQueueDepth } from './read/queue.js'

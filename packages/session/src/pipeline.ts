@@ -1,5 +1,5 @@
 import type { AppConfig, Logger } from '@learnn/shared'
-import type { GitHubBacklogApi, RepoRef } from '@learnn/connectors'
+import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   isBoundChannel,
   parseSkillCommand,
@@ -21,6 +21,7 @@ import {
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
+import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
@@ -30,13 +31,16 @@ export interface MentionPipelineDeps {
   config: AppConfig
   inputs: InputStore
   anthropic: AnthropicClient
-  publisher: SlackPublisher
+  publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
+  sandbox?: SandboxConversationDeps
   logger: Logger
-  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   /** Budget view for `status` (read-only). */
   budget?: () => BudgetView
+  /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
+  connectors?: { state: ConnectorStateStore; queue: WorkQueue }
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
@@ -63,22 +67,66 @@ async function backlogReply(deps: MentionPipelineDeps, prompt: string): Promise<
   )
 }
 
+/** Most recent prior inputs of a conversation included as context (bounds prompt growth). */
+export const CONTEXT_LIMIT = 10
+
+/** The conversation a mention belongs to, and the live event (excluded from its own context). */
+interface Conversation {
+  teamId: string
+  channelId: string
+  threadTs: string
+  eventId: string
+  /** Author of the live event. */
+  authorId: string
+  /** Slack ts of the live event: context only lists inputs sent before it. */
+  eventTs: string
+}
+
+/** Slack ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
+const tsKey = (ts: string): [number, number] => {
+  const [s = '0', u = '0'] = ts.split('.')
+  return [Number(s), Number(u.padEnd(6, '0'))]
+}
+const sentBefore = (a: { eventTs?: string; eventId: string }, conv: Conversation): boolean => {
+  const [as, au] = tsKey(a.eventTs ?? '0')
+  const [bs, bu] = tsKey(conv.eventTs)
+  return as !== bs ? as < bs : au !== bu ? au < bu : a.eventId < conv.eventId
+}
+
+/** Author tag shown to the model; untagged when the author is unknown (legacy rows). */
+const tagged = (authorId: string | undefined, text: string): string =>
+  authorId === undefined || authorId === '' ? text : `<@${authorId}>: ${text}`
+
+/** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
+function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
+  const prior = deps.inputs
+    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: Number.MAX_SAFE_INTEGER })
+    .filter(i => sentBefore(i, conv))
+    .slice(-CONTEXT_LIMIT)
+    .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
+  if (prior.length === 0) return prompt
+  return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
+}
+
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
-async function answerText(deps: MentionPipelineDeps, prompt: string): Promise<string | null> {
-  const result = await generateReply(deps.anthropic, prompt)
+async function answerText(
+  deps: MentionPipelineDeps,
+  conv: Conversation,
+  prompt: string,
+): Promise<string | null> {
+  const result = await generateReply(deps.anthropic, withContext(deps, conv, prompt))
   return result.ok ? result.text : null
 }
 
-/** Turn a triage outcome into the thread-reply text (null = post nothing). */
+/** Render an outcome handled by the read-only reply path. */
 async function replyFor(
   deps: MentionPipelineDeps,
-  outcome: TriageOutcome,
+  outcome: Exclude<TriageOutcome, { kind: 'bypass' }>,
+  conv: Conversation,
   prompt: string,
-): Promise<string | null> {
+): Promise<string> {
   const botName = deps.config.slack.botName
   switch (outcome.kind) {
-    case 'bypass':
-      return null // deterministic command: handled elsewhere, triage does not reply
     case 'clarify':
       return presentClarification(botName)
     case 'sandbox-needed':
@@ -86,11 +134,11 @@ async function replyFor(
     case 'notice':
       return presentError(botName)
     case 'answer': {
-      const answer = await answerText(deps, prompt)
+      const answer = await answerText(deps, conv, prompt)
       return answer === null ? presentError(botName) : presentAnswer(answer)
     }
     case 'mixed': {
-      const answer = await answerText(deps, prompt)
+      const answer = await answerText(deps, conv, prompt)
       return answer === null ? presentError(botName) : presentMixed(answer, outcome.deferred)
     }
   }
@@ -112,7 +160,9 @@ async function routeCommand(
   if (deps.commands !== undefined) {
     return handleSkillCommand(
       {
+        ...(deps.connectors ? { connectorState: deps.connectors.state } : {}),
         ...deps.commands,
+        ...(deps.connectors ? { connectors: deps.connectors } : {}),
         inputs: deps.inputs,
         publisher: deps.publisher,
         ...(deps.budget && { budget: deps.budget }),
@@ -132,6 +182,7 @@ async function routeCommand(
         inputs: deps.inputs,
         publisher: deps.publisher,
         ...(deps.budget && { budget: deps.budget }),
+        ...(deps.connectors ? { connectors: deps.connectors } : {}),
       },
       ctx,
     )
@@ -146,12 +197,12 @@ async function routeCommand(
 /**
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
- * answer path or a "sandbox needed" deferral. No external write, no sandbox is
- * ever created here (AC-4); deterministic commands bypass triage (AC-3).
+ * answer, deferral or configured sandbox. Deterministic commands bypass triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
+  onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (isNote(event.text, deps.config.slack.botUserId)) return
@@ -162,27 +213,34 @@ export async function handleMention(
     eventId: event.eventId,
     threadTs,
     text: event.text,
+    authorId: event.userId,
+    eventTs: event.ts,
   })
   if (!isNew) return
+  const reaction = Promise.resolve(onRegistered?.())
+  deps.inputs.lease(event)
   if (event.hasAttachments === true) {
+    await reaction
     await deps.publisher.publishInThread({
       channelId: event.channelId,
       threadTs,
       text: presentAttachmentsIgnored(),
     })
   }
-  await processMention(deps, event, threadTs)
-  deps.inputs.markProcessed(event)
+  await processMention(deps, event, threadTs, reaction)
+  deps.inputs.consume(event)
+  deps.inputs.complete(event)
 }
 
 async function processMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
   threadTs: string,
+  reaction: Promise<void>,
 ): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await routeCommand(deps, event, threadTs, prompt)) return
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
+    await reaction
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
       'triage decision',
@@ -196,7 +254,44 @@ async function processMention(
     eventId: event.eventId,
   })
 
-  const text = await replyFor(deps, outcome, prompt)
-  if (text === null) return
+  if (outcome.kind === 'bypass') {
+    await reaction
+    await routeCommand(deps, event, threadTs, prompt)
+    return
+  }
+  if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
+    return runSandbox({ ...deps, sandbox: deps.sandbox }, event, prompt, reaction)
+  }
+
+  const conv = {
+    ...event,
+    threadTs,
+    authorId: event.userId,
+    eventTs: event.ts,
+  }
+  const text = await replyFor(deps, outcome, conv, prompt)
+  await reaction
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+}
+
+async function runSandbox(
+  { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
+  event: SlackMessageEvent,
+  prompt: string,
+  reaction: Promise<void>,
+): Promise<void> {
+  try {
+    const opened = await openSandboxConversation(
+      sandbox,
+      { channelId: event.channelId, repo: config.channel.repo, prompt },
+      { channelId: event.channelId, threadTs: replyThreadTs(event) },
+      reaction,
+    )
+    if (opened.ok) await opened.conversation.done
+  } catch (error) {
+    // The sandbox has already handled this input. Recovery must not start another run.
+    inputs.consume(event)
+    inputs.complete(event)
+    throw error
+  }
 }

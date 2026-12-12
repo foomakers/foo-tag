@@ -48,4 +48,6 @@ The `execution` context exposes one sandbox-provider interface (start job, send 
 - `managed-agents` — a Claude Managed Agents session in an Anthropic cloud environment, repository mounted, skills from the repository. First provider released.
 - `docker-pi` — one Docker container per job running pi ([ADR-003](./adr/adr-003-sandbox-isolation.md)). Second provider; enables multi-model.
 
+Docker pi model traffic crosses the sandbox boundary on a per-generation Unix socket. A container-local HTTP listener connects pi to the socket, and the service authenticates to Anthropic. [ADR-005](./adr/adr-005-pi-model-transport.md)
+
 Invariants for both: company-tool writes only through our credential proxy (no keys in any sandbox), an `operations` row before every external write, job state and budget in our service.

@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore, presentAttachmentsIgnored } from '@learnn/collaboration'
+import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
-import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
+import { CONTEXT_LIMIT, handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, scriptCoordinator } from '../test-utils/index.js'
 
 const logger = createLogger('silent')
@@ -165,59 +165,66 @@ describe('handleMention pipeline', () => {
     expect(publisher.replies).toHaveLength(1)
   })
 
-  describe('attachments notice', () => {
-    const answerable = () =>
-      scriptCoordinator({
-        verdict: { verdict: 'answerable', confidence: 'high' },
-        answer: 'ok',
-      })
-    const notices = (p: FakeSlackPublisher) =>
-      p.replies.filter(r => r.text === presentAttachmentsIgnored())
+  describe('conversation context', () => {
+    const answerPrompts = (a: FakeAnthropicClient): string[] =>
+      a.prompts.filter(p => !p.includes('You are the triage step'))
+    const script = (): FakeAnthropicClient =>
+      scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' }, answer: 'ok' })
+    const mention = (ts: string, threadTs: string | undefined, text: string, id: string) =>
+      makeMentionEvent({ ts, threadTs, text: `<@U_BOT> ${text}`, eventId: id })
 
-    it('posts the notice in-thread alongside the normal reply (AC-1)', async () => {
-      const { deps, publisher } = makeDeps(answerable())
-      await handleMention(deps, makeMentionEvent({ ts: '300.1', hasAttachments: true }))
-      expect(notices(publisher)).toEqual([
-        { channelId: 'C_LEARNN_TAG', threadTs: '300.1', text: presentAttachmentsIgnored() },
-      ])
-      expect(publisher.replies.some(r => r.text === 'ok')).toBe(true)
+    it('includes earlier inputs of the thread on a follow-up (AC-1)', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('1.1', undefined, 'what is X', 'E1'))
+      await handleMention(deps, mention('1.2', '1.1', 'and Y', 'E2'))
+      const [first, second] = answerPrompts(anthropic)
+      expect(first).not.toContain('Earlier')
+      expect(second).toContain('what is X')
+      expect(second).toContain('and Y')
+      expect(second.indexOf('what is X')).toBeLessThan(second.indexOf('and Y'))
     })
 
-    it('posts no notice without attachments (AC-2)', async () => {
-      const { deps, publisher } = makeDeps(answerable())
-      await handleMention(deps, makeMentionEvent({ ts: '301.1' }))
-      expect(notices(publisher)).toHaveLength(0)
-      expect(publisher.replies).toHaveLength(1)
+    it('adds no context to a first message (AC-2)', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('2.1', undefined, 'hello', 'E1'))
+      expect(answerPrompts(anthropic)).toEqual(['hello'])
     })
 
-    it('posts exactly one notice per message, not per file (AC-3)', async () => {
-      const { deps, publisher } = makeDeps(answerable())
-      await handleMention(deps, makeMentionEvent({ ts: '302.1', hasAttachments: true }))
-      expect(notices(publisher)).toHaveLength(1)
+    it("never leaks another thread's inputs (AC-3)", async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('3.1', undefined, 'secret thread A', 'E1'))
+      await handleMention(deps, mention('4.1', undefined, 'thread B start', 'E2'))
+      await handleMention(deps, mention('4.2', '4.1', 'thread B more', 'E3'))
+      const last = answerPrompts(anthropic).at(-1) as string
+      expect(last).toContain('thread B start')
+      expect(last).not.toContain('secret thread A')
     })
 
-    it('does not duplicate the notice on a re-delivered event (AC-4)', async () => {
-      const { deps, publisher } = makeDeps(answerable())
-      const event = makeMentionEvent({ ts: '303.1', hasAttachments: true })
-      await handleMention(deps, event)
-      await handleMention(deps, event)
-      expect(notices(publisher)).toHaveLength(1)
+    it('bounds the context on a long thread', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('5.1', undefined, 'msg0', 'E0'))
+      for (let n = 1; n <= CONTEXT_LIMIT + 3; n++)
+        await handleMention(
+          deps,
+          mention(`5.${String(n + 1).padStart(6, '0')}`, '5.000001', `msg${n}`, `E${n}`),
+        )
+      const last = answerPrompts(anthropic).at(-1) as string
+      const lines = last.split('\n').filter(l => l.startsWith('- '))
+      expect(lines).toHaveLength(CONTEXT_LIMIT)
+      expect(last).not.toContain(': msg0')
+      expect(lines.at(-1)).toBe(`- <@U_HUMAN>: msg${CONTEXT_LIMIT + 2}`)
     })
 
-    it('notices an attachment-only mention alongside the clarification (edge)', async () => {
-      const { deps, publisher } = makeDeps(answerable())
-      await handleMention(
-        deps,
-        makeMentionEvent({ ts: '304.1', text: '<@U_BOT>', hasAttachments: true }),
-      )
-      expect(notices(publisher)).toHaveLength(1)
-    })
-
-    it('posts no notice for a // note or an unbound channel', async () => {
-      const { deps, publisher } = makeDeps(answerable())
-      await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> // x', hasAttachments: true }))
-      await handleMention(deps, makeMentionEvent({ channelId: 'C_OTHER', hasAttachments: true }))
-      expect(publisher.replies).toEqual([])
+    it('collapses a duplicate retry before context is read', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('6.1', undefined, 'once', 'E1'))
+      await handleMention(deps, mention('6.1', undefined, 'once', 'E1'))
+      expect(answerPrompts(anthropic)).toEqual(['once'])
     })
   })
 })

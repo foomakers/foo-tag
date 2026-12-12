@@ -21,6 +21,12 @@ export const INTEGRITY_MIGRATIONS: readonly string[] = [
      detail TEXT,
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
+  `CREATE TABLE IF NOT EXISTS operation_keys (
+     key TEXT PRIMARY KEY,
+     run_id TEXT NOT NULL,
+     status TEXT NOT NULL,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
 ]
 
 /** Apply the integrity schema to an open database. */
