@@ -289,6 +289,42 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     expect(h.replies.at(-1)).toBe(presentStopConfirmed())
   })
 
+  it.each(['completed', 'live', 'close unavailable'])(
+    'r8-14 revokes a %s session after the first input rejects and allows retry after closure',
+    async state => {
+      const { dispatch, deps } = await boot()
+      const { jobs, execution } = wired(deps)
+      const sdk = h.sdk!
+      const revoke = vi.spyOn(execution, 'revokeGrants')
+      const close = vi.spyOn(sdk, 'closeSession')
+      if (state === 'close unavailable') close.mockRejectedValueOnce(new Error('offline'))
+      vi.spyOn(sdk, 'sendEvent').mockImplementationOnce(async id => {
+        if (state === 'completed') sdk.completeSession(id)
+        throw new Error('input rejected')
+      })
+      h.callThrough = true
+      const failure = await dispatch(say('run refine: 28', 'Ev-error')).catch(error => error)
+      const jobId = jobs.get('700.1')!.jobId!
+      const runId = `run-${jobId}`
+      expect(await execution.isCapabilityValid(runId)).toBe(false)
+      expect(revoke).toHaveBeenCalledWith(runId)
+      expect(failure).toBeUndefined()
+      expect(h.replies).toHaveLength(1)
+      if (state === 'completed') expect(close).not.toHaveBeenCalled()
+      if (state === 'close unavailable') {
+        expect(jobs.get('700.1')).toMatchObject({ activeRunId: runId, stopPending: true })
+        await dispatch(say('stop', 'Ev-retry-stop'))
+        await dispatch(say('resume', 'Ev-resume'))
+      }
+      await expect(sdk.sendEvent(jobId, 'late')).rejects.toThrow('closed')
+      expect(jobs.get('700.1')?.activeRunId).toBeNull()
+      const retry = dispatch(say('run refine: retry', 'Ev-again'))
+      await vi.waitFor(() => expect(sdk.opened).toHaveLength(2))
+      sdk.completeSession(jobs.get('700.1')!.jobId!)
+      await retry
+    },
+  )
+
   it.each(['completeSession', 'failSession', 'dropSession'] as const)(
     'r8-14 releases capability and grants on %s',
     async end => {
