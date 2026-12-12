@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Admission } from '@learnn/session'
 import { RunTracker } from '@learnn/execution'
 import { openDb, runMigrations } from '@learnn/shared'
@@ -278,6 +278,52 @@ describe('agent status', () => {
       db.close()
     }
   })
+  it.each([false, true])(
+    'r1-4 recovers status and slots after a writer lock (backlog %s)',
+    async backlog => {
+      // Two connections to the CLI database are needed to reproduce SQLITE_BUSY.
+      const path = tmpDb()
+      const db = openDb(path)
+      const writer = openDb(path)
+      db.pragma('busy_timeout = 0')
+      const finish = Promise.withResolvers<void>()
+      const tracker = new RunTracker()
+      const starts: string[] = []
+      const admission = new Admission({
+        db,
+        tracker,
+        limits: { minDiskBytes: 0, minMemoryBytes: 0 },
+        resources: () => ({ freeDiskBytes: 1, freeMemoryBytes: 1 }),
+        start: ({ ref }) => {
+          starts.push(ref)
+          return finish.promise
+        },
+      })
+      vi.useFakeTimers()
+      try {
+        const submit = (ref: string) => admission.submit({ ref, kind: 'skill', payload: {} })
+        const runs = ['A', 'B', 'C', 'D'].map(submit)
+        if (backlog) expect(submit('E').kind).toBe('queued')
+        writer.exec('BEGIN IMMEDIATE')
+        finish.resolve()
+        const results = await Promise.allSettled(runs.map(r => r.kind === 'started' && r.done))
+        expect(results.map(r => r.status)).toEqual(Array(4).fill('fulfilled'))
+        expect(tracker.counts().skill).toBe(0)
+        expect(starts).toHaveLength(4)
+        writer.exec('ROLLBACK')
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(starts).toEqual(backlog ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'])
+        const status = await run(['status'], deps(envFor(path)))
+        expect(status.output.split('\n')).toEqual(
+          expect.arrayContaining(['active runs: 0', 'queued runs: 0']),
+        )
+      } finally {
+        vi.useRealTimers()
+        writer.close()
+        db.close()
+      }
+    },
+  )
   it('missing DB or config is reported with non-zero exit', async () => {
     expect((await run(['status'], deps(envFor('/nonexistent/x.db')))).code).toBe(1)
     expect((await run(['status'], deps({}))).code).toBe(1)

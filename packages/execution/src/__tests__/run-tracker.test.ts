@@ -18,4 +18,25 @@ describe('RunTracker', () => {
     a()
     expect(t.counts()).toEqual({ skill: 1, coordinator: 0 })
   })
+
+  it('r1-4 releases exactly once when publishing the count fails', () => {
+    const tracker = new RunTracker()
+    let active = 0
+    let busy = false
+    tracker.onSkillCount(n => {
+      if (busy) throw new Error('writer busy')
+      active = n
+    })
+    const finish = tracker.begin('skill')
+    tracker.begin('skill')
+    busy = true
+    finish()
+    expect(tracker.counts().skill).toBe(1)
+    busy = false
+    finish()
+    const last = tracker.begin('skill')
+    expect(active).toBe(2)
+    last()
+    expect(tracker.counts().skill).toBe(1)
+  })
 })
