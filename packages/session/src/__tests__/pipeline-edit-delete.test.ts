@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
@@ -144,7 +144,13 @@ describe('edits and deletions in the pipeline', () => {
     const { deps, publisher, db } = setup()
     await handleMention(deps, makeMentionEvent({ ts: TS, threadTs: '10.000001' }))
     const before = publisher.replies.length
-    vi.spyOn(publisher, 'publishInThread').mockRejectedValueOnce(new Error('Slack unavailable'))
+    let attempts = 0
+    deps.publisher = {
+      async publishInThread(reply) {
+        if (++attempts === 1) throw new Error('Slack unavailable')
+        await publisher.publishInThread(reply)
+      },
+    }
     const process = (event: SlackMessageChange) => handleMessageChange(deps, event)
     const deliver = () =>
       receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change({}), async () => {})
@@ -152,6 +158,7 @@ describe('edits and deletions in the pipeline', () => {
     await expect(deliver()).rejects.toThrow('Slack unavailable')
     await deliver()
     await deliver()
+    expect(attempts).toBe(2)
     expect(publisher.replies.slice(before)).toEqual([
       { channelId: 'C_LEARNN_TAG', threadTs: '10.000001', text: expect.stringContaining('redo') },
     ])

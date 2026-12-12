@@ -122,14 +122,17 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
     const db = openTestDb()
     onTestFinished(() => db.close())
     new SqliteRawEventStore(db).persist(change, event)
-    const process = vi.fn(async () => {})
+    const seen: SlackMessageChange[] = []
+    const process = async (input: SlackMessageChange) => {
+      seen.push(input)
+    }
     await receiveChange(
       { rawEvents: new SqliteRawEventStore(db), process },
       change,
       async () => {},
       event,
     )
-    expect(process).toHaveBeenCalledExactlyOnceWith(change)
+    expect(seen).toEqual([change])
   })
 
   it('uses an overlapping retry when the first handler fails after both acks', async () => {
@@ -168,11 +171,16 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
     onTestFinished(() => db.close())
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
-    const process = vi.fn(() => {
+    const seen: SlackMessageChange[] = []
+    const process = (input: SlackMessageChange) => {
+      seen.push(input)
       started.resolve()
       return release.promise
-    })
-    const ack = vi.fn(async () => {})
+    }
+    let acks = 0
+    const ack = async () => {
+      acks++
+    }
     const deliver = () =>
       receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change, ack, event)
     const first = deliver()
@@ -180,8 +188,8 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
     const duplicate = deliver()
     release.resolve()
     await Promise.all([first, duplicate])
-    expect(ack).toHaveBeenCalledTimes(2)
-    expect(process).toHaveBeenCalledExactlyOnceWith(change)
+    expect(acks).toBe(2)
+    expect(seen).toEqual([change])
   })
 })
 
