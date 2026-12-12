@@ -31,10 +31,9 @@ it.each([
   const outcome = await run.opening
   expect(outcome.ok).toBe(false)
   expect(subscription?.aborted).toBe(true)
-  expect.soft(run.calls.filter(c => c.route === send).map(c => c.body)).toEqual([
-    { events: [message(prompt)] },
-    { events: [interrupt] },
-  ])
+  expect
+    .soft(run.calls.filter(c => c.route === send).map(c => c.body))
+    .toEqual([{ events: [message(prompt)] }, { events: [interrupt] }])
   expect.soft(active).toBe(options.refuseInterrupt)
   expect(run.edits).toHaveLength(1)
   for (const field of run.edits[0]!.fields) {

@@ -1,3 +1,4 @@
+import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
 import {
   ManagedAgentsSessionError,
@@ -196,8 +197,21 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     if (!response.body) throw new ManagedAgentsSessionError('session stream unavailable')
     // The stream doesn't replay checkout errors from before the subscription was ready.
     const failure = prompt === undefined ? null : await this.setupFailure(sessionId)
-    if (!failure && prompt !== undefined) await this.sendEvent(sessionId, prompt)
+    if (!failure && prompt !== undefined) await this.sendInitialPrompt(sessionId, prompt)
     return this.decode(response.body, failure)
+  }
+
+  private async sendInitialPrompt(sessionId: string, prompt: string): Promise<void> {
+    try {
+      await this.sendEvent(sessionId, prompt)
+    } catch (error) {
+      // Only an explicit rejection rules out a turn starting before the reply was lost.
+      const status = error instanceof ManagedAgentsSessionError ? error.reason : undefined
+      if (typeof status === 'number' && [400, 401, 403, 404, 413, 422, 429].includes(status)) {
+        throw error
+      }
+      throw new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
+    }
   }
 
   private async historyPage(path: string): Promise<unknown> {
@@ -259,6 +273,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     if (!response.ok) {
       throw new ManagedAgentsSessionError(
         `managed-agents request failed: ${response.status} ${path}`,
+        response.status,
       )
     }
     return response

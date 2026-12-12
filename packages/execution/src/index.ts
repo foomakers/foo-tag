@@ -27,6 +27,7 @@ export {
   type LocalSource,
 } from './repository-workspace/ground-local-copy.js'
 export {
+  PromptDeliveryUnknownError,
   UnknownJobError,
   type SandboxProvider,
   type SandboxJob,

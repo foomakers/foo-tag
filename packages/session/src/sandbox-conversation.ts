@@ -1,5 +1,10 @@
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider, SandboxResult, StartJobRequest } from '@learnn/execution'
+import {
+  PromptDeliveryUnknownError,
+  type SandboxProvider,
+  type SandboxResult,
+  type StartJobRequest,
+} from '@learnn/execution'
 import {
   CoalescedProgress,
   presentSessionNotReady,
@@ -99,7 +104,10 @@ export async function openSandboxConversation(
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
   const openFailed = async (reason: unknown): Promise<OpenOutcome> => {
-    const notice = presentSessionOpenFailed(detailOf(reason))
+    const notice =
+      reason instanceof PromptDeliveryUnknownError
+        ? "I couldn't confirm prompt delivery. The sandbox may still be running. Please avoid duplicate requests."
+        : presentSessionOpenFailed(detailOf(reason))
     deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
     await beforeFeedback
     await progress.note(notice)

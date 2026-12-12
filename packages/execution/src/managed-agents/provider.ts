@@ -6,7 +6,7 @@ import type {
   SandboxResult,
   StartJobRequest,
 } from '../sandbox-provider.js'
-import { UnknownJobError } from '../sandbox-provider.js'
+import { PromptDeliveryUnknownError, UnknownJobError } from '../sandbox-provider.js'
 import { AsyncQueue } from './async-queue.js'
 import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
 
@@ -75,6 +75,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         : sdk.events(session.sessionId)
     } catch (error) {
       stream.abort()
+      if (error instanceof PromptDeliveryUnknownError) {
+        // An interrupt request cannot confirm the turn stopped, even if accepted.
+        await sdk.closeSession(session.sessionId).catch(() => {})
+      }
       throw error
     }
     const state: JobState = {
