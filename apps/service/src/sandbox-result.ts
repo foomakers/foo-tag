@@ -17,11 +17,14 @@ export function publishCompletedRun(db: Db) {
   const ledger = new SqlitePublishLedger(db)
   return async (result: SandboxResult, target: ProgressTarget, progress: CoalescedProgress) => {
     const runId = result.jobId
+    const final = buildFinalResult({ summary: result.output, toolsRead: [], writes: [] })
+    // The verified edit can remain visible if the ledger write fails.
+    const summary = result.output.trim() ? `${final.summary}\n\nProvisional result.` : final.summary
     const publication = await publishFinalResult(
       {
         ...target,
         runId,
-        result: buildFinalResult({ summary: result.output, toolsRead: [], writes: [] }),
+        result: { ...final, summary },
         files: [],
       },
       {
@@ -30,6 +33,7 @@ export function publishCompletedRun(db: Db) {
         publisher: { publishResult: message => progress.replace(message.text) },
       },
     )
-    if (publication.status === 'published') await progress.note('Run complete.')
+    if (publication.status === 'published')
+      await progress.replace(`${final.summary}\n\nRun complete.`)
   }
 }

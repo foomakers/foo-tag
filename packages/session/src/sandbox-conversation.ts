@@ -54,8 +54,12 @@ async function streamToProgress(
   progress: CoalescedProgress,
   target: ProgressTarget,
 ): Promise<void> {
+  let output = ''
   for await (const event of deps.provider.events(jobId)) {
-    if (event.type === 'output' && event.text !== '') await progress.append(event.text)
+    if (event.type !== 'output' || event.text === '') continue
+    output += event.text
+    // Both Slack fields keep the tail when they truncate long previews.
+    await progress.replace(`${output}\n\nProvisional output.`)
   }
   const result = await deps.provider.result(jobId)
   if (result.status === 'failed') {
@@ -148,7 +152,8 @@ async function stopAfterProgressFailure(
   }
   // Only attempt a terminal edit if the startup post succeeded. Never retry a post.
   try {
-    await progress?.note('Sandbox progress was interrupted.')
+    // A rejected edit may have left an undelivered completion receipt in the buffer.
+    await progress?.replace('Sandbox progress was interrupted.')
   } catch {
     logger.warn({ jobId }, 'could not deliver progress interruption notice')
   }
