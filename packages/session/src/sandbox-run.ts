@@ -46,13 +46,15 @@ export function canStartRun({ jobs, threadTs }: RunContext): boolean {
   )
 }
 
+type StartStatus = 'started' | 'stopped' | 'failed'
+
 /** Conversation and skill runs share registration and startup cancellation. */
 export async function startSandboxRun(
   provider: SandboxProvider,
   request: StartJobRequest,
   ctx: RunContext,
   skill?: { grants: readonly string[]; input: string },
-): Promise<{ jobId: string; cancelled: boolean } | { error: unknown }> {
+): Promise<{ jobId: string; status: StartStatus } | { error: unknown }> {
   const { jobs, threadTs } = ctx
   const starting = beginStart(jobs, threadTs)
   let opened: SandboxJob | { error: unknown }
@@ -71,19 +73,22 @@ export async function startSandboxRun(
   const { jobId } = opened
   const { grants = [], input } = skill ?? {}
   const job = registerRun(ctx, jobId, grants, !!starting.stop)
-  if (starting.stop) await starting.stop(job)
-  else if (job.blocks.length) await finishSandboxRun(ctx, jobId, provider)
-  else {
-    let inputs: ReturnType<typeof inputsForRun>
-    try {
-      inputs = inputsForRun(ctx, request.channelId, input)
-    } catch {
-      await finishSandboxRun(ctx, jobId, provider, true)
-      return { jobId, cancelled: true }
-    }
-    return { jobId, cancelled: !(await sendStartupInputs(provider, ctx, jobId, inputs)) }
+  if (starting.stop) {
+    await starting.stop(job)
+    return { jobId, status: 'stopped' }
   }
-  return { jobId, cancelled: true }
+  if (job.blocks.length) {
+    await finishSandboxRun(ctx, jobId, provider)
+    return { jobId, status: 'failed' }
+  }
+  let inputs: ReturnType<typeof inputsForRun>
+  try {
+    inputs = inputsForRun(ctx, request.channelId, input)
+  } catch {
+    await finishSandboxRun(ctx, jobId, provider, true)
+    return { jobId, status: 'failed' }
+  }
+  return { jobId, status: await sendStartupInputs(provider, ctx, jobId, inputs) }
 }
 
 async function sendStartupInputs(
@@ -91,7 +96,7 @@ async function sendStartupInputs(
   ctx: RunContext,
   jobId: string,
   inputs: ReturnType<typeof inputsForRun>,
-): Promise<boolean> {
+): Promise<StartStatus> {
   for (const input of inputs) {
     try {
       const send = () => sendRunInput(provider, ctx, jobId, input.text)
@@ -99,10 +104,10 @@ async function sendStartupInputs(
     } catch {
       // Rejected input and lost authorization both end this attempt.
     }
-    await finishSandboxRun(ctx, jobId, provider, !!input.acknowledge)
-    return false
+    const outcome = await finishSandboxRun(ctx, jobId, provider, !!input.acknowledge)
+    return outcome === 'already_stopped' ? 'stopped' : 'failed'
   }
-  return true
+  return 'started'
 }
 
 function registerRun(
@@ -187,17 +192,22 @@ async function closeIfRunning(provider: SandboxProvider, jobId: string): Promise
   if (!result || result.disconnected) await provider.stop(jobId)
 }
 
+type FinishStatus = 'finished' | 'already_stopped' | 'close_pending'
+
 async function finishSandboxRun(
   { jobs, threadTs, execution }: RunContext,
   jobId: string,
   close?: SandboxProvider,
   retryable = false,
-): Promise<void> {
+): Promise<FinishStatus> {
   const runId = `run-${jobId}`
   if (execution && !(await revokeRun(runId, execution)).revoked) {
     throw new Error('Could not revoke the finished run')
   }
-  if (!jobs) return close && closeIfRunning(close, jobId)
+  if (!jobs) {
+    if (close) await closeIfRunning(close, jobId)
+    return 'finished'
+  }
   const active = () => {
     const job = jobs.get(threadTs)
     return job?.jobId === jobId &&
@@ -207,15 +217,16 @@ async function finishSandboxRun(
       ? job
       : null
   }
-  const finish = async () => {
+  const finish = async (): Promise<FinishStatus> => {
+    // A stop can release this run and a resume can clear its block before a send settles.
+    if (!active()) return 'already_stopped'
     if (close) {
-      if (!active()) return
       try {
         await closeIfRunning(close, jobId)
       } catch {
         const current = active()
         if (current) jobs.set(threadTs, { ...current, stopPending: true })
-        return
+        return 'close_pending'
       }
     }
     const current = active()
@@ -226,6 +237,7 @@ async function finishSandboxRun(
         activeRunId: null,
       })
     }
+    return 'finished'
   }
   return serializeCommand(jobs, threadTs, finish)
 }
