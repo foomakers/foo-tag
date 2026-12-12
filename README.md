@@ -92,6 +92,18 @@ Everything runs on macOS in a `dev` profile with reusable fakes for Slack, Linea
 
 Tests use Vitest with in-memory SQLite and hand-written fakes from each package's `src/test-utils/` — no `vi.mock`.
 
+## Channel access
+
+Before the first start, set `LEARNN_TAG_ADMINS` for the channel in `LEARNN_TAG_CHANNEL_ID`. Optionally set `LEARNN_TAG_ALLOWLIST` for people who only need to use the bot. Both accept comma-separated Slack member IDs.
+
+```dotenv
+LEARNN_TAG_CHANNEL_ID=C0123456789
+LEARNN_TAG_ADMINS=U0123456789
+LEARNN_TAG_ALLOWLIST=U1234567890,W1234567890
+```
+
+An empty channel denies everyone. The first nonempty seed initializes that channel once. Include an admin in that seed so someone can manage access. SQLite keeps later changes across restarts, including removals. Admins can use the bot even without a separate allowlist entry.
+
 ## Built with pair
 
 This repository is developed with [pair](https://pair.foomakers.com): AI assistants (pi, Claude Code, Codex) read the same knowledge base and adoption files.

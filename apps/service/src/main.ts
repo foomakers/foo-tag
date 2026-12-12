@@ -1,5 +1,10 @@
 import { createLogger, loadConfig, openDb, type Logger } from '@learnn/shared'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
+import {
+  SqliteAllowlistStore,
+  SqliteInputStore,
+  presentConnectorNotice,
+  runAllowlistMigration,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   ConnectorStateStore,
@@ -150,6 +155,9 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
+  runAllowlistMigration(db)
+  const allowlist = new SqliteAllowlistStore(db)
+  allowlist.seedFromConfig(config.channel)
   const inputs = new SqliteInputStore(db)
   const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
