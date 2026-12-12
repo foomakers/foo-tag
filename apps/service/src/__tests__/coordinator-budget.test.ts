@@ -28,7 +28,9 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
   // Importing main starts Slack and opens SQLite. Replace those startup boundaries
   // and HTTP only, leaving the real coordinator, Anthropic SDK and pipeline intact.
   vi.resetModules()
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.useFakeTimers({
+    toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+  })
   vi.setSystemTime(new Date('2026-03-10T10:00:00Z'))
   if (mode === 'managed') {
     vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
@@ -91,6 +93,36 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced'
     db.prepare('SELECT spent_micro FROM budget_ledger WHERE scope = ?').pluck().all(scope)
   return { db, send, paths, bodies, spent, replies: publisher.replies, posts }
 }
+
+it.each(['count', 'refusal', 'generation'])(
+  'cancels triage during %s and ignores a late count after completing the input',
+  async stage => {
+    const { db, send, paths, replies } = await setup()
+    if (stage === 'refusal') setLimit(db, 'run', 0)
+    const respond = globalThis.fetch
+    const delayed = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<AbortSignal>()
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const response = await respond(input, init)
+      if (new URL(input).pathname === (stage === 'generation' ? generate : count)) {
+        started.resolve(init.signal!)
+        await delayed.promise // A transport can return a result despite cancellation.
+      }
+      return response
+    })
+    const pending = send('E1')
+    const signal = await started.promise
+    await vi.advanceTimersByTimeAsync(10_000)
+    await pending
+    expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
+    expect.soft(signal.aborted).toBe(true)
+    delayed.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(paths).toEqual(stage === 'generation' ? [count, generate] : [count])
+    expect(db.prepare('SELECT * FROM blocks').all()).toEqual([])
+    expect(replies).toHaveLength(1)
+  },
+)
 
 it.each(['day', 'run', 'job'] as const)(
   'blocks unmetered Managed Agents before startup with a %s limit',
