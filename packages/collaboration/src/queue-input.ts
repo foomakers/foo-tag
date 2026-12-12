@@ -20,6 +20,8 @@ export interface IngestDeps {
   runs: ActiveRuns
   /** Existing per-channel authorization, unchanged. */
   isAuthorized(message: ThreadMessage): boolean
+  /** Transfer responsibility for the input to the queue before waiting for Slack. */
+  onQueued?(): void
   publisher: Pick<SlackPublisher, 'publishInThread'>
   botUserId: string
 }
@@ -52,6 +54,7 @@ export async function ingestThreadMessage(
   if (jobId === undefined) return 'direct'
   const first = deps.pending.listPending(jobId).length === 0
   deps.pending.append(jobId, prompt)
+  deps.onQueued?.()
   // One coalesced notice per run: only the input that starts the queue is announced.
   if (first)
     await deps.publisher.publishInThread({

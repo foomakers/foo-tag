@@ -7,6 +7,7 @@
  * grants).
  */
 import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
+import { queueKey } from '../next-run-input.js'
 import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
@@ -211,10 +212,12 @@ export async function postStatus(
   deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'connectors'>,
   ctx: SkillCommandContext,
 ): Promise<void> {
-  const pending = Math.max(
+  const mentions = Math.max(
     0,
     deps.inputs.pendingCount(ctx.channelId, ctx.threadTs) - (ctx.registered ? 1 : 0),
   )
+  const job = ctx.jobs?.get(ctx.threadTs)
+  const queued = ctx.pending?.countPending(queueKey(ctx.channelId, ctx.threadTs), job?.jobId) ?? 0
   const connectors = deps.connectors?.state.list().map(c => ({
     name: c.connector,
     status: c.status,
@@ -227,7 +230,7 @@ export async function postStatus(
     presentStatus({
       repo: ctx.repo,
       channelId: ctx.channelId,
-      pending,
+      pending: mentions + queued + (job?.queuedInputs.length ?? 0),
       ...(connectors ? { connectors } : {}),
     }),
   )

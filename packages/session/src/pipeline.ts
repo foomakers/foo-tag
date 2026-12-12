@@ -441,12 +441,17 @@ async function registerMention(
       threadTs,
       text: presentAttachmentsIgnored(),
     })
-  const processing = queue
-    ? queueMention(deps, event, prompt, queue)
-    : processMention(deps, event, threadTs, prompt)
-  await Promise.all([notice, processing])
-  deps.inputs.consume(event)
-  deps.inputs.complete(event)
+  if (queue) {
+    await Promise.all([notice, queueMention(deps, event, prompt, queue)])
+    return
+  }
+  await Promise.all([notice, processMention(deps, event, threadTs, prompt)])
+  completeMention(deps.inputs, event)
+}
+
+function completeMention(inputs: InputStore, event: SlackMessageEvent): void {
+  inputs.consume(event)
+  inputs.complete(event)
 }
 
 function queueMention(
@@ -455,13 +460,16 @@ function queueMention(
   prompt: string,
   pending: PendingInputs,
 ) {
+  const onQueued = () => completeMention(deps.inputs, event)
   // Idle inputs join the same FIFO without a queued-during-run notice.
   if (!deps.jobs?.get(event.threadTs)?.activeRunId) {
-    return pending.append(queueKey(event.channelId, event.threadTs), prompt)
+    pending.append(queueKey(event.channelId, event.threadTs), prompt)
+    return onQueued()
   }
   return ingestThreadMessage(
     {
       pending,
+      onQueued,
       runs: { activeJobId: queueKey },
       isAuthorized: message => authorized(deps, message.userId),
       publisher: deps.publisher,

@@ -8,6 +8,8 @@ export interface PendingInputs {
   append(jobId: string, text: string): void
   /** The job's pending inputs, oldest first (read-only). */
   listPending(jobId: string): string[]
+  /** Count thread and legacy session rows without moving or consuming them. */
+  countPending(jobId: string, previousId?: string): number
   clearPending(jobId: string): void
   /** List then clear in one transaction: nothing is lost or consumed twice. */
   takePending(jobId: string): string[]
@@ -31,6 +33,13 @@ export class SqlitePendingInputs implements PendingInputs {
       .prepare('SELECT text FROM pending_inputs WHERE job_id = ? ORDER BY seq')
       .all(jobId) as { text: string }[]
     return rows.map(r => r.text)
+  }
+
+  countPending(jobId: string, previousId?: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM pending_inputs WHERE job_id IN (?, ?)')
+      .get(jobId, previousId ?? jobId) as { n: number }
+    return row.n
   }
 
   clearPending(jobId: string): void {
