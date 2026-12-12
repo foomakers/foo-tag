@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { ManagedAgentsSandboxProvider } from '@learnn/execution'
 import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { openDb } from '@learnn/shared'
@@ -169,6 +169,60 @@ it.each([false, true])(
     }
   },
 )
+
+it('r2-1 keeps E queued after failed input, stop and stream until close succeeds', async () => {
+  const deps = waiting('A', 'B', 'C', 'D', 'E')
+  const disconnect = Promise.withResolvers<void>()
+  let canClose = false
+  let closed = false
+  class LostStream extends FakeManagedAgentsSdk {
+    override async sendEvent(id: string, input: string) {
+      if (input === 'A') throw new Error('delivery failed')
+      await super.sendEvent(id, input)
+    }
+
+    override async *events(id: string) {
+      if (id !== 'fake-session-1') return yield* super.events(id)
+      await disconnect.promise
+      throw new Error('connection lost')
+    }
+
+    override async closeSession(id: string) {
+      if (!canClose) throw new Error('stop failed')
+      await super.closeSession(id)
+      closed = true
+    }
+  }
+  const sdk = new LostStream()
+  const provider = new ManagedAgentsSandboxProvider({
+    sdk,
+    resolveMount: async () => ({ commit: 'abc', skills: [] }),
+  })
+  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  try {
+    const admission = startSkillAdmission({
+      ...deps,
+      publisher: new RecordingPublisher(),
+      executor: new SandboxSkillExecutor(provider),
+    })
+    await tick()
+    disconnect.resolve()
+    await tick()
+    expect(sdk.opened).toHaveLength(4)
+    expect(admission.queuedRefs()).toEqual(['E'])
+    expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 4 })
+    canClose = true
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(closed).toBe(true)
+    expect(sdk.opened).toHaveLength(5)
+    expect(admission.queuedRefs()).toEqual([])
+  } finally {
+    vi.useRealTimers()
+    for (let i = 1; i <= sdk.opened.length; i++) sdk.completeSession(`fake-session-${i}`)
+    await tick()
+    deps.db.close()
+  }
+})
 
 it('r1-2 recovers a crash after drain in FIFO order, excluding opened sandboxes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'admission-'))
