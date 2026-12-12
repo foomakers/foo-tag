@@ -1,0 +1,355 @@
+{
+  "$meta": {
+    "pr": "89",
+    "phase": "r2-g1",
+    "base": "cb7a70249bbecb031d128539339bfdc60ea40013",
+    "trailer": "Pair-RED-Snapshot: pr=89; phase=r2-g1; base=cb7a70249bbecb031d128539339bfdc60ea40013; manifest=.pair/red-snapshots/pr-89-r2-g1.json",
+    "artifacts": [
+      "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "remediation",
+  "inputHead": "cb7a70249bbecb031d128539339bfdc60ea40013",
+  "sourceOfTruth": "#25 AC-2 and T-3 via cycle-state card, PR #89 r1-2",
+  "inventory": [
+    {
+      "id": "r1-2",
+      "producer": "NodeDockerRuntime.verifyIsolation around runIsolationSelfTest and sibling rmdir",
+      "inputs": [
+        "Valid database, workspace and distinct proxy sockets",
+        "Ordered network, database and workspace probe results",
+        "Sibling removal outcome"
+      ],
+      "representations": [
+        "DockerExec stdout or rejection",
+        "Named isolation error",
+        "Workspace host error with OS detail",
+        "FailClosedError.reason and message"
+      ],
+      "consumers": [
+        "DockerLifecycle.start",
+        "DockerPiSandboxProvider.startJob"
+      ],
+      "classes": [
+        "Explicit denial",
+        "Reachable",
+        "Empty output",
+        "Unavailable probe",
+        "Successful rmdir",
+        "Missing sibling at rmdir"
+      ],
+      "interactions": [
+        "First non-denial at each position × cleanup success or ENOENT",
+        "Three denials × both cleanup outcomes",
+        "Any error stops attach and prompt, requests removal of the created ID and rejects with self-test-failed"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "NodeDockerRuntime.verifyIsolation",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/execution/src/docker-pi/node-docker-runtime.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "network-reachable-enoent",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "network reachable, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "network isolation check failed + reachable + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "regression": true
+    },
+    {
+      "id": "network-empty-enoent",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "network empty, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "network isolation check failed + received \"\" + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "network-unavailable-enoent",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "network unavailable, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "network isolation check failed + probe unavailable + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "network-reachable-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "network reachable, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "network isolation check failed + reachable only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "network-empty-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "network empty, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "network isolation check failed + received \"\" only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "network-unavailable-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "network unavailable, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "network isolation check failed + probe unavailable only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "database-reachable-enoent",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "database reachable, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "database isolation check failed + reachable + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "database-empty-enoent",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "database empty, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "database isolation check failed + received \"\" + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "database-unavailable-enoent",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "database unavailable, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "database isolation check failed + probe unavailable + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "database-reachable-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "database reachable, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "database isolation check failed + reachable only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "database-empty-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "database empty, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "database isolation check failed + received \"\" only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "database-unavailable-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "database unavailable, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "database isolation check failed + probe unavailable only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "workspace-reachable-enoent",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "workspace reachable, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "workspace isolation check failed + reachable + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "workspace-empty-enoent",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "workspace empty, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "workspace isolation check failed + received \"\" + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "workspace-unavailable-enoent",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "workspace unavailable, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "workspace isolation check failed + probe unavailable + workspace host check failed + ENOENT/rmdir. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts"
+    },
+    {
+      "id": "workspace-reachable-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "workspace reachable, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "workspace isolation check failed + reachable only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "workspace-empty-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "workspace empty, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "workspace isolation check failed + received \"\" only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "workspace-unavailable-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "workspace unavailable, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "workspace isolation check failed + probe unavailable only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok"
+    },
+    {
+      "id": "denied-enoent",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "All denied, rmdir ENOENT",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "Workspace host check failed + ENOENT/rmdir only. Block and remove.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t denials"
+    },
+    {
+      "id": "denied-ok",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "All denied, rmdir ok",
+      "oracle": "#25 T-3/AC-2 via startJob",
+      "expected": "Attach once after cleanup and deliver one prompt.",
+      "covers": [
+        "r1-2"
+      ],
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t denials"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/docker-pi/isolation-cleanup.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:fc1338e4d39ae575f110821a2cec8b4740f43d8e34e6b05807f66068391c6ae9",
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts",
+      "observed": "9 failed, 11 passed. Network reachable at line 96 expected \"network isolation check failed\", received \"fail-closed (self-test-failed): workspace host check failed: ENOENT: no such file or directory, rmdir '/private/var/folders/hz/0p8zjr853b15y2s17l_gh_xh0000gn/T/probe-GDd2He/.isolation-OEiE7Z'\". All nine dual errors omitted the probe. No attach or prompt, created ID removed."
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r2-g1",
+        "findings": [
+          "r1-2"
+        ],
+        "owner": "NodeDockerRuntime.verifyIsolation",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/execution/src/docker-pi/node-docker-runtime.ts"
+        ],
+        "oracle": "#25 AC-2 and T-3, r1-2. Report both failures through startJob, skip attach and remove the container.",
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  },
+  "reconciled": [],
+  "preserved": [],
+  "controlRuns": [
+    {
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t ok",
+      "observed": "10 passed, 10 skipped"
+    },
+    {
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-cleanup.test.ts -t denials",
+      "observed": "2 passed, 18 skipped"
+    },
+    {
+      "command": "pnpm --dir packages/execution exec vitest run src/docker-pi/isolation-self-test.test.ts src/docker-pi/proxy-sockets.test.ts src/docker-pi/docker-lifecycle.test.ts src/docker-pi/provider.test.ts",
+      "observed": "122 passed"
+    }
+  ]
+}
