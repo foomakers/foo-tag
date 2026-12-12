@@ -1,0 +1,41 @@
+name: Real Pi for story 26
+on:
+  push:
+    branches:
+      - verification/real-pi-26-e9b5cbd
+permissions:
+  contents: read
+jobs:
+  real-pi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e9b5cbd840b85db117c1cf544f23a7e35a80ca9c
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build pinned Pi fixture
+        run: |
+          docker build --tag learnn-real-pi:26 --file - . <<'DOCKERFILE'
+          FROM node:22-bookworm AS runtime
+          RUN npm install -g @earendil-works/pi-coding-agent@1.4.0
+          FROM debian:bookworm-slim
+          RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 && rm -rf /var/lib/apt/lists/*
+          COPY --from=runtime /usr/local/bin/node /usr/local/bin/node
+          COPY --from=runtime /usr/local/lib/node_modules/@earendil-works /usr/local/lib/node_modules/@earendil-works
+          COPY --from=runtime /usr/local/bin/pi /usr/local/bin/pi
+          DOCKERFILE
+          docker run --rm --entrypoint pi learnn-real-pi:26 --version
+      - name: Verify the provider socket contract
+        env:
+          PI_REAL_CONTRACT: '1'
+          PI_IMAGE: learnn-real-pi:26
+        run: |
+          export PI_WORKSPACE="$(mktemp -d)"
+          chmod 755 "$PI_WORKSPACE"
+          pnpm --filter @learnn/execution exec vitest run src/docker-pi/real-pi.contract.test.ts
