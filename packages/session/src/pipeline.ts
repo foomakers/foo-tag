@@ -264,54 +264,61 @@ async function notifyAttachments(
   })
 }
 
-/** An edit during an attachment notice may update a skill argument, never select another skill. */
-function authorizedCommand(prompt: string, event: SlackMessageEvent, botUserId: string) {
+/** Only the argument may change under an already authorized skill. */
+function skillArgument(prompt: string, skill: string): string | false {
+  if (prompt === '') return ''
   const command = parseSkillCommand(prompt)
-  if (command?.kind !== 'run' || !event.hasAttachments) return command
-  const original = parseSkillCommand(stripMention(event.text, botUserId))
-  return original?.kind === 'run' && original.skill === command.skill ? command : null
+  return command?.kind === 'run' && command.skill === skill ? command.input : false
 }
 
 async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Promise<void> {
   if (!deps.inputs.lease(event)) return
   const threadTs = replyThreadTs(event)
-  if (event.hasAttachments) await notifyAttachments(deps, event)
-  const live = event.hasAttachments
-    ? deps.inputs.findByMessageTs({ ...event, threadTs, messageTs: event.ts })
-    : event
-  if (!live) return
-  let consumed: string | false | undefined
-  const claim = () => (consumed ??= deps.inputs.consumeText(event) ?? false)
+  const key = { ...event, threadTs, messageTs: event.ts }
+  const latest = () => deps.inputs.findByMessageTs(key)
   const { botUserId } = deps.config.slack
-  if (ignoredText(live.text, botUserId)) {
-    deps.inputs.remove({ ...event, threadTs, messageTs: event.ts })
-    return
+  let live: { text: string } | undefined = event
+  if (event.hasAttachments) {
+    await notifyAttachments(deps, event)
+    live = latest()
   }
-  const prompt = stripMention(live.text, botUserId)
-  const command = authorizedCommand(prompt, event, botUserId)
-  if (command) {
-    const ctx = {
+  while (live) {
+    if (ignoredText(live.text, botUserId)) {
+      deps.inputs.remove(key)
+      return
+    }
+    const prompt = stripMention(live.text, botUserId)
+    const command = parseSkillCommand(prompt)
+    if (!command) {
+      if (deps.runs && !deps.inputs.consume(event)) return
+      await processMention(deps, event, threadTs, prompt)
+      break
+    }
+    let reroute = false
+    const ctx: SkillCommandContext = {
       channelId: event.channelId,
       threadTs,
       repo: deps.config.channel.repo,
       registered: true,
       consumeInput: () => {
-        const text = claim()
-        if (text === false || command.kind !== 'run') return false
-        const edited = stripMention(text, botUserId)
-        if (edited === '') return ''
-        const latest = parseSkillCommand(edited)
-        return latest?.kind === 'run' && latest.skill === command.skill ? latest.input : false
+        const current = latest()
+        if (!current || command.kind !== 'run') return false
+        const argument = skillArgument(stripMention(current.text, botUserId), command.skill)
+        if (argument === false) {
+          reroute = true
+          return false
+        }
+        return deps.inputs.consume(event) ? argument : false
       },
     }
     await routeCommand(deps, ctx, prompt)
-  } else {
-    const text = deps.runs ? claim() : live.text
-    if (text === false) return
-    await processMention(deps, event, threadTs, stripMention(text, botUserId))
+    if (!reroute) break
+    // The old sandbox has stopped. Resolve the latest intent with fresh grants.
+    live = latest()
   }
-  // A standalone mention stays recoverable until its reply succeeds.
-  if (claim() !== false) deps.inputs.complete(event)
+  if (!live) return
+  deps.inputs.consume(event)
+  deps.inputs.complete(event)
 }
 
 async function processMention(
