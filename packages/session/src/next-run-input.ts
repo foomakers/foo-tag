@@ -11,17 +11,25 @@ export class ThreadRuns implements ActiveRuns {
     return this.active.get(JSON.stringify([teamId, channelId, threadTs]))
   }
 
-  async run(
+  run(
     event: SlackMessageEvent & { inputId: number },
     deliver: (e: SlackMessageEvent) => Promise<void>,
   ): Promise<void> {
-    const { teamId, channelId, inputId } = event
+    const jobId = JSON.stringify([event.teamId, event.channelId, event.eventId])
+    // Older queued replies precede the mention that restarted the conversation.
+    this.pending.append(jobId, event.text, { inputId: event.inputId })
+    return this.drain(event, jobId, deliver)
+  }
+
+  async drain(
+    event: SlackMessageEvent,
+    jobId: string,
+    deliver: (e: SlackMessageEvent) => Promise<void>,
+  ): Promise<void> {
+    const { teamId, channelId } = event
     const threadTs = replyThreadTs(event)
     const conversation = { teamId, channelId, threadTs }
     const key = JSON.stringify([teamId, channelId, threadTs])
-    const jobId = JSON.stringify([event.teamId, event.channelId, event.eventId])
-    // Older queued replies precede the mention that restarted the conversation.
-    this.pending.append(jobId, event.text, { inputId })
     this.active.set(key, jobId)
     const failures: unknown[] = []
     try {

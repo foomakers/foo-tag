@@ -14,6 +14,7 @@ import {
   presentClarification,
   presentAttachmentsIgnored,
   presentAlreadyActedOn,
+  presentInputQueued,
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
@@ -258,17 +259,14 @@ async function routeInput(
   }
   const { botUserId } = deps.config.slack
   const threadTs = replyThreadTs(event)
-  if (!runs.activeJobId(event.channelId, threadTs, event.teamId)) {
+  const jobId = runs.activeJobId(event.channelId, threadTs, event.teamId)
+  if (!jobId) {
     return runs.run({ ...event, inputId }, next => deliver(deps, next))
   }
   if (isDeterministicCommand(stripMention(event.text, botUserId))) {
-    if (!deps.inputs.lease(event)) return
-    // Only commands bypass the queue. The original run may finish during startup.
-    return deliver(deps, event, async text => {
-      if (runs.pending.release(event)) {
-        await routeInput(deps, { ...event, text, hasAttachments: false }, inputId)
-      }
-    })
+    // Reserve the position before a notice or sandbox startup can yield to another reply.
+    runs.pending.append(jobId, event.text, { inputId })
+    return deliverCommand(deps, runs, event, jobId)
   }
   await ingestThreadMessage(
     {
@@ -281,6 +279,31 @@ async function routeInput(
     { ...event, threadTs, inputId },
   )
   if (event.hasAttachments) await notifyAttachments(deps, event)
+}
+
+async function deliverCommand(
+  deps: MentionPipelineDeps,
+  runs: ThreadRuns,
+  event: SlackMessageEvent,
+  jobId: string,
+): Promise<void> {
+  if (!deps.inputs.lease(event)) return
+  let requeued
+  try {
+    await deliver(deps, event, 'command-only')
+  } finally {
+    // Dispatch unlinks the row. A failed or edited command keeps its original position.
+    requeued = runs.pending.release(event)
+  }
+  if (!requeued) return
+  const { channelId, teamId } = event
+  const threadTs = replyThreadTs(event)
+  if (!runs.activeJobId(channelId, threadTs, teamId)) {
+    return runs.drain({ ...event, hasAttachments: false }, jobId, next => deliver(deps, next))
+  }
+  if (runs.pending.listPending(jobId).length === 1) {
+    await deps.publisher.publishInThread({ channelId, threadTs, text: presentInputQueued() })
+  }
 }
 
 async function notifyAttachments(
@@ -304,7 +327,7 @@ function skillArgument(prompt: string, skill: string): string | false {
 async function deliver(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
-  rerouteText?: (text: string) => Promise<void>,
+  mode?: 'command-only',
 ): Promise<void> {
   const threadTs = replyThreadTs(event)
   const key = { ...event, threadTs, messageTs: event.ts }
@@ -322,7 +345,7 @@ async function deliver(
     const prompt = stripMention(live.text, botUserId)
     const command = parseSkillCommand(prompt)
     if (!command) {
-      if (rerouteText) return rerouteText(live.text)
+      if (mode === 'command-only') return
       if (!claim()) return
       await processMention(deps, event, threadTs, prompt)
       break
