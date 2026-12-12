@@ -27,6 +27,7 @@ export {
 } from './queue-input.js'
 export {
   presentAnswer,
+  presentUnauthorized,
   presentError,
   presentSandboxNeeded,
   presentMixed,

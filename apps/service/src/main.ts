@@ -21,7 +21,6 @@ import {
   createSlackApp,
   SqliteRawEventStore,
   type SlackMessageEvent,
-  replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
 import { answerBacklog, handleMention, parseRepo, RealAnthropicClient } from '@learnn/session'
@@ -169,18 +168,17 @@ export async function main(): Promise<void> {
 
   const refs: Refs = {}
   const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
+  const pipeline = { config, allowlist, inputs, anthropic, logger, connectors }
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
     if (!refs.publisher) return
-    refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
     await handleMention(
       {
-        config,
-        inputs,
-        anthropic,
-        publisher: refs.publisher,
+        ...pipeline,
         backlog: resilientApi,
-        logger,
-        connectors,
+        publisher: refs.publisher,
+        onRegistered: thread => {
+          refs.thread = thread
+        },
       },
       event,
     )

@@ -14,6 +14,7 @@ function setup() {
   const anthropic = new FakeAnthropicClient((p: string) => (isClassifyPrompt(p) ? verdict : 'ok'))
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic,
     publisher: new FakeSlackPublisher(),

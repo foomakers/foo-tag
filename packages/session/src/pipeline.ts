@@ -1,6 +1,7 @@
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
+  authorize,
   isBoundChannel,
   parseSkillCommand,
   presentAnswer,
@@ -11,10 +12,12 @@ import {
   presentAttachmentsIgnored,
   presentSkillList,
   presentSkillUnavailable,
+  presentUnauthorized,
+  type AllowlistStore,
   type InputStore,
 } from '@learnn/collaboration'
 import {
-  isNote,
+  isActionableMention,
   replyThreadTs,
   stripMention,
   type SlackMessageEvent,
@@ -27,7 +30,9 @@ import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  allowlist: Pick<AllowlistStore, 'isAllowed'>
   inputs: InputStore
+  onRegistered?: (thread: { channelId: string; threadTs: string }) => void
   anthropic: AnthropicClient
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
@@ -190,37 +195,35 @@ async function routeCommand(
 }
 
 /**
- * The mention→triage→reply pipeline: bound-channel gate, input registration
- * (dedup collapses a retry), model-based triage, then route to the existing
- * answer path or a "sandbox needed" deferral. No external write, no sandbox is
- * ever created here (AC-4); deterministic commands bypass triage (AC-3).
+ * Slack receiveEvent deduplicates deliveries before this gate, including refusals.
+ * Only authorized mentions enter registration, command dispatch or triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
-  if (isNote(event.text, deps.config.slack.botUserId)) return
-  const threadTs = replyThreadTs(event)
+  if (!isActionableMention(event, deps.config.slack.botUserId)) return
+  const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
+  if (!authorize(deps.allowlist, event.channelId, event.userId)) {
+    await deps.publisher.publishInThread({ ...thread, text: presentUnauthorized() })
+    return
+  }
   const { isNew } = deps.inputs.register({
+    ...thread,
     teamId: event.teamId,
-    channelId: event.channelId,
     eventId: event.eventId,
-    threadTs,
     text: event.text,
     authorId: event.userId,
     eventTs: event.ts,
   })
   if (!isNew) return
+  deps.onRegistered?.(thread)
   deps.inputs.lease(event)
   if (event.hasAttachments === true) {
-    await deps.publisher.publishInThread({
-      channelId: event.channelId,
-      threadTs,
-      text: presentAttachmentsIgnored(),
-    })
+    await deps.publisher.publishInThread({ ...thread, text: presentAttachmentsIgnored() })
   }
-  await processMention(deps, event, threadTs)
+  await processMention(deps, event, thread.threadTs)
   deps.inputs.consume(event)
   deps.inputs.complete(event)
 }

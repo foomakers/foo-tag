@@ -19,6 +19,7 @@ function productionShapedDeps(): {
   const anthropic = new FakeAnthropicClient({ reply: 'unused' })
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic,
     publisher,

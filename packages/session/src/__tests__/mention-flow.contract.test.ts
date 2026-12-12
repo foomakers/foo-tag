@@ -1,14 +1,19 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
+import {
+  SqliteInputStore,
+  SqliteAllowlistStore,
+  runAllowlistMigration,
+} from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '../pipeline.js'
-import { scriptCoordinator } from '../test-utils/index.js'
+import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
 
 const logger = createLogger('silent')
+const refusal = expect.stringMatching(/non (sei autorizzat|hai accesso).*canale/i)
 
 /**
  * End-to-end contract over transport + pipeline on one shared database: a mention
@@ -16,12 +21,12 @@ const logger = createLogger('silent')
  * single reply (AC-1, AC-3). Real schema, fakes for Slack publish and Anthropic.
  */
 describe('mention→reply flow contract', () => {
-  function wire(): {
-    deliver: (event: SlackMessageEvent) => Promise<void>
-    publisher: FakeSlackPublisher
-  } {
+  function wire() {
     const db = openTestDb()
     const config = makeTestConfig()
+    runAllowlistMigration(db)
+    const allowlist = new SqliteAllowlistStore(db)
+    allowlist.add(config.channel.channelId, 'U_HUMAN', 'allowlist')
     const rawEvents = new SqliteRawEventStore(db)
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
@@ -30,16 +35,24 @@ describe('mention→reply flow contract', () => {
       answer: 'the answer',
     })
     const backlog = new FakeGitHubBacklogApi()
-    const process = (event: SlackMessageEvent): Promise<void> =>
-      handleMention({ config, inputs, anthropic, publisher, backlog, logger }, event)
+    const executor = new FakeSkillExecutor()
+    const refine = {
+      name: 'refine',
+      path: '.agents/skills/refine/SKILL.md',
+      frontmatter: { name: 'refine', description: 'Refine', connectors: [], levels: [] },
+    }
+    const commands = { skills: { runnable: [refine], errors: [] }, executor }
+    const deps = { config, allowlist, inputs, anthropic, publisher, backlog, logger, commands }
+    const process = (event: SlackMessageEvent): Promise<void> => handleMention(deps, event)
     const deliver = (event: SlackMessageEvent): Promise<void> =>
       receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
-    return { deliver, publisher }
+    return { deliver, publisher, inputs, allowlist, anthropic, backlog, executor }
   }
 
   it('posts exactly one reply for a mention', async () => {
-    const { deliver, publisher } = wire()
+    const { deliver, publisher, inputs } = wire()
     await deliver(makeMentionEvent({ ts: '10.1' }))
+    expect(inputs.count()).toBe(1)
     expect(publisher.replies).toEqual([
       { channelId: 'C_LEARNN_TAG', threadTs: '10.1', text: 'the answer' },
     ])
@@ -57,5 +70,91 @@ describe('mention→reply flow contract', () => {
     const { deliver, publisher } = wire()
     await deliver(makeMentionEvent({ text: 'no mention here' }))
     expect(publisher.replies).toEqual([])
+  })
+
+  it.each(['allowlist', 'admin'] as const)(
+    'registers and runs a command with only %s access',
+    async grant => {
+      const { deliver, allowlist, executor, inputs, publisher, anthropic } = wire()
+      const event = makeMentionEvent({ userId: 'U1', text: '<@U_BOT> run refine: #21' })
+      allowlist.add(event.channelId, event.userId, grant)
+      await deliver(event)
+      expect(inputs.count()).toBe(1)
+      expect(executor.invocations).toMatchObject([{ skill: 'refine', input: '#21' }])
+      expect(publisher.replies).toMatchObject([{ text: 'ran refine with: #21' }])
+      expect(anthropic.prompts).toEqual([])
+    },
+  )
+
+  it.each([
+    'help',
+    'sono <@U_HUMAN>',
+    'run refine: #21',
+    'status',
+    'skills',
+    'list open issues',
+    'issue #7',
+  ])(
+    'refuses "%s" before registration or external work for a user allowed elsewhere',
+    async prompt => {
+      const { deliver, allowlist, inputs, publisher, anthropic, backlog, executor } = wire()
+      allowlist.add('C_OTHER', 'U2', 'admin')
+      const event = makeMentionEvent({
+        userId: 'U2',
+        threadTs: '10.1',
+        text: `<@U_BOT> ${prompt}`,
+        hasAttachments: prompt === 'help',
+      })
+      await deliver(event)
+      expect(inputs.count()).toBe(0)
+      expect(publisher.replies).toEqual([
+        { channelId: event.channelId, threadTs: '10.1', text: refusal },
+      ])
+      expect(anthropic.prompts).toEqual([])
+      expect(executor.invocations).toEqual([])
+      expect(backlog.listCalls).toEqual([])
+      expect(backlog.getCalls).toEqual([])
+    },
+  )
+
+  it('refuses once on an empty channel even when a grant arrives before a Slack retry', async () => {
+    const { deliver, allowlist, publisher, inputs, anthropic } = wire()
+    const event = makeMentionEvent()
+    allowlist.remove(event.channelId, event.userId, 'allowlist')
+    await deliver(event)
+    await deliver(event)
+    allowlist.add(event.channelId, event.userId, 'allowlist')
+    await deliver(event)
+    expect(publisher.replies).toEqual([
+      { channelId: event.channelId, threadTs: event.ts, text: refusal },
+    ])
+    expect(inputs.count()).toBe(0)
+    expect(anthropic.prompts).toEqual([])
+    await deliver({ ...event, eventId: 'Ev2', ts: '1700000000.000200' })
+    expect(publisher.replies[1]?.text).toBe('the answer')
+    expect(inputs.count()).toBe(1)
+  })
+
+  it('keeps accepted input but refuses new messages after removal mid-thread', async () => {
+    const { deliver, allowlist, inputs, publisher, executor } = wire()
+    const event = makeMentionEvent({ ts: '10.1' })
+    await deliver(event)
+    allowlist.remove(event.channelId, event.userId, 'allowlist')
+    await deliver(event)
+    await deliver({
+      ...event,
+      eventId: 'Ev2',
+      ts: '10.2',
+      threadTs: event.ts,
+      text: '<@U_BOT> run refine: #21',
+    })
+    expect(publisher.replies).toMatchObject([
+      { text: 'the answer' },
+      { threadTs: event.ts, text: refusal },
+    ])
+    expect(executor.invocations).toEqual([])
+    expect(inputs.readConversation({ ...event, threadTs: event.ts, limit: 10 })).toMatchObject([
+      { eventId: event.eventId, authorId: event.userId },
+    ])
   })
 })
