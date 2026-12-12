@@ -18,6 +18,8 @@ import { composeNextRunInput, ThreadRuns } from '../next-run-input.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { scriptCoordinator } from '../test-utils/index.js'
 
+const botUserId = makeTestConfig().slack.botUserId
+
 const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
   kind: 'edited',
   teamId: 'T1',
@@ -52,7 +54,7 @@ function setup() {
     runs: { activeJobId: () => 'J1' },
     isAuthorized: () => true,
     publisher,
-    botUserId: 'U_BOT',
+    botUserId,
   }
   const ingest = (ts: string, text: string) =>
     ingestThreadMessage(ingestDeps, {
@@ -470,7 +472,7 @@ it.each(['composeNextRunInput', 'ThreadRuns'])(
       if (!origin.isNew) throw new Error('expected a new input')
       pending.append('J1', reply.text, origin)
       original = delivery()
-      expect(composeNextRunInput({ pending }, 'J1')).toEqual([reply.text])
+      expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual([reply.text])
     } else {
       delete deps.pending
       deps.runs = new ThreadRuns(pending)
@@ -533,17 +535,38 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
   }
 
   it('omits a reply edited into a human note from the next run', async () => {
-    const { deps, pending } = await queued()
+    const { deps, pending, publisher } = await queued()
     await handleMessageChange(deps, change({ text: '<@U_BOT> // humans only' }))
-    expect(composeNextRunInput({ pending }, 'J1')).toEqual([])
+    expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual([])
+    const before = publisher.replies.length
+    await handleMessageChange(deps, change({ eventId: 'after-drain', text: 'updated' }))
+    expect(publisher.replies).toHaveLength(before)
   })
 
   it.each(commands)('omits a reply edited to "$text" from bulk input', async ({ text }) => {
     const { deps, pending } = await queued()
     pending.append('J1', 'what skills are available?')
     await handleMessageChange(deps, change({ text }))
-    expect(composeNextRunInput({ pending }, 'J1')).toEqual(['what skills are available?'])
+    expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual([
+      'what skills are available?',
+    ])
   })
+
+  it.each(['status', '// private', 'stop'])(
+    'keeps the original position when "%s" is an intermediate edit',
+    async text => {
+      const { deps, pending, row } = await queued()
+      pending.append('J1', 'last')
+      await handleMessageChange(deps, change({ text, editedTs: '11.1' }))
+      await handleMessageChange(
+        deps,
+        change({ eventId: 'newer', editedTs: '11.3', text: 'what changed?' }),
+      )
+      await handleMessageChange(deps, change({ eventId: 'late', editedTs: '11.2', text: 'skills' }))
+      expect.soft(row()).toMatchObject({ text: 'what changed?', prior_text: text })
+      expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual(['what changed?', 'last'])
+    },
+  )
 
   it('ignores a delayed older revision without changing the audit, then accepts a newer empty edit', async () => {
     const { deps, pending, publisher, row } = await queued()
@@ -559,7 +582,7 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
       change({ editedTs: '11.000003', text: '', eventId: 'Ev-empty' }),
     )
     expect.soft(row()).toMatchObject({ text: '', prior_text: 'latest' })
-    expect(composeNextRunInput({ pending }, 'J1')).toEqual([''])
+    expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual([''])
     expect(publisher.replies).toHaveLength(before)
   })
 
@@ -572,7 +595,7 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
         const original = row()
         await handleMessageChange(deps, change({ ...mismatch, kind }))
         expect(row()).toEqual(original)
-        expect(composeNextRunInput({ pending }, 'J1')).toEqual(['orig'])
+        expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual(['orig'])
         expect(publisher.replies).toHaveLength(before)
       },
     )
@@ -585,7 +608,7 @@ describe('edit/delete of an input waiting in the pending queue (AC-1, AC-3)', ()
     await ingest('10.000002', '<@U_BOT> original')
     const before = publisher.replies.length
     await handleMessageChange(deps, change({}))
-    expect(composeNextRunInput({ pending }, 'J1')).toEqual(['edited'])
+    expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual(['edited'])
     expect(publisher.replies).toHaveLength(before)
   })
 
@@ -594,7 +617,7 @@ describe('edit/delete of an input waiting in the pending queue (AC-1, AC-3)', ()
     await ingest('10.000002', '<@U_BOT> gone')
     await ingest('10.000003', '<@U_BOT> kept')
     await handleMessageChange(deps, change({ kind: 'deleted' }))
-    expect(composeNextRunInput({ pending }, 'J1')).toEqual(['kept'])
+    expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual(['kept'])
   })
 
   it('control: a change to a message that is not queued is a silent no-op', async () => {
