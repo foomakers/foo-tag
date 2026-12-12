@@ -129,6 +129,9 @@ async function runSkill(
   input: string,
 ): Promise<void> {
   if (await postIfBlocked(deps, ctx, skill)) return
+  if (ctx.jobs?.get(ctx.threadTs)?.blocks.length) {
+    return post(deps, ctx, 'This job is blocked. No skill was started.')
+  }
 
   deps.logger.info(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
