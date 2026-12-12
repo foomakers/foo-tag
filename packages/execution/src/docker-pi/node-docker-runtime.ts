@@ -203,11 +203,24 @@ export class NodeDockerRuntime implements DockerRuntime {
       throw new Error('credential and model proxies must use distinct sockets')
     }
     const sibling = await hostCheck('workspace', mkdtemp(join(dirname(workspace), '.isolation-')))
+    await this.probeAndCleanUp(id, database, sibling)
+  }
+
+  private async probeAndCleanUp(id: string, database: string, sibling: string): Promise<void> {
+    let probeError: Error | undefined
     try {
       await runIsolationSelfTest(this.exec, id, { database, workspace: sibling })
-    } finally {
-      await hostCheck('workspace', rmdir(sibling))
+    } catch (cause) {
+      probeError = cause instanceof Error ? cause : new Error(String(cause))
     }
+    try {
+      await hostCheck('workspace', rmdir(sibling))
+    } catch (cleanup) {
+      if (!probeError) throw cleanup
+      const detail = cleanup instanceof Error ? cleanup.message : String(cleanup)
+      throw new AggregateError([probeError, cleanup], `${probeError.message}; ${detail}`)
+    }
+    if (probeError) throw probeError
   }
 
   async attach(id: string, command: readonly string[]): Promise<RpcStdio> {
