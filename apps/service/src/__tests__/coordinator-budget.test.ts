@@ -4,7 +4,7 @@ import { applyBudgetSchema, setLimit, setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
 import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
 import type { SlackTransportDeps } from '@learnn/slack'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+import { FakeSlackPublisher, makeMentionEvent, recordingProgress } from '@learnn/slack/test-utils'
 
 const config = makeTestConfig()
 const { model } = config.anthropic
@@ -14,12 +14,13 @@ const generate = '/v1/messages'
 const worst = (10 + 2 * 1024) * 10_000
 const actual = (4 + 3 + 2 + 2 * 2) * 10_000
 
-async function setup(mode: 'priced' | 'unpriced' | 'busy' = 'priced') {
+async function setup(mode: 'priced' | 'unpriced' | 'busy' | 'managed' = 'priced') {
   const db = openTestDb()
   applyBudgetSchema(db)
   if (mode !== 'unpriced')
     setTariff(db, model, { inputMicroPerToken: 10_000, outputMicroPerToken: 20_000 })
   const publisher = new FakeSlackPublisher()
+  const { progress, posts } = recordingProgress()
   let dispatch: SlackTransportDeps['process']
   const paths: string[] = []
   const bodies: { messages: { content: string }[] }[] = []
@@ -29,8 +30,15 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' = 'priced') {
   vi.resetModules()
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   vi.setSystemTime(new Date('2026-03-10T10:00:00Z'))
+  if (mode === 'managed') {
+    vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
+    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channelId]: 'managed-agents' }))
+    vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent_test')
+    vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env_test')
+  }
   onTestFinished(() => {
     vi.useRealTimers()
+    vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     db.close()
   })
@@ -44,16 +52,23 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' = 'priced') {
     ...(await original<typeof import('@learnn/slack')>()),
     createSlackApp(deps: SlackTransportDeps) {
       dispatch = deps.process
-      return { app: { async start() {} }, publisher }
+      return { app: { async start() {} }, publisher, progress }
     },
   }))
   vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
     const request = new Request(input, init)
     const path = new URL(request.url).pathname
     paths.push(path)
+    if (path.endsWith('/commits/HEAD')) return Response.json({ sha: 'a'.repeat(40) })
+    if (path !== count && path !== generate) return Response.json({}, { status: 400 })
     const body = await request.json()
     bodies.push(body)
     if (path === count) return Response.json({ input_tokens: 10 })
+    if (mode === 'managed')
+      return Response.json({
+        content: [{ type: 'text', text: '{"verdict":"needs-sandbox","confidence":"high"}' }],
+        usage: { input_tokens: 10, output_tokens: 1024 },
+      })
     if (mode === 'busy')
       return Response.json({}, { status: 503, headers: { 'retry-after-ms': '1' } })
     const text = isClassifyPrompt(body.messages[0].content)
@@ -74,8 +89,27 @@ async function setup(mode: 'priced' | 'unpriced' | 'busy' = 'priced') {
     dispatch(makeMentionEvent({ eventId, threadTs, text: '<@U_BOT> ' + text }), ack)
   const spent = (scope: string) =>
     db.prepare('SELECT spent_micro FROM budget_ledger WHERE scope = ?').pluck().all(scope)
-  return { db, send, paths, bodies, spent, replies: publisher.replies }
+  return { db, send, paths, bodies, spent, replies: publisher.replies, posts }
 }
+
+it.each(['day', 'run', 'job'] as const)(
+  'blocks unmetered Managed Agents before startup with a %s limit',
+  async scope => {
+    const { db, send, paths, spent, posts } = await setup('managed')
+    setLimit(db, scope, scope === 'day' ? worst : worst * 2)
+    await send('E1')
+    expect(paths).toEqual([count, generate])
+    expect(spent('day')).toEqual([worst])
+    const reason = `Managed Agents cannot enforce the ${scope} budget limit`
+    expect(db.prepare("SELECT reason FROM blocks WHERE type='budget'").pluck().all()).toEqual([
+      reason,
+    ])
+    expect(posts).toMatchObject([
+      { channel: channelId, thread_ts: '1.1', text: presentBudgetBlock({ reason }) },
+    ])
+    expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
+  },
+)
 
 it('counts and charges both calls once per Slack event, sharing the job across the thread', async () => {
   const { db, send, paths, bodies, spent, replies } = await setup()
