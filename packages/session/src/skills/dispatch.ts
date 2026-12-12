@@ -6,7 +6,13 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import { canStartRun, startSandboxRun, finishSandboxRun, type RunContext } from '../sandbox-run.js'
+import {
+  canStartRun,
+  startSandboxRun,
+  finishSandboxRun,
+  sendRunInput,
+  type RunContext,
+} from '../sandbox-run.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { Skill, SkillSet } from '@learnn/execution'
@@ -299,13 +305,17 @@ export class SandboxSkillExecutor implements SkillExecutor {
       context,
       grants,
     )
-    if (!job.cancelled && invocation.input !== '')
-      await this.provider.sendInput(job.jobId, invocation.input)
-    for await (const event of this.provider.events(job.jobId)) {
-      if (event.type === 'completed' || event.type === 'stopped') break
+    if (!job.cancelled && invocation.input !== '') {
+      await sendRunInput(this.provider, context, job.jobId, invocation.input)
     }
-    const result = await this.provider.result(job.jobId)
-    finishSandboxRun(context, job.jobId)
-    return { status: result.status, output: result.output }
+    try {
+      for await (const event of this.provider.events(job.jobId)) {
+        if (event.type === 'completed' || event.type === 'stopped') break
+      }
+      const result = await this.provider.result(job.jobId)
+      return { status: result.status, output: result.output }
+    } finally {
+      await finishSandboxRun(context, job.jobId)
+    }
   }
 }

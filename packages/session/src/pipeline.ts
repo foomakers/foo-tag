@@ -64,7 +64,7 @@ export interface MentionPipelineDeps {
   /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
   /** Execution capability store; a `stop` revokes the active run through it. */
-  execution?: RunCapabilityStore & RunIssuer
+  execution?: RunIssuer
   /** Per-thread job state the `stop`/`resume` dispatch reads and writes. */
   jobs?: JobStore
   /** Slack user ids allowed to run thread commands (authorization is by id). */

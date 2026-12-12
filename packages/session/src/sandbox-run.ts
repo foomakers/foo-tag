@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import type { RunCapability, SandboxProvider, StartJobRequest } from '@learnn/execution'
+import {
+  revokeRun,
+  type RunCapabilityStore,
+  type RunCapability,
+  type SandboxProvider,
+  type StartJobRequest,
+} from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
 import { beginStart, endStart, commandPending, startingRun, type JobState } from './stop-resume.js'
 
-export interface RunIssuer {
+export interface RunIssuer extends RunCapabilityStore {
   issue(capability: RunCapability, grants?: readonly string[]): void
 }
 
@@ -68,12 +74,42 @@ export async function startSandboxRun(
   return { jobId, cancelled }
 }
 
-export function finishSandboxRun({ jobs, threadTs }: RunContext, jobId: string): void {
+/** Recheck the thread after verifying the capability, immediately before sending. */
+export async function sendRunInput(
+  provider: SandboxProvider,
+  { jobs, execution, threadTs }: RunContext,
+  jobId: string,
+  text: string,
+): Promise<boolean> {
+  const runId = `run-${jobId}`
+  if (execution && !(await execution.isCapabilityValid(runId))) return false
+  if (jobs) {
+    const job = jobs.get(threadTs)
+    if (
+      job?.activeRunId !== runId ||
+      job.status !== 'open' ||
+      job.blocks.length ||
+      commandPending(jobs, threadTs)
+    )
+      return false
+  }
+  await provider.sendInput(jobId, text)
+  return true
+}
+
+export async function finishSandboxRun(
+  { jobs, threadTs, execution }: RunContext,
+  jobId: string,
+): Promise<void> {
+  const runId = `run-${jobId}`
+  if (execution && !(await revokeRun(runId, execution)).revoked) {
+    throw new Error('Could not revoke the finished run')
+  }
   const current = jobs?.get(threadTs)
   if (
     current?.jobId === jobId &&
     current.status === 'open' &&
-    current.activeRunId === `run-${jobId}` &&
+    current.activeRunId === runId &&
     !current.stopPending
   ) {
     jobs?.set(threadTs, { ...current, status: 'done', activeRunId: null })

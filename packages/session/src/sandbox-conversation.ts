@@ -9,8 +9,13 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 import type { JobStore } from './pipeline.js'
-import { commandPending } from './stop-resume.js'
-import { canStartRun, startSandboxRun, finishSandboxRun, type RunIssuer } from './sandbox-run.js'
+import {
+  canStartRun,
+  startSandboxRun,
+  finishSandboxRun,
+  sendRunInput,
+  type RunIssuer,
+} from './sandbox-run.js'
 export type { RunIssuer } from './sandbox-run.js'
 
 export interface SandboxConversationDeps {
@@ -67,19 +72,6 @@ async function streamToProgress(
   }
 }
 
-/** A terminal or replaced handle must never send to another session. */
-function canSend(deps: SandboxConversationDeps, threadTs: string, jobId: string): boolean {
-  if (!deps.jobs) return true
-  const job = deps.jobs.get(threadTs)
-  return (
-    job?.jobId === jobId &&
-    job.status === 'open' &&
-    job.activeRunId !== null &&
-    !job.blocks.length &&
-    !commandPending(deps.jobs, threadTs)
-  )
-}
-
 /** A handle follows the current run. Each stream still finishes against its own provider id. */
 async function openHandle(
   deps: SandboxConversationDeps,
@@ -91,7 +83,7 @@ async function openHandle(
   const start = async () => {
     const { jobId } = await startSandboxRun(deps.provider, request, ctx)
     const progress = new CoalescedProgress(deps.progress, target)
-    const done = streamToProgress(deps, jobId, progress).then(() => finishSandboxRun(ctx, jobId))
+    const done = streamToProgress(deps, jobId, progress).finally(() => finishSandboxRun(ctx, jobId))
     return { jobId, done }
   }
   let live = await start()
@@ -110,9 +102,8 @@ async function openHandle(
           if (!deps.execution || !canStartRun(ctx)) return unavailable
           live = await start()
         }
-        if (!canSend(deps, threadTs, live.jobId)) return unavailable
-        await deps.provider.sendInput(live.jobId, text)
-        return { ok: true }
+        const sent = await sendRunInput(deps.provider, ctx, live.jobId, text)
+        return sent ? { ok: true } : unavailable
       } catch {
         return unavailable
       }

@@ -11,25 +11,44 @@ import type { JobState, JobStore } from '@learnn/session'
  * needs.
  */
 export class InMemoryRunCapabilityStore implements RunCapabilityStore {
-  private readonly capabilities = new Map<string, RunCapability>()
+  private readonly capabilities = new Map<
+    string,
+    { capability: RunCapability; expiry: NodeJS.Timeout }
+  >()
   private readonly grants = new Map<string, string[]>()
 
   /** Register a run's capability and grants (called at run start). */
   issue(capability: RunCapability, grants: readonly string[] = []): void {
-    this.capabilities.set(capability.runId, capability)
-    this.grants.set(capability.runId, [...grants])
+    const { runId, expiresAt } = capability
+    this.remove(runId)
+    const ttl = expiresAt - Date.now()
+    if (!Number.isFinite(ttl) || ttl <= 0) return
+    const expiry = setTimeout(() => this.remove(runId), ttl).unref()
+    this.capabilities.set(runId, { capability, expiry })
+    this.grants.set(runId, [...grants])
+  }
+
+  private remove(runId: string): void {
+    const entry = this.capabilities.get(runId)
+    if (entry) clearTimeout(entry.expiry)
+    this.capabilities.delete(runId)
+    this.grants.delete(runId)
   }
 
   async revokeCapability(runId: string): Promise<void> {
-    this.capabilities.delete(runId)
+    this.remove(runId)
   }
 
   async revokeGrants(runId: string): Promise<void> {
-    this.grants.set(runId, [])
+    this.grants.delete(runId)
   }
 
   async isCapabilityValid(runId: string): Promise<boolean> {
-    return this.capabilities.has(runId)
+    const entry = this.capabilities.get(runId)
+    if (!entry) return false
+    if (entry.capability.expiresAt > Date.now()) return true
+    this.remove(runId)
+    return false
   }
 }
 
