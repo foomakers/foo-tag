@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
@@ -7,9 +7,14 @@ import {
   runAllowlistMigration,
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
+import {
+  createSlackApp,
+  SqliteRawEventStore,
+  receiveEvent,
+  type SlackMessageEvent,
+} from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { handleMention } from '../pipeline.js'
+import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
 
 const logger = createLogger('silent')
@@ -21,7 +26,7 @@ const refusal = expect.stringMatching(/non (sei autorizzat|hai accesso).*canale/
  * single reply (AC-1, AC-3). Real schema, fakes for Slack publish and Anthropic.
  */
 describe('mention→reply flow contract', () => {
-  function wire() {
+  function wire(post?: (body: URLSearchParams) => Response) {
     const db = openTestDb()
     const config = makeTestConfig()
     runAllowlistMigration(db)
@@ -41,8 +46,27 @@ describe('mention→reply flow contract', () => {
       frontmatter: { name: 'refine', description: 'Refine', connectors: [], levels: [] },
     }
     const commands = { skills: { runnable: [refine], errors: [] }, executor }
-    const deps = { config, allowlist, inputs, anthropic, publisher, backlog, logger, commands }
+    const deps: MentionPipelineDeps = {
+      config,
+      allowlist,
+      inputs,
+      anthropic,
+      publisher,
+      backlog,
+      logger,
+      commands,
+    }
     const process = (event: SlackMessageEvent): Promise<void> => handleMention(deps, event)
+    if (post) {
+      // Exercise Bolt's real retry policy below chat.postMessage, without opening a socket.
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        if (String(url).endsWith('/auth.test')) return Response.json({ ok: true })
+        expect(String(url)).toMatch(/\/chat\.postMessage$/)
+        return post(new URLSearchParams(String(init.body)))
+      })
+      const rawEvents = new SqliteRawEventStore(db)
+      deps.publisher = createSlackApp({ config, rawEvents, process }).publisher
+    }
     const deliver = (event: SlackMessageEvent): Promise<void> => {
       const rawEvents = new SqliteRawEventStore(db)
       return receiveEvent(
@@ -179,6 +203,62 @@ describe('mention→reply flow contract', () => {
     await deliver(event)
     expect(publisher.replies).toHaveLength(1)
     expect(inputs.count()).toBe(0)
+  })
+
+  describe('refusal delivery through Bolt', () => {
+    const event = makeMentionEvent({
+      userId: 'U2',
+      threadTs: '10.1',
+      text: '<@U_BOT> run refine: #21',
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    })
+
+    it.each([
+      'request_timeout',
+      'invalid_form_data',
+      'restricted_action_thread_locked',
+      'HTTP 429',
+    ])('retries a confirmed %s rejection once after recovery and a grant', async rejection => {
+      vi.useFakeTimers()
+      let recovered = false
+      let rejected = 0
+      const accepted: URLSearchParams[] = []
+      const { deliver, allowlist, inputs, executor } = wire(body => {
+        if (recovered) {
+          accepted.push(body)
+          return Response.json({ ok: true })
+        }
+        rejected++
+        if (rejection === 'HTTP 429') {
+          return new Response(null, { status: 429, headers: { 'Retry-After': '2' } })
+        }
+        return Response.json({ ok: false, error: rejection })
+      })
+      const failed = expect(deliver(event)).rejects.toThrow()
+      await vi.runAllTimersAsync()
+      await failed
+      allowlist.add(event.channelId, event.userId, 'allowlist')
+      recovered = true
+      const retry = { ...event, threadTs: '20.2' }
+      const deliveries = Promise.all([deliver(retry), deliver(retry)])
+      if (rejection === 'HTTP 429') {
+        await vi.advanceTimersByTimeAsync(1999)
+        expect(accepted).toHaveLength(0)
+        await vi.advanceTimersByTimeAsync(1)
+      }
+      await deliveries
+      await deliver(event)
+      expect(accepted).toHaveLength(1)
+      expect(rejected).toBe(1)
+      expect(accepted[0]?.get('thread_ts')).toBe('10.1')
+      expect(accepted[0]?.get('text')).toEqual(refusal)
+      expect(inputs.count()).toBe(0)
+      expect(executor.invocations).toEqual([])
+    })
   })
 
   it('keeps accepted input but refuses new messages after removal mid-thread', async () => {
