@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { RunTracker } from '@learnn/execution'
 import { openTestDb } from '@learnn/shared/test-utils'
 import { Admission } from '../admission.js'
@@ -8,8 +8,7 @@ it.each(['throw', 'reject'])(
   'logs a queued start failure (%s) and drains the next job',
   async mode => {
     const db = openTestDb()
-    const logger = recordingLogger().logger
-    const logged = vi.spyOn(logger, 'error')
+    const { logger, errors } = recordingLogger()
     const tracker = new RunTracker()
     const failure = new Error('thread notification failed')
     const first = Promise.withResolvers<void>()
@@ -38,10 +37,9 @@ it.each(['throw', 'reject'])(
       first.resolve()
       await running.done
       await new Promise(resolve => setImmediate(resolve))
-      expect(logged).toHaveBeenCalledWith(
-        expect.objectContaining({ jobRef: 'failed', err: failure }),
-        expect.any(String),
-      )
+      expect(errors).toMatchObject([
+        { obj: { jobRef: 'failed', err: failure }, msg: expect.any(String) },
+      ])
       expect(started).toEqual(['first', 'failed', 'last'])
       expect(tracker.counts().skill).toBe(0)
     } finally {
