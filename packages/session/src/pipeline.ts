@@ -26,7 +26,12 @@ import {
   type SlackPublisher,
 } from '@learnn/slack'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
-import { readBacklogAnswer, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
+import {
+  readBacklogAnswer,
+  isBacklogQuestion,
+  parseBacklogQuery,
+  type BacklogQuery,
+} from './backlog.js'
 import {
   SandboxSkillExecutor,
   handleSkillCommand,
@@ -41,7 +46,7 @@ export interface MentionPipelineDeps {
   anthropic: AnthropicClient
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
-  backlog: GitHubBacklogApi
+  backlog: GitHubBacklogApi | ((query: BacklogQuery) => GitHubBacklogApi)
   logger: Logger
   timings?: SessionTimings
   activity?: PilotActivity
@@ -66,14 +71,15 @@ export function parseRepo(repo: string): RepoRef {
  * model call); a write part is declined and the read-only portion answered.
  */
 async function backlogReply(deps: MentionPipelineDeps, prompt: string) {
+  const query = parseBacklogQuery(prompt)
   return readBacklogAnswer(
     {
-      backlog: deps.backlog,
+      backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
       repo: parseRepo(deps.config.channel.repo),
       botName: deps.config.slack.botName,
       logger: deps.logger,
     },
-    parseBacklogQuery(prompt),
+    query,
   )
 }
 

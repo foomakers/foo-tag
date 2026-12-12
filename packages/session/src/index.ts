@@ -9,6 +9,7 @@ export {
 } from './triage/index.js'
 export {
   answerBacklog,
+  readBacklogAnswer,
   isBacklogQuestion,
   parseBacklogQuery,
   type BacklogAnswerDeps,

@@ -1,4 +1,11 @@
-import { createLogger, loadConfig, openDb, type Logger } from '@learnn/shared'
+import {
+  createLogger,
+  loadConfig,
+  openDb,
+  type AppConfig,
+  type Db,
+  type Logger,
+} from '@learnn/shared'
 import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
@@ -20,7 +27,8 @@ import {
   type SlackPublisher,
 } from '@learnn/slack'
 import {
-  answerBacklog,
+  readBacklogAnswer,
+  type BacklogQuery,
   handleMention,
   parseRepo,
   RealAnthropicClient,
@@ -39,7 +47,8 @@ type Connectors = { state: ConnectorStateStore; queue: WorkQueue }
 type Op =
   | { op: 'list'; state?: 'open' | 'closed' | 'all'; labels?: string[] }
   | { op: 'get'; n: number }
-type Queued = Op & { thread?: Refs['thread'] }
+type Source = { thread: NonNullable<Refs['thread']>; eventId: string; write: boolean }
+type Queued = Op & Partial<Source>
 
 const GITHUB = 'github'
 
@@ -62,19 +71,16 @@ function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
 function resilient(o: {
   strictApi: GitHubBacklogApi
   connectors: Connectors
-  refs: Refs
+  source: Source
   notify: (n: ConnectorNotice) => void
 }): GitHubBacklogApi {
-  const { strictApi, connectors, refs, notify } = o
+  const { strictApi, connectors, source, notify } = o
   const guard = async <T>(
     q: Op,
     run: () => Promise<ConnectorRead<T>>,
   ): Promise<ConnectorRead<T>> => {
     const queue = (): void => {
-      connectors.queue.enqueue(
-        GITHUB,
-        JSON.stringify({ ...q, thread: refs.thread } satisfies Queued),
-      )
+      connectors.queue.enqueue(GITHUB, JSON.stringify({ ...q, ...source } satisfies Queued))
     }
     const down: ConnectorRead<T> = {
       ok: false,
@@ -108,6 +114,7 @@ function scheduleRecovery(o: {
   strictApi: GitHubBacklogApi
   repo: RepoRef
   botName: string
+  activity: PilotActivity
   logger: Logger
   refs: Refs
   notify: (n: ConnectorNotice) => void
@@ -117,14 +124,20 @@ function scheduleRecovery(o: {
     ...connectors,
     handler: async (payload: string): Promise<void> => {
       const q = JSON.parse(payload) as Queued
+      const write = q.write === true
       const query =
         q.op === 'get'
-          ? { issueNumber: q.n, state: 'open' as const, labels: [], write: false }
-          : { state: q.state ?? 'open', labels: q.labels ?? [], write: false }
-      const text = await answerBacklog({ backlog: strictApi, repo, botName }, query)
+          ? { issueNumber: q.n, state: 'open' as const, labels: [], write }
+          : { state: q.state ?? 'open', labels: q.labels ?? [], write }
+      const { text, answered } = await readBacklogAnswer(
+        { backlog: strictApi, repo, botName },
+        query,
+      )
       logger.info({ event: 'connector.replay' }, 'replayed queued connector work')
       const thread = q.thread ?? refs.thread
-      if (refs.publisher && thread) await refs.publisher.publishInThread({ ...thread, text })
+      if (!refs.publisher || !thread) return
+      await refs.publisher.publishInThread({ ...thread, text })
+      if (answered && q.eventId && q.write === false) o.activity.answered(q.eventId)
     },
     notify,
   }
@@ -140,16 +153,41 @@ function scheduleRecovery(o: {
   }, RECOVERY_INTERVAL_MS).unref()
 }
 
-/** Notices go to the most recent active thread; real reads are strict then wrapped with retry/queue/availability. */
-function wireConnectors(backlog: RestGitHubBacklogApi, connectors: Connectors, refs: Refs) {
-  const notify = (notice: ConnectorNotice): void => {
+function notifier(refs: Refs) {
+  return (notice: ConnectorNotice): void => {
     if (!refs.publisher || !refs.thread) return
     void refs.publisher
       .publishInThread({ ...refs.thread, text: presentConnectorNotice(notice) })
       .catch(() => undefined)
   }
-  const strictApi = strict(backlog)
-  return { notify, strictApi, resilientApi: resilient({ strictApi, connectors, refs, notify }) }
+}
+
+function wireConnectors(config: AppConfig, db: Db, logger: Logger, activity: PilotActivity) {
+  const strictApi = strict(
+    new RestGitHubBacklogApi(config.github.token ? { token: config.github.token } : {}),
+  )
+  const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
+  const refs: Refs = {}
+  function backlogFor(eventId: string, thread: Source['thread'], publisher: SlackPublisher) {
+    refs.thread = thread
+    const notify = notifier({ thread, publisher })
+    return ({ write }: BacklogQuery) =>
+      resilient({ strictApi, connectors, notify, source: { eventId, thread, write } })
+  }
+  function startRecovery(publisher: SlackPublisher) {
+    refs.publisher = publisher
+    scheduleRecovery({
+      connectors,
+      strictApi,
+      repo: parseRepo(config.channel.repo),
+      botName: config.slack.botName,
+      logger,
+      refs,
+      activity,
+      notify: notifier(refs),
+    })
+  }
+  return { connectors, backlogFor, startRecovery }
 }
 
 /**
@@ -162,47 +200,36 @@ export async function main(): Promise<void> {
   const db = openDb(config.dbPath)
   const activity = new PilotActivity(db)
   const timings = new SessionTimings(db)
-  const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
-  const backlog = new RestGitHubBacklogApi(
-    config.github.token ? { token: config.github.token } : {},
-  )
-  const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
+  const { connectors, backlogFor, startRecovery } = wireConnectors(config, db, logger, activity)
   const prepare = prepareSandbox(config)
   const publish = skillPublication(db)
   const inputs = new SqliteInputStore(db)
   const mention = { config, inputs, timings, activity, anthropic, logger, connectors }
-  const refs: Refs = {}
-  const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
-    if (!refs.publisher) return
-    refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
+    const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
+    const publisher = slack.publisher
     await handleMention(
       {
         ...mention,
-        publisher: refs.publisher,
-        backlog: resilientApi,
+        publisher,
+        backlog: backlogFor(event.eventId, thread, publisher),
         sandbox: {
           prepare,
           progress: slack.progress,
-          beginPublication: publish({ teamId: event.teamId, ...refs.thread }, refs.publisher),
+          beginPublication: publish({ teamId: event.teamId, ...thread }, publisher),
         },
       },
       event,
     )
   }
 
-  const slack = createSlackApp({ config, rawEvents, process: dispatch })
-  refs.publisher = slack.publisher
-  scheduleRecovery({
-    connectors,
-    strictApi,
-    repo: parseRepo(config.channel.repo),
-    botName: config.slack.botName,
-    logger,
-    refs,
-    notify,
+  const slack = createSlackApp({
+    config,
+    rawEvents: new SqliteRawEventStore(db),
+    process: dispatch,
   })
+  startRecovery(slack.publisher)
   await slack.app.start()
   logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')
 }
