@@ -1,7 +1,12 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
+import { openDb } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import type { SlackPublisher } from '@learnn/slack'
-import { startSkillAdmission, type SkillJob } from '../skills/dispatch.js'
+import { SandboxSkillExecutor, startSkillAdmission, type SkillJob } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-utils/index.js'
 
 function waiting(...refs: string[]) {
@@ -30,6 +35,43 @@ function waiting(...refs: string[]) {
 }
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
+
+it('r1-2 recovers a crash after drain in FIFO order, excluding opened sandboxes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'admission-'))
+  const deps = { ...waiting('A', 'B', 'C', 'D', 'E'), publisher: new RecordingPublisher() }
+  const provider = new InMemoryFakeSandboxProvider()
+  const snapshot = (name: string) => {
+    const path = join(dir, name)
+    deps.db.prepare('VACUUM INTO ?').run(path)
+    return path
+  }
+  try {
+    startSkillAdmission({ ...deps, executor: new SandboxSkillExecutor(provider) })
+    // Freeze the committed SQLite state before any pending microtask can run.
+    const before = snapshot('before.db')
+    expect(provider.startedChannels).toEqual([])
+    await tick()
+    expect(provider.startedChannels).toHaveLength(4)
+    const after = snapshot('after.db')
+    for (const [path, expected] of [
+      [before, ['A', 'B', 'C', 'D', 'E']],
+      [after, ['E']],
+    ] as const) {
+      const db = openDb(path)
+      const executor = new FakeSkillExecutor()
+      try {
+        startSkillAdmission({ ...deps, db, executor })
+        await tick()
+        expect(executor.invocations.map(i => i.input)).toEqual(expected)
+      } finally {
+        db.close()
+      }
+    }
+  } finally {
+    deps.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 it('r1-3 hands off B then C even while Slack holds the first start notice', async () => {
   const deps = waiting('B', 'C')
