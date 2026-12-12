@@ -1,9 +1,12 @@
-import { modelCommand } from '../model-proxy/command.js'
-import type { ModelLease, RunModelProxy } from '../model-proxy/run.js'
+import { randomUUID } from 'node:crypto'
 import { chmod, readdir, rm } from 'node:fs/promises'
+import { constants } from 'node:os'
 import { join } from 'node:path'
+import { createLogger, type Logger } from '@learnn/shared'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
 import type { MountResolver } from '../managed-agents/provider.js'
+import { modelCommand } from '../model-proxy/command.js'
+import type { ModelLease, RunGeneration, RunModelProxy } from '../model-proxy/run.js'
 import type {
   SandboxEvent,
   SandboxJob,
@@ -19,6 +22,8 @@ import { PiRpcAdapter } from './pi-rpc-adapter.js'
 /** Checks the repository out at the service-recorded commit; returns a per-job host dir the provider removes when the job ends. */
 export type PrepareWorkspace = (repo: string, commit: string) => Promise<string>
 
+type LeaseLogger = Pick<Logger, 'error'>
+
 export interface DockerPiProviderDeps {
   readonly lifecycle: DockerLifecycle
   /** Commit and skills are pinned by our service, never by the container. */
@@ -26,6 +31,7 @@ export interface DockerPiProviderDeps {
   readonly prepareWorkspace: PrepareWorkspace
   readonly image: string
   readonly modelProxy: RunModelProxy
+  readonly logger?: LeaseLogger
   /** Additional credential proxy socket mounts. */
   readonly sockets: readonly SocketMount[]
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
@@ -53,20 +59,21 @@ interface JobState {
  */
 export class DockerPiSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
+  private readonly logger: LeaseLogger
 
-  constructor(private readonly deps: DockerPiProviderDeps) {}
+  constructor(private readonly deps: DockerPiProviderDeps) {
+    this.logger = deps.logger ?? createLogger()
+  }
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
     const dispose = () => disposeWorkspace(workspaceDir)
-    let lease: ModelLease | undefined
-    let closing: Promise<void> | undefined
-    const closeLease = () => (closing ??= closeModelLease(lease))
+    let lease: ReturnType<typeof bindLease> | undefined
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
       const modelLease = await this.deps.modelProxy.open()
-      lease = modelLease
+      lease = bindLease(modelLease, this.logger, request.run)
       container = await this.deps.lifecycle.start(
         {
           image: this.deps.image,
@@ -74,16 +81,16 @@ export class DockerPiSandboxProvider implements SandboxProvider {
           sockets: [...this.deps.sockets, modelLease.socket],
           command: modelCommand(modelLease, mount.skills),
         },
-        id => modelLease.activate(id, request.run),
+        lease.activate,
       )
     } catch (e) {
-      await closeLease()
+      await lease?.close()
       await dispose()
       throw e
     }
     const jobId = container.id
     const state: JobState = {
-      closeLease,
+      closeLease: lease.close,
       containerId: container.id,
       dispose,
       adapter: new PiRpcAdapter(container.stdio),
@@ -198,11 +205,39 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 }
 
-async function closeModelLease(lease: ModelLease | undefined): Promise<void> {
-  try {
-    await lease?.close()
-  } catch (e) {
-    console.error('docker-pi: model lease cleanup failed', e)
+function bindLease(
+  lease: ModelLease,
+  logger: LeaseLogger,
+  run: RunGeneration = { id: randomUUID(), generation: 1 },
+) {
+  let jobId: string | undefined
+  let closing: Promise<void> | undefined
+  async function close() {
+    try {
+      await lease.close()
+    } catch (error) {
+      // Messages, paths and custom error fields may contain credentials.
+      const code = error instanceof Error && 'code' in error ? error.code : undefined
+      const errorCode =
+        typeof code === 'string' && Object.hasOwn(constants.errno, code) ? code : 'UNKNOWN'
+      logger.error(
+        {
+          event: 'sandbox.model_lease.close.failed',
+          jobId,
+          runId: run.id,
+          generation: run.generation,
+          errorCode,
+        },
+        'model lease cleanup failed',
+      )
+    }
+  }
+  return {
+    activate(id: string) {
+      jobId = id
+      lease.activate(id, run)
+    },
+    close: () => (closing ??= close()),
   }
 }
 
