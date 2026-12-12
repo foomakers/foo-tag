@@ -19,7 +19,7 @@ export interface ChangeEventStore extends RawEventStore {
 }
 
 // Stores share one service connection. In-flight claims expire on process exit.
-const inFlight = new WeakMap<Db, Set<number>>()
+const inFlight = new WeakMap<Db, Map<number, Promise<void>>>()
 
 /** SQLite-backed raw event log; dedup is the UNIQUE(team, channel, event) key. */
 export class SqliteRawEventStore implements ChangeEventStore {
@@ -51,15 +51,21 @@ export class SqliteRawEventStore implements ChangeEventStore {
          WHERE team_id = ? AND channel_id = ? AND event_id = ? AND change_pending = 1`,
       )
       .get(change.teamId, change.channelId, change.eventId) as { id: number } | undefined
-    const active = inFlight.get(this.db) ?? new Set<number>()
-    if (!row || active.has(row.id)) return
+    if (!row) return
+    const active = inFlight.get(this.db) ?? new Map<number, Promise<void>>()
     inFlight.set(this.db, active)
-    active.add(row.id)
-    try {
+    const run = async () => {
       await process(change)
       this.db.prepare('UPDATE raw_events SET change_pending = 0 WHERE id = ?').run(row.id)
+    }
+    // Each duplicate waits its turn and runs only if the previous attempt failed.
+    const previous = active.get(row.id)
+    const attempt = previous ? previous.catch(run) : Promise.resolve().then(run)
+    active.set(row.id, attempt)
+    try {
+      await attempt
     } finally {
-      active.delete(row.id)
+      if (active.get(row.id) === attempt) active.delete(row.id)
     }
   }
 }
