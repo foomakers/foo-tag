@@ -160,6 +160,7 @@ it('rejects unbound, bot, note, anonymous and already registered mentions before
 it.each([
   '{"verdict":"unexpected","confidence":"high"}',
   'not JSON',
+  '[{"verdict":"needs-sandbox","confidence":"high"}]',
   '{"verdict":["needs-sandbox"],"confidence":"high"}',
   '{"verdict":"needs-sandbox","confidence":["high"]}',
   '{"verdict":"needs-sandbox","confidence":"low"}',
@@ -213,6 +214,20 @@ it('shows startup before a slow provider returns and reports open failure on tha
   expect(edit.mock.lastCall?.[0]).toMatchObject({
     ts: anchor,
     text: expect.stringMatching(/couldn't start/i),
+  })
+})
+
+it('skips an empty first chunk without losing later output or completion', async () => {
+  output = ''
+  edit.mockImplementation(async ({ blocks }) => {
+    if (!blocks[0]?.text.text) throw new Error('invalid_blocks')
+  })
+  await deliver()
+  expect(post).toHaveBeenCalledOnce()
+  expect(stop).not.toHaveBeenCalled()
+  expect(edit.mock.lastCall?.[0]).toMatchObject({
+    ts: anchor,
+    text: expect.stringMatching(/tail[\s\S]*complete/i),
   })
 })
 
