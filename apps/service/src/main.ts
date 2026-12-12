@@ -1,4 +1,11 @@
-import { createLogger, loadConfig, openDb, type AppConfig, type Logger } from '@learnn/shared'
+import {
+  createLogger,
+  loadConfig,
+  loadSandboxConfig,
+  openDb,
+  type AppConfig,
+  type Logger,
+} from '@learnn/shared'
 import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
@@ -23,7 +30,9 @@ import {
   ManagedAgentsSandboxProvider,
   AnthropicManagedAgentsSdk,
   checkoutSkills,
+  createProviderResolver,
   nodeGitRunner,
+  type SandboxProvider,
 } from '@learnn/execution'
 import {
   answerBacklog,
@@ -157,19 +166,35 @@ function wireConnectors(backlog: RestGitHubBacklogApi, connectors: Connectors, r
 
 /** Reuse the same provider and stores across thread messages. */
 function wireJobControl(config: AppConfig, logger: Logger) {
-  let checkout: ReturnType<typeof checkoutSkills> | undefined
-  const load = () => (checkout ??= checkoutSkills(config.channel.repo, nodeGitRunner))
-  const provider = new ManagedAgentsSandboxProvider({
-    sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
-    resolveMount: async () => {
-      const { commit, skills } = await load()
-      return { commit, skills: skills.runnable.map(skill => skill.name) }
-    },
-  })
-  return {
+  const control = {
     execution: new InMemoryRunCapabilityStore(),
     jobs: new InMemoryJobStore(),
     commandAllowlist: config.commandAllowlist,
+  }
+  let checkout: ReturnType<typeof checkoutSkills> | undefined
+  const load = () => (checkout ??= checkoutSkills(config.channel.repo, nodeGitRunner))
+  const managed = () =>
+    new ManagedAgentsSandboxProvider({
+      sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
+      resolveMount: async () => {
+        const { commit, skills } = await load()
+        return { commit, skills: skills.runnable.map(skill => skill.name) }
+      },
+    })
+  let provider: SandboxProvider
+  try {
+    provider = createProviderResolver(loadSandboxConfig(), {
+      'managed-agents': managed,
+    }).resolve(config.channel.channelId)
+  } catch {
+    logger.error(
+      { event: 'sandbox.unavailable' },
+      'Configured sandbox unavailable. Skills disabled.',
+    )
+    return control
+  }
+  return {
+    ...control,
     provider,
     commands: {
       executor: new SandboxSkillExecutor(provider),
