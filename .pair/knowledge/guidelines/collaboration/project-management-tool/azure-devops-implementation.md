@@ -157,19 +157,19 @@ Azure Boards states differ per process and per team board columns. Skills resolv
 
 **Implicit membership is not the same as "cannot be invisible."** A work item whose **area path** falls outside the area paths configured for the team (Project settings → Team configuration → Areas) is genuinely absent from that team's board — created, assigned, and invisible in the view the team actually reads. So pass `--area` on the create with a path the team's board covers, taking the team named in [way-of-working.md](../../../../adoption/tech/way-of-working.md). This is the Azure analogue of the GitHub membership defect: the field write itself cannot fail, but the item can still land outside the read view.
 
-**The assignee is not implicit** and is still required — the board is read filtered by assignee (Assignment rule in [way-of-working.md](../../../../adoption/tech/way-of-working.md)). Set it via `--assigned-to` as part of the create, never as a follow-up step. **If the assignee cannot be resolved** (not a project member, AAD/licensing restriction): **report it** — never drop it silently, which leaves the item invisible in the filtered view.
+An omitted create assignee stays unassigned without warning. When explicitly supplied, set it as part of the create via `--assigned-to`, never as a follow-up step. **If the assignee cannot be resolved** (not a project member, AAD/licensing restriction): **report it** — never drop it silently.
 
 ### Create
 
 ```bash
-# Create a user story (PBI in Scrum process) — assignee set as part of the create
+# Create a user story (PBI in Scrum process)
+# Add --assigned-to "[user@example.com]" only when explicitly supplied.
 # --area: the team's board reads only its configured area paths, so an item
 # outside them is created, assigned, and absent from that board.
 az boards work-item create \
   --type "Product Backlog Item" \
   --title "[Story title]" \
   --description "[Story body — markdown per user-story-template]" \
-  --assigned-to "[user@example.com]" \
   --area "[team area path]" \
   --project <project>
 
@@ -241,7 +241,9 @@ az repos pr create \
   --work-items [story_id]
 ```
 
-`--work-items` links the PR to the work item — enables board automation (state transition on PR completion) and traceability.
+`--work-items` requests the PR/work-item association; it does not prove board automation is configured. For an existing PR, first run `az repos pr work-item list --id <pr-id>` and add only when the exact work-item id is absent: `az repos pr work-item add --id <pr-id> --work-items <story-id>`. Re-read with `az repos pr work-item list --id <pr-id>` (or the REST pull-request `workItemRefs`) and compare the exact id. A missing or failed read is `not-linked` with the reason and the manual Work items action; keep the PR. Never link the parent or sibling. The [Azure Repos work-item commands](https://learn.microsoft.com/en-us/azure/devops/repos/git/pull-requests?view=azure-devops#link-work-items-to-a-pull-request) support create and repeat publication.
+
+For **Azure Boards PM + GitHub code host** only, an already configured Azure Boards/GitHub integration can link from a PR description containing `AB#<work-item-id>` in the conditional native-link slot. Confirm the exact GitHub PR URL in the work item's Development links after saving; a body token or a GitHub PR read alone is insufficient. Without the integration or readable Development links, retain `Refs: <issue-id>` and the deduplicated PR URL back-link, and report `fallback — native link unconfirmed; connect Azure Boards to this GitHub repository or link the PR manually`. Do not provision the integration during publication. [Azure Boards documents this syntax and prerequisite](https://learn.microsoft.com/en-us/azure/devops/boards/github/link-to-from-github?view=azure-devops).
 
 ### Review Actions
 

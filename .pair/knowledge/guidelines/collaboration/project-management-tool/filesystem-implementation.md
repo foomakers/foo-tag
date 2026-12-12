@@ -6,6 +6,8 @@ Complete guide for implementing filesystem-based project management using markdo
 
 ## Overview
 
+Filesystem PM has no native-link association to a code-host PR: report `fallback — native-link unsupported`. Keep the split `Refs: <issue-id>` PR line and one PR URL in the item's Activity Log; read the log before posting to avoid duplicates. A text reference alone is not a native association.
+
 This guide provides comprehensive instructions for integrating pair with filesystem-based project management. Unlike external tools like GitHub Projects, the filesystem approach uses local markdown files organized in structured directories to manage initiatives, epics, user stories, and tasks.
 
 ### Key Benefits
@@ -207,21 +209,23 @@ Status changes are reflected by moving files between directories:
 
 **Board membership is implicit here — the file's location _is_ its membership.** Writing the file under `03-user-stories/[status]/` puts the item in the tracked view; there is **no separate add-to-board step**. Do not invent one: unlike GitHub Projects, where an issue and a project item are distinct objects requiring an explicit `addProjectV2ItemById`, a file that exists in the backlog tree is already a member of it. Consequently a status write can never fail for "not a member yet" — the failure mode is a file in the _wrong_ directory, not a missing one.
 
-**The assignee is not implicit** and is still required — the backlog is read filtered by assignee (Assignment rule in [way-of-working.md](../../../../adoption/tech/way-of-working.md)). There is no assignee field in a filesystem board, so it lives in the item file's header as an **`Assignee`** line, written as part of the create, never as a follow-up step:
+An omitted create assignee stays unassigned without warning. When explicitly supplied, set it as part of the create, never as a follow-up step, in the item file's header as an **`Assignee`** line:
 
 ```markdown
 **Assignee**: [name or handle of the person the work is done for]
 ```
 
-**Where the line goes**: the item templates carry **no `Assignee` field**, so copying a template does not leave a slot for it. Add it to the item's context block — for a user story, in **`## Epic Context`** immediately after `**Priority**`; for a task, in the same header block that carries the parent story; for an **epic** or an **initiative**, in its own header/context block, the one carrying `**Priority**`. Writing it anywhere the grep below finds it is correct; leaving it out because the template lacked a field is not.
+On a full-body update without an explicit assignee, preserve the existing `Assignee` header in the rendered body; if none exists, leave it absent.
+
+**Where the line goes**: the item templates carry **no `Assignee` field**, so copying a template does not leave a slot for it. Add it to the item's context block — for a user story, in **`## Epic Context`** immediately after `**Priority**`; for a task, in the same header block that carries the parent story; for an **epic** or an **initiative**, in its own header/context block, the one carrying `**Priority**`. When explicitly supplied, write it anywhere the grep below finds it; do not omit it because the template lacks a field.
 
 **Why the slot is not in the shared templates** (a deliberate choice, not an oversight): on every other adapter the assignee is a **native tracker field** — GitHub's `assignees`, Azure's `--assigned-to`, Linear's `assigneeId` — so a template slot would be dead weight there, and a second source of truth competing with the field the board actually filters on. The templates therefore stay tool-neutral and this adapter owns the convention, which is why the placement rule is stated here and is looser than a template field would be. Recorded with the rest of the contract rationale in this repository's `.pair/adoption/decision-log/2026-07-31-pm-adapter-visibility-contract.md`.
 
-Grep is the filtered view: `grep -rl 'Assignee.*<name>' .pair/adoption/product/backlog/` — which is exactly why an item with the line missing is invisible. **If the assignee cannot be resolved**: **report it** — never drop it silently by writing the file with the line omitted or left as a placeholder.
+Grep is the filtered view: `grep -rl 'Assignee.*<name>' .pair/adoption/product/backlog/` — which is exactly why an item with the line missing is invisible. **If the assignee cannot be resolved**: **report it** — never drop it silently by omitting the line or leaving a placeholder.
 
-## Unattended Loop (pair run)
+## Workflow runs (pair run)
 
-The delivery cycle reads and writes filesystem cards through the shipped `scripts/host/filesystem.mjs` adapter (PM side only; declare `code-host` for the PRs):
+Workflow runs read and write filesystem cards through the shipped `scripts/host/filesystem.mjs` adapter (PM side only; declare `code-host` for the PRs):
 
 - **Declaration**: `- \`pm-tool\`: \`filesystem\`` (or the "Filesystem is adopted for project management" line), plus `## Git Workflow` → `- \`code-host\`: \`github\``.
 - **Card id**: the file name's leading id — `01-01-001` for `01-01-001-login.md`, `IN-01` for `IN-01-demo.md`. An id with `/`, `..`, whitespace or an absolute path is refused (`invalid-input`) before any file is read; an id matching two files is refused, never guessed.
@@ -231,7 +235,7 @@ The delivery cycle reads and writes filesystem cards through the shipped `script
 - **Card hash**: the file minus the Status line, the Labels line and the comments — a state, label or comment write never changes it.
 - **Where writes land**: inside a story worktree every write is committed on its branch (`[#<id>] chore: card …`); anywhere else (an attended run, the default branch after merge) the write stays in the working tree with one `fs: warning` line — commit it yourself.
 - **Close + cascade**: `closeAndCascade` moves the card to `completed/` with `**Status**: Done`, then walks up the id (`01-01-001` → `01-01` → `01`) closing a parent whose children are all done. Inside a story worktree only the card closes: the cascade runs at merge, on the default branch, so parallel cards under one epic never race.
-- **`--assignee @me`**: not supported (no logged-in user) — `cycle-state.mjs whoami` HALTs `not-implemented` naming `resolveUser`.
+- **`--assignee @me`**: not supported (no logged-in user) — `workflow-facts.mjs whoami` HALTs `not-implemented` naming `resolveUser`.
 
 ## Working with Initiatives
 

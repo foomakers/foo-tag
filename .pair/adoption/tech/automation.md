@@ -1,21 +1,11 @@
 # Automation Policy
 
-Project delta for unattended runs (LearnnTag: `escalate-red` chosen at bootstrap — single developer, pair review below red, red escalates to the developer) (`pair run`, `/pair-loop`, `/pair-workflow-cycle`). The schema and every key are documented in [automation-policy.md](../automation/automation-policy.md). Copy this file to `.pair/adoption/tech/automation.md`.
+Delivery and approval gates are defined in the [workflow files](workflows/).
 
-The table under `## Autonomy` documents the presets — a table row is not a declaration. An explicit key under `preset:` (e.g. `merge: hold-always`) overrides the preset's value, with a warning naming both.
+## Max Parallelism
 
-## Autonomy
+2
 
-preset: escalate-red
-merge: hold-when; has: needs-review
+## December 11 Epic Delivery
 
-| preset         | filter             | prepare       | merge                      | until    |
-| -------------- | ------------------ | ------------- | -------------------------- | -------- |
-| `full`         | `*`                | `hold-never`  | `hold-never`               | `merged` |
-| `escalate-red` | `*`                | `hold-never`  | `hold-when; has: risk:red` | `merged` |
-| `supervised`   | `*`                | `hold-always` | `hold-always`              | `merged` |
-| `custom`       | explicit keys only |               |                            |          |
-
-## Working Cleanup
-
-cleanup: after 7d
+The maintainer delegated implementation and recovery decisions for this run. Record their scope and rationale in the [decision log](../decision-log/2026-12-11-astra-epic-delivery.md). Review, merge, and live verification use the adopted checks.

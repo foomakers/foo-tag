@@ -12,7 +12,7 @@ catalog:
   eslint: 9.39.5
   prettier: 3.6.2
   '@earendil-works/pi-coding-agent': 1.4.0 # pinned (spec gate A)
-  '@foomakers/pair-cli': ^0.5.2
+  '@foomakers/pair-cli': https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz
   '@types/better-sqlite3': ^9.6.0
   '@types/node': ^22.19.0
   better-sqlite3: ^13.0.3

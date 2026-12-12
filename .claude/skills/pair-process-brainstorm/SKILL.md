@@ -13,13 +13,17 @@ Discovery is **parametrized**, not a fixed script: with `$root` the level, orien
 
 Discovery is also the **only** new process skill (D24): every phase delegates to existing capabilities — brainstorm owns the phase order, the parametrization, and nothing else.
 
-## Process Profile
-
 <!-- process-step: id=brainstorm -->
 
-Executable form of the **`brainstorm`** step. Gate and composer rule: [degradation.md](./degradation.md).
+## Workflow Host
+
+In a `discovery` workflow, `card` is `$root` and must be an initiative or epic (the host confirms `cards` beneath it): any other root → **HALT before the interview**, `failed`. Return `cards` = the id of every issue phase 3 wrote (never the root or EXTEND targets).
+
+For standalone free-theme discovery, `$telemetry: true` enables the installed workflow runtime's `telemetry brainstorm` entry point. After resolving the theme, call `node <installed workflow skill>/scripts/workflow.mjs telemetry brainstorm start --theme <theme> --telemetry`. Supply the theme as one argument. Use `--restart` only for an explicitly fresh telemetry instance. When this invocation stops, call the same entry point with `record --theme <theme> --telemetry --status <ok|failed|blocked|needs-decision>`. Use `needs-decision` when the interview pauses for a response. The runtime keeps recording state separate from the existing `brainstorm-<theme-slug>.md` handoff. A telemetry error is reported and discovery proceeds. Rooted `discovery` uses its workflow host's telemetry settings.
 
 ## Composed Skills
+
+For the capability slots named below, follow [provider invocation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/capability-provider-invocation.md). Resolve and validate the installed binding before invoking the selected provider. Validate its result before using any output. An invalid binding or result stops the step. Apply the caller’s absence rule only when the unconfigured built-in is absent.
 
 | Skill             | Type       | Required                                                                                                                                                          |
 | ----------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -38,6 +42,7 @@ Executable form of the **`brainstorm`** step. Gate and composer rule: [degradati
 | --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `$root`         | No       | Existing issue the discovery hangs from (e.g. `#205`). Its type and tags deduce level + orientation, and phase 3 integrates the tree under it (a story root: under its parent epic). A root whose type label is absent or unrecognized resolves on the matrix's **fallback row**. Omitted → free-theme discovery, level asked first. |
 | `$theme`        | No       | Free theme text to explore. **Precedence with `$root`**: given together, `$theme` **narrows the topic inside `$root`** — it becomes the interview's `$topic` (winning over the root's subject), while the root still deduces level, orientation, and the phase-3 writer; it never re-parents the tree. Given alone, it is the whole topic. If both are omitted, phase 1's opening questions ask for the level and then the theme (items 3 and 4). |
+| `$telemetry`    | No       | `true` records standalone free-theme telemetry. Disabled by default. |
 | `$level`        | No       | `broad` (feature/initiative) or `punctual` (single story) — overrides the deduced level.                                                           |
 | `$orientation`  | No       | `functional` or `technical` — overrides the deduced orientation.                                                                                   |
 
@@ -79,7 +84,7 @@ Deduction inputs, in precedence order: **argument > tags > issue type**. Every i
    > **Recommendation**: [candidate theme] — [why, from the backlog's thinnest area or the last discovery's open items].
 
    Record the answer as `$theme`.
-5. **Act**: Compose `/pair-capability-grill` with `$mode` omitted (interview), `$topic`: **`$theme` when it was given** (it wins over the root's subject and narrows the discovery inside `$root` — Arguments table), otherwise the root issue's subject — and `$context`: the loaded `$root` plus the resolved level/orientation, so grill explores before asking instead of re-fetching. Grill returns the **raw requirements blob** (R3.7) — findings per sub-question, open items, flagged assumptions.
+5. **Act**: Resolve `brainstorm.grill`. If absent, run the inline interview from [degradation.md](./degradation.md). Otherwise invoke the validated provider with `$mode` omitted (interview), `$topic`: **`$theme` when it was given** (it wins over the root's subject and narrows the discovery inside `$root` — Arguments table), otherwise the root issue's subject — and `$context`: the loaded `$root` plus the resolved level/orientation, so grill explores before asking instead of re-fetching. Grill returns the **raw requirements blob** (R3.7) — findings per sub-question, open items, flagged assumptions.
 6. **Act**: Persist a handoff **whenever the run ends before phase 3 completes** — `partial` when the interview stopped before explicit shared understanding, `complete` when it finished but the run stops or HALTs later. Write it to `.pair/working/brainstorm-<root-id | theme-slug>.md`: **one file per discovery**, so it can never be carried into an unrelated root. Take grill's offer when there is one; **brainstorm is the writer whenever grill made none** — inline interview, an interview that ended with grill's explicit yes, or a stop at a later HALT. The file records the blob's state (`partial` | `complete` | `consumed`) and the **resolved parametrization**: level, orientation, `$theme`/root subject, and writer + parent **when already resolved** (on the no-PM-tool path the parent is not, by construction — item 4 records blob, parametrization and placement). Rationale for the trigger and for the shared HALT obligation: [resume.md](./resume.md).
 7. **Verify**: A raw requirements blob is available for Phase 2, with level, orientation, and a non-empty `$topic` (theme or root subject) resolved — and, if the run ends before phase 3 completes, that blob (`partial` or `complete`) is on disk at this discovery's own handoff path with whatever parametrization was resolvable.
 
@@ -90,11 +95,11 @@ Places the blob in the domain and reconciles it with what the project has alread
 1. **Check**: Has this blob's placement already run — do the subdomain/context rows and the glossary/entity/rule entries the blob implies already sit in `context-map.md` (or the owning `subdomain/<slug>.context.md`), attributed to this discovery?
 2. **Skip**: If the placement is already recorded, confirm it and carry it into Phase 3 — do not re-compose the `/map-*` capability and do not re-walk the map. Partial placement resumes at the first unrecorded area only.
 3. **Act — Load**: Read `context-map.md` (in `.pair/adoption/product/`) if it exists, plus the `subdomain/<slug>.context.md` sibling of every subdomain the blob touches whose index row shows an own context file.
-4. **Act**: Compose the placement capability the [Orientation Matrix](./parametrization.md) selects, always **scoped to the areas the blob touches, never `$scope: all`** (that is `/pair-process-bootstrap`-only):
-   - Broad/functional → Compose `/pair-capability-map-subdomains` with `$scope: [the capability areas the blob touches]` — core/supporting/generic + Volatility for each.
-   - Punctual/technical → Compose `/pair-capability-map-contexts` with `$scope: [the contexts/services the blob touches]` — boundaries plus the per-relationship strength/distance/volatility verdict.
+4. **Act**: Resolve and invoke the placement slots selected by the [Orientation Matrix](./parametrization.md). For an absent default, warn and skip that placement. Carry validated placements and scoped evidence into the tree triage, always **scoped to the areas the blob touches, never `$scope: all`** (that is `/pair-process-bootstrap`-only):
+   - Broad/functional → `brainstorm.map-subdomains` with `$scope: [the capability areas the blob touches]` — core/supporting/generic + Volatility for each.
+   - Punctual (functional or technical) → `brainstorm.map-contexts` with `$scope: [the contexts/services the blob touches]` — boundaries plus the per-relationship strength/distance/volatility verdict.
    - Broad + technical → both, in that order, on the same scope: placement first, then the integrations it implies.
-5. **Act — Check + Flag**: Compare every feature, term, and rule in the blob against the loaded Glossary, Entities, and Common Rules and Invariants. On **conflict** with a registered rule (or a redefined term), stop and surface it explicitly — citing the conflicting rule and the DDR that formalizes it, when one exists — and resolve it with the developer before proceeding. A conflict resolved by changing the registered rule is recorded by composing `/pair-capability-record-decision` with `$type: domain`; never override a registered rule silently.
+5. **Act — Check + Flag**: Compare every feature, term, and rule in the blob against the loaded Glossary, Entities, and Common Rules and Invariants. On **conflict** with a registered rule (or a redefined term), stop and surface it explicitly — citing the conflicting rule and the DDR that formalizes it, when one exists — and resolve it with the developer before proceeding. A conflict resolved by changing the registered rule is recorded by resolving `brainstorm.record-decision` and invoking the validated provider with `$type: domain`. If absent, record the conflict and approved resolution in the tree rationale; never override a registered rule silently.
 6. **Act — Update inline**: Write approved new or sharpened terms, entities, and rules back into `context-map.md` (or the owning subdomain's context file) using the guideline's Inline-Maintenance Method — a normal step of this phase, not a separate invocation. Cite the deciding source for each entry.
 7. **Act**: If `context-map.md` does not exist, skip items 1, 3, 5 and 6 with a note and keep the placement from item 4 — its absence is the expected steady state, not an error.
 8. **Verify**: The blob's areas are placed (or the placement is confirmed as already recorded, or the skip is noted), every conflict is either resolved or recorded, and the map reflects the approved terms. Phase 3 receives the placed blob plus the flagged/unresolved items.
@@ -137,8 +142,6 @@ BRAINSTORM COMPLETE:
 └── Next:        [/refine-story on the first Draft story | /plan-stories on the first Draft epic (initiative-root discovery stops at epics)]
 ```
 
-The `Next:` line names only steps enabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md): a disabled one is dropped, and when none is left the line names no skill.
-
 ## HALT Conditions
 
 - **`$root` not found** (Step 0) — the id does not resolve to an issue; report it and stop, never guess a root.
@@ -155,7 +158,7 @@ See [idempotency convention](../../../.pair/knowledge/guidelines/technical-stand
 
 ## Graceful Degradation
 
-See [graceful degradation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/graceful-degradation.md) for the standard scenarios (optional skill not installed → skip that step and note it; PM tool unreachable → ask the developer directly). **No missing composition fails a discovery** — grill, `/map-*`, `/pair-capability-record-decision`, the plan-\* writers, a missing `context-map.md` and absent/unreadable adoption history (adoption-informed triage) each degrade to a noted skip or an inline substitute; the only hard stops are the HALT Conditions above.
+See [graceful degradation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/graceful-degradation.md) for the standard scenarios (optional skill not installed → skip that step and note it; PM tool unreachable → ask the developer directly). **An absent default follows the documented degradation** — grill, `/map-*`, `/pair-capability-record-decision`, the plan-\* writers, a missing `context-map.md` and absent/unreadable adoption history (adoption-informed triage) each degrade to a noted skip or an inline substitute. Invalid bindings and incomplete results stop at their slot.
 
 > **The per-composition fallback for each one is in [degradation.md](./degradation.md)** — read it when a composition brainstorm expects is missing, not on a normal run.
 

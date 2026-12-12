@@ -23,10 +23,16 @@
     "release": "pnpm --filter @learnn/delivery run build && node tools/delivery/dist/bin/release.js",
     "deploy": "pnpm --filter @learnn/delivery run build && node tools/delivery/dist/bin/deploy.js",
     "deploy:rollback": "pnpm --filter @learnn/delivery run build && node tools/delivery/dist/bin/rollback.js",
-    "pair-run:refine": "pair-cli run --engine pi --autonomous --until ready --prepare hold-never",
-    "pair-run:dev": "pair-cli run --engine pi --autonomous --until merged --prepare hold-always",
-    "pair-run:full": "pair-cli run --engine pi --autonomous --until merged --prepare hold-never",
-    "pair-run:watch": "pair-cli run --engine pi --autonomous --until merged --prepare hold-never --watch --interval 10m"
+    "pair-run:refine:claude": "pair-cli run refinement --engine claude --config economico-claude --autonomous --parallel 2",
+    "pair-run:refine:codex": "pair-cli run refinement --engine codex --config economico-codex --autonomous --parallel 2",
+    "pair-run:dev:claude": "pair-cli run delivery --engine claude --config economico-claude --autonomous --parallel 2",
+    "pair-run:dev:codex": "pair-cli run delivery --engine codex --config economico-codex --autonomous --parallel 2",
+    "pair-run:full:claude": "pair-cli run full --engine claude --config economico-claude --autonomous --parallel 2",
+    "pair-run:full:codex": "pair-cli run full --engine codex --config economico-codex --autonomous --parallel 2",
+    "pair-run:card:claude": "pair-cli run full --engine claude --config economico-claude --autonomous --card",
+    "pair-run:card:codex": "pair-cli run full --engine codex --config economico-codex --autonomous --card",
+    "pair-run:full:astra": "pair-cli run full --engine codex --config astra --autonomous --parallel 2",
+    "pair-run:card:astra": "pair-cli run full --engine codex --config astra --autonomous --card"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "catalog:",

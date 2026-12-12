@@ -1,0 +1,28 @@
+version: 1
+name: refinement
+description: Refine a card and break it into tasks.
+select:
+  filter: { status: [Draft] }
+  order: [priority, number]
+aliases:
+  build: {}
+  judge: {}
+steps:
+  refine:
+    kind: refine-story
+    when: { status: [Draft] }
+    escalate: { needs-decision: stop }
+    alias: judge
+    # A standalone refinement moves to Ready. The shipped workflow waits for tasks.
+    state: none
+    with: { mode: autonomous, classify: false }
+  classify:
+    kind: classify
+    when: { status: [Draft] }
+    alias: judge
+    escalate: { blocked: stop }
+  tasks:
+    kind: plan-tasks
+    when: { status: [Draft] }
+    escalate: { needs-decision: stop }
+    alias: build

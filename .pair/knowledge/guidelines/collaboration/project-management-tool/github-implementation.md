@@ -212,7 +212,8 @@ gh project list --owner [ORG]
 # Passing it at create time is what makes the item a board member —
 # see "Item Visibility: Membership and Assignee" below for why that matters
 # and for the Step 2b path when this flag is not used.
-gh issue create --assignee "[login]" --project "[project title]"
+gh issue create --project "[project title]"
+# Add --assignee "[login]" only when explicitly supplied.
 gh pr create --assignee "[login]" --project "[project title]"
 ```
 
@@ -235,6 +236,21 @@ gh issue view <issue-number> --json comments --jq '.comments[].body'
 ```
 
 ## Code Review & PR Management
+
+### Native story link recipe for `/pair-capability-publish-pr`
+
+Use this recipe only when the resolved PM item is a GitHub issue. Resolve its **owner, repository, and number** from the item URL, and the PR repository and default branch from the code host. On create, put one plain closing line in the PR description's conditional native-link slot. Use `Closes #<number>` for the same repository or `Closes <owner>/<repo>#<number>` for a different repository. GitHub [interprets closing keywords for PRs targeting the default branch](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue). For a non-default base, report `not-linked — non-default base; link manually when eligible`.
+
+Read the PR's `closingIssuesReferences` through `gh api graphql` (query `repository(owner: $owner, name: $repo) { pullRequest(number: $pr) { closingIssuesReferences(first: 100, after: $endCursor) { nodes { number repository { nameWithOwner } } pageInfo { hasNextPage endCursor } } } }`). Start with a null `$endCursor` and page until exhausted. Report `native-linked` only if a node's exact repository and issue number match the resolved item. An inaccessible or incomplete read is `fallback` with the reason and manual-link remedy. Closing on merge requires the adopted explicit story closure and board cascade as well.
+
+On republish, if the complete read confirms the association is missing on a PR targeting the default branch, get the exact story issue and PR node IDs with `gh issue view` and `gh pr view` using each object's repository and `--json id`. Apply [`addCloseIssueReferences`](https://docs.github.com/en/graphql/reference/issues#addcloseissuereferences) using those IDs, then re-read the exact association. If it is still missing, report `not-linked` with the reason and manual-link remedy.
+
+```sh
+gh api graphql -f query='mutation($issue:ID!,$pr:ID!){addCloseIssueReferences(input:{issueId:$issue,pullRequestIds:[$pr]}){issue{id}}}' \
+  -f issue="$issue_node_id" -f pr="$pr_node_id"
+```
+
+The mutation leaves the description intact. Pair's workflow may still need a text link for lookup. If the required `Closes` or split-tool `Refs:` line is missing, report the exact line for manual insertion. GitHub's PR description update API lacks a write precondition.
 
 ### PR Review States
 
@@ -430,15 +446,15 @@ mcp__github__issue_write:
 
 **A missing-scope error is reported, never worked around by dropping `--project`.** Retrying without the flag succeeds and lands on exactly the defect this section exists to remove — open, assigned, green, off the board. Same discipline as the status write below: report it, never silently degrade to a create that skips membership.
 
-The assignee is required by the Assignment rule in [way-of-working.md](../../../../adoption/tech/way-of-working.md): the board is read filtered by assignee. Set it **as part of the create**, never as a follow-up step.
+Resolve assignment per [way-of-working.md](../../../../adoption/tech/way-of-working.md): an omitted create assignee stays unassigned without warning. When explicitly supplied, set it as part of the create and report rejection.
 
-#### Create an Issue with its Assignee and its Membership
+#### Create an Issue with its Membership
 
-**Creating does not imply membership.** Both writes belong to the create, because the two failure modes above are independent: an issue created with an assignee and no membership is open, assigned, green and absent from the board — which is the exact defect this section exists to prevent, and it is reachable through the **most common** path, a follow-up issue filed with no status transition.
+**Creating does not imply membership.** Membership is required regardless of assignment, because the two failure modes above are independent: an issue created with an assignee and no membership is open, assigned, green and absent from the board — which is the exact defect this section exists to prevent, and it is reachable through the **most common** path, a follow-up issue filed with no status transition.
 
 ```text
 # MCP-first — NOTE: issue_write has no project field.
-# This call creates the issue and its assignee ONLY.
+# This call creates the issue; include assignees only when explicitly supplied.
 # Step 2b is REQUIRED after it, not optional.
 mcp__github__issue_write:
   method: create
@@ -447,7 +463,7 @@ mcp__github__issue_write:
   title: "[item title]"
   body: "[body — markdown per the item's template]"
   labels: ["[type label]", "[classification labels]"]
-  assignees: ["[login]"]
+  assignees: ["[login]"]  # optional: only when explicitly supplied
 ```
 
 ```bash
@@ -455,7 +471,8 @@ mcp__github__issue_write:
 # ID and never its number, and the project is the one named in way-of-working.md.
 # Needs the `project` OAuth scope (gh auth refresh -s project); without it the
 # command fails and creates NOTHING — report that, never retry without --project.
-gh issue create --title "[title]" --body-file [file] --assignee "[login]" --project "[project title]"
+gh issue create --title "[title]" --body-file [file] --project "[project title]"
+# Add --assignee "[login]" only when explicitly supplied.
 
 # Without --project (or after any MCP create): membership is still missing.
 # Run Step 2b below — it is idempotent, so it is safe to run unconditionally.
@@ -464,7 +481,7 @@ gh issue create --title "[title]" --body-file [file] --assignee "[login]" --proj
 # That is the Step 1 no-project outcome, not a workaround — there is no board to
 # be absent from, so the item is not invisible.
 
-# Existing issue — --add-assignee adds without replacing, so it is safe to run unconditionally
+# Existing issue — run only when an assignee was explicitly supplied; --add-assignee adds without replacing
 gh issue edit [NUMBER] --add-assignee "[login]"
 ```
 

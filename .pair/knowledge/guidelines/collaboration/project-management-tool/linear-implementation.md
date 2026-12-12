@@ -203,12 +203,11 @@ GraphQL examples below; with MCP, use the server's equivalent tool with the same
 ### Create
 
 ```bash
-# assigneeId is part of the create, never a follow-up; add projectId too when the
+# Add assigneeId only when explicitly supplied; add projectId too when the
 # adopted board is a project view — see Item Visibility: Membership and Assignee.
 linear_gql '{"query":"mutation($i:IssueCreateInput!){ issueCreate(input:$i){ success issue { id identifier url } } }",
        "variables":{"i":{"teamId":"<team-id>","title":"[Story title]",
        "description":"[Story body — markdown per user-story-template]",
-       "assigneeId":"<user-id>",
        "labelIds":["<user-story-label-id>"],"estimate":5,"priority":2}}}'
 ```
 
@@ -227,19 +226,20 @@ linear_gql '{"query":"mutation($i:IssueCreateInput!){ issueCreate(input:$i){ suc
 
 **Implicit membership is not the same as "cannot be invisible."** When [way-of-working.md](../../../../adoption/tech/way-of-working.md) names a **project** view rather than the team view as the board the team reads, `projectId` becomes part of visibility and must be set on the create — an issue with the right `teamId` and no `projectId` is then created, assigned, and absent from the view the team actually reads, exactly as on GitHub. Read the adopted board from `way-of-working.md`; only when it is the team view is `projectId` genuinely optional.
 
-**The assignee is not implicit** and is still required — the board is read filtered by assignee (Assignment rule in [way-of-working.md](../../../../adoption/tech/way-of-working.md)). Set it **as part of the create**, never as a follow-up step:
+An omitted create assignee stays unassigned without warning. When explicitly supplied, set it as part of the create using `assigneeId`, never as a follow-up step.
 
 ```bash
-# Create with the assignee — resolve the user id first
-linear_gql '{"query":"{ users(filter:{isMe:{eq:true}}) { nodes { id name } } }"}'
+# Resolve the explicitly supplied user by email; use the matching id.
+linear_gql '{"query":"query($email:String!){ users(filter:{email:{eq:$email}}) { nodes { id name email } } }", "variables":{"email":"<explicit-assignee-email>"}}'
 
+# Add "assigneeId":"<user-id>" to the input only when explicitly supplied.
 # projectId is required when way-of-working.md names a project view, not the team
 # view — without it the issue is created, assigned, and absent from that board.
 linear_gql '{"query":"mutation($i:IssueCreateInput!){ issueCreate(input:$i){ success issue { identifier } } }",
-       "variables":{"i":{"teamId":"<team-id>","title":"[title]","assigneeId":"<user-id>",
+       "variables":{"i":{"teamId":"<team-id>","title":"[title]",
        "projectId":"<project-id>"}}}'
 
-# Existing issue — assigning is idempotent, so it is safe to run unconditionally
+# Existing issue — run only when an assignee was explicitly supplied; this replaces the assignee
 linear_gql '{"query":"mutation($id:String!,$i:IssueUpdateInput!){ issueUpdate(id:$id,input:$i){ success } }",
      "variables":{"id":"<issue-id>","i":{"assigneeId":"<user-id>"}}}'
 ```
@@ -304,6 +304,10 @@ When closing a story after merge, evaluate the parent hierarchy:
 4. **Recurse** — repeat for the parent's own parent (and the Project/Initiative when one exists)
 
 ## Code Review & PR Management
+
+### Optional native link recipe for GitHub
+
+Only when the Linear/GitHub integration is already configured for the PR repository, use a Linear [magic words](https://linear.app/docs/github) line such as `Fixes ENG-123` in the PR description's conditional native-link slot, using the resolved issue's exact identifier. Confirm on that Linear issue that its linked PR has the exact code-host URL; an item id in the body is not confirmation. If the integration is absent, the issue cannot be read, or the link is absent, keep `Refs: <issue-id>` and the deduplicated PR URL back-link; report `fallback — native link unconfirmed` and the manual link/integration remedy. Repeat publication checks for the exact URL and keeps one magic-word line, preserving unrelated PR body content. A link does not prove status automation is enabled.
 
 **Linear hosts no pull requests.** Everything in this section happens on the declared `code-host`; Linear's role is limited to the item side of the cross-link. Use the code host's own implementation guide for the concrete commands — e.g. [github-implementation.md](github-implementation.md) for GitHub or [azure-devops-implementation.md](azure-devops-implementation.md) for Azure Repos.
 

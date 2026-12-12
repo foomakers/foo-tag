@@ -48,7 +48,7 @@ Every guide in this directory covers, **in this exact order**, so a reader compa
 8. **What the harness does NOT support**.
 9. **Verified-against version**.
 
-A conformance test asserts every guide carries all nine section headings, in order — see `packages/knowledge-hub/src/conformance/agent-harness-guides.test.ts`.
+Every guide carries all nine section headings, in order.
 
 **Adding a harness is one markdown file and zero code.** If supporting a new harness ever requires a code change here or in `/pair-capability-setup-harness`, the framework — not the harness — is what needs fixing.
 
@@ -57,7 +57,7 @@ A conformance test asserts every guide carries all nine section headings, in ord
 - **[pi.md](pi.md)** — the no-MCP-by-design case; proves the framework doesn't assume MCP.
 - **[opencode.md](opencode.md)** — MCP-native, and the only harness with a persistent headless server (`opencode serve`).
 - **[claude-code.md](claude-code.md)** — the control case pair was built on; documents `claude -p` and `Workflow` as two distinct execution layers.
-- **[codex.md](codex.md)** — MCP-native, with an in-session sub-agent primitive (`collaboration.*`) that `pair-workflow-cycle` binds as its `codex` realization.
+- **[codex.md](codex.md)** — MCP-native, with an in-session sub-agent primitive (`collaboration.*`).
 
 ## Credentials Never Pass Through This Framework or Its Skill
 

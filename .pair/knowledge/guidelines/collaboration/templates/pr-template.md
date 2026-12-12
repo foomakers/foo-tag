@@ -1,10 +1,10 @@
 # Pull Request Template
 
-<!-- word-limits: PR Information=60; Summary=120; Changes Made=150; Services to Release=60; Testing=100; Screenshots=20; Quality Assurance=60; Deployment Information=80; Breaking Changes=80; Documentation=60; Performance Impact=80; Security Considerations=80; Accessibility=60; Risk Assessment=100; Reviewer Guide=120; Dependencies & Related Work=80; Stakeholder Communication=80 ; Pre-Submission Checklist=80 -->
+<!-- word-limits: PR Information=60; Summary=120; Changes Made=150; Services to Release=60; Testing=100; Screenshots=20; Quality Assurance=60; Deployment Information=80; Breaking Changes=80; Documentation=60; Performance Impact=80; Security Considerations=80; Accessibility=60; Risk Assessment=100; Reviewer Guide=120; Dependencies & Related Work=80; Stakeholder Communication=80 ; Pre-Submission Checklist=80; Flow recap=350 -->
 
 ## PR Information
 
-> Conditional — the closing `Refs:` line is included ONLY when the code host differs from the PM tool (`way-of-working.md` → `## Git Workflow` → `code-host`); omit it on a single-tool project (the host links PR and item natively). It is the PR → item half of the text-convention cross-link: `/pair-capability-publish-pr` writes it verbatim from the story id; `/pair-process-review` Step 1.2 and `/pair-next`'s open-PR row read it back. Keep the token PLAIN — nothing before it on the line, no bold, **no trailing markdown hard-break spaces** — in its own paragraph, so the anchored read-back (`^Refs:[ \t]*(.+?)[ \t]*$`) captures the item id and nothing else.
+> Conditional — the closing `Refs:` line is included ONLY when the code host differs from the PM tool (`way-of-working.md` → `## Git Workflow` → `code-host`); omit it on a single-tool project. It is the PR → item half of the text-convention cross-link, independent of a native link: `/pair-capability-publish-pr` writes it verbatim from the story id; `/pair-process-review` Step 1.2 and `/pair-next`'s open-PR row read it back. Keep the token PLAIN — nothing before it on the line, no bold, **no trailing markdown hard-break spaces** — in its own paragraph, so the anchored read-back (`^Refs:[ \t]*(.+?)[ \t]*$`) captures the item id and nothing else.
 
 **PR Title:** [US-XXX] [type]: [brief description]  
 **Story/Epic:** [Link]  
@@ -15,6 +15,10 @@
 **Labels:** [feature, bug-fix, documentation, etc.]  
 
 Refs: [PM-tool item id — renders as `Refs: ENG-412`]
+
+<!-- Conditional native story link — render the guide's exact token as a plain line (for example, Closes #123). Omit the line when unsupported or prerequisites fail. A body token alone is not proof of association. -->
+
+Closes #[number — conditional GitHub example; replace with exact native-link line from the PM guide, or omit]
 
 ## Summary
 
@@ -330,3 +334,7 @@ Type emphasis: Feature → user impact + technical decisions; Bug Fix → proble
 - [ ] CI/CD pipeline passing
 - [ ] No merge conflicts with target branch
 - [ ] PR size appropriate for effective review
+
+## Flow recap
+
+> Conditional — the publisher includes one verified recap for a changed decision, transition, or handoff. The Pair-owned markers enclose this heading, a summary, a link to the story's recorded plan when available, and one collapsed **Implemented flow** diagram with the base and head SHAs and revision-pinned evidence for each branch. Omit this placeholder from the composed body. On refresh, edit only the marked section in the live description.

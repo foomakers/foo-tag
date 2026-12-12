@@ -1,7 +1,7 @@
 ---
 name: pair-process-implement
-description: "Implements a refined user story task-by-task, via a 5-step cycle per task (context, branch, implementation, quality, commit). At the closing phase it writes a checkpoint and publishes the PR through a handoff-only subagent (clean context), resuming from the checkpoint when re-invoked on an interrupted story. Composes /pair-capability-verify-quality, /pair-capability-record-decision, /pair-capability-checkpoint, /pair-capability-publish-pr."
-version: 0.7.4
+description: "Implements a refined user story task-by-task (context, branch, implementation, quality, commit per task). At closing it writes a checkpoint and publishes the PR through a handoff-only subagent (clean context); re-invoked on an interrupted story, it resumes from the checkpoint. Composes /pair-capability-verify-quality, /pair-capability-record-decision, /pair-capability-checkpoint, /pair-capability-publish-pr."
+version: 0.7.5
 author: Foomakers
 ---
 
@@ -15,13 +15,11 @@ Implement a user story by processing its tasks sequentially. Each task follows a
 
 **One PR per story:** the story lands on ONE branch with ONE PR; subsequent work on the story (further tasks/features) updates that same PR, never a new one unless a human explicitly requests it.
 
-## Process Profile
-
 <!-- process-step: id=implement -->
 
-Executable form of the **`implement`** step. A **direct** invocation while a step is disabled by the project's profile warns and asks for confirmation; a **composed** one never prompts — it degrades exactly as a step that is not installed. No section ⇒ no-op. See [process-profile gate](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/process-profile-gate.md).
-
 ## Composed Skills
+
+For the capability slots named below, follow [provider invocation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/capability-provider-invocation.md). Resolve and validate the installed binding before invoking the selected provider. Validate its result before using any output. An invalid binding or result stops the step. Apply the caller’s absence rule only when the unconfigured built-in is absent.
 
 | Skill              | Type       | Required                                                                                            |
 | ------------------ | ---------- | --------------------------------------------------------------------------------------------------- |
@@ -38,6 +36,10 @@ Executable form of the **`implement`** step. A **direct** invocation while a ste
 | Argument | Required | Description                                                                                                                                                                                                                             |
 | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `$story` | No       | Story ID to implement, supplied by the invocation (e.g. `/pair-process-implement #256`). If omitted, detected from session context or the current branch (`feature/US-<id>-*`). This is the id the resume probe (Step 0.0) uses and the closing phase forwards to `/pair-capability-checkpoint` and `/pair-capability-publish-pr`. If it cannot be resolved when a checkpoint operation needs it → **HALT**. |
+| `$gates` | No       | `none` = run no quality gate of this skill's own (Step 2.7 and the closing `/pair-capability-publish-pr`): the caller runs them. Default: run them. |
+| `$assignee` | No | `<login>` or `@me` explicitly assigns that user at work start. `none` leaves assignment unchanged. Omit to claim the card as the authenticated runner. |
+| `$board-state` | No | Start macrostate to apply after assignment. Omit for `In Progress`. `none` skips activation and `managed` leaves it to the workflow host. |
+| `$boundary` | No | `published-pr` (also supplied as `Handoff: published-pr.`) returns the published PR, branch and current head to the caller. Omitted for the standalone lifecycle. |
 
 ## Phase 0: Story & Task Analysis (BLOCKING)
 
@@ -47,14 +49,16 @@ Executable form of the **`implement`** step. A **direct** invocation while a ste
 
 The opening phase re-reads the checkpoint so an interrupted story resumes exactly where it stopped. This runs first, before loading the story, so completed tasks are never re-done.
 
-1. **Check**: Is `/pair-capability-checkpoint` installed AND does a checkpoint exist for this story (`.pair/working/checkpoints/<story-id>.md`)?
+1. **Check**: Does a checkpoint exist for this story (`.pair/working/checkpoints/<story-id>.md`)?
 2. **Skip**: If no checkpoint exists → this is a fresh start. Proceed to Step 0.1 (normal one-shot flow — no regression).
-3. **Act**: Compose `/pair-capability-checkpoint $mode=resume` (pass `$story` — the story id from the invocation, see [Arguments](#arguments); if absent it is detected from the branch). Use the parsed state — branch, tasks done, key decisions, remaining todos — to skip re-analysis and jump straight to the **first pending task** in Phase 2, **without repeating** completed tasks.
+3. **Act**: Resolve `implement.checkpoint`. If its default is absent, use git and PM-tool resume. Otherwise invoke the validated provider with `$mode=resume` (pass `$story` — the story id from the invocation, see [Arguments](#arguments); if absent it is detected from the branch). Use the parsed state — branch, tasks done, key decisions, remaining todos — to skip re-analysis. After the checkpoint checks below, run Step 0.1b before entering the **first pending task** in Phase 2. Completed tasks stay complete.
 4. **Act — edge cases** (resolve before continuing):
    - **Checkpoint exists but its branch is missing** (checkpoint says branch X, repo has none): **HALT** and report the divergence. Do not guess a branch.
    - **Stale checkpoint (story already Done)**: warn that the story is already Done and **require explicit developer confirmation** before reusing the checkpoint. Never silently resume a finished story.
    - **Corrupted/incomplete checkpoint**: `/pair-capability-checkpoint` reports what parsed and what is missing — confirm the gaps with the developer before proceeding (never guess).
 5. **Verify**: Either a fresh start is confirmed, or a valid checkpoint is resumed with the first pending task identified. If `/pair-capability-checkpoint` is not installed, fall back to the git+PM-tool resume (Idempotent Re-invocation) and continue.
+
+**Verified RED handoff.** If the checkpoint carries a valid TDD Handoff, confirm the story, current branch, task and test file match. Run Step 0.1b before resuming its active task at Step 2.3 in GREEN. Re-run the recorded command and confirm the recorded test ran. The expected failure authorizes GREEN on that task. A passing test means GREEN already landed in the worktree, so proceed to verification. If the evidence differs, stop and report the mismatch. Do not start another RED session for that task.
 
 ### Step 0.1: Load Story
 
@@ -67,12 +71,19 @@ The opening phase re-reads the checkpoint so an interrupted story resumes exactl
 
 ### Step 0.1b: Activate Story in PM Tool (NEVER SKIP)
 
-1. **Check**: Read the story back: is it already assigned AND already in the `In Progress` macrostate?
-2. **Skip**: If BOTH conditions met, move to Step 0.2.
-3. **Act**: Update the PM tool:
-   - **Assign the story only when it has no assignee**, to whatever the [Assignee resolution](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/way-of-working-pm-resolution.md#assignee-resolution) cascade returns — an explicitly passed assignee, else the adoption's `default-assignee`, else none with a warning (never a HALT: an under-visible story beats a blocked one). **Never the authenticated user**, and never a reassignment: the default is the _declared_ field, because an agent running under a bot token would otherwise assign every story to the bot and pass its own check, and a story already assigned belongs to whoever owns it.
-   - **Set the board state to the `In Progress` macrostate**, in the order the item writer states once and this step applies unchanged — **membership, then a read that confirms it, then the state field** (`/pair-capability-write-issue` Step 7b): a state field cannot be written on an item the tracked view does not hold, and the add that puts it there can exit 0 having done nothing. Composing `/pair-capability-write-issue` is not the route for a state-only change — its write mode is a **full-body overwrite** and would replace the story's AC/DoD/task breakdown — so the invariant is applied here **by reference**, never re-derived.
-4. **Verify**: A **read** of the item shows it assigned (or the unassigned warning was surfaced) and in `In Progress` — report **what the read observed**, never what the calls returned. If PM tool is inaccessible → warn developer and continue.
+1. **Assign before board writes**, even when the story is already `In Progress`. Use the installed `pair-capability-workflow` skill's script from the story repository: `node "<workflow-skill-dir>"/scripts/workflow-facts.mjs assign-card <card>`.
+   - Omit the JSON argument when `$assignee` is omitted to claim an unassigned card for the authenticated runner.
+   - Pass `'{"login":"<login>"}'` or `'{"assign":"@me"}'` as the last argument to override ownership. Replace `<login>` with the literal username, including `me` or `unassign` when that is the requested username. The adapter posts a comment naming the previous owners when it takes over.
+   - Pass `'{"assign":"none"}'` to leave the current assignment untouched.
+2. **Read the assignment result**:
+   - `assigned`: report the assignment confirmed by the adapter's read-back.
+   - `unchanged`: continue without an assignment write.
+   - `held`: warn with the returned `owners` and any `reason`. Halt before board, work, or git writes. For a structured or unattended handoff, return `{ status: "failed", reason: "card-held", summary }` with the owners named in `summary`.
+   - `warning`: report the reason and continue without reporting a confirmed assignment. If the script is unavailable or gives no usable result, report that as an assignment warning and continue.
+
+   Skip items 3 and 4 when `$board-state` is `none` or `managed`.
+3. **Check the board**: Use the macrostate named by `$board-state`, or `In Progress` when omitted. If a read confirms membership and the target macrostate, continue without a board write. For a target supplied by the workflow, also leave a later macrostate in place. Otherwise **set the board state to the target macrostate**, in the order the item writer states once and this step applies unchanged — **membership, then a read that confirms it, then the state field** (`/pair-capability-write-issue` Step 7b): a state field cannot be written on an item the tracked view does not hold, and the add that puts it there can exit 0 having done nothing. Composing `/pair-capability-write-issue` is not the route for a state-only change — its write mode is a **full-body overwrite** and would replace the story's AC/DoD/task breakdown — so the invariant is applied here **by reference**, never re-derived.
+4. **Verify**: Read the item to confirm the board state and report **what the read observed**. The assignment result comes from item 2. If the PM tool is inaccessible, warn and continue.
 
 ### Step 0.2: Analyze Tasks
 
@@ -178,13 +189,21 @@ Follow the TDD discipline rules strictly, and the [Design Rules](../../../.pair/
 #### TDD Discipline Rules:
 
 1. **New features → add tests autonomously.** Write unit tests without asking.
-2. **Modifying existing tests → ask developer with evidence.** Show what changes and why, get approval before modifying any existing test.
+2. **Changing an existing test's behavior contract → ask with evidence** when the approved story and adopted policy do not authorize the change. Preserve existing controls, and keep diagnostic expectations in sync with explicitly approved contract changes.
 3. **No code+test changes in the same session.** When changing production code, do NOT modify tests until all existing tests pass. Separate RED, GREEN, and REFACTOR into distinct sessions:
-   - **RED session**: Write or modify ONLY test code. Tests MUST fail. No implementation code changes.
+   - **RED session**: Write or modify ONLY test code. Reproduce the expected failure for missing behavior and retain passing controls. If the behavior already works, verify it and continue without a GREEN phase for that behavior.
    - **GREEN session**: Write or modify ONLY implementation code. Write minimal code to make tests pass. No test code changes.
    - **REFACTOR session**: Improve structure without changing behavior. Both test and production code may be cleaned up. All tests must remain green.
 4. **Every module file must have a corresponding unit test file.** 1:1 mapping between source modules and test files.
 5. **Avoid mocks — prefer in-memory test doubles.** Use dependency injection with in-memory implementations (e.g., `InMemoryFileSystemService` instead of mocking `fs`).
+
+**Before ending RED:** Run the regression test and confirm that it fails for the expected reason. Resolve `implement.checkpoint` and invoke the validated provider with `$mode=write $task-map=true` with `$tdd-handoff` containing the active task ID, next phase GREEN, test file, exact command and observed failure. Leave the task pending. When the default is absent, halt the phase change and report the evidence needed to write the checkpoint. Verify the checkpoint was persisted, then continue through a fresh session below. If persistence fails, report the failure and return the checkpoint text for recovery.
+
+**After GREEN:** Verify the recorded test passes. If more work needs a separate RED or REFACTOR session, clear the handoff through `implement.checkpoint` with `$mode=write $tdd-handoff=clear` and record the next phase, task and action in Remaining Todos. If the task is ready for verification and completion, continue at Step 2.4 and clear the handoff at Step 2.8.
+
+**Fresh TDD sessions:** The caller of this skill coordinates the task and keeps the invocation open across phase boundaries. When the next phase must run in a fresh session, use the harness's fresh-session or subagent tool from this caller, with no inherited conversation. Pass only the story, worktree, checkpoint path and the requested phase. Direct the worker to run this skill's rules for that phase only, record the outcome and next action in the checkpoint, and return to the caller without starting another session. Wait for the worker, verify the checkpoint and its test evidence, then continue verification or launch the next phase in a sibling session. Use the same split when moving from a completed GREEN task to RED for the next task.
+
+If the harness cannot launch a fresh session, preserve the checkpoint and report `fresh-session-unavailable` (structured `failed` where requested). Stop if the checkpoint and evidence fail to advance. Return `blocked` when a required fact, permission or resource is unavailable. Return `needs-decision` when a decision reserved for a person blocks every remaining task. A phase transition with a verified checkpoint is handled within this skill.
 
 #### For Non-Development Tasks (Direct Implementation):
 
@@ -196,8 +215,8 @@ Follow the TDD discipline rules strictly, and the [Design Rules](../../../.pair/
 
 1. **Check**: Did the implementation introduce any new dependency not listed in [tech-stack.md](../../../.pair/adoption/tech/tech-stack.md)?
 2. **Skip**: If no new dependencies, move to Step 2.5.
-3. **Act**: Is `/pair-capability-assess-stack` installed?
-   - **Yes**: Compose `/pair-capability-assess-stack` to validate and register the dependency. If `/pair-capability-assess-stack` rejects (incompatible) → **HALT**.
+3. **Act**: Resolve `implement.assess-stack`.
+   - **Yes**: Invoke the validated provider to assess the dependency. Take its validated proposal through the existing adoption approval and recording steps. If `/pair-capability-assess-stack` rejects (incompatible) → **HALT**.
    - **No**: Warn the developer:
 
      > New dependency detected: `[package@version]`. `/pair-capability-assess-stack` is not installed — please manually verify against the tech stack and update [tech-stack.md](../../../.pair/adoption/tech/tech-stack.md).
@@ -208,31 +227,32 @@ Follow the TDD discipline rules strictly, and the [Design Rules](../../../.pair/
 
 1. **Check**: Did the implementation introduce any decision not covered by existing ADRs or ADLs?
 2. **Skip**: If no new decisions needed, move to Step 2.6.
-3. **Act**: Ask the developer if a decision record is needed. If yes, compose `/pair-capability-record-decision` with the appropriate `$type` (`architectural` or `non-architectural`) and `$topic`.
-4. **Verify**: Decision recorded and adoption files updated.
+3. **Act**: Ask the developer if a decision record is needed. If yes, resolve `implement.record-decision` and invoke the validated provider with the appropriate `$type` (`architectural` or `non-architectural`) and `$topic`.
+4. **Verify**: Confirm the decision record and adoption evidence. If the provider default is absent, obtain the applicable manual record and adoption evidence.
 
 ### Step 2.6: Verify Adoption Compliance
 
-1. **Check**: Is `/pair-capability-verify-adoption` installed?
+1. **Check**: Resolve `implement.verify-adoption`.
 2. **Skip**: If not installed, warn:
 
    > `/pair-capability-verify-adoption` is not installed — skipping adoption compliance check. Please manually verify code against adoption files.
    Move to Step 2.7.
 
-3. **Act**: Compose `/pair-capability-verify-adoption` with `$scope` appropriate to the task.
-   - Non-conformities reported → resolve via `/pair-capability-assess-stack` (tech-stack issues) or `/pair-capability-record-decision` (architectural gaps).
+3. **Act**: Invoke the validated provider with `$scope` appropriate to the task.
+   - Use the validated findings. Resolve `implement.assess-stack` for tech-stack issues or `implement.record-decision` for architectural gaps, following Steps 2.4 and 2.5.
 4. **Verify**: Adoption compliance confirmed or all non-conformities resolved.
 
 ### Step 2.7: Verify Quality
 
-1. **Act**: Compose `/pair-capability-verify-quality` with `$scope = all`.
-2. **Verify**: All quality gates pass. If any gate fails → **HALT**. Developer must fix before proceeding.
+1. **Skip**: `$gates: none` — the caller runs the gates; go to the commit step.
+2. **Act**: Resolve `implement.verify-quality`. If its default is absent, halt and request it or a compatible installed provider before task completion. Otherwise invoke the validated provider with `$target: increment`, `$caller: implement` and `$scope` set to the packages the task touched — the gates of that target, never those of the pull request: they run once at closing, inside `/pair-capability-publish-pr` (Phase 1). Which command each target runs is the adoption's, never this skill's.
+3. **Verify**: All quality gates pass. A failure caused by this card's work (the task's own code, or a test of a task not yet implemented) is yours to fix: continue the cycle until green, never a stop. **HALT** only when the cause lies outside the card. A red test of a pending task is the RED phase, not a failed gate.
 
 ### Step 2.8: Task Completion
 
 1. **Check**: Is the commit strategy `commit-per-task`?
 2. **Skip**: If `commit-per-story`, there is no inter-task confirmation and no commit here — but **still apply item 7 (tick and queue) and item 8** for the task just completed, then go to item 9. The tick-and-queue is not a property of the commit strategy: a 4-task `commit-per-story` story whose gate goes red on T3 (Step 2.7 → HALT) would otherwise queue only the failure, and the body would still show `- [ ] T1`, `- [ ] T2` over finished work — the state where "on task 3 of 4" and "failed on task 2" look identical, which is what this loop exists to end. Step 1.3 auto-selects this strategy for every single-task story, so it is the common path, not an exotic one. (The tick records the task's **work** as done, not a commit: on this strategy the single commit lands at Step 3.1. What the tick does **not** become is standalone completion evidence — Step 2.1 accepts a `commit-per-story` ✅ only while the commit or the working-tree change backs it, so a tick that survives a discarded worktree is re-attempted, not trusted.)
-3. **Act** (BLOCKING): Present task summary and **ask developer for confirmation BEFORE committing**:
+3. **Act**: Present the task summary. If the adopted commit policy or an explicit developer authorization permits this commit, go to item 5. Otherwise, ask the developer for confirmation:
 
    ```text
    TASK DONE:
@@ -242,8 +262,6 @@ Follow the TDD discipline rules strictly, and the [Design Rules](../../../.pair/
    ```
 
    Ask: _"Task T-N done. OK to commit or changes needed?"_
-
-   **This confirmation is required for EVERY task** — commit-per-task exists precisely to give the developer a checkpoint between tasks.
 
 4. **Verify**: Developer confirms. If changes needed → apply changes, re-run quality (Step 2.7), ask again.
 5. **Act**: Stage and commit following the [commit template](../../../.pair/knowledge/guidelines/collaboration/templates/commit-template.md) (resolve override-first — [template resolution](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/template-resolution.md)):
@@ -261,8 +279,8 @@ Follow the TDD discipline rules strictly, and the [Design Rules](../../../.pair/
 7. **Act — tick and queue** (**every strategy** — item 2 routes `commit-per-story` through here too; the task-progress feedback loop, per [task-progress-feedback.md](../../../.pair/knowledge/guidelines/collaboration/project-management-tool/task-progress-feedback.md); the mechanism is **not** restated here):
    - Locate the task's checklist item in the **Task Breakdown** section by its **task ID**, and tick it (`- [ ]` → `- [x]`) with the tick-only, diff-checked patch the guideline defines. Mark any **Definition of Done** checkbox now factually satisfied by this task's work (e.g., "SKILL.md created", "template validated") by the same rule — **one write per checkbox**, each with its own read and its own one-line diff check, never two boxes in one body; leave the ones needing reviewer confirmation (e.g., "Code reviewed and merged").
    - **Queue** the task's outcome line for this invocation's batched comment — `ticked`, or the outcome the guideline's vocabulary gives when the tick did not land. The queue is flushed once, at Step 3.1b.
-   - **Never blocking**: a locator mismatch, a rejected patch or a failed write is queued and the run continues. A missing tick is a reporting defect, never a reason to stop implementing. The transport is held to it: the tick composes `/pair-capability-write-issue` write mode with **`$on-failure: report`**, so an unresolvable id, a tracker error and an unconfirmed board membership come back as `not-found` / `write-failed` / `membership-unconfirmed` (its Step 8b) instead of a **HALT that would propagate here** and end the story on the task it only annotates. `membership-unconfirmed` says nothing about the tick — the body write landed — so it goes in the batch's `<details>`, not on the task's outcome line.
-8. **Act — persist progress**: If `/pair-capability-checkpoint` is installed, compose `/pair-capability-checkpoint $mode=write` to update `.pair/working/checkpoints/<story-id>.md` with the tasks now done. This keeps the checkpoint current so an interruption after this task resumes from the next pending one (Step 0.0). If `/pair-capability-checkpoint` is not installed, skip — git+PM state still supports the git-based resume.
+   - **Tracker outcomes**: a locator mismatch, a rejected patch or a tracker-reported failed write is queued and the run continues. A missing tick is a reporting defect, never a reason to stop implementing. The transport is held to it: resolve `implement.tick-task` and invoke the validated provider in write mode with **`$on-failure: report`**, so an unresolvable id, a tracker error and an unconfirmed board membership come back as `not-found` / `write-failed` / `membership-unconfirmed` (its Step 8b) instead of a **HALT that would propagate here** and end the story on the task it only annotates. `membership-unconfirmed` says nothing about the tick — the body write landed — so it goes in the batch's `<details>`, not on the task's outcome line. If the default is absent, warn and queue that reporting outcome. A failed provider invocation or invalid result halts through the provider procedure.
+8. **Act — persist progress**: Resolve `implement.checkpoint`. If available, invoke the validated provider with `$mode=write` to update `.pair/working/checkpoints/<story-id>.md` with the tasks now done. Pass `$tdd-handoff=clear` once the task named in that handoff is verified and complete. This keeps the checkpoint current so an interruption after this task resumes from the next pending one (Step 0.0). If `/pair-capability-checkpoint` is not installed, skip — git+PM state still supports the git-based resume.
 9. **Check**: Is this the last task?
    - **Yes**: Move to Phase 3 (Closing: checkpoint + PR).
    - **No**: Return to Step 2.1.
@@ -275,7 +293,7 @@ The task cycle is done. The closing phase writes the checkpoint (handoff artifac
 
 1. **Check**: Is the commit strategy `commit-per-story`?
 2. **Skip**: If `commit-per-task`, all commits already exist. Move to **Step 3.1b** — the batch still has to be flushed; the recommended strategy is not the one that reports nothing.
-3. **Act** (BLOCKING): Present summary and **ask developer for confirmation BEFORE committing**:
+3. **Act**: Present the summary. If the adopted commit policy or an explicit developer authorization permits this commit, go to item 5. Otherwise, ask the developer for confirmation:
 
    ```text
    ALL TASKS DONE:
@@ -306,8 +324,8 @@ The task cycle is done. The closing phase writes the checkpoint (handoff artifac
 The batch queued across this invocation is posted **exactly once**, here, before the hand-off — so the story carries its progress narrative whether or not the PR pipeline that follows succeeds.
 
 1. **Check**: Is the queue empty — nothing queued this invocation, or **already flushed** by an earlier pass through this step? If so, post nothing and move to Step 3.2: an empty batch never becomes a "nothing to report" comment, and a flushed one never becomes a second comment.
-2. **Act**: Render the batch in the D22 shape [task-progress-feedback.md](../../../.pair/knowledge/guidelines/collaboration/project-management-tool/task-progress-feedback.md) defines (headline, one line per task, everything longer collapsed in `<details>`) and post it with `/pair-capability-write-issue` `$mode: comment`, `$id` = the story id. One comment per run iteration — never a second one, whatever the batch holds.
-3. **Act — degradation**: `/pair-capability-write-issue` not installed, or the comment warns instead of posting ⇒ report the queued lines in this skill's own output and continue. The PR is not held for a comment.
+2. **Act**: Render the batch in the D22 shape [task-progress-feedback.md](../../../.pair/knowledge/guidelines/collaboration/project-management-tool/task-progress-feedback.md) defines (headline, one line per task, everything longer collapsed in `<details>`) and resolve `implement.comment-progress`. If available, invoke the validated provider with `$mode: comment` and `$id` = the story id. Use the validated posted or warned outcome. One comment per run iteration — never a second one, whatever the batch holds.
+3. **Act — degradation**: The unconfigured default is absent, or the validated comment outcome warns instead of posting ⇒ report the queued lines in this skill's own output and continue. The PR is not held for a comment.
 4. **Act — drain**: Whatever the outcome (posted, or degraded to this skill's output), the queue is now **empty and marked flushed for this invocation**. A later HALT reports its blocker without re-posting the batch it already sent.
 5. **Verify**: Either the comment is confirmed by a read of the item's comments, or the warning plus the queued lines were surfaced. In both cases the story body, labels and board state are unchanged by this step.
 
@@ -315,32 +333,34 @@ The batch queued across this invocation is posted **exactly once**, here, before
 
 The checkpoint is the boundary artifact (R4.2) and the **input contract for `/pair-capability-publish-pr`** — the handoff document the subagent runs on.
 
-1. **Act**: Compose `/pair-capability-checkpoint $mode=write` (pass `$story`). This creates/updates `.pair/working/checkpoints/<story-id>.md` with the five sections: story, branch, tasks done, key decisions, remaining todos.
+1. **Act**: Resolve `implement.checkpoint`. If its default is absent, apply item 3. Otherwise invoke the validated provider with `$mode=write` and `$story`. This creates or updates `.pair/working/checkpoints/<story-id>.md` with the five sections: story, branch, tasks done, key decisions, remaining todos.
 2. **Verify**: The checkpoint file exists and captures the completed story state (all tasks done, branch, decisions). This file — not this session's memory — is what the PR is built from.
-3. **Act — if `/pair-capability-checkpoint` is not installed**: synthesize the handoff inline (branch, tasks done, decisions, ACs) and pass it directly to `/pair-capability-publish-pr` as `$handoff`; note the absence in the output.
+3. **Act — if `/pair-capability-checkpoint` is not installed**: synthesize the handoff inline (branch, tasks done, decisions, ACs) and pass it directly to the selected publisher as `$handoff`; note the absence in the output.
 
 ### Step 3.3: Publish the PR via a Handoff-Only Subagent
 
 The PR is produced on a **guaranteed-clean context**: a fresh subagent whose entire prompt is the handoff, nothing from this session. This is mechanical isolation (D23) — an **anonymous** subagent, **no named role**. A skill cannot `/clear` its own context (D7), so the reset is achieved by delegating to a subagent.
 
-1. **Check**: Is subagent spawning available in this tool/environment?
-2. **Act — primary path (subagent)**: Spawn an **anonymous subagent** whose prompt is the **handoff document only** — the checkpoint contents (or the path `.pair/working/checkpoints/<story-id>.md`) plus a single instruction: run `/pair-capability-publish-pr $story=<story-id> $handoff=.pair/working/checkpoints/<story-id>.md`. Pass **no other session context** — the subagent's context is the handoff and nothing else (clean context / fresh context reset within one execution, R4.1). The subagent runs `/pair-capability-publish-pr` (gate → PR → tags → ready-for-review → board) and returns the PR number/URL and board result.
-3. **Act — degraded inline path**: If subagent spawning is **unavailable** (tool/environment cannot spawn one — subagent spawning unavailable), do NOT skip the split: the checkpoint is already written (Step 3.2), then compose `/pair-capability-publish-pr` **inline** in the current session (`$story`, `$handoff` = the checkpoint). **Note the degradation in the output** (`Context: degraded — inline publish, no subagent reset`). Behavior is otherwise equivalent to the primary path.
-4. **Act — dispatch the review (this session is the actor)**: `/pair-capability-publish-pr` Phase 5 registers the `pair-review` check as **pending** (merge blocked from t0) but cannot spawn the review subagent from inside the handoff subagent — nested dispatch is commonly forbidden — so it returns **`Review: review-dispatch-required — /pair-process-review $pr=<n>`**. When that signal comes back, **this top-level session** spawns the anonymous review subagent (a sibling of the publish subagent, not a nested one), prompt = the PR reference plus the bounded instruction:
+1. **Resolve**: Resolve and validate `implement.publish-pr` before invoking a publisher or spawning its worker. If the unconfigured default `pair-capability-publish-pr` is absent, halt before publication or review. Report the slot and provide the remedy: install or enable the default, or select a compatible installed publisher. Record the validated binding and exact installed identity with the checkpoint handoff.
+2. **Invoke**: When available, spawn an anonymous subagent with only the checkpoint handoff, the validated installed identity, and the instruction to invoke that provider with `$story`, `$handoff` and `$boundary=published-pr`. Forward `$gates=none` only when supplied by the implementation caller. This is the provider boundary on both paths. Require the gate → PR → board sequence and return its result to this session. If the harness cannot spawn a subagent, use the same validated identity and inputs inline after preparing the checkpoint; report `Context: degraded — inline publish, no subagent reset`.
+3. **Validate**: In this session, send the publisher's envelope to `validate-result`. Supply `context: { gates: "none" }` only when the implementation caller selected that mode. Confirm the gate evidence refers to the published head and retain the reported board and review outcomes, including documented degradations. Read the PR from the configured code host to confirm the same `pr`, `branch`, `head` and `url`, and that it is open and ready for review. If any required evidence is missing or mismatched, halt before returning a published PR or dispatching review. The publisher owns the PR writes. A successful `$boundary=published-pr` implementation returns the verified publication here for the workflow to route.
+4. **Dispatch review for a standalone implementation**: When `review.dispatch` is `already-submitted`, read the verified PR's reviews from the configured code host. Skip dispatch only when the read confirms a submitted, active review on the exact published head. Report the confirmed review reference. On GitHub, use the [paginated REST reviews read](../../../.pair/knowledge/guidelines/collaboration/project-management-tool/github-implementation.md#pr-state-flow--required-checks--branch-protection) with `HEAD_SHA` set to the verified published SHA and `submitted_review_jq_filter` from [`pr-state.sh`](../../../.pair/knowledge/assets/pr-state.sh) as the `--jq` filter. If the read fails or the host cannot establish the review's commit, leave review pending and report the failed read and how to retry or run `/pair-process-review <pr>` manually.
+
+   On `review-dispatch-required`, or when a successful read finds no qualifying review on that head, this top-level session spawns an anonymous reviewer with only the verified PR reference and the bounded instruction below. If this session cannot spawn a reviewer, report `Review: pending — dispatch unavailable, run /pair-process-review <pr> in a fresh session` and record the same instruction on the PR, following the publisher's degradation policy.
 
    ```text
    Run /review $pr=<number> $dispatched=true.
-   Phases 1–5 only: verdict, `pair-review` check, PR-state synthesis.
+   Phases 1–5 only: verdict, pair-review check, PR-state synthesis.
    NEVER run Phase 6 and NEVER merge, whatever the verdict — the merge is a human act.
    ```
 
-   Pass no authoring context (D23 isolation: the reviewer must not inherit the author's assumptions). If `/pair-capability-publish-pr` returns `Review: dispatched` instead (it ran at top level), there is nothing to do here. If this session cannot spawn the reviewer either, record `Review: pending — dispatch unavailable, run /pair-process-review <pr> in a fresh session`: the merge stays blocked, so the review is deferred, never skipped.
-5. **Act — edge case (subagent fails mid-PR)**: The checkpoint remains valid. Re-invoking `/pair-process-implement` re-runs this closing phase; `/pair-capability-publish-pr` is **idempotent** — it detects an existing PR and updates it in place rather than opening a second one. Never open a second PR for the story.
-6. **Verify**: A single ready-for-review PR exists (created or updated), its number/URL is captured for the output, and the review is either dispatched or explicitly recorded as deferred. A red quality gate inside `/pair-capability-publish-pr` propagates here as a **HALT** (no PR side effects) — implement does not create the PR itself.
+5. **Recover a publication failure**: Report the validation or execution failure and halt this attempt at the slot. If the branch causes the failure and repair is within the approved story, correct it using Steps 2.3–2.8 as applicable. Verify and commit under the adopted policy, refresh the checkpoint, then retry from item 1 with the same publisher and publication boundary. Rerun the full gate. Continue while each repair resolves a reported failure. Stop with the failed command and evidence if the attempt makes no progress or the blocker is outside the story. Return `blocked` if publication lacks a required fact, permission or resource, or `needs-decision` if it requires a decision reserved for a person. Keep the checkpoint usable for resume.
 
 Note: the checkpoint is **not** removed here — it must survive the review/fix loop so a re-review or fix round can resume from it. Cleanup happens at merge (Phase 4).
 
 ## Phase 4: Post-Review Merge
+
+This phase belongs to standalone invocations. A `published-pr` invocation ends at the verified publication handoff.
 
 After code review approval (typically via `/pair-process-review`), re-invoke `/pair-process-implement` to merge and close — see [post-review-merge.md](./post-review-merge.md) for the merge-precondition, merge-commit, merge, parent-cascade, and checkpoint-cleanup steps (Steps 4.1–4.5) plus the completion output.
 
@@ -375,8 +395,9 @@ Implementation stops immediately when:
 
 - **Checkpoint/branch divergence** (Step 0.0) — checkpoint names a branch the repo does not have; report and stop, do not guess a branch
 - **Story not loaded or incomplete** (Phase 0)
+- **Card held by someone else** (Step 0.1b) — report owners and stop before writes. The task-progress batch is still empty.
 - **Task specifications incomplete** (Step 2.2)
-- **Quality gate failure** (Step 2.7) — developer must fix
+- **Quality gate failure** (Step 2.7) — only when the cause lies outside the card; otherwise fix it and continue
 - **New dependency rejected by /assess-stack** (Step 2.4)
 - **Commit template not found** (Step 2.8 / Step 3.1) — cannot commit without template
 - **`/pair-capability-publish-pr` not installed** (Step 3.3) — implement composes the PR sequence, never re-implements it
@@ -389,13 +410,13 @@ On HALT: **flush the task-progress batch first — unless Step 3.1b already flus
 
 See [idempotency convention](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/idempotency.md). Re-invoking `/pair-process-implement` on a partially completed story is safe and expected — per-step:
 
-1. **Checkpoint**: the opening-phase resume probe (Step 0.0) reads the checkpoint and jumps to the first pending task — never repeating completed tasks. When `/pair-capability-checkpoint` is absent, the git+PM resume below applies.
+1. **Checkpoint**: the opening-phase resume probe (Step 0.0) reads the checkpoint and runs Step 0.1b before the first pending task — never repeating completed tasks. When `/pair-capability-checkpoint` is absent, the git+PM resume below applies.
 2. **Branch**: detects existing branch, switches to it.
 3. **Commit strategy**: if commits already exist on branch, infer strategy from history.
 4. **Tasks**: scans task checklist and git log to identify completed tasks, and does **not re-run them** — this is **not the `skipped` outcome** (Step 2.1): a task an earlier invocation completed is neither re-written nor queued, so a re-invocation that finds everything done reaches Step 3.1b with an empty queue and posts nothing.
 5. **PR**: the closing phase re-composes `/pair-capability-publish-pr`, which detects an existing PR and updates it in place — never a duplicate. A subagent that failed mid-PR is recovered this way (the checkpoint stays valid, the rerun is idempotent).
 6. **Quality gates**: re-runs all gates (fast if already passing).
-7. **Merge**: if a PR exists and its state synthesizes to `ready-to-merge`, proceeds directly to Phase 4 (merge); otherwise Phase 4's Step 4.1 HALTs with the unmet condition.
+7. **Merge**: With `published-pr` and a completed implementation, verify the existing PR and return its PR number, branch and current head even when it is `ready-to-merge`. With the standalone boundary, if a PR exists and its state synthesizes to `ready-to-merge`, proceed to Phase 4 (merge). If all implementation tasks are complete and the PR is published but review is pending or requests changes, implementation is complete: return the PR, branch and current head; do not enter Phase 4. Review and remediation remain separate work. For other unmet merge conditions, Phase 4's Step 4.1 HALTs with the unmet condition.
 
 The skill resumes from the first incomplete step — never re-does completed work.
 

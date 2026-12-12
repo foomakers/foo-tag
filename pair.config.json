@@ -1,11 +1,26 @@
 {
-  "skipRegistries": ["github"],
+  "skipRegistries": ["github", "agents"],
   "asset_registries": {
     "skills": {
       "targets": [
-        { "path": ".claude/skills/", "mode": "canonical" },
-        { "path": ".agents/skills/", "mode": "symlink" }
+        {
+          "path": ".claude/skills/",
+          "mode": "canonical"
+        },
+        {
+          "path": ".agents/skills/",
+          "mode": "symlink"
+        }
       ]
+    }
+  },
+  "defaultWorkflow": "full",
+  "workflows": {
+    "default": {
+      "configuration": {
+        "codex": "astra",
+        "claude": "economico-claude"
+      }
     }
   }
 }

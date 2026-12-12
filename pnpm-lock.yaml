@@ -174,8 +174,8 @@ catalogs:
       specifier: 9.39.5
       version: 9.39.5
     '@foomakers/pair-cli':
-      specifier: ^0.5.2
-      version: 0.5.2
+      specifier: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz
+      version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz
     '@slack/bolt':
       specifier: ^5.1.0
       version: 5.1.0
@@ -225,7 +225,7 @@ importers:
         version: 1.4.0(@aws-sdk/credential-provider-node@3.972.88)(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(ws@8.22.0)(zod@4.6.7)
       '@foomakers/pair-cli':
         specifier: 'catalog:'
-        version: 0.5.2
+        version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz
       '@learnn/prettier-config':
         specifier: workspace:*
         version: link:tools/prettier-config
@@ -767,8 +767,9 @@ packages:
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@foomakers/pair-cli@0.5.2':
-    resolution: {integrity: sha512-MwpyDiB8zB8Nymz8NSkdAq+vviJcRYqVQoqqKuWX4Ovcu4MBnEILZYU+WayyvSiIcZmxqnznOY4J4pQjT8z/xg==}
+  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz':
+    resolution: {integrity: sha512-Zl4mQXovAg2/FUCljoCVDWRAuhj2WKw3AQ8MGIH69w9AY4US6NA7ZWr36jVIR6UMkrK4/zVldPK91J7Shrtp8A==, tarball: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz}
+    version: 0.6.0-pre.3
     hasBin: true
 
   '@google/genai@2.21.0':
@@ -2660,7 +2661,7 @@ snapshots:
       '@eslint/core': 0.17.0
       levn: 0.4.1
 
-  '@foomakers/pair-cli@0.5.2': {}
+  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz': {}
 
   '@google/genai@2.21.0(supports-color@7.2.0)':
     dependencies:

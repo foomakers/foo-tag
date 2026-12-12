@@ -9,13 +9,11 @@ author: Foomakers
 
 Orchestrate the complete project setup sequence. Transforms a PRD into a fully configured project with adopted standards, quality gates, and PM tool integration. Each phase checks output existence before acting — re-invocation resumes from the first incomplete phase.
 
-## Process Profile
-
 <!-- process-step: id=bootstrap -->
 
-Executable form of the **`bootstrap`** step, and a composer of `specify-prd`, `define-subdomains`, `define-bounded-contexts`. A **direct** invocation while a step is disabled by the project's profile warns and asks for confirmation; a **composed** one never prompts — it degrades exactly as a step that is not installed. No section ⇒ no-op. See [process-profile gate](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/process-profile-gate.md).
-
 ## Composed Skills
+
+For the capability slots named below, follow [provider invocation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/capability-provider-invocation.md). Resolve and validate the installed binding before invoking the selected provider. Validate its result before using any output. An invalid binding or result stops the step. Apply the caller’s absence rule only when the unconfigured built-in is absent.
 
 | Skill                   | Type       | Required                                                                      |
 | ----------------------- | ---------- | ----------------------------------------------------------------------------- |
@@ -59,7 +57,7 @@ One entry point, two resolution depths. Quick mode is **additive**: a second res
 1. **Check**: Does [adoption/product/PRD.md](../../../.pair/adoption/product/PRD.md) exist and is it populated (not a template)?
    - A file is a template if it contains `[Product/feature name]` or `[Creation date]`.
 2. **Skip** (populated PRD): Extract project name and key constraints. Move to Phase 1.
-3. **Act** (missing or template): Is `specify-prd` **disabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md)**? Disabled → treat exactly as `/pair-process-specify-prd` not installed (Graceful Degradation below: HALT at Phase 0, pointing at how-to-01), never a prompt. Otherwise compose `/pair-process-specify-prd`.
+3. **Act** (missing or template): `/pair-process-specify-prd` not installed → Graceful Degradation below (HALT at Phase 0, pointing at how-to-01). Otherwise compose `/pair-process-specify-prd`.
    - Wait for PRD approval before proceeding.
 4. **Verify**: PRD exists and is populated. If not → **HALT**.
 
@@ -100,7 +98,7 @@ One entry point, two resolution depths. Quick mode is **additive**: a second res
    >
    > Does this categorization match your project?
 
-3. **Act**: On confirmation, compose `/pair-capability-record-decision`:
+3. **Act**: On confirmation, resolve `bootstrap.record-decision` and invoke the validated provider with the arguments below. If the default is absent, record the decision manually.
    - `$type`: `non-architectural`
    - `$topic`: `project-categorization`
    - `$summary`: "Project categorized as Type [X] — [category name]"
@@ -125,9 +123,9 @@ One entry point, two resolution depths. Quick mode is **additive**: a second res
 
 ### Step 2.2: Assessment Phase (Optional)
 
-1. **Check**: Are assess-\* skills installed? Scan installed skills directory for `assess-*` skills.
-2. **Act** (installed): Compose assess-\* skills in recommended sequence — see [assess-orchestration.md](./assess-orchestration.md) for the sequence, each skill's owned adoption-file section, and the parallel-safety/partial-installation rules. Each skill checks its own adoption file first — already-decided domains are skipped automatically (resolution cascade). **assess-\* skills are output-only**: each returns a proposal `{ content, target, decision-metadata }` and writes nothing. For each accepted proposal, `/pair-process-bootstrap` composes `/pair-capability-record-decision(content, target, decision-metadata)` — the **sole adoption writer** — to persist it. Never let an assess-\* skill write adoption directly.
-3. **Act** (not installed): Warn and proceed with manual assessment:
+1. **Check**: Use the scope and sequence in [assess-orchestration.md](./assess-orchestration.md). Skip already adopted domains under the resolution cascade. Resolve each remaining assessment slot independently.
+2. **Act**: Invoke its validated provider with the existing assessment options. Assessments return proposals or documented no-change outcomes. Validate each result before using it. For each accepted proposal, resolve `bootstrap.record-decision` and invoke the validated provider with the content, target and decision metadata. If the default decision writer is absent, record the adoption and decision manually. Keep assessment output and authorized persistence separate.
+3. **Act** (unconfigured default absent): Warn and use manual assessment for that domain:
 
    > assess-\* skills are not yet installed. Proceeding with manual assessment.
    > For each technical area, I'll reference the guidelines and ask you to make decisions directly.
@@ -159,7 +157,7 @@ For each missing adoption file, work through the relevant checklist section. Ref
 
 - Ask 3-4 focused questions per section
 - Wait for developer responses before proceeding
-- Record each significant decision via `/pair-capability-record-decision` (`non-architectural` → ADL, `architectural` → ADR)
+- Resolve `bootstrap.record-decision` and use the validated provider to record each significant decision, or use manual recording if its default is absent (`non-architectural` → ADL, `architectural` → ADR)
 
 **Quick mode**: no section questions — each section is resolved through the cascade (project state first, KB anchor only where the repository is silent — see [quick-mode-defaults.md](./quick-mode-defaults.md) § `Cascade tiers, as bootstrap fills them`), the named anchor being [Bootstrap Checklist](../../../.pair/knowledge/assets/bootstrap-checklist.md) § `Quick-Mode Per-Project-Type Defaults` (plus § `Decision Framework` for the core architectural pattern), with the same `/pair-capability-record-decision` calls. The § `Context-Specific Examples` are worked examples of already-decided projects — **never** a default source. The **testing** and **AI** sub-sections of `tech-stack.md` (separate assess-\* invocations — see [assess-orchestration.md](./assess-orchestration.md)) have their own rows in the same table; the test runner and the assistant follow from the resolved stack and project state, the strategy values from the table. Exception: an undetectable tech stack (empty repo, nothing to read from project state) is still asked; the table has no stack row by design ([quick-mode-defaults.md](./quick-mode-defaults.md)).
 
@@ -212,10 +210,10 @@ For each missing adoption file (in order: architecture → tech-stack → infras
    Record the answer as `Review enforcement: disabled|enabled`. **No answer, or quick mode ⇒ `disabled`** — the tier below has no project-state signal to read, and a default that blocks turns a fresh install into a repository nobody can merge into.
 
 5. **Act**: For each quality gate (standard + custom):
-   - Add entry to the Custom Gate Registry in `way-of-working.md` with: Order, Gate name, Command, Scope Key, Required flag, Description
+   - Add entry to the Custom Gate Registry in `way-of-working.md` with: Order, Key (unique, kebab-case), Gate name, Command, Scope Key, Target, Required flag, Description
    - Create placeholder script entries (in `package.json` scripts or technology-specific equivalent) so the gate infrastructure is executable from day one
 
-6. **Act**: Record quality gate decisions via `/pair-capability-record-decision`:
+6. **Act**: Resolve `bootstrap.record-decision` and use the validated provider to record the quality gate decisions. If its default is absent, record them manually. Use:
    - `$type`: `non-architectural`
    - `$topic`: `quality-gate-setup`
 
@@ -229,17 +227,17 @@ Runs after architecture and tech-stack are adopted (Step 3.1) — both are prere
 
 ### Step 3.5.1: Subdomain Placement
 
-1. **Check**: Is `/pair-capability-map-subdomains` installed and `define-subdomains` enabled by the project's process profile? Does [`adoption/product/subdomain/`](../../../.pair/adoption/product/subdomain) already contain populated entries?
-2. **Skip**: If not installed, or disabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md) → skip with a note and proceed to Step 3.5.2 without subdomain placement. If already populated → proceed to Step 3.5.2.
-3. **Act**: Compose `/pair-capability-map-subdomains` with `$scope: all` — the only caller allowed a full-catalog run. Uses PRD (always present at this point); falls back to "system areas" if no initiatives exist yet.
-4. **Verify**: Subdomain catalog created/updated, or fallback noted. Proceed regardless of outcome.
+1. **Check**: Does [`adoption/product/subdomain/`](../../../.pair/adoption/product/subdomain) already contain populated entries?
+2. **Skip**: If already populated, proceed to Step 3.5.2. Otherwise resolve `bootstrap.map-subdomains`. If its default is absent, skip with a note and proceed to Step 3.5.2.
+3. **Act**: Invoke the validated provider with `$scope: all` — the only caller allowed a full-catalog run. Uses PRD (always present at this point); falls back to "system areas" if no initiatives exist yet.
+4. **Verify**: Confirm the validated placements and catalog evidence, or note default absence. Then proceed to Step 3.5.2.
 
 ### Step 3.5.2: Bounded Context Placement
 
-1. **Check**: Is `/pair-capability-map-contexts` installed and `define-bounded-contexts` enabled by the project's process profile? Does [`adoption/tech/boundedcontext/`](../../../.pair/adoption/tech/boundedcontext) already contain populated entries?
-2. **Skip**: If not installed, or disabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md) → skip with a note and proceed to **Phase 3.6** without context mapping. If already populated → proceed to **Phase 3.6**.
-3. **Act**: Compose `/pair-capability-map-contexts` with `$scope: all` — the only caller allowed a full-catalog run. Uses the subdomain catalog (Step 3.5.1) plus architecture.md and tech-stack.md (Step 3.1).
-4. **Verify**: Bounded context catalog created/updated, or fallback noted. Domain modeling never blocks bootstrap completion — proceed to **Phase 3.6** regardless of outcome. **No exit path of this phase routes past Phase 3.6** — not the not-installed warning, not the already-populated skip, not this normal completion: Phase 3.6 proposes its rows from what was just mapped, so jumping over it would strand the phase that consumes this one's output.
+1. **Check**: Does [`adoption/tech/boundedcontext/`](../../../.pair/adoption/tech/boundedcontext) already contain populated entries?
+2. **Skip**: If already populated, proceed to **Phase 3.6**. Otherwise resolve `bootstrap.map-contexts`. If its default is absent, skip with a note and proceed to **Phase 3.6**.
+3. **Act**: Invoke the validated provider with `$scope: all` — the only caller allowed a full-catalog run. Uses the subdomain catalog (Step 3.5.1) plus architecture.md and tech-stack.md (Step 3.1).
+4. **Verify**: Confirm the validated context map and relationship verdicts, or note default absence. Proceed to **Phase 3.6** after successful mapping or a documented skip. **No exit path of this phase routes past Phase 3.6** — not the not-installed warning, not the already-populated skip, not this normal completion: Phase 3.6 proposes its rows from what was just mapped, so jumping over it would strand the phase that consumes this one's output.
 
 **Quick mode**: compose both `map-*` skills with **`$approval: auto`** — the same one signal Step 2.2 passes the assess-\* family ([approval rounds](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/approval-rounds.md)). Each proposed delta is then accepted as-is and reported, and the catalogs appear once in the Step 4.3 summary; every entry stays an ordinary adoption file the developer can edit afterwards. **One gate survives, by the signal's own definition rather than by an exception here**: `/pair-capability-map-contexts` HALTs on an unbalanced + volatile relationship offered with neither mitigation nor acceptance — a judgement gate, which `auto` never resolves, because writing a domain model that records a coupling risk nobody judged is worse than asking. That single gate is the one place Phase 3.5 can still stop for a human in quick mode.
 
@@ -346,45 +344,26 @@ Runs **before either step's presence check**, and gates the whole phase on both 
 
 1. **Check**: Is PM tool already configured in way-of-working.md?
 2. **Skip**: If configured, confirm and move to Step 4.3.
-3. **Act**: Compose `/pair-capability-setup-pm`. The skill handles tool selection, configuration, and ADL recording.
+3. **Act**: Resolve `bootstrap.setup-pm`. If its default is absent, warn and skip PM configuration. Otherwise invoke the validated provider for tool selection, configuration and ADL recording, then confirm the adoption evidence.
 4. **Verify**: PM tool configured and recorded.
 
 **Quick mode**: the PM tool has no safe KB default — it is **still asked** here unless project state already names one. If it can neither be resolved nor asked (no TTY) → **HALT**, naming the input to pass explicitly ([quick-mode-defaults.md](./quick-mode-defaults.md)).
 
 ### Step 4.2b: Agent Harness Configuration (Optional)
 
-1. **Check**: Is `/pair-capability-setup-harness` installed?
-2. **Skip**: If not installed, warn: "`/pair-capability-setup-harness` not installed — skipping agent harness configuration. The project runs on whichever harness is already in use." Move to Step 4.3.
+1. **Check**: Is this a guided run with a TTY?
+2. **Skip**: Otherwise, keep the current harness and move to Step 4.3.
 3. **Act**: Offer, as a **skippable** step — unlike Step 4.2's PM tool configuration, this one has a safe default (stay on the harness already in use):
 
    > **Configure an agent harness for this project?** Most projects need nothing here — the harness you are already using works with no declaration. Configure one now only if this project should declare which harnesses it *supports* (`tech/automation.md`), or if you want to set up a second harness (e.g. pi or opencode) for cost or automation reasons.
    >
    > (yes, configure one / no, skip — safe to run `/pair-capability-setup-harness` later)
 
-4. **Act** (developer accepts): Compose `/pair-capability-setup-harness`, letting it ask `$harness` since bootstrap does not pre-select one.
+4. **Act** (developer accepts): Resolve `bootstrap.setup-harness`. If its default is absent, warn and keep the current harness. Otherwise invoke the validated provider, letting it ask `$harness`, and confirm the configuration evidence.
 5. **Act** (developer declines, or no TTY in quick mode): Skip with no adoption change — `tech/automation.md`'s absence is the zero-configuration path, not an incomplete bootstrap.
 6. **Verify**: Either a harness was configured (and any adoption change is included in Step 4.3's summary) or the step was explicitly skipped — never silently omitted without being offered.
 
 **Quick mode**: unlike the PM tool, this step is skipped by default in quick mode rather than asked — it has a safe KB default (no declaration) that Step 4.2's PM tool does not.
-
-### Step 4.2c: Autonomy Preset
-
-1. **Check**: Does `.pair/adoption/tech/automation.md` declare anything under `## Autonomy` (a `preset:` or any key)?
-2. **Skip**: If it does, confirm it and move to Step 4.3 — never overwrite a declared autonomy.
-3. **Act**: Ask the preset, recommending `escalate-red`:
-
-   > **How autonomous should unattended runs be?**
-   >
-   > - `full` — prepare and merge alone, `risk:red` included
-   > - `escalate-red` (recommended) — prepare and merge alone, a `risk:red` card waits for a human
-   > - `supervised` — every preparation and every merge waits for a human
-   >
-   > The table in [automation-template.md](../../../.pair/knowledge/guidelines/collaboration/templates/automation-template.md) lists each preset's values.
-
-4. **Act**: Write `preset: <answer>` under `## Autonomy` via `/pair-capability-record-decision` — creating `tech/automation.md` from the [automation template](../../../.pair/knowledge/guidelines/collaboration/templates/automation-template.md) when it is absent (resolve override-first — [template resolution](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/template-resolution.md)) (its `preset: escalate-red` replaced by the answer).
-5. **Verify**: `node .claude/skills/pair-workflow-cycle/scripts/autonomy-policy.mjs resolve --adoption .pair/adoption/tech/automation.md` returns `ok: true` and `preset: <answer> (adoption)`.
-
-**Quick mode**: not asked — the template's `preset: escalate-red` (the new-project default) is written and reported in the Step 4.3 summary.
 
 ### Step 4.3: Final Summary
 
@@ -454,7 +433,7 @@ See [graceful degradation](../../../.pair/knowledge/guidelines/technical-standar
 - **Bootstrap checklist asset not found**: Use Phase 2 section questions as fallback — they cover the same areas.
 - **Adoption directory doesn't exist**: Create `adoption/tech/` and `adoption/decision-log/` on first write.
 - **/record-decision not installed**: Adoption cannot be persisted automatically — assess-\* skills are output-only and never write adoption themselves. Warn: "/pair-capability-record-decision not installed — assess-\* proposals cannot be persisted. Write adoption files manually from the proposals and record decisions by hand."
-- **/map-subdomains or /pair-capability-map-contexts not installed, or disabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md)**: Skip the corresponding step in Phase 3.5 with a note. Domain modeling never blocks bootstrap completion.
+- **/map-subdomains or /pair-capability-map-contexts not installed**: Skip the corresponding step in Phase 3.5 with a note. Domain modeling never blocks bootstrap completion.
 - **Quality model doc not installed** (Phase 3.6): the phase-level precondition (Step 3.6.0, first check) skips the phase with a warning, reported as `skipped — quality model not installed` in the Step 4.3 `Classification:` line (its third whole-phase value) — the model owns the schema of both sections, so there is nothing to author a delta against. Never blocks.
 - **`tech/risk-matrix.md` present but malformed** (Phase 3.6): the phase-level parse precondition (Step 3.6.0) runs ahead of both steps' presence checks and skips the **whole phase**, reporting `skipped — file malformed` — the §6 resolution already warns and falls back to KB defaults entirely, so the file is neither rewritten over a parse the phase does not trust nor written into inertly.
 - **No TTY (CI, piped stdin)**: guided cannot run — warn and run `$mode: quick` instead, never hang on input that cannot arrive. If a still-asked decision (PM tool, undetectable stack) is then unresolvable → **HALT**.

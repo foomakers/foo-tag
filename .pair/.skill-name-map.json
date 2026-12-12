@@ -1,9 +1,16 @@
 {
   "version": 1,
+  "targets": [
+    ".claude/skills/",
+    ".agents/skills/"
+  ],
   "skills": {
+    "align-pr": "pair-capability-align-pr",
     "analyze-code-quality": "pair-capability-analyze-code-quality",
     "analyze-debt": "pair-capability-analyze-debt",
-    "analyze-delivery-metrics": "pair-capability-analyze-delivery-metrics",
+    "analyze-test-prune": "pair-capability-analyze-test-prune",
+    "analyze-test-speed": "pair-capability-analyze-test-speed",
+    "analyze-workflow-runs": "pair-capability-analyze-workflow-runs",
     "assess-ai": "pair-capability-assess-ai",
     "assess-architecture": "pair-capability-assess-architecture",
     "assess-cost": "pair-capability-assess-cost",
@@ -29,14 +36,16 @@
     "setup-gates": "pair-capability-setup-gates",
     "setup-harness": "pair-capability-setup-harness",
     "setup-pm": "pair-capability-setup-pm",
+    "supervise": "pair-capability-supervise",
     "verify-adoption": "pair-capability-verify-adoption",
     "verify-done": "pair-capability-verify-done",
     "verify-quality": "pair-capability-verify-quality",
+    "workflow": "pair-capability-workflow",
     "write-issue": "pair-capability-write-issue",
-    "loop": "pair-loop",
     "next": "pair-next",
     "bootstrap": "pair-process-bootstrap",
     "brainstorm": "pair-process-brainstorm",
+    "fix": "pair-process-fix",
     "implement": "pair-process-implement",
     "plan-epics": "pair-process-plan-epics",
     "plan-initiatives": "pair-process-plan-initiatives",
@@ -45,12 +54,8 @@
     "refine-story": "pair-process-refine-story",
     "review": "pair-process-review",
     "specify-prd": "pair-process-specify-prd",
-    "contract-phase": "pair-workflow-contract-phase",
-    "cycle": "pair-workflow-cycle",
-    "green-fix": "pair-workflow-green-fix",
-    "implement-phase": "pair-workflow-implement-phase",
-    "red-spec": "pair-workflow-red-spec",
-    "red-verify": "pair-workflow-red-verify",
-    "review-phase": "pair-workflow-review-phase"
+    "fix-tdd-prepare": "pair-workflow-fix-tdd-prepare",
+    "fix-tdd-validate": "pair-workflow-fix-tdd-validate",
+    "run": "pair-workflow-run"
   }
 }

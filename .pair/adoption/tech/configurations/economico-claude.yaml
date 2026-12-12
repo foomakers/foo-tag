@@ -1,0 +1,5 @@
+version: 1
+name: economico-claude
+defaults: { engine: claude, model: claude-sonnet-5-5, effort: medium }
+aliases:
+  judge: { model: claude-opus-5-5, effort: medium }

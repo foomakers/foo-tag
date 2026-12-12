@@ -40,7 +40,7 @@ This framework does not cover:
 
 ### Implementation Guides
 
-**[host-adapter-extension-guide.md](host-adapter-extension-guide.md)** - How the delivery cycle's scripts reach a PM tool / code host (`scripts/host/`), the eight adapter methods, registration by file + way-of-working declaration, and a worked filesystem stub — read to add a host beyond GitHub and Azure DevOps
+**[host-adapter-extension-guide.md](host-adapter-extension-guide.md)** - How the workflow scripts reach a PM tool / code host (`scripts/host/`), the eight adapter methods, registration by file + way-of-working declaration, and a worked filesystem stub — read to add a host beyond GitHub and Azure DevOps
 
 **[filesystem-implementation.md](filesystem-implementation.md)** - Complete setup and usage guide for filesystem-based project management
 
@@ -96,7 +96,7 @@ Every adapter therefore carries a **level-3** section headed **`### Item Visibil
 4. **The status-write precondition** — for explicit-membership tools, that membership precedes the state write, plus what happens when the item lookup returns nothing (an explicit branch, never an unhandled empty value and never a silently skipped board write reported as success).
 5. **Implicit membership that can still miss the read view** — "implicit" answers *how* membership happens, not *whether the item is visible*. Where creating the item makes it a member and it can still land outside the view the team reads (Azure Boards: an **area path** outside the team's configured areas; Linear: a project-scoped view the issue was never added to), name the **field** that decides it AND carry that field on the create recipe, not only in prose. An adapter that stops at "membership is implicit" hands an agent a create that satisfies the contract and produces an invisible item — the exact failure the contract exists to prevent.
 
-Conformance coverage is **data-driven over the `*-implementation.md` files present**, in both the dataset and the generated root mirror — see `packages/knowledge-hub/src/conformance/pm-tool-adapter-contract.test.ts`. Adding an adapter therefore enrols it in the contract automatically; **no adapter count is asserted anywhere**, and an omission fails the gate instead of being discovered in production.
+The adapter contract is documented in every `*-implementation.md` present; **no adapter count is asserted anywhere**.
 
 ## Tool Selection Decision Framework
 

@@ -9,13 +9,13 @@ author: Foomakers
 
 Transform a refined user story into specific, actionable implementation tasks. Task-level idempotency: detects existing tasks in the story body and creates only missing ones. Adds an integrated Technical Analysis + Task Breakdown section to the story issue body (the skill composes the full updated body; write-issue overwrites it, it does not append). Tasks live inside the story — no separate task issues are created in the PM tool.
 
-## Process Profile
-
 <!-- process-step: id=plan-tasks -->
 
-Executable form of the **`plan-tasks`** step, and a composer of `define-bounded-contexts`. A **direct** invocation while a step is disabled by the project's profile warns and asks for confirmation; a **composed** one never prompts — it degrades exactly as a step that is not installed. No section ⇒ no-op. See [process-profile gate](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/process-profile-gate.md).
+For an unattended workflow, use its `card` as `$story` and set `$approval` to `auto`. After writing or confirming the Task Breakdown, return the number of task checklist entries as `tasks` and read the literal tracker column as `boardStatus`. The host confirms the facts and handles board transitions. Return `needs-decision` if the breakdown requires a product decision.
 
 ## Composed Skills
+
+For the capability slots named below, follow [provider invocation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/capability-provider-invocation.md). Resolve and validate the installed binding before invoking the selected provider. Validate its result before using any output. An invalid binding or result stops the step. Apply the caller’s absence rule only when the unconfigured built-in is absent.
 
 | Skill          | Type       | Required                                                   |
 | -------------- | ---------- | ---------------------------------------------------------- |
@@ -75,9 +75,9 @@ Step 0's selection question is asked only when `$story` is absent; an autonomous
 
 ### Step 2.5: Context Mapping (scoped)
 
-1. **Check**: Is `/pair-capability-map-contexts` installed, and is `define-bounded-contexts` enabled by the project's process profile?
-2. **Skip**: If not installed, or disabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md) → skip with a note and proceed to Step 3 without context mapping. A composed disabled step never prompts.
-3. **Act**: Compose `/pair-capability-map-contexts` with `$scope` set to the bounded contexts/services touched by this story (from Step 2's mapping) — not `all` — full-catalog remapping stays `/pair-process-bootstrap`-only.
+1. **Check**: Resolve `plan-tasks.map-contexts`.
+2. **Skip**: If the default is absent → skip with a note and proceed to Step 3 without context mapping.
+3. **Act**: Invoke the validated provider with `$scope` set to the bounded contexts/services touched by this story (from Step 2's mapping) — not `all` — full-catalog remapping stays `/pair-process-bootstrap`-only.
 4. **Verify**: Bounded context catalog delta (if any) approved by developer. Task breakdown always proceeds to Step 3 regardless of the context-mapping outcome. <!-- approval-round: kind=confirm; auto=accept -->
 
    Under `$approval: auto` the delta is passed through to `/pair-capability-map-contexts` with `$approval: auto` and reported.
@@ -131,7 +131,7 @@ For each task (skipping tasks that already exist in the story body):
 
 ### Step 6: PM Tool Update
 
-1. **Act**: Compose `/pair-capability-write-issue` with `$type: story`, `$id: [story-id]`, and `$content` = the story's current full body with the Task Breakdown section merged in (`/pair-capability-write-issue` overwrites the body as-is, it does not append). Tasks are always documented inline in the story body.
+1. **Act**: Resolve `plan-tasks.write-issue`. If absent, present the assembled body for manual update. Otherwise invoke the validated provider and use its verified issue ID and write outcome. Pass `$type: story`, `$id: [story-id]`, and `$content` = the story's current full body with the Task Breakdown section merged in (`/pair-capability-write-issue` overwrites the body as-is, it does not append). Tasks are always documented inline in the story body.
 2. **Verify**: Story body updated with Task Breakdown section.
 
 ### Step 7: Already-Complete Update (optional path)
@@ -147,7 +147,7 @@ Reached only when Step 1 detects all tasks are present with full AC coverage. Un
    > 4. Full re-breakdown
 
 2. **Act**: For selected option, re-execute the corresponding steps.
-3. **Act**: Compose `/pair-capability-write-issue` with `$type: story`, `$id: [story-id]`, and updated content.
+3. **Act**: Resolve `plan-tasks.write-issue`. If absent, present the assembled body for manual update. Otherwise invoke the validated provider and use its verified issue ID and write outcome. Pass `$type: story`, `$id: [story-id]`, and updated content.
 4. **Verify**: Story updated.
 
 ## Output Format
@@ -162,8 +162,6 @@ TASK BREAKDOWN COMPLETE:
 └── Next:       /implement to start task execution
 ```
 
-The `Next:` line names only steps enabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md): a disabled one is dropped, and when none is left the line names no skill.
-
 ## HALT Conditions
 
 - **No Refined stories in backlog** (Step 0) — nothing to break down.
@@ -176,7 +174,7 @@ The `Next:` line names only steps enabled by the project's [process profile](../
 
 See [graceful degradation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/graceful-degradation.md) (optional skill `/pair-capability-write-issue` not installed / PM tool not accessible → produce the task breakdown content, ask developer to update manually) for the standard scenarios. Additional cases:
 
-- **`/pair-capability-map-contexts` not installed, or disabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md)** (Step 2.5): the task breakdown is still produced; context mapping is skipped with a note, never a HALT.
+- **`/pair-capability-map-contexts` not installed** (Step 2.5): the task breakdown is still produced; context mapping is skipped with a note, never a HALT.
 - If adoption files (architecture, tech-stack, bounded contexts) are not found, skip technical context alignment and warn.
 
 ## Notes

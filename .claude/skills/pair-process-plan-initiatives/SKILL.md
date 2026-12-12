@@ -9,13 +9,11 @@ author: Foomakers
 
 Transform Product Requirements Documents into strategic initiatives through PRD analysis, prioritization, and collaborative validation. Composes `/pair-capability-write-issue` for PM tool integration.
 
-## Process Profile
-
 <!-- process-step: id=plan-initiatives -->
 
-Executable form of the **`plan-initiatives`** step. A **direct** invocation while a step is disabled by the project's profile warns and asks for confirmation; a **composed** one never prompts — it degrades exactly as a step that is not installed. No section ⇒ no-op. See [process-profile gate](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/process-profile-gate.md).
-
 ## Composed Skills
+
+For the capability slots named below, follow [provider invocation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/capability-provider-invocation.md). Resolve and validate the installed binding before invoking the selected provider. Validate its result before using any output. An invalid binding or result stops the step. Apply the caller’s absence rule only when the unconfigured built-in is absent.
 
 | Skill          | Type       | Required                                                        |
 | -------------- | ---------- | --------------------------------------------------------------- |
@@ -100,7 +98,7 @@ Process initiatives by priority (P0 → P1 → P2). For each initiative:
    - Fill template sections with PRD-derived content.
    - Include business rationale, scope, success metrics, risk assessment, timeline.
    - Present to developer for validation.
-4. **Act**: Compose `/pair-capability-write-issue` with:
+4. **Act**: Resolve `plan-initiatives.write-issue`. If absent, present the approved initiative documents for manual filing. Otherwise invoke the validated provider with the confirmed arguments below and use its validated issue ID and write outcome.
    - `$type: initiative`
    - `$content`: the filled initiative template
 5. **Verify**: Initiative created in PM tool. Record the ID.
@@ -130,8 +128,6 @@ INITIATIVES COMPLETE:
 ├── PM Tool:  [adopted tool]
 └── Next:     /map-subdomains (scoped to this initiative) or /plan-epics
 ```
-
-The `Next:` line names only steps enabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md): a disabled one is dropped, and when none is left the line names no skill.
 
 ## HALT Conditions
 

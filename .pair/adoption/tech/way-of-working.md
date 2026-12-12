@@ -43,23 +43,24 @@ This document defines the **validated development practices and team workflows**
 
 The per-tier requirements (reviewer count, SLA, checklist depth, whether 🔴 needs explicit approval) are **KB defaults**, resolved through the `Argument > Adoption > KB default` cascade. The defaults live in `quality-model.md` § *Per-Tier Requirements`; this file is where a project changes them.
 
-**Override in force** (`tech/risk-matrix.md` → `tier.yellow.reviewers: 0`). Single developer: the pair review is the only reviewer below red; red escalates to the developer through the autonomy policy (`escalate-red`). Effective matrix:
+**Override in force** (`tech/risk-matrix.md` → `tier.yellow.reviewers: 0`). Single developer: the pair review is the only reviewer below red; the delivery workflow requests maintainer approval for red cards. Effective matrix:
 
 | Tier | Merge | Reviewers | SLA | Checklist | Approval |
 | --- | --- | --- | --- | --- | --- |
 | 🟢 Green | Auto-merge once gates are green | 0 (pair review) | — | standard | none |
 | 🟡 Yellow | Auto-merge once gates are green and the pair review approves | **0** (pair review) | — | standard | pair review verdict |
-| 🔴 Red | Held for the developer (`escalate-red`) | 1 (the developer) | 2 working days | extended | explicit approval required |
+| 🔴 Red | Held for the developer | 1 (the developer) | 2 working days | extended | explicit approval required |
 
 The "Merge" column only bites when `Review enforcement` is `enabled` (above). Disabled — the default — the review runs and reports, and none of these requirements block a merge.
 
 ### Custom Gate Registry
 
-Custom gates run **after** the standard gates (Lint, Type Check, Test). Add rows to extend the quality pipeline.
+Named workflows resolve their gate targets through this registry.
 
-| Order | Gate       | Command             | Scope Key  | Required | Description |
-| ----- | ---------- | ------------------- | ---------- | -------- | ----------- |
-| 1     | Formatting | `pnpm format:check` | formatting | Yes      | Blocking check. `No` (advisory) was coherent only while this row ran an auto-fixer: a check that neither fixes nor blocks leaves the violation in the push. Provide the script (or point the cell at your project's equivalent). |
+| Order | Key | Gate | Command | Scope Key | Target | Required | Description |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | formatting | Formatting | `pnpm format:check` | formatting | increment | Yes | Check formatting during an increment. |
+| 2 | quality-gate | PR quality gate | `pnpm quality-gate` | quality | pr | Yes | Run type checks, tests, lint, and formatting before delivery. |
 
 ## Merge Strategy
 
@@ -90,37 +91,6 @@ Example — split configuration (Linear for the backlog, GitHub for the code):
   See `.pair/knowledge/guidelines/collaboration/project-management-tool/linear-implementation.md` for usage.
 - `code-host`: `github` — repository `acme/platform`, access via `gh` CLI / GitHub MCP.
 - `base-branch`: `main`.
-```
-
-## Process Profile
-
-Optional. **Which process steps this project runs.** **Omitted by default**: pair assumes the full process, so a team that runs everything configures nothing here and behaves exactly as before this section existed (convention over configuration, D21). The schema, the built-in profiles and the step ids live in the KB — [process-profiles.md](../../knowledge/guidelines/technical-standards/ai-development/process-profiles.md) and the [step catalogue](../../knowledge/guidelines/technical-standards/ai-development/step-catalogue.md) — this section only names the choice.
-
-| Field       | Default     | Meaning                                                                                                       |
-| ----------- | ----------- | --------------------------------------------------------------------------------------------------------------- |
-| `profile`   | `default`   | `default` (every step), `poc` (no DDD mapping, no strategic planning layer) or `custom`.                        |
-| `whitelist` | *(none)*    | The enabled step ids. **Required with `custom`; invalid with `default` or `poc`**, which carry their own sets.  |
-
-- **Omitted ⇒ `default`.** Absence is a declaration, not a gap: the whole process applies.
-- The profile governs the **step**, not one of its representations — so a project with **no skills installed**, following the how-to guides by hand, is governed identically.
-- A **disabled** step is never proposed by `/pair-next`; invoked directly it warns and asks for confirmation; reached as a composition it is skipped exactly like a skill that is not installed. See [process-profile gate](../../knowledge/guidelines/technical-standards/ai-development/skill-conventions/process-profile-gate.md).
-- An unknown profile name, an unknown step id and an **empty** whitelist all **HALT** — a typo must never silently disable a step, and an empty whitelist is a misconfiguration, not "everything disabled".
-- Each key is **one line, however long**: a value wrapped onto a second line **HALTs** rather than being read up to the wrap (the ids after it would vanish from every suggestion with nothing reported). If a line-length lint rule objects, exempt the line — do not wrap it.
-- Naming the same step id **twice** in one whitelist **HALTs** as well: it is never deduped in silence, since a repeat is as likely an unfinished edit as a harmless one.
-- **Declare, don't quote.** A key is a list item in this section, at any indent under four spaces — a **nested** item is read as a key too, so a sub-bullet is not a safe place to park an old value as a note (it duplicates the key and **HALTs**); at four spaces or a tab it HALTs as well. On a **blockquote** line (one opening with `>`, even carrying an otherwise perfect key) it **HALTs**, and so does a key on a numbered marker (`1. profile: poc`) whether or not it is backticked — two author errors on one line compose, they do not cancel — that is a decorated declaration, not a quotation. Inside the **table above** it is neither read nor reported: a table row documents the keys, and documentation is never configuration.
-- **The key is read case-insensitively, the value is not.** `` - `Profile`: `poc` `` and `` - `Whitelist`: … `` declare exactly what their lowercase spellings do (the `Field` column above is Title Case, so mirroring it is a natural edit); a value in another case — `` `POC` `` — **HALTs** as an unknown profile name.
-
-Example — a proof-of-concept team:
-
-```text
-- `profile`: `poc`
-```
-
-Example — a `custom` subset (delivery only, planning done elsewhere):
-
-```text
-- `profile`: `custom`
-- `whitelist`: `brainstorm`, `plan-stories`, `refine-story`, `plan-tasks`, `implement`, `review`
 ```
 
 ## Assignment

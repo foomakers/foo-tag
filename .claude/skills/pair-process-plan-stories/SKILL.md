@@ -9,13 +9,11 @@ author: Foomakers
 
 Transform epics into user stories through vertical slicing, INVEST validation, and collaborative definition. Each story delivers end-to-end user value within a single sprint. Composes `/pair-capability-write-issue` for PM tool integration.
 
-## Process Profile
-
 <!-- process-step: id=plan-stories -->
 
-Executable form of the **`plan-stories`** step. A **direct** invocation while a step is disabled by the project's profile warns and asks for confirmation; a **composed** one never prompts — it degrades exactly as a step that is not installed. No section ⇒ no-op. See [process-profile gate](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/process-profile-gate.md).
-
 ## Composed Skills
+
+For the capability slots named below, follow [provider invocation](../../../.pair/knowledge/guidelines/technical-standards/ai-development/skill-conventions/capability-provider-invocation.md). Resolve and validate the installed binding before invoking the selected provider. Validate its result before using any output. An invalid binding or result stops the step. Apply the caller’s absence rule only when the unconfigured built-in is absent.
 
 | Skill          | Type       | Required                                                  |
 | -------------- | ---------- | --------------------------------------------------------- |
@@ -127,7 +125,7 @@ For each approved story, per its Step 3 proposal:
    - **E**stimable: scope clear enough for rough sizing.
    - **S**mall: fits within single sprint.
    - **T**estable: outcome can be verified.
-5. **Act**: Compose `/pair-capability-write-issue` per the confirmed proposal:
+5. **Act**: Resolve `plan-stories.write-issue`. If absent, present the approved story documents for manual filing. Otherwise invoke the validated provider with the confirmed arguments below and use its validated issue ID and write outcome.
    - **CREATE**: `$type: story`, `$content`: the story definition, `$parent`: the epic identifier. If the proposal referenced a closed story (per to-issues-triage.md's closed-item rule), include that reference in `$content`.
    - **EXTEND `#ID`**: `$type: story`, `$id: #ID`, `$content`: read the matched story's current full body from the PM tool (not just the Step 2 registry line) and merge the additional scope into it (idempotent — a no-op when the scope is already present, per to-issues-triage.md's body-merge idempotency, so re-runs don't accrete text), `$parent`: unchanged. Re-validate INVEST for the merged scope — extending must not break Independent/Small.
 6. **Verify**: Story created or extended in PM tool. Record the ID. Linked to the epic (and, for a CREATE that referenced a closed item, to that closed-item reference) — hierarchy and references both present.
@@ -160,8 +158,6 @@ STORIES COMPLETE:
 ├── PM Tool:  [adopted tool]
 └── Next:     /refine-story
 ```
-
-The `Next:` line names only steps enabled by the project's [process profile](../../../.pair/knowledge/guidelines/technical-standards/ai-development/process-profiles.md): a disabled one is dropped, and when none is left the line names no skill.
 
 ## HALT Conditions
 
