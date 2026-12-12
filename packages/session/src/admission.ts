@@ -29,8 +29,12 @@ export interface AdmissionDeps<P> {
   readonly tracker: RunTracker
   readonly limits: { readonly minDiskBytes: number; readonly minMemoryBytes: number }
   readonly resources: () => Resources
-  /** Run a job to completion; `fromQueue` is true when it waited and was just admitted. */
-  readonly start: (job: { ref: string; payload: P }, fromQueue: boolean) => Promise<void>
+  /** Receive synchronously. Queued work must await commit before external effects. */
+  readonly start: (
+    job: { ref: string; payload: P },
+    fromQueue: boolean,
+    committed?: Promise<boolean>,
+  ) => Promise<void>
   readonly logger?: Logger
   readonly cap?: number
 }
@@ -66,7 +70,7 @@ export class Admission<P> {
       return { kind: 'refused' }
     }
     if (job.kind === 'coordinator' || (this.queuedCount() === 0 && this.hasSlot())) {
-      return { kind: 'started', done: this.launch(job, false, this.deps.tracker.begin(job.kind)) }
+      return { kind: 'started', done: this.launch(job, this.deps.tracker.begin(job.kind)) }
     }
     const { lastInsertRowid } = this.deps.db
       .prepare('INSERT INTO queued_jobs (job_ref, payload) VALUES (?, ?)')
@@ -77,22 +81,33 @@ export class Admission<P> {
   /** Admit queued heads while slots are free (after a run ends, and on startup to restore the queue). */
   drain(): void {
     while (this.hasSlot()) {
-      const head = this.deps.db.transaction(() => {
-        const row = this.deps.db
+      if (!this.handoff()) return
+    }
+  }
+
+  private handoff(): boolean {
+    const { db, tracker } = this.deps
+    let committed = false
+    committed = db
+      .transaction(() => {
+        const row = db
           .prepare('SELECT seq, job_ref, payload FROM queued_jobs ORDER BY seq LIMIT 1')
           .get() as { seq: number; job_ref: string; payload: string } | undefined
-        if (!row) return
+        if (!row) return false
         const job = { ref: row.job_ref, payload: JSON.parse(row.payload) as P }
-        this.deps.db.prepare('DELETE FROM queued_jobs WHERE seq = ?').run(row.seq)
-        return { job, release: this.deps.tracker.begin('skill') }
-      })()
-      if (!head) return
-      const { job, release } = head
-      this.launch(job, true, release).catch((err: unknown) => {
-        const logger = this.deps.logger ?? createLogger()
-        logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
+        // SQLite finishes synchronously. A throw (including COMMIT failure)
+        // leaves committed false when the executor resumes on the next turn.
+        const ready = Promise.resolve().then(() => committed)
+        const done = this.launch(job, tracker.begin('skill'), ready)
+        done.catch((err: unknown) => {
+          const logger = this.deps.logger ?? createLogger()
+          logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
+        })
+        db.prepare('DELETE FROM queued_jobs WHERE seq = ?').run(row.seq)
+        return true
       })
-    }
+      .immediate()
+    return committed
   }
 
   /** Remove a not-yet-started job; successors move up. */
@@ -127,13 +142,13 @@ export class Admission<P> {
 
   private launch(
     job: { ref: string; payload: P },
-    fromQueue: boolean,
     release: () => void,
+    committed?: Promise<boolean>,
   ): Promise<void> {
-    const start = async () => this.deps.start(job, fromQueue)
-    return start().finally(() => {
+    const start = async () => this.deps.start(job, committed !== undefined, committed)
+    return start().finally(async () => {
       release()
-      this.drain()
+      if (!committed || (await committed)) this.drain()
     })
   }
 }

@@ -59,7 +59,8 @@ export interface SkillRunResult {
  * model/triage surface — a `run` command never reaches the classifier.
  */
 export interface SkillExecutor {
-  run(invocation: SkillRunInvocation): Promise<SkillRunResult>
+  /** Accept the job now. A failed queue commit cancels it before sandbox I/O. */
+  run(invocation: SkillRunInvocation, committed?: Promise<boolean>): Promise<SkillRunResult>
 }
 
 /** A skill run bound to the thread it reports in; this is what the admission queue persists. */
@@ -103,7 +104,7 @@ export function startSkillAdmission(
     limits: deps.limits,
     resources: hostResources(dirname(deps.db.name)),
     logger: deps.logger,
-    start: (job, queued) => runSkillJob(deps, job.payload, queued),
+    start: (job, queued, committed) => runSkillJob(deps, job.payload, queued, committed),
   })
   admission.drain()
   return admission
@@ -184,7 +185,9 @@ export async function runSkillJob(
   deps: SkillRunner,
   job: SkillJob,
   fromQueue: boolean,
+  committed?: Promise<boolean>,
 ): Promise<void> {
+  if (committed && !(await committed)) return
   const ctx = { channelId: job.channelId, threadTs: job.threadTs, repo: job.repo }
   if (fromQueue) await post(deps, ctx, presentQueuedStarted())
   const result = await deps.executor
@@ -338,7 +341,8 @@ export class SandboxSkillExecutor implements SkillExecutor {
     private readonly buildPrompt: (invocation: SkillRunInvocation) => string = defaultSkillPrompt,
   ) {}
 
-  async run(invocation: SkillRunInvocation): Promise<SkillRunResult> {
+  async run(invocation: SkillRunInvocation, committed?: Promise<boolean>): Promise<SkillRunResult> {
+    if (committed && !(await committed)) return { status: 'stopped', output: '' }
     const job = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
