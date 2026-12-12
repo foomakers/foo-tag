@@ -27,6 +27,8 @@ export type FetchLike = (url: string, init?: FetchInit) => Promise<FetchResponse
 
 export interface AnthropicManagedAgentsOptions {
   readonly apiKey: string
+  readonly agentId: string
+  readonly environmentId: string
   /** Managed Agents API base (default Anthropic cloud). */
   readonly baseUrl?: string
   /** Anthropic API version header. */
@@ -48,6 +50,21 @@ const defaultFetch: FetchLike = (url, init) => {
 
 function str(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function validSessionId(id: unknown): string {
+  if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..') {
+    throw new ManagedAgentsSessionError('managed-agents returned an invalid session id')
+  }
+  return id
+}
+
+function eventsPath(id: string): string {
+  return `/v1/sessions/${encodeURIComponent(validSessionId(id))}/events`
+}
+
+function userMessage(text: string) {
+  return { type: 'user.message', content: [{ type: 'text', text }] }
 }
 
 type ProposalEvent = Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>
@@ -146,12 +163,19 @@ function sessionError(record: Record<string, unknown>): ManagedAgentsEvent | nul
   }
 }
 
+function interruptEvent(record: Record<string, unknown>): ManagedAgentsEvent | null {
+  if (record['session_thread_id'] != null || !str(record['processed_at'])) return null
+  return { type: 'stopped' }
+}
+
 /** Map one raw beta event object onto our event union; unknown shapes are ignored. */
 export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
   const record = recordOf(raw)
   switch (record['type']) {
     case 'agent.message':
       return agentMessage(record['content'])
+    case 'user.interrupt':
+      return interruptEvent(record)
     case 'session.status_idle':
       return idleEvent(record['stop_reason'])
     case 'session.status_terminated':
@@ -196,7 +220,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   private readonly fetch: FetchLike
   private readonly headers: Record<string, string>
 
-  constructor(options: AnthropicManagedAgentsOptions) {
+  constructor(private readonly options: AnthropicManagedAgentsOptions) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
     this.fetch = options.fetch ?? defaultFetch
     this.headers = {
@@ -208,38 +232,38 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   }
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
-    const response = await this.post('/v1/agent_sessions', definition)
-    const payload = (await response.json()) as { id?: unknown }
-    if (typeof payload.id !== 'string') {
-      throw new ManagedAgentsSessionError('managed-agents open returned no session id')
-    }
-    return { sessionId: payload.id }
-  }
-
-  async sendEvent(sessionId: string, text: string): Promise<void> {
-    await this.post(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/input`, { text })
-  }
-
-  async sendToolResult(
-    sessionId: string,
-    id: string,
-    text: string,
-    isError = false,
-  ): Promise<void> {
-    await this.post(`/v1/sessions/${encodeURIComponent(sessionId)}/events`, {
-      events: [
+    const { agent, environment } = definition
+    const response = await this.post('/v1/sessions', {
+      agent: { type: 'agent_with_overrides', id: this.options.agentId, tools: agent.tools },
+      environment_id: this.options.environmentId,
+      initial_events: [userMessage(agent.prompt)],
+      // Repository skills live in the pinned checkout. The API's skills field takes registered IDs.
+      resources: [
         {
-          type: 'user.custom_tool_result',
-          custom_tool_use_id: id,
-          content: [{ type: 'text', text }],
-          ...(isError ? { is_error: true } : {}),
+          type: 'github_repository',
+          url: `https://github.com/${environment.repo}`,
+          checkout: { type: 'commit', sha: environment.commit },
         },
       ],
+    })
+    return { sessionId: validSessionId(recordOf(await response.json())['id']) }
+  }
+
+  sendEvent(sessionId: string, text: string): Promise<void> {
+    return this.send(sessionId, userMessage(text))
+  }
+
+  sendToolResult(sessionId: string, id: string, text: string, isError = false): Promise<void> {
+    return this.send(sessionId, {
+      type: 'user.custom_tool_result',
+      custom_tool_use_id: id,
+      content: [{ type: 'text', text }],
+      ...(isError ? { is_error: true } : {}),
     })
   }
 
   async *events(sessionId: string): AsyncIterable<ManagedAgentsEvent> {
-    const response = await this.get(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/events`)
+    const response = await this.get(`${eventsPath(sessionId)}/stream`)
     if (response.body === null) return
     const pending = new Map<string, ProposalEvent>()
     for await (const raw of parseSseData(response.body)) {
@@ -249,8 +273,12 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     }
   }
 
-  async closeSession(sessionId: string): Promise<void> {
-    await this.post(`/v1/agent_sessions/${encodeURIComponent(sessionId)}/stop`, {})
+  closeSession(sessionId: string): Promise<void> {
+    return this.send(sessionId, { type: 'user.interrupt' })
+  }
+
+  private async send(sessionId: string, event: unknown): Promise<void> {
+    await this.post(eventsPath(sessionId), { events: [event] })
   }
 
   private async post(path: string, body: unknown): Promise<FetchResponse> {
