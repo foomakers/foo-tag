@@ -4,13 +4,19 @@ import type { RunContext } from './sandbox-run.js'
 /** A Slack thread outlives every provider session opened for it. */
 export const queueKey = (channelId: string, threadTs: string) => `${channelId}:${threadTs}`
 
+interface RunInput {
+  id?: number
+  text: string
+  acknowledge?(): void
+}
+
 export function inputsForRun(
   { jobs, pending, threadTs }: RunContext,
   channelId: string,
   initial?: string,
-): { text: string; acknowledge?(): void }[] {
+): RunInput[] {
   const job = jobs?.get(threadTs)
-  const rows = pending?.forDelivery(queueKey(channelId, threadTs), job?.jobId) ?? []
+  const rows: RunInput[] = pending?.forDelivery(queueKey(channelId, threadTs), job?.jobId) ?? []
   for (const text of job?.queuedInputs ?? []) {
     rows.push({
       text,
@@ -23,6 +29,34 @@ export function inputsForRun(
     })
   }
   return initial ? [...rows, { text: initial }] : rows
+}
+
+// Durable rows have stable IDs. Only the head of a thread's in-memory FIFO can be sent.
+const sending = new WeakMap<object, Map<number | string, Promise<boolean>>>()
+
+/** A replacement run waits for the previous send. A rejection releases the row for retry. */
+export async function deliverInput(
+  ctx: RunContext,
+  input: RunInput,
+  send: () => Promise<boolean>,
+): Promise<boolean> {
+  const store = input.id === undefined ? ctx.jobs : ctx.pending
+  if (!store || !input.acknowledge) return send()
+  const key = input.id ?? ctx.threadTs
+  const rows = sending.get(store) ?? new Map<number | string, Promise<boolean>>()
+  sending.set(store, rows)
+  while (rows.has(key)) {
+    if (await rows.get(key)) return true
+  }
+  const delivery = send().catch(() => false)
+  rows.set(key, delivery)
+  try {
+    if (!(await delivery)) return false
+    input.acknowledge()
+    return true
+  } finally {
+    rows.delete(key)
+  }
 }
 
 /**

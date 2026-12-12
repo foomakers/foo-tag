@@ -10,7 +10,7 @@ import {
 } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
 import type { PendingInputs } from '@learnn/collaboration'
-import { inputsForRun } from './next-run-input.js'
+import { deliverInput, inputsForRun } from './next-run-input.js'
 import {
   beginStart,
   endStart,
@@ -85,10 +85,8 @@ async function sendStartupInputs(
 ): Promise<boolean> {
   for (const input of inputs) {
     try {
-      if (await sendRunInput(provider, ctx, jobId, input.text)) {
-        input.acknowledge?.()
-        continue
-      }
+      const send = () => sendRunInput(provider, ctx, jobId, input.text)
+      if (await deliverInput(ctx, input, send)) continue
     } catch {
       // Rejected input and lost authorization both end this attempt.
     }

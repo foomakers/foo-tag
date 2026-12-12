@@ -12,7 +12,10 @@ export interface PendingInputs {
   /** List then clear in one transaction: nothing is lost or consumed twice. */
   takePending(jobId: string): string[]
   /** Snapshot for remote delivery. Remove each row only after the provider accepts it. */
-  forDelivery(jobId: string, previousId?: string): { text: string; acknowledge(): void }[]
+  forDelivery(
+    jobId: string,
+    previousId?: string,
+  ): { id: number; text: string; acknowledge(): void }[]
 }
 
 /** Durable SQLite-backed {@link PendingInputs}; order is the autoincrement `seq`. */
@@ -54,6 +57,7 @@ export class SqlitePendingInputs implements PendingInputs {
       .all(jobId) as { seq: number; text: string }[]
     const remove = this.db.prepare('DELETE FROM pending_inputs WHERE job_id = ? AND seq = ?')
     return rows.map(({ seq, text }) => ({
+      id: seq,
       text,
       acknowledge: () => {
         remove.run(jobId, seq)
