@@ -8,6 +8,8 @@ import {
   type StartJobRequest,
 } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
+import type { PendingInputs } from '@learnn/collaboration'
+import { queuedForRun } from './next-run-input.js'
 import {
   beginStart,
   endStart,
@@ -26,6 +28,7 @@ export interface RunIssuer extends RunCapabilityStore {
 export interface RunContext {
   readonly threadTs: string
   readonly jobs?: JobStore
+  readonly pending?: PendingInputs
   readonly execution?: RunIssuer
 }
 
@@ -50,6 +53,7 @@ export async function startSandboxRun(
   grants: readonly string[] = [],
 ): Promise<{ jobId: string; cancelled: boolean }> {
   const { jobs, threadTs } = ctx
+  const queued = queuedForRun(ctx, request.channelId)
   const starting = beginStart(jobs, threadTs)
   let jobId: string | undefined
   try {
@@ -61,7 +65,28 @@ export async function startSandboxRun(
   const job = registerRun(ctx, jobId, grants, !!starting.stop)
   if (starting.stop) await starting.stop(job)
   else if (job.blocks.length) await finishSandboxRun(ctx, jobId, provider)
+  else if (queued.length) {
+    const sent = await sendQueued(provider, ctx, jobId, queued)
+    if (!sent) return { jobId, cancelled: true }
+  }
   return { jobId, cancelled: job.blocks.length > 0 }
+}
+
+async function sendQueued(
+  provider: SandboxProvider,
+  ctx: RunContext,
+  jobId: string,
+  queued: ReturnType<typeof queuedForRun>,
+): Promise<boolean> {
+  for (const input of queued) {
+    const sent = await sendRunInput(provider, ctx, jobId, input.text).catch(() => false)
+    if (!sent) {
+      await finishSandboxRun(ctx, jobId, provider, true)
+      return false
+    }
+    input.acknowledge()
+  }
+  return true
 }
 
 function registerRun(
@@ -141,6 +166,7 @@ async function finishSandboxRun(
   { jobs, threadTs, execution }: RunContext,
   jobId: string,
   close?: SandboxProvider,
+  retryable = false,
 ): Promise<void> {
   const runId = `run-${jobId}`
   if (execution && !(await revokeRun(runId, execution)).revoked) {
@@ -171,7 +197,7 @@ async function finishSandboxRun(
     if (current) {
       jobs.set(threadTs, {
         ...current,
-        status: current.blocks.length ? 'open' : 'done',
+        status: retryable || current.blocks.length ? 'open' : 'done',
         activeRunId: null,
       })
     }

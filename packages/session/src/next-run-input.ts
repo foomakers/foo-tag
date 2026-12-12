@@ -1,4 +1,25 @@
 import type { PendingInputs } from '@learnn/collaboration'
+import type { RunContext } from './sandbox-run.js'
+
+/** A Slack thread outlives every provider session opened for it. */
+export const queueKey = (channelId: string, threadTs: string) => `${channelId}:${threadTs}`
+
+export function queuedForRun({ jobs, pending, threadTs }: RunContext, channelId: string) {
+  const job = jobs?.get(threadTs)
+  const rows = pending?.forDelivery(queueKey(channelId, threadTs), job?.jobId) ?? []
+  for (const text of job?.queuedInputs ?? []) {
+    rows.push({
+      text,
+      acknowledge() {
+        const current = jobs?.get(threadTs)
+        if (current?.queuedInputs[0] === text) {
+          jobs?.set(threadTs, { ...current, queuedInputs: current.queuedInputs.slice(1) })
+        }
+      },
+    })
+  }
+  return rows
+}
 
 /**
  * Inputs for a job's next run: the pending queue (taken and cleared atomically

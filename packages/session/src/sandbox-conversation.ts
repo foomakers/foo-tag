@@ -5,6 +5,7 @@ import {
   presentSessionNotReady,
   presentSessionOpenFailed,
   presentStreamInterrupted,
+  type PendingInputs,
   type ProgressSink,
   type ProgressTarget,
 } from '@learnn/collaboration'
@@ -26,6 +27,7 @@ export interface SandboxConversationDeps {
   readonly logger: Logger
   /** Per-thread job state; a started job registers an open JobState here. */
   readonly jobs?: JobStore
+  readonly pending?: PendingInputs
   /** Issues the started run's capability so a later `stop` can revoke it. */
   readonly execution?: RunIssuer
 }

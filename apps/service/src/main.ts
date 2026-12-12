@@ -6,7 +6,11 @@ import {
   type AppConfig,
   type Logger,
 } from '@learnn/shared'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
+import {
+  SqliteInputStore,
+  SqlitePendingInputs,
+  presentConnectorNotice,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   ConnectorStateStore,
@@ -220,6 +224,7 @@ export async function main(): Promise<void> {
   const logger = createLogger()
   const db = openDb(config.dbPath)
   const inputs = new SqliteInputStore(db)
+  const pending = new SqlitePendingInputs(db)
   const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const backlog = new RestGitHubBacklogApi(
@@ -237,6 +242,7 @@ export async function main(): Promise<void> {
       {
         config,
         inputs,
+        pending,
         anthropic,
         publisher: refs.publisher,
         backlog: resilientApi,

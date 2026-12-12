@@ -2,6 +2,7 @@ import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   isBoundChannel,
+  ingestThreadMessage,
   parseSkillCommand,
   presentAnswer,
   presentError,
@@ -21,6 +22,7 @@ import {
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
+  type PendingInputs,
   type ThreadCommand,
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
@@ -36,6 +38,7 @@ import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.j
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 import type { RunIssuer } from './sandbox-run.js'
+import { queueKey } from './next-run-input.js'
 import {
   stopJob,
   resumeJob,
@@ -55,6 +58,7 @@ export interface JobStore {
 export interface MentionPipelineDeps {
   config: AppConfig
   inputs: InputStore
+  pending?: PendingInputs
   anthropic: AnthropicClient
   publisher: SlackPublisher
   /** Read-only PM-tool connector used to ground backlog answers. */
@@ -318,6 +322,18 @@ async function replyFor(
   }
 }
 
+function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: string) {
+  return {
+    channelId,
+    threadTs,
+    repo: deps.config.channel.repo,
+    registered: true,
+    ...(deps.pending && { pending: deps.pending }),
+    ...(deps.jobs && { jobs: deps.jobs }),
+    ...(deps.execution && { execution: deps.execution }),
+  }
+}
+
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
@@ -325,14 +341,7 @@ async function routeCommand(
   threadTs: string,
   prompt: string,
 ): Promise<boolean> {
-  const ctx = {
-    channelId: event.channelId,
-    threadTs,
-    repo: deps.config.channel.repo,
-    registered: true,
-    ...(deps.jobs && { jobs: deps.jobs }),
-    ...(deps.execution && { execution: deps.execution }),
-  }
+  const ctx = skillContext(deps, event.channelId, threadTs)
   if (deps.commands !== undefined) {
     return handleSkillCommand(
       {
@@ -372,6 +381,17 @@ function authorized(deps: MentionPipelineDeps, userId: string): boolean {
   return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
 }
 
+function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string) {
+  const command = parseThreadCommand(prompt)
+  const skill = parseSkillCommand(prompt)
+  if (command || skill) {
+    return { command, requiresAuth: command !== null || skill?.kind === 'run' }
+  }
+  const job = deps.jobs?.get(threadTs)
+  const queue = job?.activeRunId || job?.blocks.length ? deps.pending : undefined
+  return { queue, requiresAuth: !!queue }
+}
+
 /** Handle thread controls separately from inputs that enter conversation history. */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -381,9 +401,8 @@ export async function handleMention(
   if (isNote(event.text, deps.config.slack.botUserId)) return
   const threadTs = replyThreadTs(event)
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  const command = parseThreadCommand(prompt)
-  const controlsRun = command !== null || parseSkillCommand(prompt)?.kind === 'run'
-  if (controlsRun && !authorized(deps, event.userId)) {
+  const { command, queue, requiresAuth } = inputRoute(deps, threadTs, prompt)
+  if (requiresAuth && !authorized(deps, event.userId)) {
     return deps.publisher.publishInThread({
       channelId: event.channelId,
       threadTs,
@@ -391,6 +410,16 @@ export async function handleMention(
     })
   }
   if (command) return dispatchThreadCommand(deps, event, command, threadTs)
+  await registerMention(deps, { ...event, threadTs }, prompt, queue)
+}
+
+async function registerMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent & { threadTs: string },
+  prompt: string,
+  queue: PendingInputs | undefined,
+): Promise<void> {
+  const { threadTs } = event
   const { isNew } = deps.inputs.register({
     teamId: event.teamId,
     channelId: event.channelId,
@@ -409,7 +438,19 @@ export async function handleMention(
       threadTs,
       text: presentAttachmentsIgnored(),
     })
-  await Promise.all([notice, processMention(deps, event, threadTs, prompt)])
+  const processing = queue
+    ? ingestThreadMessage(
+        {
+          pending: queue,
+          runs: { activeJobId: queueKey },
+          isAuthorized: message => authorized(deps, message.userId),
+          publisher: deps.publisher,
+          botUserId: deps.config.slack.botUserId,
+        },
+        event,
+      )
+    : processMention(deps, event, threadTs, prompt)
+  await Promise.all([notice, processing])
   deps.inputs.consume(event)
   deps.inputs.complete(event)
 }
