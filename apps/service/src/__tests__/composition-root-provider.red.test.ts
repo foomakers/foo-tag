@@ -362,6 +362,49 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     },
   )
 
+  it.each([false, true])(
+    'r10-26 reports a rejected open and completes the lease with pending stop %s',
+    async stop => {
+      const { dispatch, deps } = await boot()
+      const { jobs } = wired(deps)
+      const sdk = h.sdk!
+      h.callThrough = true
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const open = sdk.openSession.bind(sdk)
+      sdk.openSession = async () => {
+        entered.resolve()
+        await release.promise
+        throw new Error('private upstream details')
+      }
+      const event = say('run refine: 28', 'Ev-failed')
+      const request = dispatch(event)
+      await entered.promise
+      if (stop) await dispatch(say('stop', 'Ev-stop'))
+      release.resolve()
+      await expect(request).resolves.toBeUndefined()
+      expect(h.replies.filter(text => /try again|retry/i.test(text))).toHaveLength(1)
+      expect(h.replies.join(' ')).not.toContain('private upstream details')
+      expect(deps.inputs.pendingCount(event.channelId, '700.1')).toBe(0)
+      expect(deps.inputs.recoverLeased()).toBe(0)
+      expect(sdk.opened).toEqual([])
+
+      sdk.openSession = open
+      if (stop) {
+        expect(jobs.get('700.1')?.blocks).toContain('manual_stop')
+        expect(h.replies).toContain(presentStopConfirmed())
+        await dispatch(say('run refine: blocked', 'Ev-blocked'))
+        expect(sdk.opened).toEqual([])
+        await dispatch(say('resume', 'Ev-resume'))
+      }
+      const retry = dispatch(say('run refine: retry', 'Ev-retry'))
+      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+      sdk.completeSession(jobs.get('700.1')!.jobId!)
+      await retry
+      expect(h.replies.at(-1)).toBe('echo: retry')
+    },
+  )
+
   it('r9-16 keeps a disconnected live session stoppable if close fails', async () => {
     const { dispatch, deps } = await boot()
     const { jobs, execution } = wired(deps)
