@@ -149,3 +149,22 @@ describe('SandboxSkillExecutor (drives a provider run, no model)', () => {
     expect(result.output).toContain('echo: story 13')
   })
 })
+
+it('settles the allocated job if sending skill input fails', async () => {
+  class UnavailableInput extends InMemoryFakeSandboxProvider {
+    override async sendInput() {
+      throw new Error('private input failure')
+    }
+  }
+  const provider = new UnavailableInput()
+  const executor = new SandboxSkillExecutor(provider)
+  const result = await executor.run({
+    channelId: 'C1',
+    repo: 'o/r',
+    skill: 'refine',
+    input: '#7',
+    grants: { connectors: [], levels: [] },
+  })
+  expect(result).toMatchObject({ status: 'failed', output: '' })
+  expect(await provider.result('fake-job-1')).toMatchObject({ status: 'stopped' })
+})

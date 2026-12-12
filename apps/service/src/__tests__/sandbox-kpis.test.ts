@@ -70,13 +70,23 @@ async function transport(url: string, init?: RequestInit) {
 }
 
 const routes: string[] = []
+const interrupts: string[] = []
 const messages: string[] = []
 let history: unknown[] = []
+let failingRoute = ''
 
 function sessionResponse(url: string, init: RequestInit = {}) {
   const path = new URL(url).pathname
   const route = init.method + ' ' + path
   routes.push(route)
+  if (route === failingRoute) {
+    failingRoute = ''
+    return Response.json({ error: 'private' }, { status: 503 })
+  }
+  return respondToSession(route, path, url, init)
+}
+
+function respondToSession(route: string, path: string, url: string, init: RequestInit) {
   if (route === 'POST /v1/sessions') {
     sessions.push(JSON.parse(String(init?.body)))
     return Response.json({ id: 'job-' + sessions.length })
@@ -86,6 +96,7 @@ function sessionResponse(url: string, init: RequestInit = {}) {
     return Response.json({ data: history, next_page: null })
   if (init.method === 'POST' && path.endsWith('/events')) {
     const [event] = JSON.parse(String(init.body)).events
+    if (event.type === 'user.interrupt') interrupts.push(path)
     if (event.type === 'user.message') messages.push(event.content[0].text)
     return Response.json({ data: [] })
   }
@@ -111,6 +122,8 @@ beforeEach(async () => {
   vi.resetModules()
   replies.length = sessions.length = routes.length = messages.length = 0
   history = []
+  failingRoute = ''
+  interrupts.length = 0
   output = 'done'
   writeStatus = 200
   tracker = 'GitHub Projects'
@@ -317,3 +330,20 @@ it('blocks prompts on repository setup errors and keeps the write grant out of t
   expect(readPilotActivity(db).jobs).toBe(0)
   expect(readTimings(db)).toEqual([])
 })
+
+it.each(['POST /v1/sessions', 'POST /v1/sessions/job-1/events'])(
+  'settles the lease after a 503 from %s',
+  async route => {
+    failingRoute = route
+    await say('run refine: #7')
+    await say('run refine: #7')
+    expect(replies).toHaveLength(1)
+    expect(replies[0]?.text).toMatch(/try again/i)
+    expect(replies[0]?.text).not.toContain('private')
+    expect(db.prepare('SELECT state FROM inputs').pluck().all()).toEqual(['completed'])
+    expect(readPilotActivity(db)).toMatchObject({ jobs: 0, answers: 0, mentions: 1 })
+    if (route.endsWith('/events')) expect(interrupts).toEqual(['/v1/sessions/job-1/events'])
+    await say('run refine: #7', 'E2')
+    expect(readPilotActivity(db).jobs).toBe(1)
+  },
+)
