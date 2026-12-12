@@ -14,6 +14,7 @@ import {
   commandPending,
   serializeCommand,
   startingRun,
+  waitForCommands,
   withManualStop,
   type JobState,
 } from './stop-resume.js'
@@ -104,16 +105,13 @@ export async function sendRunInput(
   text: string,
 ): Promise<boolean> {
   const runId = `run-${jobId}`
-  if (execution && !(await execution.isCapabilityValid(runId))) return false
+  do {
+    await waitForCommands(jobs, threadTs)
+    if (execution && !(await execution.isCapabilityValid(runId))) return false
+  } while (jobs && commandPending(jobs, threadTs))
   if (jobs) {
     const job = jobs.get(threadTs)
-    if (
-      job?.activeRunId !== runId ||
-      job.status !== 'open' ||
-      job.blocks.length ||
-      commandPending(jobs, threadTs)
-    )
-      return false
+    if (job?.activeRunId !== runId || job.status !== 'open' || job.blocks.length) return false
   }
   await provider.sendInput(jobId, text)
   return true

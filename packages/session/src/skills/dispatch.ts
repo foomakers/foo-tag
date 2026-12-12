@@ -13,7 +13,7 @@ import {
   sendRunInput,
   type RunContext,
 } from '../sandbox-run.js'
-import { beginStart, endStart } from '../stop-resume.js'
+import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
 import type { Logger } from '@learnn/shared'
 import type { SandboxProvider } from '@learnn/execution'
 import type { Skill, SkillSet } from '@learnn/execution'
@@ -129,6 +129,7 @@ export async function handleSkillCommand(
   try {
     skill = resolveRun((await load()).runnable, command.skill)
     if (skill && (await postIfBlocked(deps, ctx, skill))) return true
+    await waitForCommands(ctx.jobs, ctx.threadTs)
   } finally {
     endStart(ctx.jobs, ctx.threadTs, starting)
   }

@@ -145,3 +145,9 @@ export async function serializeCommand(
 export function commandPending(jobs: object, threadTs: string): boolean {
   return commands.get(jobs)?.has(threadTs) ?? false
 }
+
+/** Recheck state even if the command's Slack reply failed. Never hold the queue for input. */
+export async function waitForCommands(jobs: object | undefined, threadTs: string): Promise<void> {
+  const queue = jobs && commands.get(jobs)
+  while (queue?.has(threadTs)) await queue.get(threadTs)?.catch(() => undefined)
+}
