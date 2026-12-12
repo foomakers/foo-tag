@@ -179,6 +179,31 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     await expect(h.sdk!.sendEvent(jobId, 'late')).rejects.toThrow('closed')
   })
 
+  it('r9-16 keeps a disconnected live session stoppable if close fails', async () => {
+    const { dispatch, deps } = await boot()
+    const { jobs, execution } = wired(deps)
+    const sdk = h.sdk!
+    const disconnect = Promise.withResolvers<void>()
+    vi.spyOn(sdk, 'events').mockImplementation(async function* () {
+      yield { type: 'started' }
+      await disconnect.promise
+    })
+    vi.spyOn(sdk, 'closeSession').mockRejectedValueOnce(new Error('offline'))
+    h.callThrough = true
+    const running = dispatch(say('run refine: 28', 'Ev-disconnect'))
+    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+    const { activeRunId, jobId } = jobs.get('700.1')!
+    disconnect.resolve()
+    await running
+
+    expect(await execution.isCapabilityValid(activeRunId!)).toBe(false)
+    await sdk.sendEvent(jobId!, 'still live')
+    expect(jobs.get('700.1')).toMatchObject({ status: 'open', jobId, activeRunId })
+    await dispatch(say('stop', 'Ev-retry'))
+    await expect(sdk.sendEvent(jobId!, 'late')).rejects.toThrow('closed')
+    expect(h.replies.at(-1)).toBe(presentStopConfirmed())
+  })
+
   it.each(['completeSession', 'failSession', 'dropSession'] as const)(
     'r8-14 releases capability and grants on %s',
     async end => {
