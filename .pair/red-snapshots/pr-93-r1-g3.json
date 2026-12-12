@@ -1,0 +1,562 @@
+{
+  "$meta": {
+    "pr": "93",
+    "phase": "r1-g3",
+    "base": "a317c2c279f2d146f916b262d2d502f299fbb3e8",
+    "trailer": "Pair-RED-Snapshot: pr=93; phase=r1-g3; base=a317c2c279f2d146f916b262d2d502f299fbb3e8; manifest=.pair/red-snapshots/pr-93-r1-g3.json",
+    "artifacts": [
+      "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "apps/service/src/__tests__/configured-sessions.test.ts",
+      "apps/service/src/__tests__/configured-sessions-control.test.ts",
+      "apps/service/src/__tests__/sessions-http.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "repair",
+  "inputHead": "a317c2c279f2d146f916b262d2d502f299fbb3e8",
+  "sourceOfTruth": "r0-1, #19 AC2–3, ADR-004, @anthropic-ai/sdk 1.3.0 beta.sessions and src/resources/beta/sessions/events.ts. Fake HTTP uses ANTHROPIC_AGENT_ID, ANTHROPIC_ENVIRONMENT_ID, public commit mount and stream before prompt.",
+  "inventory": [
+    {
+      "id": "r0-1",
+      "producer": "configuredProvider → ManagedAgentsSandboxProvider.startJob/pump/sendInput/stop → AnthropicManagedAgentsSdk and toManagedAgentsEvent",
+      "inputs": [
+        "global/channel provider, IDs, HEAD, prompt, follow-up, HTTP responses, SSE bytes, Slack errors"
+      ],
+      "representations": [
+        "beta.sessions create, commit resource, events/stream, user.message, user.interrupt",
+        "SandboxEvent, SandboxResult, Slack fallback and block, SQLite verification and publication"
+      ],
+      "consumers": [
+        "openSandboxConversation",
+        "publishCompletedRun",
+        "BoltProgressSink"
+      ],
+      "classes": [
+        "global, unrelated and target overrides, missing IDs, unavailable HEAD, rejected create, malformed ID",
+        "JSON POSTs, missing reader, rejected initial or later input, rejected post, edit or interrupt",
+        "running, mixed and non-text messages, legacy, malformed and unknown frames",
+        "parent and child idle, invalid stop reasons, deletion, termination, interrupt, corrupt SSE, EOF, rejected read",
+        "overload, rate limit, request failure, unknown, MCP authentication and connection, billing, credential host × retrying, exhausted, terminal",
+        "repository authentication, forbidden, not_found, clone, checkout × known or null URL",
+        "docker-pi default with OTHER alone on managed-agents",
+        "child termination, user.interrupt with null, omitted or named thread ID",
+        "document-only and mixed text/plain echoes"
+      ],
+      "interactions": [
+        "stream readiness × initial send × racing idle × verified publication",
+        "partial text × failure or recovery × anchor",
+        "Slack refusal × cancellation × interrupt refusal",
+        "child idle × first parent terminal × replay, conflicting terminal, stale output and late input × immutable result and receipt",
+        "child events × parent output × completion, stop or failure",
+        "startup post rejection × accepted or refused interrupt",
+        "document blocks × mapper and events()",
+        "interrupt scope × replay × stale output × end_turn × publication"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "AnthropicManagedAgentsSdk",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "apps/service/src/sandbox.ts",
+      "packages/execution/src/managed-agents/anthropic-managed-agents.ts",
+      "packages/execution/src/managed-agents/provider.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "W1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Open a session",
+      "oracle": "beta.sessions W1",
+      "expected": "POST /v1/sessions with pinned beta, API key header, IDs and credential-free commit mount",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts"
+    },
+    {
+      "id": "W2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Follow-up and cancellation",
+      "oracle": "beta.sessions W2",
+      "expected": "POST /events with user.message or user.interrupt and pinned headers",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts"
+    },
+    {
+      "id": "W3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Running, simple and mixed user echoes, image-only, mixed and redacted agent content, end_turn",
+      "oracle": "beta.sessions W3.streams",
+      "expected": "Pinned GET stream emits started, inputs go and ab, output hi, completed in order.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts -t W3.streams"
+    },
+    {
+      "id": "W4",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Legacy session.started, input, output, stopped and completed",
+      "oracle": "beta.sessions W4.ignores",
+      "expected": "All five map to null.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts -t W4.ignores"
+    },
+    {
+      "id": "W5",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Retrying model overload",
+      "oracle": "beta.sessions W5",
+      "expected": "No failed event",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts"
+    },
+    {
+      "id": "C1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Valid ID or rejected open",
+      "oracle": "beta.sessions C1",
+      "expected": "Return reported ID or reject HTTP error",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts -t C1"
+    },
+    {
+      "id": "C2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Unknown, malformed or redacted-only event",
+      "oracle": "beta.sessions C2",
+      "expected": "No output or terminal success",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts -t C2"
+    },
+    {
+      "id": "C3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Split SSE data and ignored lines",
+      "oracle": "beta.sessions C3",
+      "expected": "One decoded object",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts -t C3"
+    },
+    {
+      "id": "S1",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Managed override or global with absent or unrelated override",
+      "oracle": "configuredProvider + Bolt + SQLite S1.streams",
+      "expected": "Stream before prompt, split café previews on one anchor, verification then publication then receipt.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S1.streams"
+    },
+    {
+      "id": "S2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Subsequent accepted and rejected input",
+      "oracle": "configuredProvider + Bolt + SQLite S2",
+      "expected": "Exactly one event per send on same session, surface HTTP rejection",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts"
+    },
+    {
+      "id": "S3",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Preview rejection with accepted or refused interrupt",
+      "oracle": "configuredProvider + Bolt + SQLite S3.interrupts",
+      "expected": "One JSON interrupt, original Slack error, recovery edit on anchor, no publication.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S3.interrupts"
+    },
+    {
+      "id": "S4",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Missing agent or environment ID",
+      "oracle": "configuredProvider + Bolt + SQLite S4",
+      "expected": "No session creation or publication",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts"
+    },
+    {
+      "id": "S5",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Rejected create or bad session ID",
+      "oracle": "configuredProvider + Bolt + SQLite S5",
+      "expected": "Attempt create only, report open error on anchor",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts"
+    },
+    {
+      "id": "S6",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Stream refusal, bodyless 200, send refusal or racing idle",
+      "oracle": "configuredProvider + Bolt + SQLite S6.handshake",
+      "expected": "JSON POSTs, prompt only with a reader, no publication on rejection, one anchor.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S6.handshake"
+    },
+    {
+      "id": "S7",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "requires_action, budget_reached, refusal or retries_exhausted",
+      "oracle": "configuredProvider + Bolt + SQLite S7",
+      "expected": "No success or publication, terminal notice retains partial text",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts"
+    },
+    {
+      "id": "S8",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Open stream after invalid idle, deletion, termination, terminal or exhausted error",
+      "oracle": "configuredProvider + Bolt + SQLite S8.preserves",
+      "expected": "Interrupt on anchor with partial text without waiting for EOF or publishing.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S8.preserves"
+    },
+    {
+      "id": "S9",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Child idle then parent text, interrupt replay, stale output and end_turn",
+      "oracle": "configuredProvider + Bolt + SQLite S9.terminal.stopped",
+      "expected": "Original job stays stopped with partial parent, no receipt or late input.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S9.terminal.stopped"
+    },
+    {
+      "id": "S10",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Each non-repository retrying error then reschedule and recovery",
+      "oracle": "configuredProvider + Bolt + SQLite S10.retrying",
+      "expected": "Verified receipt includes partial and recovered output.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S10.retrying"
+    },
+    {
+      "id": "C4",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "HEAD unavailable",
+      "oracle": "HTTP control C4",
+      "expected": "No Anthropic traffic, open error on one anchor",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions-control.test.ts"
+    },
+    {
+      "id": "S11",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Five retrying repository errors × known or null URL then output and end_turn",
+      "oracle": "configuredProvider + Bolt + SQLite S11.repository",
+      "expected": "Interrupt on anchor with empty failed result, no verification or publication.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S11.repository"
+    },
+    {
+      "id": "S12",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Redacted-only end_turn",
+      "oracle": "configuredProvider + Bolt + SQLite S12",
+      "expected": "No preview, verified empty summary then receipt",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts"
+    },
+    {
+      "id": "C5",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Installed SDK on the same fake HTTP",
+      "oracle": "HTTP control C5",
+      "expected": "Pinned routes, bodies, beta, fragmented café and interrupt before end_turn",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions-control.test.ts"
+    },
+    {
+      "id": "mapping",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Eight shared frames including text/plain document-only and mixed text, image, document and redacted user echoes.",
+      "oracle": "SDK 1.3.0 UserMessageEvent via W3 mapper and events()",
+      "expected": "Only top-level text contributes to go and ab in order. Document-only maps to null and emits no input.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts -t W3",
+      "observed": "Exit 1. 2 failed. Eight null mappings and an empty stream."
+    },
+    {
+      "id": "decoder",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Legacy frames inside a live turn",
+      "oracle": "beta.sessions decoder",
+      "expected": "Running, real echo and output survive until user.interrupt stops the turn.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts -t decoder"
+    },
+    {
+      "id": "selection",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Target docker-pi override, global docker-pi alone or with managed-agents for OTHER only.",
+      "oracle": "ADR-004 channel selection via S1 selection",
+      "expected": "One docker-pi unavailable notice, no HTTP, verification or publication.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t docker",
+      "observed": "Exit 0. 3 passed, 113 skipped."
+    },
+    {
+      "id": "cancellation",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Slack rejects startup after prompt with interrupt accepted or refused.",
+      "oracle": "#19 AC3 via S3.cancellation",
+      "expected": "Preserve the original Slack error and attempt one interrupt. No replacement post, edit, verification or publication.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S3.cancellation",
+      "observed": "Exit 1. 2 failed at legacy session creation before interrupt."
+    },
+    {
+      "id": "handshake",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "end_turn before initial send returns 400",
+      "oracle": "configuredProvider + Bolt + SQLite S6.handshake.surfaces.race",
+      "expected": "Rejected send wins over idle. At most one cleanup interrupt.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S6.handshake.surfaces.race"
+    },
+    {
+      "id": "invalidStop",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Missing, null, string, empty or unknown stop reason, deleted or terminated",
+      "oracle": "beta.sessions invalidStop",
+      "expected": "Mapper reports failed for each.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t invalidStop"
+    },
+    {
+      "id": "stream",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Malformed SSE, EOF or rejected read after partial text",
+      "oracle": "configuredProvider + Bolt + SQLite S8.stream",
+      "expected": "Keep partial text and interrupt without publication.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S8.stream"
+    },
+    {
+      "id": "terminal",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Named child interrupt and termination before parent text. Null or omitted parent interrupt, error or end_turn, then replay, stale text and conflicting terminals.",
+      "oracle": "SDK 1.3.0 events.ts:2246, toManagedAgentsEvent and #19 AC2–3 via S9.terminal",
+      "expected": "Null and omitted IDs map to stopped and preserve partial parent without publication. A named child maps to null and leaves the parent live. Only completion publishes once. Replay and late input cannot change the result.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S9.terminal",
+      "observed": "Exit 1. 3 failed, 113 skipped (116). Mapper returned [null, null, null] instead of [stopped, stopped, null]. POST /v1/agent_sessions blocked live replay before stream setup."
+    },
+    {
+      "id": "failedReplay",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Replayed failure then stale output and contradictory terminals",
+      "oracle": "configuredProvider + Bolt + SQLite S9.terminal.failed",
+      "expected": "Original job remains failed with partial parent, no publication or late input.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S9.terminal.failed"
+    },
+    {
+      "id": "automaticRetry",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Eight retrying non-repository errors",
+      "oracle": "beta.sessions automaticRetry",
+      "expected": "Mapper emits no terminal event.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t automaticRetry"
+    },
+    {
+      "id": "retry",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Eight errors × exhausted or terminal then stale success",
+      "oracle": "configuredProvider + Bolt + SQLite S10.retry.stops",
+      "expected": "Failed job retains partial text, no publication.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t S10.retry.stops"
+    },
+    {
+      "id": "repository",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Ten missing-mount cases and sixteen exhausted or terminal errors",
+      "oracle": "beta.sessions fatalMapping",
+      "expected": "Mapper reports failed in all 26 cases.",
+      "covers": [
+        "r0-1"
+      ],
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts -t fatalMapping",
+      "observed": "Exit 0. 26 passed, 90 skipped (116)."
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:b1d2e8bf814c71107600e7ff8e4e1dcf4471df50ae19786b1f7f3abb036d4a51",
+      "command": "pnpm --dir packages/execution exec vitest run src/managed-agents/anthropic-managed-agents.test.ts",
+      "observed": "Exit 1. 12 failed, 8 passed. Expected /v1/sessions, received /v1/agent_sessions. Eight null mappings and empty stream."
+    },
+    {
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:17be372510e6b6ded52dc55315e2319da693c7ee4413360bd8a8ee38e3378553",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions.test.ts",
+      "observed": "Exit 1. 87 failed, 29 passed (116). Mapper returned [null, null, null] for null, omitted and child IDs. POST /v1/agent_sessions blocked S9 before stream setup. Invalid stops mapped to null and retrying errors to failed."
+    },
+    {
+      "file": "apps/service/src/__tests__/configured-sessions-control.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:1e9cfeffdbb2af72f90dc418ffd4c5e50472700d585afde55e42935f74311f1d",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/configured-sessions-control.test.ts",
+      "observed": "Exit 0. 2 passed (2)."
+    },
+    {
+      "file": "apps/service/src/__tests__/sessions-http.ts",
+      "kind": "fixture",
+      "baseline": "red",
+      "sha256": "sha256:80aa171c0486a35043cbf9ad093b56f544eb515ef82da839be10b08095bfc3a5",
+      "consumedBy": "apps/service/src/__tests__/configured-sessions.test.ts"
+    }
+  ],
+  "testExempt": false,
+  "reconciled": [
+    {
+      "file": "packages/execution/src/managed-agents/anthropic-managed-agents.test.ts",
+      "sha256": "sha256:b1d2e8bf814c71107600e7ff8e4e1dcf4471df50ae19786b1f7f3abb036d4a51"
+    },
+    {
+      "file": "apps/service/src/__tests__/configured-sessions.test.ts",
+      "sha256": "sha256:e371343e370506d26bee2b1a9a96b05eab1f54b04b095f30d14b1839e5e4065e"
+    },
+    {
+      "file": "apps/service/src/__tests__/configured-sessions-control.test.ts",
+      "sha256": "sha256:1e9cfeffdbb2af72f90dc418ffd4c5e50472700d585afde55e42935f74311f1d"
+    },
+    {
+      "file": "apps/service/src/__tests__/sessions-http.ts",
+      "sha256": "sha256:80aa171c0486a35043cbf9ad093b56f544eb515ef82da839be10b08095bfc3a5"
+    }
+  ],
+  "preserved": [],
+  "changedRows": [
+    "terminal",
+    "repository"
+  ]
+}
