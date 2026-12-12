@@ -374,6 +374,34 @@ describe('r8-11 serializes thread transitions', () => {
 })
 
 describe('r8-13 sends input after resume', () => {
+  it('r9-20 keeps a stop requested while reopening fails until explicit resume', async () => {
+    const { producer, pipeline, provider, jobs, publisher } = setup()
+    const thread = '318.1'
+    const opened = await openSandboxConversation(producer, request, targetFor(thread))
+    if (!opened.ok) throw new Error('open failed')
+    const { conversation } = opened
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await conversation.done
+    await say(pipeline, thread, '<@U_BOT> resume')
+    const original = provider.startJob
+    const reopening = Promise.withResolvers<{ jobId: string }>()
+    provider.startJob = () => reopening.promise
+    const sending = conversation.send('restart')
+    await say(pipeline, thread, '<@U_BOT> stop')
+    reopening.reject(new Error('open failed'))
+    expect((await sending).ok).toBe(false)
+    provider.startJob = original
+
+    expect(jobs.get(thread)).toMatchObject({ activeRunId: null, blocks: ['manual_stop'] })
+    expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+    expect((await conversation.send('too soon')).ok).toBe(false)
+    expect(provider.startedChannels).toHaveLength(1)
+    await say(pipeline, thread, '<@U_BOT> resume')
+    expect((await conversation.send('retry')).ok).toBe(true)
+    await provider.complete(conversation.jobId)
+    await conversation.done
+  })
+
   it('opens a fresh authorized run lazily and keeps the conversation stoppable', async () => {
     const { producer, pipeline, provider, jobs, execution } = setup()
     const thread = '313.1'
