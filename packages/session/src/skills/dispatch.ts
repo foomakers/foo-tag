@@ -322,7 +322,11 @@ export class SandboxSkillExecutor implements SkillExecutor {
       context,
       grants,
     )
-    if (!job.cancelled && invocation.input !== '') {
+    if (job.cancelled) {
+      const manual = context.jobs?.get(context.threadTs)?.blocks.includes('manual_stop')
+      return { status: manual ? 'stopped' : 'failed', output: '' }
+    }
+    if (invocation.input !== '') {
       await sendRunInput(this.provider, context, job.jobId, invocation.input)
     }
     const result = await watchSandboxRun(this.provider, context, job.jobId)

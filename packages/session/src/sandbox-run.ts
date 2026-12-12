@@ -14,6 +14,7 @@ import {
   commandPending,
   serializeCommand,
   startingRun,
+  withManualStop,
   type JobState,
 } from './stop-resume.js'
 
@@ -56,20 +57,30 @@ export async function startSandboxRun(
     endStart(jobs, threadTs, starting)
     if (jobId === undefined) await starting.stop?.(null)
   }
-  const cancelled = !!starting.stop
-  const job = registerRun(ctx, jobId, grants, cancelled)
-  await starting.stop?.(job)
-  return { jobId, cancelled }
+  const job = registerRun(ctx, jobId, grants, !!starting.stop)
+  if (starting.stop) await starting.stop(job)
+  else if (job.blocks.length) await finishSandboxRun(ctx, jobId, provider)
+  return { jobId, cancelled: job.blocks.length > 0 }
 }
 
 function registerRun(
   { jobs, threadTs, execution }: RunContext,
   jobId: string,
   grants: readonly string[],
-  cancelled: boolean,
+  stopping: boolean,
 ): JobState {
   const runId = `run-${jobId}`
-  if (!cancelled) {
+  const current = jobs?.get(threadTs) ?? { blocks: [], queuedInputs: [] }
+  const job: JobState = {
+    status: 'open',
+    blocks: current.blocks,
+    stopPending: false,
+    activeRunId: runId,
+    queuedInputs: current.queuedInputs,
+    jobId,
+  }
+  const registered = stopping ? withManualStop(job, true) : job
+  if (!registered.blocks.length) {
     execution?.issue(
       {
         runId,
@@ -81,16 +92,8 @@ function registerRun(
       grants,
     )
   }
-  const job: JobState = {
-    status: 'open',
-    blocks: cancelled ? ['manual_stop'] : [],
-    stopPending: cancelled,
-    activeRunId: runId,
-    queuedInputs: jobs?.get(threadTs)?.queuedInputs ?? [],
-    jobId,
-  }
-  jobs?.set(threadTs, job)
-  return job
+  jobs?.set(threadTs, registered)
+  return registered
 }
 
 /** Recheck the thread after verifying the capability, immediately before sending. */
@@ -167,7 +170,13 @@ async function finishSandboxRun(
       }
     }
     const current = active()
-    if (current) jobs.set(threadTs, { ...current, status: 'done', activeRunId: null })
+    if (current) {
+      jobs.set(threadTs, {
+        ...current,
+        status: current.blocks.length ? 'open' : 'done',
+        activeRunId: null,
+      })
+    }
   }
   return close ? serializeCommand(jobs, threadTs, finish) : finish()
 }

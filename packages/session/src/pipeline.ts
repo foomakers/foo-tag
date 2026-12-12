@@ -205,7 +205,7 @@ async function applyResume(
   const starting = startingRun(jobs, threadTs)
   if (starting?.stop) {
     delete starting.stop
-    return post(presentResumeConfirmed())
+    return post(job?.blocks.length ? presentResumeStillBlocked() : presentResumeConfirmed())
   }
   if (job === null) return post(presentNothingToResume())
   if (job.stopPending) return post('Stop is pending. Retry `stop` before resuming.')
