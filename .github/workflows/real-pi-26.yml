@@ -28,7 +28,7 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 && rm -rf /var/lib/apt/lists/*
           COPY --from=runtime /usr/local/bin/node /usr/local/bin/node
           COPY --from=runtime /usr/local/lib/node_modules/@earendil-works /usr/local/lib/node_modules/@earendil-works
-          COPY --from=runtime /usr/local/bin/pi /usr/local/bin/pi
+          RUN ln -s /usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js /usr/local/bin/pi
           DOCKERFILE
           docker run --rm --entrypoint pi learnn-real-pi:26 --version
       - name: Verify the provider socket contract
