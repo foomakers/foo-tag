@@ -8,6 +8,7 @@ import {
   SqliteInputStore,
   SqlitePendingInputs,
   presentError,
+  presentInputQueued,
   presentJobClosed,
   presentResumeConfirmed,
   presentStopConfirmed,
@@ -696,6 +697,49 @@ it('r10-25 preserves distinct identical queued inputs when the first acknowledge
   expect((await provider.result(old)).output).toBe('echo: same')
   expect((await provider.result(fresh.conversation.jobId)).output).toBe('echo: same')
   expect(jobs.get(thread)?.queuedInputs).toEqual([])
+})
+
+it('r11-31 announces the first active follow-up while idle input drains on resume', async () => {
+  const { producer, pipeline, provider, publisher } = setup()
+  const pending = new SqlitePendingInputs(openTestDb())
+  const thread = '331.1'
+  const deps = { ...producer, pending }
+  const post = (text: string) => say({ ...pipeline, pending }, thread, `<@U_BOT> ${text}`)
+  const notices = () => publisher.replies.filter(reply => reply.text === presentInputQueued())
+  await start(deps, thread)
+  await post('stop')
+  await post('resume')
+  await post('idle')
+  expect(notices()).toHaveLength(0)
+
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const send = provider.sendInput.bind(provider)
+  provider.sendInput = async (id, text) => {
+    provider.sendInput = send
+    entered.resolve()
+    await release.promise
+    await send(id, text)
+  }
+  const reopening = start(deps, thread)
+  await entered.promise
+  await post('one')
+  const first = notices()
+  await post('two')
+  release.resolve()
+  const second = await reopening
+  await post('three')
+  await post('stop')
+  expect(first).toHaveLength(1)
+  expect(notices()).toHaveLength(1)
+  expect((await provider.result(second)).output).toBe('echo: idle')
+  await post('resume')
+  const third = await start(deps, thread)
+  await post('four')
+  await provider.complete(third)
+  expect(notices()).toHaveLength(2)
+  expect((await provider.result(third)).output).toBe('echo: one\necho: two\necho: three')
+  expect(pending.listPending(`${request.channelId}:${thread}`)).toEqual(['four'])
 })
 
 it('r10-27 counts each input once while its queue notice is in flight', async () => {
