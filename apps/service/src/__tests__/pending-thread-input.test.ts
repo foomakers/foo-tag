@@ -108,6 +108,37 @@ it('retries an edited command after its attachment notice fails during an active
   expect(requests).toEqual([1, 2, 3])
 })
 
+it.each([true, false])(
+  'posts one notice per attached mention when a command resumes the queue (later attachment %s)',
+  async hasAttachments => {
+    const { requests, release, run, command, notice } = await commandDuringRun()
+    await editCommand()
+    release()
+    await run
+    const next = { ...later, userId: 'U_THREE', hasAttachments }
+    await slack.process(next)
+    expect.soft(requests).toEqual([1])
+    notice.resolve()
+    await command
+    await slack.process(next)
+    expect(requests).toEqual([1, 2, 3])
+    expect(publisher.replies.filter(r => r.text === presentAttachmentsIgnored())).toHaveLength(
+      hasAttachments ? 2 : 1,
+    )
+  },
+)
+
+it('does not repeat an attachment notice already sent during the active run', async () => {
+  const { requests, release, run } = await startRun()
+  await slack.process({ ...later, hasAttachments: true })
+  const notices = () => publisher.replies.filter(r => r.text === presentAttachmentsIgnored())
+  expect(notices()).toHaveLength(1)
+  release()
+  await run
+  expect(requests).toEqual([1, 3])
+  expect(notices()).toHaveLength(1)
+})
+
 it.each(['notice', 'run'])(
   'keeps the edited command ahead of a later reply when the %s finishes first',
   async first => {
