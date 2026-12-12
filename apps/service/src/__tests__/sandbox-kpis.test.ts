@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { readCollaborativeRefinements } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Db } from '@learnn/shared'
@@ -19,7 +18,12 @@ const replies: ThreadReply[] = []
 const open = vi.fn(async () => 'anchor')
 const update = vi.fn()
 const sessions: unknown[] = []
-let onInput: (() => void) | undefined
+let output = 'done'
+let tracker = 'GitHub Projects'
+let writeStatus = 200
+let wrongIssue = false
+const patches: unknown[] = []
+const adoption = '.pair/adoption/tech/way-of-working.md'
 const commit = 'a'.repeat(40)
 const manifest = '.agents/skills/refine/SKILL.md'
 
@@ -45,7 +49,7 @@ async function transport(url: string, init?: RequestInit) {
   if (url.endsWith('/git/trees/' + commit + '?recursive=1'))
     return Response.json({
       truncated: false,
-      tree: [{ path: manifest, mode: '100644', type: 'blob' }],
+      tree: [manifest, adoption].map(path => ({ path, mode: '100644', type: 'blob' })),
     })
   if (url.endsWith('/contents/' + manifest + '?ref=' + commit))
     return Response.json({
@@ -54,18 +58,27 @@ async function transport(url: string, init?: RequestInit) {
         '---\nname: refine\ndescription: refine a story\nconnectors: [github]\nlevels: [write]\n---\n',
       ).toString('base64'),
     })
+  if (url.endsWith('/contents/' + adoption + '?ref=' + commit))
+    return Response.json({
+      encoding: 'base64',
+      content: Buffer.from(
+        '## Project Management\n\n- ' + tracker + ' is adopted for project management.',
+      ).toString('base64'),
+    })
+  if (url.includes('/repos/o/r/issues/')) return issueResponse(url, init)
   if (url.endsWith('/agent_sessions')) {
     sessions.push(JSON.parse(String(init?.body)))
     return Response.json({ id: 'job-' + sessions.length })
   }
   if (url.endsWith('/input')) {
-    onInput?.()
     return Response.json({})
   }
   if (url.endsWith('/events'))
     return new Response(
       'data: {"type":"session.started"}\n' +
-        'data: {"type":"session.output","text":"done"}\n' +
+        'data: ' +
+        JSON.stringify({ type: 'session.output', text: output }) +
+        '\n' +
         'data: {"type":"session.completed"}\n',
     )
   throw new Error('Unexpected request ' + url)
@@ -75,7 +88,11 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.resetModules()
   replies.length = sessions.length = 0
-  onInput = undefined
+  output = 'done'
+  writeStatus = 200
+  tracker = 'GitHub Projects'
+  wrongIssue = false
+  patches.length = 0
   for (const [key, value] of Object.entries({
     SLACK_BOT_TOKEN: 'x',
     SLACK_APP_TOKEN: 'x',
@@ -88,6 +105,7 @@ beforeEach(async () => {
     LEARNN_TAG_ALLOWLIST: 'U1',
     LEARNN_TAG_ADMINS: 'U2',
     LEARNN_TAG_REPO: 'o/r',
+    GITHUB_ISSUES_WRITE_TOKEN: 'write-only-fixture',
     DB_PATH: ':memory:',
     SANDBOX_PROVIDER: 'managed-agents',
   }))
@@ -146,53 +164,59 @@ it('defers uncertain triage and refuses unknown skills without opening a session
   expect(replies).toHaveLength(2)
 })
 
-// The #29 writer records the target and body identity before forwarding the update.
-// Only the proxy-confirmed result supplies the issue link.
-function writerReceipt(state = 'succeeded', body = 'done', number = 7) {
-  const target = 'o/r#' + number
-  const hash = createHash('sha256')
-    .update('updateIssue:' + target + '::' + body)
-    .digest('hex')
-  db.prepare(
-    `INSERT INTO external_operations (connector, operation, idempotency_key, target, state, result)
-    VALUES ('github', 'updateIssue', ?, ?, ?, ?)`,
-  ).run(
-    'github:' + hash.slice(0, 32),
-    target,
-    state,
-    JSON.stringify({ number, url: 'https://github.com/o/r/issues/' + number }),
-  )
-}
-
-function installWriter() {
-  db.exec(`CREATE TABLE external_operations (id INTEGER PRIMARY KEY AUTOINCREMENT, connector TEXT,
-    operation TEXT, idempotency_key TEXT UNIQUE, target TEXT, state TEXT, result TEXT)`)
-}
+const proposal = JSON.stringify({ summary: 'ready for review', refinedBody: 'refined' })
 
 it('publishes the verified update in the originating workspace and counts the thread once', async () => {
-  installWriter()
   await say('status')
-  onInput = () => writerReceipt()
+  output = proposal
   await say('run refine: #7', 'E2', 'U2')
+  expect(patches).toEqual([
+    {
+      body: { body: 'refined' },
+      auth: 'Bearer write-only-fixture',
+      row: { target: 'o/r#7', state: 'pending' },
+    },
+  ])
   expect(readCollaborativeRefinements(db)).toBe(1)
   expect(replies.at(-1)?.text).toContain('https://github.com/o/r/issues/7')
+  expect(replies.at(-1)?.text).toContain('ready for review')
   expect(db.prepare('SELECT verified FROM manifests WHERE run_id = ?').pluck().get('job-1')).toBe(1)
-  onInput = () => writerReceipt('succeeded', 'done', 8)
+  expect(JSON.stringify(sessions)).not.toContain('write-only-fixture')
   await say('run refine: #8', 'E3', 'U2')
   expect(readCollaborativeRefinements(db)).toBe(1)
 })
 
 it('rejects stale, uncertain and unrelated tracker evidence for the same thread', async () => {
-  installWriter()
-  await say('status')
-  writerReceipt()
+  output = proposal
+  await say('run refine: #7')
   await say('run refine: #7', 'E2', 'U2')
-  onInput = () => writerReceipt('uncertain', 'done', 8)
+  writeStatus = 503
   await say('run refine: #8', 'E3', 'U2')
-  onInput = () => writerReceipt('succeeded', 'other body', 9)
+  writeStatus = 200
+  wrongIssue = true
   await say('run refine: #9', 'E4', 'U2')
+  expect(patches).toHaveLength(3)
   expect(readCollaborativeRefinements(db)).toBe(0)
-  expect(replies.map(r => r.text).join(' ')).not.toContain('github.com')
+  expect(
+    replies
+      .slice(1)
+      .map(r => r.text)
+      .join(' '),
+  ).not.toContain('github.com')
+  expect(db.prepare('SELECT state FROM external_operations ORDER BY id').pluck().all()).toEqual([
+    'succeeded',
+    'uncertain',
+    'uncertain',
+  ])
+})
+
+it('never treats plain output, an ambiguous target or a different tracker as a write request', async () => {
+  await say('run refine: #7')
+  output = proposal
+  await say('run refine: #7 and #8', 'E2')
+  tracker = 'Linear'
+  await say('run refine: #9', 'E3')
+  expect(patches).toEqual([])
 })
 
 it.each(['run refine: #7', 'fix the build'])(
@@ -215,3 +239,23 @@ it('denies cross-channel grants and an unavailable policy', async () => {
   expect(replies).toHaveLength(2)
   expect(sessions).toEqual([])
 })
+
+function issueResponse(url: string, init?: RequestInit) {
+  const number = Number(url.split('/').at(-1))
+  const issue = {
+    number,
+    html_url: 'https://github.com/o/r/issues/' + number,
+    state: 'open',
+    body: 'old',
+  }
+  if (init?.method !== 'PATCH') return Response.json(issue)
+  patches.push({
+    body: JSON.parse(String(init.body)),
+    auth: new Headers(init.headers).get('authorization'),
+    row: db.prepare('SELECT target, state FROM external_operations ORDER BY id DESC LIMIT 1').get(),
+  })
+  return Response.json(
+    { ...issue, body: 'refined', number: wrongIssue ? 99 : number },
+    { status: writeStatus },
+  )
+}
