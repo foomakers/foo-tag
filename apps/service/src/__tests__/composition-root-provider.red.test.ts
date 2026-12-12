@@ -264,6 +264,49 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     expect(h.replies).toContain(presentUnauthorizedCommand())
   })
 
+  it.each([false, true])(
+    'r9-23 keeps idle and reopening follow-ups in order with prior input %s',
+    async queued => {
+      const { dispatch, deps } = await boot()
+      const { jobs } = wired(deps)
+      const sdk = h.sdk!
+      h.callThrough = true
+      const first = dispatch(say('run refine: first', 'Ev-first'))
+      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+      if (queued) await dispatch(say('queued', 'Ev-queued'))
+      await dispatch(say('stop', 'Ev-stop'))
+      await first
+      await dispatch(say('resume', 'Ev-resume'))
+      h.replies.length = 0
+
+      await dispatch(say('idle', 'Ev-idle'))
+      await dispatch(say('idle', 'Ev-idle'))
+      await dispatch({ ...say('denied', 'Ev-denied'), userId: 'U_MALLORY' })
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const open = sdk.openSession.bind(sdk)
+      sdk.openSession = async definition => {
+        entered.resolve()
+        await release.promise
+        return open(definition)
+      }
+      const second = dispatch(say('run refine: next', 'Ev-next'))
+      await entered.promise
+      await dispatch(say('opening', 'Ev-opening'))
+      release.resolve()
+      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+      sdk.completeSession(jobs.get('700.1')!.jobId!)
+      await second
+
+      const inputs = [...(queued ? ['queued'] : []), 'idle', 'opening', 'next']
+      expect(h.replies).toEqual([
+        presentUnauthorizedCommand(),
+        inputs.map(input => `echo: ${input}`).join(''),
+      ])
+      expect(deps.pending?.listPending('C_LEARNN_TAG:700.1')).toEqual([])
+    },
+  )
+
   it('r9-16 keeps a disconnected live session stoppable if close fails', async () => {
     const { dispatch, deps } = await boot()
     const { jobs, execution } = wired(deps)
