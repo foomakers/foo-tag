@@ -175,11 +175,17 @@ export class NodeDockerRuntime implements DockerRuntime {
     if (!(databaseRelative === '..' || databaseRelative.startsWith('..' + sep))) {
       throw new Error('database is inside the mounted workspace')
     }
+    const identities = new Set<string>()
     for (const mount of spec.sockets) {
       const source = await realpath(mount.hostPath)
-      if (source.includes('docker.sock') || !(await stat(source)).isSocket()) {
+      const socket = await stat(source, { bigint: true })
+      if (source.includes('docker.sock') || !socket.isSocket()) {
         throw new Error(`invalid proxy socket at ${mount.hostPath}`)
       }
+      identities.add(`${socket.dev}:${socket.ino}`)
+    }
+    if (identities.size !== spec.sockets.length) {
+      throw new Error('credential and model proxies must use distinct sockets')
     }
     const sibling = await mkdtemp(join(dirname(workspace), '.isolation-'))
     try {
