@@ -396,3 +396,24 @@ describe('r8-13 sends input after resume', () => {
     expect(provider.startedChannels).toHaveLength(2)
   })
 })
+
+it('r8-14 revokes a conversation run after natural completion', async () => {
+  const { producer, provider, jobs, execution } = setup()
+  const opened = await openSandboxConversation(producer, request, targetFor('315.1'))
+  if (!opened.ok) throw new Error('open failed')
+  const run = jobs.get('315.1')!.activeRunId!
+  expect(await execution.isCapabilityValid(run)).toBe(true)
+  await provider.complete(opened.conversation.jobId)
+  await opened.conversation.done
+  expect(await execution.isCapabilityValid(run)).toBe(false)
+})
+
+it('r8-14 refuses input when the run no longer has a valid capability', async () => {
+  const { producer, pipeline, jobs, execution } = setup()
+  const opened = await openSandboxConversation(producer, request, targetFor('316.1'))
+  if (!opened.ok) throw new Error('open failed')
+  await execution.revokeCapability(jobs.get('316.1')!.activeRunId!)
+  expect((await opened.conversation.send('late')).ok).toBe(false)
+  await say(pipeline, '316.1', '<@U_BOT> stop')
+  await opened.conversation.done
+})

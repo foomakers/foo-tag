@@ -178,4 +178,23 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     expect(h.replies.at(-1)).toBe(presentStopConfirmed())
     await expect(h.sdk!.sendEvent(jobId, 'late')).rejects.toThrow('closed')
   })
+
+  it.each(['completeSession', 'failSession', 'dropSession'] as const)(
+    'r8-14 releases capability and grants on %s',
+    async end => {
+      const { dispatch, deps } = await boot()
+      const { jobs, execution } = wired(deps)
+      const revokeGrants = vi.spyOn(execution, 'revokeGrants')
+      h.callThrough = true
+      const running = dispatch(say('run refine: 28', 'Ev-terminal'))
+      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+      const { activeRunId, jobId } = jobs.get('700.1')!
+      expect(await execution.isCapabilityValid(activeRunId!)).toBe(true)
+      h.sdk![end](jobId!)
+      await running
+      expect(await execution.isCapabilityValid(activeRunId!)).toBe(false)
+      expect(revokeGrants).toHaveBeenCalledWith(activeRunId)
+      expect(jobs.get('700.1')).toMatchObject({ status: 'done', activeRunId: null })
+    },
+  )
 })
