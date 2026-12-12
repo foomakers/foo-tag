@@ -18,6 +18,7 @@ const head = 'https://api.github.com/repos/' + repo + '/commits/HEAD'
 export const create = 'POST ' + root
 export const stream = 'GET ' + root + '/' + session + '/events/stream'
 export const send = 'POST ' + root + '/' + session + '/events'
+const history = 'GET ' + root + '/' + session + '/events'
 export const prompt = 'edit the café guide'
 export const interrupt = { type: 'user.interrupt' }
 export const message = (text: string) => ({
@@ -42,6 +43,14 @@ afterEach(() => {
 })
 
 export type Options = {
+  headSha?: string
+  anonymous?: boolean
+  cloneToken?: string
+  history?: { id: string; type: string; processed_at: string }[]
+  pageSize?: number
+  historyFault?: { page: number; kind: 'forbidden' | 'invalid-json'; reached?: () => void }
+  onHandshake?: () => Promise<void>
+  duringHandshake?: boolean
   reject?: 'head' | 'create' | 'stream' | 'bodyless' | 'send' | 'race' | 'edit'
   selection?: 'global' | 'unrelated' | 'docker' | 'dockerGlobal' | 'dockerUnrelated'
   refuseInterrupt?: boolean
@@ -84,6 +93,12 @@ function eventStream() {
 const rejected = () => Response.json({}, { status: 400 })
 const jsonType = /^application\/json(?:;|$)/i
 
+const emptyStream = () =>
+  new Response(null, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  })
+
 function responder(options: Options, events: ReturnType<typeof eventStream>, early: string[]) {
   const id = options.id ?? session
   let ready = false
@@ -105,55 +120,117 @@ function responder(options: Options, events: ReturnType<typeof eventStream>, ear
     }
     return ready && options.reject !== 'send' ? Response.json({ data: [] }) : rejected()
   }
-  return async (route: string, raw: string) => {
+  async function subscribe() {
+    if (options.reject === 'stream') return rejected()
+    if (options.reject === 'bodyless') return emptyStream()
+    // The live stream has no replay. Sending while the handshake is pending loses events.
+    await new Promise(resolve => setImmediate(resolve))
+    await options.onHandshake?.()
+    ready = true
+    return new Response(events.body, { headers: { 'content-type': 'text/event-stream' } })
+  }
+  function respond(route: string, raw: string) {
     switch (route) {
       case 'GET ' + head:
         return options.reject === 'head'
           ? rejected()
-          : Response.json({ sha: mount.resources[0]!.checkout.sha })
+          : Response.json({ sha: options.headSha ?? mount.resources[0]!.checkout.sha })
       case create:
         return options.reject === 'create' ? rejected() : Response.json({ id })
       case stream:
-        if (options.reject === 'stream') return rejected()
-        if (options.reject === 'bodyless')
-          return new Response(null, {
-            status: 200,
-            headers: { 'content-type': 'text/event-stream' },
-          })
-        // The live stream has no replay. Sending while the handshake is pending loses events.
-        await new Promise(resolve => setImmediate(resolve))
-        ready = true
-        return new Response(events.body, { headers: { 'content-type': 'text/event-stream' } })
+        return subscribe()
       case send:
         return accept(raw)
       default:
         return Response.json({}, { status: 404 })
     }
   }
+  return { respond, list: (url: string) => historyPage(options, url, ready) }
 }
 
 export function transport(options: Options) {
   const calls: { route: string; body: unknown; headers: Headers }[] = []
+  // Keep history reads separate from the create / subscribe / send sequence.
+  const reads: typeof calls = []
   const events = eventStream()
   const early: string[] = []
-  const respond = responder(options, events, early)
+  const { respond, list } = responder(options, events, early)
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     const route = request.method + ' ' + request.url
     const raw = await request.text()
-    calls.push({ route, body: raw ? JSON.parse(raw) : undefined, headers: request.headers })
+    const call = { route, body: raw ? JSON.parse(raw) : undefined, headers: request.headers }
+    if (route.split('?')[0] === history && calls.some(c => c.route === create)) {
+      reads.push(call)
+      return list(request.url)
+    }
+    calls.push(call)
     if (request.method === 'POST' && !jsonType.test(request.headers.get('content-type') ?? ''))
       return Response.json({}, { status: 415 })
     return respond(route, raw)
   })
   return {
     calls,
+    reads,
     early,
     ...events,
     refuseInput: () => {
       options.reject = 'send'
     },
   }
+}
+
+function historyPage(options: Options, url: string, ready: boolean) {
+  const params = new URL(url).searchParams
+  const types = [...params.getAll('types[]'), ...params.getAll('types')]
+  const past = options.duringHandshake && !ready ? [] : (options.history ?? [])
+  const matches = past.filter(
+    e => (!types.length || types.includes(e.type)) && inWindow(params, Date.parse(e.processed_at)),
+  )
+  if (params.get('order') === 'desc') matches.reverse()
+  return pageResponse(options, params, matches)
+}
+
+function inWindow(params: URLSearchParams, time: number) {
+  for (const [key, value] of params) {
+    const bound = Date.parse(value)
+    if (key === 'created_at[gt]' && !(time > bound)) return false
+    if (key === 'created_at[gte]' && !(time >= bound)) return false
+    if (key === 'created_at[lt]' && !(time < bound)) return false
+    if (key === 'created_at[lte]' && !(time <= bound)) return false
+  }
+  return true
+}
+
+function historyError(kind: string) {
+  if (kind === 'forbidden') return Response.json({}, { status: 403 })
+  return new Response('{bad', { headers: { 'content-type': 'application/json' } })
+}
+
+function pageOffset(matches: NonNullable<Options['history']>, cursor: string | null) {
+  if (cursor === null) return 0
+  const offset = matches.findIndex(e => 'after-' + e.id === cursor) + 1
+  return offset && matches[offset] ? offset : -1
+}
+
+function pageResponse(
+  options: Options,
+  params: URLSearchParams,
+  matches: NonNullable<Options['history']>,
+) {
+  const limit = Math.min(options.pageSize ?? 100, Number(params.get('limit') ?? 100))
+  const offset = pageOffset(matches, params.get('page'))
+  if (!Number.isInteger(limit) || limit < 1) return rejected()
+  if (offset < 0) return rejected()
+  if (options.historyFault?.page === 1 + offset / limit) {
+    options.historyFault.reached?.()
+    return historyError(options.historyFault.kind)
+  }
+  const end = offset + limit
+  return Response.json({
+    data: matches.slice(offset, end),
+    next_page: end < matches.length ? 'after-' + matches[end - 1]!.id : null,
+  })
 }
 
 type Payload = { text: string; blocks: { text: { text: string } }[] }
@@ -189,6 +266,7 @@ function feedback(options: Options) {
     state,
     anchored,
     postMessage,
+    update,
     slackError,
   }
 }
@@ -205,6 +283,8 @@ function configure(options: Options) {
   const [provider, overrides] = providers[options.selection ?? 'managed']
   vi.stubEnv('SANDBOX_PROVIDER', provider)
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify(overrides))
+  vi.stubEnv('GITHUB_TOKEN', options.anonymous ? undefined : config.github.token)
+  vi.stubEnv('ANTHROPIC_GITHUB_READ_TOKEN', options.cloneToken)
   vi.stubEnv('ANTHROPIC_AGENT_ID', mount.agent)
   vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', mount.environment_id)
   if (options.missing) vi.stubEnv(options.missing, undefined)
@@ -214,7 +294,9 @@ export function begin(options: Options = {}) {
   configure(options)
   const http = transport(options)
   const slack = feedback(options)
-  const provider = vi.fn(configuredProvider(config))
+  const provider = vi.fn(
+    configuredProvider(options.anonymous ? makeTestConfig({ github: {} }) : config),
+  )
   function result() {
     const resolved = provider.mock.results[0]!
     if (resolved.type !== 'return') throw new Error('No provider')
@@ -230,7 +312,7 @@ export function begin(options: Options = {}) {
   function checkWire() {
     expect(http.early).toEqual([])
     expect(routes()[0]).toBe('GET ' + head)
-    for (const { headers, body, route } of http.calls.slice(1)) {
+    for (const { headers, body, route } of [...http.calls.slice(1), ...http.reads]) {
       if (route.startsWith('POST ')) expect(headers.get('content-type')).toMatch(jsonType)
       expect(headers.get('anthropic-beta')).toBe('managed-agents-2026-04-01')
       expect(headers.get('anthropic-version')).toBe('2023-06-01')
