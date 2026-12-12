@@ -1,7 +1,10 @@
-import { tableColumns, type Db } from '@learnn/shared'
+import { tableColumns, type Db, type Logger } from '@learnn/shared'
 
 export class PilotActivity {
-  constructor(private readonly db: Db) {
+  constructor(
+    private readonly db: Db,
+    private readonly logger?: Logger,
+  ) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS pilot_jobs (job_id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS pilot_skills (repo TEXT NOT NULL, skill TEXT NOT NULL, PRIMARY KEY(repo, skill));
@@ -19,11 +22,25 @@ export class PilotActivity {
   }
 
   mention(eventId: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO pilot_mentions VALUES (?)').run(eventId)
+    this.insert('INSERT OR IGNORE INTO pilot_mentions (event_id) VALUES (?)', eventId)
   }
 
   answered(eventId: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO pilot_answers VALUES (?)').run(eventId)
+    this.insert(
+      'INSERT OR IGNORE INTO pilot_answers (event_id) SELECT event_id FROM pilot_mentions WHERE event_id = ?',
+      eventId,
+    )
+  }
+
+  private insert(sql: string, ...values: string[]): void {
+    try {
+      this.db.prepare(sql).run(...values)
+    } catch {
+      this.logger?.warn(
+        { event: 'pilot.activity.unavailable' },
+        'pilot activity could not be recorded',
+      )
+    }
   }
 }
 

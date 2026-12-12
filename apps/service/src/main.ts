@@ -198,7 +198,7 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
-  const activity = new PilotActivity(db)
+  const activity = new PilotActivity(db, logger)
   const timings = new SessionTimings(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const { connectors, backlogFor, startRecovery } = wireConnectors(config, db, logger, activity)

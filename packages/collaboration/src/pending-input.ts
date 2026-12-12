@@ -21,14 +21,18 @@ export class SqlitePendingInputs implements PendingInputs {
   }
 
   append(jobId: string, text: string, participant?: ThreadParticipant): void {
-    this.db.transaction(() => {
-      this.db.prepare('INSERT INTO pending_inputs (job_id, text) VALUES (?, ?)').run(jobId, text)
-      if (participant?.userId) {
-        this.db
-          .prepare('INSERT OR IGNORE INTO queued_participants VALUES (?, ?, ?, ?)')
-          .run(participant.teamId, participant.channelId, participant.threadTs, participant.userId)
-      }
-    })()
+    this.db.prepare('INSERT INTO pending_inputs (job_id, text) VALUES (?, ?)').run(jobId, text)
+    if (!participant?.userId) return
+    try {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO queued_participants
+          (team_id, channel_id, thread_ts, author_id) VALUES (?, ?, ?, ?)`,
+        )
+        .run(participant.teamId, participant.channelId, participant.threadTs, participant.userId)
+    } catch {
+      // Participant telemetry is optional. The queued input must survive its failure.
+    }
   }
 
   listPending(jobId: string): string[] {
