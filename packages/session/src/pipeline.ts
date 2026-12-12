@@ -108,6 +108,10 @@ const sentBefore = (a: { eventTs?: string; eventId: string }, conv: Conversation
 const tagged = (authorId: string | undefined, text: string): string =>
   authorId === undefined || authorId === '' ? text : `<@${authorId}>: ${text}`
 
+function ignoredText(text: string, botUserId: string): boolean {
+  return isNote(text, botUserId) || isThreadControl(stripMention(text, botUserId))
+}
+
 /** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
 function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
   const prior = deps.inputs
@@ -117,7 +121,7 @@ function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: stri
       limit: Number.MAX_SAFE_INTEGER,
       excludeRevoked: true,
     })
-    .filter(i => sentBefore(i, conv))
+    .filter(i => sentBefore(i, conv) && !ignoredText(i.text, deps.config.slack.botUserId))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
   if (prior.length === 0) return prompt
@@ -215,9 +219,8 @@ export async function handleMention(
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
   const { botUserId } = deps.config.slack
-  if (isFromBotOrSelf(event, botUserId) || isNote(event.text, botUserId)) return
+  if (isFromBotOrSelf(event, botUserId) || ignoredText(event.text, botUserId)) return
   const prompt = stripMention(event.text, botUserId)
-  if (isThreadControl(prompt)) return
   const threadTs = replyThreadTs(event)
   const registered = deps.inputs.register({
     teamId: event.teamId,
@@ -279,6 +282,10 @@ async function deliver(deps: MentionPipelineDeps, event: SlackMessageEvent): Pro
   let consumed: string | false | undefined
   const claim = () => (consumed ??= deps.inputs.consumeText(event) ?? false)
   const { botUserId } = deps.config.slack
+  if (ignoredText(live.text, botUserId)) {
+    deps.inputs.remove({ ...event, threadTs, messageTs: event.ts })
+    return
+  }
   const prompt = stripMention(live.text, botUserId)
   const command = authorizedCommand(prompt, event, botUserId)
   if (command) {
@@ -339,6 +346,21 @@ async function processMention(
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }
 
+function applyEdit(deps: MentionPipelineDeps, key: SlackMessageChange) {
+  const { channelId, messageTs, text = '' } = key
+  const { botUserId } = deps.config.slack
+  // Bulk queues have no per-message dispatch. Withdraw only an accepted revision.
+  if (deps.pending?.edit(channelId, messageTs, stripMention(text, botUserId), key) === 'replaced') {
+    if (ignoredText(text, botUserId)) deps.pending.remove(channelId, messageTs, key)
+    return 'replaced'
+  }
+  const outcome = deps.inputs.edit(key, text)
+  if (outcome === 'replaced' && deps.pending && !deps.runs && ignoredText(text, botUserId)) {
+    deps.inputs.remove(key)
+  }
+  return outcome
+}
+
 /**
  * Apply a user's edit/deletion of an earlier message to its registered input:
  * pending inputs change or vanish, acted-on ones stay immutable (edit → notice,
@@ -350,24 +372,13 @@ export async function handleMessageChange(
 ): Promise<void> {
   if (!isBoundChannel(deps.config, change.channelId)) return
   const { channelId, messageTs } = change
-  if (deps.pending !== undefined) {
-    const queued =
-      change.kind === 'deleted'
-        ? deps.pending.remove(channelId, messageTs, change) === 'removed'
-        : deps.pending.edit(
-            channelId,
-            messageTs,
-            stripMention(change.text ?? '', deps.config.slack.botUserId),
-            change,
-          ) === 'replaced'
-    if (queued) return
-  }
   if (change.kind === 'deleted') {
+    if (deps.pending?.remove(channelId, messageTs, change) === 'removed') return
     deps.inputs.remove(change)
     return
   }
   const threadTs = change.threadTs ?? messageTs
-  if (deps.inputs.edit({ ...change, threadTs }, change.text ?? '') !== 'acted-on') return
+  if (applyEdit(deps, { ...change, threadTs }) !== 'acted-on') return
   await deps.publisher.publishInThread({
     channelId,
     threadTs,
