@@ -65,6 +65,24 @@ export class BoltSlackPublisher implements SlackPublisher {
   }
 }
 
+class BoltProgress {
+  constructor(private readonly app: App) {}
+
+  async open(target: Omit<ThreadReply, 'text'>, text: string): Promise<string> {
+    const result = await this.app.client.chat.postMessage({
+      channel: target.channelId,
+      thread_ts: target.threadTs,
+      text,
+    })
+    if (!result.ts) throw new Error('Missing Slack progress timestamp')
+    return result.ts
+  }
+
+  async update(target: Omit<ThreadReply, 'text'>, ts: string, text: string): Promise<void> {
+    await this.app.client.chat.update({ channel: target.channelId, ts, text })
+  }
+}
+
 export interface SlackTransportDeps {
   config: AppConfig
   rawEvents: RawEventStore
@@ -82,7 +100,11 @@ export interface SlackTransportDeps {
  * the event_id-keyed dedup and produced two replies. Non-mention messages need
  * no handler (AC-2), so `app.message` is intentionally not wired.
  */
-export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher: SlackPublisher } {
+export function createSlackApp(deps: SlackTransportDeps): {
+  app: App
+  publisher: SlackPublisher
+  progress: BoltProgress
+} {
   const app = new App({
     token: deps.config.slack.botToken,
     appToken: deps.config.slack.appToken,
@@ -99,5 +121,5 @@ export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher:
     )
   }
   app.event('app_mention', onEvent)
-  return { app, publisher: new BoltSlackPublisher(app) }
+  return { app, publisher: new BoltSlackPublisher(app), progress: new BoltProgress(app) }
 }

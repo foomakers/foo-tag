@@ -9,7 +9,14 @@
  * Name collisions across skill dirs are an ambiguity: every skill sharing the
  * contested name is excluded with one error, so nothing runs for that name.
  */
-import { loadCloneSkills, type CloneSkillReader, type RawSkill } from './skill-loader.js'
+import type { RepoRef, RestGitHubReadApi } from '@learnn/connectors'
+import {
+  DEFAULT_SKILL_ROOTS,
+  SKILL_MANIFEST,
+  loadCloneSkills,
+  type CloneSkillReader,
+  type RawSkill,
+} from './skill-loader.js'
 
 /** The validated frontmatter of a runnable skill. */
 export interface SkillFrontmatter {
@@ -197,4 +204,32 @@ function unquote(value: string): string {
 function toStringList(value: string | string[] | undefined): string[] {
   if (value === undefined) return []
   return Array.isArray(value) ? value.filter(item => item !== '') : value === '' ? [] : [value]
+}
+
+/** Validate the manifests from exactly the tree that will be mounted in the sandbox. */
+export async function repositorySkills(
+  github: Pick<RestGitHubReadApi, 'getRemoteHead' | 'listFiles' | 'readFile'>,
+  repo: RepoRef,
+) {
+  const head = await github.getRemoteHead(repo)
+  if (!head.ok) throw new Error('Repository revision unavailable')
+  const commit = head.value
+  const files = await github.listFiles(repo, commit)
+  if (!files.ok) throw new Error('Repository tree unavailable')
+  const manifests: RawSkill[] = []
+  for (const path of files.value) {
+    const [parent, folder, dir, file, extra] = path.split('/')
+    const root = `${parent}/${folder}`
+    if (
+      !DEFAULT_SKILL_ROOTS.includes(root) ||
+      !dir ||
+      file !== SKILL_MANIFEST ||
+      extra !== undefined
+    )
+      continue
+    const content = await github.readFile(repo, path, commit)
+    if (!content.ok) throw new Error('Repository skill unavailable')
+    manifests.push({ dir, root, path, manifest: content.value })
+  }
+  return { commit, skills: validateSkills(manifests) }
 }

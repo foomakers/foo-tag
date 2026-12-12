@@ -17,6 +17,7 @@ export type ConnectorRead<T> =
 /** The explicit read-only GitHub operations the connector is allowed to perform. */
 export const GITHUB_READ_OPERATIONS = [
   'getRemoteHead',
+  'listFiles',
   'readFile',
   'listIssues',
   'getIssue',

@@ -82,6 +82,7 @@ export {
 } from './repository-workspace/skill-loader.js'
 export {
   loadSkills,
+  repositorySkills,
   validateSkills,
   type Skill,
   type SkillFrontmatter,

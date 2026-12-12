@@ -28,6 +28,8 @@ import {
   SessionTimings,
 } from '@learnn/session'
 
+import { prepareSandbox } from './sandbox.js'
+
 const RECOVERY_INTERVAL_MS = 60_000
 
 type Refs = { publisher?: SlackPublisher; thread?: { channelId: string; threadTs: string } }
@@ -159,7 +161,6 @@ export async function main(): Promise<void> {
   const db = openDb(config.dbPath)
   const activity = new PilotActivity(db)
   const timings = new SessionTimings(db)
-  const inputs = new SqliteInputStore(db)
   const rawEvents = new SqliteRawEventStore(db)
   const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
   const backlog = new RestGitHubBacklogApi(
@@ -168,6 +169,9 @@ export async function main(): Promise<void> {
 
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
 
+  const prepare = prepareSandbox(config)
+  const inputs = new SqliteInputStore(db)
+  const mention = { config, inputs, timings, activity, anthropic, logger, connectors }
   const refs: Refs = {}
   const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
   const dispatch = async (event: SlackMessageEvent): Promise<void> => {
@@ -175,15 +179,10 @@ export async function main(): Promise<void> {
     refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
     await handleMention(
       {
-        config,
-        inputs,
-        timings,
-        activity,
-        anthropic,
+        ...mention,
         publisher: refs.publisher,
         backlog: resilientApi,
-        logger,
-        connectors,
+        sandbox: { prepare, progress: slack.progress },
       },
       event,
     )

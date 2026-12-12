@@ -1,3 +1,5 @@
+import type { SandboxProvider, SkillSet } from '@learnn/execution'
+import { openSandboxConversation } from './sandbox-conversation.js'
 import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 import type { AppConfig, Logger } from '@learnn/shared'
@@ -14,6 +16,7 @@ import {
   presentSkillList,
   presentSkillUnavailable,
   type InputStore,
+  type ProgressSink,
 } from '@learnn/collaboration'
 import {
   isNote,
@@ -24,7 +27,12 @@ import {
 } from '@learnn/slack'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { readBacklogAnswer, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
-import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
+import {
+  SandboxSkillExecutor,
+  handleSkillCommand,
+  postStatus,
+  type SkillCommandDeps,
+} from './skills/dispatch.js'
 import { generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
@@ -37,7 +45,10 @@ export interface MentionPipelineDeps {
   logger: Logger
   timings?: SessionTimings
   activity?: PilotActivity
-  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
+  sandbox?: {
+    prepare(): Promise<{ provider: SandboxProvider; skills: SkillSet }>
+    progress: ProgressSink
+  }
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
@@ -142,6 +153,31 @@ async function replyFor(
   }
 }
 
+async function prepareSandbox(deps: MentionPipelineDeps) {
+  try {
+    return await deps.sandbox?.prepare()
+  } catch {
+    deps.logger.warn(
+      { event: 'sandbox.unavailable' },
+      'sandbox configuration or repository unavailable',
+    )
+    return undefined
+  }
+}
+
+async function resolveCommands(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  prompt: string,
+) {
+  if (deps.commands) return deps.commands
+  const command = parseSkillCommand(prompt)
+  if (!event.userId || !command || command.kind === 'status') return undefined
+  const sandbox = await prepareSandbox(deps)
+  if (!sandbox) return undefined
+  return { skills: sandbox.skills, executor: new SandboxSkillExecutor(sandbox.provider) }
+}
+
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
@@ -155,11 +191,12 @@ async function routeCommand(
     repo: deps.config.channel.repo,
     registered: true,
   }
-  if (deps.commands !== undefined) {
+  const commands = await resolveCommands(deps, event, prompt)
+  if (commands) {
     return handleSkillCommand(
       {
         ...(deps.connectors ? { connectorState: deps.connectors.state } : {}),
-        ...deps.commands,
+        ...commands,
         timings: deps.timings,
         activity: deps.activity,
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
@@ -195,8 +232,7 @@ async function routeCommand(
 /**
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
- * answer path or a "sandbox needed" deferral. No external write, no sandbox is
- * ever created here (AC-4); deterministic commands bypass triage (AC-3).
+ * answer path, configured sandbox or deferral. Deterministic commands bypass triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -289,7 +325,26 @@ async function postTriagedReply(
     if (answer !== null) deps.activity?.answered(event.eventId)
     return
   }
+  if (
+    outcome.kind === 'sandbox-needed' &&
+    !outcome.deferOnly &&
+    (await runSandbox(deps, event, prompt))
+  )
+    return
   const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+}
+
+async function runSandbox(deps: MentionPipelineDeps, event: SlackMessageEvent, prompt: string) {
+  if (!event.userId || !deps.sandbox) return false
+  const sandbox = await prepareSandbox(deps)
+  if (!sandbox) return false
+  const opened = await openSandboxConversation(
+    { ...deps, provider: sandbox.provider, progress: deps.sandbox.progress },
+    { channelId: event.channelId, repo: deps.config.channel.repo, prompt },
+    { channelId: event.channelId, threadTs: replyThreadTs(event) },
+  )
+  if (opened.ok) await opened.conversation.done
+  return true
 }
