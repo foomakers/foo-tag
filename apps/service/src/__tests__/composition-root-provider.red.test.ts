@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { makeMentionEvent } from '@learnn/slack/test-utils'
-import { presentStopConfirmed } from '@learnn/collaboration'
+import { presentStopConfirmed, presentUnauthorizedCommand } from '@learnn/collaboration'
 import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
 import type { RunCapability } from '@learnn/execution'
 import { type MentionPipelineDeps } from '@learnn/session'
@@ -177,6 +177,20 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     expect(jobs.get('700.1')?.blocks).toContain('manual_stop')
     expect(h.replies.at(-1)).toBe(presentStopConfirmed())
     await expect(h.sdk!.sendEvent(jobId, 'late')).rejects.toThrow('closed')
+  })
+
+  it('r9-17 refuses an unlisted sender before recording or dispatching a skill', async () => {
+    const { dispatch, deps } = await boot()
+    const register = vi.spyOn(deps.inputs, 'register')
+    const run = vi.spyOn(deps.commands!.executor, 'run').mockResolvedValue({
+      status: 'completed',
+      output: 'ran',
+    })
+    h.callThrough = true
+    await dispatch({ ...say('RUN refine: <@U_ALICE>', 'Ev-denied'), userId: 'U_MALLORY' })
+    expect(register).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    expect(h.replies).toEqual([presentUnauthorizedCommand()])
   })
 
   it('r9-16 keeps a disconnected live session stoppable if close fails', async () => {
