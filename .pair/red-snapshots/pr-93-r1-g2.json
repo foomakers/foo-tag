@@ -1,0 +1,236 @@
+{
+  "$meta": {
+    "pr": "93",
+    "phase": "r1-g2",
+    "base": "1977146d411e5e364fa1a533523c81230c382959",
+    "trailer": "Pair-RED-Snapshot: pr=93; phase=r1-g2; base=1977146d411e5e364fa1a533523c81230c382959; manifest=.pair/red-snapshots/pr-93-r1-g2.json",
+    "artifacts": [
+      "apps/service/src/__tests__/sandbox-honesty.test.ts",
+      "apps/service/src/__tests__/sandbox-honesty-control.test.ts",
+      "apps/service/src/__tests__/sandbox-honesty-fixture.ts"
+    ]
+  },
+  "status": "red",
+  "mode": "repair",
+  "inputHead": "1977146d411e5e364fa1a533523c81230c382959",
+  "sourceOfTruth": "Story 19 AC2–3 and status honesty, r0-2. Visible agent claims must be withheld or marked provisional until verified delivery. Service completion follows the publication ledger.",
+  "inventory": [
+    {
+      "id": "r0-2",
+      "producer": "openSandboxConversation → streamToProgress / stopAfterProgressFailure and publishCompletedRun → buildFinalResult / publishFinalResult",
+      "inputs": [
+        "chunks, job outcome, startup and publisher presence",
+        "save, read-back, Slack and ledger outcomes"
+      ],
+      "representations": [
+        "CoalescedProgress append/replace/note",
+        "escaped Slack fallback and section",
+        "SQLite manifests, operations and published_results"
+      ],
+      "consumers": [
+        "chat.postMessage and chat.update on one thread anchor",
+        "Slack readers"
+      ],
+      "classes": [
+        "Empty, partial, split, repeated, self-labelled and whitespace-wrapped arbitrary claims",
+        "Single-line and multiline raw or escaped overflow at 3000 and 40000",
+        "failed, stopped, dropped, refused or deleted preview",
+        "Insert refusal, mismatch, rejected or deleted result, replay, ledger refusal, refused or deleted receipt, success"
+      ],
+      "interactions": [
+        "startup × publisher",
+        "claim × clipping × terminal outcome in both fields",
+        "Delivery × verification × ledger order × startup-dependent recovery and last visible fields"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "SandboxConversation",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/sandbox-conversation.ts",
+      "apps/service/src/sandbox-result.ts"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "H1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "Direct, repeated and self-labelled claims across both limits then failure",
+      "oracle": "Subtract the longest visible escaped agent suffix in each field before testing service labels",
+      "expected": "Withhold or independently qualify the claim. Show interruption.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Split Done! then stopped",
+      "oracle": "Chunk edits and last stop notice",
+      "expected": "No bare claim during streaming or beside the stop.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H3",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Split, single-line and multiline claims × raw and escaped overflow × failure, stop, save refusal, mismatch, rejection, deletion, replay and success",
+      "oracle": "Check every fallback (40000) and section (3000) independently of claim vocabulary or complete lines",
+      "expected": "Qualify surviving claims through verified delivery. Preserve the result tail and separate post-ledger receipt.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H4",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Short, wrapped and clipped claims × startup or none × first or later refusal, deletion, stream drop, ledger refusal, receipt refusal or deletion",
+      "oracle": "Compare attempted and delivered fields, final visible edit, provider stop and SQLite state",
+      "expected": "No bare claim even without recovery. Exceptions stop once. Receipt refusal and deletion retain publication. Deletion ends edits.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H5",
+      "kind": "boundary",
+      "baseline": "red",
+      "condition": "Startup present or absent × publisher present or absent",
+      "oracle": "First post and subsequent edits against stream and SQLite state",
+      "expected": "Only a publisher can announce completion after recording delivery.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H6",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Insert refused or persisted manifest corrupted before read-back",
+      "oracle": "Manifest, save audit and exact Slack error",
+      "expected": "Absent or unverified manifest respectively. One failed save, no result, ledger or completion.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H7",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Verified edit rejected or deleted",
+      "oracle": "Attempted payload versus delivered sequence",
+      "expected": "One verified result attempt, no publication. Only the failure notice follows rejection. Deletion ends edits.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H8",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Seeded publication with streaming replay",
+      "oracle": "Insert attempts, operations and provider phase per write",
+      "expected": "Only startup and honest previews. No save, ledger rewrite, result or receipt.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "H9",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "Split or whitespace-wrapped arbitrary claims through verification, ledger refusal and completion",
+      "oracle": "Compare both fields with the trimmed escaped summary and check the receipt independently against ledger snapshots",
+      "expected": "Preserve and qualify the normalized summary until publication. Only then append a distinct completion receipt.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    },
+    {
+      "id": "K1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Neutral chunks with empty output between",
+      "oracle": "SQLite at each Slack write",
+      "expected": "Coalesced output precedes verified result, then ledger-backed success.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty-control.test.ts"
+    },
+    {
+      "id": "K2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "Empty completion, empty or partial failure and stop",
+      "oracle": "Anchor, both fields and SQLite write order",
+      "expected": "Skip empty chunks. Verify empty summary before receipt or retain partial output with explicit non-success.",
+      "covers": [
+        "r0-2"
+      ],
+      "file": "apps/service/src/__tests__/sandbox-honesty-control.test.ts"
+    }
+  ],
+  "redTests": [
+    {
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:5c6e8f8afa133286b9d912042520275a57eddcec39e98b1c6baf85cd53f307a6",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/sandbox-honesty.test.ts",
+      "observed": "Exit 1. Tests 38 failed (38). H1–H9 unqualified agent claim, expected false to be true. H1/H3 fallback terminal false/false: xxxxxxxxxx\nDraft saved.\nRun complete.\n\nThe sandbox session was interrupted before it finished. I haven't resumed it — that's coming in a later update. H3 clipped single line: xxxxxxxxxxxxxxx Mission accomplished! H4 terminal true/true: Draft saved.\nRun complete.\n\nSandbox progress was interrupted. H9 fallback and section terminal true/false: Mission accomplished!"
+    },
+    {
+      "file": "apps/service/src/__tests__/sandbox-honesty-control.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:997c0d95c1f2c3fb3402f8fcf1d61f88059344b8b368256430658b8b4a2c6052",
+      "command": "pnpm --dir apps/service exec vitest run src/__tests__/sandbox-honesty-control.test.ts",
+      "observed": "Exit 0. Tests 6 passed (6)."
+    },
+    {
+      "file": "apps/service/src/__tests__/sandbox-honesty-fixture.ts",
+      "kind": "fixture",
+      "baseline": "red",
+      "sha256": "sha256:1ffc0cb22598f56901946bbefcddb5248bf1c7e2cae2f674a78200b234a113c3",
+      "consumedBy": "apps/service/src/__tests__/sandbox-honesty.test.ts"
+    }
+  ],
+  "testExempt": false,
+  "reconciled": [
+    {
+      "file": "apps/service/src/__tests__/sandbox-honesty.test.ts",
+      "sha256": "sha256:5e1ffc7b2d346ae32be911d6823ad8e231041022ca9738f08ae4825457ec8cde"
+    },
+    {
+      "file": "apps/service/src/__tests__/sandbox-honesty-control.test.ts",
+      "sha256": "sha256:997c0d95c1f2c3fb3402f8fcf1d61f88059344b8b368256430658b8b4a2c6052"
+    },
+    {
+      "file": "apps/service/src/__tests__/sandbox-honesty-fixture.ts",
+      "sha256": "sha256:62a9597ca9af9152560ade5cd671ced88b1da2e2a3e188dac33b68b7c0625d3f"
+    }
+  ],
+  "preserved": [],
+  "changedRows": [
+    "H1",
+    "H3",
+    "H4",
+    "H9"
+  ]
+}
