@@ -21,6 +21,42 @@ it('injects the service key at the SDK transport and returns the open SSE stream
   await response.body?.cancel()
 })
 
+it.each(['cancel', 'error'])(
+  'charges the final delta before lease release on %s without message_stop',
+  async end => {
+    const stream = new TransformStream<Uint8Array, Uint8Array>()
+    const writer = stream.writable.getWriter()
+    const response = new Response(stream.readable, {
+      headers: { 'content-type': 'text/event-stream' },
+    })
+    const events: unknown[] = []
+    const released = Promise.withResolvers<void>()
+    const reader = trackUsage(
+      response,
+      usage => events.push(usage),
+      () => {
+        events.push('released')
+        released.resolve()
+      },
+    ).body!.getReader()
+    const chunk = Buffer.from(
+      'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}\n\n' +
+        'data: {"type":"message_delta","delta":{"stop_reason":null},"usage":{"output_tokens":2}}\n\n' +
+        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}\n\n',
+    )
+    const read = reader.read()
+    await writer.write(chunk)
+    expect((await read).value).toEqual(chunk)
+    if (end === 'cancel') await reader.cancel()
+    else {
+      await writer.abort(new Error('interrupted'))
+      await expect(reader.read()).rejects.toThrow('interrupted')
+    }
+    await released.promise
+    expect(events).toEqual([{ inputTokens: 10, outputTokens: 5 }, 'released'])
+  },
+)
+
 it.each(['cancel', 'error', 'eof'])(
   'records usage once before relaying message_stop even on %s',
   async end => {
