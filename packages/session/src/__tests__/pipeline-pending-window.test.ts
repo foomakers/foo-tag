@@ -176,6 +176,33 @@ it('uses the edit made while the attachment notice is being published', async ()
   expect(delivery()).toMatchObject({ text: '<@U_BOT> edited', prior_text: event.text })
 })
 
+it.each(['// humans only', '<@U_BOT> // private', 'stop', '<@U_BOT> RESUME'])(
+  'keeps a queued edit to "%s" out of triage, answers and later context',
+  async text => {
+    const { deps, pending, anthropic } = setup()
+    deps.runs = new ThreadRuns(pending)
+    const threadTs = '10.000001'
+    const run = handleMention(
+      deps,
+      makeMentionEvent({ eventId: 'root', ts: threadTs, text: 'first' }),
+    )
+    const queued = handleMention(
+      deps,
+      makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
+    )
+    await handleMessageChange(deps, change({ text }))
+    await Promise.all([run, queued])
+    await handleMention(
+      deps,
+      makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs, text: 'last' }),
+    )
+    expect(anthropic.prompts).toHaveLength(4)
+    expect(anthropic.prompts.at(-1)).toContain('first')
+    expect(anthropic.prompts.join('\n')).not.toContain(text.replace('<@U_BOT> ', ''))
+    expect(deps.inputs.pendingCount('C_LEARNN_TAG', threadTs)).toBe(0)
+  },
+)
+
 it.each(['composeNextRunInput', 'ThreadRuns'])(
   '%s keeps the consumed reply for late edit notices and revocation',
   async path => {
@@ -254,6 +281,12 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
       path === 'registered' ? delivery : () => db.prepare('SELECT * FROM pending_inputs').get()
     return { deps, pending, publisher, row }
   }
+
+  it('omits a reply edited into a human note from the next run', async () => {
+    const { deps, pending } = await queued()
+    await handleMessageChange(deps, change({ text: '<@U_BOT> // humans only' }))
+    expect(composeNextRunInput({ pending }, 'J1')).toEqual([])
+  })
 
   it('ignores a delayed older revision without changing the audit, then accepts a newer empty edit', async () => {
     const { deps, pending, publisher, row } = await queued()
