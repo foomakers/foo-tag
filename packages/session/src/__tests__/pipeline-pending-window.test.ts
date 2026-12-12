@@ -92,21 +92,29 @@ function setup() {
   return { deps, pending, publisher, ingest, register, texts, delivery, anthropic, db }
 }
 
-async function runCommand(duringStart?: SlackMessageChange['kind']) {
+async function runCommand(
+  duringStart?: SlackMessageChange['kind'],
+  replacement = '<@U_BOT> run refine: story 14',
+) {
   const { deps, delivery, publisher } = setup()
   const text = '<@U_BOT> run refine: story 13'
   let atDelivery: ReturnType<typeof delivery>
   const sent: string[] = []
+  const starts: string[] = []
+  const stopped: string[] = []
   class Sandbox extends InMemoryFakeSandboxProvider {
     override async startJob(request: StartJobRequest) {
       expect(delivery()).toMatchObject({ consumed_at: null })
-      if (duringStart) {
-        await handleMessageChange(
-          deps,
-          change({ kind: duringStart, text: '<@U_BOT> run refine: story 14' }),
-        )
+      starts.push(request.prompt)
+      if (duringStart && starts.length === 1) {
+        await handleMessageChange(deps, change({ kind: duringStart, text: replacement }))
       }
       return super.startJob(request)
+    }
+    override async stop(jobId: string) {
+      if (delivery()) expect.soft(delivery()).toMatchObject({ consumed_at: null })
+      stopped.push(jobId)
+      await super.stop(jobId)
     }
     override async sendInput(jobId: string, input: string) {
       sent.push(input)
@@ -117,7 +125,10 @@ async function runCommand(duringStart?: SlackMessageChange['kind']) {
     }
   }
   const reader = new InMemoryCloneSkillReader({
-    '.agents/skills': { refine: '---\nname: refine\ndescription: refine a story\n---\nbody' },
+    '.agents/skills': {
+      refine: '---\nname: refine\ndescription: refine a story\n---\nbody',
+      revise: '---\nname: revise\ndescription: revise a story\n---\nbody',
+    },
   })
   const sandbox = new Sandbox()
   deps.commands = {
@@ -128,21 +139,25 @@ async function runCommand(duringStart?: SlackMessageChange['kind']) {
     deps,
     makeMentionEvent({ ts: '10.000002', threadTs: '10.000001', userId: 'U1', text }),
   )
-  expect(sandbox.startedChannels).toEqual(['C_LEARNN_TAG'])
-  if (duringStart !== 'deleted') {
+  expect(sandbox.startedChannels).toEqual(starts.map(() => 'C_LEARNN_TAG'))
+  if (sent.length) {
     expect(atDelivery).toMatchObject({ consumed_at: expect.any(String) })
     expect(delivery()).toEqual(atDelivery)
   }
-  return { replies: publisher.replies, atDelivery, text, sent }
+  return { replies: publisher.replies, atDelivery, text, sent, starts, stopped }
 }
 
 it('marks a leased command at sendInput and keeps the same marker through completion', async () => {
-  const { replies } = await runCommand()
+  const { replies, starts, sent } = await runCommand()
+  expect(starts).toHaveLength(1)
+  expect(sent).toEqual(['story 13'])
   expect(replies.at(-1)?.text).toContain('echo: story 13')
 })
 
 it('sends the argument edited during sandbox startup and only warns after sendInput', async () => {
-  const { replies, atDelivery, text } = await runCommand('edited')
+  const { replies, atDelivery, text, sent, starts } = await runCommand('edited')
+  expect(starts).toHaveLength(1)
+  expect(sent).toEqual(['story 14'])
   expect
     .soft(replies)
     .toMatchObject([
@@ -152,8 +167,26 @@ it('sends the argument edited during sandbox startup and only warns after sendIn
   expect(atDelivery).toMatchObject({ text: '<@U_BOT> run refine: story 14', prior_text: text })
 })
 
+it('stops the old sandbox and resolves a changed skill before consuming its new argument', async () => {
+  const replacement = '<@U_BOT> run revise: story 15'
+  const { starts, stopped, sent, replies, atDelivery } = await runCommand('edited', replacement)
+  expect(stopped).toEqual(['fake-job-1'])
+  expect(starts).toEqual([expect.stringContaining('"refine"'), expect.stringContaining('"revise"')])
+  expect(sent).toEqual(['story 15'])
+  expect(atDelivery).toMatchObject({ text: replacement })
+  expect(replies.at(-1)?.text).toContain('echo: story 15')
+})
+
+it('checks availability again when the new skill is unknown', async () => {
+  const { starts, sent, replies } = await runCommand('edited', 'run unknown: private')
+  expect(starts).toHaveLength(1)
+  expect(sent).toEqual([])
+  expect(replies).toMatchObject([{ text: expect.stringContaining('unknown') }])
+})
+
 it('skips sendInput and the reply when the command is deleted during sandbox startup', async () => {
-  const { sent, replies } = await runCommand('deleted')
+  const { sent, replies, stopped } = await runCommand('deleted')
+  expect(stopped).toEqual(['fake-job-1'])
   expect(sent).toEqual([])
   expect(replies).toEqual([])
 })
