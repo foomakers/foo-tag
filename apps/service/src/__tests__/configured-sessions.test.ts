@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { toManagedAgentsEvent } from '../../../../packages/execution/src/managed-agents/anthropic-managed-agents.js'
+import { toManagedAgentsEvent } from '@learnn/execution'
 import { expectProgressBody } from './progress-body.js'
 import {
   begin,

@@ -2,8 +2,8 @@ import { expect, vi } from 'vitest'
 import type { SandboxJobStatus, SandboxProvider } from '@learnn/execution'
 import { createLogger, type Db } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
-import { openSandboxConversation } from '../../../../packages/session/src/sandbox-conversation.js'
-import { BoltProgressSink } from '../../../../packages/slack/src/publish/progress-sink.js'
+import { openSandboxConversation } from '@learnn/session/test-utils'
+import { BoltProgressSink } from '@learnn/slack/test-utils'
 import { publishCompletedRun } from '../sandbox-result.js'
 
 type Scenario =
@@ -181,4 +181,29 @@ export async function run(
   } finally {
     db.close()
   }
+}
+
+export const limits = [3000, 40000] as const
+
+export async function rendered(text: string) {
+  const edits: Message[] = []
+  const posts: Message[] = []
+  const chat = {
+    postMessage: async (message: Message) => posts.push(message),
+    update: async (message: Message) => edits.push(message),
+  }
+  const app = { client: { chat } } as unknown as ConstructorParameters<typeof BoltProgressSink>[0]
+  await new BoltProgressSink(app).update(target, '2.1', text)
+  expect(posts).toHaveLength(0)
+  expect(edits).toHaveLength(1)
+  const edit = edits[0]!
+  expect(edit).toMatchObject({ channel: target.channelId, ts: '2.1' })
+  expect(edit.blocks).toHaveLength(1)
+  const section = edit.blocks[0]!.text.text
+  for (const limit of limits) {
+    const field = limit === 3000 ? section : edit.text
+    expect(field.length).toBeLessThanOrEqual(limit)
+    expect(field.isWellFormed()).toBe(true)
+  }
+  return [edit.text, section]
 }

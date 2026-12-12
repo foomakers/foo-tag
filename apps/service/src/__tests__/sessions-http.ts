@@ -1,13 +1,9 @@
 import { afterEach, expect, onTestFinished, vi } from 'vitest'
 import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
-import { recordingLogger } from '@learnn/session/test-utils'
-import { openSandboxConversation } from '../../../../packages/session/src/sandbox-conversation.js'
-import { BoltProgressSink } from '../../../../packages/slack/src/publish/progress-sink.js'
+import { openSandboxConversation, recordingLogger } from '@learnn/session/test-utils'
+import { BoltProgressSink } from '@learnn/slack/test-utils'
 import { configuredProvider } from '../sandbox.js'
 import { publishCompletedRun } from '../sandbox-result.js'
-
-// The workspace export points at dist. Exercise the actual adapter at the checked-out head.
-vi.mock('@learnn/execution', () => import('../../../../packages/execution/src/index.js'))
 
 const config = makeTestConfig()
 const { channelId, repo } = config.channel

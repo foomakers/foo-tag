@@ -4,14 +4,10 @@ import {
   renderPublishFailure,
   renderSaveFailure,
 } from '@learnn/collaboration'
-import {
-  capture,
-  limits,
-  marker,
-} from '../../../../packages/slack/src/__tests__/progress-capture.js'
 import { expectProgressBody, isQualified, provisionalWords } from './progress-body.js'
-import { run, type Edit } from './sandbox-honesty-fixture.js'
+import { limits, rendered, run, type Edit } from './sandbox-honesty-fixture.js'
 
+const marker = '…(earlier output truncated)\n'
 const claim = 'Run complete.'
 const complete = ['report 19: Run com', 'plete.\nartifact 19']
 const success = /\b(?:completed?|done|succeeded|success|successfully finished|shipped)\b/i
@@ -532,11 +528,6 @@ it.each(['completed', 'refused', 'failed', 'stopped'] as const)(
     }
   },
 )
-
-async function rendered(text: string) {
-  const fields = await capture('update', text)
-  return [fields[40000], fields[3000]]
-}
 
 it('H4 qualification keeps clipped whitespace through interruption', async () => {
   for (const text of paddedDrafts) {
