@@ -11,7 +11,7 @@ export class BudgetRefusal extends Error {
 
 /** The coordinator's view of the model provider — a seam the tests fake. */
 export interface AnthropicClient {
-  complete(prompt: string): Promise<string>
+  complete(prompt: string, signal?: AbortSignal): Promise<string>
 }
 
 export type ReplyResult = { ok: true; text: string } | { ok: false }
@@ -50,12 +50,14 @@ export class RealAnthropicClient implements AnthropicClient {
     this.client = new Anthropic({ apiKey, maxRetries: 0 })
   }
 
-  async complete(prompt: string): Promise<string> {
+  async complete(prompt: string, signal?: AbortSignal): Promise<string> {
     const request = {
       model: this.model,
       messages: [{ role: 'user' as const, content: prompt }],
     }
-    const { input_tokens } = await this.client.messages.countTokens(request)
+    const options = signal && { signal }
+    const { input_tokens } = await this.client.messages.countTokens(request, options)
+    signal?.throwIfAborted()
     const scope = { ...this.run, model: this.model }
     const decision = this.budget.check({
       ...scope,
@@ -64,10 +66,10 @@ export class RealAnthropicClient implements AnthropicClient {
     })
     if (!decision.allowed) throw new BudgetRefusal(decision.block)
 
-    const { content, usage } = await this.client.messages.create({
-      ...request,
-      max_tokens: MAX_OUTPUT_TOKENS,
-    })
+    const { content, usage } = await this.client.messages.create(
+      { ...request, max_tokens: MAX_OUTPUT_TOKENS },
+      options,
+    )
     this.budget.record({
       ...scope,
       inputTokens:
