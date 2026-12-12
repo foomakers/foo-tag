@@ -57,6 +57,7 @@ async function streamToProgress(
   let firstOutput = true
   let deliveryFailed = false
   for await (const event of deps.provider.events(jobId)) {
+    if (event.type === 'started') deps.timings?.capture(jobId, 'ready', startedMs)
     if (event.type !== 'output' || deliveryFailed) continue
     try {
       await progress.append(event.text)
@@ -113,7 +114,6 @@ export async function openSandboxConversation(
   try {
     const startedMs = deps.timings?.now() ?? Date.now()
     const job = await deps.provider.startJob(request)
-    deps.timings?.capture(job.jobId, 'ready', startedMs)
     const done = streamToProgress(deps, job.jobId, progress, startedMs)
     return {
       ok: true,

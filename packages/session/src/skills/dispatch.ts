@@ -293,26 +293,33 @@ export class SandboxSkillExecutor implements SkillExecutor {
     private readonly buildPrompt: (invocation: SkillRunInvocation) => string = defaultSkillPrompt,
   ) {}
 
-  private async start(invocation: SkillRunInvocation, { timings, activity }: SkillMetrics) {
-    const startedMs = timings?.now() ?? Date.now()
-    const job = await this.provider.startJob({
+  async run(invocation: SkillRunInvocation, metrics: SkillMetrics = {}): Promise<SkillRunResult> {
+    const startedMs = metrics.timings?.now() ?? Date.now()
+    const { jobId } = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
     })
-    activity?.useSkill(invocation.repo, invocation.skill)
-    timings?.capture(job.jobId, 'ready', startedMs)
-    return job
+    await this.consume(jobId, invocation, metrics, startedMs)
+    const result = await this.provider.result(jobId)
+    if (result.status === 'completed') metrics.activity?.completeJob(jobId)
+    return result
   }
 
-  async run(invocation: SkillRunInvocation, metrics: SkillMetrics = {}): Promise<SkillRunResult> {
-    const job = await this.start(invocation, metrics)
-    if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
-    for await (const event of this.provider.events(job.jobId)) {
+  private async consume(
+    jobId: string,
+    invocation: SkillRunInvocation,
+    metrics: SkillMetrics,
+    startedMs: number,
+  ): Promise<void> {
+    let started = false
+    for await (const event of this.provider.events(jobId)) {
       if (event.type === 'completed' || event.type === 'stopped') break
+      if (event.type !== 'started' || started) continue
+      started = true
+      metrics.timings?.capture(jobId, 'ready', startedMs)
+      metrics.activity?.useSkill(invocation.repo, invocation.skill)
+      if (invocation.input !== '') await this.provider.sendInput(jobId, invocation.input)
     }
-    const result = await this.provider.result(job.jobId)
-    if (result.status === 'completed') metrics.activity?.completeJob(job.jobId)
-    return result
   }
 }
