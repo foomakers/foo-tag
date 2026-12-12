@@ -1,5 +1,5 @@
 import { isModelInput, type ActiveRuns, type PendingInputs } from '@learnn/collaboration'
-import { replyThreadTs, type SlackMessageEvent } from '@learnn/slack'
+import { replyThreadTs, stripMention, type SlackMessageEvent } from '@learnn/slack'
 
 /** One in-flight request per conversation, including its queued follow-ups. */
 export class ThreadRuns implements ActiveRuns {
@@ -70,9 +70,19 @@ function throwDeliveryFailures(failures: unknown[]): void {
  * the previous run ended — overall FIFO. Empty ⇒ the run proceeds with none.
  */
 export function composeNextRunInput(
-  deps: { pending: Pick<PendingInputs, 'takePending'> },
+  deps: { pending: Pick<PendingInputs, 'takePending'>; botUserId?: string },
   jobId: string,
   idleInputs: readonly string[] = [],
 ): string[] {
-  return [...deps.pending.takePending(jobId).filter(isModelInput), ...idleInputs]
+  // Registered edits retain the original Slack markup, including after a restart.
+  const queued = deps.pending.takePending(jobId, text => {
+    if (!deps.botUserId) {
+      // Older callers lack a bot ID. Check possible commands without rewriting human mentions.
+      const candidate = text.replace(/<@[^>\s]+>/g, '')
+      return isModelInput(text) && isModelInput(candidate) ? text : undefined
+    }
+    const prompt = stripMention(text, deps.botUserId)
+    return isModelInput(prompt) ? prompt : undefined
+  })
+  return [...queued, ...idleInputs]
 }

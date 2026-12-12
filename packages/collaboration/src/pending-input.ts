@@ -9,6 +9,15 @@ import {
   type Row,
 } from './input.js'
 
+type PrepareInput = (text: string) => string | undefined
+
+type PendingRow = {
+  id: number | null
+  state?: string | null
+  text: string | null
+  standalone: string
+}
+
 type Origin =
   | { inputId: number }
   | {
@@ -42,8 +51,8 @@ export interface PendingInputs {
   /** The job's pending inputs, oldest first (read-only). */
   listPending(jobId: string): string[]
   clearPending(jobId: string): void
-  /** Deliver and clear in one transaction, marking registered inputs consumed. */
-  takePending(jobId: string): string[]
+  /** Prepare the latest text at dispatch. Omit undefined results without marking them consumed. */
+  takePending(jobId: string, prepare?: PrepareInput): string[]
 }
 
 const STANDALONE_MESSAGE = `input_id IS NULL AND channel_id = @channelId AND message_ts = @messageTs
@@ -145,39 +154,43 @@ export class SqlitePendingInputs implements PendingInputs {
     return r.changes > 0 ? 'removed' : 'unknown'
   }
 
-  listPending(jobId: string): string[] {
+  private pendingRows(jobId: string) {
     const rows = this.db
-      .prepare(
+      .prepare<[string], PendingRow>(
         `SELECT i.*, p.text AS standalone FROM pending_inputs p
          LEFT JOIN inputs i ON i.id = p.input_id WHERE p.job_id = ?
          AND i.revoked_at IS NULL AND i.consumed_at IS NULL ORDER BY p.seq`,
       )
-      .all(jobId) as { state?: string; text: string | null; standalone: string }[]
-    return rows.filter(r => r.state !== 'leased').map(r => r.text ?? r.standalone)
+      .all(jobId)
+    return rows.filter(r => r.state !== 'leased')
+  }
+
+  listPending(jobId: string): string[] {
+    return this.pendingRows(jobId).map(r => r.text ?? r.standalone)
   }
 
   clearPending(jobId: string): void {
     this.db.prepare('DELETE FROM pending_inputs WHERE job_id = ?').run(jobId)
   }
 
-  takePending(jobId: string): string[] {
+  takePending(jobId: string, prepare: PrepareInput = text => text): string[] {
     return this.db.transaction(() => {
-      const rows = this.db
-        .prepare<
-          [string],
-          { input_id: number | null; text: string }
-        >('SELECT input_id, text FROM pending_inputs WHERE job_id = ? ORDER BY seq')
-        .all(jobId)
-      const texts = rows.flatMap(row => {
-        if (row.input_id === null) return [row.text]
-        const input = this.db
-          .prepare<[number], { text: string }>(
+      const texts = this.pendingRows(jobId).flatMap(row => {
+        const text = prepare(row.text ?? row.standalone)
+        if (text === undefined) {
+          if (row.id !== null) {
+            this.db.prepare("DELETE FROM inputs WHERE id = ? AND state = 'pending'").run(row.id)
+          }
+          return []
+        }
+        if (row.id === null) return [text]
+        const result = this.db
+          .prepare(
             `UPDATE inputs SET state = 'consumed', consumed_at = datetime('now')
-             WHERE id = ? AND state = 'pending' AND revoked_at IS NULL AND consumed_at IS NULL
-             RETURNING text`,
+             WHERE id = ? AND state = 'pending' AND revoked_at IS NULL AND consumed_at IS NULL`,
           )
-          .get(row.input_id)
-        return input ? [input.text] : []
+          .run(row.id)
+        return result.changes ? [text] : []
       })
       // An in-flight lease still needs its queue link if dispatch fails.
       this.db
