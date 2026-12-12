@@ -61,7 +61,7 @@ export interface SkillRunResult {
  */
 export interface SkillExecutor {
   /** Acknowledge an opened job before delivering input or performing writes. */
-  run(invocation: SkillRunInvocation, started?: () => void): Promise<SkillRunResult>
+  run(invocation: SkillRunInvocation, started?: () => Promise<void>): Promise<SkillRunResult>
 }
 
 /** A skill run bound to the thread it reports in; this is what the admission queue persists. */
@@ -134,11 +134,11 @@ export function startSkillAdmission(
     resources,
     logger: deps.logger,
     start: async (job, queued, claim) => {
-      const started = claim?.deferStart()
-      if (claim && !(await claim.committed)) return
+      if (claim && !(await claim.deferStart())) return
+      const started = claim?.acknowledge
       const refusal = queued && queuedRefusal(current, job.payload)
       if (refusal) {
-        started?.()
+        await started?.()
         await job.finish?.()
         return post(deps, job.payload, refusal)
       }
@@ -226,7 +226,10 @@ export async function runSkillJob(
   deps: SkillRunner,
   job: SkillJob,
   fromQueue: boolean,
-  lifecycle?: { started: (() => void) | undefined; finish: (() => Promise<void>) | undefined },
+  lifecycle?: {
+    started: (() => Promise<void>) | undefined
+    finish: (() => Promise<void>) | undefined
+  },
 ): Promise<void> {
   const { threadTs, ...invocation } = job
   const ctx = { channelId: job.channelId, threadTs, repo: job.repo }
@@ -235,7 +238,7 @@ export async function runSkillJob(
       return await deps.executor.run(invocation, lifecycle?.started)
     } finally {
       // A definitive failure or a completed executor also ends the claim.
-      lifecycle?.started?.()
+      await lifecycle?.started?.()
       await lifecycle?.finish?.()
     }
   }
@@ -394,7 +397,10 @@ export class SandboxSkillExecutor implements SkillExecutor {
     private readonly buildPrompt: (invocation: SkillRunInvocation) => string = defaultSkillPrompt,
   ) {}
 
-  async run(invocation: SkillRunInvocation, started?: () => void): Promise<SkillRunResult> {
+  async run(
+    invocation: SkillRunInvocation,
+    started?: () => Promise<void>,
+  ): Promise<SkillRunResult> {
     const job = await this.provider.startJob({
       channelId: invocation.channelId,
       repo: invocation.repo,
@@ -402,7 +408,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
     })
     let deliveryFailed = false
     try {
-      started?.()
+      await started?.()
       if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
     } catch {
       deliveryFailed = true

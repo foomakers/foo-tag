@@ -26,8 +26,40 @@ export interface Resources {
 
 interface QueueClaim {
   readonly committed: Promise<boolean>
-  /** Keep this job recoverable until the returned acknowledgement is called. */
-  deferStart(): () => void
+  /** Wait for the handoff to commit and durably exclude this attempt from replay. */
+  deferStart(): Promise<boolean>
+  acknowledge(): Promise<void>
+}
+
+function busy(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'SQLITE_BUSY'
+}
+
+async function retryBusy<T>(write: () => T): Promise<T> {
+  for (;;) {
+    try {
+      return write()
+    } catch (error) {
+      if (!busy(error)) throw error
+      await new Promise(resolve => setTimeout(resolve, 250).unref())
+    }
+  }
+}
+
+// A crash during open or a locked acknowledgment must never turn this attempt
+// back into queued work. Move it out of the replayable set before calling out.
+function markOpening(db: Db, seq: number): Promise<boolean> {
+  const move = db.transaction(() => {
+    const moved = db
+      .prepare(
+        `INSERT INTO unconfirmed_starts (job_ref, payload)
+       SELECT job_ref, payload FROM starting_jobs WHERE seq = ?`,
+      )
+      .run(seq)
+    db.prepare('DELETE FROM starting_jobs WHERE seq = ?').run(seq)
+    return moved.changes === 1
+  })
+  return retryBusy(move.immediate)
 }
 
 export interface AdmissionDeps<P> {
@@ -66,6 +98,9 @@ export class Admission<P> {
 
   constructor(private readonly deps: AdmissionDeps<P>) {
     this.cap = deps.cap ?? SKILL_RUN_CAP
+    for (const row of deps.db.prepare('SELECT job_ref FROM unconfirmed_starts').all()) {
+      deps.logger?.warn(row, 'unconfirmed sandbox start requires reconciliation')
+    }
     // One scheduler owns this database. An interrupted handoff keeps its original seq.
     deps.db
       .transaction(() => {
@@ -112,7 +147,7 @@ export class Admission<P> {
         if (!this.handoff()) return
       }
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'SQLITE_BUSY')) throw error
+      if (!busy(error)) throw error
       this.retryDrain(error)
     }
   }
@@ -142,13 +177,16 @@ export class Admission<P> {
         let deferred = false
         const claim = {
           committed: ready,
-          deferStart() {
+          async deferStart() {
             deferred = true
-            return () => {
-              if (!deferred) return
-              db.prepare('DELETE FROM starting_jobs WHERE seq = ?').run(row.seq)
-              deferred = false
-            }
+            return (await ready) && markOpening(db, row.seq)
+          },
+          async acknowledge() {
+            if (!deferred) return
+            await retryBusy(() =>
+              db.prepare('DELETE FROM unconfirmed_starts WHERE job_ref = ?').run(job.ref),
+            )
+            deferred = false
           },
         }
         const done = this.hasResources()
