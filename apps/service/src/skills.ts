@@ -79,6 +79,8 @@ export async function startCommands(
   const { skills, executor } = runtime ?? (await repositoryRuntime(config))
   const admission = startSkillAdmission({
     ...deps,
+    channel: config.channel,
+    skills,
     executor,
     limits: config.admission,
     botName: config.slack.botName,

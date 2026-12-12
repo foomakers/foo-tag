@@ -1,4 +1,4 @@
-import { openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
 import type { SlackPublisher } from '@learnn/slack'
 import { startSkillAdmission, type SkillExecutor } from '../skills/dispatch.js'
 import { FakeSkillExecutor } from './fake-skill-executor.js'
@@ -10,6 +10,8 @@ export function testAdmission(
 ) {
   return startSkillAdmission({
     db: openTestDb(),
+    channel: makeTestConfig().channel,
+    skills: { runnable: [], errors: [] },
     limits: { minDiskBytes: 0, minMemoryBytes: 0 },
     publisher,
     executor,

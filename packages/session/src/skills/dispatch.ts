@@ -11,11 +11,12 @@ import { RunTracker, type SandboxProvider, type SkillSet } from '@learnn/executi
 import type { SlackPublisher } from '@learnn/slack'
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { Admission, hostResources } from '../admission.js'
 import {
   probeAndResume,
   type ConnectorNotice,
-  type ConnectorStateStore,
+  ConnectorStateStore,
   type WorkQueue,
 } from '@learnn/connectors'
 import {
@@ -95,11 +96,36 @@ interface SkillRunner {
   readonly botName: string
 }
 
+interface SkillAdmissionDeps extends SkillRunner {
+  readonly db: Db
+  readonly limits: AppConfig['admission']
+  readonly logger: Logger
+  readonly channel: AppConfig['channel']
+  readonly skills: SkillSet
+}
+
+function queuedRefusal(
+  deps: SkillAdmissionDeps & { connectorState: ConnectorStateStore },
+  job: SkillJob,
+): string | undefined {
+  const { channel, skills } = deps
+  const skill = resolveRun(skills.runnable, job.skill)
+  if (!skill || channel.channelId !== job.channelId || channel.repo !== job.repo) {
+    return presentSkillUnavailable(job.skill)
+  }
+  const { connectors, levels } = skill.frontmatter
+  if (!isDeepStrictEqual(job.grants, { connectors, levels })) {
+    return 'This skill is blocked because its permissions changed. Please submit it again.'
+  }
+  return connectorBlock(deps, skill)
+}
+
 /** One scheduler per service, restored before accepting new mentions. */
 export function startSkillAdmission(
-  deps: SkillRunner & { db: Db; limits: AppConfig['admission']; logger: Logger },
+  deps: SkillAdmissionDeps,
   resources = hostResources(dirname(deps.db.name)),
 ): Admission<SkillJob> {
+  const current = { ...deps, connectorState: new ConnectorStateStore(deps.db) }
   const admission = new Admission<SkillJob>({
     db: deps.db,
     tracker: new RunTracker(),
@@ -109,6 +135,11 @@ export function startSkillAdmission(
     start: async (job, queued, claim) => {
       const started = claim?.deferStart()
       if (claim && !(await claim.committed)) return
+      const refusal = queued && queuedRefusal(current, job.payload)
+      if (refusal) {
+        started?.()
+        return post(deps, job.payload, refusal)
+      }
       await runSkillJob(deps, job.payload, queued, started)
     },
     onRefused: job => post(deps, job, presentAtCapacity()),
@@ -155,7 +186,11 @@ export async function handleSkillCommand(
     return true
   }
 
-  if (await postIfBlocked(deps, ctx, skill)) return true
+  const refusal = connectorBlock(deps, skill)
+  if (refusal) {
+    await post(deps, ctx, refusal)
+    return true
+  }
 
   deps.logger.info(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
@@ -225,24 +260,18 @@ export async function runSkillJob(
   )
 }
 
-/** Post the reason and return true when a declared connector is unavailable (AC-4). */
-async function postIfBlocked(
-  deps: SkillCommandDeps,
-  ctx: SkillCommandContext,
+/** Check the live connector state for fresh and queued commands. */
+function connectorBlock(
+  deps: Pick<SkillCommandDeps, 'connectorState' | 'logger'>,
   skill: { name: string; frontmatter: { connectors: readonly string[] } },
-): Promise<boolean> {
+): string | undefined {
   for (const connector of skill.frontmatter.connectors) {
     const state = deps.connectorState?.get(connector)
     if (state?.status !== 'unavailable') continue
     deps.logger.info({ event: 'skill.blocked', skill: skill.name, connector }, 'skill blocked')
-    await post(
-      deps,
-      ctx,
-      `Skill \`${skill.name}\` is blocked: connector \`${connector}\` is unavailable (${state.reason ?? 'unavailable'}).`,
-    )
-    return true
+    return `Skill \`${skill.name}\` is blocked: connector \`${connector}\` is unavailable (${state.reason ?? 'unavailable'}).`
   }
-  return false
+  return undefined
 }
 
 /**
