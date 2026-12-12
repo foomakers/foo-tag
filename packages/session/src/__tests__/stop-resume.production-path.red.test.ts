@@ -373,6 +373,44 @@ async function delayedStop() {
 }
 
 describe('r8-11 serializes thread transitions', () => {
+  it.each(['active', 'opening'])(
+    'r11-29 keeps a slow stop confirmation before resume for an %s session',
+    async phase => {
+      const { producer, pipeline, provider, publisher, jobs, execution } = setup()
+      const thread = '329.1'
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const publish = publisher.publishInThread.bind(publisher)
+      publisher.publishInThread = async reply => {
+        if (reply.text === presentStopConfirmed()) {
+          entered.resolve()
+          await release.promise
+        }
+        await publish(reply)
+      }
+      const opening = start(producer, thread)
+      if (phase === 'active') await opening
+      const stopping = say(pipeline, thread, '<@U_BOT> stop')
+      await entered.promise
+      const resuming = say(pipeline, thread, '<@U_BOT> resume')
+      const other = say(pipeline, '329.2', '<@U_BOT> stop')
+      await new Promise(resolve => setImmediate(resolve))
+      const replacement = await start(producer, thread)
+      const independent = publisher.replies.some(reply => reply.threadTs === '329.2')
+      release.resolve()
+      await Promise.all([opening, stopping, resuming, other])
+
+      expect(independent).toBe(true)
+      expect(await execution.isCapabilityValid(jobs.get(thread)!.activeRunId!)).toBe(true)
+      await provider.complete(replacement)
+      const replies = publisher.replies.filter(reply => reply.threadTs === thread)
+      expect(replies.slice(-2).map(reply => reply.text)).toEqual([
+        presentStopConfirmed(),
+        presentResumeConfirmed(),
+      ])
+    },
+  )
+
   it('r10-24 revokes an active run while a no-op resume reply is still pending', async () => {
     const { producer, pipeline, provider, publisher, jobs, execution } = setup()
     const thread = '322.1'
