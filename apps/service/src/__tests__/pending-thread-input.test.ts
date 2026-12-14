@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
+  presentAlreadyActedOn,
   presentAttachmentsIgnored,
   presentInputQueued,
   SqliteInputStore,
@@ -235,6 +236,41 @@ it.each([
       threadTs: root.ts,
       text: presentInputQueued(),
     })
+  },
+)
+
+it.each(['edited', 'deleted'] as const)(
+  'applies "%s" to a reply queued on an open sandbox job',
+  async kind => {
+    const dir = mkdtempSync(join(tmpdir(), 'thread-queued-'))
+    const path = join(dir, 'service.db')
+    const { release, run } = await startRun(path)
+    const db = openDb(path)
+    new SqlitePendingInputs(db).append('queued-job', reply.text, {
+      teamId: reply.teamId,
+      channelId: reply.channelId,
+      threadTs: root.ts,
+      userId: reply.userId,
+      messageTs: reply.ts,
+    })
+    await slack.processChange!({
+      kind,
+      teamId: reply.teamId,
+      channelId: reply.channelId,
+      threadTs: root.ts,
+      userId: reply.userId,
+      eventId: 'Ev3',
+      messageTs: reply.ts,
+      previousText: reply.text,
+      ...(kind === 'edited' ? { text: 'issue #3' } : {}),
+    })
+    const rows = db.prepare('SELECT text FROM pending_inputs').all()
+    expect(rows).toEqual(kind === 'edited' ? [{ text: 'issue #3' }] : [])
+    expect(publisher.replies.map(r => r.text)).not.toContain(presentAlreadyActedOn())
+    db.close()
+    release()
+    await run
+    rmSync(dir, { recursive: true, force: true })
   },
 )
 
