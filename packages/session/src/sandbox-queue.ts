@@ -1,17 +1,33 @@
-/** One shared queue for the service (PRD §8). Transfer a freed slot to the oldest waiter. */
+import type { RunTracker } from '@learnn/execution'
+import { SKILL_RUN_CAP } from './admission.js'
+
+/** Conversation sandboxes draw on the tracker's budget shared with skill runs (PRD §8). FIFO. */
 export class SandboxQueue {
-  private available = 4
-  private readonly waiting: (() => void)[] = []
+  private readonly waiting: ((release: () => void) => void)[] = []
+
+  constructor(
+    private readonly tracker: RunTracker,
+    private readonly cap = SKILL_RUN_CAP,
+  ) {
+    tracker.onSlotFreed(() => this.wake())
+  }
+
+  // The slot is taken before the waiter resumes, so one release never wakes two.
+  private wake(): void {
+    while (this.waiting.length && this.tracker.sandboxes() < this.cap) {
+      this.waiting.shift()?.(this.tracker.beginConversation())
+    }
+  }
 
   async run(work: () => Promise<void>): Promise<void> {
-    if (this.available) this.available--
-    else await new Promise<void>(resolve => this.waiting.push(resolve))
+    const release =
+      this.waiting.length || this.tracker.sandboxes() >= this.cap
+        ? await new Promise<() => void>(resolve => this.waiting.push(resolve))
+        : this.tracker.beginConversation()
     try {
       await work()
     } finally {
-      const next = this.waiting.shift()
-      if (next) next()
-      else this.available++
+      release()
     }
   }
 }

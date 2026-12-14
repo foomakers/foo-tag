@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { SessionCreateParams } from '@anthropic-ai/sdk/resources/beta/sessions/sessions'
+import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
@@ -965,7 +966,7 @@ async function runSkill(publicationError: boolean) {
   const publish = vi.spyOn(deps.publisher, 'publishInThread')
   if (publicationError) deps.publisher.nextError = new Error('Slack unavailable')
   await handleMention(
-    { ...deps, commands: { skills, executor } },
+    { ...deps, commands: { skills, admission: testAdmission(deps.publisher, executor) } },
     makeMentionEvent({ text: '<@U_BOT> run recap: summarize changes', threadTs: '123.000001' }),
   )
   return { transport, deps, publish }

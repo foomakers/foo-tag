@@ -2,7 +2,13 @@ import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
 import { readConnectorStates } from '@learnn/connectors'
 import { readQueueDepth } from '@learnn/collaboration'
 import { readLastBackupAgeMs, readUncertainOperations } from '@learnn/integrity'
-import { readBudgetConsumption, readBudgetLedger, readRunCounts } from '@learnn/session'
+import {
+  readActiveSkillRuns,
+  readBudgetConsumption,
+  readBudgetLedger,
+  readQueuedJobs,
+  readRunCounts,
+} from '@learnn/session'
 import type { Db, Readable } from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
@@ -37,7 +43,11 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
   const { value: db, check: dbCheck } = bootstrapDb(config.dbPath)
   if (!db) return { output: [renderChecks([dbCheck]), KPI_UNAVAILABLE].join('\n'), code: 1 }
   try {
-    const runs = readRunCounts(db)
+    const { runs, active, queued } = db.transaction(() => ({
+      runs: readRunCounts(db),
+      active: readActiveSkillRuns(db),
+      queued: readQueuedJobs(db),
+    }))()
     const conns = readConnectorStates(db)
     const connLines = !conns.available
       ? [`connector: ${NA}`]
@@ -47,7 +57,10 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
         )
     const output = [
       line('queue depth', readQueueDepth(db), String),
-      line('active runs', runs, r => String(r.active)),
+      active.available
+        ? line('active runs', active, String)
+        : line('active runs', runs, r => String(r.active)),
+      line('queued runs', queued, String),
       line('blocked runs', runs, r => String(r.blocked)),
       line('uncertain operations', readUncertainOperations(db), String),
       ...budgetLines(db, deps.now),

@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
     github: { token: 'ghp-test' },
     dbPath: ':memory:',
     commandAllowlist: ['U_ALICE'],
+    admission: { minDiskBytes: 0, minMemoryBytes: 0 },
   },
 }))
 
@@ -318,7 +319,6 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
       sdk.completeSession(jobs.get('700.1')!.jobId!)
       await second
-
       const inputs = [...(queued ? ['queued'] : []), 'idle', 'opening', 'next']
       expect(h.replies).toEqual([
         presentUnauthorizedCommand(),

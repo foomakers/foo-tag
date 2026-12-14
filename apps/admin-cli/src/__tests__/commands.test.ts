@@ -1,7 +1,9 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { Admission } from '@learnn/session'
+import { RunTracker } from '@learnn/execution'
 import { openDb, runMigrations } from '@learnn/shared'
 import { runIntegrityMigrations } from '@learnn/integrity'
 import { runAllowlistMigration, SqliteInputStore } from '@learnn/collaboration'
@@ -243,7 +245,8 @@ describe('agent status', () => {
     expect(tomorrow.output).not.toContain('run budget limit would be exceeded')
   })
   it('missing read-models degrade to "not available" and exit 0', async () => {
-    const r = await run(['status'], deps(envFor(tmpDb()), okFetch))
+    const path = tmpDb(db => db.exec('DROP TABLE admission_status'))
+    const r = await run(['status'], deps(envFor(path), okFetch))
     expect(r.code).toBe(0)
     expect(r.output).toContain('queue depth: 0')
     expect(r.output).toContain('active runs: not available')
@@ -253,6 +256,7 @@ describe('agent status', () => {
   })
   it('prints seeded values', async () => {
     const path = tmpDb(db => {
+      db.exec('DROP TABLE admission_status') // legacy runs read-model
       db.exec(
         `INSERT INTO inputs (team_id, channel_id, event_id, thread_ts, text) VALUES ('T','C','e1','1','hi')`,
       )
@@ -274,6 +278,7 @@ describe('agent status', () => {
       [
         'queue depth: 1',
         'active runs: 1',
+        'queued runs: 0',
         'blocked runs: 1',
         'uncertain operations: 1',
         'budget consumed: $3.75',
@@ -289,6 +294,110 @@ describe('agent status', () => {
       ].join('\n'),
     )
   })
+  it('prints the queued run count from the admission queue (AC-6)', async () => {
+    const path = tmpDb(db => {
+      db.exec(
+        `INSERT INTO queued_jobs (job_ref, payload) VALUES ('a','{}'), ('b','{}'), ('c','{}')`,
+      )
+    })
+    const r = await run(['status'], deps(envFor(path), okFetch))
+    expect(r.output).toContain('queued runs: 3')
+  })
+  it('reports zero active and queued skill runs on a fresh migrated database', async () => {
+    const result = await run(['status'], deps(envFor(tmpDb())))
+    expect(result.output.split('\n')).toEqual(
+      expect.arrayContaining(['active runs: 0', 'queued runs: 0']),
+    )
+  })
+  it('reads active skill slots and queued jobs throughout admission on a migrated database', async () => {
+    const path = tmpDb()
+    const db = openDb(path)
+    const holds = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>()
+    const tracker = new RunTracker()
+    const admission = new Admission({
+      db,
+      tracker,
+      cap: 1,
+      limits: { minDiskBytes: 1, minMemoryBytes: 1 },
+      resources: () => ({ freeDiskBytes: 2, freeMemoryBytes: 2 }),
+      start: ({ ref }) => {
+        const hold = Promise.withResolvers<void>()
+        holds.set(ref, hold)
+        return hold.promise
+      },
+    })
+    const check = async (active: number, queued: number) => {
+      const result = await run(['status'], deps(envFor(path)))
+      expect(result.code).toBe(0)
+      expect(result.output.split('\n')).toEqual(
+        expect.arrayContaining([`active runs: ${active}`, `queued runs: ${queued}`]),
+      )
+    }
+    try {
+      admission.submit({ ref: 'coordinator', kind: 'coordinator', payload: {} })
+      const first = admission.submit({ ref: 'first', kind: 'skill', payload: {} })
+      if (first.kind !== 'started') throw new Error('expected immediate start')
+      expect(admission.submit({ ref: 'next', kind: 'skill', payload: {} }).kind).toBe('queued')
+      await check(1, 1)
+      holds.get('first')!.resolve()
+      await first.done
+      await check(1, 0)
+      holds.get('next')!.reject(new Error('executor failed'))
+      await new Promise(resolve => setImmediate(resolve))
+      await check(0, 0)
+      holds.get('coordinator')!.resolve()
+      await new Promise(resolve => setImmediate(resolve))
+    } finally {
+      db.close()
+    }
+  })
+  it.each([false, true])(
+    'r1-4 recovers status and slots after a writer lock (backlog %s)',
+    async backlog => {
+      // Two connections to the CLI database are needed to reproduce SQLITE_BUSY.
+      const path = tmpDb()
+      const db = openDb(path)
+      const writer = openDb(path)
+      db.pragma('busy_timeout = 0')
+      const finish = Promise.withResolvers<void>()
+      const tracker = new RunTracker()
+      const starts: string[] = []
+      const admission = new Admission({
+        db,
+        tracker,
+        limits: { minDiskBytes: 0, minMemoryBytes: 0 },
+        resources: () => ({ freeDiskBytes: 1, freeMemoryBytes: 1 }),
+        start: ({ ref }) => {
+          starts.push(ref)
+          return finish.promise
+        },
+      })
+      vi.useFakeTimers()
+      try {
+        const submit = (ref: string) => admission.submit({ ref, kind: 'skill', payload: {} })
+        const runs = ['A', 'B', 'C', 'D'].map(submit)
+        if (backlog) expect(submit('E').kind).toBe('queued')
+        writer.exec('BEGIN IMMEDIATE')
+        finish.resolve()
+        const results = await Promise.allSettled(runs.map(r => r.kind === 'started' && r.done))
+        expect(results.map(r => r.status)).toEqual(Array(4).fill('fulfilled'))
+        await vi.advanceTimersByTimeAsync(500)
+        expect(tracker.counts().skill).toBe(0)
+        expect(starts).toHaveLength(4)
+        writer.exec('ROLLBACK')
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(starts).toEqual(backlog ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'])
+        const status = await run(['status'], deps(envFor(path)))
+        expect(status.output.split('\n')).toEqual(
+          expect.arrayContaining(['active runs: 0', 'queued runs: 0']),
+        )
+      } finally {
+        vi.useRealTimers()
+        writer.close()
+        db.close()
+      }
+    },
+  )
   it('missing DB or config is reported with non-zero exit', async () => {
     expect((await run(['status'], deps(envFor('/nonexistent/x.db')))).code).toBe(1)
     expect((await run(['status'], deps({}))).code).toBe(1)

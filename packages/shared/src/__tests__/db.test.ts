@@ -13,6 +13,7 @@ describe('openDb + migrations', () => {
     expect(tables).toContain('raw_events')
     expect(tables).toContain('inputs')
     expect(tables).toContain('pending_inputs')
+    expect(tables).toContain('queued_jobs')
     db.close()
   })
 

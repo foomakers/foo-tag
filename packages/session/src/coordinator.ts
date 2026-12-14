@@ -75,7 +75,6 @@ export class RealAnthropicClient implements AnthropicClient {
   ) {
     this.client = new Anthropic({ apiKey, maxRetries: 0 })
   }
-
   async complete(prompt: string, signal?: AbortSignal): Promise<string> {
     return extractText(await this.request([{ role: 'user', content: prompt }], false, signal))
   }

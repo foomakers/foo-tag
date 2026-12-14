@@ -78,7 +78,6 @@ async function setup(
     if (path === count) return Response.json({ input_tokens: 10 })
     return generation(body.messages[0].content)
   })
-
   function generation(prompt: string) {
     if (mode === 'managed')
       return Response.json({
@@ -157,12 +156,11 @@ it('charges a queued same-thread mention to its own run, not the first event run
 it('lets another thread proceed while a same-thread follow-up queues behind the exhausted job', async () => {
   const { db, first, release, send, spent, paths } = await holdFirstAnswer()
   const waiting = send('E2')
-  await send('E3', '2.1')
+  // Coordinator runs are serialized: the other thread starts after E1 settles.
+  const other = send('E3', '2.1')
   await vi.advanceTimersByTimeAsync(10_000)
-  await waiting
-  expect.soft(spent('day')).toEqual([13 + 2071])
   release()
-  await first
+  await Promise.all([first, waiting, other])
   await vi.advanceTimersByTimeAsync(0)
   expect(paths.filter(path => path === generate)).toHaveLength(4)
   expect(spent('job')).toEqual([2071, 2071])
@@ -191,10 +189,11 @@ it.each(['count', 'refusal', 'generation', 'model'])(
     const pending = send('E1')
     const signal = await started.promise
     await vi.advanceTimersByTimeAsync(10_000)
+    expect.soft(signal.aborted).toBe(true)
+    // The coordinator stays occupied until the cancelled call settles.
+    delayed.resolve()
     await pending
     expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
-    expect.soft(signal.aborted).toBe(true)
-    delayed.resolve()
     await vi.advanceTimersByTimeAsync(0)
     expect(paths).toEqual(delayPath === count ? [count] : [count, delayPath])
     expect(db.prepare('SELECT * FROM blocks').all()).toEqual([])

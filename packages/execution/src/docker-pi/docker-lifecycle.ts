@@ -216,6 +216,8 @@ export interface StartedContainer {
  * profile self-test leaves nothing running and no handle (AC-6).
  */
 export class DockerLifecycle {
+  private readonly containers = new Set<string>()
+
   constructor(private readonly runtime: DockerRuntime) {}
 
   async start(spec: ContainerSpec, beforeAttach?: (id: string) => void): Promise<StartedContainer> {
@@ -228,6 +230,7 @@ export class DockerLifecycle {
     let id: string
     try {
       id = await this.runtime.create(args)
+      this.containers.add(id)
     } catch (e) {
       throw new FailClosedError('create-failed', String(e))
     }
@@ -255,12 +258,17 @@ export class DockerLifecycle {
     if (violations.length) throw new Error(violations.join(', '))
   }
 
-  /** Reap the container; never throws (cleanup must not mask the outcome). */
+  /** A daemon outage leaves the container counted until removal is confirmed. */
   async stop(id: string): Promise<void> {
-    try {
-      await this.runtime.remove(id)
-    } catch {
-      // already gone / daemon down: nothing left to reap from here
+    let delay = 1000
+    while (this.containers.has(id)) {
+      try {
+        await this.runtime.remove(id)
+        this.containers.delete(id)
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, delay).unref())
+        delay = Math.min(delay * 2, 30000)
+      }
     }
   }
 }

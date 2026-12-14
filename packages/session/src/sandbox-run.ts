@@ -69,6 +69,8 @@ export async function startSandboxRun(
     input: string
     /** Claim the current argument at handoff. False withdraws the run. */
     consumeInput?: (() => string | false) | undefined
+    /** Acknowledge the opened job before any input is delivered. */
+    started?: (() => Promise<void>) | undefined
   },
 ): Promise<{ jobId: string; status: StartStatus } | { error: unknown }> {
   const { jobs, threadTs } = ctx
@@ -92,23 +94,48 @@ export async function startSandboxRun(
     await starting.stop(job)
     return { jobId, status: 'stopped' }
   }
-  if (job.blocks.length) {
+  const status = await handOff(
+    provider,
+    { ctx, jobId, blocked: job.blocks.length > 0 },
+    request,
+    skill,
+  )
+  return { jobId, status }
+}
+
+type Skill = Parameters<typeof startSandboxRun>[3]
+
+/** Acknowledge the opened job, then deliver its startup inputs. */
+async function handOff(
+  provider: SandboxProvider,
+  { ctx, jobId, blocked }: { ctx: RunContext; jobId: string; blocked: boolean },
+  request: StartJobRequest,
+  skill: Skill,
+): Promise<StartStatus> {
+  if (blocked) {
     await finishSandboxRun(ctx, jobId, provider)
-    return { jobId, status: 'failed' }
+    return 'failed'
+  }
+  try {
+    await skill?.started?.()
+  } catch {
+    // The job is open but its slot cannot be acknowledged: stop it rather than feed it input.
+    await finishSandboxRun(ctx, jobId, provider, true)
+    return 'failed'
   }
   const startup = startupInputs(ctx, request.channelId, skill)
   if (typeof startup === 'string') {
     await finishSandboxRun(ctx, jobId, provider, startup === 'failed')
-    return { jobId, status: startup }
+    return startup
   }
-  return { jobId, status: await sendStartupInputs(provider, ctx, jobId, startup) }
+  return sendStartupInputs(provider, ctx, jobId, startup)
 }
 
 /** The queued inputs plus the skill argument, or why the run cannot start. */
 function startupInputs(
   ctx: RunContext,
   channelId: string,
-  skill: Parameters<typeof startSandboxRun>[3],
+  skill: Skill,
 ): ReturnType<typeof inputsForRun> | 'withdrawn' | 'failed' {
   const input = skill?.consumeInput ? skill.consumeInput() : skill?.input
   if (input === false) return 'withdrawn'

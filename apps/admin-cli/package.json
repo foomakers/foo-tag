@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
+    "@learnn/execution": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

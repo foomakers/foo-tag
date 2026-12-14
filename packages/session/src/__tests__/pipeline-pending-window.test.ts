@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { testAdmission } from '../test-utils/test-admission.js'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -138,7 +139,7 @@ async function runCommand(
   const sandbox = new Sandbox()
   deps.commands = {
     skills: await loadSkills(reader),
-    executor: new SandboxSkillExecutor(sandbox),
+    admission: testAdmission(deps.publisher, new SandboxSkillExecutor(sandbox)),
   }
   await handleMention(
     deps,
@@ -158,7 +159,6 @@ it('marks a leased command at sendInput and keeps the same marker through comple
   expect(sent).toEqual(['story 13'])
   expect(replies.at(-1)?.text).toContain('echo: story 13')
 })
-
 it('sends the argument edited during sandbox startup and only warns after sendInput', async () => {
   const { replies, atDelivery, text, sent, starts } = await runCommand('edited')
   expect(starts).toHaveLength(1)
@@ -284,11 +284,14 @@ it('drains an edited reply once even when the first post fails', async () => {
   expect(anthropic.prompts.join('\n')).not.toContain('original')
 })
 
-async function refineCommand(provider: InMemoryFakeSandboxProvider) {
+async function refineCommand(provider: InMemoryFakeSandboxProvider, publisher: FakeSlackPublisher) {
   const reader = new InMemoryCloneSkillReader({
     '.agents/skills': { refine: '---\nname: refine\ndescription: refine a story\n---\nbody' },
   })
-  return { skills: await loadSkills(reader), executor: new SandboxSkillExecutor(provider) }
+  return {
+    skills: await loadSkills(reader),
+    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+  }
 }
 
 it.each(['active', 'finished'])(
@@ -331,7 +334,7 @@ it.each(['active', 'finished'])(
         return super.startJob(request)
       }
     }
-    deps.commands = await refineCommand(new Sandbox())
+    deps.commands = await refineCommand(new Sandbox(), deps.publisher as FakeSlackPublisher)
     const command = makeMentionEvent({
       ts,
       threadTs,
@@ -372,7 +375,7 @@ it('reports a startup failure for a queued edited command without replaying the 
       await this.complete(jobId)
     }
   }
-  deps.commands = await refineCommand(new Sandbox())
+  deps.commands = await refineCommand(new Sandbox(), deps.publisher as FakeSlackPublisher)
   const root = makeMentionEvent({ eventId: 'root', ts: threadTs, text: 'first' })
   const run = handleMention(deps, root)
   const job = deps.runs.activeJobId(root.channelId, threadTs, root.teamId)!

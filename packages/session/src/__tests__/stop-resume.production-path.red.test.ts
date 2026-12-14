@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { testAdmission } from '../test-utils/test-admission.js'
 import { join } from 'node:path'
 import { describe, it, expect, onTestFinished } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
@@ -78,7 +79,6 @@ class NullSink implements ProgressSink {
   }
   async update(): Promise<void> {}
 }
-
 /** A capability store whose revoke always fails (fail-closed probe). */
 class FailingRevokeStore extends InMemoryRunCapabilityStore {
   override async revokeCapability(): Promise<void> {
@@ -237,7 +237,6 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
 
     expect(['done', 'closed']).toContain(jobs.get('307.1')?.status)
     await say(pipeline, '307.1', '<@U_BOT> stop')
-
     expect(provider.stopped).toEqual([])
     expect(publisher.replies.at(-1)?.text).toBe(presentJobClosed())
   })
@@ -277,7 +276,7 @@ it('r9-19 cancels a skill stopped during cold discovery before any session opens
       await lookup.promise
       return { runnable: [refine], errors: [] }
     },
-    executor: new SandboxSkillExecutor(provider),
+    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
   const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
   await say(pipeline, thread, '<@U_BOT> stop')
@@ -315,7 +314,7 @@ it.each(['discovery', 'open'])(
         if (phase === 'discovery') await hold()
         return { runnable: [refine], errors: [] }
       },
-      executor: new SandboxSkillExecutor(provider),
+      admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
     }
     publisher.publishInThread = () => reply.promise
     const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
@@ -339,7 +338,7 @@ it('r11-30 keeps a cancelled skill silent when its stream ends without a termina
   const thread = '330.2'
   pipeline.commands = {
     skills: { runnable: [refine], errors: [] },
-    executor: new SandboxSkillExecutor(provider),
+    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
   // Stop is accepted but the job never emits a terminal event: the stream just ends.
   const stopped = Promise.withResolvers<void>()
@@ -384,7 +383,7 @@ it.each([false, true])(
     const thread = '330.1'
     pipeline.commands = {
       skills: { runnable: [refine], errors: [] },
-      executor: new SandboxSkillExecutor(provider),
+      admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
     }
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -419,7 +418,10 @@ it.each([false, true])(
 it('r8-10 checks every job block before dispatch and preserves queued inputs', async () => {
   const { producer, pipeline, jobs, publisher } = setup()
   const executor = new FakeSkillExecutor()
-  pipeline.commands = { skills: { runnable: [refine], errors: [] }, executor }
+  pipeline.commands = {
+    skills: { runnable: [refine], errors: [] },
+    admission: testAdmission(publisher, executor),
+  }
   const thread = '310.1'
   await start(producer, thread)
   await say(pipeline, thread, '<@U_BOT> stop')
@@ -718,7 +720,6 @@ it.each([false, true])(
     expect(texts.join('\n')).toContain(failedClose ? 'Retry `stop`' : "couldn't start")
   },
 )
-
 it('r10-25 retries only deletion when SQLite was locked after provider acceptance', async () => {
   const { producer, pipeline, provider } = setup()
   const { pending, writer } = sharedQueue()

@@ -1,6 +1,9 @@
 import type { Db } from '@learnn/shared'
 import { readPilotActivity } from '@learnn/session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { readActiveSkillRuns, readQueuedJobs, type SkillJob } from '@learnn/session'
+import { FakeSkillExecutor } from '@learnn/session/test-utils'
 
 // Mock exception: main opens a private in-memory database on import. Capture
 // its real connection to check replay credits and close it after each test.
@@ -110,6 +113,77 @@ afterEach(() => {
   process.exitCode = undefined
 })
 
+it('r1-1 restores before new mentions and shares all four slots with them', async () => {
+  const { main } = await import('../main.js')
+  const config = makeTestConfig({
+    commandAllowlist: ['U1'],
+    channel: { channelId: 'C1', repo: 'o/r', allowlist: ['U1'], admins: [] },
+  })
+  const db = openTestDb()
+  const job: SkillJob = {
+    channelId: 'C1',
+    userId: 'U1',
+    repo: 'o/r',
+    skill: 'refine',
+    threadTs: 'old',
+    input: 'waiting',
+    grants: { connectors: [], levels: [] },
+  }
+  db.prepare('INSERT INTO queued_jobs (job_ref, payload) VALUES (?, ?)').run(
+    'old',
+    JSON.stringify(job),
+  )
+  const release = Promise.withResolvers<void>()
+  const starts: string[] = []
+  const fake = new FakeSkillExecutor()
+  await main(config, db, {
+    skills: {
+      runnable: [
+        {
+          name: job.skill,
+          path: '.agents/skills/refine/SKILL.md',
+          frontmatter: { ...job.grants, name: job.skill, description: 'refine' },
+        },
+      ],
+      errors: [],
+    },
+    executor: {
+      async run(invocation) {
+        starts.push(invocation.input)
+        await release.promise
+        return fake.run(invocation)
+      },
+    },
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(starts).toEqual(['waiting'])
+  const mentions = ['a', 'b', 'c', 'd'].map(input =>
+    slack.process!({
+      teamId: 'T1',
+      channelId: 'C1',
+      userId: 'U1',
+      eventId: input,
+      text: `<@U_BOT> run refine: ${input}`,
+      ts: input,
+    }),
+  )
+  await vi.advanceTimersByTimeAsync(0)
+  expect(starts).toEqual(['waiting', 'a', 'b', 'c'])
+  expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 4 })
+  expect(readQueuedJobs(db)).toEqual({ available: true, value: 1 })
+  expect(slack.replies.at(-1)).toMatchObject({
+    threadTs: 'd',
+    text: expect.stringContaining('Queued, position 1'),
+  })
+  release.resolve()
+  await Promise.all(mentions)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(starts.at(-1)).toBe('d')
+  expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 0 })
+  expect(readQueuedJobs(db)).toEqual({ available: true, value: 0 })
+  db.close()
+})
+
 describe('service-level connector resilience (AC-1/2/3)', () => {
   it('refuses a user outside the channel grants before reaching GitHub', async () => {
     await say('list open issues', 1000, 'U2')
@@ -177,7 +251,6 @@ describe('service-level connector resilience (AC-1/2/3)', () => {
     expect(texts().join('\n')).toContain('Fix login')
     expect(unavailableNotices()).toHaveLength(0)
   })
-
   it('r2-g2-w4: revoked key (401) fails fast: one call, key-revoked notice, never probed (AC-2)', async () => {
     fallback = 401
     await say('list open issues', 30_000)

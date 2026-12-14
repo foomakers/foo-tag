@@ -38,6 +38,7 @@ export {
   type SandboxResult,
   type StartJobRequest,
 } from './sandbox-provider.js'
+export { RunTracker, type RunKind, type RunCounts as ActiveRunCounts } from './run-tracker.js'
 export {
   createProviderResolver,
   resolveProviderName,
@@ -180,6 +181,7 @@ export {
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
 export { writeRefinedIssue } from './refinement/write-issue.js'
+export { loadSkillSnapshot } from './repository-workspace/skill-snapshot.js'
 export {
   MemoryProposals,
   memoryTool,

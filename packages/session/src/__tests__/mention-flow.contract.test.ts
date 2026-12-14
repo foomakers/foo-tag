@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { testAdmission } from '../test-utils/test-admission.js'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -45,7 +46,10 @@ describe('mention→reply flow contract', () => {
       path: '.agents/skills/refine/SKILL.md',
       frontmatter: { name: 'refine', description: 'Refine', connectors: [], levels: [] },
     }
-    const commands = { skills: { runnable: [refine], errors: [] }, executor }
+    const commands = {
+      skills: { runnable: [refine], errors: [] },
+      admission: testAdmission(publisher, executor),
+    }
     const deps: MentionPipelineDeps = {
       config,
       allowlist,
@@ -77,7 +81,6 @@ describe('mention→reply flow contract', () => {
     }
     return { deliver, publisher, inputs, allowlist, anthropic, backlog, executor }
   }
-
   it('posts exactly one reply for a mention', async () => {
     const { deliver, publisher, inputs } = wire()
     await deliver(makeMentionEvent({ ts: '10.1' }))

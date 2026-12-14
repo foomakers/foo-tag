@@ -92,6 +92,16 @@ describe('inspect fail-closed fields', () => {
 })
 
 describe('NodeDockerRuntime', () => {
+  it('r3-4 treats an already removed container as gone and propagates daemon failures', async () => {
+    const runtime = new NodeDockerRuntime(async args => {
+      if (args.at(-1) === 'gone')
+        throw new Error('Error response from daemon: No such container: gone')
+      throw new Error('daemon unavailable')
+    })
+    await expect(runtime.remove('gone')).resolves.toBeUndefined()
+    await expect(runtime.remove('live')).rejects.toThrow('daemon unavailable')
+  })
+
   it('waits for the job executable and preserves its first output record', async () => {
     const bin = await mkdtemp(join(tmpdir(), 'stub-engine-'))
     // Run only the launch wrapper against harmless local Node fixtures.

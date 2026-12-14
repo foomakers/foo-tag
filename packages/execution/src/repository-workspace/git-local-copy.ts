@@ -95,6 +95,15 @@ export class GitLocalCopy implements LocalCopy {
       await git(this.runner, ['remote', 'set-url', 'origin', this.cloneUrl], this.dir)
       await git(this.runner, ['fetch', '--depth', depth, 'origin', this.branch], this.dir)
     }
+    // The branch can advance past the pinned skill snapshot before the shallow clone.
+    const pinned = await this.runner(['cat-file', '-e', `${remoteHead}^{commit}`], this.dir)
+    if (pinned.exitCode !== 0) {
+      await git(
+        this.runner,
+        ['fetch', '--depth', depth, '--no-write-fetch-head', 'origin', remoteHead],
+        this.dir,
+      )
+    }
     await git(this.runner, ['checkout', '--detach', remoteHead], this.dir)
     this.commit = await git(this.runner, ['rev-parse', 'HEAD'], this.dir)
   }

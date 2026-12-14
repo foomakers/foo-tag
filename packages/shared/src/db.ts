@@ -58,6 +58,37 @@ export const MIGRATIONS: readonly string[] = [
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
   'CREATE INDEX IF NOT EXISTS pending_inputs_job ON pending_inputs (job_id, seq)',
+  // Durable FIFO of jobs waiting for a skill-run slot; order is `seq`, never a timestamp.
+  `CREATE TABLE IF NOT EXISTS queued_jobs (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     job_ref TEXT NOT NULL UNIQUE,
+     payload TEXT NOT NULL,
+     enqueued_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  // Recoverable until the executor takes the job, retaining its FIFO position.
+  `CREATE TABLE IF NOT EXISTS starting_jobs (
+     seq INTEGER PRIMARY KEY,
+     job_ref TEXT NOT NULL UNIQUE,
+     payload TEXT NOT NULL,
+     enqueued_at TEXT NOT NULL
+   )`,
+  // A provider open may have succeeded. Retain the request for reconciliation, never replay it.
+  `CREATE TABLE IF NOT EXISTS unconfirmed_starts (
+     job_ref TEXT PRIMARY KEY,
+     payload TEXT NOT NULL
+   )`,
+  // Refused jobs are never executable again. Only the thread reply needs delivery.
+  `CREATE TABLE IF NOT EXISTS job_refusals (
+     job_ref TEXT PRIMARY KEY,
+     channel_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     text TEXT NOT NULL
+   )`,
+  // The single scheduler publishes its live skill-slot count for read-only clients.
+  `CREATE TABLE IF NOT EXISTS admission_status (
+     id INTEGER PRIMARY KEY CHECK (id = 1),
+     active_skills INTEGER NOT NULL CHECK (active_skills >= 0)
+   )`,
   // A row is `sending` from before the provider call; `accepted` once the provider answered.
   `CREATE TABLE IF NOT EXISTS pending_deliveries (
      seq INTEGER PRIMARY KEY,

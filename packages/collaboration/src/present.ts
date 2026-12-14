@@ -149,6 +149,21 @@ export function presentStatus(view: StatusView): string {
   ].join('\n')
 }
 
+/** In-thread notice that the job waits for a free skill-run slot (AC-2). */
+export function presentQueued(position: number): string {
+  return `Queued, position ${position}. I'll start it as soon as a run slot frees up.`
+}
+
+/** In-thread update that a queued job has been admitted and started (AC-3). */
+export function presentQueuedStarted(): string {
+  return `A run slot freed up — your job has started.`
+}
+
+/** In-thread notice that admission refused the job for lack of disk/memory (AC-4). */
+export function presentAtCapacity(): string {
+  return `The service is at capacity (low disk or memory), so I didn't start this. Nothing was dropped silently — please try again later.`
+}
+
 /** In-thread notice that an edited message was already acted on; `redo` is suggested, not asserted to exist. */
 export function presentAlreadyActedOn(): string {
   return `That message was already acted on, so the edit doesn't change it. Ask me again (or use \`redo\` if available) to re-run with your new wording.`

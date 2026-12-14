@@ -263,6 +263,9 @@ importers:
       '@learnn/eslint-config':
         specifier: workspace:*
         version: link:../../tools/eslint-config
+      '@learnn/execution':
+        specifier: workspace:*
+        version: link:../../packages/execution
       '@learnn/ts-config':
         specifier: workspace:*
         version: link:../../tools/ts-config

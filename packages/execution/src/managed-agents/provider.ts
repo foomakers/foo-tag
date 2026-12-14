@@ -51,6 +51,7 @@ interface JobState {
   readonly outputs: string[]
   readonly proxy: ProxyAccess | undefined
   status: SandboxJobStatus | undefined
+  close: Promise<void> | undefined
   terminal: boolean
   stopping: boolean
   revoked: boolean
@@ -94,6 +95,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       outputs: [],
       proxy,
       status: undefined,
+      close: undefined,
       terminal: false,
       stopping: false,
       revoked: false,
@@ -162,7 +164,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (!state.terminal) state.stopping = true
     this.revoke(state)
     try {
-      await this.deps.sdk.closeSession(state.sessionId)
+      await this.closeOnce(state)
       if (!state.terminal) this.translate(jobId, state, { type: 'stopped' })
     } catch (error) {
       this.markTerminal(state, 'failed')
@@ -178,7 +180,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state.terminal || state.stopping) return
     this.markTerminal(state, 'failed')
     state.events.end()
-    void this.deps.sdk.closeSession(state.sessionId).catch(() => undefined)
+    void this.closeOnce(state).catch(() => undefined)
   }
 
   private revoke(state: JobState): void {
@@ -224,14 +226,22 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         if (state.terminal) break
       }
     } catch {
-      // Like EOF, a transport error leaves the remote status unknown.
-    } finally {
-      // No terminal event: the remote status is unknown, so the result stays disconnected.
-      state.terminal = true
-      this.revoke(state)
-      state.stream.abort()
-      state.events.end()
+      // Transport loss and early EOF both leave the remote session uncertain.
     }
+    // No terminal event: the remote status is unknown, so the result stays disconnected.
+    state.terminal = true
+    this.revoke(state)
+    state.stream.abort()
+    state.events.end()
+  }
+
+  /** Share an in-flight or acknowledged close with stream recovery. */
+  private closeOnce(state: JobState): Promise<void> {
+    state.close ??= this.deps.sdk.closeSession(state.sessionId).catch(error => {
+      state.close = undefined
+      throw error
+    })
+    return state.close
   }
 
   private translate(

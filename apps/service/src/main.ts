@@ -6,7 +6,7 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
-import { MemoryProposals } from '@learnn/execution'
+import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
   SqliteInputStore,
@@ -66,6 +66,7 @@ import { configuredProvider } from './sandbox.js'
 import { publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
+import { startCommands, type SkillRuntime } from './skills.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -278,11 +279,14 @@ function channelAllowlist(db: Db, { channel }: AppConfig): SqliteAllowlistStore 
   return allowlist
 }
 
-function pilotState(db: Db, logger: Logger) {
+function pilotState(db: Db, config: AppConfig, logger: Logger) {
+  const tracker = new RunTracker()
   return {
+    tracker,
+    allowlist: channelAllowlist(db, config),
     timings: new SessionTimings(db, Date.now, logger),
     activity: new PilotActivity(db, logger),
-    sandboxQueue: new SandboxQueue(),
+    sandboxQueue: new SandboxQueue(tracker),
   }
 }
 
@@ -292,8 +296,7 @@ function mentionBase(
   logger: Logger,
   extras: { connectors: Connectors } & ReturnType<typeof pilotState>,
 ) {
-  const allowlist = channelAllowlist(db, config)
-  return { config, allowlist, ...openThreadInputs(db), logger, ...extras }
+  return { config, ...openThreadInputs(db), logger, ...extras }
 }
 
 /** One backlog connector per mention; a replay credits and answers in the original thread. */
@@ -408,24 +411,59 @@ function wireJobControl(
   }
 }
 
+type Started = Awaited<ReturnType<typeof startCommands>>
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(r => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+function recover(deps: {
+  config: AppConfig
+  connectors: Parameters<typeof scheduleRecovery>[0]['connectors']
+  strictApi: Parameters<typeof scheduleRecovery>[0]['strictApi']
+  activity: PilotActivity
+  logger: Logger
+  refs: Refs
+}): void {
+  const { config, connectors, strictApi, activity, logger, refs } = deps
+  scheduleRecovery({
+    connectors,
+    strictApi,
+    repo: parseRepo(config.channel.repo),
+    botName: config.slack.botName,
+    activity,
+    logger,
+    refs,
+    notify: notifier(refs),
+  })
+}
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
  */
-export async function main(): Promise<void> {
-  const config = loadConfig()
+export async function main(
+  config: AppConfig = loadConfig(),
+  db: Db = openDb(config.dbPath),
+  runtime?: SkillRuntime,
+): Promise<void> {
   const logger = createLogger()
-  const db = openDb(config.dbPath)
   const rawEvents = new SqliteRawEventStore(db)
   const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
-  const { sandbox, jobControl } = jobWiring(db, config, logger, () => slack.publisher)
+  const wiring = jobWiring(db, config, logger, () => slack.publisher)
+  const { commands: shared, ...jobControl } = wiring.jobControl
   const strictApi = strict(githubBacklog(config))
-  const pilot = pilotState(db, logger)
+  const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
-  const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
-    const scope = runScope(coordinator, sandbox, () => slack.progress)
+  const { promise: ready, resolve: resolveReady } = deferred<Started>()
+  const dispatch: SlackTransportDeps['process'] = async (event, acknowledge) => {
+    const scope = runScope(coordinator, wiring.sandbox, () => slack.progress)
     return handleMention(
       {
         ...mentionDeps,
@@ -435,6 +473,7 @@ export async function main(): Promise<void> {
         backlog: backlogFor({ strictApi, connectors, refs }, event, slack.publisher),
         publisher: slack.publisher,
         ...jobControl,
+        ...(await ready),
       },
       event,
       acknowledge,
@@ -444,17 +483,14 @@ export async function main(): Promise<void> {
   const hooks = threadHooks({ ...mentionDeps, pending: jobControl.pending }, () => slack.publisher)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
+  resolveReady(
+    await startCommands(
+      { config, db, publisher: slack.publisher, logger, ...pilot },
+      runtime ?? shared,
+    ),
+  )
   refs.publisher = slack.publisher
-  scheduleRecovery({
-    connectors,
-    strictApi,
-    repo: parseRepo(config.channel.repo),
-    botName: config.slack.botName,
-    activity: pilot.activity,
-    logger,
-    refs,
-    notify: notifier(refs),
-  })
+  recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   await slack.app.start()
   logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')
 }

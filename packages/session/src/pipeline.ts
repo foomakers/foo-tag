@@ -1,5 +1,6 @@
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
+import type { RunTracker } from '@learnn/execution'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   ingestThreadMessage,
@@ -95,6 +96,7 @@ export interface MentionPipelineDeps {
   /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
   anthropic: AnthropicClient
+  tracker?: RunTracker
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
   scope?: (
     event: SlackMessageEvent,
@@ -698,6 +700,7 @@ function commandContext(
   const ctx: SkillCommandContext = {
     ...skillContext(deps, event.channelId, threadTs),
     teamId: event.teamId,
+    userId: event.userId,
     eventId: event.eventId,
     ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
@@ -755,14 +758,13 @@ async function deliver(
   if (consumed) deps.inputs.complete(event)
 }
 
-/** Runs queue for a sandbox slot; a status reply counts as an answered mention. */
+/** Skill runs take their slot from Admission's shared budget; a status reply counts as answered. */
 async function runCommand(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
   kind: string,
   route: () => Promise<void>,
 ): Promise<void> {
-  if (kind === 'run') return inSandboxSlot(deps, event, route)
   await route()
   if (kind === 'status') deps.activity?.answered(event.eventId)
 }
@@ -838,33 +840,51 @@ async function processMention(
   const proposeMemory = memoryFor(deps, event, threadTs)
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt))
     return answerBacklog(deps, event, threadTs, prompt)
-
-  const outcome = await triageMention({ anthropic: deps.anthropic, logger: deps.logger }, prompt, {
-    eventId: event.eventId,
-  })
-
-  if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
+  const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
+  if (result === SANDBOX && deps.sandbox)
     return runSandbox(
       { ...deps, sandbox: deps.sandbox },
       event,
       { prompt, proposeMemory },
       deps.reaction ?? Promise.resolve(),
     )
-  }
+  if (result === SANDBOX || result === null) return
+  await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text: result })
+}
 
-  const conv = {
-    teamId: event.teamId,
-    channelId: event.channelId,
-    threadTs,
-    eventId: event.eventId,
-    proposeMemory,
-    authorId: event.userId,
-    eventTs: event.ts,
+const SANDBOX = Symbol('sandbox')
+
+/** Triage and reply under the coordinator slot; a sandbox run starts outside it. */
+async function coordinateMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
+): Promise<string | null | typeof SANDBOX> {
+  const coordinate = async () => {
+    const outcome = await triageMention(
+      { anthropic: deps.anthropic, logger: deps.logger },
+      prompt,
+      { eventId: event.eventId },
+    )
+    if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId)
+      return SANDBOX
+    const conv = {
+      teamId: event.teamId,
+      channelId: event.channelId,
+      threadTs,
+      eventId: event.eventId,
+      proposeMemory,
+      authorId: event.userId,
+      eventTs: event.ts,
+    }
+    if (outcome.kind === 'answer') {
+      await postAnswer(deps, conv, prompt)
+      return null
+    }
+    return replyFor(deps, outcome, conv, prompt)
   }
-  if (outcome.kind === 'answer') return postAnswer(deps, conv, prompt)
-  const text = await replyFor(deps, outcome, conv, prompt)
-  if (text === null) return
-  await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+  return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }
 
 async function postAnswer(deps: MentionPipelineDeps, conv: Conversation, prompt: string) {

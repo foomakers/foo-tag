@@ -50,6 +50,10 @@ export {
 } from './sandbox-conversation.js'
 export {
   handleSkillCommand,
+  startSkillAdmission,
+  restoreRefusals,
+  runSkillJob,
+  type SkillJob,
   SandboxSkillExecutor,
   type SkillExecutor,
   type SkillRunInvocation,
@@ -58,6 +62,15 @@ export {
   type SkillCommandDeps,
   type SkillCommandContext,
 } from './skills/index.js'
+export {
+  Admission,
+  SKILL_RUN_CAP,
+  hostResources,
+  type AdmissionDeps,
+  type AdmissionJob,
+  type AdmissionOutcome,
+  type Resources,
+} from './admission.js'
 export {
   createBudget,
   managedBudgetBlock,
@@ -79,7 +92,13 @@ export {
   type BudgetDeps,
 } from './budget/index.js'
 export { budgetBlockNotifier } from './budget/notify.js'
-export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
+export {
+  readRunCounts,
+  readBudgetConsumption,
+  readQueuedJobs,
+  readActiveSkillRuns,
+  type RunCounts,
+} from './read/runs.js'
 export { PilotActivity, readPilotActivity } from './metrics/activity.js'
 export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput, ThreadRuns } from './next-run-input.js'

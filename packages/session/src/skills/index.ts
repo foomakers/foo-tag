@@ -1,5 +1,9 @@
 export {
   handleSkillCommand,
+  startSkillAdmission,
+  restoreRefusals,
+  runSkillJob,
+  type SkillJob,
   SandboxSkillExecutor,
   type SkillExecutor,
   type SkillRunInvocation,

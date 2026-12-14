@@ -5,20 +5,21 @@ export interface RecordedLog {
   msg: string | undefined
 }
 
-/** A minimal Logger that records its `info` calls, for asserting structured logs. */
-export function recordingLogger(): { logger: Logger; records: RecordedLog[] } {
+/** Capture structured info and error logs separately. */
+export function recordingLogger() {
   const records: RecordedLog[] = []
-  const info = (obj: unknown, msg?: string): void => {
-    records.push({ obj: obj as Record<string, unknown>, msg })
+  const errors: RecordedLog[] = []
+  const record = (entries: RecordedLog[]) => (obj: Record<string, unknown>, msg?: string) => {
+    entries.push({ obj, msg })
   }
   const noop = (): void => {}
   const logger = {
-    info,
-    error: noop,
+    info: record(records),
+    error: record(errors),
     warn: noop,
     debug: noop,
     trace: noop,
     fatal: noop,
   } as unknown as Logger
-  return { logger, records }
+  return { logger, records, errors }
 }

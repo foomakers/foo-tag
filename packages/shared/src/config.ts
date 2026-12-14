@@ -10,6 +10,13 @@ const seedIds = z.array(slackUserIdSchema).default([])
  * Validated application configuration. Bot identity (name and mention handle) and
  * the channel binding are configuration — nothing hard-codes a name (PRD rule 10).
  */
+export const DEFAULT_MIN_DISK_BYTES = 1024 ** 3
+export const DEFAULT_MIN_MEMORY_BYTES = 512 * 1024 ** 2
+
+const admissionBytes = z
+  .union([z.number(), z.string().trim().min(1)])
+  .pipe(z.coerce.number<string | number>().int().nonnegative())
+
 export const configSchema = z.object({
   slack: z.object({
     botToken: z.string().min(1),
@@ -36,6 +43,13 @@ export const configSchema = z.object({
     token: z.string().min(1).optional(),
   }),
   dbPath: z.string().min(1),
+  /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
+  admission: z
+    .object({
+      minDiskBytes: admissionBytes.default(DEFAULT_MIN_DISK_BYTES),
+      minMemoryBytes: admissionBytes.default(DEFAULT_MIN_MEMORY_BYTES),
+    })
+    .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
   /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
   commandAllowlist: z.array(z.string()).default([]),
 })
@@ -56,6 +70,8 @@ const ENV_KEYS = {
   admins: 'LEARNN_TAG_ADMINS',
   githubToken: 'GITHUB_TOKEN',
   dbPath: 'DB_PATH',
+  minDiskBytes: 'ADMISSION_MIN_DISK_BYTES',
+  minMemoryBytes: 'ADMISSION_MIN_MEMORY_BYTES',
   commandAllowlist: 'COMMAND_ALLOWLIST',
 } as const
 
@@ -99,6 +115,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       token: env[ENV_KEYS.githubToken],
     },
     dbPath: env[ENV_KEYS.dbPath],
+    admission: {
+      minDiskBytes: env[ENV_KEYS.minDiskBytes],
+      minMemoryBytes: env[ENV_KEYS.minMemoryBytes],
+    },
     commandAllowlist: parseList(env[ENV_KEYS.commandAllowlist]),
   })
 }

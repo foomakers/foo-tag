@@ -25,6 +25,7 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     },
     github: { token: 'ghp-test' },
     dbPath: ':memory:',
+    admission: { minDiskBytes: 0, minMemoryBytes: 0 },
     commandAllowlist: [],
   }
   return { ...base, ...overrides }
