@@ -69,7 +69,7 @@ import { configuredProvider } from './sandbox.js'
 import { publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
-import { startCommands, type SkillRuntime } from './skills.js'
+import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -81,7 +81,7 @@ type Op =
   | { op: 'get'; n: number }
 /** The mention a backlog read serves, so a replay credits the original event. */
 type Source = { eventId: string; write: boolean }
-type Queued = Op & { thread?: Refs['thread'] } & Partial<Source>
+type Queued = Op & { repo?: RepoRef; thread?: Refs['thread'] } & Partial<Source>
 
 const GITHUB = 'github'
 
@@ -111,12 +111,13 @@ function resilient(o: {
   const { strictApi, connectors, refs, source, notify } = o
   const guard = async <T>(
     q: Op,
+    repo: RepoRef,
     run: () => Promise<ConnectorRead<T>>,
   ): Promise<ConnectorRead<T>> => {
     const queue = (): void => {
       connectors.queue.enqueue(
         GITHUB,
-        JSON.stringify({ ...q, thread: refs.thread, ...source } satisfies Queued),
+        JSON.stringify({ ...q, repo, thread: refs.thread, ...source } satisfies Queued),
       )
     }
     const down: ConnectorRead<T> = {
@@ -138,37 +139,50 @@ function resilient(o: {
   }
   return {
     listIssues: (repo, f) =>
-      guard({ op: 'list', ...(f?.state ? { state: f.state } : {}), labels: f?.labels ?? [] }, () =>
-        strictApi.listIssues(repo, f),
+      guard(
+        { op: 'list', ...(f?.state ? { state: f.state } : {}), labels: f?.labels ?? [] },
+        repo,
+        () => strictApi.listIssues(repo, f),
       ),
-    getIssue: (repo, n) => guard({ op: 'get', n }, () => strictApi.getIssue(repo, n)),
+    getIssue: (repo, n) => guard({ op: 'get', n }, repo, () => strictApi.getIssue(repo, n)),
   }
+}
+
+/** A query replays on the repository it was asked of (a payload queued before bindings: its thread's channel). */
+function replayRepo(q: Queued, channels: AppConfig['channels']): RepoRef | undefined {
+  const bound = channels.find(b => b.channelId === q.thread?.channelId)
+  return q.repo ?? (bound && parseRepo(bound.repo))
+}
+
+function replayQuery(q: Queued) {
+  const write = q.write === true
+  return q.op === 'get'
+    ? { issueNumber: q.n, state: 'open' as const, labels: [], write }
+    : { state: q.state ?? 'open', labels: q.labels ?? [], write }
 }
 
 /** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
 function scheduleRecovery(o: {
   connectors: Connectors
   strictApi: GitHubBacklogApi
-  repo: RepoRef
+  channels: AppConfig['channels']
   botName: string
   activity: PilotActivity
   logger: Logger
   refs: Refs
   notify: (n: ConnectorNotice) => void
 }): void {
-  const { connectors, strictApi, repo, botName, activity, logger, refs, notify } = o
+  const { connectors, strictApi, channels, botName, activity, logger, refs, notify } = o
+  const repos = [...new Set(channels.map(b => b.repo))].map(parseRepo)
   const recovery = {
     ...connectors,
     handler: async (payload: string): Promise<void> => {
       const q = JSON.parse(payload) as Queued
-      const write = q.write === true
-      const query =
-        q.op === 'get'
-          ? { issueNumber: q.n, state: 'open' as const, labels: [], write }
-          : { state: q.state ?? 'open', labels: q.labels ?? [], write }
+      const repo = replayRepo(q, channels)
+      if (!repo) return
       const { text, answered } = await readBacklogAnswer(
         { backlog: strictApi, repo, botName },
-        query,
+        replayQuery(q),
       )
       logger.info({ event: 'connector.replay' }, 'replayed queued connector work')
       const thread = q.thread ?? refs.thread
@@ -179,7 +193,7 @@ function scheduleRecovery(o: {
     notify,
   }
   const probe = async (): Promise<void> => {
-    await strictApi.listIssues(repo, { state: 'open' })
+    for (const repo of repos) await strictApi.listIssues(repo, { state: 'open' })
   }
   setInterval(() => {
     for (const c of connectors.state.list()) {
@@ -366,17 +380,23 @@ const memoryProposals = (db: Db, publisher: SlackPublisher) =>
 function checkedProvider(
   config: AppConfig,
   logger: Logger,
-  load: () => ReturnType<typeof checkoutSkills>,
+  /** The checkout of a bound repository; `null` for a repository no channel is bound to. */
+  load: (repo: string) => ReturnType<typeof checkoutSkills> | null,
 ) {
-  const provider = configuredProvider(config, async () => {
-    const { commit, skills } = await load()
-    return { commit, skills: skills.runnable.map(skill => skill.name) }
+  const provider = configuredProvider(config, repo => {
+    const checkout = load(repo)
+    return (
+      checkout &&
+      checkout.then(({ commit, skills }) => ({ commit, skills: skills.runnable.map(s => s.name) }))
+    )
   })
-  try {
-    provider(config.channels[0]?.channelId ?? '')
-  } catch {
-    // Later routes retry; read-only replies never depend on the sandbox.
-    logger.error({ event: 'sandbox.unavailable' }, 'Configured sandbox unavailable')
+  for (const { channelId } of config.channels) {
+    try {
+      provider(channelId)
+    } catch {
+      // Later routes retry; read-only replies never depend on the sandbox.
+      logger.error({ event: 'sandbox.unavailable', channelId }, 'Configured sandbox unavailable')
+    }
   }
   return provider
 }
@@ -402,9 +422,60 @@ function publishSkillVia(
   }
 }
 
+type Checkout = { load: () => ReturnType<typeof checkoutSkills>; reset: () => void }
+
+/** One lazy checkout per bound repository. */
+function checkoutsFor({ channels }: AppConfig): Map<string, Checkout> {
+  const checkouts = new Map<string, Checkout>()
+  for (const { repo } of channels) {
+    if (checkouts.has(repo)) continue
+    let checkout: ReturnType<typeof checkoutSkills> | undefined
+    checkouts.set(repo, {
+      load: () => (checkout ??= checkoutSkills(repo, nodeGitRunner)),
+      reset: () => {
+        checkout = undefined
+      },
+    })
+  }
+  return checkouts
+}
+
+/** The binding's own repository catalogue, provider executor and publication. */
+function bindingRuntime(
+  { channelId, repo }: AppConfig['channels'][number],
+  checkout: Checkout,
+  o: { provider: ReturnType<typeof checkedProvider>; logger: Logger; db: Db } & {
+    publisher: () => SlackPublisher
+  },
+): SkillRuntime {
+  const { provider, logger, db, publisher } = o
+  return {
+    skills: async () => {
+      try {
+        return (await checkout.load()).skills
+      } catch {
+        checkout.reset()
+        logger.error({ event: 'skills.unavailable' }, 'Bound checkout unavailable')
+        return { runnable: [], errors: [], unavailable: true }
+      }
+    },
+    executor: {
+      run: async (...args: Parameters<SandboxSkillExecutor['run']>) => {
+        try {
+          return await new SandboxSkillExecutor(provider(channelId)).run(...args)
+        } catch {
+          return { status: 'failed' as const, output: '', reason: 'open_failed' as const }
+        }
+      },
+    },
+    publishSkill: publishSkillVia(checkout.load, skillPublication(db, repo), publisher),
+  }
+}
+
 /**
- * Thread `stop`/`resume` and skills share one provider, so a stop reaches the session a later
- * mention started. Resolved lazily: an unavailable sandbox must not disable read-only replies.
+ * Thread `stop`/`resume` and skills share the channel's provider, so a stop reaches the session a
+ * later mention started. Each binding has its own repository checkout, catalogue and publication.
+ * Resolved lazily: an unavailable sandbox must not disable read-only replies.
  */
 function wireJobControl(
   config: AppConfig,
@@ -412,15 +483,19 @@ function wireJobControl(
   db: Db,
   publisher: () => SlackPublisher,
 ) {
-  // The skill checkout/sandbox serves the first binding's repository (see PR notes).
-  const { channelId = '', repo = '' } = config.channels[0] ?? {}
-  let checkout: ReturnType<typeof checkoutSkills> | undefined
-  const load = () => (checkout ??= checkoutSkills(repo, nodeGitRunner))
-  const provider = checkedProvider(config, logger, load)
+  const checkouts = checkoutsFor(config)
+  const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.load() ?? null)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = new SqlitePendingInputs(db)
-  const publish = skillPublication(db, repo)
+  const runtimes = new Map(
+    config.channels.flatMap(b => {
+      const checkout = checkouts.get(b.repo)
+      return checkout
+        ? [[b.channelId, bindingRuntime(b, checkout, { provider, logger, db, publisher })] as const]
+        : []
+    }),
+  )
   return {
     /** What the sandbox conversation shares with the thread controls. */
     sandbox: { provider, execution, jobs, pending },
@@ -428,28 +503,9 @@ function wireJobControl(
     jobs,
     pending,
     commandAllowlist: config.commandAllowlist,
-    provider: { stop: (jobId: string) => provider(channelId).stop(jobId) },
-    commands: {
-      executor: {
-        run: async (...args: Parameters<SandboxSkillExecutor['run']>) => {
-          try {
-            return await new SandboxSkillExecutor(provider(channelId)).run(...args)
-          } catch {
-            return { status: 'failed' as const, output: '', reason: 'open_failed' as const }
-          }
-        },
-      },
-      publishSkill: publishSkillVia(load, publish, publisher),
-      skills: async () => {
-        try {
-          return (await load()).skills
-        } catch {
-          checkout = undefined
-          logger.error({ event: 'skills.unavailable' }, 'Bound checkout unavailable')
-          return { runnable: [], errors: [], unavailable: true }
-        }
-      },
-    },
+    // A job id is `team/channel/thread`: the stop goes to the channel's provider.
+    provider: { stop: (jobId: string) => provider(jobId.split('/')[1] ?? '').stop(jobId) },
+    runtimeFor: (channelId: string) => runtimes.get(channelId) ?? UNBOUND,
   }
 }
 
@@ -475,7 +531,7 @@ function recover(deps: {
   scheduleRecovery({
     connectors,
     strictApi,
-    repo: parseRepo(config.channels[0]?.repo ?? ''),
+    channels: config.channels,
     botName: config.slack.botName,
     activity,
     logger,
@@ -491,7 +547,7 @@ function recover(deps: {
 export async function main(
   config: AppConfig = loadConfig(),
   db: Db = openDb(config.dbPath),
-  runtime?: SkillRuntime,
+  runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ): Promise<void> {
   const logger = createLogger()
   const rawEvents = new SqliteRawEventStore(db)
@@ -499,13 +555,14 @@ export async function main(
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
   const wiring = jobWiring(db, config, logger, () => slack.publisher)
-  const { commands: shared, ...jobControl } = wiring.jobControl
+  const { runtimeFor, ...jobControl } = wiring.jobControl
   const strictApi = strict(githubBacklog(config))
   const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
   const dispatch: SlackTransportDeps['process'] = async (event, acknowledge) => {
     const scope = runScope(coordinator, wiring.sandbox, () => slack.progress)
+    const started = await ready
     return handleMention(
       {
         ...mentionDeps,
@@ -515,7 +572,8 @@ export async function main(
         backlog: backlogFor({ strictApi, connectors, refs }, event, slack.publisher),
         publisher: slack.publisher,
         ...jobControl,
-        ...(await ready),
+        ...started,
+        ...(started.commandsFor && { commands: started.commandsFor(event.channelId) }),
       },
       event,
       acknowledge,
@@ -528,7 +586,7 @@ export async function main(
   resolveReady(
     await startCommands(
       { config, db, publisher: slack.publisher, logger, ...pilot },
-      runtime ?? shared,
+      runtime ?? runtimeFor,
     ),
   )
   refs.publisher = slack.publisher

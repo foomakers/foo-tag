@@ -23,8 +23,11 @@ function githubReadToken(config: AppConfig) {
 /** Resolve only for a sandbox route, so provider availability cannot disable read-only replies. */
 export function configuredProvider(
   config: AppConfig,
-  /** The bound checkout's commit and skills; absent or failing falls back to the remote head. */
-  checkedOut?: () => Promise<{ commit: string; skills: readonly string[] }>,
+  /**
+   * The bound checkout's commit and skills for a repository; failing falls back to the remote head,
+   * `null` refuses a repository no channel is bound to.
+   */
+  checkedOut?: (repo: string) => Promise<{ commit: string; skills: readonly string[] }> | null,
 ) {
   const github = new RestGitHubReadApi(config.github.token ? { token: config.github.token } : {})
   // One instance keeps its sessions, so a later `stop` reaches a run an earlier mention started.
@@ -40,7 +43,9 @@ export function configuredProvider(
             environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
           }),
           resolveMount: async repo => {
-            const mount = await checkedOut?.().catch(() => undefined)
+            const checkout = checkedOut?.(repo)
+            if (checkout === null) throw new Error('Unbound repository')
+            const mount = await checkout?.catch(() => undefined)
             if (mount) return mount
             const head = await github.getRemoteHead(parseRepo(repo))
             if (!head.ok) throw new Error('Repository revision unavailable')

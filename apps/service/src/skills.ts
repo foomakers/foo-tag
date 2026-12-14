@@ -72,9 +72,12 @@ function dockerFactory(
   })
 }
 
-async function repositoryRuntime(config: AppConfig, db: Db): Promise<SkillRuntime> {
+async function repositoryRuntime(
+  config: AppConfig,
+  db: Db,
+  { channelId, repo: boundRepoName }: AppConfig['channels'][number],
+): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
-  const { channelId = '', repo: boundRepoName = '' } = config.channels[0] ?? {}
   const docker =
     resolveProviderName(sandbox, channelId) === 'docker-pi' ? loadDockerPiConfig() : undefined
   const { owner, name } = parseRepo(boundRepoName)
@@ -128,6 +131,56 @@ async function knownSkills(
   }
 }
 
+const NO_SKILLS: SkillSet = { runnable: [], errors: [] }
+export const UNBOUND: SkillRuntime = {
+  skills: NO_SKILLS,
+  executor: { run: async () => ({ status: 'failed', output: '', reason: 'open_failed' }) },
+}
+
+async function bindingRuntimes(
+  config: AppConfig,
+  db: Db,
+  runtime: SkillRuntime | ((channelId: string) => SkillRuntime) | undefined,
+): Promise<Map<string, SkillRuntime>> {
+  const runtimes = new Map<string, SkillRuntime>()
+  for (const binding of config.channels) {
+    runtimes.set(
+      binding.channelId,
+      typeof runtime === 'function'
+        ? runtime(binding.channelId)
+        : (runtime ?? (await repositoryRuntime(config, db, binding))),
+    )
+  }
+  return runtimes
+}
+
+/** Each run and publication goes to the runtime of its own channel. */
+function routeByChannel(runtimes: Map<string, SkillRuntime>, publishes: boolean) {
+  const runtimeFor = (channelId: string) => runtimes.get(channelId) ?? UNBOUND
+  const executor: SkillExecutor = {
+    run: (invocation, ctx, started) =>
+      runtimeFor(invocation.channelId).executor.run(invocation, ctx, started),
+  }
+  const routed = publishes || [...runtimes.values()].some(r => r.publishSkill)
+  const publishSkill: SkillCommandDeps['publishSkill'] | undefined = routed
+    ? async (ctx, ...rest) => runtimeFor(ctx.channelId).publishSkill?.(ctx, ...rest)
+    : undefined
+  return { executor, publishSkill }
+}
+
+async function catalogues(runtimes: Map<string, SkillRuntime>, db: Db) {
+  const queued = readQueuedJobs(db, true)
+  const entries = new Map<string, Awaited<ReturnType<typeof knownSkills>>>()
+  for (const [channelId, { skills }] of runtimes) {
+    entries.set(channelId, await knownSkills(skills, queued))
+  }
+  return entries
+}
+
+/**
+ * Each channel binding runs its own repository's skills. `runtime` overrides the repository
+ * runtimes: one shared instance, or a per-channel resolver (which must supply `publishSkill`).
+ */
 export async function startCommands(
   deps: {
     config: AppConfig
@@ -137,7 +190,7 @@ export async function startCommands(
     tracker?: RunTracker
     allowlist?: Pick<AllowlistStore, 'isAllowed'>
   } & Pick<SkillCommandDeps, 'timings' | 'activity'>,
-  runtime?: SkillRuntime,
+  runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ) {
   const { config, db } = deps
   const tracker = deps.tracker ?? new RunTracker()
@@ -149,20 +202,27 @@ export async function startCommands(
       return { tracker }
     }
   }
-  const { skills, executor, publishSkill } = runtime ?? (await repositoryRuntime(config, db))
-  const { known, load } = await knownSkills(skills, readQueuedJobs(db, true))
+  const runtimes = await bindingRuntimes(config, db, runtime)
+  const routing = routeByChannel(runtimes, typeof runtime === 'function')
+  const entries = await catalogues(runtimes, db)
+  const entryFor = (channelId: string) =>
+    entries.get(channelId) ?? { known: NO_SKILLS, load: async () => NO_SKILLS }
+  const { executor, publishSkill } = routing
   const admission = startSkillAdmission({
     ...deps,
     channels: config.channels,
     tracker,
-    skills: known,
+    skills: channelId => entryFor(channelId).known,
     executor,
     ...(publishSkill && { publishSkill }),
     limits: config.admission,
     botName: config.slack.botName,
   })
-  return {
-    tracker,
-    commands: { skills: load, executor, admission, ...(publishSkill && { publishSkill }) },
-  }
+  const commandsFor = (channelId: string) => ({
+    skills: entryFor(channelId).load,
+    executor,
+    admission,
+    ...(publishSkill && { publishSkill }),
+  })
+  return { tracker, commandsFor, commands: commandsFor(config.channels[0]?.channelId ?? '') }
 }
