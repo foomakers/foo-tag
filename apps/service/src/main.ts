@@ -63,6 +63,7 @@ import {
   ThreadRuns,
   threadBudgetStatus,
   type BacklogQuery,
+  type RefinementRoute,
   refinementProposal,
 } from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
@@ -405,10 +406,11 @@ function publishSkillVia(
   ) => {
     const thread = { teamId: ctx.teamId ?? '', channelId: ctx.channelId, threadTs: ctx.threadTs }
     // Only a refinement write needs a tracker; any other skill result publishes as is.
+    const t = { ...thread, jobId, userId: ctx.userId }
     const route = refinementProposal(invocation, output)
       ? await trackers
           .route(
-            { ...thread, jobId, userId: ctx.userId },
+            t,
             await load().then(
               c => c.adoption,
               () => '',
@@ -416,7 +418,11 @@ function publishSkillVia(
           )
           .catch(() => undefined)
       : undefined
-    return publish(thread, publisher())(invocation, jobId, output, route)
+    const publishWith = (r?: RefinementRoute) =>
+      publish(thread, publisher())(invocation, jobId, output, r)
+    // Hold: park the proposal; it is written (or reported) once the question is answered.
+    if (route?.kind === 'hold') return trackers.hold(t, publishWith)
+    return publishWith(route)
   }
 }
 

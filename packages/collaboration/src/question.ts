@@ -137,6 +137,11 @@ export class SqliteQuestions {
     return row && toQuestion(row)
   }
 
+  /** Withdraw a question nobody can answer (its message never posted). */
+  close(id: number): void {
+    this.db.prepare("UPDATE questions SET status = 'closed' WHERE id = ?").run(id)
+  }
+
   setMessageTs(id: number, messageTs: string): void {
     this.db.prepare('UPDATE questions SET message_ts = ? WHERE id = ?').run(messageTs, id)
   }

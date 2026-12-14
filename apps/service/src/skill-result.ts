@@ -18,8 +18,6 @@ import type { Db } from '@learnn/shared'
 import type { SlackPublisher } from '@learnn/slack'
 
 function noWrite(route?: RefinementRoute): string {
-  if (route?.kind === 'hold')
-    return 'Which issue tracker should this repository use? Answer the question above, then run the refinement again.'
   if (route?.kind === 'unavailable') return `Issue not updated: ${route.reason}.`
   return 'No new issue update confirmed.'
 }
