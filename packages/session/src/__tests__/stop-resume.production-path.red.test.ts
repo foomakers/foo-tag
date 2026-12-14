@@ -118,12 +118,18 @@ function setup(execution: InMemoryRunCapabilityStore = new InMemoryRunCapability
   }
   return { provider, jobs, execution, publisher, producer, pipeline }
 }
-
 let seq = 0
 const say = (pipeline: StopDeps, threadTs: string, text: string) =>
   handleMention(
     pipeline,
-    makeMentionEvent({ userId: 'U_ALICE', ts: threadTs, eventId: `Ev-${++seq}`, text }),
+    makeMentionEvent({
+      userId: 'U_ALICE',
+      threadTs,
+      // Slack ts is unique per message: deliveries are keyed by it.
+      ts: `${threadTs.split('.')[0]}.${String(1000 + ++seq).padStart(6, '0')}`,
+      eventId: `Ev-${seq}`,
+      text,
+    }),
   )
 
 async function start(producer: ProducerDeps, threadTs: string): Promise<string> {

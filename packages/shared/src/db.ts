@@ -2,6 +2,10 @@ import Database from 'better-sqlite3'
 
 export type Db = Database.Database
 
+const INPUT_REFERENCE = 'input_id INTEGER REFERENCES inputs(id) ON DELETE CASCADE'
+// Receipts from earlier releases stay deduplicated.
+const CHANGE_PENDING = 'change_pending INTEGER NOT NULL DEFAULT 0'
+
 /**
  * Schema and migrations for the raw event log and the registered inputs.
  * Applied idempotently on every open so tests on `:memory:` run the same DDL
@@ -15,6 +19,7 @@ export const MIGRATIONS: readonly string[] = [
      event_id TEXT NOT NULL,
      payload TEXT NOT NULL,
      received_at TEXT NOT NULL DEFAULT (datetime('now')),
+     ${CHANGE_PENDING},
      UNIQUE (team_id, channel_id, event_id)
    )`,
   `CREATE TABLE IF NOT EXISTS pending_refusals (
@@ -31,6 +36,9 @@ export const MIGRATIONS: readonly string[] = [
      event_id TEXT NOT NULL,
      thread_ts TEXT NOT NULL,
      text TEXT NOT NULL,
+     message_ts TEXT,
+     consumed_at TEXT,
+     revoked_at TEXT,
      created_at TEXT NOT NULL DEFAULT (datetime('now')),
      UNIQUE (team_id, channel_id, event_id)
    )`,
@@ -38,6 +46,15 @@ export const MIGRATIONS: readonly string[] = [
      seq INTEGER PRIMARY KEY AUTOINCREMENT,
      job_id TEXT NOT NULL,
      text TEXT NOT NULL,
+     channel_id TEXT,
+     message_ts TEXT,
+     team_id TEXT,
+     thread_ts TEXT,
+     author_id TEXT,
+     bot_user_id TEXT,
+     edited_ts TEXT,
+     prior_text TEXT,
+     ${INPUT_REFERENCE},
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
   'CREATE INDEX IF NOT EXISTS pending_inputs_job ON pending_inputs (job_id, seq)',
@@ -65,6 +82,34 @@ export const MIGRATIONS: readonly string[] = [
 
 export function runMigrations(db: Db): void {
   for (const statement of MIGRATIONS) db.exec(statement)
+  // Upgrade existing tables before creating indexes on new columns.
+  for (const [table, columns] of [
+    ['raw_events', [CHANGE_PENDING]],
+    ['inputs', ['message_ts TEXT', 'consumed_at TEXT', 'revoked_at TEXT']],
+    [
+      'pending_inputs',
+      [
+        'channel_id TEXT',
+        'message_ts TEXT',
+        'team_id TEXT',
+        'thread_ts TEXT',
+        'author_id TEXT',
+        'bot_user_id TEXT',
+        'edited_ts TEXT',
+        'prior_text TEXT',
+        INPUT_REFERENCE,
+      ],
+    ],
+  ] as const) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+    for (const ddl of columns) {
+      const name = ddl.split(' ')[0]
+      if (!cols.some(c => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`)
+    }
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS inputs_message ON inputs (team_id, channel_id, thread_ts, message_ts)',
+  )
 }
 
 /** Open the running service's database for writes without creating or migrating it. */

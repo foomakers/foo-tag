@@ -20,7 +20,13 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
-export { handleMention, parseRepo, type MentionPipelineDeps, type JobStore } from './pipeline.js'
+export {
+  handleMention,
+  handleMessageChange,
+  parseRepo,
+  type MentionPipelineDeps,
+  type JobStore,
+} from './pipeline.js'
 export {
   stopJob,
   resumeJob,
@@ -72,4 +78,4 @@ export {
 } from './budget/index.js'
 export { budgetBlockNotifier } from './budget/notify.js'
 export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
-export { composeNextRunInput } from './next-run-input.js'
+export { composeNextRunInput, ThreadRuns } from './next-run-input.js'

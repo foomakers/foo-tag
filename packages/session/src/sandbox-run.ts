@@ -46,14 +46,19 @@ export function canStartRun({ jobs, threadTs }: RunContext): boolean {
   )
 }
 
-type StartStatus = 'started' | 'stopped' | 'failed'
+type StartStatus = 'started' | 'stopped' | 'failed' | 'withdrawn'
 
 /** Conversation and skill runs share registration and startup cancellation. */
 export async function startSandboxRun(
   provider: SandboxProvider,
   request: StartJobRequest,
   ctx: RunContext,
-  skill?: { grants: readonly string[]; input: string },
+  skill?: {
+    grants: readonly string[]
+    input: string
+    /** Claim the current argument at handoff. False withdraws the run. */
+    consumeInput?: (() => string | false) | undefined
+  },
 ): Promise<{ jobId: string; status: StartStatus } | { error: unknown }> {
   const { jobs, threadTs } = ctx
   const starting = beginStart(jobs, threadTs)
@@ -71,8 +76,7 @@ export async function startSandboxRun(
     return opened
   }
   const { jobId } = opened
-  const { grants = [], input } = skill ?? {}
-  const job = registerRun(ctx, jobId, grants, !!starting.stop)
+  const job = registerRun(ctx, jobId, skill?.grants ?? [], !!starting.stop)
   if (starting.stop) {
     await starting.stop(job)
     return { jobId, status: 'stopped' }
@@ -81,14 +85,27 @@ export async function startSandboxRun(
     await finishSandboxRun(ctx, jobId, provider)
     return { jobId, status: 'failed' }
   }
-  let inputs: ReturnType<typeof inputsForRun>
-  try {
-    inputs = inputsForRun(ctx, request.channelId, input)
-  } catch {
-    await finishSandboxRun(ctx, jobId, provider, true)
-    return { jobId, status: 'failed' }
+  const startup = startupInputs(ctx, request.channelId, skill)
+  if (typeof startup === 'string') {
+    await finishSandboxRun(ctx, jobId, provider, startup === 'failed')
+    return { jobId, status: startup }
   }
-  return { jobId, status: await sendStartupInputs(provider, ctx, jobId, inputs) }
+  return { jobId, status: await sendStartupInputs(provider, ctx, jobId, startup) }
+}
+
+/** The queued inputs plus the skill argument, or why the run cannot start. */
+function startupInputs(
+  ctx: RunContext,
+  channelId: string,
+  skill: Parameters<typeof startSandboxRun>[3],
+): ReturnType<typeof inputsForRun> | 'withdrawn' | 'failed' {
+  const input = skill?.consumeInput ? skill.consumeInput() : skill?.input
+  if (input === false) return 'withdrawn'
+  try {
+    return inputsForRun(ctx, channelId, input)
+  } catch {
+    return 'failed'
+  }
 }
 
 async function sendStartupInputs(

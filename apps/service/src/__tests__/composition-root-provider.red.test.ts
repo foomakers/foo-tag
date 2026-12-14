@@ -153,12 +153,19 @@ function wired(deps: ComposedDeps): Wired {
   return deps as Wired
 }
 
+// Slack ts is unique per message: edits and deliveries are keyed by it.
+const stamps = new Map<string, string>()
+const stamp = (eventId: string) => {
+  if (!stamps.has(eventId)) stamps.set(eventId, `700.${2 + stamps.size}`)
+  return stamps.get(eventId)!
+}
+
 const say = (text: string, eventId: string) =>
   makeMentionEvent({
     userId: 'U_ALICE',
     eventId,
     threadTs: '700.1',
-    ts: '700.2',
+    ts: stamp(eventId),
     text: `<@U_BOT> ${text}`,
   })
 
@@ -418,7 +425,6 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       expect(h.replies.at(-1)).toBe('echo: retry')
     },
   )
-
   it('r10-27 counts stopped inputs once alongside unprocessed mentions until delivery', async () => {
     const { dispatch, deps } = await boot()
     const { jobs } = wired(deps)

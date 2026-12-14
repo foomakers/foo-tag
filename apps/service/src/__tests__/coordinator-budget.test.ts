@@ -143,7 +143,18 @@ it('rechecks the shared job budget after a concurrent answer in the same thread'
   expect(replies).toContainEqual({ channelId, threadTs: '1.1', text })
 })
 
-it('lets another thread proceed and skips timed-out triage waiting for the same job', async () => {
+it('charges a queued same-thread mention to its own run, not the first event run', async () => {
+  const { db, first, release, send, spent } = await holdFirstAnswer()
+  setLimit(db, 'job', 1_000_000)
+  setLimit(db, 'run', 2084) // One event's classification and answer fit; two would not.
+  const second = send('E2')
+  release()
+  await Promise.all([first, second])
+  expect(db.prepare('SELECT scope FROM blocks').pluck().all()).toEqual([])
+  expect(spent('job')).toEqual([2071 * 2])
+})
+
+it('lets another thread proceed while a same-thread follow-up queues behind the exhausted job', async () => {
   const { db, first, release, send, spent, paths } = await holdFirstAnswer()
   const waiting = send('E2')
   await send('E3', '2.1')
@@ -155,7 +166,8 @@ it('lets another thread proceed and skips timed-out triage waiting for the same 
   await vi.advanceTimersByTimeAsync(0)
   expect(paths.filter(path => path === generate)).toHaveLength(4)
   expect(spent('job')).toEqual([2071, 2071])
-  expect(db.prepare('SELECT * FROM blocks').all()).toEqual([])
+  // E2 queues behind E1 in its thread, then meets the exhausted job limit.
+  expect(db.prepare('SELECT scope FROM blocks').pluck().all()).toEqual(['job:T1/C_LEARNN_TAG/1.1'])
 })
 
 it.each(['count', 'refusal', 'generation', 'model'])(

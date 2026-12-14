@@ -16,11 +16,16 @@ export {
   type RegisterResult,
   type InputKey,
   type ConversationKey,
+  type MessageKey,
+  type EditOutcome,
+  type RemoveOutcome,
 } from './input.js'
 export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
 export { SqlitePendingInputs, type PendingInputs, type DeliveryRow } from './pending-input.js'
 export {
   ingestThreadMessage,
+  isModelInput,
+  isThreadControl,
   presentInputQueued,
   type ActiveRuns,
   type IngestDeps,
@@ -45,6 +50,7 @@ export {
   presentSessionNotReady,
   presentStreamInterrupted,
   presentAttachmentsIgnored,
+  presentAlreadyActedOn,
   presentSkillUnavailable,
   presentSkillList,
   presentStatus,

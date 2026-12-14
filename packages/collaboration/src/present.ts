@@ -58,7 +58,6 @@ export function presentAttachmentsIgnored(): string {
 export function presentSkillUnavailable(skill: string): string {
   return `Skill \`${escapeMrkdwn(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
-
 /** Escape Slack mrkdwn control characters in untrusted text. */
 const escapeMrkdwn = (t: string): string =>
   t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -148,6 +147,11 @@ export function presentStatus(view: StatusView): string {
       return `• Connector \`${escapeMrkdwn(c.name)}\`: ${state}, queued: ${c.queued}${c.status === 'unavailable' && c.reason === 'revoked' ? ', skills blocked' : ''}`
     }),
   ].join('\n')
+}
+
+/** In-thread notice that an edited message was already acted on; `redo` is suggested, not asserted to exist. */
+export function presentAlreadyActedOn(): string {
+  return `That message was already acted on, so the edit doesn't change it. Ask me again (or use \`redo\` if available) to re-run with your new wording.`
 }
 
 /** `stop` confirmed: the run was revoked and stopped (AC1). */

@@ -45,6 +45,8 @@ export interface SkillRunInvocation {
   readonly repo: string
   readonly skill: string
   readonly input: string
+  /** Claim the current argument at handoff. False withdraws the invocation. */
+  readonly consumeInput?: () => string | false
   readonly grants: SkillGrants
 }
 
@@ -69,6 +71,7 @@ export interface SkillCommandContext extends RunContext {
   readonly repo: string
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
   readonly registered?: boolean
+  readonly consumeInput?: () => string | false
 }
 
 export interface SkillCommandDeps {
@@ -162,17 +165,7 @@ async function runSkill(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
-  const result = await deps.executor.run(
-    {
-      channelId: ctx.channelId,
-      ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
-      repo: ctx.repo,
-      skill: skill.name,
-      input,
-      grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
-    },
-    ctx,
-  )
+  const result = await deps.executor.run(runRequest(ctx, skill, input), ctx)
   if (result.status === 'stopped') return
   if (result.status === 'failed') return post(deps, ctx, skillFailure(ctx, result, deps.botName))
   const text =
@@ -188,6 +181,27 @@ function skillFailure(ctx: SkillCommandContext, result: SkillRunResult, botName:
     ? 'Send `resume` before you retry.'
     : 'Please try again.'
   return `I couldn't start the skill session. ${retry}`
+}
+
+type RunRequest = Parameters<SkillCommandDeps['executor']['run']>[0]
+
+function runRequest(
+  ctx: SkillCommandContext,
+  skill: {
+    name: string
+    frontmatter: { connectors: readonly string[]; levels: RunRequest['grants']['levels'] }
+  },
+  input: string,
+): RunRequest {
+  return {
+    channelId: ctx.channelId,
+    ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
+    repo: ctx.repo,
+    skill: skill.name,
+    input,
+    ...(ctx.consumeInput && { consumeInput: ctx.consumeInput }),
+    grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
+  }
 }
 
 /** Post the reason and return true when a declared connector is unavailable (AC-4). */
@@ -336,9 +350,10 @@ export class SandboxSkillExecutor implements SkillExecutor {
         ...(invocation.proposeMemory ? { proposeMemory: invocation.proposeMemory } : {}),
       },
       context,
-      { grants, input: invocation.input },
+      { grants, input: invocation.input, consumeInput: invocation.consumeInput },
     )
     if ('error' in job) return { status: 'failed', output: '', reason: 'open_failed' }
+    if (job.status === 'withdrawn') return { status: 'stopped', output: '' }
     if (job.status !== 'started') return { status: job.status, output: '' }
     const result = await watchSandboxRun(this.provider, context, job.jobId)
     return { status: result.status, output: result.output }

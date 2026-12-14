@@ -24,6 +24,26 @@ export interface SlackMessageEvent {
   retryRefusal?: true
 }
 
+/** A user's edit or deletion of an earlier message, normalized from `message_changed` / `message_deleted`. */
+export interface SlackMessageChange {
+  kind: 'edited' | 'deleted'
+  teamId: string
+  channelId: string
+  /** Envelope event id — the idempotency token for persist + dedup. */
+  eventId: string
+  /** Author of the changed message. */
+  userId: string
+  /** ts of the message that was edited/deleted (not of the change event). */
+  messageTs: string
+  /** Slack revision timestamp when supplied for an edit. */
+  editedTs?: string
+  threadTs?: string
+  /** New text (edits only). */
+  text?: string
+  /** Text before the change, when Slack carried it. */
+  previousText?: string
+}
+
 /** The ts a reply must be posted under: the thread root, or the message itself. */
 export function replyThreadTs(event: SlackMessageEvent): string {
   return event.threadTs ?? event.ts

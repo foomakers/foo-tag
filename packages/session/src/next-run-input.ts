@@ -1,7 +1,70 @@
-import type { PendingInputs } from '@learnn/collaboration'
+import { isModelInput, type ActiveRuns, type PendingInputs } from '@learnn/collaboration'
 import { InputDeliveryUnknownError } from '@learnn/execution'
+import { replyThreadTs, stripMention, type SlackMessageEvent } from '@learnn/slack'
 import type { RunContext } from './sandbox-run.js'
 import type { JobState } from './stop-resume.js'
+
+/** One in-flight request per conversation, including its queued follow-ups. */
+export class ThreadRuns implements ActiveRuns {
+  private readonly active = new Map<string, string>()
+
+  constructor(readonly pending: PendingInputs) {}
+
+  activeJobId(channelId: string, threadTs: string, teamId?: string): string | undefined {
+    return this.active.get(JSON.stringify([teamId, channelId, threadTs]))
+  }
+
+  run(
+    event: SlackMessageEvent & { inputId: number; botUserId?: string },
+    deliver: (e: SlackMessageEvent) => Promise<void>,
+  ): Promise<void> {
+    const jobId = JSON.stringify([event.teamId, event.channelId, event.eventId])
+    // Older queued replies precede the mention that restarted the conversation.
+    this.pending.append(jobId, event.text, { inputId: event.inputId }, event.botUserId)
+    return this.drain(event, jobId, deliver)
+  }
+
+  async drain(
+    event: SlackMessageEvent,
+    jobId: string,
+    deliver: (e: SlackMessageEvent) => Promise<void>,
+  ): Promise<void> {
+    const { teamId, channelId } = event
+    const threadTs = replyThreadTs(event)
+    const conversation = { teamId, channelId, threadTs }
+    const key = JSON.stringify([teamId, channelId, threadTs])
+    this.active.set(key, jobId)
+    const failures: unknown[] = []
+    try {
+      for (;;) {
+        const input = this.pending.takeNext(conversation)
+        if (!input) break
+        try {
+          await deliver({
+            ...conversation,
+            eventId: input.eventId,
+            userId: input.authorId ?? '',
+            ts: input.messageTs ?? '',
+            text: input.text,
+            ...(input.attachmentNoticePending && { hasAttachments: true }),
+          })
+        } catch (error) {
+          failures.push(error)
+          // Keep FIFO on startup failure. After dispatch, a failed post cannot block replies.
+          if (this.pending.release(input)) break
+        }
+      }
+    } finally {
+      this.active.delete(key)
+    }
+    throwDeliveryFailures(failures)
+  }
+}
+
+function throwDeliveryFailures(failures: unknown[]): void {
+  if (failures.length === 1) throw failures[0]
+  if (failures.length > 1) throw new AggregateError(failures, 'Thread deliveries failed')
+}
 
 /** A Slack thread outlives every provider session opened for it. */
 export const queueKey = (channelId: string, threadTs: string) => `${channelId}:${threadTs}`
@@ -55,7 +118,6 @@ function skipInDoubt(input: RunInput): boolean {
   input.acknowledge?.()
   return true
 }
-
 /** Persist the attempt first. Only a confirmed rejection releases the row for a retry. */
 async function attempt(input: RunInput, send: () => Promise<boolean>): Promise<boolean> {
   // A failed bookkeeping write must not hide the provider's answer: an unreleased claim only
@@ -121,9 +183,20 @@ export async function deliverInput(
  * the previous run ended — overall FIFO. Empty ⇒ the run proceeds with none.
  */
 export function composeNextRunInput(
-  deps: { pending: Pick<PendingInputs, 'takePending'> },
+  deps: { pending: Pick<PendingInputs, 'takePending'>; botUserId?: string },
   jobId: string,
   idleInputs: readonly string[] = [],
 ): string[] {
-  return [...deps.pending.takePending(jobId), ...idleInputs]
+  // Registered edits retain the original Slack markup, including after a restart.
+  const queued = deps.pending.takePending(jobId, (text, storedBotUserId) => {
+    const botUserId = deps.botUserId ?? storedBotUserId
+    if (!botUserId) {
+      // Only legacy rows without a known bot need the conservative command check.
+      const candidate = text.replace(/<@[^>\s]+>/g, '')
+      return isModelInput(text) && isModelInput(candidate) ? text : undefined
+    }
+    const prompt = stripMention(text, botUserId)
+    return isModelInput(prompt) ? prompt : undefined
+  })
+  return [...queued, ...idleInputs]
 }
