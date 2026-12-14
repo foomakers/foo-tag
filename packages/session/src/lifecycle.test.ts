@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { archiveJob, redoJob, reopenJob } from './lifecycle.js'
-import type { JobState } from './stop-resume.js'
+import { archiveJob, archiveThread, redoJob, reopenJob } from './lifecycle.js'
+import { serializeCommand, type JobState } from './stop-resume.js'
 
 const job = (o: Partial<JobState> = {}): JobState => ({
   status: 'done',
@@ -53,5 +53,30 @@ describe('redoJob', () => {
     )
     expect(r.outcome).toBe('save_failed')
     expect(started).toEqual([])
+  })
+})
+
+describe('archive vs a redo run still starting (F2)', () => {
+  const store = (j: JobState) => {
+    const map = new Map([['t', j]])
+    return { map, jobs: { get: (t: string) => map.get(t) ?? null, set: (t: string, v: JobState) => void map.set(t, v) } }
+  }
+
+  it('refuses while a redo run is pending', async () => {
+    const r = await archiveJob({ save: ok }, job({ runPending: true }))
+    expect(r.outcome).toBe('run_active')
+  })
+
+  it('the click waits for the in-flight command, then sees its state', async () => {
+    const { map, jobs } = store(job())
+    const said: string[] = []
+    const command = serializeCommand(jobs, 't', async () => {
+      await new Promise(r => setTimeout(r, 10))
+      jobs.set('t', job({ runPending: true }))
+    })
+    await archiveThread({ save: ok, jobs, publish: async t => void said.push(t) }, 't')
+    await command
+    expect(map.get('t')?.status).toBe('done')
+    expect(said.join()).not.toMatch(/is closed/)
   })
 })

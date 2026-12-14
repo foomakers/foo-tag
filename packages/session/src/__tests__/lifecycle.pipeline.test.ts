@@ -67,7 +67,10 @@ const job = (o: Partial<JobState> = {}): JobState => ({
   ...o,
 })
 
-function setup(save: () => Promise<SaveResult> = async () => ({ verified: true })) {
+function setup(
+  save: () => Promise<SaveResult> = async () => ({ verified: true }),
+  opts: { sandbox?: boolean } = {},
+) {
   const provider = new Provider()
   const jobs = new Jobs()
   const publisher = new FakeSlackPublisher()
@@ -103,6 +106,7 @@ function setup(save: () => Promise<SaveResult> = async () => ({ verified: true }
       execution,
     },
   }
+  if (opts.sandbox === false) delete deps.sandbox
   let seq = 0
   const say = (text: string, ts: string, userId = 'U_ALICE') =>
     handleMention(
@@ -133,6 +137,21 @@ describe('lifecycle commands through handleMention', () => {
     t.jobs.set('2.1', job())
     await t.say('redo:', '2.1')
     expect(t.log).toEqual(['save', 'start:'])
+  })
+
+  it('redo without sandbox deps neither stops nor says a run starts (F3)', async () => {
+    const t = setup(undefined, { sandbox: false })
+    t.jobs.set('8.1', job())
+    await t.say('redo: x', '8.1')
+    expect(t.log).toEqual([])
+    expect(last(t.publisher)).not.toMatch(/Starting a new run/)
+  })
+
+  it('redo does not leave the job marked as starting (F2)', async () => {
+    const t = setup()
+    t.jobs.set('9.1', job())
+    await t.say('redo: x', '9.1')
+    expect(t.jobs.get('9.1')?.runPending).toBeFalsy()
   })
 
   it('redo does not start when the save is unverified, and says so', async () => {
