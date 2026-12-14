@@ -122,7 +122,12 @@ export class SqliteQuestions {
   }
 
   /** The thread's still-answerable question for an action, if any. */
-  findOpen(teamId: string, channelId: string, threadTs: string, action: string): Question | undefined {
+  findOpen(
+    teamId: string,
+    channelId: string,
+    threadTs: string,
+    action: string,
+  ): Question | undefined {
     const row = this.db
       .prepare(
         `SELECT * FROM questions WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND action = ?

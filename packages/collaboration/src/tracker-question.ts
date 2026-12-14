@@ -18,15 +18,18 @@ export function raiseTrackerQuestion(questions: SqliteQuestions, ask: TrackerAsk
   return (
     openTrackerQuestion(questions, ask) ??
     questions.raise({
-    ...ask,
-    action: TRACKER_ACTION,
-    prompt: 'Which issue tracker should refinements for this repository use?',
-    options: [...TRACKER_IDS],
+      ...ask,
+      action: TRACKER_ACTION,
+      prompt: 'Which issue tracker should refinements for this repository use?',
+      options: [...TRACKER_IDS],
     })
   )
 }
 
-export type TrackerAnswer = { kind: 'chosen'; tracker: TrackerId } | { kind: 'pending' } | { kind: 'reask' }
+export type TrackerAnswer =
+  | { kind: 'chosen'; tracker: TrackerId }
+  | { kind: 'pending' }
+  | { kind: 'reask' }
 
 /** A closed tracker question yields the chosen tracker; an open one is still pending; any other value is re-asked, never persisted. */
 export function trackerAnswer(

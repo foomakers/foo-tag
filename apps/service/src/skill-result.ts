@@ -8,9 +8,21 @@ import {
 import { githubIssueProxy } from '@learnn/connectors'
 import { writeRefinedIssue } from '@learnn/execution'
 import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
-import { confirmedWrites, refinementProposal, type SkillRunInvocation } from '@learnn/session'
+import {
+  confirmedWrites,
+  refinementProposal,
+  type RefinementRoute,
+  type SkillRunInvocation,
+} from '@learnn/session'
 import type { Db } from '@learnn/shared'
 import type { SlackPublisher } from '@learnn/slack'
+
+function noWrite(route?: RefinementRoute): string {
+  if (route?.kind === 'hold')
+    return 'Which issue tracker should this repository use? Answer the question above, then run the refinement again.'
+  if (route?.kind === 'unavailable') return `Issue not updated: ${route.reason}.`
+  return 'No new issue update confirmed.'
+}
 
 /** Bind the writer's confirmation and verified save to the original Slack workspace and thread. */
 export function skillPublication(db: Db, repo: string) {
@@ -24,18 +36,15 @@ export function skillPublication(db: Db, repo: string) {
       invocation: SkillRunInvocation,
       runId: string,
       output: string,
-      githubTracker?: boolean,
+      route?: RefinementRoute,
     ) => {
       const proposal = refinementProposal(invocation, output)
       const receipt =
-        proposal && githubTracker && proposal.repo === repo && token
+        proposal && route?.kind === 'write' && proposal.repo === repo && token
           ? await writeRefinedIssue({ db, writeApi }, { ...proposal, runId }).catch(() => undefined)
           : undefined
       const writes = confirmedWrites(runId, receipt)
-      const summary =
-        proposal && !writes.length
-          ? 'No new issue update confirmed.'
-          : (proposal?.summary ?? output)
+      const summary = proposal && !writes.length ? noWrite(route) : (proposal?.summary ?? output)
       const result = buildFinalResult({ summary, toolsRead: [], writes })
       await publishFinalResult(
         { ...thread, runId, result, files: [] },

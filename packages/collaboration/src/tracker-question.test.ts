@@ -37,7 +37,9 @@ describe('tracker question', () => {
   it('unsupported value → re-ask, thread keeps one open question', () => {
     const qs = setup()
     const q = raiseTrackerQuestion(qs, ask)
-    expect(trackerAnswer(qs, { ...qs.find(q.id)!, status: 'closed', chosenOption: 'jira' }, ask)).toEqual({
+    expect(
+      trackerAnswer(qs, { ...qs.find(q.id)!, status: 'closed', chosenOption: 'jira' }, ask),
+    ).toEqual({
       kind: 'reask',
     })
     expect(qs.find(q.id + 1)).toBeUndefined()

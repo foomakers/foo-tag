@@ -32,7 +32,9 @@ describe('readDeclaredTracker', () => {
     expect(readDeclaredTracker(root)).toBe('none')
   })
   it('ambiguous or unreadable → unreadable', () => {
-    write('## Project Management\n\n- GitHub is adopted for project management.\n- Linear is adopted for project management.\n')
+    write(
+      '## Project Management\n\n- GitHub is adopted for project management.\n- Linear is adopted for project management.\n',
+    )
     expect(readDeclaredTracker(root)).toBe('unreadable')
     const dir = mkdtempSync(join(tmpdir(), 'decl-dir-'))
     mkdirSync(join(dir, '.pair/adoption/tech/way-of-working.md'), { recursive: true })

@@ -31,6 +31,10 @@ export {
   type TrackerResolution,
   type UnsupportedTracker,
 } from '@learnn/shared'
-export { readDeclaredTracker, parseDeclaredTracker, type DeclaredTracker } from './tracker-declaration.js'
+export {
+  readDeclaredTracker,
+  parseDeclaredTracker,
+  type DeclaredTracker,
+} from './tracker-declaration.js'
 export { ChannelTrackerStore } from './state/channel-tracker.js'
 export { connectorFor, type TrackerConnector } from './tracker-connector.js'

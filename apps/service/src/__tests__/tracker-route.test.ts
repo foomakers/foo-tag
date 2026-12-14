@@ -1,0 +1,58 @@
+import { describe, it, expect } from 'vitest'
+import { SqliteQuestions } from '@learnn/collaboration'
+import { openDb } from '@learnn/shared'
+import { trackerRouting } from '../tracker-route.js'
+
+const thread = { teamId: 'T', channelId: 'C', threadTs: '1.0', jobId: 'j', userId: 'U1' }
+const KB = (tool: string) =>
+  `## Project Management\n\n- ${tool} is adopted for project management.\n`
+
+function setup() {
+  const db = openDb(':memory:')
+  const posts: unknown[] = []
+  const trackers = trackerRouting(db, () => ({
+    postQuestion: async post => (posts.push(post), '9.9'),
+    resolveQuestion: async () => undefined,
+    postEphemeral: async () => undefined,
+  }))
+  return { db, posts, trackers }
+}
+
+describe('trackerRouting', () => {
+  it('declared GitHub → write, no question', async () => {
+    const { trackers, posts } = setup()
+    expect(await trackers.route(thread, KB('GitHub Projects'))).toEqual({
+      kind: 'write',
+      tracker: 'github',
+    })
+    expect(posts).toHaveLength(0)
+  })
+
+  it('declared Linear → unavailable', async () => {
+    const { trackers } = setup()
+    expect(await trackers.route(thread, KB('Linear'))).toMatchObject({
+      kind: 'unavailable',
+      tracker: 'linear',
+    })
+  })
+
+  it('undeclared → one thread question, held; retry does not repeat it', async () => {
+    const { trackers, posts } = setup()
+    expect(await trackers.route(thread, '')).toEqual({ kind: 'hold' })
+    expect(await trackers.route(thread, '')).toEqual({ kind: 'hold' })
+    expect(posts).toHaveLength(1)
+  })
+
+  it('answer is remembered for the channel: next refinement writes with no question', async () => {
+    const { trackers, posts, db } = setup()
+    await trackers.route(thread, '')
+    const questions = new SqliteQuestions(db)
+    questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+    expect(trackers.answered(questions.find(1)!)).toBe(true)
+    expect(await trackers.route({ ...thread, threadTs: '2.0' }, '')).toEqual({
+      kind: 'write',
+      tracker: 'github',
+    })
+    expect(posts).toHaveLength(1)
+  })
+})
