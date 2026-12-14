@@ -7,11 +7,28 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 import type { SandboxResult } from '@learnn/execution'
-import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
+import {
+  archiveRun,
+  createS3ObjectStore,
+  runIntegrityMigrations,
+  saveRun,
+  type ObjectStore,
+} from '@learnn/integrity'
 import type { Db } from '@learnn/shared'
 
 /** Managed sessions return text. Publish their verified result into the existing thread message. */
-export function publishCompletedRun(db: Db) {
+/** S3-compatible store (MinIO locally) from the service environment; absent unless fully configured. */
+export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore | undefined {
+  const endpoint = env['S3_ENDPOINT']?.trim()
+  const bucket = env['S3_BUCKET']?.trim()
+  const accessKeyId = env['S3_ACCESS_KEY_ID']?.trim()
+  const secretAccessKey = env['S3_SECRET_ACCESS_KEY']?.trim()
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return undefined
+  return createS3ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey })
+}
+
+/** With a `store`, "done" requires the archive in object storage to be read back and verified. */
+export function publishCompletedRun(db: Db, store?: ObjectStore) {
   runIntegrityMigrations(db)
   runPublishLedgerMigration(db)
   const ledger = new SqlitePublishLedger(db)
@@ -29,7 +46,12 @@ export function publishCompletedRun(db: Db) {
       },
       {
         ledger,
-        saver: { save: async () => saveRun(db, { runId, output: result.output, workspace: [] }) },
+        saver: {
+          save: async () => {
+            const input = { runId, output: result.output, workspace: [] }
+            return store ? archiveRun(db, input, { store }) : saveRun(db, input)
+          },
+        },
         publisher: { publishResult: message => progress.replace(message.text) },
       },
     )
