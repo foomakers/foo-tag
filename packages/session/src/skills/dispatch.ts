@@ -55,7 +55,6 @@ export interface SkillRunResult {
   readonly status: 'completed' | 'stopped' | 'failed'
   readonly output: string
   readonly reason?: 'open_failed'
-  readonly inputWithdrawn?: true
 }
 
 /**
@@ -354,7 +353,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
       { grants, input: invocation.input, consumeInput: invocation.consumeInput },
     )
     if ('error' in job) return { status: 'failed', output: '', reason: 'open_failed' }
-    if (job.status === 'withdrawn') return { status: 'stopped', output: '', inputWithdrawn: true }
+    if (job.status === 'withdrawn') return { status: 'stopped', output: '' }
     if (job.status !== 'started') return { status: job.status, output: '' }
     const result = await watchSandboxRun(this.provider, context, job.jobId)
     return { status: result.status, output: result.output }
