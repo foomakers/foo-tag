@@ -108,6 +108,52 @@ export {
   type SkippedFile,
 } from './out/out.types.js'
 export {
+  CapabilityAuthority,
+  type Capability,
+  type CapabilityRejection,
+  type VerifyResult,
+} from './credential-proxy/capability.js'
+export {
+  InMemoryAuditSink,
+  type AuditRecord,
+  type AuditOutcome,
+  type AuditSink,
+} from './credential-proxy/audit.js'
+export { SqliteAuditSink } from './credential-proxy/audit-sqlite.js'
+export {
+  createPipeline,
+  type Pipeline,
+  type PipelineDeps,
+  type ProxyCall,
+  type ProxyResult,
+  type Grants,
+  type KeyStore,
+  type Upstream,
+} from './credential-proxy/pipeline.js'
+export {
+  createMcpHandler,
+  serveMcp,
+  type McpTool,
+  type McpHttpRequest,
+  type McpHttpResponse,
+  type RunningMcpServer,
+} from './credential-proxy/mcp-server.js'
+export {
+  openTunnel,
+  cloudflaredLauncher,
+  parseCloudflaredUrl,
+  TunnelDroppedError,
+  type Tunnel,
+  type TunnelLauncher,
+  type LaunchedTunnel,
+} from './credential-proxy/tunnel.js'
+export {
+  createProxyProvisioner,
+  assertNoKey,
+  type ProxyAccess,
+  type ProvisionDeps,
+} from './credential-proxy/session-provision.js'
+export {
   DockerLifecycle,
   FailClosedError,
   ISOLATION_PROFILE,
