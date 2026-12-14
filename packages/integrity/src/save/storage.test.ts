@@ -41,7 +41,9 @@ describe('createS3ObjectStore', () => {
     })
     await store.put('run-1/files/a b.txt', 'x')
     // Fixed vector computed outside this codebase (python hmac/hashlib, SigV4 spec).
-    expect(auth).toContain('Signature=f9e63873fef9bddc8939cbaba0941ab7c85ebca4e32ab6a81397daf6a97cbd4c')
+    expect(auth).toContain(
+      'Signature=f9e63873fef9bddc8939cbaba0941ab7c85ebca4e32ab6a81397daf6a97cbd4c',
+    )
   })
 
   it('keeps an endpoint path prefix in URL and signed path', async () => {

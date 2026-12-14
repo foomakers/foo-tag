@@ -24,7 +24,9 @@ export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): Object
   if (endpoint && bucket && accessKeyId && secretAccessKey)
     return createS3ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey })
   const unconfigured = async (): Promise<never> => {
-    throw new Error('object storage is not configured (S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY)')
+    throw new Error(
+      'object storage is not configured (S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY)',
+    )
   }
   return { put: unconfigured, get: unconfigured }
 }
