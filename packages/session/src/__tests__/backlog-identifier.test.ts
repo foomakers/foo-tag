@@ -48,7 +48,10 @@ describe('identifier-aware backlog', () => {
   })
 
   it('renders the native identifier for a single issue and a listing', async () => {
-    const single = await answerBacklog(deps(linear), parseBacklogQuery('tell me about ENG-123', 'ENG'))
+    const single = await answerBacklog(
+      deps(linear),
+      parseBacklogQuery('tell me about ENG-123', 'ENG'),
+    )
     expect(single).toBe('ENG-123 — Fix login (open) [bug]')
     const list = await answerBacklog(deps(linear), parseBacklogQuery('open issues'))
     expect(list).toContain('• ENG-123 — Fix login (open)')
