@@ -73,3 +73,14 @@ export class UnknownJobError extends Error {
     this.name = 'UnknownJobError'
   }
 }
+
+/**
+ * `sendInput` lost the provider's answer (network drop, timeout): the input may
+ * or may not have been accepted. Any other rejection is a confirmed refusal.
+ */
+export class InputDeliveryUnknownError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super('input delivery outcome is unknown', options)
+    this.name = 'InputDeliveryUnknownError'
+  }
+}

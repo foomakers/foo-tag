@@ -20,7 +20,7 @@ import {
   InMemoryFakeSandboxProvider,
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
-import type { RunCapability } from '@learnn/execution'
+import { InputDeliveryUnknownError, type RunCapability } from '@learnn/execution'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
@@ -606,7 +606,12 @@ function sharedQueue() {
     db.close()
     rmSync(dir, { recursive: true })
   })
-  return { pending: new SqlitePendingInputs(db), writer }
+  const reopen = () => {
+    const other = openDb(path)
+    onTestFinished(() => other.close())
+    return new SqlitePendingInputs(other)
+  }
+  return { pending: new SqlitePendingInputs(db), writer, reopen }
 }
 
 it.each(['stop', 'failed close', 'queue failure'])(
@@ -747,6 +752,75 @@ it('r10-25 retries only deletion when SQLite was locked after provider acceptanc
   await conversation.done
   expect((await provider.result(conversation.jobId)).output).toBe('echo: two\necho: next')
   expect(pending.listPending(key)).toEqual([])
+})
+
+it('r10-25 never replays an input whose acceptance was lost with the response', async () => {
+  const { producer, pipeline, provider } = setup()
+  const { pending } = sharedQueue()
+  const thread = '325.2'
+  const key = `${request.channelId}:${thread}`
+  const deps = { ...producer, pending }
+  const first = await openSandboxConversation(deps, request, targetFor(thread))
+  if (!first.ok) throw new Error('open failed')
+  const { conversation } = first
+  await say({ ...pipeline, pending }, thread, '<@U_BOT> one')
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await conversation.done
+  await say(pipeline, thread, '<@U_BOT> resume')
+
+  const accepted = Promise.withResolvers<string>()
+  const send = provider.sendInput.bind(provider)
+  provider.sendInput = async (id, text) => {
+    provider.sendInput = send
+    await send(id, text)
+    accepted.resolve(id)
+    throw new InputDeliveryUnknownError()
+  }
+  expect((await conversation.send('next')).ok).toBe(false)
+  const second = await accepted.promise
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, '<@U_BOT> resume')
+
+  const third = await start(deps, thread)
+  await provider.complete(third)
+  expect((await provider.result(second)).output).toBe('echo: one')
+  expect((await provider.result(third)).output).toBe('')
+  expect(pending.listPending(key)).toEqual([])
+})
+
+it('r10-25 does not resend an accepted input after a restart lost the reservation', async () => {
+  const { producer, pipeline, provider } = setup()
+  const { pending, writer, reopen } = sharedQueue()
+  const thread = '325.3'
+  const key = `${request.channelId}:${thread}`
+  const deps = { ...producer, pending }
+  const first = await openSandboxConversation(deps, request, targetFor(thread))
+  if (!first.ok) throw new Error('open failed')
+  const { conversation } = first
+  await say({ ...pipeline, pending }, thread, '<@U_BOT> one')
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await conversation.done
+  await say(pipeline, thread, '<@U_BOT> resume')
+
+  writer.exec('BEGIN IMMEDIATE')
+  const send = provider.sendInput.bind(provider)
+  let second = ''
+  provider.sendInput = async (id, text) => {
+    await send(id, text)
+    second = id
+  }
+  await conversation.send('next')
+  writer.exec('ROLLBACK')
+  expect(pending.listPending(key)).toEqual(['one'])
+
+  // A restarted process has the durable queue but no in-memory reservation.
+  const restarted = { ...producer, pending: reopen() }
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, '<@U_BOT> resume')
+  const third = await start(restarted, thread)
+  await provider.complete(third)
+  expect((await provider.result(second)).output).toBe('echo: one')
+  expect((await provider.result(third)).output).toBe('')
 })
 
 it('r10-25 preserves distinct identical queued inputs when the first acknowledgement is late', async () => {

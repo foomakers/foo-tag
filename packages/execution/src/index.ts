@@ -29,6 +29,7 @@ export {
 } from './repository-workspace/ground-local-copy.js'
 export {
   UnknownJobError,
+  InputDeliveryUnknownError,
   type SandboxProvider,
   type SandboxJob,
   type SandboxJobStatus,
