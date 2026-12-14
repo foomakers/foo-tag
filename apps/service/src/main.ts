@@ -184,13 +184,15 @@ function openThreadInputs(db: Db) {
 }
 
 function threadHooks(
-  deps: Pick<MentionPipelineDeps, 'config' | 'allowlist' | 'inputs'> & { runs: ThreadRuns },
+  deps: Pick<MentionPipelineDeps, 'config' | 'allowlist' | 'inputs' | 'pending'> & {
+    runs: ThreadRuns
+  },
   publisher: () => SlackPublisher,
 ) {
-  const { config, allowlist, inputs, runs } = deps
+  const { config, allowlist, inputs, pending, runs } = deps
   return {
     processChange: (change: SlackMessageChange) =>
-      handleMessageChange({ config, allowlist, inputs, publisher: publisher() }, change),
+      handleMessageChange({ config, allowlist, inputs, pending, publisher: publisher() }, change),
     isActiveThread: ({ teamId, channelId, threadTs }: SlackMessageEvent) =>
       threadTs !== undefined && runs.activeJobId(channelId, threadTs, teamId) !== undefined,
   }
@@ -359,7 +361,7 @@ export async function main(): Promise<void> {
     )
   }
 
-  const hooks = threadHooks(mentionDeps, () => slack.publisher)
+  const hooks = threadHooks({ ...mentionDeps, pending: jobControl.pending }, () => slack.publisher)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   refs.publisher = slack.publisher
