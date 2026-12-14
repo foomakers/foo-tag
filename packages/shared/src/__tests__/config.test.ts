@@ -106,6 +106,12 @@ describe('loadConfig tracker', () => {
     expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'linear' })).toThrow()
   })
 
+  it('requires the Linear team key for a Linear tracker', () => {
+    expect(() =>
+      loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'linear', LINEAR_API_TOKEN: 'lin_1' }),
+    ).toThrow(/LINEAR_TEAM_KEY/)
+  })
+
   it('rejects an unknown tracker', () => {
     expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'jira' })).toThrow()
   })

@@ -63,6 +63,10 @@ export const configSchema = z
     /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
     commandAllowlist: z.array(z.string()).default([]),
   })
+  .refine(config => config.tracker !== 'linear' || config.linear?.teamKey !== undefined, {
+    message: 'LINEAR_TEAM_KEY is required when the tracker is linear',
+    path: ['linear', 'teamKey'],
+  })
   .refine(config => config.tracker !== 'linear' || config.linear?.token !== undefined, {
     message: 'LINEAR_API_TOKEN is required when the tracker is linear',
     path: ['linear', 'token'],
