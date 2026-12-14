@@ -14,8 +14,9 @@ export interface BacklogQuery {
 }
 
 const ISSUE_REF = /(?:#|\bissue\s+)(\d+)/i
-// Tracker-native identifier (`ENG-123`): upper-case team key so labels like `P0` never match.
-const TRACKER_ID = /\b([A-Z][A-Z0-9]{1,9}-\d+)\b/
+// Tracker-native identifier (`ENG-123`): only for the configured team key, so `SHA-256`/`UTF-8` never match.
+const trackerId = (teamKey?: string) =>
+  teamKey ? new RegExp(`\\b(${teamKey.replace(/[^A-Za-z0-9]/g, '')}-\\d+)\\b`) : undefined
 const PRIORITY_LABEL = /\bP[0-2]\b/gi
 // Mutation / sandbox verbs — `close` matches but `closed` does not (word boundary).
 // Ambiguous read verbs ('update', 'run') are excluded here: they lead plain read
@@ -33,20 +34,20 @@ const AMBIGUOUS_WRITE_INTENT =
 const BACKLOG_TOPIC = /\b(issue|issues|backlog|project|milestone|ticket|tickets|stories|story)\b/i
 
 /** True when the text looks like a question about the repository's backlog. */
-export function isBacklogQuestion(text: string): boolean {
-  return ISSUE_REF.test(text) || TRACKER_ID.test(text) || BACKLOG_TOPIC.test(text)
+export function isBacklogQuestion(text: string, teamKey?: string): boolean {
+  return ISSUE_REF.test(text) || !!trackerId(teamKey)?.test(text) || BACKLOG_TOPIC.test(text)
 }
 
-/** Parse a backlog question into a connector query (deterministic, no model). */
-function issueRef(text: string): number | string | undefined {
-  const trackerId = TRACKER_ID.exec(text)?.[1]
-  if (trackerId) return trackerId
+function issueRef(text: string, teamKey?: string): number | string | undefined {
+  const id = trackerId(teamKey)?.exec(text)?.[1]
+  if (id) return id
   const match = ISSUE_REF.exec(text)
   return match ? Number(match[1]) : undefined
 }
 
-export function parseBacklogQuery(text: string): BacklogQuery {
-  const ref = issueRef(text)
+/** Parse a backlog question into a connector query (deterministic, no model). */
+export function parseBacklogQuery(text: string, teamKey?: string): BacklogQuery {
+  const ref = issueRef(text, teamKey)
   const state: IssueState | 'all' = /\bclosed\b/i.test(text)
     ? 'closed'
     : /\ball\b/i.test(text)

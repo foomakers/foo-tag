@@ -55,13 +55,13 @@ describe('identifier-aware backlog', () => {
   })
 
   it('reports an unknown identifier plainly', async () => {
-    expect(await answerBacklog(deps([]), parseBacklogQuery('what is ENG-9?'))).toBe(
+    expect(await answerBacklog(deps([]), parseBacklogQuery('what is ENG-9?', 'ENG'))).toBe(
       'No issue ENG-9 found in learnn/learnn-tag.',
     )
   })
 
   it('still declines the write part of an identifier question', async () => {
-    const text = await answerBacklog(deps(linear), parseBacklogQuery('close ENG-123'))
+    const text = await answerBacklog(deps(linear), parseBacklogQuery('close ENG-123', 'ENG'))
     expect(text).toContain('I can only read the backlog')
     expect(text).toContain('ENG-123 — Fix login')
   })

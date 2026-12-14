@@ -27,7 +27,7 @@ const ask = async (
       botName: 'bot',
       logger: { error: (...a: unknown[]) => logs.push(a) } as never,
     },
-    parseBacklogQuery(question),
+    parseBacklogQuery(question, 'ENG'),
   )
   return { text, logs }
 }
