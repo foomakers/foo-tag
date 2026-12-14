@@ -14,7 +14,7 @@ export async function writeRefinedIssue(
 ) {
   const { repo, issueNumber, refinedBody } = req
   const { key, target, url } = refinementUpdate(repo, issueNumber, refinedBody)
-  // Shared `operation_keys` ledger: an unknown outcome stays `started` until an admin unblocks it.
+  // Shared `operation_keys` ledger: an unknown outcome stays `started` and blocks a byte-identical re-run; a new body yields a new key.
   const outcome = await runOnce(
     deps.db,
     key,
