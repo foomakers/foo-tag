@@ -192,7 +192,10 @@ function threadHooks(
   const { config, allowlist, inputs, pending, runs } = deps
   return {
     processChange: (change: SlackMessageChange) =>
-      handleMessageChange({ config, allowlist, inputs, pending, publisher: publisher() }, change),
+      handleMessageChange(
+        { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
+        change,
+      ),
     isActiveThread: ({ teamId, channelId, threadTs }: SlackMessageEvent) =>
       threadTs !== undefined && runs.activeJobId(channelId, threadTs, teamId) !== undefined,
   }
