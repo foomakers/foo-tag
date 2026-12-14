@@ -25,4 +25,8 @@ Security
 
 ## Decision
 
-No hardening code in #42 (story scope is proof). Follow-ups to refine if the owner wants AC-3 literally: (1) write an `operations` row on proxy `rejected-grant`; (2) enforce `levels` at the proxy; (3) build proxy `Grants` from `SkillGrants` at dispatch. Until then `proxy_audit` is the denial record.
+Maintainer decision (comments on #42/#45): AC-3 reduced to what #42 ships — out-of-grant operation denied fail-closed, denial recorded in `proxy_audit` (`rejected-grant`). No hardening code in #42 (story scope is proof).
+
+Moved to #45 (write via credential proxy), no new cards: (1) write an `operations` row on proxy `rejected-grant`; (2) enforce `levels` at the proxy.
+
+Open, unowned: (3) build proxy `Grants` from `SkillGrants` at dispatch.
