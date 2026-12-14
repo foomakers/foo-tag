@@ -157,8 +157,8 @@ describe('managed-agents session lifecycle — tunnel tied to the session (r0-4)
     expect(state.revokes).toBe(1)
   })
 
-  it('stop() racing a stream loss closes the session once and revokes the proxy', async () => {
-    const { sdk, provider, state } = countingProxy()
+  it('stop() racing a proxy drop closes the session once and revokes once', async () => {
+    const { sdk, provider, state, drop } = countingProxy()
     let closes = 0
     const close = sdk.closeSession.bind(sdk)
     sdk.closeSession = async id => {
@@ -167,12 +167,12 @@ describe('managed-agents session lifecycle — tunnel tied to the session (r0-4)
       return close(id)
     }
     const { jobId } = await provider.startJob(request)
+    drop()
     const stopping = provider.stop(jobId)
-    sdk.dropSession('fake-session-1')
     await stopping
     await drain(provider.events(jobId))
     await flush()
     expect(closes).toBe(1)
-    expect(state.revokes).toBeGreaterThan(0)
+    expect(state.revokes).toBe(1)
   })
 })
