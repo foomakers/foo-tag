@@ -16,23 +16,23 @@ beforeEach(() => {
 describe('readDeclaredTracker', () => {
   it('declared github', () => {
     write(
-      '# W\n\n## Project Management\n\n- GitHub Projects is adopted.\n\n## Quality\n- Linear mention\n',
+      '# W\n\n## Project Management\n\n- GitHub Projects is adopted for project management.\n\n## Quality\n- Linear mention\n',
     )
     expect(readDeclaredTracker(root)).toBe('github')
   })
   it('declared linear', () => {
-    write('## Project Management\n\n- Linear is the tracker.\n')
+    write('## Project Management\n\n- Linear is adopted for project management.\n')
     expect(readDeclaredTracker(root)).toBe('linear')
   })
   it('undeclared: missing file, missing section, no tool', () => {
     expect(readDeclaredTracker(root)).toBe('none')
     write('## Quality\n- x\n')
     expect(readDeclaredTracker(root)).toBe('none')
-    write('## Project Management\n\n- Jira.\n')
+    write('## Project Management\n\n- Jira is adopted for project management.\n')
     expect(readDeclaredTracker(root)).toBe('none')
   })
   it('ambiguous or unreadable → unreadable', () => {
-    write('## Project Management\n\n- GitHub and Linear.\n')
+    write('## Project Management\n\n- GitHub is adopted for project management.\n- Linear is adopted for project management.\n')
     expect(readDeclaredTracker(root)).toBe('unreadable')
     const dir = mkdtempSync(join(tmpdir(), 'decl-dir-'))
     mkdirSync(join(dir, '.pair/adoption/tech/way-of-working.md'), { recursive: true })

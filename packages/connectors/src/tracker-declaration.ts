@@ -5,25 +5,46 @@ import { parseTrackerId, isTrackerId, type TrackerId } from '@learnn/shared'
 export type DeclaredTracker = TrackerId | 'none' | 'unreadable'
 
 const WAY_OF_WORKING = ['.pair', 'adoption', 'tech', 'way-of-working.md']
-const KNOWN = /\b(github|linear)\b/i
+const HEADING = /^(#{1,6})\s*Project Management\s*$/im
+// KB grammar: "<Tool> [Projects|Issues] is adopted for project management" or a `pm-tool` key.
+const ADOPTED = /^[\s\-*]*(.+?)\s+is adopted for project management\b/gim
+const PM_TOOL = /^[\s\-*]*`?pm-tool`?\s*[:=]\s*`?([\w-]+)`?/gim
 
-/** The tracker the cloned repository declares under `## Project Management`. Config read only; never throws, never guesses. */
+/** The `## Project Management` section, subsections included, up to the next heading of equal or higher level. */
+function section(text: string): string | undefined {
+  const m = HEADING.exec(text)
+  if (!m) return undefined
+  const rest = text.slice(m.index + m[0].length)
+  const end = new RegExp(`^#{1,${m[1]!.length}}\\s`, 'm').exec(rest)
+  return end ? rest.slice(0, end.index) : rest
+}
+
+/** The tracker a way-of-working text declares. Pure; never guesses. */
+export function parseDeclaredTracker(text: string): DeclaredTracker {
+  const body = section(text)
+  if (body === undefined) return 'none'
+  const names = [
+    ...[...body.matchAll(ADOPTED)].map(m => (m[1] ?? '').replace(/\s+(projects|issues)$/i, '')),
+    ...[...body.matchAll(PM_TOOL)].map(m => m[1] ?? ''),
+  ]
+  if (names.length === 0) return 'none'
+  const known = new Set<TrackerId>()
+  let other = false
+  for (const n of names) {
+    const id = parseTrackerId(n)
+    if (isTrackerId(id)) known.add(id)
+    else other = true
+  }
+  if (known.size === 0) return 'none'
+  if (known.size > 1 || other) return 'unreadable' // ambiguous: ask rather than guess
+  return [...known][0]!
+}
+
+/** The tracker the cloned repository declares. Config read only; never throws. */
 export function readDeclaredTracker(repoRoot: string): DeclaredTracker {
   try {
     const path = join(repoRoot, ...WAY_OF_WORKING)
-    if (!existsSync(path)) return 'none'
-    const text = readFileSync(path, 'utf8')
-    const section = /^#{1,6}\s*Project Management\s*$([\s\S]*?)(?=^#{1,6}\s|(?![\s\S]))/im.exec(
-      text,
-    )
-    if (!section) return 'none'
-    const hits = new Set(
-      (section[1] ?? '').match(new RegExp(KNOWN, 'gi'))?.map(m => m.toLowerCase()),
-    )
-    if (hits.size === 0) return 'none'
-    if (hits.size > 1) return 'unreadable' // ambiguous: ask rather than guess
-    const id = parseTrackerId([...hits][0] ?? '')
-    return isTrackerId(id) ? id : 'unreadable'
+    return existsSync(path) ? parseDeclaredTracker(readFileSync(path, 'utf8')) : 'none'
   } catch {
     return 'unreadable'
   }
