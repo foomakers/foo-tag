@@ -1,3 +1,4 @@
+import type { ReplicaPort } from '@learnn/integrity'
 import type { AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
 
@@ -13,6 +14,10 @@ export interface Deps {
   readonly env: NodeJS.ProcessEnv
   readonly fetch: Fetch
   readonly now?: Date
+  /** Litestream replica; absent when `LITESTREAM_CONFIG` is not set. */
+  readonly replica?: ReplicaPort
+  /** Monotonic-enough ms clock for timing a restore. */
+  readonly clock?: () => number
 }
 
 const cause = (err: unknown): string => (err instanceof Error ? err.message : String(err))

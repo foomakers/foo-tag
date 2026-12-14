@@ -102,11 +102,42 @@ pnpm deploy:rollback
 
 Verify: confirm the bot answers from the restored (previous) build.
 
-## 5. Restore on an empty host
+## 5. Backup and restore on an empty host
 
-No IaC for the POC (infrastructure.md § IaC). To restore on a fresh machine: complete § 1 (host
-prep, env file, MinIO/Litestream), restore the SQLite database from the Litestream replica in MinIO,
-check out the target tag and run `pnpm deploy`.
+No IaC for the POC (infrastructure.md § IaC). Targets: **RPO ≤ 15 min** (continuous replication,
+`sync-interval: 1s`), **RTO ≤ 4 h** (measured per drill).
+
+### Replication (continuous)
+
+[`litestream.yml`](../litestream.yml) replicates `DB_PATH` to the MinIO bucket (`S3_*` keys, prefix
+`db/`). Credentials are read from the host `.env`, never stored in the config or a container:
+
+```sh
+set -a; . ./.env; set +a
+litestream replicate -config litestream.yml
+```
+
+Keep it running under the host process manager. Check freshness with `agent status`
+(`last backup age`); `replica unreachable` means the store cannot be read. Set
+`LITESTREAM_CONFIG=<path to litestream.yml>` in the shell running `agent`.
+
+### Restore on an empty host
+
+1. Complete § 1 (Node, Docker, MinIO with the replica bucket reachable, Litestream, `.env`).
+2. Make sure `DB_PATH` does not exist (restore refuses a non-empty host).
+3. `set -a; . ./.env; set +a; export LITESTREAM_CONFIG=$PWD/litestream.yml`
+4. `agent restore`: picks the newest replica generation, restores and integrity-checks it beside
+   `DB_PATH`, renames it into place, opens it and prints `elapsed … s; RTO 4 h: met|MISSED`.
+   A crash or failed verification leaves no database at `DB_PATH`; re-run.
+5. Check out the target tag and run `pnpm deploy`; confirm the bot answers from the restored build.
+
+### Drill log
+
+Record each drill (epic #7 AC / gate B). A restore is done only when the service answers.
+
+| Date | Host | Replica age at start | Elapsed (`agent restore`) | Service answered | RTO 4 h |
+| ---- | ---- | -------------------- | ------------------------- | ---------------- | ------- |
+| _pending: first drill needs a second host with Litestream and MinIO_ | | | | | |
 
 ## Notes
 
