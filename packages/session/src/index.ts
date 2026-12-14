@@ -9,6 +9,7 @@ export {
 } from './triage/index.js'
 export {
   answerBacklog,
+  readBacklogAnswer,
   isBacklogQuestion,
   parseBacklogQuery,
   type BacklogAnswerDeps,
@@ -20,7 +21,33 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
-export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export { SandboxQueue } from './sandbox-queue.js'
+export {
+  handleMention,
+  handleMessageChange,
+  parseRepo,
+  type MentionPipelineDeps,
+  type JobStore,
+} from './pipeline.js'
+export {
+  stopJob,
+  resumeJob,
+  type Block,
+  type JobState,
+  type StopDeps,
+  type StopOutcome,
+  type StopResult,
+  type ResumeOutcome,
+  type ResumeResult,
+} from './stop-resume.js'
+export {
+  openSandboxConversation,
+  type SandboxConversation,
+  type SandboxConversationDeps,
+  type RunIssuer,
+  type OpenOutcome,
+  type SendOutcome,
+} from './sandbox-conversation.js'
 export {
   handleSkillCommand,
   SandboxSkillExecutor,
@@ -31,3 +58,29 @@ export {
   type SkillCommandDeps,
   type SkillCommandContext,
 } from './skills/index.js'
+export {
+  createBudget,
+  managedBudgetBlock,
+  setLimit,
+  setTariff,
+  getLimits,
+  getTariff,
+  budgetStatus,
+  readBudgetLedger,
+  threadBudgetStatus,
+  applyBudgetSchema,
+  sweepBudgetBlocks,
+  type Budget,
+  type BudgetBlock,
+  type BudgetDecision,
+  type BudgetRequest,
+  type BudgetUsage,
+  type BudgetStatus,
+  type BudgetDeps,
+} from './budget/index.js'
+export { budgetBlockNotifier } from './budget/notify.js'
+export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
+export { PilotActivity, readPilotActivity } from './metrics/activity.js'
+export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
+export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
+export { confirmedWrites, refinementProposal } from './skills/refinement.js'

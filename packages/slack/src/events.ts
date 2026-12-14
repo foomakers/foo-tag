@@ -18,6 +18,30 @@ export interface SlackMessageEvent {
   ts: string
   /** Thread root ts when the message is inside a thread. */
   threadTs?: string
+  /** Set when the message carries one or more files; they are never downloaded or read. */
+  hasAttachments?: boolean
+  /** Set by receiveEvent only. The original denial is final, even after a grant. */
+  retryRefusal?: true
+}
+
+/** A user's edit or deletion of an earlier message, normalized from `message_changed` / `message_deleted`. */
+export interface SlackMessageChange {
+  kind: 'edited' | 'deleted'
+  teamId: string
+  channelId: string
+  /** Envelope event id — the idempotency token for persist + dedup. */
+  eventId: string
+  /** Author of the changed message. */
+  userId: string
+  /** ts of the message that was edited/deleted (not of the change event). */
+  messageTs: string
+  /** Slack revision timestamp when supplied for an edit. */
+  editedTs?: string
+  threadTs?: string
+  /** New text (edits only). */
+  text?: string
+  /** Text before the change, when Slack carried it. */
+  previousText?: string
 }
 
 /** The ts a reply must be posted under: the thread root, or the message itself. */

@@ -45,6 +45,18 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
     session.queue.push({ type: 'output', text: `echo: ${text}` })
   }
 
+  readonly toolResults: { sessionId: string; id: string; text: string; isError: boolean }[] = []
+
+  async sendToolResult(
+    sessionId: string,
+    id: string,
+    text: string,
+    isError = false,
+  ): Promise<void> {
+    this.require(sessionId)
+    this.toolResults.push({ sessionId, id, text, isError })
+  }
+
   events(sessionId: string): AsyncIterable<ManagedAgentsEvent> {
     return this.require(sessionId).queue
   }

@@ -32,6 +32,14 @@ Accepted (amended 2026-10-27 — scope narrowed to the `docker-pi` sandbox provi
 
 Option 2. Only the service talks to the Docker daemon; containers never see the Docker socket. Fail-closed: if the daemon is unavailable or the isolation profile fails its tests, no job starts. Gate B verifies this profile.
 
+### Startup verification (story #25)
+
+The service inspects the created container, starts an idle Node process, and inspects the running container again. It runs the reachability checks in that same container so a successful check applies to the namespace and mounts that pi will use. The workspace bind excludes nested mounts. Each proxy socket has its own read-only bind.
+
+The network check requires a route-denial error. The filesystem checks use the service's existing SQLite file and a temporary sibling workspace as host-side controls. A visible target, an inconclusive result, or a failed check prevents pi from starting. The service removes the sibling after the probe and requests container removal on failure.
+
+Gate B runs the opt-in isolation suite on each target host. Set `PI_ISOLATION_INTEGRATION=1` and `PI_IMAGE`, then run `pnpm --filter @learnn/execution exec vitest run isolation.integration.test.ts`.
+
 ## Consequences
 
 ### Benefits

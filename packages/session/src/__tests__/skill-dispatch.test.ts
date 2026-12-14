@@ -14,10 +14,17 @@ const skill = (name: string, connectors: string[] = [], levels: string[] = []) =
 const set = (runnable: ReturnType<typeof skill>[]): SkillSet => ({ runnable, errors: [] })
 const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/learnn-tag' }
 
-function deps(skills: SkillSet, executor = new FakeSkillExecutor()) {
+function deps(skills: SkillSet, executor = new FakeSkillExecutor(), pending = 0) {
   const publisher = new RecordingPublisher()
   return {
-    deps: { skills, executor, publisher, botName: 'tagbot', logger: recordingLogger().logger },
+    deps: {
+      skills,
+      executor,
+      publisher,
+      inputs: { pendingCount: () => pending },
+      botName: 'tagbot',
+      logger: recordingLogger().logger,
+    },
     publisher,
     executor,
   }
@@ -40,6 +47,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
         channelId: 'C1',
         repo: 'learnn/learnn-tag',
         skill: 'refine',
+        manifestPath: '.agents/skills/refine/SKILL.md',
         input: 'story 13',
         grants: { connectors: ['github'], levels: ['write'] },
       },
@@ -85,6 +93,40 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
   })
 })
 
+describe('handleSkillCommand status / skills connectors (AC-1..4)', () => {
+  it('replies to status with repo, pending count and untracked cost, running nothing', async () => {
+    const { deps: d, publisher, executor } = deps(set([skill('refine')]), undefined, 3)
+
+    expect(await handleSkillCommand(d, ctx, '  STATUS  ')).toBe(true)
+
+    const text = publisher.replies[0].text
+    expect(text).toContain('learnn/learnn-tag')
+    expect(text).toContain('Pending inputs: 3')
+    expect(text).toContain('Cost: not tracked yet (0)')
+    expect(executor.invocations).toEqual([])
+  })
+
+  it('reports zero pending on status with no inputs', async () => {
+    const { deps: d, publisher } = deps(set([]))
+    await handleSkillCommand(d, ctx, 'status')
+    expect(publisher.replies[0].text).toContain('Pending inputs: 0')
+  })
+
+  it('does not handle free-text status/skills (AC-4)', async () => {
+    const { deps: d, publisher } = deps(set([skill('refine')]))
+    expect(await handleSkillCommand(d, ctx, 'status please')).toBe(false)
+    expect(await handleSkillCommand(d, ctx, 'what skills are there?')).toBe(false)
+    expect(publisher.replies).toEqual([])
+  })
+
+  it('lists declared connectors, and none for a skill without them (AC-3)', async () => {
+    const { deps: d, publisher } = deps(set([skill('refine', ['github']), skill('deploy')]))
+    await handleSkillCommand(d, ctx, 'skills')
+    expect(publisher.replies[0].text).toContain('`refine` — connectors: github')
+    expect(publisher.replies[0].text).not.toContain('`deploy` —')
+  })
+})
+
 describe('SandboxSkillExecutor (drives a provider run, no model)', () => {
   it('starts a job, feeds the input and returns the terminal result', async () => {
     const provider = new InMemoryFakeSandboxProvider()
@@ -106,4 +148,23 @@ describe('SandboxSkillExecutor (drives a provider run, no model)', () => {
     expect(result.status).toBe('completed')
     expect(result.output).toContain('echo: story 13')
   })
+})
+
+it('settles the allocated job if sending skill input fails', async () => {
+  class UnavailableInput extends InMemoryFakeSandboxProvider {
+    override async sendInput() {
+      throw new Error('private input failure')
+    }
+  }
+  const provider = new UnavailableInput()
+  const executor = new SandboxSkillExecutor(provider)
+  const result = await executor.run({
+    channelId: 'C1',
+    repo: 'o/r',
+    skill: 'refine',
+    input: '#7',
+    grants: { connectors: [], levels: [] },
+  })
+  expect(result).toMatchObject({ status: 'failed', output: '' })
+  expect(await provider.result('fake-job-1')).toMatchObject({ status: 'stopped' })
 })

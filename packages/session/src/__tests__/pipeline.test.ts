@@ -5,7 +5,8 @@ import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
+import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
+import { CONTEXT_LIMIT, handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, scriptCoordinator } from '../test-utils/index.js'
 
 const logger = createLogger('silent')
@@ -22,6 +23,7 @@ function makeDeps(
   const backlog = new FakeGitHubBacklogApi({ issues })
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic,
     publisher,
@@ -44,6 +46,29 @@ describe('handleMention pipeline', () => {
     ])
   })
 
+  it.each(['<@U_BOT> // between us', '// <@U_BOT>', '<@U_BOT> //', '<@U_BOT>   //   '])(
+    'ignores a note %j: no input, no model call, no reply (AC-1, AC-2, AC-4)',
+    async text => {
+      const anthropic = new FakeAnthropicClient({ reply: 'unused' })
+      const { deps, publisher } = makeDeps(anthropic)
+      const event = makeMentionEvent({ text })
+      await handleMention(deps, event)
+      expect(publisher.replies).toEqual([])
+      expect(anthropic.prompts).toEqual([])
+      expect(deps.inputs.register({ ...event, threadTs: event.ts }).isNew).toBe(true)
+    },
+  )
+
+  it('still processes a mid-text // mention (AC-3)', async () => {
+    const anthropic = scriptCoordinator({
+      verdict: { verdict: 'answerable', confidence: 'high' },
+      answer: 'ok',
+    })
+    const { deps, publisher } = makeDeps(anthropic)
+    await handleMention(deps, makeMentionEvent({ ts: '113.1', text: '<@U_BOT> a // b' }))
+    expect(publisher.replies).toHaveLength(1)
+  })
+
   it('posts a "sandbox needed" deferral for a needs-sandbox mention, creating nothing (AC-2)', async () => {
     const anthropic = scriptCoordinator({
       verdict: { verdict: 'needs-sandbox', confidence: 'high', deferred: 'change the code' },
@@ -55,11 +80,21 @@ describe('handleMention pipeline', () => {
     expect(publisher.replies[0]?.text).toContain("haven't created one")
   })
 
-  it('bypasses triage for a deterministic command and posts nothing (AC-3)', async () => {
+  it('bypasses triage for an unwired deterministic command with one notice (AC-3)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'unused' })
     const { deps, publisher } = makeDeps(anthropic)
     await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> run refine: #13' }))
-    expect(publisher.replies).toEqual([])
+    expect(publisher.replies).toHaveLength(1)
+    expect(publisher.replies[0]?.text.length).toBeGreaterThan(0)
+    expect(anthropic.prompts).toEqual([])
+  })
+
+  it('replies to a bare status mention deterministically, no model (AC-1)', async () => {
+    const anthropic = new FakeAnthropicClient({ reply: 'unused' })
+    const { deps, publisher } = makeDeps(anthropic)
+    deps.commands = { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() }
+    await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> status' }))
+    expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
     expect(anthropic.prompts).toEqual([])
   })
 
@@ -129,5 +164,68 @@ describe('handleMention pipeline', () => {
     await handleMention(deps, event)
     await handleMention(deps, event)
     expect(publisher.replies).toHaveLength(1)
+  })
+
+  describe('conversation context', () => {
+    const answerPrompts = (a: FakeAnthropicClient): string[] =>
+      a.prompts.filter(p => !p.includes('You are the triage step'))
+    const script = (): FakeAnthropicClient =>
+      scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' }, answer: 'ok' })
+    const mention = (ts: string, threadTs: string | undefined, text: string, id: string) =>
+      makeMentionEvent({ ts, threadTs, text: `<@U_BOT> ${text}`, eventId: id })
+
+    it('includes earlier inputs of the thread on a follow-up (AC-1)', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('1.1', undefined, 'what is X', 'E1'))
+      await handleMention(deps, mention('1.2', '1.1', 'and Y', 'E2'))
+      const [first, second] = answerPrompts(anthropic)
+      expect(first).not.toContain('Earlier')
+      expect(second).toContain('what is X')
+      expect(second).toContain('and Y')
+      expect(second.indexOf('what is X')).toBeLessThan(second.indexOf('and Y'))
+    })
+
+    it('adds no context to a first message (AC-2)', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('2.1', undefined, 'hello', 'E1'))
+      expect(answerPrompts(anthropic)).toEqual(['hello'])
+    })
+
+    it("never leaks another thread's inputs (AC-3)", async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('3.1', undefined, 'secret thread A', 'E1'))
+      await handleMention(deps, mention('4.1', undefined, 'thread B start', 'E2'))
+      await handleMention(deps, mention('4.2', '4.1', 'thread B more', 'E3'))
+      const last = answerPrompts(anthropic).at(-1) as string
+      expect(last).toContain('thread B start')
+      expect(last).not.toContain('secret thread A')
+    })
+
+    it('bounds the context on a long thread', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('5.1', undefined, 'msg0', 'E0'))
+      for (let n = 1; n <= CONTEXT_LIMIT + 3; n++)
+        await handleMention(
+          deps,
+          mention(`5.${String(n + 1).padStart(6, '0')}`, '5.000001', `msg${n}`, `E${n}`),
+        )
+      const last = answerPrompts(anthropic).at(-1) as string
+      const lines = last.split('\n').filter(l => l.startsWith('- '))
+      expect(lines).toHaveLength(CONTEXT_LIMIT)
+      expect(last).not.toContain(': msg0')
+      expect(lines.at(-1)).toBe(`- <@U_HUMAN>: msg${CONTEXT_LIMIT + 2}`)
+    })
+
+    it('collapses a duplicate retry before context is read', async () => {
+      const anthropic = script()
+      const { deps } = makeDeps(anthropic)
+      await handleMention(deps, mention('6.1', undefined, 'once', 'E1'))
+      await handleMention(deps, mention('6.1', undefined, 'once', 'E1'))
+      expect(answerPrompts(anthropic)).toEqual(['once'])
+    })
   })
 })

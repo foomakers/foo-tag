@@ -2,6 +2,10 @@ import Database from 'better-sqlite3'
 
 export type Db = Database.Database
 
+const INPUT_REFERENCE = 'input_id INTEGER REFERENCES inputs(id) ON DELETE CASCADE'
+// Receipts from earlier releases stay deduplicated.
+const CHANGE_PENDING = 'change_pending INTEGER NOT NULL DEFAULT 0'
+
 /**
  * Schema and migrations for the raw event log and the registered inputs.
  * Applied idempotently on every open so tests on `:memory:` run the same DDL
@@ -15,7 +19,15 @@ export const MIGRATIONS: readonly string[] = [
      event_id TEXT NOT NULL,
      payload TEXT NOT NULL,
      received_at TEXT NOT NULL DEFAULT (datetime('now')),
+     ${CHANGE_PENDING},
      UNIQUE (team_id, channel_id, event_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS pending_refusals (
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     event_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     PRIMARY KEY (team_id, channel_id, event_id)
    )`,
   `CREATE TABLE IF NOT EXISTS inputs (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,13 +36,85 @@ export const MIGRATIONS: readonly string[] = [
      event_id TEXT NOT NULL,
      thread_ts TEXT NOT NULL,
      text TEXT NOT NULL,
+     message_ts TEXT,
+     consumed_at TEXT,
+     revoked_at TEXT,
      created_at TEXT NOT NULL DEFAULT (datetime('now')),
      UNIQUE (team_id, channel_id, event_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS pending_inputs (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     job_id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     channel_id TEXT,
+     message_ts TEXT,
+     team_id TEXT,
+     thread_ts TEXT,
+     author_id TEXT,
+     bot_user_id TEXT,
+     edited_ts TEXT,
+     prior_text TEXT,
+     ${INPUT_REFERENCE},
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  'CREATE INDEX IF NOT EXISTS pending_inputs_job ON pending_inputs (job_id, seq)',
+  // A row is `sending` from before the provider call; `accepted` once the provider answered.
+  `CREATE TABLE IF NOT EXISTS pending_deliveries (
+     seq INTEGER PRIMARY KEY,
+     state TEXT NOT NULL CHECK (state IN ('sending', 'accepted'))
+   )`,
+  // Connector availability + durable queue. Same DDL as @learnn/connectors' CONNECTOR_MIGRATIONS
+  // (shared cannot import connectors); idempotent, so both may run.
+  `CREATE TABLE IF NOT EXISTS connector_state (
+     connector TEXT PRIMARY KEY,
+     status TEXT NOT NULL,
+     reason TEXT,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  `CREATE TABLE IF NOT EXISTS connector_queue (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     connector TEXT NOT NULL,
+     payload TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'queued',
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
 ]
 
 export function runMigrations(db: Db): void {
   for (const statement of MIGRATIONS) db.exec(statement)
+  // Upgrade existing tables before creating indexes on new columns.
+  for (const [table, columns] of [
+    ['raw_events', [CHANGE_PENDING]],
+    ['inputs', ['message_ts TEXT', 'consumed_at TEXT', 'revoked_at TEXT']],
+    [
+      'pending_inputs',
+      [
+        'channel_id TEXT',
+        'message_ts TEXT',
+        'team_id TEXT',
+        'thread_ts TEXT',
+        'author_id TEXT',
+        'bot_user_id TEXT',
+        'edited_ts TEXT',
+        'prior_text TEXT',
+        INPUT_REFERENCE,
+      ],
+    ],
+  ] as const) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+    for (const ddl of columns) {
+      const name = ddl.split(' ')[0]
+      if (!cols.some(c => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`)
+    }
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS inputs_message ON inputs (team_id, channel_id, thread_ts, message_ts)',
+  )
+}
+
+/** Open the running service's database for writes without creating or migrating it. */
+export function openExistingDb(path: string): Db {
+  return new Database(path, { fileMustExist: true })
 }
 
 /** Open a SQLite database in WAL mode with the schema applied. */

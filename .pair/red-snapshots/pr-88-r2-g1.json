@@ -1,0 +1,156 @@
+{
+  "$meta": {
+    "pr": "88",
+    "phase": "r2-g1",
+    "base": "4297a620bc783c8f0b83188c55a0d1f69bf059cf",
+    "trailer": "Pair-RED-Snapshot: pr=88; phase=r2-g1; base=4297a620bc783c8f0b83188c55a0d1f69bf059cf; manifest=.pair/red-snapshots/pr-88-r2-g1.json",
+    "artifacts": [
+      "packages/shared/src/__tests__/pending-inputs-upgrade.red.test.ts",
+      "packages/shared/src/__tests__/pending-inputs-upgrade-control.test.ts"
+    ]
+  },
+  "fixScope": {
+    "owner": "packages/shared/src/db.ts (MIGRATIONS / runMigrations)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/shared/src/db.ts"
+    ]
+  },
+  "inventory": [
+    {
+      "id": "r1-5",
+      "producer": "runMigrations/MIGRATIONS in packages/shared/src/db.ts (SQLite DDL; repo convention PRAGMA table_info + ALTER TABLE as in SqliteInputStore)",
+      "inputs": [
+        "existing DB file with pre-PR pending_inputs(seq,job_id,text,created_at)"
+      ],
+      "representations": [
+        "CREATE TABLE IF NOT EXISTS (no-op on existing table)",
+        "ALTER TABLE ADD COLUMN guarded by PRAGMA table_info"
+      ],
+      "consumers": [
+        "SqlitePendingInputs.append/edit/remove (channel_id, message_ts)"
+      ],
+      "classes": [
+        "pre-PR table (columns missing)",
+        "fresh database",
+        "already-upgraded database (second run)",
+        "pre-existing queued row"
+      ],
+      "interactions": [
+        "upgrade then append-with-origin then edit-by-(channel,ts); legacy row keeps FIFO position"
+      ]
+    }
+  ],
+  "matrix": [
+    {
+      "id": "r1-5-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "pre-PR pending_inputs, runMigrations",
+      "oracle": ": r2-g1-w1",
+      "file": "packages/shared/src/__tests__/pending-inputs-upgrade.red.test.ts",
+      "expected": "table_info lists channel_id and message_ts",
+      "covers": [
+        "r1-5"
+      ]
+    },
+    {
+      "id": "r1-5-w2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "upgrade then INSERT with channel_id/message_ts then UPDATE by origin",
+      "oracle": ": r2-g1-w2",
+      "file": "packages/shared/src/__tests__/pending-inputs-upgrade.red.test.ts",
+      "expected": "insert does not throw; update changes === 1 (edit 'replaced')",
+      "covers": [
+        "r1-5"
+      ]
+    },
+    {
+      "id": "r1-5-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "legacy row present, upgrade, new row appended",
+      "oracle": ": r2-g1-w3",
+      "file": "packages/shared/src/__tests__/pending-inputs-upgrade.red.test.ts",
+      "expected": "rows ordered by seq: old, new (legacy row survives)",
+      "covers": [
+        "r1-5"
+      ]
+    },
+    {
+      "id": "r1-5-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "runMigrations twice on upgraded db",
+      "oracle": ": r2-g1-c1",
+      "file": "packages/shared/src/__tests__/pending-inputs-upgrade-control.test.ts",
+      "expected": "second run does not throw",
+      "covers": [
+        "r1-5"
+      ]
+    },
+    {
+      "id": "r1-5-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "fresh openDb(':memory:')",
+      "oracle": ": r2-g1-c2",
+      "file": "packages/shared/src/__tests__/pending-inputs-upgrade-control.test.ts",
+      "expected": "both columns present",
+      "covers": [
+        "r1-5"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/shared/src/__tests__/pending-inputs-upgrade.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:0ba77255b1d851c24afdd12e26885da1ca93124ff7cec283d8a1c44823b4fb90",
+      "command": "pnpm --dir packages/shared exec vitest run src/__tests__/pending-inputs-upgrade.red.test.ts",
+      "observed": "3 tests failed: columns missing after runMigrations; 'table pending_inputs has no column named channel_id' on insert (w2, w3)"
+    },
+    {
+      "file": "packages/shared/src/__tests__/pending-inputs-upgrade-control.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:9624417c4d6da40c58c4d7f796b00d7c75a2e996f9cfc35d43dfb7ea0491720b",
+      "command": "pnpm --dir packages/shared exec vitest run src/__tests__/pending-inputs-upgrade-control.test.ts",
+      "observed": "2 passed"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r2-g1",
+        "owner": "packages/shared/src/db.ts",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/shared/src/db.ts"
+        ],
+        "findings": [
+          "r1-5"
+        ],
+        "dependsOn": []
+      },
+      {
+        "groupId": "r2-g2",
+        "owner": "apps/service/src/main.ts (composition root)",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "apps/service/src/main.ts",
+          "packages/collaboration/src/queue-input.ts",
+          "packages/session/src/pipeline.ts"
+        ],
+        "findings": [
+          "r0-3"
+        ],
+        "dependsOn": []
+      }
+    ],
+    "carried": []
+  }
+}

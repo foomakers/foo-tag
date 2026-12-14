@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   presentAnswer,
   presentError,
+  presentUnauthorized,
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
@@ -9,9 +10,16 @@ import {
   presentSessionNotReady,
   presentStreamInterrupted,
   presentAttachmentsIgnored,
+  presentSkillList,
+  presentStatus,
+  presentBudgetBlock,
 } from '../present.js'
 
 describe('presentation', () => {
+  it('explains that access to the bot is denied in this channel', () => {
+    expect(presentUnauthorized()).toMatch(/non (sei autorizzat|hai accesso).*canale/i)
+  })
+
   it('trims the generated answer', () => {
     expect(presentAnswer('  hello  ')).toBe('hello')
   })
@@ -55,5 +63,65 @@ describe('presentation', () => {
 
   it('states attachments are ignored', () => {
     expect(presentAttachmentsIgnored().toLowerCase()).toContain('ignoring')
+  })
+})
+
+describe('presentStatus (AC-1, AC-2)', () => {
+  it('shows repo, channel, pending count and cost as not yet tracked', () => {
+    const text = presentStatus({ repo: 'learnn/tag', channelId: 'C1', pending: 0 })
+    expect(text).toContain('learnn/tag')
+    expect(text).toContain('C1')
+    expect(text).toContain('Pending inputs: 0')
+    expect(text).toContain('Cost: not tracked yet (0)')
+  })
+})
+
+describe('budget presentation (AC1, AC4)', () => {
+  it('AC1: the block message names the budget cause and is distinct', () => {
+    const text = presentBudgetBlock({ reason: 'run budget limit would be exceeded' })
+    expect(text).toContain('Budget block')
+    expect(text).toContain('run budget limit would be exceeded')
+  })
+  it('AC4: status shows budget used per run/job/day and current blocks', () => {
+    const text = presentStatus({
+      repo: 'r',
+      channelId: 'C1',
+      pending: 0,
+      budget: {
+        used: { run: 1_500_000, job: 2_000_000, day: 3_250_000 },
+        limits: { run: 5_000_000, day: 50_000_000 },
+        blocks: [{ scope: 'run:r1', reason: 'run budget limit would be exceeded' }],
+      },
+    })
+    expect(text).toContain('run $1.50 / $5.00')
+    expect(text).toContain('job $2.00')
+    expect(text).toContain('day $3.25 / $50.00')
+    expect(text).toContain('run:r1')
+    expect(text).not.toContain('not tracked')
+  })
+  it('AC4: no blocks reads as none', () => {
+    const text = presentStatus({
+      repo: 'r',
+      channelId: 'C',
+      pending: 0,
+      budget: { used: { run: 0, job: 0, day: 0 }, limits: {}, blocks: [] },
+    })
+    expect(text).toContain('Budget blocks: none')
+  })
+})
+
+describe('presentSkillList connectors (AC-3)', () => {
+  it('lists each skill with its declared connectors', () => {
+    const text = presentSkillList([
+      { name: 'refine', connectors: ['github', 'slack'] },
+      { name: 'deploy', connectors: [] },
+    ])
+    expect(text).toContain('`refine` — connectors: github, slack')
+    expect(text).toContain('`deploy`')
+    expect(text).not.toContain('`deploy` —')
+  })
+
+  it('returns the none-available notice when empty', () => {
+    expect(presentSkillList([])).toContain('No runnable skills')
   })
 })

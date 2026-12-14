@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
+import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '../pipeline.js'
@@ -23,18 +24,27 @@ describe('channel guard contract', () => {
     publisher: FakeSlackPublisher
     rawEventCount: () => number
     inputCount: () => number
+    authorizationCount: () => number
   } {
     const db = openTestDb()
     const config = makeTestConfig()
     const rawEvents = new SqliteRawEventStore(db)
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
+    const backlog = new FakeGitHubBacklogApi()
+    let checks = 0
+    const allowlist = {
+      isAllowed: () => {
+        checks++
+        return true
+      },
+    }
     const anthropic = scriptCoordinator({
       verdict: { verdict: 'answerable', confidence: 'high' },
       answer: 'the answer',
     })
     const process = (event: SlackMessageEvent): Promise<void> =>
-      handleMention({ config, inputs, anthropic, publisher, logger }, event)
+      handleMention({ config, allowlist, inputs, anthropic, publisher, backlog, logger }, event)
     const deliver = (event: SlackMessageEvent): Promise<void> =>
       receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
     return {
@@ -43,15 +53,30 @@ describe('channel guard contract', () => {
       rawEventCount: () =>
         (db.prepare('SELECT COUNT(*) AS n FROM raw_events').get() as { n: number }).n,
       inputCount: () => inputs.count(),
+      authorizationCount: () => checks,
     }
   }
 
   it('persists but takes no action for a mention in an unbound channel (AC-1, AC-5)', async () => {
-    const { deliver, publisher, rawEventCount, inputCount } = wire()
+    const { deliver, publisher, rawEventCount, inputCount, authorizationCount } = wire()
     await deliver(makeMentionEvent({ channelId: 'C_OTHER', eventId: 'Ev_unbound' }))
     expect(publisher.replies).toEqual([])
     expect(inputCount()).toBe(0)
     expect(rawEventCount()).toBe(1)
+    expect(authorizationCount()).toBe(0)
+  })
+
+  it.each([
+    { botId: 'B1' },
+    { subtype: 'bot_message' },
+    { userId: 'U_BOT' },
+    { text: '<@U_BOT> // private note' },
+  ])('ignores %j before authorization', async fields => {
+    const { deliver, publisher, inputCount, authorizationCount } = wire()
+    await deliver(makeMentionEvent(fields))
+    expect(authorizationCount()).toBe(0)
+    expect(inputCount()).toBe(0)
+    expect(publisher.replies).toEqual([])
   })
 
   it('still replies in the bound channel (AC-2, #9 regression)', async () => {
