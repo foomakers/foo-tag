@@ -35,3 +35,15 @@ describe('isDeterministicCommand (AC-3)', () => {
     expect(isDeterministicCommand('how do I check status')).toBe(false)
   })
 })
+
+describe('isDeterministicCommand lifecycle commands', () => {
+  it('matches redo:, close and reopen', () => {
+    for (const t of ['redo: again', 'REDO:', 'close', 'Reopen']) {
+      expect(isDeterministicCommand(t)).toBe(true)
+    }
+  })
+  it('leaves free text to triage', () => {
+    for (const t of ['close the issue please', 'redo this', 'reopen #5?'])
+      expect(isDeterministicCommand(t)).toBe(false)
+  })
+})

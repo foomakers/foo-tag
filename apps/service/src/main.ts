@@ -11,6 +11,7 @@ import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
   SqliteInputStore,
+  CLOSE_ACTION,
   SqlitePendingInputs,
   runAllowlistMigration,
   renderMemoryProposal,
@@ -69,6 +70,7 @@ import {
 import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
+import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, type SkillRuntime } from './skills.js'
@@ -224,15 +226,24 @@ function threadHooks(
   }
 }
 
+type Stores = { db: Db; trackers: ReturnType<typeof trackerRouting> }
+
 function slackHooks(
+  stores: Stores,
   mentionDeps: ReturnType<typeof mentionBase>,
-  pending: SqlitePendingInputs,
+  jobControl: Pick<
+    ReturnType<typeof wireJobControl>,
+    'pending' | 'jobs' | 'commandAllowlist' | 'provider'
+  >,
   publisher: () => QuestionPublisher & SlackPublisher,
-  trackers: ReturnType<typeof trackerRouting>,
 ) {
+  const { pending } = jobControl
   return {
     ...threadHooks({ ...mentionDeps, pending }, publisher),
-    questionActions: questionBroker(mentionDeps.allowlist, pending, publisher, trackers),
+    questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, {
+      publisher,
+      logger: mentionDeps.logger,
+    }),
   }
 }
 
@@ -256,11 +267,24 @@ const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
+  { db, trackers }: Stores,
   allowlist: SqliteAllowlistStore,
-  pending: SqlitePendingInputs,
-  publisher: () => QuestionPublisher,
-  trackers: ReturnType<typeof trackerRouting>,
+  {
+    pending,
+    jobs,
+    commandAllowlist,
+    provider,
+  }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist' | 'provider'>,
+  { publisher, logger }: { publisher: () => QuestionPublisher & SlackPublisher; logger: Logger },
 ) {
+  const close = closeClick({
+    save: archivingSave(db, provider, objectStoreFromEnv()),
+    jobs,
+    commandAllowlist,
+    publish: (q, text) =>
+      publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
+    onError: err => logger.error({ err }, 'close click failed'),
+  })
   return new QuestionBroker({
     questions: trackers.questions,
     publisher: {
@@ -273,8 +297,10 @@ function questionBroker(
         .list(channelId)
         .filter(e => e.isAdmin)
         .map(e => e.slackUserId),
+    permit: close.permit,
     handBack: q => {
-      if (!trackers.answered(q))
+      if (q.action === CLOSE_ACTION) void close.handBack(q)
+      else if (!trackers.answered(q))
         pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
     ttlMs: QUESTION_TTL_MS,
@@ -457,7 +483,10 @@ function wireJobControl(
     jobs,
     pending,
     commandAllowlist: config.commandAllowlist,
-    provider: { stop: (jobId: string) => provider(channelId).stop(jobId) },
+    provider: {
+      stop: (jobId: string) => provider(channelId).stop(jobId),
+      result: (jobId: string) => provider(channelId).result(jobId),
+    },
     commands: {
       executor: {
         run: async (...args: Parameters<SandboxSkillExecutor['run']>) => {
@@ -527,8 +556,8 @@ export async function main(
   const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
-  const trackers = trackerRouting(db, () => slack.publisher)
-  const wiring = jobWiring(config, logger, { db, trackers }, () => slack.publisher)
+  const stores = { db, trackers: trackerRouting(db, () => slack.publisher) }
+  const wiring = jobWiring(config, logger, stores, () => slack.publisher)
   const { commands: shared, ...jobControl } = wiring.jobControl
   // The repo declaration (#43) picks the connector; a contradicting env fails fast at start.
   const strictApi = strict(selectBacklogApi(config))
@@ -545,6 +574,7 @@ export async function main(
         memory,
         backlog: backlogFor({ strictApi, connectors, refs }, event, slack.publisher),
         publisher: slack.publisher,
+        lifecycle,
         ...jobControl,
         ...(await ready),
       },
@@ -552,8 +582,8 @@ export async function main(
       acknowledge,
     )
   }
-
-  const hooks = slackHooks(mentionDeps, jobControl.pending, () => slack.publisher, trackers)
+  const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
+  const lifecycle = lifecycleDeps(db, () => hooks.questionActions, jobControl.provider)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   resolveReady(

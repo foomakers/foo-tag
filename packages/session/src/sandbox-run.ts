@@ -174,6 +174,7 @@ function registerRun(
   const runId = `run-${jobId}`
   const current = jobs?.get(threadTs)
   const legacyQueueId = previousQueueId(current)
+  const generation = current?.generation ?? 1
   const { blocks, queuedInputs } = current ?? { blocks: [], queuedInputs: [] }
   const job: JobState = {
     status: 'open',
@@ -183,6 +184,7 @@ function registerRun(
     queuedInputs,
     ...(legacyQueueId && { legacyQueueId }),
     jobId,
+    generation,
   }
   const registered = stopping ? withManualStop(job, true) : job
   if (!registered.blocks.length) {
@@ -190,7 +192,7 @@ function registerRun(
       {
         runId,
         jobId,
-        generation: 1,
+        generation,
         token: randomUUID(),
         expiresAt: Date.now() + CAPABILITY_TTL_MS,
       },
