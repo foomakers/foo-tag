@@ -203,3 +203,90 @@ export function presentJobClosed(): string {
 export function presentUnauthorizedCommand(): string {
   return `You're not authorized to run that command in this channel.`
 }
+
+/** `redo` is stopping the run and saving before the new run starts. */
+export function presentRedoStarted(): string {
+  return `Stopped and saved. Starting a new run now.`
+}
+
+/** `redo` could not stop the run: nothing else happened. */
+export function presentRedoStopFailed(): string {
+  return `I couldn't stop the current run, so I didn't start a new one. Retry \`stop\`, then \`redo\`.`
+}
+
+/** `redo`/`close` found the save unverified: nothing was started or archived. */
+export function presentSaveFailed(action: 'redo' | 'close', reason: string): string {
+  return action === 'close'
+    ? `I couldn't verify the save (${reason}), so the job is NOT closed. The workspace is kept — retry \`close\`.`
+    : `I couldn't verify the save (${reason}), so I didn't start a new run. The workspace is kept — retry \`redo\`.`
+}
+
+/** `close` asks for confirmation; nothing is archived until the button is clicked. */
+export function presentClosePrompt(): string {
+  return `Close this job? It is archived only after a verified save.`
+}
+
+/** `close` archived the job after a verified save. */
+export function presentClosed(): string {
+  return `Saved and verified. This job is closed. Send \`reopen\` to continue it.`
+}
+
+/** `close` on an already-closed job. */
+export function presentAlreadyClosed(): string {
+  return `This job is already closed. Send \`reopen\` to continue it.`
+}
+
+/** `close` while a run is still active: stop first. */
+export function presentCloseNeedsStop(): string {
+  return `A run is still active. Send \`stop\` first, then \`close\`.`
+}
+
+/** `close`/`redo`/`reopen` on a thread with no job. */
+export function presentNoJob(): string {
+  return `There's no job in this thread.`
+}
+
+/** `reopen` created a new generation. */
+export function presentReopened(generation: number): string {
+  return `Reopened as generation ${generation}. You can start a new run.`
+}
+
+/** `reopen` on a job that is not closed. */
+export function presentNotClosed(): string {
+  return `This job isn't closed, so there's nothing to reopen.`
+}
+
+/** The `close` button was cancelled. */
+export function presentCloseCancelled(): string {
+  return `Close cancelled. The job is unchanged.`
+}
+
+/** Notice after an expired `close` button was clicked. */
+export function presentCloseExpired(): string {
+  return `This close confirmation has expired, so nothing was archived. Send \`close\` again.`
+}
+
+/** A run blocked by crash recovery, with the external writes already performed. */
+export interface RecoveryBlockView {
+  readonly runId: string
+  readonly writes: readonly {
+    readonly type: string
+    readonly status: string
+    readonly detail?: string
+  }[]
+}
+
+/** Post-recovery message: per blocked run, the writes already done (empty-safe). */
+export function presentRecoveryBlocks(blocks: readonly RecoveryBlockView[]): string {
+  if (blocks.length === 0) return ''
+  const lines = blocks.flatMap(block => [
+    `• Run ${block.runId}: automatic replay blocked.`,
+    ...(block.writes.length === 0
+      ? ['  (no write details available)']
+      : block.writes.map(
+          write =>
+            `  - ${write.type} (${write.status})${write.detail === undefined ? '' : `: ${write.detail}`}`,
+        )),
+  ])
+  return `After a restart I blocked ${blocks.length} run(s) that had already written externally. Writes already done:\n${lines.join('\n')}\nCheck them, then unblock to decide.`
+}

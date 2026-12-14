@@ -37,7 +37,11 @@ function budgetLines(db: Db, now?: Date): string[] {
 }
 
 /** `agent status`: read-only metrics from the DB; a missing read-model prints "not available". */
-export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
+export function status(
+  deps: Pick<Deps, 'env' | 'now'>,
+  /** Age from the live replica; absent when no replica is configured (falls back to the DB). */
+  replicaAge?: Readable<number | null>,
+): CommandResult {
   const { value: config, check } = bootstrapConfig(deps.env)
   if (!config) return { output: renderChecks([check]), code: 1 }
   const { value: db, check: dbCheck } = bootstrapDb(config.dbPath)
@@ -64,7 +68,11 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
       line('blocked runs', runs, r => String(r.blocked)),
       line('uncertain operations', readUncertainOperations(db), String),
       ...budgetLines(db, deps.now),
-      line('last backup age', readLastBackupAgeMs(db, deps.now), age),
+      replicaAge
+        ? replicaAge.available
+          ? `last backup age: ${age(replicaAge.value)}`
+          : 'last backup age: replica unreachable'
+        : line('last backup age', readLastBackupAgeMs(db, deps.now), age),
       ...connLines,
       renderPilotKpis(db),
     ].join('\n')

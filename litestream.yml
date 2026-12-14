@@ -1,0 +1,20 @@
+# Continuous WAL replication of the service database to S3-compatible storage (MinIO locally).
+# Run with the host env file loaded so no secret lives here:
+#   set -a; . ./.env; set +a; litestream replicate -config litestream.yml
+# Litestream expands ${VAR} from the process environment.
+# Litestream >= v0.5.8: snapshot cadence and retention are root-level (per-replica keys are ignored).
+snapshot:
+  interval: 1h
+  retention: 72h
+dbs:
+  - path: ${DB_PATH}
+    replicas:
+      - type: s3
+        bucket: ${S3_BUCKET}
+        path: db
+        endpoint: ${S3_ENDPOINT}
+        force-path-style: true
+        access-key-id: ${S3_ACCESS_KEY_ID}
+        secret-access-key: ${S3_SECRET_ACCESS_KEY}
+        # Far inside the 15 min RPO; a stalled replica shows as a growing age in `agent status`.
+        sync-interval: 1s

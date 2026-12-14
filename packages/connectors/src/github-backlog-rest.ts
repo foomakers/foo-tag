@@ -60,6 +60,7 @@ function labelNames(labels: RawIssue['labels']): string[] {
 function toBacklogIssue(raw: RawIssue): BacklogIssue {
   return {
     number: raw.number,
+    identifier: String(raw.number),
     title: raw.title,
     state: normalizeState(raw.state),
     labels: labelNames(raw.labels),
@@ -153,10 +154,13 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
     return { ok: true, value: issues }
   }
 
-  async getIssue(repo: RepoRef, issueNumber: number): Promise<ConnectorRead<BacklogIssue | null>> {
+  async getIssue(
+    repo: RepoRef,
+    issue: number | string,
+  ): Promise<ConnectorRead<BacklogIssue | null>> {
     const result = await this.request<RawIssue>(
       'getIssue',
-      `${this.baseUrl}${this.repoPath(repo)}/issues/${issueNumber}`,
+      `${this.baseUrl}${this.repoPath(repo)}/issues/${encodeURIComponent(String(issue).replace(/^#/, ''))}`,
     )
     if (result.kind === 'thrown') return { ok: false, reason: 'unavailable', detail: result.detail }
     if (result.kind === 'status') {

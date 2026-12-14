@@ -21,6 +21,13 @@ export {
   type RemoveOutcome,
 } from './input.js'
 export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
+export {
+  parseLifecycleCommand,
+  CLOSE_ACTION,
+  CLOSE_CONFIRM,
+  CLOSE_CANCEL,
+  type LifecycleCommand,
+} from './lifecycle-command.js'
 export { SqlitePendingInputs, type PendingInputs, type DeliveryRow } from './pending-input.js'
 export {
   ingestThreadMessage,
@@ -34,6 +41,8 @@ export {
 } from './queue-input.js'
 export {
   presentAnswer,
+  presentRecoveryBlocks,
+  type RecoveryBlockView,
   presentUnauthorized,
   presentError,
   presentStopConfirmed,
@@ -42,6 +51,18 @@ export {
   presentResumeStillBlocked,
   presentNothingToResume,
   presentJobClosed,
+  presentRedoStarted,
+  presentRedoStopFailed,
+  presentSaveFailed,
+  presentClosePrompt,
+  presentClosed,
+  presentAlreadyClosed,
+  presentCloseNeedsStop,
+  presentNoJob,
+  presentReopened,
+  presentNotClosed,
+  presentCloseCancelled,
+  presentCloseExpired,
   presentUnauthorizedCommand,
   presentSandboxNeeded,
   presentMixed,
@@ -108,3 +129,10 @@ export {
   type Question,
   type RaiseQuestion,
 } from './question.js'
+export {
+  raiseTrackerQuestion,
+  openTrackerQuestion,
+  trackerAnswer,
+  TRACKER_ACTION,
+  type TrackerAnswer,
+} from './tracker-question.js'

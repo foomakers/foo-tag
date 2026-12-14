@@ -6,11 +6,12 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
+import { selectBacklogApi } from './backlog-selection.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
   SqliteInputStore,
-  SqliteQuestions,
+  CLOSE_ACTION,
   SqlitePendingInputs,
   runAllowlistMigration,
   renderMemoryProposal,
@@ -20,11 +21,11 @@ import {
 import {
   ConnectorError,
   ConnectorStateStore,
+  declaredTrackerOf,
   probeAndResume,
   withRetry,
   type ConnectorRead,
-  type GitHubBacklogApi,
-  RestGitHubBacklogApi,
+  type BacklogApi,
   WorkQueue,
   type RepoRef,
   type ConnectorNotice,
@@ -64,10 +65,13 @@ import {
   ThreadRuns,
   threadBudgetStatus,
   type BacklogQuery,
+  refinementProposal,
 } from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
-import { publishCompletedRun } from './sandbox-result.js'
+import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
+import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
+import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
 
@@ -78,7 +82,7 @@ type Refs = { publisher?: SlackPublisher; thread?: { channelId: string; threadTs
 type Connectors = { state: ConnectorStateStore; queue: WorkQueue }
 type Op =
   | { op: 'list'; state?: 'open' | 'closed' | 'all'; labels?: string[] }
-  | { op: 'get'; n: number }
+  | { op: 'get'; n: number | string }
 /** The mention a backlog read serves, so a replay credits the original event. */
 type Source = { eventId: string; write: boolean }
 type Queued = Op & { repo?: RepoRef; thread?: Refs['thread'] } & Partial<Source>
@@ -86,7 +90,7 @@ type Queued = Op & { repo?: RepoRef; thread?: Refs['thread'] } & Partial<Source>
 const GITHUB = 'github'
 
 /** Strict view of the raw API: a failed read throws (ConnectorError carries the HTTP status). */
-function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
+function strict(raw: BacklogApi): BacklogApi {
   const check = <T>(r: ConnectorRead<T>): T => {
     if (r.ok) return r.value
     const m = /^HTTP (\d+)$/.exec(r.detail ?? '')
@@ -102,12 +106,12 @@ function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
 
 /** Real reads go through withRetry; exhaustion marks github unavailable, notifies, and queues the request for replay. */
 function resilient(o: {
-  strictApi: GitHubBacklogApi
+  strictApi: BacklogApi
   connectors: Connectors
   refs: Refs
   source?: Source
   notify: (n: ConnectorNotice) => void
-}): GitHubBacklogApi {
+}): BacklogApi {
   const { strictApi, connectors, refs, source, notify } = o
   const guard = async <T>(
     q: Op,
@@ -164,7 +168,7 @@ function replayQuery(q: Queued) {
 /** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
 function scheduleRecovery(o: {
   connectors: Connectors
-  strictApi: GitHubBacklogApi
+  strictApi: BacklogApi
   channels: AppConfig['channels']
   botName: string
   activity: PilotActivity
@@ -236,15 +240,24 @@ function threadHooks(
   }
 }
 
+type Stores = { db: Db; trackers: ReturnType<typeof trackerRouting> }
+
 function slackHooks(
-  db: Db,
+  stores: Stores,
   mentionDeps: ReturnType<typeof mentionBase>,
-  pending: SqlitePendingInputs,
+  jobControl: Pick<
+    ReturnType<typeof wireJobControl>,
+    'pending' | 'jobs' | 'commandAllowlist' | 'provider'
+  >,
   publisher: () => QuestionPublisher & SlackPublisher,
 ) {
+  const { pending } = jobControl
   return {
     ...threadHooks({ ...mentionDeps, pending }, publisher),
-    questionActions: questionBroker(db, mentionDeps.allowlist, pending, publisher),
+    questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, {
+      publisher,
+      logger: mentionDeps.logger,
+    }),
   }
 }
 
@@ -255,7 +268,7 @@ function sandboxFor(
   logger: Logger,
   shared: Pick<SandboxDeps, 'provider' | 'execution' | 'jobs' | 'pending'>,
 ) {
-  const publishCompleted = publishCompletedRun(db)
+  const publishCompleted = publishCompletedRun(db, objectStoreFromEnv())
   return (live: Pick<SandboxDeps, 'checkBudget' | 'progress'>): SandboxDeps => ({
     ...shared,
     logger,
@@ -268,13 +281,26 @@ const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
-  db: Db,
+  { db, trackers }: Stores,
   allowlist: SqliteAllowlistStore,
-  pending: SqlitePendingInputs,
-  publisher: () => QuestionPublisher,
+  {
+    pending,
+    jobs,
+    commandAllowlist,
+    provider,
+  }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist' | 'provider'>,
+  { publisher, logger }: { publisher: () => QuestionPublisher & SlackPublisher; logger: Logger },
 ) {
+  const close = closeClick({
+    save: archivingSave(db, provider, objectStoreFromEnv()),
+    jobs,
+    commandAllowlist,
+    publish: (q, text) =>
+      publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
+    onError: err => logger.error({ err }, 'close click failed'),
+  })
   return new QuestionBroker({
-    questions: new SqliteQuestions(db),
+    questions: trackers.questions,
     publisher: {
       postQuestion: post => publisher().postQuestion(post),
       resolveQuestion: (...args) => publisher().resolveQuestion(...args),
@@ -285,18 +311,24 @@ function questionBroker(
         .list(channelId)
         .filter(e => e.isAdmin)
         .map(e => e.slackUserId),
-    handBack: q => pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`),
+    permit: close.permit,
+    handBack: q => {
+      if (q.action === CLOSE_ACTION) void close.handBack(q)
+      else if (!trackers.answered(q))
+        pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
+    },
     ttlMs: QUESTION_TTL_MS,
   })
 }
 
-function jobWiring(db: Db, config: AppConfig, logger: Logger, publisher: () => SlackPublisher) {
-  const { sandbox: shared, ...jobControl } = wireJobControl(config, logger, db, publisher)
-  return { sandbox: sandboxFor(db, logger, shared), jobControl }
-}
-
-function githubBacklog({ github }: AppConfig) {
-  return new RestGitHubBacklogApi(github.token ? { token: github.token } : {})
+function jobWiring(
+  config: AppConfig,
+  logger: Logger,
+  stores: { db: Db; trackers: ReturnType<typeof trackerRouting> },
+  publisher: () => SlackPublisher & QuestionPublisher,
+) {
+  const { sandbox: shared, ...jobControl } = wireJobControl(config, logger, stores, publisher)
+  return { sandbox: sandboxFor(stores.db, logger, shared), jobControl }
 }
 
 function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
@@ -356,7 +388,7 @@ function mentionBase(
 
 /** One backlog connector per mention; a replay credits and answers in the original thread. */
 function backlogFor(
-  shared: { strictApi: GitHubBacklogApi; connectors: Connectors; refs: Refs },
+  shared: { strictApi: BacklogApi; connectors: Connectors; refs: Refs },
   event: SlackMessageEvent,
   publisher: SlackPublisher,
 ) {
@@ -401,11 +433,12 @@ function checkedProvider(
   return provider
 }
 
-/** A completed skill run publishes through the writer only when the checkout declares GitHub. */
+/** A completed refinement writes through the tracker resolved from the repo declaration, the channel's answer or a thread question. */
 function publishSkillVia(
   load: () => ReturnType<typeof checkoutSkills>,
   publish: ReturnType<typeof skillPublication>,
   publisher: () => SlackPublisher,
+  trackers: ReturnType<typeof trackerRouting>,
 ) {
   return async (
     ctx: SkillCommandContext,
@@ -413,12 +446,35 @@ function publishSkillVia(
     jobId: string,
     output: string,
   ) => {
-    const githubTracker = await load().then(
-      checked => checked.githubTracker,
-      () => false,
-    )
     const thread = { teamId: ctx.teamId ?? '', channelId: ctx.channelId, threadTs: ctx.threadTs }
-    return publish(thread, publisher())(invocation, jobId, output, githubTracker)
+    // Only a refinement write needs a tracker; any other skill result publishes as is.
+    const t = { ...thread, jobId, userId: ctx.userId }
+    const route = refinementProposal(invocation, output)
+      ? await trackers
+          .route(
+            t,
+            await load().then(
+              c => c.adoption,
+              () => '',
+            ),
+          )
+          .catch(() => undefined)
+      : undefined
+    const publishWith = () => publish(thread, publisher())
+    // Hold: publish and save the run now ("held"); only the write waits for the answer.
+    if (route?.kind === 'hold') {
+      trackers.hold(t, r =>
+        publishWith()
+          .late(invocation, jobId, output, r)
+          .catch(e =>
+            publisher().publishInThread({
+              ...thread,
+              text: `Issue update failed after the tracker answer: ${e instanceof Error ? e.message : String(e)}`,
+            }),
+          ),
+      )
+    }
+    return publishWith().publish(invocation, jobId, output, route)
   }
 }
 
@@ -444,11 +500,11 @@ function checkoutsFor({ channels }: AppConfig): Map<string, Checkout> {
 function bindingRuntime(
   { channelId, repo }: AppConfig['channels'][number],
   checkout: Checkout,
-  o: { provider: ReturnType<typeof checkedProvider>; logger: Logger; db: Db } & {
-    publisher: () => SlackPublisher
-  },
+  o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
+      publisher: () => SlackPublisher
+    },
 ): SkillRuntime {
-  const { provider, logger, db, publisher } = o
+  const { provider, logger, db, trackers, publisher } = o
   return {
     skills: async () => {
       try {
@@ -468,7 +524,7 @@ function bindingRuntime(
         }
       },
     },
-    publishSkill: publishSkillVia(checkout.load, skillPublication(db, repo), publisher),
+    publishSkill: publishSkillVia(checkout.load, skillPublication(db, repo), publisher, trackers),
   }
 }
 
@@ -480,8 +536,8 @@ function bindingRuntime(
 function wireJobControl(
   config: AppConfig,
   logger: Logger,
-  db: Db,
-  publisher: () => SlackPublisher,
+  { db, trackers }: { db: Db; trackers: ReturnType<typeof trackerRouting> },
+  publisher: () => SlackPublisher & QuestionPublisher,
 ) {
   const checkouts = checkoutsFor(config)
   const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.load() ?? null)
@@ -492,7 +548,12 @@ function wireJobControl(
     config.channels.flatMap(b => {
       const checkout = checkouts.get(b.repo)
       return checkout
-        ? [[b.channelId, bindingRuntime(b, checkout, { provider, logger, db, publisher })] as const]
+        ? [
+            [
+              b.channelId,
+              bindingRuntime(b, checkout, { provider, logger, db, trackers, publisher }),
+            ] as const,
+          ]
         : []
     }),
   )
@@ -503,8 +564,11 @@ function wireJobControl(
     jobs,
     pending,
     commandAllowlist: config.commandAllowlist,
-    // The stop goes to the provider of the channel that owns the job.
-    provider: { stop: (jobId: string, channelId: string) => provider(channelId).stop(jobId) },
+    // The stop goes to the provider of the channel that owns the job; one instance keeps all sessions.
+    provider: {
+      stop: (jobId: string, channelId: string) => provider(channelId).stop(jobId),
+      result: (jobId: string) => provider(config.channels[0]?.channelId ?? '').result(jobId),
+    },
     runtimeFor: (channelId: string) => runtimes.get(channelId) ?? UNBOUND,
   }
 }
@@ -540,12 +604,15 @@ function recover(deps: {
   })
 }
 
+/** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
+const strictBacklog = (config: AppConfig) => strict(selectBacklogApi(config))
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
  */
 export async function main(
-  config: AppConfig = loadConfig(),
+  config: AppConfig = loadConfig(process.env, declaredTrackerOf(process.cwd())),
   db: Db = openDb(config.dbPath),
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ): Promise<void> {
@@ -554,9 +621,10 @@ export async function main(
   const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
-  const wiring = jobWiring(db, config, logger, () => slack.publisher)
+  const stores = { db, trackers: trackerRouting(db, () => slack.publisher) }
+  const wiring = jobWiring(config, logger, stores, () => slack.publisher)
   const { runtimeFor, ...jobControl } = wiring.jobControl
-  const strictApi = strict(githubBacklog(config))
+  const strictApi = strictBacklog(config)
   const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
@@ -571,6 +639,7 @@ export async function main(
         memory,
         backlog: backlogFor({ strictApi, connectors, refs }, event, slack.publisher),
         publisher: slack.publisher,
+        lifecycle,
         ...jobControl,
         ...started,
         ...(started.commandsFor && { commands: started.commandsFor(event.channelId) }),
@@ -579,16 +648,12 @@ export async function main(
       acknowledge,
     )
   }
-
-  const hooks = slackHooks(db, mentionDeps, jobControl.pending, () => slack.publisher)
+  const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
+  const lifecycle = lifecycleDeps(db, () => hooks.questionActions, jobControl.provider)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
-  resolveReady(
-    await startCommands(
-      { config, db, publisher: slack.publisher, logger, ...pilot },
-      runtime ?? runtimeFor,
-    ),
-  )
+  const commands = { config, db, publisher: slack.publisher, logger, ...pilot }
+  resolveReady(await startCommands(commands, runtime ?? runtimeFor))
   refs.publisher = slack.publisher
   recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   await slack.app.start()

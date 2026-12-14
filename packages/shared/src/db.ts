@@ -139,6 +139,14 @@ export const MIGRATIONS: readonly string[] = [
      status TEXT NOT NULL DEFAULT 'queued',
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
+  // Tracker answered in a channel's thread; the repository declaration always wins over it.
+  `CREATE TABLE IF NOT EXISTS channel_trackers (
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     tracker TEXT NOT NULL,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+     PRIMARY KEY (team_id, channel_id)
+   )`,
 ]
 
 export function runMigrations(db: Db): void {

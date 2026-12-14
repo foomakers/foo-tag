@@ -1,10 +1,4 @@
-import type {
-  BacklogIssue,
-  ConnectorRead,
-  GitHubBacklogApi,
-  IssueFilter,
-  RepoRef,
-} from '../github.js'
+import type { BacklogApi, BacklogIssue, ConnectorRead, IssueFilter, RepoRef } from '../github.js'
 
 export interface FakeGitHubBacklogBehavior {
   /** Issues the fake returns; filtered in-memory by state/labels on `listIssues`. */
@@ -18,9 +12,9 @@ export interface FakeGitHubBacklogBehavior {
  * can assert read-only behaviour (no mutation surface exists) and which filter
  * or issue number was requested.
  */
-export class FakeGitHubBacklogApi implements GitHubBacklogApi {
+export class FakeGitHubBacklogApi implements BacklogApi {
   readonly listCalls: Array<{ repo: RepoRef; filter: IssueFilter }> = []
-  readonly getCalls: Array<{ repo: RepoRef; issueNumber: number }> = []
+  readonly getCalls: Array<{ repo: RepoRef; issueNumber: number | string }> = []
 
   constructor(private readonly behavior: FakeGitHubBacklogBehavior = {}) {}
 
@@ -38,10 +32,15 @@ export class FakeGitHubBacklogApi implements GitHubBacklogApi {
     return { ok: true, value: issues }
   }
 
-  async getIssue(repo: RepoRef, issueNumber: number): Promise<ConnectorRead<BacklogIssue | null>> {
+  async getIssue(
+    repo: RepoRef,
+    issueNumber: number | string,
+  ): Promise<ConnectorRead<BacklogIssue | null>> {
     this.getCalls.push({ repo, issueNumber })
     if (this.behavior.unavailable) return { ok: false, reason: 'unavailable' }
-    const found = (this.behavior.issues ?? []).find(issue => issue.number === issueNumber)
+    const found = (this.behavior.issues ?? []).find(
+      issue => issue.identifier === String(issueNumber) || issue.number === issueNumber,
+    )
     return { ok: true, value: found ?? null }
   }
 }

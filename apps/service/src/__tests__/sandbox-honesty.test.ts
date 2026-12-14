@@ -52,7 +52,7 @@ const standalone = new Set([
   ...interruptions,
   renderPublishFailure('edit refused'),
   renderSaveFailure('disk full'),
-  renderSaveFailure('manifest verification mismatch'),
+  renderSaveFailure('stored manifest mismatch'),
 ])
 
 function qualified(field: string, output: string) {
@@ -244,10 +244,10 @@ function refused(trace: Trace, scenario: 'refused' | 'deleted') {
 }
 
 function unsaved(trace: Trace, mismatch: boolean) {
-  const detail = mismatch ? 'manifest verification mismatch' : 'disk full'
-  expect(trace.writes).toEqual(['manifests'])
+  const detail = mismatch ? 'stored manifest mismatch' : 'disk full'
+  expect(trace.writes).toEqual(mismatch ? [] : ['manifests'])
   expect(trace.saves).toEqual([{ status: 'failed', detail }])
-  expect(trace.manifests).toEqual(mismatch ? [{ manifest_json: '{}', verified: 0 }] : [])
+  expect(trace.manifests).toEqual([])
   expect(trace.verified || trace.published).toBe(false)
   expect(trace.attempted).toEqual(trace.delivered)
   expect(terminal(trace)).toHaveLength(1)

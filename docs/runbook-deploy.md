@@ -13,7 +13,7 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 1. **Node + pnpm**: Node `>=22.19.0`, `pnpm@12.15.0` (`corepack enable`).
 2. **Docker runtime** (OrbStack or Docker Desktop) — required for the `docker-pi` sandbox provider.
 3. **MinIO** (S3-compatible storage) container for DB replication and job output.
-4. **Litestream** for SQLite replication.
+4. **Litestream v0.5.8+** for SQLite replication.
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
@@ -21,6 +21,9 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    `resume` in the bound channel. For example, use `COMMAND_ALLOWLIST=U012ABC3456,U078DEF9012`.
    Copy each member ID from their Slack profile. Spaces around IDs and empty entries are ignored.
    **An unset or empty list denies all three commands to everyone.** Restart the service after changes.
+   Set `S3_ENDPOINT` (for example `http://127.0.0.1:9000`; a path prefix is kept), `S3_BUCKET`,
+   `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` for the run archive. **Without all four, every run
+   fails its save and is marked `checkpoint_failed`; none is reported done.** Create the bucket first.
 6. **Sandbox provider** — Export `SANDBOX_PROVIDER=managed-agents` or `SANDBOX_PROVIDER=docker-pi`
    to the service process for skill runs (ADR-004). The deploy tool defaults to `managed-agents`.
    The service can omit the provider only for coordinator-only use with no waiting jobs.
@@ -99,11 +102,42 @@ pnpm deploy:rollback
 
 Verify: confirm the bot answers from the restored (previous) build.
 
-## 5. Restore on an empty host
+## 5. Backup and restore on an empty host
 
-No IaC for the POC (infrastructure.md § IaC). To restore on a fresh machine: complete § 1 (host
-prep, env file, MinIO/Litestream), restore the SQLite database from the Litestream replica in MinIO,
-check out the target tag and run `pnpm deploy`.
+No IaC for the POC (infrastructure.md § IaC). Targets: **RPO ≤ 15 min** (continuous replication,
+`sync-interval: 1s`), **RTO ≤ 4 h** (measured per drill).
+
+### Replication (continuous)
+
+[`litestream.yml`](../litestream.yml) replicates `DB_PATH` to the MinIO bucket (`S3_*` keys, prefix
+`db/`). Credentials are read from the host `.env`, never stored in the config or a container:
+
+```sh
+set -a; . ./.env; set +a
+litestream replicate -config litestream.yml
+```
+
+Keep it running under the host process manager. Check freshness with `agent status`
+(`last backup age`); `replica unreachable` means the store cannot be read. Set
+`LITESTREAM_CONFIG=<path to litestream.yml>` in the shell running `agent`.
+
+### Restore on an empty host
+
+1. Complete § 1 (Node, Docker, MinIO with the replica bucket reachable, Litestream, `.env`).
+2. Make sure `DB_PATH` does not exist (restore refuses a non-empty host).
+3. `set -a; . ./.env; set +a; export LITESTREAM_CONFIG=$PWD/litestream.yml`
+4. `agent restore`: picks the newest replica point (latest txid), restores and integrity-checks it beside
+   `DB_PATH`, renames it into place, opens it and prints `elapsed … s; RTO 4 h: met|MISSED`.
+   A crash or failed verification leaves no database at `DB_PATH`; re-run.
+5. Check out the target tag and run `pnpm deploy`; confirm the bot answers from the restored build.
+
+### Drill log
+
+Record each drill (epic #7 AC / gate B). A restore is done only when the service answers.
+
+| Date | Host | Replica age at start | Elapsed (`agent restore`) | Service answered | RTO 4 h |
+| ---- | ---- | -------------------- | ------------------------- | ---------------- | ------- |
+| _pending: first drill needs a second host with Litestream and MinIO_ | | | | | |
 
 ## Notes
 
