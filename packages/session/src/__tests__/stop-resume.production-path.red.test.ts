@@ -663,6 +663,50 @@ it.each(['stop', 'failed close', 'queue failure'])(
   },
 )
 
+it.each([false, true])(
+  'r12-32 reports a locked queue on reopen instead of a successful conversation (failed close %s)',
+  async failedClose => {
+    const { producer, pipeline, provider } = setup()
+    const { pending, writer } = sharedQueue()
+    const texts: string[] = []
+    const progress = {
+      open: async (_target: ProgressTarget, text: string) => {
+        texts.push(text)
+        return 'ts'
+      },
+      update: async () => {},
+    }
+    const deps = { ...producer, progress, pending }
+    const thread = '332.1'
+    const first = await start(deps, thread)
+    pending.append(first, 'keep')
+    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, '<@U_BOT> resume')
+    const opened = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const open = provider.startJob.bind(provider)
+    provider.startJob = async req => {
+      const job = await open(req)
+      opened.resolve()
+      await release.promise
+      return job
+    }
+    const reopening = openSandboxConversation(deps, request, targetFor(thread))
+    await opened.promise
+    if (failedClose) {
+      provider.stop = async () => {
+        throw new Error('offline')
+      }
+    }
+    writer.exec('BEGIN IMMEDIATE')
+    release.resolve()
+    const outcome = await reopening
+    writer.exec('ROLLBACK')
+    expect(outcome.ok).toBe(false)
+    expect(texts.join('\n')).toContain(failedClose ? 'Retry `stop`' : "couldn't start")
+  },
+)
+
 it('r10-25 retries only deletion when SQLite was locked after provider acceptance', async () => {
   const { producer, pipeline, provider } = setup()
   const { pending, writer } = sharedQueue()
