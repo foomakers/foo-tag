@@ -231,12 +231,15 @@ function slackHooks(
   stores: Stores,
   mentionDeps: ReturnType<typeof mentionBase>,
   jobControl: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist'>,
-  io: { publisher: () => QuestionPublisher & SlackPublisher; logger: Logger },
+  publisher: () => QuestionPublisher & SlackPublisher,
 ) {
   const { pending } = jobControl
   return {
-    ...threadHooks({ ...mentionDeps, pending }, io.publisher),
-    questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, io),
+    ...threadHooks({ ...mentionDeps, pending }, publisher),
+    questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, {
+      publisher,
+      logger: mentionDeps.logger,
+    }),
   }
 }
 
@@ -574,7 +577,7 @@ export async function main(
       acknowledge,
     )
   }
-  const hooks = slackHooks(stores, mentionDeps, jobControl, { publisher: () => slack.publisher, logger })
+  const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
   const lifecycle = lifecycleDeps(db, () => hooks.questionActions)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)

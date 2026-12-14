@@ -59,7 +59,13 @@ describe('redoJob', () => {
 describe('archive vs a redo run still starting (F2)', () => {
   const store = (j: JobState) => {
     const map = new Map([['t', j]])
-    return { map, jobs: { get: (t: string) => map.get(t) ?? null, set: (t: string, v: JobState) => void map.set(t, v) } }
+    return {
+      map,
+      jobs: {
+        get: (t: string) => map.get(t) ?? null,
+        set: (t: string, v: JobState) => void map.set(t, v),
+      },
+    }
   }
 
   it('refuses while a redo run is pending', async () => {
