@@ -222,6 +222,18 @@ function threadHooks(
   }
 }
 
+function slackHooks(
+  db: Db,
+  mentionDeps: ReturnType<typeof mentionBase>,
+  pending: SqlitePendingInputs,
+  publisher: () => QuestionPublisher & SlackPublisher,
+) {
+  return {
+    ...threadHooks({ ...mentionDeps, pending }, publisher),
+    questionActions: questionBroker(db, mentionDeps.allowlist, pending, publisher),
+  }
+}
+
 type SandboxDeps = NonNullable<MentionPipelineDeps['sandbox']>
 
 function sandboxFor(
@@ -509,11 +521,7 @@ export async function main(
     )
   }
 
-  const publisher = () => slack.publisher
-  const hooks = {
-    ...threadHooks({ ...mentionDeps, pending: jobControl.pending }, publisher),
-    questionActions: questionBroker(db, mentionDeps.allowlist, jobControl.pending, publisher),
-  }
+  const hooks = slackHooks(db, mentionDeps, jobControl.pending, () => slack.publisher)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   resolveReady(
