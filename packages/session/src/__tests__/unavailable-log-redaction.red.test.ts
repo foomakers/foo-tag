@@ -87,7 +87,14 @@ describe('answerBacklog connector-unavailable logging (r0-1)', () => {
   it('emits no log entry when the backlog read succeeds (control)', async () => {
     const { entries, logger } = makeLoggerSpy()
     const issues: BacklogIssue[] = [
-      { number: 12, title: 'Backlog answer', state: 'open', labels: ['P0'], url: 'u12' },
+      {
+        number: 12,
+        identifier: '12',
+        title: 'Backlog answer',
+        state: 'open',
+        labels: ['P0'],
+        url: 'u12',
+      },
     ]
     const deps = makeDeps(okBacklog(issues), logger)
     const reply = await answerBacklog(deps, parseBacklogQuery('show open issues'))

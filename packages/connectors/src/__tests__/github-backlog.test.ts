@@ -6,9 +6,30 @@ import type { BacklogIssue, RepoRef } from '../github.js'
 const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
 
 const issues: BacklogIssue[] = [
-  { number: 12, title: 'Answer about the backlog', state: 'open', labels: ['P0'], url: 'u12' },
-  { number: 11, title: 'Bot chooses source', state: 'closed', labels: ['P1'], url: 'u11' },
-  { number: 9, title: 'Bot replies to a mention', state: 'open', labels: ['P0', 'bug'], url: 'u9' },
+  {
+    number: 12,
+    identifier: '12',
+    title: 'Answer about the backlog',
+    state: 'open',
+    labels: ['P0'],
+    url: 'u12',
+  },
+  {
+    number: 11,
+    identifier: '11',
+    title: 'Bot chooses source',
+    state: 'closed',
+    labels: ['P1'],
+    url: 'u11',
+  },
+  {
+    number: 9,
+    identifier: '9',
+    title: 'Bot replies to a mention',
+    state: 'open',
+    labels: ['P0', 'bug'],
+    url: 'u9',
+  },
 ]
 
 describe('backlog read operations are in the allow-list (business rule)', () => {

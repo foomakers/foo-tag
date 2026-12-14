@@ -1,7 +1,7 @@
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
-import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
+import type { ConnectorStateStore, BacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   ingestThreadMessage,
   authorize,
@@ -103,7 +103,7 @@ export interface MentionPipelineDeps {
   ) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
   publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
-  backlog: GitHubBacklogApi | ((query: BacklogQuery) => GitHubBacklogApi)
+  backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
   sandbox?: SandboxConversationDeps
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
@@ -277,12 +277,15 @@ export function parseRepo(repo: string): RepoRef {
   return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
 }
 
+const teamKeyOf = (deps: MentionPipelineDeps) =>
+  deps.config.tracker === 'linear' ? deps.config.linear?.teamKey : undefined
+
 /**
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
 async function backlogReply(deps: MentionPipelineDeps, prompt: string) {
-  const query = parseBacklogQuery(prompt)
+  const query = parseBacklogQuery(prompt, teamKeyOf(deps))
   return readBacklogAnswer(
     {
       backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
@@ -838,7 +841,7 @@ async function processMention(
   prompt: string,
 ): Promise<void> {
   const proposeMemory = memoryFor(deps, event, threadTs)
-  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt))
+  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt, teamKeyOf(deps)))
     return answerBacklog(deps, event, threadTs, prompt)
   const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
   if (result === SANDBOX && deps.sandbox)

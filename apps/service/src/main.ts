@@ -6,6 +6,7 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
+import { selectBacklogApi } from './backlog-selection.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
@@ -19,11 +20,11 @@ import {
 import {
   ConnectorError,
   ConnectorStateStore,
+  declaredTrackerOf,
   probeAndResume,
   withRetry,
   type ConnectorRead,
-  type GitHubBacklogApi,
-  RestGitHubBacklogApi,
+  type BacklogApi,
   WorkQueue,
   type RepoRef,
   type ConnectorNotice,
@@ -79,7 +80,7 @@ type Refs = { publisher?: SlackPublisher; thread?: { channelId: string; threadTs
 type Connectors = { state: ConnectorStateStore; queue: WorkQueue }
 type Op =
   | { op: 'list'; state?: 'open' | 'closed' | 'all'; labels?: string[] }
-  | { op: 'get'; n: number }
+  | { op: 'get'; n: number | string }
 /** The mention a backlog read serves, so a replay credits the original event. */
 type Source = { eventId: string; write: boolean }
 type Queued = Op & { thread?: Refs['thread'] } & Partial<Source>
@@ -87,7 +88,7 @@ type Queued = Op & { thread?: Refs['thread'] } & Partial<Source>
 const GITHUB = 'github'
 
 /** Strict view of the raw API: a failed read throws (ConnectorError carries the HTTP status). */
-function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
+function strict(raw: BacklogApi): BacklogApi {
   const check = <T>(r: ConnectorRead<T>): T => {
     if (r.ok) return r.value
     const m = /^HTTP (\d+)$/.exec(r.detail ?? '')
@@ -103,12 +104,12 @@ function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
 
 /** Real reads go through withRetry; exhaustion marks github unavailable, notifies, and queues the request for replay. */
 function resilient(o: {
-  strictApi: GitHubBacklogApi
+  strictApi: BacklogApi
   connectors: Connectors
   refs: Refs
   source?: Source
   notify: (n: ConnectorNotice) => void
-}): GitHubBacklogApi {
+}): BacklogApi {
   const { strictApi, connectors, refs, source, notify } = o
   const guard = async <T>(
     q: Op,
@@ -149,7 +150,7 @@ function resilient(o: {
 /** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
 function scheduleRecovery(o: {
   connectors: Connectors
-  strictApi: GitHubBacklogApi
+  strictApi: BacklogApi
   repo: RepoRef
   botName: string
   activity: PilotActivity
@@ -290,10 +291,6 @@ function jobWiring(
   return { sandbox: sandboxFor(stores.db, logger, shared), jobControl }
 }
 
-function githubBacklog({ github }: AppConfig) {
-  return new RestGitHubBacklogApi(github.token ? { token: github.token } : {})
-}
-
 function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   const budget = createBudget({ db })
   return (event: SlackMessageEvent, threadTs: string) => {
@@ -351,7 +348,7 @@ function mentionBase(
 
 /** One backlog connector per mention; a replay credits and answers in the original thread. */
 function backlogFor(
-  shared: { strictApi: GitHubBacklogApi; connectors: Connectors; refs: Refs },
+  shared: { strictApi: BacklogApi; connectors: Connectors; refs: Refs },
   event: SlackMessageEvent,
   publisher: SlackPublisher,
 ) {
@@ -521,7 +518,7 @@ function recover(deps: {
  * runs the Slack → collaboration → session → Slack mention→reply path.
  */
 export async function main(
-  config: AppConfig = loadConfig(),
+  config: AppConfig = loadConfig(process.env, declaredTrackerOf(process.cwd())),
   db: Db = openDb(config.dbPath),
   runtime?: SkillRuntime,
 ): Promise<void> {
@@ -533,7 +530,8 @@ export async function main(
   const trackers = trackerRouting(db, () => slack.publisher)
   const wiring = jobWiring(config, logger, { db, trackers }, () => slack.publisher)
   const { commands: shared, ...jobControl } = wiring.jobControl
-  const strictApi = strict(githubBacklog(config))
+  // The repo declaration (#43) picks the connector; a contradicting env fails fast at start.
+  const strictApi = strict(selectBacklogApi(config))
   const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()

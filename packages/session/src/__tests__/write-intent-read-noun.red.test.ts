@@ -16,7 +16,14 @@ import { answerBacklog, parseBacklogQuery } from '../backlog.js'
 const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
 const botName = 'learnn-tag'
 const issues: BacklogIssue[] = [
-  { number: 12, title: 'Answer about the backlog', state: 'open', labels: ['P0'], url: 'u12' },
+  {
+    number: 12,
+    identifier: '12',
+    title: 'Answer about the backlog',
+    state: 'open',
+    labels: ['P0'],
+    url: 'u12',
+  },
 ]
 
 describe('parseBacklogQuery issue-ref read-noun is not a write (r1-2)', () => {
