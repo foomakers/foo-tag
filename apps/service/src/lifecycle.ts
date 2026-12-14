@@ -8,9 +8,16 @@ import {
   presentSaveFailed,
   type Question,
 } from '@learnn/collaboration'
-import { hasVerifiedManifest, runIntegrityMigrations } from '@learnn/integrity'
+import type { SandboxProvider } from '@learnn/execution'
+import {
+  archiveRun,
+  hasVerifiedManifest,
+  runIntegrityMigrations,
+  type ObjectStore,
+} from '@learnn/integrity'
 import { archiveThread, type LifecycleDeps, type QuestionBroker } from '@learnn/session'
 import type { Db } from '@learnn/shared'
+import { objectStoreFromEnv } from './sandbox-result.js'
 
 type Jobs = Parameters<typeof archiveThread>[0]['jobs']
 
@@ -23,10 +30,22 @@ const verifiedSave =
       : { verified: false, reason: 'no verified save of the job output' }
 
 /** Verified save for `redo`/`close`, and the `close` confirmation button (a bound, expiring question). */
-export function lifecycleDeps(db: Db, broker: () => QuestionBroker): LifecycleDeps {
+export function lifecycleDeps(
+  db: Db,
+  broker: () => QuestionBroker,
+  provider: Pick<SandboxProvider, 'result'>,
+  store: ObjectStore = objectStoreFromEnv(),
+): LifecycleDeps {
   runIntegrityMigrations(db)
+  const verified = verifiedSave(db)
   return {
-    save: verifiedSave(db),
+    // A stopped run never publishes a completed result: archive what it produced before the save.
+    save: async job => {
+      const saved = await verified(job)
+      if (saved.verified || job.jobId === undefined) return saved
+      const { output } = await provider.result(job.jobId)
+      return archiveRun(db, { runId: job.jobId, output, workspace: [] }, { store })
+    },
     confirmClose: async input => {
       await broker().raise({
         ...input,

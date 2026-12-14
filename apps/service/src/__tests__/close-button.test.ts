@@ -7,6 +7,10 @@ import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
 import { FakeQuestionPublisher } from '@learnn/slack/test-utils'
 import { closeClick, lifecycleDeps } from '../lifecycle.js'
 
+const unused = async (): Promise<never> => {
+  throw new Error('unused')
+}
+
 const job: JobState = {
   status: 'done',
   blocks: [],
@@ -55,7 +59,7 @@ describe('close confirmation button', () => {
   })
 
   const issue = async () => {
-    await lifecycleDeps(db, () => broker).confirmClose({
+    await lifecycleDeps(db, () => broker, { result: unused }).confirmClose({
       teamId: 'T1',
       channelId: 'C1',
       threadTs: '1.0',

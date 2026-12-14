@@ -19,9 +19,9 @@ describe('redo save of a stopped run (F7)', () => {
   it('archives the stopped run output, so the verified save exists with no completed publish', async () => {
     const db = openDb(':memory:')
     const provider = { result: async () => ({ jobId: 'job-1', status: 'stopped' as const, output: 'partial' }) }
-    const deps = lifecycleDeps(db, broker, { provider, store: new InMemoryObjectStore() })
+    const deps = lifecycleDeps(db, broker, provider, new InMemoryObjectStore())
     expect(hasVerifiedManifest(db, 'job-1')).toBe(false)
-    expect(await deps.save(job)).toEqual({ verified: true })
+    expect(await deps.save(job)).toMatchObject({ verified: true })
     expect(hasVerifiedManifest(db, 'job-1')).toBe(true)
   })
 
@@ -34,7 +34,7 @@ describe('redo save of a stopped run (F7)', () => {
       },
       get: async () => '',
     }
-    const deps = lifecycleDeps(db, broker, { provider, store })
+    const deps = lifecycleDeps(db, broker, provider, store)
     expect(await deps.save(job)).toMatchObject({ verified: false })
   })
 })

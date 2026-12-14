@@ -482,7 +482,10 @@ function wireJobControl(
     jobs,
     pending,
     commandAllowlist: config.commandAllowlist,
-    provider: { stop: (jobId: string) => provider(channelId).stop(jobId) },
+    provider: {
+      stop: (jobId: string) => provider(channelId).stop(jobId),
+      result: (jobId: string) => provider(channelId).result(jobId),
+    },
     commands: {
       executor: {
         run: async (...args: Parameters<SandboxSkillExecutor['run']>) => {
@@ -578,7 +581,7 @@ export async function main(
     )
   }
   const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
-  const lifecycle = lifecycleDeps(db, () => hooks.questionActions)
+  const lifecycle = lifecycleDeps(db, () => hooks.questionActions, jobControl.provider)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   resolveReady(
