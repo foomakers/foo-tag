@@ -3,6 +3,7 @@ export { INTEGRITY_MIGRATIONS, runIntegrityMigrations } from './save/schema.js'
 export {
   recordOperation,
   operationsForRun,
+  resolveOperation,
   type OperationRow,
   type OperationStatus,
   type RunOperations,
@@ -16,3 +17,11 @@ export {
 } from './save/save-run.js'
 export { runOnce, unblockOperation, type OnceOutcome } from './save/once.js'
 export { readUncertainOperations, readLastBackupAgeMs } from './read/status.js'
+export { archiveRun } from './save/archive-run.js'
+export { verifyManifest } from './save/verify.js'
+export {
+  InMemoryObjectStore,
+  createS3ObjectStore,
+  type ObjectStore,
+  type S3Config,
+} from './save/storage.js'

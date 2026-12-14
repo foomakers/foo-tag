@@ -4,6 +4,7 @@ import { createLogger, type Db } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import { openSandboxConversation } from '@learnn/session/test-utils'
 import { recordingProgress, type ProgressMessage } from '@learnn/slack/test-utils'
+import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
 
 type Scenario =
@@ -33,9 +34,6 @@ function state(db: Db) {
 function database(db: Db, scenario: Scenario) {
   if (scenario === 'replay')
     db.prepare('INSERT INTO published_results(run_id) VALUES (?)').run(jobId)
-  if (scenario === 'mismatch')
-    db.exec(`CREATE TEMP TRIGGER corrupt AFTER INSERT ON manifests BEGIN
-      UPDATE manifests SET manifest_json='{}' WHERE id=NEW.id; END`)
   // A JS counter survives even a refused insert or a rolled-back transaction.
   const writes: string[] = []
   db.function('attempt', (table: string) => {
@@ -128,6 +126,13 @@ function sandbox(
   }
 }
 
+/** A store that reads the manifest back altered, as a corrupt archive would. */
+class CorruptingStore extends InMemoryObjectStore {
+  override async get(key: string) {
+    return key.endsWith('/manifest.json') ? '{}' : super.get(key)
+  }
+}
+
 const errors: Partial<Record<Scenario, string>> = {
   'preview-error': 'edit refused',
   'later-error': 'edit refused',
@@ -143,7 +148,10 @@ export async function run(
 ) {
   const db = openTestDb()
   try {
-    const publish = publishCompletedRun(db)
+    const publish = publishCompletedRun(
+      db,
+      scenario === 'mismatch' ? new CorruptingStore() : new InMemoryObjectStore(),
+    )
     const writes = database(db, scenario)
     const stream: Stream = { phase: 'startup', output: '' }
     const { progress, attempted, delivered, posts, updates } = slack(db, scenario, stream)

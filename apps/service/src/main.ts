@@ -66,7 +66,7 @@ import {
   refinementProposal,
 } from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
-import { publishCompletedRun } from './sandbox-result.js'
+import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
@@ -242,7 +242,7 @@ function sandboxFor(
   logger: Logger,
   shared: Pick<SandboxDeps, 'provider' | 'execution' | 'jobs' | 'pending'>,
 ) {
-  const publishCompleted = publishCompletedRun(db)
+  const publishCompleted = publishCompletedRun(db, objectStoreFromEnv())
   return (live: Pick<SandboxDeps, 'checkBudget' | 'progress'>): SandboxDeps => ({
     ...shared,
     logger,
