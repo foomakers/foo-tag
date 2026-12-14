@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openDb, runMigrations } from '@learnn/shared'
 import { runIntegrityMigrations } from '@learnn/integrity'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { runAllowlistMigration, SqliteInputStore } from '@learnn/collaboration'
 import { createBudget, getLimits, getTariff, setLimit, setTariff } from '@learnn/session'
 import { exitCode, renderChecks } from '../render.js'
 import { run } from '../index.js'
@@ -19,6 +19,7 @@ const okFetch: Fetch = async url => ({
 const tmpDb = (setup?: (db: ReturnType<typeof openDb>) => void): string => {
   const path = join(mkdtempSync(join(tmpdir(), 'agent-')), 'app.db')
   const db = openDb(path)
+  runAllowlistMigration(db)
   new SqliteInputStore(db)
   runIntegrityMigrations(db)
   setup?.(db)
@@ -203,6 +204,7 @@ describe('agent doctor', () => {
   })
   it('migrationsCurrent is read-only and detects a current schema', () => {
     const db = openDb(':memory:')
+    runAllowlistMigration(db)
     new SqliteInputStore(db)
     runMigrations(db)
     expect(migrationsCurrent(db).ok).toBe(true)

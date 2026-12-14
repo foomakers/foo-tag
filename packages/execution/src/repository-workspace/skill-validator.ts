@@ -50,6 +50,8 @@ export interface SkillError {
 export interface SkillSet {
   readonly runnable: readonly Skill[]
   readonly errors: readonly SkillError[]
+  /** The catalogue could not be loaded; the empty set says nothing about the repository. */
+  readonly unavailable?: boolean
 }
 
 /**
@@ -245,7 +247,10 @@ async function declaresGitHub(
   path: string,
 ) {
   const file = await github.readFile(repo, path, commit)
-  if (!file.ok) return false
-  const section = file.value.split(/^## Project Management\s*$/m)[1]?.split(/^## /m)[0]
+  return file.ok && declaresGitHubTracker(file.value)
+}
+
+export function declaresGitHubTracker(adoption: string): boolean {
+  const section = adoption.split(/^## Project Management\s*$/m)[1]?.split(/^## /m)[0]
   return /^- GitHub (Projects|Issues) is adopted for project management\b/m.test(section ?? '')
 }

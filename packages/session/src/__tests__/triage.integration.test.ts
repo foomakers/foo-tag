@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
+import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '../pipeline.js'
@@ -24,12 +25,11 @@ function wire(anthropic: FakeAnthropicClient): {
   const config = makeTestConfig()
   const rawEvents = new SqliteRawEventStore(db)
   const inputs = new SqliteInputStore(db)
+  const backlog = new FakeGitHubBacklogApi()
+  const allowlist = { isAllowed: () => true }
   const publisher = new FakeSlackPublisher()
   const process = (event: SlackMessageEvent): Promise<void> =>
-    handleMention(
-      { config, allowlist: { isAllowed: () => true }, inputs, anthropic, publisher, logger },
-      event,
-    )
+    handleMention({ config, allowlist, inputs, anthropic, publisher, backlog, logger }, event)
   const deliver = (event: SlackMessageEvent): Promise<void> =>
     receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
   return { deliver, publisher }

@@ -60,18 +60,18 @@ const env = {
   ANTHROPIC_MODEL: 'm',
   LEARNN_TAG_CHANNEL_ID: 'C1',
   LEARNN_TAG_ALLOWLIST: 'U1',
-  LEARNN_TAG_ADMINS: 'U2',
+  LEARNN_TAG_ADMINS: '',
   LEARNN_TAG_REPO: 'o/r',
   DB_PATH: ':memory:',
 }
 
-async function say(text: string, advanceMs: number): Promise<void> {
+async function say(text: string, advanceMs: number, userId = 'U1'): Promise<void> {
   n++
   const done = slack.process!({
     teamId: 'T1',
     channelId: 'C1',
     eventId: `Ev${n}`,
-    userId: 'U1',
+    userId,
     text: `<@U_BOT> ${text}`,
     ts: `1700000000.00${n}00`,
   })
@@ -111,6 +111,25 @@ afterEach(() => {
 })
 
 describe('service-level connector resilience (AC-1/2/3)', () => {
+  it('refuses a user outside the channel grants before reaching GitHub', async () => {
+    await say('list open issues', 1000, 'U2')
+    expect(calls).toBe(0)
+    expect(texts()).toEqual([expect.stringMatching(/non (sei autorizzat|hai accesso)/i)])
+  })
+
+  it('keeps recovery notices and replay in the accepted thread after a denied status', async () => {
+    fallback = 503
+    await say('list open issues', 30_000)
+    const activeThread = slack.replies[0]?.threadTs
+    expect(unavailableNotices()).toHaveLength(1)
+    await say('status', 1000, 'U2')
+    fallback = 'ok'
+    await vi.advanceTimersByTimeAsync(130_000)
+    const recovery = slack.replies.filter(r => /is back|Fix login/.test(r.text))
+    expect(recovery.map(r => r.threadTs)).toEqual([activeThread, activeThread])
+    expect(texts()).toContainEqual(expect.stringMatching(/non (sei autorizzat|hai accesso)/i))
+  })
+
   it('r2-g2-c1: control — healthy GitHub answers once, no notice', async () => {
     await say('list open issues', 1000)
     expect(calls).toBe(1)

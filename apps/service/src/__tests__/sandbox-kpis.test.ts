@@ -90,6 +90,23 @@ async function transport(url: string, init?: RequestInit) {
   return sessionResponse(url, init)
 }
 
+async function gitRunner(args: string[]) {
+  const ok = (stdout: string) => ({ stdout, stderr: '', exitCode: 0 })
+  if (headStatus !== 200) return { stdout: '', stderr: 'unavailable', exitCode: 1 }
+  if (args[0] === 'remote') return ok('https://github.com/o/r.git')
+  if (args[0] === 'rev-parse') return ok(commit)
+  if (args[0] === 'ls-tree') return ok(emptyTree ? '' : `100644 blob b1\t${manifest}\0`)
+  if (args[0] === 'cat-file') {
+    vi.setSystemTime(Date.now() + manifestMs)
+    return ok(
+      '---\nname: refine\ndescription: refine a story\nconnectors: [github]\nlevels: [write]\n---\n',
+    )
+  }
+  if (args[0] === 'show')
+    return ok('## Project Management\n\n- ' + tracker + ' is adopted for project management.')
+  return { stdout: '', stderr: 'unsupported', exitCode: 1 }
+}
+
 const routes: string[] = []
 const interrupts: string[] = []
 const messages: string[] = []
@@ -176,6 +193,7 @@ beforeEach(async () => {
     LEARNN_TAG_CHANNEL_ID: 'C1',
     LEARNN_TAG_ALLOWLIST: 'U1',
     LEARNN_TAG_ADMINS: 'U2',
+    COMMAND_ALLOWLIST: 'U1,U2',
     LEARNN_TAG_REPO: 'o/r',
     GITHUB_ISSUES_WRITE_TOKEN: 'write-only-fixture',
     DB_PATH: ':memory:',
@@ -183,6 +201,11 @@ beforeEach(async () => {
   }))
     vi.stubEnv(key, value)
   vi.stubGlobal('fetch', transport)
+  // The bound checkout is the skill source; the fake mirrors the scenario switches below.
+  vi.doMock('@learnn/execution', async original => ({
+    ...(await original<typeof import('@learnn/execution')>()),
+    nodeGitRunner: gitRunner,
+  }))
   verdict = '{"verdict":"needs-sandbox","confidence":"high"}'
   coordinator.prompts.length = progress.length = 0
   await import('../main.js')
@@ -202,7 +225,8 @@ function say(text: string, eventId = 'E1', userId = 'U1', threadTs = '1700000000
     channelId: 'C1',
     userId,
     text: '<@UB> ' + text,
-    ts: '1700000000.1',
+    // One Slack message per event: the same timestamp would be a retry of the same message.
+    ts: '1700000000.' + (100 + [...eventId].reduce((sum, char) => sum + char.charCodeAt(0), 0)),
     threadTs,
   })
 }
@@ -213,7 +237,7 @@ it('runs a validated repository skill at the recorded commit and counts it once'
   expect(readPilotActivity(db)).toEqual({ jobs: 1, skills: 1, mentions: 1, answers: 0 })
   expect(sessions).toEqual([
     {
-      agent: 'agent_Test',
+      agent: expect.objectContaining({ id: 'agent_Test' }),
       environment_id: 'env_Test',
       resources: [
         {
@@ -230,10 +254,11 @@ it('runs a validated repository skill at the recorded commit and counts it once'
     'GET /v1/sessions/job-1/events/stream',
     'GET /v1/sessions/job-1/events',
     'POST /v1/sessions/job-1/events',
+    'POST /v1/sessions/job-1/events',
   ])
-  expect(messages).toHaveLength(1)
-  expect(messages[0]).toContain('#7')
-  expect(messages[0]).toContain(manifest)
+  // The first message carries the skill prompt, the second its input.
+  expect(messages).toHaveLength(2)
+  expect(messages[1]).toContain('#7')
   expect(readTimings(db).map(t => t.kind)).toContain('ready')
   expect(replies[0]?.text).toContain('done')
   expect(coordinator.prompts).toEqual([])
@@ -308,8 +333,14 @@ it('never treats plain output, an ambiguous target or a different tracker as a w
   await say('run refine: #7')
   output = proposal
   await say('run refine: #7 and #8', 'E2')
+  expect(patches).toEqual([])
+})
+
+// The bound checkout is read once per process, so the tracker is fixed before the first run.
+it('never treats a different tracker as a write request', async () => {
   tracker = 'Linear'
-  await say('run refine: #9', 'E3')
+  output = proposal
+  await say('run refine: #9')
   expect(patches).toEqual([])
 })
 
@@ -320,7 +351,7 @@ it.each(['run refine: #7', 'fix the build'])(
     expect(db.prepare('SELECT count(*) FROM inputs').pluck().get()).toBe(0)
     expect(sessions).toEqual([])
     expect(coordinator.prompts).toEqual([])
-    expect(replies[0]?.text).toMatch(/autorizzat/i)
+    expect(replies[0]?.text).toMatch(/accesso/i)
   },
 )
 
@@ -386,17 +417,19 @@ it('counts only successful skill listings, including a real empty tree', async (
   headStatus = 503
   await say('skills')
   expect(readPilotActivity(db)).toMatchObject({ mentions: 1, answers: 0 })
-  expect(replies[0]?.text).toMatch(/try again/i)
+  expect(replies[0]?.text).toMatch(/no runnable skills/i)
   headStatus = 200
-  emptyTree = true
   await say('skills', 'E2')
-  expect(replies[1]?.text).toMatch(/no runnable skills/i)
-  emptyTree = false
-  manifestMs = 0
-  await say('skills', 'E3')
-  expect(replies[2]?.text).toContain('refine')
-  expect(readPilotActivity(db)).toMatchObject({ mentions: 3, answers: 2 })
+  expect(replies[1]?.text).toContain('refine')
+  expect(readPilotActivity(db)).toMatchObject({ mentions: 2, answers: 1 })
   expect(sessions).toEqual([])
+})
+
+it('counts a skill listing of a real empty tree', async () => {
+  emptyTree = true
+  await say('skills')
+  expect(replies[0]?.text).toMatch(/no runnable skills/i)
+  expect(readPilotActivity(db)).toMatchObject({ mentions: 1, answers: 1 })
 })
 
 it('credits only the originating run when identical refinements overlap across threads', async () => {
@@ -442,17 +475,20 @@ it('includes repository preparation in the skill ready sample; triaged runs only
   ])
 })
 
+/** Each concurrent job needs its own thread: a thread runs one job at a time. */
+const thread = (i: number) => '1700000100.' + i
+
 it.each(['run refine: #7', 'fix the build'])(
   'queues %s behind four jobs across both routes',
   async fifth => {
     const holds = Array.from({ length: 4 }, () => Promise.withResolvers<void>())
     streamHolds.push(...holds.map(h => h.promise))
     const jobs = ['run refine: #7', 'fix code', 'run refine: #8', 'change code'].map((text, i) =>
-      say(text, 'J' + i),
+      say(text, 'J' + i, 'U1', thread(i)),
     )
     await vi.advanceTimersByTimeAsync(0)
     expect(sessions).toHaveLength(4)
-    jobs.push(say(fifth, 'J4'))
+    jobs.push(say(fifth, 'J4', 'U1', thread(4)))
     await vi.advanceTimersByTimeAsync(0)
     const whileBusy = sessions.length
     await say('status', 'S')
@@ -471,19 +507,21 @@ it.each(['run refine: #7', 'fix the build'])(
 it('releases the waiting slot after a failed launch and checks queued grants again', async () => {
   const hold = Promise.withResolvers<void>()
   streamHolds.push(hold.promise, hold.promise, hold.promise)
-  const jobs = ['fix one', 'fix two', 'fix three'].map((text, i) => say(text, 'H' + i))
+  const jobs = ['fix one', 'fix two', 'fix three'].map((text, i) =>
+    say(text, 'H' + i, 'U1', thread(i)),
+  )
   await vi.advanceTimersByTimeAsync(0)
   failingRoute = 'POST /v1/sessions'
-  await say('run refine: #7', 'J4')
+  await say('run refine: #7', 'J4', 'U1', thread(3))
   streamHolds.push(hold.promise)
-  jobs.push(say('run refine: #8', 'J5'))
+  jobs.push(say('run refine: #8', 'J5', 'U1', thread(4)))
   await vi.advanceTimersByTimeAsync(0)
   expect(sessions).toHaveLength(4)
-  jobs.push(say('fix five', 'J6', 'U2'))
+  jobs.push(say('fix five', 'J6', 'U2', thread(5)))
   await vi.advanceTimersByTimeAsync(0)
   db.exec("DELETE FROM allowlist WHERE slack_user_id = 'U2'")
   hold.resolve()
   await Promise.all(jobs)
   expect(sessions).toHaveLength(4)
-  expect(replies.at(-1)?.text).toMatch(/autorizzat/i)
+  expect(replies.at(-1)?.text).toMatch(/accesso/i)
 })

@@ -22,7 +22,32 @@ export {
   type ReplyResult,
 } from './coordinator.js'
 export { SandboxQueue } from './sandbox-queue.js'
-export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export {
+  handleMention,
+  handleMessageChange,
+  parseRepo,
+  type MentionPipelineDeps,
+  type JobStore,
+} from './pipeline.js'
+export {
+  stopJob,
+  resumeJob,
+  type Block,
+  type JobState,
+  type StopDeps,
+  type StopOutcome,
+  type StopResult,
+  type ResumeOutcome,
+  type ResumeResult,
+} from './stop-resume.js'
+export {
+  openSandboxConversation,
+  type SandboxConversation,
+  type SandboxConversationDeps,
+  type RunIssuer,
+  type OpenOutcome,
+  type SendOutcome,
+} from './sandbox-conversation.js'
 export {
   handleSkillCommand,
   SandboxSkillExecutor,
@@ -57,5 +82,5 @@ export { budgetBlockNotifier } from './budget/notify.js'
 export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
 export { PilotActivity, readPilotActivity } from './metrics/activity.js'
 export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
-export { composeNextRunInput } from './next-run-input.js'
+export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
 export { confirmedWrites, refinementProposal } from './skills/refinement.js'

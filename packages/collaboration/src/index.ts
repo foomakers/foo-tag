@@ -1,5 +1,14 @@
-export { SqliteAllowlistStore, runAllowlistMigration } from './allowlist.js'
 export { isBoundChannel, boundRepo } from './binding.js'
+export {
+  SqliteAllowlistStore,
+  runAllowlistMigration,
+  ALLOWLIST_MIGRATION,
+  type AllowlistEntry,
+  type AllowlistGrant,
+  type AllowlistStore,
+} from './allowlist.js'
+export { authorize, isAdmin } from './authorize.js'
+export { manageGrant, type GrantChange } from './manage-grant.js'
 export {
   SqliteInputStore,
   type InputStore,
@@ -7,10 +16,16 @@ export {
   type RegisterResult,
   type InputKey,
   type ConversationKey,
+  type MessageKey,
+  type EditOutcome,
+  type RemoveOutcome,
 } from './input.js'
-export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
+export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
+export { SqlitePendingInputs, type PendingInputs, type DeliveryRow } from './pending-input.js'
 export {
   ingestThreadMessage,
+  isModelInput,
+  isThreadControl,
   presentInputQueued,
   type ActiveRuns,
   type IngestDeps,
@@ -18,9 +33,16 @@ export {
   type ThreadMessage,
 } from './queue-input.js'
 export {
-  presentUnauthorized,
   presentAnswer,
+  presentUnauthorized,
   presentError,
+  presentStopConfirmed,
+  presentAlreadyStopped,
+  presentResumeConfirmed,
+  presentResumeStillBlocked,
+  presentNothingToResume,
+  presentJobClosed,
+  presentUnauthorizedCommand,
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
@@ -28,6 +50,7 @@ export {
   presentSessionNotReady,
   presentStreamInterrupted,
   presentAttachmentsIgnored,
+  presentAlreadyActedOn,
   presentSkillUnavailable,
   presentSkillList,
   presentStatus,
@@ -73,3 +96,4 @@ export {
   type SaveResult,
 } from './result/publish-coordinator.js'
 export { readQueueDepth } from './read/queue.js'
+export { renderMemoryProposal } from './memory-proposal.js'

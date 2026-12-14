@@ -3,6 +3,10 @@ export function presentAnswer(text: string): string {
   return text.trim()
 }
 
+export function presentUnauthorized(): string {
+  return 'Non hai accesso al bot in questo canale.'
+}
+
 /** In-thread presentation of an error, surfaced to the user without leaking internals. */
 export function presentError(botName: string): string {
   return `${botName} couldn't generate a reply right now. Please try again.`
@@ -54,7 +58,6 @@ export function presentAttachmentsIgnored(): string {
 export function presentSkillUnavailable(skill: string): string {
   return `Skill \`${escapeMrkdwn(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
-
 /** Escape Slack mrkdwn control characters in untrusted text. */
 const escapeMrkdwn = (t: string): string =>
   t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -146,6 +149,42 @@ export function presentStatus(view: StatusView): string {
   ].join('\n')
 }
 
-export function presentUnauthorized(): string {
-  return 'Non sei autorizzato a usare il bot in questo canale.'
+/** In-thread notice that an edited message was already acted on; `redo` is suggested, not asserted to exist. */
+export function presentAlreadyActedOn(): string {
+  return `That message was already acted on, so the edit doesn't change it. Ask me again (or use \`redo\` if available) to re-run with your new wording.`
+}
+
+/** `stop` confirmed: the run was revoked and stopped (AC1). */
+export function presentStopConfirmed(): string {
+  return `Stopped. I've revoked the run and blocked this job — your queued inputs are kept. Send \`resume\` to continue.`
+}
+
+/** `stop` on an already-stopped job: idempotent confirmation (AC3). */
+export function presentAlreadyStopped(): string {
+  return `This job is already stopped. Send \`resume\` to continue.`
+}
+
+/** `resume` confirmed and the job can be worked again (AC2). */
+export function presentResumeConfirmed(): string {
+  return `Resumed. This job can be worked again.`
+}
+
+/** `resume` lifted `manual_stop` but another block remains (AC4). */
+export function presentResumeStillBlocked(): string {
+  return `I've lifted the manual stop, but this job is still blocked by something else — it won't proceed yet.`
+}
+
+/** `resume` with no `manual_stop`: nothing to resume (AC5). */
+export function presentNothingToResume(): string {
+  return `There's nothing to resume — this job isn't manually stopped.`
+}
+
+/** `stop` on a done/closed job: no-op notice, no state change. */
+export function presentJobClosed(): string {
+  return `This job is already finished — there's nothing to stop.`
+}
+
+/** A refused command from an unauthorized user: side-effect-free (AC6). */
+export function presentUnauthorizedCommand(): string {
+  return `You're not authorized to run that command in this channel.`
 }

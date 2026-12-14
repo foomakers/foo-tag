@@ -392,6 +392,9 @@ importers:
       '@learnn/shared':
         specifier: workspace:*
         version: link:../shared
+      '@learnn/slack':
+        specifier: workspace:*
+        version: link:../slack
       better-sqlite3:
         specifier: 'catalog:'
         version: 13.0.3

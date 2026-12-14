@@ -1,3 +1,4 @@
+export { checkoutSkills } from './repository-workspace/checkout-skills.js'
 export { checkFreshness, type Freshness } from './repository-workspace/freshness.js'
 export type { LocalCopy } from './repository-workspace/local-copy.js'
 export {
@@ -29,6 +30,7 @@ export {
 export {
   PromptDeliveryUnknownError,
   UnknownJobError,
+  InputDeliveryUnknownError,
   type SandboxProvider,
   type SandboxJob,
   type SandboxJobStatus,
@@ -65,6 +67,12 @@ export {
   type MountResolver,
   type SessionMount,
 } from './managed-agents/provider.js'
+export {
+  revokeRun,
+  type RunCapability,
+  type RunCapabilityStore,
+  type RevokeOutcome,
+} from './run-capability.js'
 export {
   AnthropicManagedAgentsSdk,
   toManagedAgentsEvent,
@@ -127,5 +135,12 @@ export {
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
 export { writeRefinedIssue } from './refinement/write-issue.js'
+export {
+  MemoryProposals,
+  memoryTool,
+  type ProposeMemory,
+  type ProposalSource,
+} from './propose-memory.js'
+
 export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
 export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'

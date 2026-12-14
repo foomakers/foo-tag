@@ -6,7 +6,13 @@ import type {
   SandboxResult,
   StartJobRequest,
 } from '../sandbox-provider.js'
-import { PromptDeliveryUnknownError, UnknownJobError } from '../sandbox-provider.js'
+import { memoryTool, type ProposeMemory } from '../propose-memory.js'
+import {
+  InputDeliveryUnknownError,
+  PromptDeliveryUnknownError,
+  UnknownJobError,
+} from '../sandbox-provider.js'
+import { ManagedAgentsSessionError } from './sdk.js'
 import { AsyncQueue } from './async-queue.js'
 import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
 
@@ -62,7 +68,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
     const definition: SessionDefinition = {
-      agent: { prompt: request.prompt, skills: mount.skills },
+      agent: {
+        prompt: request.prompt,
+        skills: mount.skills,
+        ...(request.proposeMemory ? { tools: [{ type: 'custom', ...memoryTool }] } : {}),
+      },
       environment: { repo: request.repo, commit: mount.commit },
     }
     const session = await this.deps.sdk.openSession(definition)
@@ -93,7 +103,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       terminal: false,
     }
     this.jobs.set(session.sessionId, state)
-    void this.pump(session.sessionId, state, events)
+    void this.pump(session.sessionId, state, events, request.proposeMemory)
     return {
       jobId: session.sessionId,
       ...(sdk.startTurn && request.initialInput && { initialInputSent: true }),
@@ -103,7 +113,13 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async sendInput(jobId: string, input: string): Promise<void> {
     const state = this.require(jobId)
     if (state.terminal) throw new Error(`job ${jobId} is not running`)
-    await this.deps.sdk.sendEvent(state.sessionId, input)
+    try {
+      await this.deps.sdk.sendEvent(state.sessionId, input)
+    } catch (error) {
+      // An HTTP refusal is definite; a lost answer may still have been accepted.
+      if (error instanceof ManagedAgentsSessionError) throw error
+      throw new InputDeliveryUnknownError({ cause: error })
+    }
   }
 
   events(jobId: string): AsyncIterable<SandboxEvent> {
@@ -127,7 +143,12 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async result(jobId: string): Promise<SandboxResult> {
     const state = this.require(jobId)
     if (!state.terminal) throw new Error(`job ${jobId} has no result yet`)
-    return { jobId, status: state.status ?? 'failed', output: state.outputs.join('') }
+    return {
+      jobId,
+      status: state.status ?? 'failed',
+      output: state.outputs.join(''),
+      ...(state.status === undefined && { disconnected: true }),
+    }
   }
 
   /** Single consumer of the session stream: translation and ordering happen here. */
@@ -135,24 +156,41 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     jobId: string,
     state: JobState,
     events: AsyncIterable<ManagedAgentsEvent>,
+    propose?: ProposeMemory,
   ): Promise<void> {
     try {
       for await (const event of events) {
         if (state.terminal) break
-        this.translate(jobId, state, event)
+        if (event.type === 'memory-proposal') {
+          if (!propose) throw new Error('Memory tool is unavailable for this job')
+          let receipt
+          try {
+            receipt = await propose(event.input)
+          } catch (error) {
+            await this.deps.sdk.sendToolResult(jobId, event.id, 'Slack publication failed.', true)
+            throw error
+          }
+          await this.deps.sdk.sendToolResult(jobId, event.id, receipt)
+        } else {
+          this.translate(jobId, state, event)
+        }
         if (state.terminal) break
       }
     } catch {
-      this.markTerminal(state, 'failed')
+      // Like EOF, a transport error leaves the remote status unknown.
     } finally {
-      // A stream that ends without a terminal event is a dropped session (edge case).
-      this.markTerminal(state, 'failed')
+      // No terminal event: the remote status is unknown, so the result stays disconnected.
+      state.terminal = true
       state.stream.abort()
       state.events.end()
     }
   }
 
-  private translate(jobId: string, state: JobState, event: ManagedAgentsEvent): void {
+  private translate(
+    jobId: string,
+    state: JobState,
+    event: Exclude<ManagedAgentsEvent, { type: 'memory-proposal' }>,
+  ): void {
     switch (event.type) {
       case 'started':
         return state.events.push({ type: 'started', jobId })

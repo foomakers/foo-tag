@@ -29,7 +29,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Data Ownership
 
-- raw event log.
+- The raw event log preserves [edits and deletions](../../decision-log/2026-12-12-slack-input-delivery.md) before handler acknowledgement and tracks completion separately for retries.
 
 ## Team Alignment
 

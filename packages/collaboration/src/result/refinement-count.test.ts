@@ -48,7 +48,12 @@ it('counts distinct authors at verified issue-update publication, once per refin
     botUserId: 'bot',
     publisher: { publishInThread: async () => {} },
   }
-  await ingestThreadMessage(ingest, { ...thread, userId: 'b', text: 'revise the criteria' })
+  await ingestThreadMessage(ingest, {
+    ...thread,
+    userId: 'b',
+    text: 'revise the criteria',
+    ts: '1.1',
+  })
   pending.takePending('job')
   await publish('single')
   await publish('read', false)
@@ -108,7 +113,13 @@ it('keeps queued input when the participant metric cannot be inserted', () => {
   db.exec(
     "CREATE TRIGGER reject BEFORE INSERT ON queued_participants BEGIN SELECT RAISE(ABORT, 'unavailable'); END",
   )
-  pending.append('job', 'keep me', { teamId: 'T', channelId: 'C', threadTs: 'root', userId: 'U' })
+  pending.append('job', 'keep me', {
+    teamId: 'T',
+    channelId: 'C',
+    threadTs: 'root',
+    userId: 'U',
+    messageTs: '1.1',
+  })
   expect(pending.takePending('job')).toEqual(['keep me'])
   db.close()
 })

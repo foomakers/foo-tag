@@ -1,3 +1,4 @@
+import { memoryTool } from '../propose-memory.js'
 import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
 import {
@@ -57,6 +58,56 @@ function field(value: unknown, key: string): unknown {
     : undefined
 }
 
+type ProposalEvent = Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+}
+
+function requiredCalls(record: Record<string, unknown>): string[] {
+  const reason = recordOf(record['stop_reason'])
+  return record['type'] === 'session.status_idle' &&
+    reason['type'] === 'requires_action' &&
+    Array.isArray(reason['event_ids'])
+    ? reason['event_ids'].filter((id): id is string => typeof id === 'string')
+    : []
+}
+
+function memoryCall(record: Record<string, unknown>): ProposalEvent | null {
+  return record['name'] === memoryTool.name &&
+    typeof record['id'] === 'string' &&
+    record['id'] !== ''
+    ? { type: 'memory-proposal', id: record['id'], input: record['input'] }
+    : null
+}
+
+/** Older events omit permission. Dispatch those only when the session requests their results. */
+function* pendingCalls(
+  raw: unknown,
+  pending: Map<string, ProposalEvent>,
+): Generator<ProposalEvent> {
+  const record = recordOf(raw)
+  if (record['type'] === 'agent.custom_tool_use') {
+    const call = memoryCall(record)
+    if (call) {
+      if (record['evaluated_permission'] === undefined) pending.set(call.id, call)
+      else pending.delete(call.id)
+    }
+    return
+  }
+  for (const id of requiredCalls(record)) {
+    const call = pending.get(id)
+    if (call) {
+      pending.delete(id)
+      yield call
+    }
+  }
+}
+
+function userMessage(text: string) {
+  return { type: 'user.message', content: [{ type: 'text', text }] }
+}
+
 function message(
   content: unknown,
   source: 'user.message' | 'agent.message',
@@ -71,9 +122,10 @@ function message(
   return { type: source === 'user.message' ? 'input-received' : 'output', text }
 }
 
-function idle(reason: unknown): ManagedAgentsEvent {
+function idle(reason: unknown): ManagedAgentsEvent | null {
   const type = field(reason, 'type')
   if (type === 'end_turn') return { type: 'completed' }
+  if (type === 'requires_action') return null
   return { type: 'failed', reason: typeof type === 'string' ? type : 'invalid stop reason' }
 }
 
@@ -84,6 +136,13 @@ function sessionError(error: unknown): ManagedAgentsEvent | null {
   if (retrying && typeof type === 'string' && !type.startsWith('repository_')) return null
   const reason = field(error, 'message')
   return { type: 'failed', reason: typeof reason === 'string' ? reason : 'session error' }
+}
+
+function waitsOnAction(raw: unknown): boolean {
+  return (
+    field(raw, 'type') === 'session.status_idle' &&
+    field(field(raw, 'stop_reason'), 'type') === 'requires_action'
+  )
 }
 
 /** Map one raw beta event object onto our event union; unknown shapes are ignored. */
@@ -99,9 +158,18 @@ export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
       return field(raw, 'session_thread_id') == null ? { type: 'stopped' } : null
     case 'session.status_idle':
       return idle(field(raw, 'stop_reason'))
+    default:
+      return sessionEvent(raw, type)
+  }
+}
+
+function sessionEvent(raw: unknown, type: unknown): ManagedAgentsEvent | null {
+  switch (type) {
     case 'session.deleted':
     case 'session.status_terminated':
       return { type: 'failed', reason: type }
+    case 'agent.custom_tool_use':
+      return field(raw, 'evaluated_permission') === 'allow' ? memoryCall(recordOf(raw)) : null
     case 'session.error':
       return sessionError(field(raw, 'error'))
     default:
@@ -155,8 +223,11 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
     const { repo, commit } = definition.environment
+    const { tools } = definition.agent
     const response = await this.post('/v1/sessions', {
-      agent: this.options.agentId,
+      agent: tools
+        ? { type: 'agent_with_overrides', id: this.options.agentId, tools }
+        : this.options.agentId,
       environment_id: this.options.environmentId,
       resources: [
         {
@@ -168,7 +239,12 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       ],
     })
     const sessionId = field(await response.json(), 'id')
-    if (typeof sessionId !== 'string' || !sessionId.trim()) {
+    if (
+      typeof sessionId !== 'string' ||
+      !sessionId.trim() ||
+      sessionId === '.' ||
+      sessionId === '..'
+    ) {
       throw new ManagedAgentsSessionError('managed-agents open returned no session id')
     }
     return { sessionId }
@@ -176,7 +252,25 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
 
   async sendEvent(sessionId: string, text: string): Promise<void> {
     await this.post(eventsPath(sessionId), {
-      events: [{ type: 'user.message', content: [{ type: 'text', text }] }],
+      events: [userMessage(text)],
+    })
+  }
+
+  async sendToolResult(
+    sessionId: string,
+    id: string,
+    text: string,
+    isError = false,
+  ): Promise<void> {
+    await this.post(eventsPath(sessionId), {
+      events: [
+        {
+          type: 'user.custom_tool_result',
+          custom_tool_use_id: id,
+          content: [{ type: 'text', text }],
+          ...(isError ? { is_error: true } : {}),
+        },
+      ],
     })
   }
 
@@ -194,7 +288,10 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       headers: this.headers,
       ...(signal && { signal }),
     })
-    if (!response.body) throw new ManagedAgentsSessionError('session stream unavailable')
+    if (!response.body) {
+      if (prompt === undefined) return (async function* () {})()
+      throw new ManagedAgentsSessionError('session stream unavailable')
+    }
     // The stream doesn't replay checkout errors from before the subscription was ready.
     const failure = prompt === undefined ? null : await this.setupFailure(sessionId)
     if (!failure && prompt !== undefined) await this.sendInitialPrompt(sessionId, prompt)
@@ -254,9 +351,20 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       yield failure
       return
     }
+    const pending = new Map<string, ProposalEvent>()
+    let sawCall = false
     for await (const raw of parseSseData(body)) {
+      sawCall ||= field(raw, 'type') === 'agent.custom_tool_use'
+      let dispatched = false
+      for (const call of pendingCalls(raw, pending)) {
+        dispatched = true
+        yield call
+      }
+      // An idle that only waits on a dispatched tool result is not a failure.
+      if (dispatched) continue
       const event = toManagedAgentsEvent(raw)
       if (event !== null) yield event
+      else if (!sawCall && waitsOnAction(raw)) yield { type: 'failed', reason: 'requires_action' }
     }
   }
 
