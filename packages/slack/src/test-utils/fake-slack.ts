@@ -11,7 +11,14 @@ export class FakeSlackPublisher implements SlackPublisher {
     this.reactions.push({ channelId, ts, name })
   }
 
+  nextError?: Error
+
   async publishInThread(reply: ThreadReply): Promise<void> {
+    if (this.nextError) {
+      const error = this.nextError
+      delete this.nextError
+      throw error
+    }
     this.replies.push({ ...reply })
   }
 }

@@ -1,3 +1,4 @@
+import { memoryTool, type ProposeMemory } from '@learnn/execution'
 import Anthropic from '@anthropic-ai/sdk'
 import { anthropicInputBound } from '@learnn/execution'
 import type { Budget, BudgetBlock } from './budget/index.js'
@@ -13,6 +14,11 @@ export class BudgetRefusal extends Error {
 /** The coordinator's view of the model provider — a seam the tests fake. */
 export interface AnthropicClient {
   complete(prompt: string, signal?: AbortSignal): Promise<string>
+  memoryReply?(
+    prompt: string,
+    propose: ProposeMemory,
+    signal?: AbortSignal,
+  ): Promise<{ text: string; receipts: string[] }>
 }
 
 export type ReplyResult = { ok: true; text: string } | { ok: false }
@@ -21,14 +27,21 @@ export type ReplyResult = { ok: true; text: string } | { ok: false }
  * Generate a reply, converting any provider failure/timeout into a typed
  * negative result so the pipeline can post an error in the thread (edge case).
  */
-export async function generateReply(client: AnthropicClient, prompt: string): Promise<ReplyResult> {
+export async function generateReply(
+  client: AnthropicClient,
+  prompt: string,
+  propose?: ProposeMemory,
+): Promise<ReplyResult> {
+  let answer: { text: string; receipts: string[] }
   try {
-    const text = await client.complete(prompt)
-    return { ok: true, text }
+    if (!client.memoryReply || !propose) return { ok: true, text: await client.complete(prompt) }
+    answer = await client.memoryReply(prompt, propose)
   } catch (error) {
     if (error instanceof BudgetRefusal) throw error
     return { ok: false }
   }
+  const receipts = answer.receipts.map(r => `Memory proposal: ${r}.`)
+  return { ok: true, text: [answer.text, ...receipts].filter(Boolean).join('\n') }
 }
 
 function extractText(blocks: Anthropic.ContentBlock[]): string {
@@ -39,9 +52,9 @@ function extractText(blocks: Anthropic.ContentBlock[]): string {
 }
 
 // Each mention gets a new client, but all mentions in a thread spend from the same job.
-const pendingByJob = new Map<string, Promise<string>>()
+const pendingByJob = new Map<string, Promise<unknown>>()
 
-function serializeJob(jobId: string, generate: () => Promise<string>): Promise<string> {
+function serializeJob<T>(jobId: string, generate: () => Promise<T>): Promise<T> {
   const previous = pendingByJob.get(jobId) ?? Promise.resolve()
   const current = previous.then(generate, generate)
   pendingByJob.set(jobId, current)
@@ -64,9 +77,38 @@ export class RealAnthropicClient implements AnthropicClient {
   }
 
   async complete(prompt: string, signal?: AbortSignal): Promise<string> {
+    return extractText(await this.request([{ role: 'user', content: prompt }], false, signal))
+  }
+
+  async memoryReply(prompt: string, propose: ProposeMemory, signal?: AbortSignal) {
+    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: prompt }]
+    const content = await this.request(messages, true, signal)
+    const calls = content.filter(
+      (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use' && b.name === memoryTool.name,
+    )
+    if (!calls.length) return { text: extractText(content), receipts: [] }
+    const receipts: string[] = []
+    const results: Anthropic.ToolResultBlockParam[] = []
+    for (const call of calls) {
+      const receipt = await propose(call.input)
+      receipts.push(receipt)
+      results.push({ type: 'tool_result', tool_use_id: call.id, content: receipt })
+    }
+    messages.push({ role: 'assistant', content }, { role: 'user', content: results })
+    // tools stay declared: the API requires them while tool_use blocks are in history.
+    const answer = await this.request(messages, true, signal)
+    return { text: extractText(answer), receipts }
+  }
+
+  private async request(
+    messages: Anthropic.MessageParam[],
+    withMemory: boolean,
+    signal?: AbortSignal,
+  ) {
     const request = {
+      ...(withMemory ? { tools: [memoryTool] } : {}),
       model: this.model,
-      messages: [{ role: 'user' as const, content: prompt }],
+      messages,
     }
     const options = signal && { signal }
     const { input_tokens } = await this.client.messages.countTokens(request, options)
@@ -97,7 +139,7 @@ export class RealAnthropicClient implements AnthropicClient {
           (usage.cache_read_input_tokens ?? 0),
         outputTokens: usage.output_tokens,
       })
-      return extractText(content)
+      return content
     })
   }
 }

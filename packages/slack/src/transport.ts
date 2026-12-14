@@ -60,8 +60,11 @@ export class BoltSlackPublisher implements SlackPublisher {
     await this.app.client.chat.postMessage({
       channel: reply.channelId,
       thread_ts: reply.threadTs,
+      reply_broadcast: reply.broadcast ?? false,
       text: reply.text,
-      blocks: toBlocks(reply.text),
+      ...(reply.broadcast
+        ? { unfurl_links: false, unfurl_media: false }
+        : { blocks: toBlocks(reply.text) }),
     })
   }
 }

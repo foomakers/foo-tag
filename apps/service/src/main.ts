@@ -6,7 +6,13 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
+import { MemoryProposals } from '@learnn/execution'
+import {
+  SqliteInputStore,
+  renderMemoryProposal,
+  SqlitePublishLedger,
+  presentConnectorNotice,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   ConnectorStateStore,
@@ -158,6 +164,10 @@ function notifier(refs: Refs) {
   }
 }
 
+function githubBacklog({ github }: AppConfig) {
+  return new RestGitHubBacklogApi(github.token ? { token: github.token } : {})
+}
+
 function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   const budget = createBudget({ db })
   return (event: SlackMessageEvent, threadTs: string) => {
@@ -174,6 +184,9 @@ function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   }
 }
 
+const memoryProposals = (db: Db, publisher: SlackPublisher) =>
+  new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
@@ -184,12 +197,9 @@ export async function main(): Promise<void> {
   const db = openDb(config.dbPath)
   const rawEvents = new SqliteRawEventStore(db)
   const coordinator = coordinatorFor(db, config.anthropic)
-  const backlog = new RestGitHubBacklogApi(
-    config.github.token ? { token: config.github.token } : {},
-  )
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
-  const strictApi = strict(backlog)
+  const strictApi = strict(githubBacklog(config))
   const provider = configuredProvider(config)
   const publishCompleted = publishCompletedRun(db)
   const mentionDeps = { config, inputs: new SqliteInputStore(db), logger, connectors }
@@ -202,6 +212,7 @@ export async function main(): Promise<void> {
       {
         ...mentionDeps,
         ...client,
+        memory,
         backlog: resilient({ strictApi, connectors, refs: target, notify: notifier(target) }),
         publisher: slack.publisher,
         sandbox: { provider, checkBudget, progress: slack.progress, logger, publishCompleted },
@@ -215,6 +226,7 @@ export async function main(): Promise<void> {
   }
 
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch })
+  const memory = memoryProposals(db, slack.publisher)
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

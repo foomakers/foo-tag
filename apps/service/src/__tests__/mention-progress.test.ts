@@ -180,6 +180,17 @@ it('registers before reacting, starts one configured conversation, and publishes
   for (const field of writes[3]!.fields) expect(field).toBe('first tail\n\nRun complete.')
 })
 
+it('offers propose_memory to the managed agent started from a mention', async () => {
+  await deliver()
+  expect(open).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      agent: expect.objectContaining({
+        tools: [expect.objectContaining({ type: 'custom', name: 'propose_memory' })],
+      }),
+    }),
+  )
+})
+
 it('rejects unbound, bot, note, anonymous and already registered mentions before feedback', async () => {
   await deliver({ ...mention, channel: 'C_OTHER' })
   await deliver({ ...mention, user: config.slack.botUserId }, 'bot')

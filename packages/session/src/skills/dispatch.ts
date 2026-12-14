@@ -7,7 +7,7 @@
  * grants).
  */
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider } from '@learnn/execution'
+import type { SandboxProvider, ProposeMemory } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
 import {
@@ -37,6 +37,7 @@ export interface SkillGrants {
 
 /** A request to run a resolved skill. */
 export interface SkillRunInvocation {
+  readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
   readonly repo: string
   readonly skill: string
@@ -59,6 +60,7 @@ export interface SkillExecutor {
 }
 
 export interface SkillCommandContext {
+  readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
   readonly threadTs: string
   readonly repo: string
@@ -128,6 +130,7 @@ export async function handleSkillCommand(
   )
   const result = await deps.executor.run({
     channelId: ctx.channelId,
+    ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
     repo: ctx.repo,
     skill: skill.name,
     input: command.input,
@@ -275,6 +278,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
+      ...(invocation.proposeMemory ? { proposeMemory: invocation.proposeMemory } : {}),
     })
     if (invocation.input !== '') await this.provider.sendInput(job.jobId, invocation.input)
     for await (const event of this.provider.events(job.jobId)) {

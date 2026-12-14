@@ -21,6 +21,7 @@ const CLASSIFY_PROMPT = (mention: string): string =>
   [
     'You are the triage step of a read-only assistant. Classify the request as one of:',
     '- "answerable": fully answerable read-only from the GitHub API, the PM tool, or a local repository copy;',
+    'Suggesting a repository memory change for human review is answerable. Applying it requires a sandbox.',
     '- "needs-sandbox": needs work beyond read-only answering (code changes, running a skill, writes to external tools);',
     '- "mixed": one part is answerable read-only and another part needs a sandbox.',
     'Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"}.',

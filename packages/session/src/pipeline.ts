@@ -1,3 +1,4 @@
+import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
@@ -30,6 +31,7 @@ import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinato
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  memory?: MemoryProposals
   inputs: InputStore
   anthropic: AnthropicClient
   publisher: Pick<SlackPublisher, 'publishInThread'>
@@ -77,6 +79,7 @@ interface Conversation {
   channelId: string
   threadTs: string
   eventId: string
+  proposeMemory?: ProposeMemory | undefined
   /** Author of the live event. */
   authorId: string
   /** Slack ts of the live event: context only lists inputs sent before it. */
@@ -115,7 +118,11 @@ async function answerText(
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
-  const result = await generateReply(deps.anthropic, withContext(deps, conv, prompt))
+  const result = await generateReply(
+    deps.anthropic,
+    withContext(deps, conv, prompt),
+    conv.proposeMemory,
+  )
   return result.ok ? result.text : null
 }
 
@@ -148,15 +155,15 @@ async function replyFor(
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-  threadTs: string,
+  conv: Conversation,
   prompt: string,
 ): Promise<boolean> {
   const ctx = {
-    channelId: event.channelId,
-    threadTs,
+    channelId: conv.channelId,
+    threadTs: conv.threadTs,
     repo: deps.config.channel.repo,
     registered: true,
+    proposeMemory: conv.proposeMemory,
   }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
@@ -190,7 +197,7 @@ async function routeCommand(
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
   }
   return true
 }
@@ -250,6 +257,15 @@ async function processMention(
   reaction: Promise<void>,
 ): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
+  const source = { channelId: event.channelId, threadTs, authorId: event.userId }
+  const proposeMemory = event.userId ? deps.memory?.propose.bind(deps.memory, source) : undefined
+  const conv = {
+    ...event,
+    proposeMemory,
+    threadTs,
+    authorId: event.userId,
+    eventTs: event.ts,
+  }
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     await reaction
     deps.logger.info(
@@ -267,19 +283,18 @@ async function processMention(
 
   if (outcome.kind === 'bypass') {
     await reaction
-    await routeCommand(deps, event, threadTs, prompt)
+    await routeCommand(deps, conv, prompt)
     return
   }
   if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
-    return runSandbox({ ...deps, sandbox: deps.sandbox }, event, prompt, reaction)
+    return runSandbox(
+      { ...deps, sandbox: deps.sandbox },
+      event,
+      { prompt, proposeMemory },
+      reaction,
+    )
   }
 
-  const conv = {
-    ...event,
-    threadTs,
-    authorId: event.userId,
-    eventTs: event.ts,
-  }
   const text = await replyFor(deps, outcome, conv, prompt)
   await reaction
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
@@ -288,13 +303,18 @@ async function processMention(
 async function runSandbox(
   { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
   event: SlackMessageEvent,
-  prompt: string,
+  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
   reaction: Promise<void>,
 ): Promise<void> {
   try {
     const opened = await openSandboxConversation(
       sandbox,
-      { channelId: event.channelId, repo: config.channel.repo, prompt },
+      {
+        channelId: event.channelId,
+        repo: config.channel.repo,
+        prompt,
+        ...(proposeMemory ? { proposeMemory } : {}),
+      },
       { channelId: event.channelId, threadTs: replyThreadTs(event) },
       reaction,
     )

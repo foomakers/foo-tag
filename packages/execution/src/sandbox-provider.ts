@@ -14,8 +14,12 @@
  *    the agent.
  */
 
+import type { ProposeMemory } from './propose-memory.js'
+
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
+  /** Thread-bound callback executed by the host. */
+  readonly proposeMemory?: ProposeMemory
   /** Service-assigned identity for a resumed run. New standalone jobs start generation one. */
   readonly run?: { readonly id: string; readonly generation: number }
   /** Slack channel the job originates from; drives per-channel provider choice. */
