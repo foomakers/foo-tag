@@ -1,5 +1,5 @@
 import { blockRun, type BlockDeps, type RecoveryBlock } from './block.js'
-import { classifyRun, type RecoveryDeps } from './classify.js'
+import { classifyRun, type RecoveryDeps, type WriteRecord } from './classify.js'
 import { replayRun, type RecoverableRun, type ReplayDeps } from './replay.js'
 
 export interface RecoverOnStartupDeps extends RecoveryDeps, ReplayDeps, BlockDeps {
@@ -35,14 +35,17 @@ export async function recoverOnStartup(deps: RecoverOnStartupDeps): Promise<Reco
   const blocked: RecoveryBlock[] = []
   const skipped: string[] = []
   const handledJobs = new Set<string>()
+  const active: { run: RecoverableRun; decision: string; writes: readonly WriteRecord[] }[] = []
   for (const run of runs) {
     if (handledJobs.has(run.jobId)) {
       skipped.push(run.runId)
       continue
     }
     handledJobs.add(run.jobId)
-    const { decision, writes } = classifyRun(deps, run.runId)
-    await deps.preserveInputs(run.jobId, run.inputIds)
+    active.push({ run, ...classifyRun(deps, run.runId) })
+  }
+  for (const { run } of active) await deps.preserveInputs(run.jobId, run.inputIds)
+  for (const { run, decision, writes } of active) {
     if (decision === 'block') {
       blocked.push(
         run.blocked
