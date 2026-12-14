@@ -34,6 +34,8 @@ export {
 } from './queue-input.js'
 export {
   presentAnswer,
+  presentRecoveryBlocks,
+  type RecoveryBlockView,
   presentUnauthorized,
   presentError,
   presentStopConfirmed,
