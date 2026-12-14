@@ -74,6 +74,21 @@ export const configSchema = z
 
 export type AppConfig = z.infer<typeof configSchema>
 
+/**
+ * The one tracker decision: the repo declaration (#43) wins; env fills in when nothing is
+ * declared; a disagreement fails fast. Config validation, the connector and the parser all use it.
+ */
+export function effectiveTracker(
+  env: string | undefined,
+  declared: 'github' | 'linear' | undefined,
+): string | undefined {
+  if (declared && env && env !== declared)
+    throw new Error(
+      `LEARNN_TAG_TRACKER=${env} contradicts the repo declaration (${declared}); fix one of them`,
+    )
+  return declared ?? env
+}
+
 const ENV_KEYS = {
   botToken: 'SLACK_BOT_TOKEN',
   appToken: 'SLACK_APP_TOKEN',
@@ -113,7 +128,10 @@ function splitIds(value: string | undefined): string[] | undefined {
  * Build the config object from an environment map, then validate it with the
  * schema. Invalid or missing values raise a ZodError with a clear path.
  */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+export function loadConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  declaredTracker?: 'github' | 'linear',
+): AppConfig {
   return configSchema.parse({
     slack: {
       botToken: env[ENV_KEYS.botToken],
@@ -135,7 +153,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     github: {
       token: env[ENV_KEYS.githubToken],
     },
-    tracker: env[ENV_KEYS.tracker],
+    tracker: effectiveTracker(env[ENV_KEYS.tracker], declaredTracker),
     linear: { token: env[ENV_KEYS.linearToken], teamKey: env[ENV_KEYS.linearTeamKey] },
     dbPath: env[ENV_KEYS.dbPath],
     admission: {

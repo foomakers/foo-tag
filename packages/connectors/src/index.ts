@@ -34,6 +34,7 @@ export {
 } from '@learnn/shared'
 export {
   readDeclaredTracker,
+  declaredTrackerOf,
   parseDeclaredTracker,
   type DeclaredTracker,
 } from './tracker-declaration.js'

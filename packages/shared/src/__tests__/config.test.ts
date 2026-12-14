@@ -114,7 +114,10 @@ describe('loadConfig tracker', () => {
 
   it('follows a repo-declared Linear tracker with env unset: team key and token required', () => {
     expect(() => loadConfig(validEnv, 'linear')).toThrow(/LINEAR_TEAM_KEY|LINEAR_API_TOKEN/)
-    const config = loadConfig({ ...validEnv, LINEAR_API_TOKEN: 'l', LINEAR_TEAM_KEY: 'ENG' }, 'linear')
+    const config = loadConfig(
+      { ...validEnv, LINEAR_API_TOKEN: 'l', LINEAR_TEAM_KEY: 'ENG' },
+      'linear',
+    )
     expect(config.tracker).toBe('linear')
   })
 

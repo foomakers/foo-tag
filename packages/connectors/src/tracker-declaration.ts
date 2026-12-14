@@ -49,3 +49,9 @@ export function readDeclaredTracker(repoRoot: string): DeclaredTracker {
     return 'unreadable'
   }
 }
+
+/** The declared tracker when it is one of the supported ones; undefined for none/unreadable/other. */
+export function declaredTrackerOf(repoRoot: string): 'github' | 'linear' | undefined {
+  const d = readDeclaredTracker(repoRoot)
+  return d === 'github' || d === 'linear' ? d : undefined
+}

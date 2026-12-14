@@ -1,4 +1,5 @@
 import { ZodError } from 'zod'
+import { declaredTrackerOf } from '@learnn/connectors'
 import { ALLOWLIST_MIGRATION } from '@learnn/collaboration'
 import {
   loadConfig,
@@ -15,7 +16,10 @@ export type Boot<T> = { value: T; check: Check } | { value?: undefined; check: C
 /** Fail-closed config load; reports the Zod paths only, never values (no secret echo). */
 export function bootstrapConfig(env: NodeJS.ProcessEnv): Boot<AppConfig> {
   try {
-    return { value: loadConfig(env), check: pass('config', 'schema valid') }
+    return {
+      value: loadConfig(env, declaredTrackerOf(process.cwd())),
+      check: pass('config', 'schema valid'),
+    }
   } catch (err) {
     const detail =
       err instanceof ZodError
