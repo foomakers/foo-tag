@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { LINEAR_READ_OPERATIONS, assertLinearReadOperation, isLinearReadOperation } from '../linear.js'
+import {
+  LINEAR_READ_OPERATIONS,
+  assertLinearReadOperation,
+  isLinearReadOperation,
+} from '../linear.js'
 
 describe('Linear read-operation allow-list', () => {
   it('allows only list and get reads', () => {
