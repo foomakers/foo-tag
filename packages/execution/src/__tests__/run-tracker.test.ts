@@ -39,4 +39,17 @@ describe('RunTracker', () => {
     last()
     expect(tracker.counts().skill).toBe(1)
   })
+
+  it('r5-1 publishes skill + conversation sandboxes as the gauge', () => {
+    const tracker = new RunTracker()
+    const seen: number[] = []
+    tracker.onSkillCount(n => seen.push(n))
+    const skill = tracker.begin('skill')
+    const conv = tracker.beginConversation()
+    expect(seen.at(-1)).toBe(2)
+    skill()
+    expect(seen.at(-1)).toBe(1)
+    conv()
+    expect(seen.at(-1)).toBe(0)
+  })
 })
