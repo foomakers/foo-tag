@@ -110,3 +110,10 @@ export {
   type Question,
   type RaiseQuestion,
 } from './question.js'
+export {
+  raiseTrackerQuestion,
+  openTrackerQuestion,
+  trackerAnswer,
+  TRACKER_ACTION,
+  type TrackerAnswer,
+} from './tracker-question.js'

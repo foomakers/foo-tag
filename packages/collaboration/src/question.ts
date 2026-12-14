@@ -121,6 +121,27 @@ export class SqliteQuestions {
     return row && toQuestion(row)
   }
 
+  /** The thread's still-answerable question for an action, if any. */
+  findOpen(
+    teamId: string,
+    channelId: string,
+    threadTs: string,
+    action: string,
+  ): Question | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM questions WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND action = ?
+           AND status = 'open' AND expires_at > ? ORDER BY id DESC LIMIT 1`,
+      )
+      .get(teamId, channelId, threadTs, action, this.now()) as Row | undefined
+    return row && toQuestion(row)
+  }
+
+  /** Withdraw a question nobody can answer (its message never posted). */
+  close(id: number): void {
+    this.db.prepare("UPDATE questions SET status = 'closed' WHERE id = ?").run(id)
+  }
+
   setMessageTs(id: number, messageTs: string): void {
     this.db.prepare('UPDATE questions SET message_ts = ? WHERE id = ?').run(messageTs, id)
   }
