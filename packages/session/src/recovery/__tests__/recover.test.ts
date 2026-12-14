@@ -66,6 +66,27 @@ describe('recoverOnStartup crash-boundary matrix', () => {
     expect(h.log).toEqual(['processes', 'runs', 'operations', 'inputs', 'scheduler'])
   })
 
+  it('AC-1 fixed phases across runs: all operations, then all inputs, then replays', async () => {
+    const h = harness([run('a'), run('b')])
+    const startRun = h.deps.startRun
+    h.deps.startRun = r => {
+      h.log.push(`start:${r.runId}`)
+      return startRun(r)
+    }
+    await recoverOnStartup(h.deps)
+    expect(h.log).toEqual([
+      'processes',
+      'runs',
+      'operations',
+      'operations',
+      'inputs',
+      'inputs',
+      'start:a',
+      'start:b',
+      'scheduler',
+    ])
+  })
+
   it('AC-2 crash before write: replayed with the same input ids', async () => {
     const r = run('r1')
     const h = harness([r])
