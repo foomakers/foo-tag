@@ -16,8 +16,9 @@ export interface AnthropicClient {
   complete(prompt: string, signal?: AbortSignal): Promise<string>
   memoryReply?(
     prompt: string,
+    propose: ProposeMemory,
     signal?: AbortSignal,
-  ): Promise<{ text: string; proposals: unknown[] }>
+  ): Promise<{ text: string; receipts: string[] }>
 }
 
 export type ReplyResult = { ok: true; text: string } | { ok: false }
@@ -31,16 +32,15 @@ export async function generateReply(
   prompt: string,
   propose?: ProposeMemory,
 ): Promise<ReplyResult> {
-  let answer: { text: string; proposals: unknown[] }
+  let answer: { text: string; receipts: string[] }
   try {
     if (!client.memoryReply || !propose) return { ok: true, text: await client.complete(prompt) }
-    answer = await client.memoryReply(prompt)
+    answer = await client.memoryReply(prompt, propose)
   } catch (error) {
     if (error instanceof BudgetRefusal) throw error
     return { ok: false }
   }
-  const receipts = []
-  for (const input of answer.proposals) receipts.push(`Memory proposal: ${await propose(input)}.`)
+  const receipts = answer.receipts.map(r => `Memory proposal: ${r}.`)
   return { ok: true, text: [answer.text, ...receipts].filter(Boolean).join('\n') }
 }
 
@@ -77,22 +77,38 @@ export class RealAnthropicClient implements AnthropicClient {
   }
 
   async complete(prompt: string, signal?: AbortSignal): Promise<string> {
-    return extractText(await this.request(prompt, false, signal))
+    return extractText(await this.request([{ role: 'user', content: prompt }], false, signal))
   }
 
-  async memoryReply(prompt: string, signal?: AbortSignal) {
-    const content = await this.request(prompt, true, signal)
-    const proposals = content.flatMap(block =>
-      block.type === 'tool_use' && block.name === memoryTool.name ? [block.input] : [],
+  async memoryReply(prompt: string, propose: ProposeMemory, signal?: AbortSignal) {
+    const messages: Anthropic.MessageParam[] = [{ role: 'user', content: prompt }]
+    const content = await this.request(messages, true, signal)
+    const calls = content.filter(
+      (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use' && b.name === memoryTool.name,
     )
-    return { text: extractText(content), proposals }
+    if (!calls.length) return { text: extractText(content), receipts: [] }
+    const receipts: string[] = []
+    const results: Anthropic.ToolResultBlockParam[] = []
+    for (const call of calls) {
+      const receipt = await propose(call.input)
+      receipts.push(receipt)
+      results.push({ type: 'tool_result', tool_use_id: call.id, content: receipt })
+    }
+    messages.push({ role: 'assistant', content }, { role: 'user', content: results })
+    // tools stay declared: the API requires them while tool_use blocks are in history.
+    const answer = await this.request(messages, true, signal)
+    return { text: extractText(answer), receipts }
   }
 
-  private async request(prompt: string, withMemory: boolean, signal?: AbortSignal) {
+  private async request(
+    messages: Anthropic.MessageParam[],
+    withMemory: boolean,
+    signal?: AbortSignal,
+  ) {
     const request = {
       ...(withMemory ? { tools: [memoryTool] } : {}),
       model: this.model,
-      messages: [{ role: 'user' as const, content: prompt }],
+      messages,
     }
     const options = signal && { signal }
     const { input_tokens } = await this.client.messages.countTokens(request, options)
