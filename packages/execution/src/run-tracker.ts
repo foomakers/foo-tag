@@ -23,7 +23,7 @@ export class RunTracker {
   private publishSkillCount?: (active: number) => void
   private onPublishError: ((error: unknown) => void) | undefined
 
-  /** Publish the current gauge on scheduler startup and on every skill-slot change. */
+  /** Publish active sandboxes (skill + conversation) on startup and on every slot change. */
   onSkillCount(publish: (active: number) => void, onError?: (error: unknown) => void): void {
     this.publishSkillCount = publish
     this.onPublishError = onError
@@ -33,7 +33,7 @@ export class RunTracker {
   /** The status gauge is best effort. A retry always publishes the latest count. */
   syncSkillCount(): void {
     try {
-      this.publishSkillCount?.(this.skill)
+      this.publishSkillCount?.(this.sandboxes())
     } catch (error) {
       this.onPublishError?.(error)
     }
@@ -57,11 +57,13 @@ export class RunTracker {
   /** Take a conversation sandbox slot; the release is idempotent. */
   beginConversation(): () => void {
     this.conversation++
+    this.syncSkillCount()
     let released = false
     return () => {
       if (released) return
       released = true
       this.conversation--
+      this.syncSkillCount()
       for (const notify of this.conversationFreed) notify()
       for (const notify of this.freed) notify()
     }
