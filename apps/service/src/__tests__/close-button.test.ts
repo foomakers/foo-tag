@@ -1,0 +1,128 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { openDb } from '@learnn/shared'
+import { SqliteQuestions, type Question } from '@learnn/collaboration'
+import { QuestionBroker, type JobState } from '@learnn/session'
+import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
+import { FakeQuestionPublisher } from '@learnn/slack/test-utils'
+import { closeClick, lifecycleDeps } from '../lifecycle.js'
+
+const job: JobState = {
+  status: 'done',
+  blocks: [],
+  activeRunId: null,
+  queuedInputs: [],
+  jobId: 'job-1',
+}
+
+describe('close confirmation button', () => {
+  let db: ReturnType<typeof openDb>
+  let now: number
+  let allowlist: string[]
+  let jobs: Map<string, JobState>
+  let said: string[]
+  let handled: Promise<void>[]
+  let slack: FakeQuestionPublisher
+  let broker: QuestionBroker
+
+  beforeEach(() => {
+    db = openDb(':memory:')
+    now = 100
+    allowlist = ['U_REQ']
+    jobs = new Map([['1.0', job]])
+    said = []
+    handled = []
+    slack = new FakeQuestionPublisher()
+    const close = closeClick({
+      db,
+      jobs: { get: t => jobs.get(t) ?? null, set: (t, j) => void jobs.set(t, j) },
+      commandAllowlist: allowlist,
+      publish: async (_q: Question, text) => void said.push(text),
+    })
+    broker = new QuestionBroker({
+      questions: new SqliteQuestions(db, () => now),
+      publisher: slack,
+      admins: () => [],
+      permit: close.permit,
+      handBack: q => void handled.push(close.handBack(q)),
+      now: () => now,
+      ttlMs: 1000,
+    })
+  })
+
+  const issue = async () => {
+    await lifecycleDeps(db, () => broker).confirmClose({
+      teamId: 'T1',
+      channelId: 'C1',
+      threadTs: '1.0',
+      jobId: 'job-1',
+      requesterId: 'U_REQ',
+    })
+    return slack.posts[0]!.questionId
+  }
+  const click = async (user: string, id: number, option: string, ts = '9.1') => {
+    const action = normalizeBlockAction({
+      team: { id: 'T1' },
+      user: { id: user },
+      channel: { id: 'C1' },
+      container: { message_ts: 'q-1' },
+      actions: [{ action_id: `question:${id}:0`, value: option, action_ts: ts }],
+    })!
+    await receiveBlockAction(broker, action, async () => {})
+    await Promise.all(handled)
+  }
+
+  it('issuing the button archives nothing', async () => {
+    await issue()
+    expect(slack.posts[0]?.options).toEqual(['Close job', 'Cancel'])
+    expect(jobs.get('1.0')?.status).toBe('done')
+  })
+
+  it('an authorized click archives after a verified save', async () => {
+    const id = await issue()
+    await click('U_REQ', id, 'Close job')
+    expect(jobs.get('1.0')?.status).toBe('closed')
+    expect(said.at(-1)).toMatch(/is closed/)
+    const saved = db.prepare('SELECT verified FROM manifests WHERE run_id = ?').get('job-1')
+    expect(saved).toEqual({ verified: 1 })
+  })
+
+  it('permission revoked between issue and click: no archive, user told', async () => {
+    const id = await issue()
+    allowlist.length = 0
+    await click('U_REQ', id, 'Close job')
+    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(slack.ephemerals.at(-1)?.text).toMatch(/not authorized/)
+    expect(handled).toEqual([])
+  })
+
+  it('an expired button archives nothing and asks to re-issue close', async () => {
+    const id = await issue()
+    now = 5000
+    await click('U_REQ', id, 'Close job')
+    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(slack.ephemerals.at(-1)?.text).toMatch(/Send `close` again/)
+  })
+
+  it('an unauthorized clicker changes nothing', async () => {
+    const id = await issue()
+    await click('U_X', id, 'Close job')
+    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(handled).toEqual([])
+  })
+
+  it('save failure keeps the job and never says closed', async () => {
+    const id = await issue()
+    db.exec('DROP TABLE manifests')
+    await click('U_REQ', id, 'Close job')
+    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(said.at(-1)).toMatch(/NOT closed/)
+    expect(said.join()).not.toMatch(/is closed/)
+  })
+
+  it('Cancel leaves the job unchanged', async () => {
+    const id = await issue()
+    await click('U_REQ', id, 'Cancel')
+    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(said.at(-1)).toMatch(/cancelled/)
+  })
+})

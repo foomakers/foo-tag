@@ -27,6 +27,7 @@ export {
   handleMessageChange,
   parseRepo,
   type MentionPipelineDeps,
+  type LifecycleDeps,
   type JobStore,
 } from './pipeline.js'
 export {
@@ -104,3 +105,13 @@ export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.
 export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
 export { confirmedWrites, refinementProposal } from './skills/refinement.js'
 export { QuestionBroker, type QuestionBrokerDeps } from './question-broker.js'
+export {
+  archiveJob,
+  archiveThread,
+  reopenJob,
+  redoJob,
+  type SaveResult,
+  type ArchiveOutcome,
+  type RedoOutcome,
+  type ReopenOutcome,
+} from './lifecycle.js'

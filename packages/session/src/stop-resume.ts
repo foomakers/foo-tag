@@ -28,6 +28,8 @@ export interface JobState {
   readonly legacyQueueId?: string
   /** Revoked or withheld, but the provider has yet to confirm close. */
   readonly stopPending?: boolean
+  /** Progressive number of the job in its conversation; absent means 1. `reopen` advances it. */
+  readonly generation?: number
 }
 
 /** The execution revoke operation (T-1), injected as a narrow contract dependency. */

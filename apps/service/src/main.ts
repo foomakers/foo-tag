@@ -11,6 +11,7 @@ import {
   SqliteAllowlistStore,
   SqliteInputStore,
   SqliteQuestions,
+  CLOSE_ACTION,
   SqlitePendingInputs,
   runAllowlistMigration,
   renderMemoryProposal,
@@ -68,6 +69,7 @@ import {
 import { configuredProvider } from './sandbox.js'
 import { publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
+import { closeClick, lifecycleDeps } from './lifecycle.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, type SkillRuntime } from './skills.js'
 
@@ -225,12 +227,13 @@ function threadHooks(
 function slackHooks(
   db: Db,
   mentionDeps: ReturnType<typeof mentionBase>,
-  pending: SqlitePendingInputs,
+  jobControl: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist'>,
   publisher: () => QuestionPublisher & SlackPublisher,
 ) {
+  const { pending } = jobControl
   return {
     ...threadHooks({ ...mentionDeps, pending }, publisher),
-    questionActions: questionBroker(db, mentionDeps.allowlist, pending, publisher),
+    questionActions: questionBroker(db, mentionDeps.allowlist, jobControl, publisher),
   }
 }
 
@@ -256,9 +259,20 @@ const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
 function questionBroker(
   db: Db,
   allowlist: SqliteAllowlistStore,
-  pending: SqlitePendingInputs,
-  publisher: () => QuestionPublisher,
+  {
+    pending,
+    jobs,
+    commandAllowlist,
+  }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist'>,
+  publisher: () => QuestionPublisher & SlackPublisher,
 ) {
+  const close = closeClick({
+    db,
+    jobs,
+    commandAllowlist,
+    publish: (q, text) =>
+      publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
+  })
   return new QuestionBroker({
     questions: new SqliteQuestions(db),
     publisher: {
@@ -271,7 +285,11 @@ function questionBroker(
         .list(channelId)
         .filter(e => e.isAdmin)
         .map(e => e.slackUserId),
-    handBack: q => pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`),
+    permit: close.permit,
+    handBack: q => {
+      if (q.action === CLOSE_ACTION) void close.handBack(q).catch(() => undefined)
+      else pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
+    },
     ttlMs: QUESTION_TTL_MS,
   })
 }
@@ -513,6 +531,7 @@ export async function main(
         memory,
         backlog: backlogFor({ strictApi, connectors, refs }, event, slack.publisher),
         publisher: slack.publisher,
+        lifecycle: lifecycle(),
         ...jobControl,
         ...(await ready),
       },
@@ -521,7 +540,8 @@ export async function main(
     )
   }
 
-  const hooks = slackHooks(db, mentionDeps, jobControl.pending, () => slack.publisher)
+  const hooks = slackHooks(db, mentionDeps, jobControl, () => slack.publisher)
+  const lifecycle = () => lifecycleDeps(db, () => hooks.questionActions)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   resolveReady(
