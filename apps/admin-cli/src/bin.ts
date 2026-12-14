@@ -13,7 +13,8 @@ const replica =
     ? litestreamReplica({
         config,
         dbPath,
-        exec: async args => (await exec('litestream', [...args], { timeout: EXEC_TIMEOUT_MS })).stdout,
+        exec: async args =>
+          (await exec('litestream', [...args], { timeout: EXEC_TIMEOUT_MS })).stdout,
       })
     : undefined
 
