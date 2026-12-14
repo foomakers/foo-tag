@@ -16,15 +16,15 @@ const validEnv = {
 
 describe('loadConfig', () => {
   it('defaults to empty grants and parses channel seed lists by Slack user ID', () => {
-    expect(loadConfig(validEnv).channel).toMatchObject({ allowlist: [], admins: [] })
+    expect(loadConfig(validEnv).channels[0]).toMatchObject({ allowlist: [], admins: [] })
     const config = loadConfig({
       ...validEnv,
       LEARNN_TAG_ALLOWLIST: 'U123, W245',
       LEARNN_TAG_ADMINS: 'U999',
     })
-    expect(config.channel.allowlist).toEqual(['U123', 'W245'])
-    expect(config.channel.admins).toEqual(['U999'])
-    expect(loadConfig({ ...validEnv, LEARNN_TAG_ALLOWLIST: '' }).channel.allowlist).toEqual([])
+    expect(config.channels[0]?.allowlist).toEqual(['U123', 'W245'])
+    expect(config.channels[0]?.admins).toEqual(['U999'])
+    expect(loadConfig({ ...validEnv, LEARNN_TAG_ALLOWLIST: '' }).channels[0]?.allowlist).toEqual([])
   })
 
   it.each(['alice', '@alice', '<@U123>', 'U1, alice', 'B123', 'U1 U2'])(
@@ -40,7 +40,40 @@ describe('loadConfig', () => {
     expect(cfg.slack.botUserId).toBe('U_BOT')
     expect(cfg.slack.botName).toBe('learnn-tag')
     expect(cfg.anthropic.model).toBe('claude-x')
-    expect(cfg.channel.channelId).toBe('C1')
+    expect(cfg.channels[0]?.channelId).toBe('C1')
+  })
+
+  const two = [
+    { channelId: 'C1', repo: 'org/a' },
+    { channelId: 'C2', repo: 'org/b', admins: ['U9'] },
+  ]
+  const base: NodeJS.ProcessEnv = { ...validEnv }
+  delete base.LEARNN_TAG_CHANNEL_ID
+  delete base.LEARNN_TAG_REPO
+
+  it('loads two bindings from LEARNN_TAG_CHANNELS, each channel to its own repo', () => {
+    const { channels } = loadConfig({ ...base, LEARNN_TAG_CHANNELS: JSON.stringify(two) })
+    expect(channels.map(b => [b.channelId, b.repo])).toEqual([
+      ['C1', 'org/a'],
+      ['C2', 'org/b'],
+    ])
+    expect(channels[1]?.admins).toEqual(['U9'])
+  })
+
+  it('rejects a duplicate channel id with its path', () => {
+    const dup = JSON.stringify([two[0], two[0]])
+    expect(() => loadConfig({ ...base, LEARNN_TAG_CHANNELS: dup })).toThrowError(
+      /channels.*1.*channelId/s,
+    )
+  })
+
+  it('rejects malformed LEARNN_TAG_CHANNELS', () => {
+    expect(() => loadConfig({ ...base, LEARNN_TAG_CHANNELS: '{' })).toThrowError(/JSON array/)
+    expect(() => loadConfig({ ...base, LEARNN_TAG_CHANNELS: '{}' })).toThrowError(/JSON array/)
+  })
+
+  it('starts with zero bindings', () => {
+    expect(loadConfig(base).channels).toEqual([])
   })
 
   it('rejects a missing required value with the field path', () => {

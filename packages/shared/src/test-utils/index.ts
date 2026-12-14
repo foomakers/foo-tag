@@ -17,16 +17,25 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       botName: 'learnn-tag',
     },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
-    channel: {
-      channelId: 'C_LEARNN_TAG',
-      repo: 'learnn-com/learnn-tag',
-      allowlist: [],
-      admins: [],
-    },
+    channels: [
+      {
+        channelId: 'C_LEARNN_TAG',
+        repo: 'learnn-com/learnn-tag',
+        allowlist: [],
+        admins: [],
+      },
+    ],
     github: { token: 'ghp-test' },
     dbPath: ':memory:',
     admission: { minDiskBytes: 0, minMemoryBytes: 0 },
     commandAllowlist: [],
   }
   return { ...base, ...overrides }
+}
+
+/** The first channel binding of a test config (throws when none). */
+export function boundChannel(config: AppConfig): AppConfig['channels'][number] {
+  const [binding] = config.channels
+  if (!binding) throw new Error('test config has no channel binding')
+  return binding
 }

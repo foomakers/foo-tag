@@ -17,6 +17,14 @@ const admissionBytes = z
   .union([z.number(), z.string().trim().min(1)])
   .pipe(z.coerce.number<string | number>().int().nonnegative())
 
+const channelBindingSchema = z.object({
+  channelId: z.string().min(1),
+  repo: z.string().min(1),
+  allowlist: seedIds,
+  admins: seedIds,
+})
+export type ChannelBinding = z.infer<typeof channelBindingSchema>
+
 export const configSchema = z.object({
   slack: z.object({
     botToken: z.string().min(1),
@@ -31,13 +39,22 @@ export const configSchema = z.object({
     apiKey: z.string().min(1),
     model: z.string().min(1),
   }),
-  /** The single channel bound to its repository for this story. */
-  channel: z.object({
-    channelId: z.string().min(1),
-    repo: z.string().min(1),
-    allowlist: seedIds,
-    admins: seedIds,
-  }),
+  /** Channel↔repository bindings: each channel serves exactly one repository. Zero ⇒ acts nowhere. */
+  channels: z
+    .array(channelBindingSchema)
+    .default([])
+    .superRefine((bindings, ctx) => {
+      const seen = new Set<string>()
+      bindings.forEach(({ channelId }, index) => {
+        if (seen.has(channelId))
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'channelId'],
+            message: `duplicate binding for channel ${channelId}`,
+          })
+        seen.add(channelId)
+      })
+    }),
   /** GitHub PM-tool access; the token stays in the service environment. */
   github: z.object({
     token: z.string().min(1).optional(),
@@ -64,6 +81,7 @@ const ENV_KEYS = {
   botName: 'SLACK_BOT_NAME',
   anthropicApiKey: 'ANTHROPIC_API_KEY',
   anthropicModel: 'ANTHROPIC_MODEL',
+  channels: 'LEARNN_TAG_CHANNELS',
   channelId: 'LEARNN_TAG_CHANNEL_ID',
   repo: 'LEARNN_TAG_REPO',
   allowlist: 'LEARNN_TAG_ALLOWLIST',
@@ -89,6 +107,35 @@ function splitIds(value: string | undefined): string[] | undefined {
 }
 
 /**
+ * Bindings come from `LEARNN_TAG_CHANNELS` (a JSON array of bindings); without it the
+ * legacy single-binding variables define at most one. Bad JSON fails with a clear message.
+ */
+function loadBindings(env: NodeJS.ProcessEnv): unknown[] {
+  const raw = env[ENV_KEYS.channels]?.trim()
+  if (raw) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw new Error(`${ENV_KEYS.channels} must be a JSON array of channel bindings`)
+    }
+    if (!Array.isArray(parsed))
+      throw new Error(`${ENV_KEYS.channels} must be a JSON array of channel bindings`)
+    return parsed
+  }
+  const legacy = [ENV_KEYS.channelId, ENV_KEYS.repo].some(key => env[key] !== undefined)
+  if (!legacy) return []
+  return [
+    {
+      channelId: env[ENV_KEYS.channelId],
+      repo: env[ENV_KEYS.repo],
+      allowlist: splitIds(env[ENV_KEYS.allowlist]),
+      admins: splitIds(env[ENV_KEYS.admins]),
+    },
+  ]
+}
+
+/**
  * Build the config object from an environment map, then validate it with the
  * schema. Invalid or missing values raise a ZodError with a clear path.
  */
@@ -105,12 +152,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       apiKey: env[ENV_KEYS.anthropicApiKey],
       model: env[ENV_KEYS.anthropicModel],
     },
-    channel: {
-      channelId: env[ENV_KEYS.channelId],
-      repo: env[ENV_KEYS.repo],
-      allowlist: splitIds(env[ENV_KEYS.allowlist]),
-      admins: splitIds(env[ENV_KEYS.admins]),
-    },
+    channels: loadBindings(env),
     github: {
       token: env[ENV_KEYS.githubToken],
     },

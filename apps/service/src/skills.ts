@@ -74,11 +74,10 @@ function dockerFactory(
 
 async function repositoryRuntime(config: AppConfig, db: Db): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
+  const { channelId = '', repo: boundRepoName = '' } = config.channels[0] ?? {}
   const docker =
-    resolveProviderName(sandbox, config.channel.channelId) === 'docker-pi'
-      ? loadDockerPiConfig()
-      : undefined
-  const { owner, name } = parseRepo(config.channel.repo)
+    resolveProviderName(sandbox, channelId) === 'docker-pi' ? loadDockerPiConfig() : undefined
+  const { owner, name } = parseRepo(boundRepoName)
   const url = new URL(
     `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`,
   )
@@ -88,7 +87,7 @@ async function repositoryRuntime(config: AppConfig, db: Db): Promise<SkillRuntim
   }
   const { skills, commit, branch } = await loadSkillSnapshot(url.href)
   const resolveMount = async (repo: string) => {
-    if (repo !== config.channel.repo) throw new Error('Unbound repository')
+    if (repo !== boundRepoName) throw new Error('Unbound repository')
     return { commit, skills: skills.runnable.map(skill => skill.path) }
   }
   const workspace = gitWorkspace({ root: tmpdir(), cloneUrl: () => url.href, branch })
@@ -104,7 +103,7 @@ async function repositoryRuntime(config: AppConfig, db: Db): Promise<SkillRuntim
       }),
     ...(docker && { 'docker-pi': dockerFactory(config, db, docker, { resolveMount, workspace }) }),
   })
-  return { skills, executor: new SandboxSkillExecutor(providers.resolve(config.channel.channelId)) }
+  return { skills, executor: new SandboxSkillExecutor(providers.resolve(channelId)) }
 }
 
 /** Queued jobs are checked against the latest loaded set; a lazy loader is only awaited to restore a backlog. */
@@ -154,7 +153,7 @@ export async function startCommands(
   const { known, load } = await knownSkills(skills, readQueuedJobs(db, true))
   const admission = startSkillAdmission({
     ...deps,
-    channel: config.channel,
+    channels: config.channels,
     tracker,
     skills: known,
     executor,

@@ -6,6 +6,7 @@ import {
   ingestThreadMessage,
   authorize,
   isBoundChannel,
+  boundRepo,
   isModelInput,
   isThreadControl,
   parseSkillCommand,
@@ -281,12 +282,12 @@ export function parseRepo(repo: string): RepoRef {
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
-async function backlogReply(deps: MentionPipelineDeps, prompt: string) {
+async function backlogReply(deps: MentionPipelineDeps, channelId: string, prompt: string) {
   const query = parseBacklogQuery(prompt)
   return readBacklogAnswer(
     {
       backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
-      repo: parseRepo(deps.config.channel.repo),
+      repo: parseRepo(boundRepo(deps.config, channelId) ?? ''),
       botName: deps.config.slack.botName,
       logger: deps.logger,
     },
@@ -390,7 +391,7 @@ function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: st
   return {
     channelId,
     threadTs,
-    repo: deps.config.channel.repo,
+    repo: boundRepo(deps.config, channelId) ?? '',
     registered: true,
     ...(deps.pending && { pending: deps.pending }),
     ...(deps.jobs && { jobs: deps.jobs }),
@@ -826,7 +827,7 @@ async function answerBacklog(
     { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
     'triage decision',
   )
-  const { text, answered } = await backlogReply(deps, prompt)
+  const { text, answered } = await backlogReply(deps, event.channelId, prompt)
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
   if (answered) deps.activity?.answered(event.eventId)
 }
@@ -913,7 +914,7 @@ async function runSandbox(
         },
         {
           channelId: event.channelId,
-          repo: config.channel.repo,
+          repo: boundRepo(config, event.channelId) ?? '',
           prompt,
           ...(proposeMemory ? { proposeMemory } : {}),
         },

@@ -313,10 +313,10 @@ function runScope(
   }
 }
 
-function channelAllowlist(db: Db, { channel }: AppConfig): SqliteAllowlistStore {
+function channelAllowlist(db: Db, { channels }: AppConfig): SqliteAllowlistStore {
   runAllowlistMigration(db)
   const allowlist = new SqliteAllowlistStore(db)
-  allowlist.seedFromConfig(channel)
+  for (const binding of channels) allowlist.seedFromConfig(binding)
   return allowlist
 }
 
@@ -373,7 +373,7 @@ function checkedProvider(
     return { commit, skills: skills.runnable.map(skill => skill.name) }
   })
   try {
-    provider(config.channel.channelId)
+    provider(config.channels[0]?.channelId ?? '')
   } catch {
     // Later routes retry; read-only replies never depend on the sandbox.
     logger.error({ event: 'sandbox.unavailable' }, 'Configured sandbox unavailable')
@@ -412,7 +412,8 @@ function wireJobControl(
   db: Db,
   publisher: () => SlackPublisher,
 ) {
-  const { channelId, repo } = config.channel
+  // The skill checkout/sandbox serves the first binding's repository (see PR notes).
+  const { channelId = '', repo = '' } = config.channels[0] ?? {}
   let checkout: ReturnType<typeof checkoutSkills> | undefined
   const load = () => (checkout ??= checkoutSkills(repo, nodeGitRunner))
   const provider = checkedProvider(config, logger, load)
@@ -474,7 +475,7 @@ function recover(deps: {
   scheduleRecovery({
     connectors,
     strictApi,
-    repo: parseRepo(config.channel.repo),
+    repo: parseRepo(config.channels[0]?.repo ?? ''),
     botName: config.slack.botName,
     activity,
     logger,
@@ -533,7 +534,7 @@ export async function main(
   refs.publisher = slack.publisher
   recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   await slack.app.start()
-  logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')
+  logger.info({ channels: config.channels.map(b => b.channelId) }, 'learnn-tag service started')
 }
 
 main().catch((error: unknown) => {
