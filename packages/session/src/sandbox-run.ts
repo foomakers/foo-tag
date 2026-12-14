@@ -174,16 +174,20 @@ export async function watchSandboxRun(
   onOutput?: (text: string) => Promise<void>,
 ): Promise<SandboxResult> {
   let result: SandboxResult | undefined
+  let finished: FinishStatus | undefined
   try {
     for await (const event of provider.events(jobId)) {
       if (event.type === 'output') await onOutput?.(event.text)
       if (event.type === 'completed' || event.type === 'stopped') break
     }
     result = await provider.result(jobId)
-    return result
   } finally {
-    await finishSandboxRun(ctx, jobId, !result || result.disconnected ? provider : undefined)
+    finished = await finishSandboxRun(ctx, jobId, !result || result.disconnected ? provider : undefined)
   }
+  // A stop released this run: a stream that just ends is the cancellation, not a failure.
+  return finished === 'already_stopped' && result.status === 'failed'
+    ? { ...result, status: 'stopped' }
+    : result
 }
 
 /** A send may reject because the provider already completed the run. */
