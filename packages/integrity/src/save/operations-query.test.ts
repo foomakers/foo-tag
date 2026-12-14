@@ -51,4 +51,16 @@ describe('operationsForRun (per-run write classification)', () => {
     expect(result).toMatchObject({ hasExternalWrite: true, uncertain: true })
     expect(result.rows.some(row => row.status === 'uncertain' && row.detail === 'k1')).toBe(true)
   })
+
+  it('a crash between the done key and the verified row still surfaces the write (N1)', async () => {
+    const db = freshDb()
+    db.exec(
+      `CREATE TRIGGER no_verified BEFORE INSERT ON operations WHEN NEW.status = 'verified'
+       BEGIN SELECT RAISE(ABORT, 'crash'); END`,
+    )
+    await expect(
+      runOnce(db, 'k1', { runId: 'r1', type: 'write' }, async () => 1),
+    ).rejects.toThrow('crash')
+    expect(operationsForRun(db, 'r1')).toMatchObject({ hasExternalWrite: true, uncertain: true })
+  })
 })
