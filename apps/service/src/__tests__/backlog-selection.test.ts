@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LinearBacklogApi, RestGitHubBacklogApi } from '@learnn/connectors'
-import { selectBacklogApi } from '../backlog-selection.js'
+import { routedBacklogApi, selectBacklogApi } from '../backlog-selection.js'
 
 describe('selectBacklogApi', () => {
   it('uses GitHub by default', () => {
@@ -29,5 +29,35 @@ describe('selectBacklogApi', () => {
     expect(api).toBeInstanceOf(LinearBacklogApi)
     await api.listIssues({ owner: 'o', name: 'n' })
     expect(seen).toEqual([{ url: 'https://api.linear.app/graphql', auth: 'lin_1' }])
+  })
+})
+
+describe('routedBacklogApi', () => {
+  it('reads each bound repository through its own binding tracker', async () => {
+    const urls: string[] = []
+    const fetch = (async (url: string) => {
+      urls.push(url)
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ data: { issues: { nodes: [], pageInfo: {} } } }),
+      } as Response
+    }) as unknown as typeof globalThis.fetch
+    const api = routedBacklogApi(
+      {
+        github: { token: 'g' },
+        linear: { token: 'l', teamKey: 'ENG' },
+        channels: [
+          { channelId: 'C1', repo: 'org/a', allowlist: [], admins: [], tracker: 'linear' },
+          { channelId: 'C2', repo: 'org/b', allowlist: [], admins: [] },
+        ],
+      },
+      fetch,
+    )
+    await api.listIssues({ owner: 'org', name: 'a' })
+    await api.listIssues({ owner: 'org', name: 'b' })
+    expect(urls[0]).toBe('https://api.linear.app/graphql')
+    expect(urls[1]).toContain('api.github.com/repos/org/b/issues')
   })
 })

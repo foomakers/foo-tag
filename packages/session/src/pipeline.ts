@@ -7,6 +7,7 @@ import {
   authorize,
   isBoundChannel,
   boundRepo,
+  trackerOf,
   isModelInput,
   isThreadControl,
   parseSkillCommand,
@@ -339,15 +340,15 @@ export function parseRepo(repo: string): RepoRef {
   return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
 }
 
-const teamKeyOf = (deps: MentionPipelineDeps) =>
-  deps.config.tracker === 'linear' ? deps.config.linear?.teamKey : undefined
+const teamKeyOf = (deps: MentionPipelineDeps, channelId: string) =>
+  trackerOf(deps.config, channelId) === 'linear' ? deps.config.linear?.teamKey : undefined
 
 /**
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
 async function backlogReply(deps: MentionPipelineDeps, channelId: string, prompt: string) {
-  const query = parseBacklogQuery(prompt, teamKeyOf(deps))
+  const query = parseBacklogQuery(prompt, teamKeyOf(deps, channelId))
   return readBacklogAnswer(
     {
       backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
@@ -918,7 +919,10 @@ async function processMention(
   prompt: string,
 ): Promise<void> {
   const proposeMemory = memoryFor(deps, event, threadTs)
-  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt, teamKeyOf(deps)))
+  if (
+    !isDeterministicCommand(prompt) &&
+    isBacklogQuestion(prompt, teamKeyOf(deps, event.channelId))
+  )
     return answerBacklog(deps, event, threadTs, prompt)
   const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
   if (result === SANDBOX && deps.sandbox)

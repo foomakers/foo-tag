@@ -22,8 +22,15 @@ const channelBindingSchema = z.object({
   repo: z.string().min(1),
   allowlist: seedIds,
   admins: seedIds,
+  /** Issue tracker of this binding's repository; unset falls back to the global `tracker`. */
+  tracker: z.enum(['github', 'linear']).optional(),
 })
 export type ChannelBinding = z.infer<typeof channelBindingSchema>
+
+const usesLinear = (c: {
+  tracker?: string | undefined
+  channels: ReadonlyArray<{ tracker?: string | undefined }>
+}) => c.tracker === 'linear' || c.channels.some(b => b.tracker === 'linear')
 
 export const configSchema = z
   .object({
@@ -80,11 +87,11 @@ export const configSchema = z
       })
       .optional(),
   })
-  .refine(config => config.tracker !== 'linear' || config.linear?.teamKey !== undefined, {
+  .refine(config => !usesLinear(config) || config.linear?.teamKey !== undefined, {
     message: 'LINEAR_TEAM_KEY is required when the tracker is linear',
     path: ['linear', 'teamKey'],
   })
-  .refine(config => config.tracker !== 'linear' || config.linear?.token !== undefined, {
+  .refine(config => !usesLinear(config) || config.linear?.token !== undefined, {
     message: 'LINEAR_API_TOKEN is required when the tracker is linear',
     path: ['linear', 'token'],
   })

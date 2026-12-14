@@ -6,7 +6,7 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
-import { selectBacklogApi } from './backlog-selection.js'
+import { routedBacklogApi } from './backlog-selection.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
@@ -567,7 +567,7 @@ function wireJobControl(
     // The stop goes to the provider of the channel that owns the job; one instance keeps all sessions.
     provider: {
       stop: (jobId: string, channelId: string) => provider(channelId).stop(jobId),
-      result: (jobId: string) => provider(config.channels[0]?.channelId ?? '').result(jobId),
+      result: (jobId: string, channelId: string) => provider(channelId).result(jobId),
     },
     runtimeFor: (channelId: string) => runtimes.get(channelId) ?? UNBOUND,
   }
@@ -605,7 +605,7 @@ function recover(deps: {
 }
 
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
-const strictBacklog = (config: AppConfig) => strict(selectBacklogApi(config))
+const strictBacklog = (config: AppConfig) => strict(routedBacklogApi(config))
 
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and

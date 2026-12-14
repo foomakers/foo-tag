@@ -14,3 +14,8 @@ export function isBoundChannel(config: AppConfig, channelId: string): boolean {
 export function boundRepo(config: AppConfig, channelId: string): string | undefined {
   return findBinding(config, channelId)?.repo
 }
+
+/** The tracker of a channel's repository: its binding's own, else the global one. */
+export function trackerOf(config: AppConfig, channelId: string): 'github' | 'linear' | undefined {
+  return findBinding(config, channelId)?.tracker ?? config.tracker
+}

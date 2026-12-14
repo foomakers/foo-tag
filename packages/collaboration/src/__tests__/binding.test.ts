@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
-import { isBoundChannel, boundRepo } from '../binding.js'
+import { isBoundChannel, boundRepo, trackerOf } from '../binding.js'
 
 describe('channel binding', () => {
   const config = makeTestConfig()
@@ -40,5 +40,17 @@ describe('channel binding', () => {
 
   it('zero bindings acts in no channel', () => {
     expect(isBoundChannel(makeTestConfig({ channels: [] }), 'C_LEARNN_TAG')).toBe(false)
+  })
+
+  it('resolves the tracker per binding, falling back to the global one', () => {
+    const cfg = makeTestConfig({
+      tracker: 'github',
+      channels: [
+        { channelId: 'C1', repo: 'o/a', allowlist: [], admins: [], tracker: 'linear' },
+        { channelId: 'C2', repo: 'o/b', allowlist: [], admins: [] },
+      ],
+    })
+    expect(trackerOf(cfg, 'C1')).toBe('linear')
+    expect(trackerOf(cfg, 'C2')).toBe('github')
   })
 })

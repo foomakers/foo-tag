@@ -164,4 +164,19 @@ describe('loadConfig tracker', () => {
   it('rejects an unknown tracker', () => {
     expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'jira' })).toThrow()
   })
+
+  it('requires Linear credentials when any binding is tracked by Linear', () => {
+    const channels = JSON.stringify([
+      { channelId: 'C1', repo: 'o/a', tracker: 'linear' },
+      { channelId: 'C2', repo: 'o/b' },
+    ])
+    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_CHANNELS: channels })).toThrow(/LINEAR/)
+    const cfg = loadConfig({
+      ...validEnv,
+      LEARNN_TAG_CHANNELS: channels,
+      LINEAR_API_TOKEN: 't',
+      LINEAR_TEAM_KEY: 'ENG',
+    })
+    expect(cfg.channels.map(c => c.tracker)).toEqual(['linear', undefined])
+  })
 })
