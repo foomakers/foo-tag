@@ -40,8 +40,12 @@ describe('SqliteQuestions', () => {
     now = 1000
     store = new SqliteQuestions(db, () => now)
   })
-  const click = (id: number, actor: string, key: string, o: { option?: string; admins?: string[] } = {}) =>
-    store.answer(id, { actorId: actor, option: o.option ?? 'A', actionKey: key }, o.admins ?? [])
+  const click = (
+    id: number,
+    actor: string,
+    key: string,
+    o: { option?: string; admins?: string[] } = {},
+  ) => store.answer(id, { actorId: actor, option: o.option ?? 'A', actionKey: key }, o.admins ?? [])
 
   it('persists a raised question and finds it again after reopening the store', () => {
     const q = store.raise(base)
@@ -101,9 +105,10 @@ describe('SqliteQuestions', () => {
 
   it('lets exactly one of two near-simultaneous first clicks win', () => {
     const q = store.raise(base)
-    const kinds = [click(q.id, 'U_REQ', 'a'), click(q.id, 'U_ADM', 'b', { option: 'B', admins: ['U_ADM'] })].map(
-      r => r.kind,
-    )
+    const kinds = [
+      click(q.id, 'U_REQ', 'a'),
+      click(q.id, 'U_ADM', 'b', { option: 'B', admins: ['U_ADM'] }),
+    ].map(r => r.kind)
     expect(kinds).toEqual(['closed', 'contribution'])
   })
 
