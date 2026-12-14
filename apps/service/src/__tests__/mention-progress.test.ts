@@ -51,6 +51,7 @@ beforeAll(async () => {
       event(name: string, handler: typeof receive) {
         if (name === 'app_mention') receive = handler
       }
+      action() {}
       async start() {}
     },
     LogLevel: { INFO: 'info' },

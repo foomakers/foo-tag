@@ -100,3 +100,11 @@ export {
 } from './result/publish-coordinator.js'
 export { readQueueDepth } from './read/queue.js'
 export { renderMemoryProposal } from './memory-proposal.js'
+export {
+  SqliteQuestions,
+  isAllowedAnswerer,
+  type AnswerOutcome,
+  type Click,
+  type Question,
+  type RaiseQuestion,
+} from './question.js'

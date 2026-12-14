@@ -23,3 +23,16 @@ export {
   type ResultMessage,
   type AttachedFile,
 } from './publish/result-publisher.js'
+export {
+  normalizeBlockAction,
+  receiveBlockAction,
+  type SlackBlockAction,
+  type ReceiveActionDeps,
+} from './interactions.js'
+export {
+  questionBlocks,
+  resolvedBlocks,
+  parseQuestionAction,
+  type QuestionPost,
+  type QuestionPublisher,
+} from './publish/question-blocks.js'

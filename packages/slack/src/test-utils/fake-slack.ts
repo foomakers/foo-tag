@@ -1,3 +1,4 @@
+import type { QuestionPost, QuestionPublisher } from '../publish/question-blocks.js'
 import type { SlackPublisher, ThreadReply } from '../publish.js'
 import type { RawEventStore, PersistResult } from '../event-log.js'
 import { replyThreadTs, type SlackMessageEvent } from '../events.js'
@@ -72,5 +73,35 @@ export function makeMentionEvent(overrides: Partial<SlackMessageEvent> = {}): Sl
     text: 'hey <@U_BOT> help',
     ts: '1700000000.000100',
     ...overrides,
+  }
+}
+
+/** Records question posts, resolved updates and ephemeral refusals. */
+export class FakeQuestionPublisher implements QuestionPublisher {
+  readonly posts: QuestionPost[] = []
+  readonly resolved: Array<{ messageTs: string; chosen: string }> = []
+  readonly ephemerals: Array<{ userId: string; text: string }> = []
+
+  async postQuestion(post: QuestionPost): Promise<string> {
+    this.posts.push(post)
+    return `q-${this.posts.length}`
+  }
+
+  async resolveQuestion(
+    _channelId: string,
+    messageTs: string,
+    _prompt: string,
+    chosen: string,
+  ): Promise<void> {
+    this.resolved.push({ messageTs, chosen })
+  }
+
+  async postEphemeral(
+    _channelId: string,
+    userId: string,
+    _threadTs: string,
+    text: string,
+  ): Promise<void> {
+    this.ephemerals.push({ userId, text })
   }
 }
