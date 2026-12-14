@@ -127,7 +127,7 @@ export interface MentionPipelineDeps {
   /** Slack user ids allowed to run thread commands (authorization is by id). */
   commandAllowlist?: readonly string[]
   /** Sandbox provider; a `stop` stops the job's run through it after revoking. */
-  provider?: Pick<SandboxProvider, 'stop'>
+  provider?: { stop: (jobId: string, channelId: string) => ReturnType<SandboxProvider['stop']> }
 }
 
 /** Map a `stopJob` outcome to its thread confirmation text. */
@@ -174,7 +174,7 @@ async function dispatchThreadCommand(
   if (!jobs || !execution) return publish(presentError(deps.config.slack.botName))
 
   const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, post }
+  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
   const reply = await serializeCommand(jobs, threadTs, () => {
     const job = jobs.get(threadTs)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
@@ -186,6 +186,7 @@ interface CommandCtx {
   jobs: JobStore
   execution: RunCapabilityStore
   threadTs: string
+  channelId: string
   post: (text: string) => Promise<void>
 }
 
@@ -246,7 +247,7 @@ async function applyStop(
     if (!recordStop(ctx, job, true)) return presentError(botName)
     try {
       if (!deps.provider) throw new Error('Missing sandbox provider')
-      await deps.provider.stop(job.jobId)
+      await deps.provider.stop(job.jobId, ctx.channelId)
     } catch (error) {
       deps.logger.error(
         { event: 'sandbox.stop.failed', jobId: job.jobId, err: error },

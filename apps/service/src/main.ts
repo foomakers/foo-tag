@@ -503,8 +503,8 @@ function wireJobControl(
     jobs,
     pending,
     commandAllowlist: config.commandAllowlist,
-    // A job id is `team/channel/thread`: the stop goes to the channel's provider.
-    provider: { stop: (jobId: string) => provider(jobId.split('/')[1] ?? '').stop(jobId) },
+    // The stop goes to the provider of the channel that owns the job.
+    provider: { stop: (jobId: string, channelId: string) => provider(channelId).stop(jobId) },
     runtimeFor: (channelId: string) => runtimes.get(channelId) ?? UNBOUND,
   }
 }
