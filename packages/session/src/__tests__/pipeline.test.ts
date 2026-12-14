@@ -101,7 +101,14 @@ describe('handleMention pipeline', () => {
   it('answers a backlog question from the PM-tool connector, not the model (AC-1, AC-2)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'model should not run' })
     const { deps, publisher, backlog } = makeDeps(anthropic, [
-      { number: 12, title: 'Backlog answer', state: 'open', labels: ['P0'], url: 'u12' },
+      {
+        number: 12,
+        identifier: '12',
+        title: 'Backlog answer',
+        state: 'open',
+        labels: ['P0'],
+        url: 'u12',
+      },
     ])
     await handleMention(
       deps,
@@ -114,7 +121,14 @@ describe('handleMention pipeline', () => {
 
   it('declines a write request but answers the read-only backlog portion (AC-4)', async () => {
     const { deps, publisher } = makeDeps(new FakeAnthropicClient(), [
-      { number: 12, title: 'Backlog answer', state: 'open', labels: ['P0'], url: 'u12' },
+      {
+        number: 12,
+        identifier: '12',
+        title: 'Backlog answer',
+        state: 'open',
+        labels: ['P0'],
+        url: 'u12',
+      },
     ])
     await handleMention(
       deps,

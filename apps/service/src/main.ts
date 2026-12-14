@@ -22,7 +22,7 @@ import {
   probeAndResume,
   withRetry,
   type ConnectorRead,
-  type GitHubBacklogApi,
+  type BacklogApi,
   RestGitHubBacklogApi,
   WorkQueue,
   type RepoRef,
@@ -75,7 +75,7 @@ type Refs = { publisher?: SlackPublisher; thread?: { channelId: string; threadTs
 type Connectors = { state: ConnectorStateStore; queue: WorkQueue }
 type Op =
   | { op: 'list'; state?: 'open' | 'closed' | 'all'; labels?: string[] }
-  | { op: 'get'; n: number }
+  | { op: 'get'; n: number | string }
 /** The mention a backlog read serves, so a replay credits the original event. */
 type Source = { eventId: string; write: boolean }
 type Queued = Op & { thread?: Refs['thread'] } & Partial<Source>
@@ -83,7 +83,7 @@ type Queued = Op & { thread?: Refs['thread'] } & Partial<Source>
 const GITHUB = 'github'
 
 /** Strict view of the raw API: a failed read throws (ConnectorError carries the HTTP status). */
-function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
+function strict(raw: RestGitHubBacklogApi): BacklogApi {
   const check = <T>(r: ConnectorRead<T>): T => {
     if (r.ok) return r.value
     const m = /^HTTP (\d+)$/.exec(r.detail ?? '')
@@ -99,12 +99,12 @@ function strict(raw: RestGitHubBacklogApi): GitHubBacklogApi {
 
 /** Real reads go through withRetry; exhaustion marks github unavailable, notifies, and queues the request for replay. */
 function resilient(o: {
-  strictApi: GitHubBacklogApi
+  strictApi: BacklogApi
   connectors: Connectors
   refs: Refs
   source?: Source
   notify: (n: ConnectorNotice) => void
-}): GitHubBacklogApi {
+}): BacklogApi {
   const { strictApi, connectors, refs, source, notify } = o
   const guard = async <T>(
     q: Op,
@@ -145,7 +145,7 @@ function resilient(o: {
 /** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
 function scheduleRecovery(o: {
   connectors: Connectors
-  strictApi: GitHubBacklogApi
+  strictApi: BacklogApi
   repo: RepoRef
   botName: string
   activity: PilotActivity
@@ -301,7 +301,7 @@ function mentionBase(
 
 /** One backlog connector per mention; a replay credits and answers in the original thread. */
 function backlogFor(
-  shared: { strictApi: GitHubBacklogApi; connectors: Connectors; refs: Refs },
+  shared: { strictApi: BacklogApi; connectors: Connectors; refs: Refs },
   event: SlackMessageEvent,
   publisher: SlackPublisher,
 ) {

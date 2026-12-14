@@ -52,9 +52,11 @@ export interface GitHubReadApi {
 /** Open or closed — the only two issue states the PM-tool read reports. */
 export type IssueState = 'open' | 'closed'
 
-/** A backlog item (GitHub issue) reduced to what a Slack answer needs. */
+/** A backlog item (tracker issue) reduced to what a Slack answer needs. */
 export interface BacklogIssue {
   number: number
+  /** Tracker-native identifier: `"12"` for GitHub, `ENG-123` for Linear. */
+  identifier: string
   title: string
   state: IssueState
   labels: string[]
@@ -68,13 +70,16 @@ export interface IssueFilter {
 }
 
 /**
- * Read-only PM-tool (GitHub Issues) seam, separate from the repository-source
+ * Read-only PM-tool (tracker-agnostic) seam, separate from the repository-source
  * reads above: listing and single-issue lookup only. No mutation method exists
  * (business rule: only allowed read operations; every other is rejected).
  */
-export interface GitHubBacklogApi {
+export interface BacklogApi {
   /** List issues matching a filter; pull requests are excluded. */
   listIssues(repo: RepoRef, filter?: IssueFilter): Promise<ConnectorRead<BacklogIssue[]>>
-  /** Fetch one issue by number; a missing issue reads as `ok` with `null`. */
-  getIssue(repo: RepoRef, issueNumber: number): Promise<ConnectorRead<BacklogIssue | null>>
+  /** Fetch one issue by number or native identifier; a missing issue reads as `ok` with `null`. */
+  getIssue(repo: RepoRef, issue: number | string): Promise<ConnectorRead<BacklogIssue | null>>
 }
+
+/** Back-compat alias of {@link BacklogApi}. */
+export type GitHubBacklogApi = BacklogApi

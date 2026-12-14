@@ -1,10 +1,10 @@
-import type { BacklogIssue, GitHubBacklogApi, IssueState, RepoRef } from '@learnn/connectors'
+import type { BacklogIssue, BacklogApi, IssueState, RepoRef } from '@learnn/connectors'
 import type { Logger } from '@learnn/shared'
 
 /** A parsed backlog question: a specific issue, or a filtered listing. */
 export interface BacklogQuery {
   /** Set when the question names a specific issue (`#12`, `issue 12`). */
-  issueNumber?: number
+  issueNumber?: number | string
   /** Listing state; defaults to `open`. */
   state: IssueState | 'all'
   /** Priority/label filters extracted from the question. */
@@ -54,7 +54,7 @@ export function parseBacklogQuery(text: string): BacklogQuery {
 
 /** Dependencies for answering a backlog question from live PM-tool data. */
 export interface BacklogAnswerDeps {
-  backlog: GitHubBacklogApi
+  backlog: BacklogApi
   repo: RepoRef
   botName: string
   /**

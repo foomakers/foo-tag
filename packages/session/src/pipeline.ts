@@ -1,7 +1,7 @@
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
-import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
+import type { ConnectorStateStore, BacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   ingestThreadMessage,
   authorize,
@@ -103,7 +103,7 @@ export interface MentionPipelineDeps {
   ) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
   publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
-  backlog: GitHubBacklogApi | ((query: BacklogQuery) => GitHubBacklogApi)
+  backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
   sandbox?: SandboxConversationDeps
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings

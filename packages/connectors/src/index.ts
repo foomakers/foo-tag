@@ -2,6 +2,7 @@ export {
   GITHUB_READ_OPERATIONS,
   assertReadOperation,
   isReadOperation,
+  type BacklogApi,
   type BacklogIssue,
   type ConnectorRead,
   type GitHubBacklogApi,
