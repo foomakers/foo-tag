@@ -20,12 +20,18 @@ function githubReadToken(config: AppConfig) {
 }
 
 /** Resolve only for a sandbox route, so provider availability cannot disable read-only replies. */
-export function configuredProvider(config: AppConfig) {
+export function configuredProvider(
+  config: AppConfig,
+  /** The bound checkout's commit and skills; absent or failing falls back to the remote head. */
+  checkedOut?: () => Promise<{ commit: string; skills: readonly string[] }>,
+) {
   const github = new RestGitHubReadApi(config.github.token ? { token: config.github.token } : {})
+  // One instance keeps its sessions, so a later `stop` reaches a run an earlier mention started.
+  let managed: ManagedAgentsSandboxProvider | undefined
   return (channelId: string) =>
     createProviderResolver(loadSandboxConfig(), {
       'managed-agents': () =>
-        new ManagedAgentsSandboxProvider({
+        (managed ??= new ManagedAgentsSandboxProvider({
           sdk: new AnthropicManagedAgentsSdk({
             apiKey: config.anthropic.apiKey,
             githubReadToken: githubReadToken(config),
@@ -33,10 +39,12 @@ export function configuredProvider(config: AppConfig) {
             environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
           }),
           resolveMount: async repo => {
+            const mount = await checkedOut?.().catch(() => undefined)
+            if (mount) return mount
             const head = await github.getRemoteHead(parseRepo(repo))
             if (!head.ok) throw new Error('Repository revision unavailable')
             return { commit: head.value, skills: [] }
           },
-        }),
+        })),
     }).resolve(channelId)
 }

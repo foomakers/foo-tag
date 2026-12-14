@@ -7,7 +7,12 @@ import type {
   StartJobRequest,
 } from '../sandbox-provider.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
-import { PromptDeliveryUnknownError, UnknownJobError } from '../sandbox-provider.js'
+import {
+  InputDeliveryUnknownError,
+  PromptDeliveryUnknownError,
+  UnknownJobError,
+} from '../sandbox-provider.js'
+import { ManagedAgentsSessionError } from './sdk.js'
 import { AsyncQueue } from './async-queue.js'
 import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
 
@@ -102,7 +107,13 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async sendInput(jobId: string, input: string): Promise<void> {
     const state = this.require(jobId)
     if (state.terminal) throw new Error(`job ${jobId} is not running`)
-    await this.deps.sdk.sendEvent(state.sessionId, input)
+    try {
+      await this.deps.sdk.sendEvent(state.sessionId, input)
+    } catch (error) {
+      // An HTTP refusal is definite; a lost answer may still have been accepted.
+      if (error instanceof ManagedAgentsSessionError) throw error
+      throw new InputDeliveryUnknownError({ cause: error })
+    }
   }
 
   events(jobId: string): AsyncIterable<SandboxEvent> {
@@ -126,7 +137,12 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async result(jobId: string): Promise<SandboxResult> {
     const state = this.require(jobId)
     if (!state.terminal) throw new Error(`job ${jobId} has no result yet`)
-    return { jobId, status: state.status ?? 'failed', output: state.outputs.join('') }
+    return {
+      jobId,
+      status: state.status ?? 'failed',
+      output: state.outputs.join(''),
+      ...(state.status === undefined && { disconnected: true }),
+    }
   }
 
   /** Single consumer of the session stream: translation and ordering happen here. */
@@ -155,10 +171,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         if (state.terminal) break
       }
     } catch {
-      this.markTerminal(state, 'failed')
+      // Like EOF, a transport error leaves the remote status unknown.
     } finally {
-      // A stream that ends without a terminal event is a dropped session (edge case).
-      this.markTerminal(state, 'failed')
+      // No terminal event: the remote status is unknown, so the result stays disconnected.
+      state.terminal = true
       state.stream.abort()
       state.events.end()
     }

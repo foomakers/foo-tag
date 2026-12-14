@@ -51,9 +51,28 @@ export interface PendingInputs {
   remove(channelId: string, messageTs: string, change?: MessageKey): 'removed' | 'unknown'
   /** The job's pending inputs, oldest first (read-only). */
   listPending(jobId: string): string[]
+  /** Count thread and legacy session rows without moving or consuming them. */
+  countPending(jobId: string, previousId?: string): number
   clearPending(jobId: string): void
   /** Prepare the latest text at dispatch. Omit undefined results without marking them consumed. */
   takePending(jobId: string, prepare?: PrepareInput): string[]
+  /**
+   * Snapshot for remote delivery. Call `begin` before the provider call, then `release` on a
+   * confirmed rejection or `accept` + `acknowledge` once it answers. A row whose attempt never
+   * resolved is `inDoubt`: it may have been delivered, so it is never sent again.
+   */
+  forDelivery(jobId: string, previousId?: string): DeliveryRow[]
+}
+
+export interface DeliveryRow {
+  id: number
+  text: string
+  /** An earlier attempt never resolved. Read fresh: a release or acceptance changes it. */
+  inDoubt(): boolean
+  begin(): void
+  release(): void
+  accept(): void
+  acknowledge(): void
 }
 
 const STANDALONE_MESSAGE = `input_id IS NULL AND channel_id = @channelId AND message_ts = @messageTs
@@ -153,7 +172,6 @@ export class SqlitePendingInputs implements PendingInputs {
       return 'replaced'
     })()
   }
-
   remove(channelId: string, messageTs: string, change?: MessageKey): 'removed' | 'unknown' {
     const r = this.db
       .prepare(`DELETE FROM pending_inputs WHERE ${STANDALONE_MESSAGE}`)
@@ -174,6 +192,13 @@ export class SqlitePendingInputs implements PendingInputs {
 
   listPending(jobId: string): string[] {
     return this.pendingRows(jobId).map(r => r.text ?? r.standalone)
+  }
+
+  countPending(jobId: string, previousId?: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM pending_inputs WHERE job_id IN (?, ?)')
+      .get(jobId, previousId ?? jobId) as { n: number }
+    return row.n
   }
 
   clearPending(jobId: string): void {
@@ -209,6 +234,60 @@ export class SqlitePendingInputs implements PendingInputs {
         )
         .run(jobId)
       return texts
+    })()
+  }
+  forDelivery(jobId: string, previousId?: string) {
+    // Older runs used the provider session ID. Keep their place in the same FIFO.
+    if (previousId && previousId !== jobId) {
+      this.db
+        .prepare('UPDATE pending_inputs SET job_id = ? WHERE job_id = ?')
+        .run(jobId, previousId)
+    }
+    this.dropAccepted(jobId)
+    const rows = this.db
+      .prepare(
+        `SELECT p.seq, p.text FROM pending_inputs p
+         WHERE p.job_id = ? ORDER BY p.seq`,
+      )
+      .all(jobId) as { seq: number; text: string }[]
+    const run = (sql: string, seq: number) => this.db.prepare(sql).run(seq)
+    return rows.map(({ seq, text }) => ({
+      id: seq,
+      text,
+      inDoubt: () => {
+        const row = this.db.prepare('SELECT state FROM pending_deliveries WHERE seq = ?').get(seq)
+        return (row as { state: string } | undefined)?.state === 'sending'
+      },
+      begin: () => {
+        run("INSERT OR REPLACE INTO pending_deliveries (seq, state) VALUES (?, 'sending')", seq)
+      },
+      release: () => {
+        run('DELETE FROM pending_deliveries WHERE seq = ?', seq)
+      },
+      accept: () => {
+        run("UPDATE pending_deliveries SET state = 'accepted' WHERE seq = ?", seq)
+      },
+      acknowledge: () => {
+        this.db.transaction(() => {
+          run('DELETE FROM pending_inputs WHERE seq = ?', seq)
+          run('DELETE FROM pending_deliveries WHERE seq = ?', seq)
+        })()
+      },
+    }))
+  }
+
+  /** Rows the provider accepted whose deletion failed are done: never resend them. */
+  private dropAccepted(jobId: string): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `DELETE FROM pending_inputs WHERE job_id = ? AND seq IN
+           (SELECT seq FROM pending_deliveries WHERE state = 'accepted')`,
+        )
+        .run(jobId)
+      this.db
+        .prepare('DELETE FROM pending_deliveries WHERE seq NOT IN (SELECT seq FROM pending_inputs)')
+        .run()
     })()
   }
 }

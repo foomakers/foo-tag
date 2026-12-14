@@ -29,6 +29,7 @@ function setup() {
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
     allowlist: { isAllowed: () => true },
+    commandAllowlist: ['U_HUMAN'],
     inputs,
     anthropic: scriptCoordinator({
       verdict: { verdict: 'answerable', confidence: 'high' },
@@ -58,7 +59,6 @@ function setup() {
       .map(i => i.text)
   return { deps, publisher, register, texts, db }
 }
-
 describe.each(['edited', 'deleted'] as const)('in-flight message %s', kind => {
   it.each(['status', 'skills', 'run missing: test', 'question'])(
     'freezes "%s" before the reply and marks it processed only after publication',

@@ -1,0 +1,237 @@
+{
+  "$meta": {
+    "pr": "70",
+    "phase": "r6-g1-rev2",
+    "base": "0accdf0944789a3006e4f9dc045e4bce6453ec44",
+    "trailer": "Pair-RED-Snapshot: pr=70; phase=r6-g1-rev2; base=0accdf0944789a3006e4f9dc045e4bce6453ec44; manifest=.pair/red-snapshots/pr-70-r6-g1-rev2.json",
+    "artifacts": [
+      "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts",
+      "packages/execution/src/__tests__/base-sync-test-utils-skill-reader.red.test.ts",
+      "packages/session/src/__tests__/base-sync-public-api.red.test.ts"
+    ]
+  },
+  "mode": "revision",
+  "phase": "r6-g1-rev2",
+  "inputHead": "0accdf0944789a3006e4f9dc045e4bce6453ec44",
+  "sourceOfTruth": "origin/main 1dc6e6b present.ts, execution test-utils/index.ts, session index.ts",
+  "inventory": [
+    {
+      "id": "r5-6",
+      "producer": "packages/collaboration/src/present.ts (presentSkillUnavailable, presentSkillList from origin/main 1dc6e6b)",
+      "inputs": [
+        "skill name",
+        "list of skill names (empty and non-empty)"
+      ],
+      "representations": [
+        "present.ts exports",
+        "collaboration index.ts re-exports",
+        "dist consumed by session skills/dispatch.ts"
+      ],
+      "consumers": [
+        "packages/collaboration/src/index.ts:26-27",
+        "packages/session/src/skills/dispatch.ts"
+      ],
+      "classes": [
+        "unavailable skill text",
+        "non-empty list",
+        "empty list",
+        "story stop/resume presenters kept"
+      ],
+      "interactions": [
+        "present.ts union x index.ts re-export x session dispatch consumer"
+      ]
+    },
+    {
+      "id": "r5-7",
+      "producer": "packages/execution/src/test-utils/index.ts and packages/session/src/index.ts barrels (origin/main exports)",
+      "inputs": [
+        "barrel export set"
+      ],
+      "representations": [
+        "execution test-utils barrel",
+        "session public barrel"
+      ],
+      "consumers": [
+        "session run-skill.integration.test.ts (@learnn/execution/test-utils)",
+        "importers of handleSkillCommand from @learnn/session"
+      ],
+      "classes": [
+        "InMemoryCloneSkillReader/FakeCloneLayout restored",
+        "handleSkillCommand/SandboxSkillExecutor and skills types restored",
+        "story exports kept (InMemoryRunCapabilityStore, stopJob, resumeJob, openSandboxConversation)"
+      ],
+      "interactions": [
+        "main exports x story exports in one barrel (union, no removal)"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "base-sync union of origin/main and story barrels/presenters",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/collaboration/src/present.ts",
+      "packages/collaboration/src/index.ts",
+      "packages/execution/src/test-utils/index.ts",
+      "packages/session/src/index.ts",
+      ".pair/adoption/decision-log/"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r5-6-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "present.presentSkillUnavailable(\"deploy\")",
+      "oracle": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts :: r5-6-w1",
+      "file": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts",
+      "expected": "text names `deploy` and says it did not run anything",
+      "covers": [
+        "r5-6"
+      ]
+    },
+    {
+      "id": "r5-6-w2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "present.presentSkillList([{name:'a',connectors:[]},{name:'b',connectors:[]}]) and [] (main #22 API)",
+      "oracle": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts :: r5-6-w2",
+      "file": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts",
+      "expected": "'Runnable skills:\\n• `a`\\n• `b`' and none-available notice",
+      "covers": [
+        "r5-6"
+      ]
+    },
+    {
+      "id": "r5-6-w3",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "collaboration index barrel re-exports",
+      "oracle": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts :: r5-6-w3",
+      "file": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts",
+      "expected": "index.presentSkillUnavailable/presentSkillList identical to present.js ones",
+      "covers": [
+        "r5-6"
+      ]
+    },
+    {
+      "id": "r5-6-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "story stop/resume presenters after union",
+      "oracle": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts :: r5-6-c1",
+      "file": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts",
+      "expected": "presentStopConfirmed/presentResumeConfirmed/presentJobClosed still functions",
+      "covers": [
+        "r5-6"
+      ]
+    },
+    {
+      "id": "r5-7-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "execution test-utils barrel InMemoryCloneSkillReader",
+      "oracle": "packages/execution/src/__tests__/base-sync-test-utils-skill-reader.red.test.ts :: r5-7-w1",
+      "file": "packages/execution/src/__tests__/base-sync-test-utils-skill-reader.red.test.ts",
+      "expected": "constructible, listSkillDirs/readManifest per layout",
+      "covers": [
+        "r5-7"
+      ]
+    },
+    {
+      "id": "r5-7-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "story + main fakes after union",
+      "oracle": "packages/execution/src/__tests__/base-sync-test-utils-skill-reader.red.test.ts :: r5-7-c1",
+      "file": "packages/execution/src/__tests__/base-sync-test-utils-skill-reader.red.test.ts",
+      "expected": "InMemoryRunCapabilityStore, InMemoryLocalCopy, FakeManagedAgentsSdk still exported",
+      "covers": [
+        "r5-7"
+      ]
+    },
+    {
+      "id": "r5-7-w2",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "session barrel skills API",
+      "oracle": "packages/session/src/__tests__/base-sync-public-api.red.test.ts :: r5-7-w2",
+      "file": "packages/session/src/__tests__/base-sync-public-api.red.test.ts",
+      "expected": "handleSkillCommand and SandboxSkillExecutor are functions",
+      "covers": [
+        "r5-7"
+      ]
+    },
+    {
+      "id": "r5-7-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "story exports after union",
+      "oracle": "packages/session/src/__tests__/base-sync-public-api.red.test.ts :: r5-7-c2",
+      "file": "packages/session/src/__tests__/base-sync-public-api.red.test.ts",
+      "expected": "stopJob/resumeJob/openSandboxConversation/handleMention functions",
+      "covers": [
+        "r5-7"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts",
+      "kind": "test",
+      "baseline": "pass",
+      "sha256": "sha256:361525ec7e562707068045b3059cf0de88df1fb0747f63d7f550436e1eb340bc",
+      "command": "pnpm --dir packages/collaboration exec vitest run src/__tests__/base-sync-skill-presenters.red.test.ts",
+      "observed": "4 passed (4) at head 0accdf0"
+    },
+    {
+      "file": "packages/execution/src/__tests__/base-sync-test-utils-skill-reader.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:a83af143666d08d5245beca0b32cc5c29384a09be18ab6964f811483cdf4821a",
+      "command": "pnpm --dir packages/execution exec vitest run src/__tests__/base-sync-test-utils-skill-reader.red.test.ts",
+      "observed": "1 failed | 1 passed (2): r5-7-w1 TypeError: InMemoryCloneSkillReader is not a constructor at head 341d8fa"
+    },
+    {
+      "file": "packages/session/src/__tests__/base-sync-public-api.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:400e403d709c5dd8a2e0e8948cf36949c19b66a3d7058607fdf93c3d4aaacec8",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/base-sync-public-api.red.test.ts",
+      "observed": "1 failed | 1 passed (2): r5-7-w2 AssertionError expected undefined to be function at head 341d8fa"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r6-g1",
+        "findings": [
+          "r5-6",
+          "r5-7"
+        ],
+        "owner": "base-sync union of origin/main and story barrels/presenters",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/collaboration/src/present.ts",
+          "packages/collaboration/src/index.ts",
+          "packages/execution/src/test-utils/index.ts",
+          "packages/session/src/index.ts",
+          ".pair/adoption/decision-log/"
+        ],
+        "dependsOn": [],
+        "oracle": "packages/collaboration/src/__tests__/base-sync-skill-presenters.red.test.ts; packages/execution/src/__tests__/base-sync-test-utils-skill-reader.red.test.ts; packages/session/src/__tests__/base-sync-public-api.red.test.ts"
+      }
+    ],
+    "carried": []
+  },
+  "reconciled": [],
+  "preserved": [],
+  "revision": 2,
+  "changedRows": [
+    "r5-6-w2"
+  ],
+  "predecessorContractHash": "sha256:c7486a0b949d141299a3df2e23da82b8b17f299ec1660cc6dbcb1201f0658d55",
+  "reattest": {
+    "reason": "witness unchanged at head"
+  }
+}

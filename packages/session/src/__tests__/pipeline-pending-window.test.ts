@@ -45,6 +45,7 @@ function setup() {
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     pending,
+    commandAllowlist: ['U1'],
     anthropic,
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
@@ -354,8 +355,8 @@ it.each(['active', 'finished'])(
   },
 )
 
-it('recovers a queued edit after sandbox startup fails without replaying the first input', async () => {
-  const { deps, db, pending, delivery, anthropic } = setup()
+it('reports a startup failure for a queued edited command without replaying the first input', async () => {
+  const { deps, db, pending, delivery, anthropic, publisher } = setup()
   const threadTs = '10.000001'
   deps.runs = new ThreadRuns(pending)
   const sent: string[] = []
@@ -382,15 +383,15 @@ it('recovers a queued edit after sandbox startup fails without replaying the fir
   const text = 'run refine: story 18'
   await handleMessageChange(deps, change({ text }))
   await queued
-  await expect(run).rejects.toThrow('startup failed')
-  expect(delivery()).toMatchObject({ text, consumed_at: null })
-  deps.inputs = new SqliteInputStore(db)
-  deps.inputs.recoverLeased()
-  deps.runs = new ThreadRuns(new SqlitePendingInputs(db))
-  expect.soft(pending.listPending(job)).toEqual([text])
-  await handleMention(deps, makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs }))
-  expect(sent).toEqual(['story 18'])
+  // The executor reports a failed open in the thread instead of throwing.
+  await run
+  // The failure is reported once; the edited command is acted on, never replayed.
   expect(delivery()).toMatchObject({ text, consumed_at: expect.any(String) })
+  expect(sent).toEqual([])
+  expect(publisher.replies.map(r => r.text)).toContainEqual(
+    expect.stringContaining("couldn't start the skill session"),
+  )
+  expect(pending.listPending(job)).toEqual([])
   expect(anthropic.prompts.filter(p => p.endsWith('Request: first'))).toHaveLength(1)
   expect(db.prepare('SELECT * FROM pending_inputs').all()).toEqual([])
 })
@@ -416,7 +417,6 @@ it('retries an edited mention before new work after its attachment notice fails'
     expect.stringContaining('Request: new'),
   ])
 })
-
 it('recovers the same conversation’s queued edits before a new mention after restart', async () => {
   const { deps, db, register, pending, anthropic } = setup()
   const origin = register()
@@ -537,7 +537,6 @@ it('retains the bot identity from ingestion across store edits in both queues', 
     '<@U_OTHER> skills',
   ])
 })
-
 describe.each(['registered', 'standalone'])('%s queued changes', path => {
   async function queued() {
     const { deps, pending, publisher, register, ingest, delivery, db } = setup()

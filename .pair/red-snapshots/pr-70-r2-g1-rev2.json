@@ -1,0 +1,236 @@
+{
+  "$meta": {
+    "pr": "70",
+    "phase": "r2-g1-rev2",
+    "base": "b25ad3738dbc927aa0213717bb053d88b5709cba",
+    "trailer": "Pair-RED-Snapshot: pr=70; phase=r2-g1-rev2; base=b25ad3738dbc927aa0213717bb053d88b5709cba; manifest=.pair/red-snapshots/pr-70-r2-g1-rev2.json",
+    "artifacts": [
+      "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts"
+    ]
+  },
+  "mode": "revision",
+  "phase": "r2-g1-rev2",
+  "inputHead": "b25ad3738dbc927aa0213717bb053d88b5709cba",
+  "sourceOfTruth": "packages/session/src/sandbox-conversation.ts openSandboxConversation (job registration + stream-end transition); packages/session/src/pipeline.ts applyStop (consumer)",
+  "inventory": [
+    {
+      "id": "r1-2",
+      "producer": "openSandboxConversation stream-end handler (sandbox-conversation.ts) deciding JobState.status; stopJob/resumeJob (stop-resume.ts) answering on that status",
+      "inputs": [
+        "stop mention",
+        "provider stream end",
+        "second stop / resume mention"
+      ],
+      "representations": [
+        "JobStore by threadTs",
+        "SandboxProvider event stream",
+        "presentAlreadyStopped / presentResumeConfirmed / presentJobClosed"
+      ],
+      "consumers": [
+        "handleMention stop/resume dispatch"
+      ],
+      "classes": [
+        "stopped job then stream end then stop -> already-stopped",
+        "stopped job then stream end then resume -> no false \"can be worked again\" for terminal job",
+        "stopped job keeps manual_stop, no active run",
+        "natural completion (no stop) -> done, stop job-closed",
+        "stop, resume before the stopped run's stream ends, stream end -> job stays open (not terminal done); later stop is not job-closed"
+      ],
+      "interactions": [
+        "stop (provider.stop ends stream) x stream-end done transition x second stop/resume",
+        "stop during startup x stream end x second stop/resume",
+        "stop (provider defers stream end) x resume x deferred stream-end transition x second stop"
+      ]
+    },
+    {
+      "id": "r1-3",
+      "producer": "openSandboxConversation registration after provider.startJob (sandbox-conversation.ts) + applyStop job lookup (pipeline.ts)",
+      "inputs": [
+        "gated provider.startJob",
+        "stop mention during startup",
+        "startJob release"
+      ],
+      "representations": [
+        "JobStore",
+        "RunCapabilityStore issued capabilities",
+        "SandboxProvider.stop"
+      ],
+      "consumers": [
+        "handleMention stop dispatch"
+      ],
+      "classes": [
+        "stop during startup -> manual_stop, capability revoked, provider stopped, stop confirmed",
+        "stop in other thread during startup -> starting job unaffected",
+        "stop during startup then stream end then second stop -> already-stopped, resume not falsely confirmed"
+      ],
+      "interactions": [
+        "stop x pending startJob x post-start registration",
+        "stop x pending startJob x post-start registration x stream end x second stop / resume"
+      ]
+    }
+  ],
+  "fixScope": {
+    "owner": "session job lifecycle (start/stop/stream-end)",
+    "mode": "behavioral",
+    "allowedPaths": [
+      "packages/session/src/sandbox-conversation.ts",
+      "packages/session/src/pipeline.ts",
+      "packages/session/src/stop-resume.ts",
+      "packages/session/src/index.ts",
+      ".pair/adoption/decision-log/"
+    ]
+  },
+  "matrix": [
+    {
+      "id": "r1-2-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "openSandboxConversation, stop, await done, stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-2-w1",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "second stop replies presentAlreadyStopped(); job keeps manual_stop",
+      "covers": [
+        "r1-2"
+      ]
+    },
+    {
+      "id": "r1-2-w2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "start, stop, await done, resume",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-2-w2",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "if job status is not open, reply is not presentResumeConfirmed()",
+      "covers": [
+        "r1-2"
+      ]
+    },
+    {
+      "id": "r1-2-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "start, stop, await done",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-2-c1",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "blocks contain manual_stop, activeRunId null",
+      "covers": [
+        "r1-2"
+      ]
+    },
+    {
+      "id": "r1-2-c2",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "start, provider.complete, await done, stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-2-c2",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "status done, reply presentJobClosed()",
+      "covers": [
+        "r1-2"
+      ]
+    },
+    {
+      "id": "r1-3-w1",
+      "kind": "witness",
+      "baseline": "red",
+      "condition": "startJob gated, stop sent, release",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-3-w1",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "presentStopConfirmed posted, no presentJobClosed, manual_stop set, provider.stop(jobId) called, every issued capability invalid",
+      "covers": [
+        "r1-3"
+      ]
+    },
+    {
+      "id": "r1-3-w2",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "startJob gated, stop, release, await opening, provider.complete (no-op if stopped), await conversation.done, stop again, resume",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-3-w2",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "manual_stop kept after done; second stop replies presentAlreadyStopped(); resume not presentResumeConfirmed() when status is not open",
+      "covers": [
+        "r1-2",
+        "r1-3"
+      ]
+    },
+    {
+      "id": "r1-3-c1",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "startJob gated for thread A, stop in thread B, release",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-3-c1",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "B job-closed; A open, unblocked, capability valid, provider not stopped",
+      "covers": [
+        "r1-3"
+      ]
+    },
+    {
+      "id": "r1-2-w3",
+      "kind": "interaction",
+      "baseline": "red",
+      "condition": "deferred-stop provider: start, stop, resume, end stream, await done, stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-2-w3",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "resume confirmed; job.status 'open' after done; final stop replies presentStopConfirmed(), never presentJobClosed()",
+      "covers": [
+        "r1-2"
+      ]
+    },
+    {
+      "id": "r1-2-c3",
+      "kind": "control",
+      "baseline": "pass",
+      "condition": "deferred-stop provider: start, stop, end stream later, await done, stop",
+      "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts :: r1-2-c3",
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "expected": "status open, manual_stop kept, second stop replies presentAlreadyStopped()",
+      "covers": [
+        "r1-2"
+      ]
+    }
+  ],
+  "redTests": [
+    {
+      "file": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "kind": "test",
+      "baseline": "red",
+      "sha256": "sha256:ab0a6cde1f4a8a469af854f032ca095c972dee55bdc584109ec8422e45a61fc4",
+      "command": "pnpm --dir packages/session exec vitest run src/__tests__/stop-resume.lifecycle.red.test.ts",
+      "observed": "1 failed | 8 passed (9): r1-2-w3 AssertionError expected 'done' to be 'open'; r1-2-c3 and earlier rows pass at head b25ad37"
+    }
+  ],
+  "testExempt": false,
+  "plan": {
+    "groups": [
+      {
+        "groupId": "r2-g1",
+        "findings": [
+          "r1-2",
+          "r1-3"
+        ],
+        "owner": "session job lifecycle (start/stop/stream-end)",
+        "mode": "behavioral",
+        "allowedPaths": [
+          "packages/session/src/sandbox-conversation.ts",
+          "packages/session/src/pipeline.ts",
+          "packages/session/src/stop-resume.ts",
+          "packages/session/src/index.ts",
+          ".pair/adoption/decision-log/"
+        ],
+        "dependsOn": [],
+        "oracle": "packages/session/src/__tests__/stop-resume.lifecycle.red.test.ts"
+      }
+    ],
+    "carried": []
+  },
+  "reconciled": [],
+  "preserved": [],
+  "changedRows": [
+    "r1-2-w3",
+    "r1-2-c3"
+  ],
+  "revision": 2,
+  "predecessorContractHash": "sha256:2ad964f35f4856be7e6f5b80f46cf537d55ccb393b53d223df55f8325db63521"
+}

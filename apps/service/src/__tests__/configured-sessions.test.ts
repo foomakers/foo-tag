@@ -100,7 +100,8 @@ it('S2 sends follow-ups exactly once and reports a refused event', async () => {
   run.drop()
   await run.done
   expect((await run.send('late')).ok).toBe(false)
-  expect(run.calls).toHaveLength(6)
+  // The dropped stream proves nothing about the session: it is interrupted once; 'late' is never sent.
+  expect(run.calls).toHaveLength(7)
 })
 
 it.each([false, true])(
