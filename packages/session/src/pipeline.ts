@@ -52,6 +52,8 @@ export interface MentionPipelineDeps {
   /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
   anthropic: AnthropicClient
+  /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
+  scope?: (event: SlackMessageEvent) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
   publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
@@ -61,9 +63,9 @@ export interface MentionPipelineDeps {
   logger: Logger
   /** Budget view for `status` (read-only). */
   budget?: () => BudgetView
-  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
@@ -239,8 +241,9 @@ async function routeCommand(
 /**
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
- * answer path or a "sandbox needed" deferral. No external write, no sandbox is
- * ever created here (AC-4); deterministic commands bypass triage (AC-3).
+ * answer path or a "sandbox needed" deferral. Triage itself writes nothing and
+ * creates no sandbox (AC-4); a sandbox runs only for an authorized `run` command;
+ * deterministic commands bypass triage (AC-3).
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -426,11 +429,15 @@ function commandContext(
   return { ctx, rerouted: () => reroute }
 }
 
+const scoped = (deps: MentionPipelineDeps, event: SlackMessageEvent): MentionPipelineDeps =>
+  deps.scope ? { ...deps, ...deps.scope(event) } : deps
+
 async function deliver(
-  deps: MentionPipelineDeps,
+  base: MentionPipelineDeps,
   event: SlackMessageEvent,
   mode?: 'command-only',
 ): Promise<void> {
+  const deps = scoped(base, event)
   const threadTs = replyThreadTs(event)
   const key = { ...event, threadTs, messageTs: event.ts }
   const latest = () => deps.inputs.findByMessageTs(key)

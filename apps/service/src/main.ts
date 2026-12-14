@@ -221,6 +221,18 @@ function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   }
 }
 
+/** Each delivered event, including a queued one, is its own run (budget attribution). */
+function runScope(
+  coordinator: ReturnType<typeof coordinatorFor>,
+  sandbox: ReturnType<typeof sandboxFor>,
+  progress: () => SandboxDeps['progress'],
+) {
+  return (event: SlackMessageEvent) => {
+    const { checkBudget, ...client } = coordinator(event, replyThreadTs(event))
+    return { ...client, sandbox: sandbox({ checkBudget, progress: progress() }) }
+  }
+}
+
 const memoryProposals = (db: Db, publisher: SlackPublisher) =>
   new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
 
@@ -244,15 +256,15 @@ export async function main(): Promise<void> {
     // A concurrent mention can change the recovery target while we wait for Slack.
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
     const target = { publisher: slack.publisher, thread }
-    const { checkBudget, ...client } = coordinator(event, thread.threadTs)
+    const scope = runScope(coordinator, sandbox, () => slack.progress)
     return handleMention(
       {
         ...mentionDeps,
-        ...client,
+        ...scope(event),
+        scope,
         memory,
         backlog: resilient({ strictApi, connectors, refs: target, notify: notifier(target) }),
         publisher: slack.publisher,
-        sandbox: sandbox({ checkBudget, progress: slack.progress }),
       },
       event,
       () => {
