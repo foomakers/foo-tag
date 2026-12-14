@@ -21,6 +21,9 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    `resume` in the bound channel. For example, use `COMMAND_ALLOWLIST=U012ABC3456,U078DEF9012`.
    Copy each member ID from their Slack profile. Spaces around IDs and empty entries are ignored.
    **An unset or empty list denies all three commands to everyone.** Restart the service after changes.
+   Set `S3_ENDPOINT` (for example `http://127.0.0.1:9000`; a path prefix is kept), `S3_BUCKET`,
+   `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` for the run archive. **Without all four, every run
+   fails its save and is marked `checkpoint_failed`; none is reported done.** Create the bucket first.
 6. **Sandbox provider** — Export `SANDBOX_PROVIDER=managed-agents` or `SANDBOX_PROVIDER=docker-pi`
    to the service process for skill runs (ADR-004). The deploy tool defaults to `managed-agents`.
    The service can omit the provider only for coordinator-only use with no waiting jobs.
