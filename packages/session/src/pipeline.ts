@@ -79,8 +79,8 @@ interface Conversation {
   channelId: string
   threadTs: string
   eventId: string
-  /** Author of the live event. */
   proposeMemory?: ProposeMemory | undefined
+  /** Author of the live event. */
   authorId: string
   /** Slack ts of the live event: context only lists inputs sent before it. */
   eventTs: string
@@ -287,7 +287,7 @@ async function processMention(
     return
   }
   if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
-    return runSandbox({ ...deps, sandbox: deps.sandbox }, event, prompt, reaction)
+    return runSandbox({ ...deps, sandbox: deps.sandbox }, event, { prompt, proposeMemory }, reaction)
   }
 
   const text = await replyFor(deps, outcome, conv, prompt)
@@ -298,13 +298,18 @@ async function processMention(
 async function runSandbox(
   { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
   event: SlackMessageEvent,
-  prompt: string,
+  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
   reaction: Promise<void>,
 ): Promise<void> {
   try {
     const opened = await openSandboxConversation(
       sandbox,
-      { channelId: event.channelId, repo: config.channel.repo, prompt },
+      {
+        channelId: event.channelId,
+        repo: config.channel.repo,
+        prompt,
+        ...(proposeMemory ? { proposeMemory } : {}),
+      },
       { channelId: event.channelId, threadTs: replyThreadTs(event) },
       reaction,
     )
