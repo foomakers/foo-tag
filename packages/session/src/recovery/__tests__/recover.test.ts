@@ -22,7 +22,7 @@ function harness(runs: RecoverableRun[], ops: Ops = {}) {
     },
     preserveInputs: (jobId, ids) => {
       log.push('inputs')
-      preserved[jobId] = ids
+      preserved[jobId] = [...(preserved[jobId] ?? []), ...ids]
     },
     startRun: run => {
       started.push(run)
@@ -171,5 +171,19 @@ describe('recoverOnStartup crash-boundary matrix', () => {
     const result = await recoverOnStartup(h.deps)
     expect(result.replayed).toEqual(['a'])
     expect(result.skipped).toEqual(['b'])
+    expect(h.preserved.j).toEqual(['a-in1', 'a-in2', 'b-in1', 'b-in2'])
+    expect(h.started.map(r => r.runId)).toEqual(['a'])
+  })
+
+  it('skipped run with external writes: inputs preserved, blocked + reported, never replayed', async () => {
+    const h = harness([run('a', 'j'), run('b', 'j')], { b: [{ status: 'verified' }] })
+    const result = await recoverOnStartup(h.deps)
+    expect(h.preserved.j).toEqual(['a-in1', 'a-in2', 'b-in1', 'b-in2'])
+    expect(result.replayed).toEqual(['a'])
+    expect(result.skipped).toEqual(['b'])
+    expect(result.blocked.map(b => b.runId)).toEqual(['b'])
+    expect(h.blocks.map(b => b.runId)).toEqual(['b'])
+    expect(h.notified[0]?.map(b => b.runId)).toEqual(['b'])
+    expect(h.started.map(r => r.runId)).toEqual(['a'])
   })
 })
