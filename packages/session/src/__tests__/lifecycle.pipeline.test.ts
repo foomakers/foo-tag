@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
@@ -113,7 +113,7 @@ function setup(
       deps,
       makeMentionEvent({ userId, ts, eventId: `El-${++seq}`, text: `<@U_BOT> ${text}` }),
     )
-  return { provider, jobs, publisher, anthropic, confirms, log, say }
+  return { provider, jobs, publisher, anthropic, confirms, log, say, execution }
 }
 
 const last = (p: FakeSlackPublisher) => p.replies.at(-1)?.text
@@ -130,6 +130,18 @@ describe('lifecycle commands through handleMention', () => {
     expect(t.anthropic.prompts).toEqual([])
     expect(t.jobs.get('1.1')?.blocks).toEqual([])
     expect(t.publisher.replies.map(r => r.text).join('\n')).toMatch(/Stopped and saved/)
+  })
+
+  it('redo after reopen keeps the generation on the job and the capability (F8)', async () => {
+    const t = setup()
+    const issued: number[] = []
+    const issue = t.execution.issue.bind(t.execution)
+    t.execution.issue = (c, g) => (issued.push(c.generation), issue(c, g))
+    t.jobs.set('10.1', job({ generation: 3 }))
+    await t.say('redo: x', '10.1')
+    await vi.waitFor(() => expect(issued.length).toBe(1))
+    expect(t.jobs.get('10.1')?.generation).toBe(3)
+    expect(issued).toEqual([3])
   })
 
   it('redo with empty text starts with no input', async () => {
