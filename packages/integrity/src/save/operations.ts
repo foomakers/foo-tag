@@ -19,6 +19,20 @@ export function recordOperation(db: Db, row: OperationRow): number {
   return Number(result.lastInsertRowid)
 }
 
+/** Settle a previously recorded operation (e.g. an `uncertain` save) to its outcome. */
+export function resolveOperation(
+  db: Db,
+  id: number,
+  status: Exclude<OperationStatus, 'uncertain'>,
+  detail?: string,
+): void {
+  db.prepare(`UPDATE operations SET status = ?, detail = ? WHERE id = ?`).run(
+    status,
+    detail ?? null,
+    id,
+  )
+}
+
 /** Write state of a run, as recovery needs it. `uncertain` counts as possibly-written. */
 export interface RunOperations {
   readonly rows: readonly OperationRow[]
