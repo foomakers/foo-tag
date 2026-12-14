@@ -69,7 +69,7 @@ import {
 import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
-import { closeClick, lifecycleDeps } from './lifecycle.js'
+import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, type SkillRuntime } from './skills.js'
@@ -230,7 +230,10 @@ type Stores = { db: Db; trackers: ReturnType<typeof trackerRouting> }
 function slackHooks(
   stores: Stores,
   mentionDeps: ReturnType<typeof mentionBase>,
-  jobControl: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist'>,
+  jobControl: Pick<
+    ReturnType<typeof wireJobControl>,
+    'pending' | 'jobs' | 'commandAllowlist' | 'provider'
+  >,
   publisher: () => QuestionPublisher & SlackPublisher,
 ) {
   const { pending } = jobControl
@@ -269,11 +272,12 @@ function questionBroker(
     pending,
     jobs,
     commandAllowlist,
-  }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist'>,
+    provider,
+  }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist' | 'provider'>,
   { publisher, logger }: { publisher: () => QuestionPublisher & SlackPublisher; logger: Logger },
 ) {
   const close = closeClick({
-    db,
+    save: archivingSave(db, provider, objectStoreFromEnv()),
     jobs,
     commandAllowlist,
     publish: (q, text) =>

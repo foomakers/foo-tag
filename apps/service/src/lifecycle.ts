@@ -29,6 +29,16 @@ const verifiedSave =
       ? { verified: true }
       : { verified: false, reason: 'no verified save of the job output' }
 
+/** A stopped run never publishes a completed result: archive what it produced before the save. */
+export const archivingSave =
+  (db: Db, provider: Pick<SandboxProvider, 'result'>, store: ObjectStore): LifecycleDeps['save'] =>
+  async job => {
+    const saved = await verifiedSave(db)(job)
+    if (saved.verified || job.jobId === undefined) return saved
+    const { output } = await provider.result(job.jobId)
+    return archiveRun(db, { runId: job.jobId, output, workspace: [] }, { store })
+  }
+
 /** Verified save for `redo`/`close`, and the `close` confirmation button (a bound, expiring question). */
 export function lifecycleDeps(
   db: Db,
@@ -37,15 +47,8 @@ export function lifecycleDeps(
   store: ObjectStore = objectStoreFromEnv(),
 ): LifecycleDeps {
   runIntegrityMigrations(db)
-  const verified = verifiedSave(db)
   return {
-    // A stopped run never publishes a completed result: archive what it produced before the save.
-    save: async job => {
-      const saved = await verified(job)
-      if (saved.verified || job.jobId === undefined) return saved
-      const { output } = await provider.result(job.jobId)
-      return archiveRun(db, { runId: job.jobId, output, workspace: [] }, { store })
-    },
+    save: archivingSave(db, provider, store),
     confirmClose: async input => {
       await broker().raise({
         ...input,
@@ -62,8 +65,8 @@ export function lifecycleDeps(
  * at click time, and the archive follows a verified save only.
  */
 export function closeClick(o: {
-  db: Db
   jobs: Jobs
+  save: LifecycleDeps['save']
   commandAllowlist: readonly string[]
   publish: (q: Question, text: string) => Promise<void>
   onError: (error: unknown) => void
@@ -77,7 +80,7 @@ export function closeClick(o: {
           await archiveThread(
             {
               jobs: o.jobs,
-              save: verifiedSave(o.db),
+              save: o.save,
               publish: text => o.publish(q, text),
             },
             q.threadTs,

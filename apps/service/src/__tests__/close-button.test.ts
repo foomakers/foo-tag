@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { openDb } from '@learnn/shared'
-import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
+import { InMemoryObjectStore, runIntegrityMigrations, saveRun } from '@learnn/integrity'
 import { SqliteQuestions, type Question } from '@learnn/collaboration'
 import { QuestionBroker, type JobState } from '@learnn/session'
 import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
 import { FakeQuestionPublisher } from '@learnn/slack/test-utils'
-import { closeClick, lifecycleDeps } from '../lifecycle.js'
+import type { SandboxProvider } from '@learnn/execution'
+import { archivingSave, closeClick, lifecycleDeps } from '../lifecycle.js'
 
 const unused = async (): Promise<never> => {
   throw new Error('unused')
@@ -29,11 +30,13 @@ describe('close confirmation button', () => {
   let handled: Promise<void>[]
   let slack: FakeQuestionPublisher
   let broker: QuestionBroker
+  let result: SandboxProvider['result']
 
   beforeEach(() => {
     db = openDb(':memory:')
     runIntegrityMigrations(db)
     now = 100
+    result = async () => ({ jobId: 'job-1', status: 'stopped' as const, output: 'partial' })
     allowlist = ['U_REQ']
     jobs = new Map([['1.0', job]])
     said = []
@@ -41,9 +44,9 @@ describe('close confirmation button', () => {
     handled = []
     slack = new FakeQuestionPublisher()
     const close = closeClick({
-      db,
       jobs: { get: t => jobs.get(t) ?? null, set: (t, j) => void jobs.set(t, j) },
       commandAllowlist: allowlist,
+      save: archivingSave(db, { result: (...a) => result(...a) }, new InMemoryObjectStore()),
       onError: e => void logged.push(e),
       publish: async (_q: Question, text) => void said.push(text),
     })
@@ -80,6 +83,15 @@ describe('close confirmation button', () => {
     await Promise.all(handled)
   }
 
+  it('a stopped run is archived by the click, then closed (F9)', async () => {
+    jobs.set('1.0', { ...job, status: 'open' })
+    const id = await issue()
+    await click('U_REQ', id, 'Close job')
+    expect(jobs.get('1.0')?.status).toBe('closed')
+    const saved = db.prepare('SELECT verified FROM manifests WHERE run_id = ?').get('job-1')
+    expect(saved).toEqual({ verified: 1 })
+  })
+
   it('issuing the button archives nothing', async () => {
     await issue()
     expect(slack.posts[0]?.options).toEqual(['Close job', 'Cancel'])
@@ -97,6 +109,7 @@ describe('close confirmation button', () => {
   })
 
   it('no verified save of the job output: stays open, never says closed', async () => {
+    result = unused
     const id = await issue()
     await click('U_REQ', id, 'Close job')
     expect(jobs.get('1.0')?.status).toBe('done')
