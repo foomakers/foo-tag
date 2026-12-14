@@ -203,3 +203,28 @@ export function presentJobClosed(): string {
 export function presentUnauthorizedCommand(): string {
   return `You're not authorized to run that command in this channel.`
 }
+
+/** A run blocked by crash recovery, with the external writes already performed. */
+export interface RecoveryBlockView {
+  readonly runId: string
+  readonly writes: readonly {
+    readonly type: string
+    readonly status: string
+    readonly detail?: string
+  }[]
+}
+
+/** Post-recovery message: per blocked run, the writes already done (empty-safe). */
+export function presentRecoveryBlocks(blocks: readonly RecoveryBlockView[]): string {
+  if (blocks.length === 0) return ''
+  const lines = blocks.flatMap(block => [
+    `• Run ${block.runId}: automatic replay blocked.`,
+    ...(block.writes.length === 0
+      ? ['  (no write details available)']
+      : block.writes.map(
+          write =>
+            `  - ${write.type} (${write.status})${write.detail === undefined ? '' : `: ${write.detail}`}`,
+        )),
+  ])
+  return `After a restart I blocked ${blocks.length} run(s) that had already written externally. Writes already done:\n${lines.join('\n')}\nCheck them, then unblock to decide.`
+}
