@@ -9,6 +9,8 @@ import {
   type StartJobRequest,
 } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
+import type { PilotActivity } from './metrics/activity.js'
+import type { SessionTimings } from './metrics/latency.js'
 import type { PendingInputs } from '@learnn/collaboration'
 import { deliverInput, inputsForRun, previousQueueId } from './next-run-input.js'
 import {
@@ -26,8 +28,17 @@ export interface RunIssuer extends RunCapabilityStore {
   issue(capability: RunCapability, grants?: readonly string[]): void
 }
 
+/** Pilot KPI producers for one run: `startedMs` is when the run was requested. */
+export interface RunMetrics {
+  readonly startedMs: number
+  readonly timings?: SessionTimings | undefined
+  readonly activity?: PilotActivity | undefined
+  readonly skill?: { readonly repo: string; readonly name: string }
+}
+
 export interface RunContext {
   readonly threadTs: string
+  readonly metrics?: RunMetrics
   readonly jobs?: JobStore
   readonly pending?: PendingInputs
   readonly execution?: RunIssuer
@@ -210,6 +221,43 @@ export async function sendRunInput(
   return true
 }
 
+/** Capture first-ready and first-visible-output latency, and skill use, once per run. */
+function runObserver(metrics: RunMetrics | undefined, jobId: string) {
+  let ready = false
+  let progress = false
+  return {
+    started() {
+      if (!metrics || ready) return
+      ready = true
+      metrics.timings?.capture(jobId, 'ready', metrics.startedMs)
+      if (metrics.skill) metrics.activity?.useSkill(metrics.skill.repo, metrics.skill.name)
+    },
+    finished(status: string) {
+      if (status === 'completed') metrics?.activity?.completeJob(jobId)
+    },
+    /** Called once the consumer has shown the output. */
+    shown(text: string) {
+      if (!metrics || progress || !text || metrics.skill) return
+      progress = true
+      metrics.timings?.capture(jobId, 'progress', metrics.startedMs)
+    },
+  }
+}
+
+/** Forwards one provider event; true once the run has ended. */
+async function relayEvent(
+  event: { type: string; text?: string },
+  forward: (text: string) => Promise<void>,
+  observe: ReturnType<typeof runObserver>,
+): Promise<boolean> {
+  if (event.type === 'started') observe.started()
+  if (event.type === 'output' && event.text !== undefined) {
+    await forward(event.text)
+    observe.shown(event.text)
+  }
+  return event.type === 'completed' || event.type === 'stopped'
+}
+
 /** A disconnected stream is not evidence that the remote session stopped. */
 export async function watchSandboxRun(
   provider: SandboxProvider,
@@ -229,12 +277,13 @@ export async function watchSandboxRun(
       throw error
     }
   }
+  const observe = runObserver(ctx.metrics, jobId)
   try {
     for await (const event of provider.events(jobId)) {
-      if (event.type === 'output') await forward(event.text)
-      if (event.type === 'completed' || event.type === 'stopped') break
+      if (await relayEvent(event, forward, observe)) break
     }
     result = await provider.result(jobId)
+    observe.finished(result.status)
   } finally {
     const close = !consumerFailed && (!result || result.disconnected)
     finished = await finishSandboxRun(ctx, jobId, close ? provider : undefined)

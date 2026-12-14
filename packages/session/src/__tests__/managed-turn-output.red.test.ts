@@ -40,5 +40,5 @@ it('event-consumers returns completed with ABC through the sandbox skill executo
       input: '',
       grants: { connectors: [], levels: [] },
     }),
-  ).toEqual({ status: 'completed', output: 'ABC' })
+  ).toMatchObject({ status: 'completed', output: 'ABC' })
 })

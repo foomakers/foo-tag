@@ -17,6 +17,8 @@ import {
   type ProgressTarget,
 } from '@learnn/collaboration'
 import type { BudgetBlock } from './budget/index.js'
+import type { PilotActivity } from './metrics/activity.js'
+import type { SessionTimings } from './metrics/latency.js'
 import type { JobStore } from './pipeline.js'
 import {
   canStartRun,
@@ -45,6 +47,9 @@ export interface SandboxConversationDeps {
   readonly pending?: PendingInputs
   /** Issues the started run's capability so a later `stop` can revoke it. */
   readonly execution?: RunIssuer
+  readonly requestedMs?: number
+  readonly timings?: SessionTimings
+  readonly activity?: PilotActivity
 }
 
 /** Outcome of posting a thread message to a session as a session event. */
@@ -103,7 +108,9 @@ async function streamToProgress(
 ): Promise<void> {
   let output = ''
   const { threadTs } = target
-  const result = await watchSandboxRun(deps.provider, { ...deps, threadTs }, jobId, async text => {
+  const metrics = { startedMs: requestStart(deps), timings: deps.timings, activity: deps.activity }
+  const ctx = { ...deps, threadTs, metrics }
+  const result = await watchSandboxRun(deps.provider, ctx, jobId, async text => {
     if (text === '') return
     output += text
     // Both Slack fields keep the tail when they truncate long previews.
@@ -117,6 +124,10 @@ async function streamToProgress(
   } else if (deps.publishCompleted) {
     await deps.publishCompleted(result, target, progress)
   }
+}
+
+function requestStart(deps: SandboxConversationDeps): number {
+  return deps.requestedMs ?? deps.timings?.now() ?? Date.now()
 }
 
 function resolveProvider(source: SandboxConversationDeps['provider'], channelId: string) {

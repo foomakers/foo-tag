@@ -20,6 +20,7 @@ import {
   restoreRefusals,
   SandboxSkillExecutor,
   startSkillAdmission,
+  type SkillCommandDeps,
   type SkillExecutor,
 } from '@learnn/session'
 import {
@@ -35,6 +36,7 @@ export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
   skills: SkillSet | (() => Promise<SkillSet>)
   executor: SkillExecutor
+  publishSkill?: SkillCommandDeps['publishSkill']
 }
 
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
@@ -127,7 +129,12 @@ async function knownSkills(
 }
 
 export async function startCommands(
-  deps: { config: AppConfig; db: Db; publisher: SlackPublisher; logger: Logger },
+  deps: {
+    config: AppConfig
+    db: Db
+    publisher: SlackPublisher
+    logger: Logger
+  } & Pick<SkillCommandDeps, 'timings' | 'activity'>,
   runtime?: SkillRuntime,
 ) {
   const { config, db } = deps
@@ -140,7 +147,7 @@ export async function startCommands(
       return { tracker }
     }
   }
-  const { skills, executor } = runtime ?? (await repositoryRuntime(config, db))
+  const { skills, executor, publishSkill } = runtime ?? (await repositoryRuntime(config, db))
   const { known, load } = await knownSkills(skills, readQueuedJobs(db, true))
   const admission = startSkillAdmission({
     ...deps,
@@ -148,8 +155,12 @@ export async function startCommands(
     tracker,
     skills: known,
     executor,
+    ...(publishSkill && { publishSkill }),
     limits: config.admission,
     botName: config.slack.botName,
   })
-  return { tracker, commands: { skills: load, executor, admission } }
+  return {
+    tracker,
+    commands: { skills: load, executor, admission, ...(publishSkill && { publishSkill }) },
+  }
 }

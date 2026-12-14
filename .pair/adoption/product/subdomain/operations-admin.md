@@ -10,6 +10,7 @@ Let an operator initialize, inspect, diagnose and recover the service.
 
 - `agent init / status / doctor / unblock / restore`
 - Structured logs with redaction; passive metrics in `agent status`
+- Pilot volume, triage rate, collaborative refinements and p95 latencies follow the [pilot measurement convention](../../decision-log/2026-12-11-pilot-kpi-evidence.md).
 
 **Strategic Importance:**
 Operational necessity; active monitoring is v2.

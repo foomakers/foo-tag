@@ -19,6 +19,9 @@ import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { Admission, hostResources } from '../admission.js'
+import { refinementTarget } from './refinement.js'
+import type { PilotActivity } from '../metrics/activity.js'
+import type { SessionTimings } from '../metrics/latency.js'
 import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
 import { previousQueueId, queueKey } from '../next-run-input.js'
 import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
@@ -56,14 +59,19 @@ export interface SkillRunInvocation {
   readonly channelId: string
   readonly repo: string
   readonly skill: string
+  readonly manifestPath?: string
   readonly input: string
   /** Claim the current argument at handoff. False withdraws the invocation. */
   readonly consumeInput?: () => string | false
   readonly grants: SkillGrants
 }
 
+/** Run scope plus the pilot KPI producers; every field is optional for a bare executor call. */
+export type SkillRunContext = Partial<RunContext> & SkillMetrics
+
 /** The outcome of a skill run, reported in the thread. */
 export interface SkillRunResult {
+  readonly jobId?: string
   readonly status: 'completed' | 'stopped' | 'failed'
   readonly output: string
   readonly reason?: 'open_failed'
@@ -77,7 +85,7 @@ export interface SkillExecutor {
   /** Acknowledge an opened job (`started`) before delivering input or performing writes. */
   run(
     invocation: SkillRunInvocation,
-    ctx?: RunContext,
+    ctx?: SkillRunContext,
     started?: () => Promise<void>,
   ): Promise<SkillRunResult>
 }
@@ -88,6 +96,11 @@ export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput'
 }
 
 export interface SkillCommandContext extends RunContext {
+  readonly teamId?: string
+  /** The mention being handled, for pilot KPIs. */
+  readonly eventId?: string
+  /** When the mention arrived; repository preparation counts toward the ready sample. */
+  readonly requestedMs?: number
   readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
   readonly repo: string
@@ -96,7 +109,22 @@ export interface SkillCommandContext extends RunContext {
   readonly consumeInput?: () => string | false
 }
 
-export interface SkillCommandDeps {
+export interface SkillMetrics {
+  readonly requestedMs?: number | undefined
+  readonly timings?: SessionTimings | undefined
+  readonly activity?: PilotActivity | undefined
+}
+
+export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activity'> {
+  /** Publishes a completed run's result itself; absent means the output is posted as the answer. */
+  readonly publishSkill?:
+    | ((
+        ctx: SkillCommandContext,
+        invocation: SkillRunInvocation,
+        jobId: string,
+        output: string,
+      ) => Promise<void>)
+    | undefined
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet | (() => Promise<SkillSet>)
   readonly admission: Admission<SkillJob>
@@ -112,7 +140,8 @@ export interface SkillCommandDeps {
   readonly connectors?: { readonly state: ConnectorStateStore; readonly queue: WorkQueue }
 }
 
-interface SkillRunner {
+interface SkillRunner extends Pick<SkillMetrics, 'timings' | 'activity'> {
+  readonly publishSkill?: SkillCommandDeps['publishSkill']
   readonly logger?: Logger
   readonly executor: SkillExecutor
   readonly publisher: Pick<SlackPublisher, 'publishInThread'>
@@ -238,7 +267,7 @@ export async function handleSkillCommand(
   }
   const load = () => (typeof deps.skills === 'function' ? deps.skills() : deps.skills)
   if (command.kind === 'list') {
-    await post(deps, ctx, listText(await load()))
+    await postList(deps, ctx, await load())
     return true
   }
 
@@ -272,6 +301,11 @@ export async function handleSkillCommand(
 
   await runSkill(deps, ctx, skill, command.input)
   return true
+}
+
+async function postList(deps: SkillCommandDeps, ctx: SkillCommandContext, set: SkillSet) {
+  await post(deps, ctx, listText(set))
+  if (!set.unavailable && ctx.eventId) deps.activity?.answered(ctx.eventId)
 }
 
 const blockedRun = 'This job is blocked or already running. No skill was started.'
@@ -308,6 +342,7 @@ function runRequest(
   ctx: SkillCommandContext,
   skill: {
     name: string
+    path: string
     frontmatter: { connectors: readonly string[]; levels: readonly string[] }
   },
   input: string,
@@ -317,6 +352,7 @@ function runRequest(
     ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
     repo: ctx.repo,
     skill: skill.name,
+    manifestPath: skill.path,
     input,
     ...(ctx.consumeInput && { consumeInput: ctx.consumeInput }),
     grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
@@ -350,7 +386,15 @@ async function submitSkillJob(
   request: SkillRunInvocation,
 ): Promise<void> {
   const { channelId, repo, skill, input, grants } = request
-  const job: SkillJob = { channelId, repo, skill, input, grants, threadTs: ctx.threadTs }
+  const job: SkillJob = {
+    channelId,
+    repo,
+    skill,
+    input,
+    grants,
+    threadTs: ctx.threadTs,
+    ...(request.manifestPath && { manifestPath: request.manifestPath }),
+  }
   const ref = randomUUID()
   liveRuns.set(ref, { ctx, request, publisher: deps.publisher })
   const outcome = deps.admission.submit({ ref, kind: 'skill', payload: job })
@@ -379,7 +423,11 @@ export async function runSkillJob(
   const invocation = live?.request ?? persisted
   const execute = async () => {
     try {
-      return await deps.executor.run(invocation, ctx, lifecycle?.started)
+      return await deps.executor.run(
+        invocation,
+        { ...ctx, timings: deps.timings, activity: deps.activity },
+        lifecycle?.started,
+      )
     } finally {
       // A definitive failure or a completed executor also ends the claim.
       await lifecycle?.started?.()
@@ -396,16 +444,19 @@ export async function runSkillJob(
     deps.logger?.warn({ err: notice.reason, threadTs }, 'queued start notice failed')
   }
   if (result.status === 'rejected') return post(out, ctx, presentError(deps.botName))
-  await postResult(out, ctx, result.value)
+  await postResult(out, ctx, invocation, result.value)
 }
 async function postResult(
   deps: SkillRunner,
   ctx: SkillCommandContext,
+  invocation: SkillRunInvocation,
   result: SkillRunResult,
 ): Promise<void> {
   const { status, output } = result
   if (status === 'stopped') return
   if (status === 'failed') return post(deps, ctx, skillFailure(ctx, result, deps.botName))
+  if (deps.publishSkill && result.jobId)
+    return deps.publishSkill(ctx, invocation, result.jobId, output)
   await post(deps, ctx, output.trim() === '' ? presentError(deps.botName) : presentAnswer(output))
 }
 /** Check the live connector state for fresh and queued commands. */
@@ -532,7 +583,19 @@ async function post(
 
 /** Default skill-invocation prompt handed to the executor. */
 function defaultSkillPrompt(invocation: SkillRunInvocation): string {
-  return `Run the repository skill "${invocation.skill}".`
+  const task = `Run the repository skill "${invocation.skill}".`
+  if (!refinementTarget(invocation)) return task
+  return (
+    task +
+    ' Propose the complete issue body as JSON with string fields "refinedBody" and "summary". Do not write to the tracker yourself.'
+  )
+}
+
+function runContext(invocation: SkillRunInvocation, ctx?: SkillRunContext): RunContext {
+  const { requestedMs, timings, activity, ...rest } = ctx ?? {}
+  const startedMs = requestedMs ?? timings?.now() ?? Date.now()
+  const skill = { repo: invocation.repo, name: invocation.skill }
+  return { threadTs: '', ...rest, metrics: { startedMs, timings, activity, skill } }
 }
 
 /**
@@ -549,10 +612,10 @@ export class SandboxSkillExecutor implements SkillExecutor {
 
   async run(
     invocation: SkillRunInvocation,
-    ctx?: RunContext,
+    ctx?: SkillRunContext,
     started?: () => Promise<void>,
   ): Promise<SkillRunResult> {
-    const context = ctx ?? { threadTs: '' }
+    const context = runContext(invocation, ctx)
     if (!canStartRun(context)) return { status: 'failed', output: '' }
     const grants = invocation.grants.connectors.flatMap(connector =>
       invocation.grants.levels.map(level => `${connector}:${level}`),
@@ -580,7 +643,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
     if (job.status === 'withdrawn') return { status: 'stopped', output: '' }
     if (job.status !== 'started') return { status: job.status, output: '' }
     const result = await watchSandboxRun(this.provider, context, job.jobId)
-    return { status: result.status, output: result.output }
+    return { jobId: job.jobId, status: result.status, output: result.output }
   }
 
   /** The provider, recording the opened job and whether its last stop failed. */

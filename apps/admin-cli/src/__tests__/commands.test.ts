@@ -283,6 +283,14 @@ describe('agent status', () => {
         'uncertain operations: 1',
         'budget consumed: $3.75',
         'last backup age: 30 min',
+        'Pilot KPIs',
+        'Jobs completed: 0 (target >=15)',
+        'Distinct repository skills: 0 (target >=3)',
+        'Triage rate: n=0 (target >=30%)',
+        'Collaborative refinements: 0 (target >=5)',
+        'First reaction p95: n=0 (target <=3 s)',
+        'First progress p95: n=0 (target <=15 s)',
+        'Job-start-ready p95: n=0 (target <=60 s)',
       ].join('\n'),
     )
   })

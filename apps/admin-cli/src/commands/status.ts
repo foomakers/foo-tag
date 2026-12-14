@@ -1,3 +1,4 @@
+import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
 import { readConnectorStates } from '@learnn/connectors'
 import { readQueueDepth } from '@learnn/collaboration'
 import { readLastBackupAgeMs, readUncertainOperations } from '@learnn/integrity'
@@ -40,7 +41,7 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
   const { value: config, check } = bootstrapConfig(deps.env)
   if (!config) return { output: renderChecks([check]), code: 1 }
   const { value: db, check: dbCheck } = bootstrapDb(config.dbPath)
-  if (!db) return { output: renderChecks([dbCheck]), code: 1 }
+  if (!db) return { output: [renderChecks([dbCheck]), KPI_UNAVAILABLE].join('\n'), code: 1 }
   try {
     const { runs, active, queued } = db.transaction(() => ({
       runs: readRunCounts(db),
@@ -65,6 +66,7 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
       ...budgetLines(db, deps.now),
       line('last backup age', readLastBackupAgeMs(db, deps.now), age),
       ...connLines,
+      renderPilotKpis(db),
     ].join('\n')
     return { output, code: 0 }
   } finally {

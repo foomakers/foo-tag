@@ -13,7 +13,7 @@ const USAGE = `usage: agent <command>
 
 commands:
   init     validate Slack, binding, connectors, storage and sandbox config
-  status   print queue, runs, uncertain operations, budget and backup age
+  status   print queue, runs, uncertain operations, budget, backup age and pilot KPIs
   budget   set-limit, set-tariff or show [model] in micro-dollars
   doctor   run non-destructive checks; non-zero exit on any failure
   ${GRANT_USAGE}`
@@ -25,7 +25,7 @@ export async function run(argv: readonly string[], deps: Deps): Promise<CommandR
     case 'init':
       return init(deps)
     case 'status':
-      return status(deps)
+      return argv.length === 1 ? status(deps) : { output: USAGE, code: 2 }
     case 'budget':
       return budget(args, deps)
     case 'doctor':

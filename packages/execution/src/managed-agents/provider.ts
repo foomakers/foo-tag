@@ -79,10 +79,13 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const session = await this.deps.sdk.openSession(definition)
     const stream = new AbortController()
     const { sdk } = this.deps
+    const prompt = request.initialInput
+      ? [request.prompt, request.initialInput].join('\n\n')
+      : request.prompt
     let events: AsyncIterable<ManagedAgentsEvent>
     try {
       events = sdk.startTurn
-        ? await sdk.startTurn(session.sessionId, request.prompt, stream.signal)
+        ? await sdk.startTurn(session.sessionId, prompt, stream.signal)
         : sdk.events(session.sessionId)
     } catch (error) {
       stream.abort()
@@ -103,7 +106,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     }
     this.jobs.set(session.sessionId, state)
     void this.pump(session.sessionId, state, events, request.proposeMemory)
-    return { jobId: session.sessionId }
+    return {
+      jobId: session.sessionId,
+      ...(sdk.startTurn && request.initialInput && { initialInputSent: true }),
+    }
   }
 
   async sendInput(jobId: string, input: string): Promise<void> {

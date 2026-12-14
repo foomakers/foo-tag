@@ -1,3 +1,4 @@
+import { QUEUED_PARTICIPANTS_SCHEMA } from './participants.js'
 import type { Db } from '@learnn/shared'
 import {
   newerEdit,
@@ -19,15 +20,15 @@ type PendingRow = {
   bot_user_id: string | null
 }
 
-type Origin =
-  | { inputId: number }
-  | {
-      channelId: string
-      messageTs: string
-      teamId?: string
-      threadTs?: string
-      userId?: string
-    }
+type MessageOrigin = Partial<{
+  channelId: string
+  messageTs: string
+  teamId: string
+  threadTs: string
+  userId: string
+}>
+
+type Origin = { inputId: number } | (MessageOrigin & { channelId: string; messageTs: string })
 
 /**
  * Per-job FIFO of thread inputs posted while a run was active. Collaboration
@@ -93,7 +94,9 @@ function messageKey(channelId: string, messageTs: string, change?: MessageKey) {
 
 /** Durable SQLite-backed {@link PendingInputs}; order is the autoincrement `seq`. */
 export class SqlitePendingInputs implements PendingInputs {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db) {
+    db.exec(QUEUED_PARTICIPANTS_SCHEMA)
+  }
 
   append(jobId: string, text: string, origin?: Origin, botUserId?: string): void {
     const botId = botUserId ?? null
@@ -105,7 +108,11 @@ export class SqlitePendingInputs implements PendingInputs {
         .run(jobId, origin.inputId, botId)
       return
     }
-    const { channelId, messageTs, teamId, threadTs, userId } = origin ?? {}
+    this.appendMessage(jobId, text, origin ?? {}, botId)
+    this.recordParticipant(origin ?? {})
+  }
+
+  private appendMessage(jobId: string, text: string, origin: MessageOrigin, botId: string | null) {
     this.db
       .prepare(
         `INSERT INTO pending_inputs (job_id, text, channel_id, message_ts, team_id, thread_ts, author_id, bot_user_id)
@@ -114,13 +121,27 @@ export class SqlitePendingInputs implements PendingInputs {
       .run(
         jobId,
         text,
-        channelId ?? null,
-        messageTs ?? null,
-        teamId ?? null,
-        threadTs ?? null,
-        userId ?? null,
+        origin.channelId ?? null,
+        origin.messageTs ?? null,
+        origin.teamId ?? null,
+        origin.threadTs ?? null,
+        origin.userId ?? null,
         botId,
       )
+  }
+
+  private recordParticipant({ teamId, channelId, threadTs, userId }: MessageOrigin) {
+    if (!teamId || !channelId || !threadTs || !userId) return
+    try {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO queued_participants
+          (team_id, channel_id, thread_ts, author_id) VALUES (?, ?, ?, ?)`,
+        )
+        .run(teamId, channelId, threadTs, userId)
+    } catch {
+      // Participant telemetry is optional. The queued input must survive its failure.
+    }
   }
 
   takeNext(conversation: ConversationKey): InputCandidate | undefined {
