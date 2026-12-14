@@ -24,6 +24,7 @@ describe('selectBacklogApi', () => {
     }) as unknown as typeof globalThis.fetch
     const api = selectBacklogApi(
       { tracker: 'linear', github: { token: 'ghp' }, linear: { token: 'lin_1', teamKey: 'ENG' } },
+      'none',
       fetch,
     )
     expect(api).toBeInstanceOf(LinearBacklogApi)

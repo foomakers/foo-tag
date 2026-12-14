@@ -20,6 +20,7 @@ import {
 import {
   ConnectorError,
   ConnectorStateStore,
+  readDeclaredTracker,
   probeAndResume,
   withRetry,
   type ConnectorRead,
@@ -529,7 +530,8 @@ export async function main(
   const trackers = trackerRouting(db, () => slack.publisher)
   const wiring = jobWiring(config, logger, { db, trackers }, () => slack.publisher)
   const { commands: shared, ...jobControl } = wiring.jobControl
-  const strictApi = strict(selectBacklogApi(config))
+  // The repo declaration (#43) picks the connector; a contradicting env fails fast at start.
+  const strictApi = strict(selectBacklogApi(config, readDeclaredTracker(process.cwd())))
   const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
