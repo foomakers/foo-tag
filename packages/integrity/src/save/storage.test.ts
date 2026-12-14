@@ -26,6 +26,24 @@ describe('createS3ObjectStore', () => {
     )
   })
 
+  it('signs with the SigV4 signature of an independent computation', async () => {
+    let auth = ''
+    const store = createS3ObjectStore({
+      endpoint: 'http://127.0.0.1:9000',
+      bucket: 'learnn',
+      accessKeyId: 'AK',
+      secretAccessKey: 'SK',
+      now: () => new Date('2026-01-02T03:04:05.000Z'),
+      fetch: async (_url, init) => {
+        auth = (init?.headers as Record<string, string>)['authorization'] ?? ''
+        return new Response('', { status: 200 })
+      },
+    })
+    await store.put('run-1/files/a b.txt', 'x')
+    // Fixed vector computed outside this codebase (python hmac/hashlib, SigV4 spec).
+    expect(auth).toContain('Signature=f9e63873fef9bddc8939cbaba0941ab7c85ebca4e32ab6a81397daf6a97cbd4c')
+  })
+
   it('throws on a server error', async () => {
     const store = createS3ObjectStore({
       endpoint: 'http://h',
