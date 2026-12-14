@@ -24,6 +24,31 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    `LEARNN_BUILD_CMD` let you wire the host process manager (e.g. `launchctl`). Defaults target the
    `@learnn/service` package scripts.
 
+### Pilot configuration (required before first deploy)
+
+Add these keys to the host `.env`. The service reads them at start-up.
+
+| Key | Required | Effect when unset |
+| --- | --- | --- |
+| `LEARNN_TAG_ALLOWLIST` | Yes | Comma-separated Slack user ids (`U…`/`W…`) allowed to mention the bot. |
+| `LEARNN_TAG_ADMINS` | Yes | Comma-separated Slack user ids seeded as allowlist admins. |
+| `ANTHROPIC_AGENT_ID` | `managed-agents` | Managed Agents sessions cannot start; the mention gets an open-failure notice. |
+| `ANTHROPIC_ENVIRONMENT_ID` | `managed-agents` | Same as above. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | Private repositories | `authorization_token` is omitted from the session repository mount, so only public repositories clone. A private checkout fails closed and publishes nothing. Use a read-only, repository-scoped token. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | Issue refinement | Refinements are not written to GitHub. The token stays on the host and never enters a sandbox. |
+
+- **Deny by default.** With `LEARNN_TAG_ALLOWLIST` and `LEARNN_TAG_ADMINS` both unset, every
+  mention is refused after deploy, including Q&A and `status`. Set at least one admin before
+  restarting the service.
+- **Seed once.** The two lists seed the channel's allowlist on the first start with a non-empty
+  value. Later edits to the env keys do not change an already seeded channel. A policy read failure
+  also denies.
+- **Distinct secrets.** `ANTHROPIC_GITHUB_READ_TOKEN` must differ from `GITHUB_TOKEN`,
+  `GITHUB_ISSUES_WRITE_TOKEN` and the Anthropic and Slack secrets. If it matches one, the service
+  ignores it and treats the read token as unset.
+- **Migrations.** The first start with this release creates the allowlist, external operations and
+  integrity tables in the SQLite database. Back up (or confirm the Litestream replica) before deploy.
+
 ## 2. Release (cut a version)
 
 From a clean `main`:
