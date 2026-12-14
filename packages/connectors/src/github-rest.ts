@@ -65,22 +65,6 @@ export class RestGitHubReadApi implements GitHubReadApi {
     return { ok: true, value: sha }
   }
 
-  /** List regular files at one immutable revision. Never follow symlinks or accept partial trees. */
-  async listFiles(repo: RepoRef, commit: string): Promise<ConnectorRead<string[]>> {
-    type Entry = { path: string; mode: string; type: string }
-    const result = await this.get<{ tree: Entry[]; truncated: boolean }>(
-      'listFiles',
-      `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/git/trees/${encodeURIComponent(commit)}?recursive=1`,
-    )
-    if (!result.ok) return result
-    const { tree, truncated } = result.value
-    if (truncated || !Array.isArray(tree)) return { ok: false, reason: 'unavailable' }
-    return {
-      ok: true,
-      value: tree.filter(e => e.type === 'blob' && /^100(644|755)$/.test(e.mode)).map(e => e.path),
-    }
-  }
-
   async readFile(repo: RepoRef, path: string, ref?: string): Promise<ConnectorRead<string>> {
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : ''
     const result = await this.get<{ content?: string; encoding?: string }>(

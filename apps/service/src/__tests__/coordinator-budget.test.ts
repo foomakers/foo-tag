@@ -72,7 +72,6 @@ async function setup(
         ? Response.json({ id: model, max_input_tokens: ceiling })
         : Response.json({}, { status: 503 })
     if (path.endsWith('/commits/HEAD')) return Response.json({ sha: 'a'.repeat(40) })
-    if (path.includes('/git/trees/')) return Response.json({ truncated: false, tree: [] })
     if (path !== count && path !== generate) return Response.json({}, { status: 400 })
     const body = await request.json()
     bodies.push(body)

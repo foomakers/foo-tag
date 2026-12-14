@@ -79,9 +79,6 @@ beforeAll(async () => {
       async getRemoteHead() {
         return { ok: true, value: revision }
       }
-      async listFiles() {
-        return { ok: true, value: [] }
-      }
     },
   }))
   vi.doMock('@learnn/execution', async original => ({
