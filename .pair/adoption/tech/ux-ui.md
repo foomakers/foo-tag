@@ -29,6 +29,8 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 
 Admin-only commands (`unblock`, `budget`, `connectors`) are available from the CLI.
 
+Channel admins use `agent allowlist add|remove` and `agent admin add|remove` with a channel ID and a Slack user ID. The CLI [verifies the operator's Slack identity](../decision-log/2026-12-12-channel-access.md) before each change.
+
 ## Messages
 
 - The bot replies **in the user's language**, Italian by default; command names stay in English.

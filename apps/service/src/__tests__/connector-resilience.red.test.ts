@@ -1,0 +1,220 @@
+import type { Db } from '@learnn/shared'
+import { readPilotActivity } from '@learnn/session'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Mock exception: main opens a private in-memory database on import. Capture
+// its real connection to check replay credits and close it after each test.
+let db: Db
+vi.mock('@learnn/shared', async importOriginal => {
+  const shared = await importOriginal<typeof import('@learnn/shared')>()
+  return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
+})
+
+// r2-g2 / r1-6: service-level AC-1/2/3 — the composition root routes real GitHub calls through
+// retry/queue/availability. Real session, connectors and sqlite (:memory:); only Slack transport
+// and `fetch` (the GitHub REST boundary) are faked; time is fake so backoff is deterministic.
+const slack = vi.hoisted(() => ({
+  process: undefined as undefined | ((e: unknown) => Promise<void>),
+  replies: [] as Array<{ channelId: string; threadTs: string; text: string }>,
+}))
+
+vi.mock('@learnn/slack', async importOriginal => {
+  const actual = await importOriginal<typeof import('@learnn/slack')>()
+  return {
+    ...actual,
+    createSlackApp: (deps: { process: (e: unknown) => Promise<void> }) => {
+      slack.process = deps.process
+      return {
+        app: { start: async (): Promise<void> => undefined },
+        publisher: {
+          publishInThread: async (r: { channelId: string; threadTs: string; text: string }) => {
+            slack.replies.push(r)
+          },
+        },
+      }
+    },
+  }
+})
+
+const ISSUE = { number: 7, title: 'Fix login', state: 'open', html_url: 'u', labels: [] }
+let script: Array<number | 'ok'> = []
+let fallback: number | 'ok' = 'ok'
+let calls = 0
+let n = 0
+
+const respond = (s: number | 'ok', url = ''): Response =>
+  ({
+    ok: s === 'ok',
+    status: s === 'ok' ? 200 : s,
+    headers: { get: () => null },
+    json: async () => (/\/issues\/\d+$/.test(url) ? ISSUE : [ISSUE]),
+  }) as unknown as Response
+
+const env = {
+  SLACK_BOT_TOKEN: 'x',
+  SLACK_APP_TOKEN: 'x',
+  SLACK_SIGNING_SECRET: 'x',
+  SLACK_BOT_USER_ID: 'U_BOT',
+  SLACK_BOT_NAME: 'Learnn',
+  ANTHROPIC_API_KEY: 'x',
+  ANTHROPIC_MODEL: 'm',
+  LEARNN_TAG_CHANNEL_ID: 'C1',
+  LEARNN_TAG_ALLOWLIST: 'U1',
+  LEARNN_TAG_ADMINS: '',
+  LEARNN_TAG_REPO: 'o/r',
+  DB_PATH: ':memory:',
+}
+
+async function say(text: string, advanceMs: number, userId = 'U1'): Promise<void> {
+  n++
+  const done = slack.process!({
+    teamId: 'T1',
+    channelId: 'C1',
+    eventId: `Ev${n}`,
+    userId,
+    text: `<@U_BOT> ${text}`,
+    ts: `1700000000.00${n}00`,
+  })
+  await vi.advanceTimersByTimeAsync(advanceMs)
+  await done
+  await vi.advanceTimersByTimeAsync(0)
+}
+
+const texts = (): string[] => slack.replies.map(r => r.text)
+const unavailableNotices = (): string[] =>
+  texts().filter(t => t.includes('`github` is unavailable'))
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  vi.resetModules()
+  slack.replies.length = 0
+  slack.process = undefined
+  script = []
+  fallback = 'ok'
+  calls = 0
+  n = 0
+  for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v)
+  vi.stubGlobal('fetch', async (url: string) => {
+    calls++
+    return respond(script.shift() ?? fallback, String(url))
+  })
+  await import('../main.js')
+  await vi.advanceTimersByTimeAsync(0)
+})
+
+afterEach(() => {
+  db.close()
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  process.exitCode = undefined
+})
+
+describe('service-level connector resilience (AC-1/2/3)', () => {
+  it('refuses a user outside the channel grants before reaching GitHub', async () => {
+    await say('list open issues', 1000, 'U2')
+    expect(calls).toBe(0)
+    expect(texts()).toEqual([expect.stringMatching(/non (sei autorizzat|hai accesso)/i)])
+  })
+
+  it('keeps recovery notices and replay in the accepted thread after a denied status', async () => {
+    fallback = 503
+    await say('list open issues', 30_000)
+    const activeThread = slack.replies[0]?.threadTs
+    expect(unavailableNotices()).toHaveLength(1)
+    await say('status', 1000, 'U2')
+    fallback = 'ok'
+    await vi.advanceTimersByTimeAsync(130_000)
+    const recovery = slack.replies.filter(r => /is back|Fix login/.test(r.text))
+    expect(recovery.map(r => r.threadTs)).toEqual([activeThread, activeThread])
+    expect(texts()).toContainEqual(expect.stringMatching(/non (sei autorizzat|hai accesso)/i))
+  })
+
+  it('r2-g2-c1: control — healthy GitHub answers once, no notice', async () => {
+    await say('list open issues', 1000)
+    expect(calls).toBe(1)
+    expect(texts().join('\n')).toContain('Fix login')
+    expect(unavailableNotices()).toHaveLength(0)
+  })
+
+  it('r2-g2-w1: 503 x2 then 200 is retried transparently and answered (AC-1)', async () => {
+    script = [503, 503]
+    await say('list open issues', 30_000)
+    expect(calls).toBe(3)
+    expect(texts().join('\n')).toContain('Fix login')
+    expect(unavailableNotices()).toHaveLength(0)
+  })
+
+  it('r2-g2-w2: persistent 503 retries with backoff, then marks github unavailable + notice + status line (AC-2)', async () => {
+    fallback = 503
+    await say('list open issues', 30_000)
+    expect(calls).toBeGreaterThanOrEqual(3)
+    expect(calls).toBeLessThanOrEqual(5)
+    expect(unavailableNotices()).toHaveLength(1)
+    await say('status', 1000)
+    const status = texts().at(-1) ?? ''
+    expect(status).toContain('Connector `github`')
+    expect(status).toContain('unavailable')
+  })
+
+  it('r2-g2-w3: after outage, recovery announces it and executes the queued payload once (AC-3)', async () => {
+    fallback = 503
+    await say('list open issues', 30_000)
+    const before = texts().filter(t => t.includes('Fix login')).length
+    fallback = 'ok'
+    await vi.advanceTimersByTimeAsync(130_000)
+    const all = texts()
+    expect(all.some(t => t.includes('`github` is back'))).toBe(true)
+    expect(all.filter(t => t.includes('Fix login')).length - before).toBe(1)
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(texts().filter(t => t.includes('Fix login')).length - before).toBe(1)
+  })
+
+  it('r2-g2-w5: issue-number read (getIssue) 503 x2 then 200 is retried and answered, no notice (AC-1)', async () => {
+    script = [503, 503]
+    await say('issue #7', 30_000)
+    expect(calls).toBe(3)
+    expect(texts().join('\n')).toContain('Fix login')
+    expect(unavailableNotices()).toHaveLength(0)
+  })
+
+  it('r2-g2-w4: revoked key (401) fails fast: one call, key-revoked notice, never probed (AC-2)', async () => {
+    fallback = 401
+    await say('list open issues', 30_000)
+    expect(calls).toBe(1)
+    const notices = unavailableNotices()
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toContain('key revoked')
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(calls).toBe(1)
+    expect(unavailableNotices()).toHaveLength(1)
+  })
+})
+
+it('credits a replay once in its original thread, excluding a queued mixed request', async () => {
+  fallback = 503
+  const listing = slack.process!({
+    eventId: 'original',
+    teamId: 'T1',
+    channelId: 'C1',
+    userId: 'U1',
+    text: '<@U_BOT> list open issues',
+    ts: '1700000000.1',
+    threadTs: 'root',
+  })
+  await vi.advanceTimersByTimeAsync(1)
+  await say('status', 30_000)
+  await listing
+  await say('close issue #7', 100)
+  expect(readPilotActivity(db)).toMatchObject({ answers: 1, mentions: 3 })
+  fallback = 'ok'
+  await vi.advanceTimersByTimeAsync(180_000)
+  expect(readPilotActivity(db)).toMatchObject({ answers: 2, mentions: 3 })
+  expect(db.prepare('SELECT event_id FROM pilot_answers').pluck().all().sort()).toEqual([
+    'Ev1',
+    'original',
+  ])
+  const posted = slack.replies.filter(r => r.text.includes('Fix login'))
+  expect(posted.filter(r => r.threadTs === 'root')).toHaveLength(1)
+  expect(posted.at(-1)?.text).toContain('I can only read')
+})

@@ -34,7 +34,7 @@ interface RawIssue {
 /** Lower-level request outcome, so a 404 can be told apart from a real failure. */
 type RawResult<T> =
   | { kind: 'ok'; value: T; next: string | undefined }
-  | { kind: 'status'; status: number }
+  | { kind: 'status'; status: number; retryAfter: string | null }
   | { kind: 'thrown'; detail: string }
 
 /** Absolute URL of the next page from a GitHub `Link` header (rel="next"), if any. */
@@ -98,7 +98,12 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`
     try {
       const res = await this.fetchFn(url, { method: 'GET', headers })
-      if (!res.ok) return { kind: 'status', status: res.status }
+      if (!res.ok)
+        return {
+          kind: 'status',
+          status: res.status,
+          retryAfter: res.headers?.get('retry-after') ?? null,
+        }
       return {
         kind: 'ok',
         value: (await res.json()) as T,
@@ -132,7 +137,12 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
       if (result.kind === 'thrown')
         return { ok: false, reason: 'unavailable', detail: result.detail }
       if (result.kind === 'status')
-        return { ok: false, reason: 'unavailable', detail: `HTTP ${result.status}` }
+        return {
+          ok: false,
+          reason: 'unavailable',
+          detail: `HTTP ${result.status}`,
+          ...(result.retryAfter !== null && { retryAfter: result.retryAfter }),
+        }
       if (!Array.isArray(result.value))
         return { ok: false, reason: 'unavailable', detail: 'unexpected issues payload' }
       raw.push(...result.value)
@@ -152,7 +162,12 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
     if (result.kind === 'status') {
       // A missing issue is a grounded "nothing matched", not a connector failure.
       if (result.status === 404) return { ok: true, value: null }
-      return { ok: false, reason: 'unavailable', detail: `HTTP ${result.status}` }
+      return {
+        ok: false,
+        reason: 'unavailable',
+        detail: `HTTP ${result.status}`,
+        ...(result.retryAfter !== null && { retryAfter: result.retryAfter }),
+      }
     }
     // A pull request is not a backlog issue even at its own number.
     if (result.value.pull_request !== undefined) return { ok: true, value: null }

@@ -15,6 +15,26 @@ const validEnv = {
 } satisfies NodeJS.ProcessEnv
 
 describe('loadConfig', () => {
+  it('defaults to empty grants and parses channel seed lists by Slack user ID', () => {
+    expect(loadConfig(validEnv).channel).toMatchObject({ allowlist: [], admins: [] })
+    const config = loadConfig({
+      ...validEnv,
+      LEARNN_TAG_ALLOWLIST: 'U123, W245',
+      LEARNN_TAG_ADMINS: 'U999',
+    })
+    expect(config.channel.allowlist).toEqual(['U123', 'W245'])
+    expect(config.channel.admins).toEqual(['U999'])
+    expect(loadConfig({ ...validEnv, LEARNN_TAG_ALLOWLIST: '' }).channel.allowlist).toEqual([])
+  })
+
+  it.each(['alice', '@alice', '<@U123>', 'U1, alice', 'B123', 'U1 U2'])(
+    'rejects invalid channel seeds such as %s',
+    value => {
+      expect(() => loadConfig({ ...validEnv, LEARNN_TAG_ADMINS: value })).toThrow(/admins/)
+      expect(() => loadConfig({ ...validEnv, LEARNN_TAG_ALLOWLIST: value })).toThrow(/allowlist/)
+    },
+  )
+
   it('loads a complete, valid environment', () => {
     const cfg = loadConfig(validEnv)
     expect(cfg.slack.botUserId).toBe('U_BOT')

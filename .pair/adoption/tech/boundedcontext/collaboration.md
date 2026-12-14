@@ -33,6 +33,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Data Ownership
 
 - Channel bindings and configuration, channel allowlists, thread inputs, questions and button bindings.
+- [Queued replies](../../decision-log/2026-12-12-slack-input-delivery.md) reference the registered input. Its author can edit or remove it until delivery. A later deletion revokes the retained row.
 
 ## Team Alignment
 

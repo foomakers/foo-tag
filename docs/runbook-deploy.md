@@ -17,12 +17,35 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
-6. **Sandbox provider**: set `SANDBOX_PROVIDER` to `managed-agents` (default) or `docker-pi`
-   (ADR-004). For `managed-agents`, ensure the credential-proxy tunnel is up (#55) and point
-   `CREDENTIAL_PROXY_SOCKET` at its socket.
+   Set `COMMAND_ALLOWLIST` to the comma-separated Slack member IDs allowed to issue `run`, `stop` and
+   `resume` in the bound channel. For example, use `COMMAND_ALLOWLIST=U012ABC3456,U078DEF9012`.
+   Copy each member ID from their Slack profile. Spaces around IDs and empty entries are ignored.
+   **An unset or empty list denies all three commands to everyone.** Restart the service after changes.
+6. **Sandbox provider**. Set `SANDBOX_PROVIDER=managed-agents` to enable skill runs. A channel
+   entry in `SANDBOX_CHANNEL_PROVIDERS` takes precedence (e.g. `{"C123":"docker-pi"}`).
+   The Slack service disables skills if configuration is missing or invalid, or the effective
+   provider is `docker-pi`, which the service cannot yet start. For `managed-agents`, ensure
+   the credential-proxy tunnel is up (#55) and point `CREDENTIAL_PROXY_SOCKET` at its socket.
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /
    `LEARNN_BUILD_CMD` let you wire the host process manager (e.g. `launchctl`). Defaults target the
    `@learnn/service` package scripts.
+8. **Channel access**. Set [the initial channel admin IDs](../README.md#channel-access) before
+   starting the service with this release. A channel with no grants refuses every mention and command.
+
+### Pilot configuration
+
+Optional. Add this key to the host `.env`; the service reads it at start-up.
+
+| Key | Effect when unset |
+| --- | --- |
+| `GITHUB_ISSUES_WRITE_TOKEN` | Refinements are not written to GitHub. Use a repository-scoped token. It stays on the host and never enters a sandbox. |
+
+- **Distinct secrets.** `GITHUB_ISSUES_WRITE_TOKEN` must differ from `ANTHROPIC_GITHUB_READ_TOKEN`
+  and every other service secret.
+- **Migrations.** The first start with this release creates the pilot KPI and session timing
+  tables in the SQLite database. Back up (or confirm the Litestream replica) before deploy.
+- **Unknown outcome.** An issue update that times out is reported `failed`. No unblock command
+  exists; retry by re-running.
 
 ## 2. Release (cut a version)
 

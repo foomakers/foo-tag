@@ -20,6 +20,7 @@ export interface ResultSaver {
 
 /** What the single publish point needs for one run. */
 export interface PublishInput {
+  readonly teamId?: string
   readonly runId: string
   readonly channelId: string
   readonly threadTs: string
@@ -54,7 +55,10 @@ export async function publishFinalResult(
   input: PublishInput,
   deps: PublishDeps,
 ): Promise<PublishOutcome> {
-  if (deps.ledger.has(input.runId)) return { status: 'already-published' }
+  if (deps.ledger.has(input.runId)) {
+    deps.ledger.retryMeasurement?.(input.runId)
+    return { status: 'already-published' }
+  }
 
   const save = await deps.saver.save()
   if (!save.verified) {
@@ -68,12 +72,14 @@ export async function publishFinalResult(
   }
 
   try {
-    await deps.publisher.publishResult({
+    const delivered = await deps.publisher.publishResult({
       channelId: input.channelId,
       threadTs: input.threadTs,
       text: renderFinalResult(input.result, input.withheld ?? []),
       files: input.files,
     })
+    if (delivered === false)
+      return { status: 'publish-failed', reason: 'Result message was deleted' }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     // The single publish point owns once-only (AC-1) across the post/upload
@@ -91,8 +97,18 @@ export async function publishFinalResult(
     return { status: 'publish-failed', reason }
   }
 
-  deps.ledger.record(input.runId)
+  deps.ledger.record(input.runId, updatedRefinement(input))
   return { status: 'published' }
+}
+
+function updatedRefinement(input: PublishInput) {
+  const { teamId, channelId, threadTs } = input
+  if (
+    teamId &&
+    input.result.writes.some(write => write.kind === 'refinement.issue-updated' && write.issue)
+  )
+    return { teamId, channelId, threadTs }
+  return undefined
 }
 
 /**

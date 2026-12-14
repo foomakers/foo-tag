@@ -13,6 +13,8 @@ export interface IssueLink {
 /** A write the run made, optionally carrying the issue it created/updated. */
 export interface WriteRecord {
   readonly summary: string
+  /** Set by the refinement writer only after the tracker confirms the update. */
+  readonly kind?: 'refinement.issue-updated'
   readonly issue?: IssueLink
 }
 

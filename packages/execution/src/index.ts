@@ -1,3 +1,4 @@
+export { checkoutSkills } from './repository-workspace/checkout-skills.js'
 export { checkFreshness, type Freshness } from './repository-workspace/freshness.js'
 export type { LocalCopy } from './repository-workspace/local-copy.js'
 export {
@@ -27,7 +28,9 @@ export {
   type LocalSource,
 } from './repository-workspace/ground-local-copy.js'
 export {
+  PromptDeliveryUnknownError,
   UnknownJobError,
+  InputDeliveryUnknownError,
   type SandboxProvider,
   type SandboxJob,
   type SandboxJobStatus,
@@ -65,6 +68,12 @@ export {
   type SessionMount,
 } from './managed-agents/provider.js'
 export {
+  revokeRun,
+  type RunCapability,
+  type RunCapabilityStore,
+  type RevokeOutcome,
+} from './run-capability.js'
+export {
   AnthropicManagedAgentsSdk,
   toManagedAgentsEvent,
   parseSseData,
@@ -88,13 +97,6 @@ export {
   type SkillError,
   type SkillSet,
 } from './repository-workspace/skill-validator.js'
-export {
-  writeRefinedIssue,
-  type RefinementTarget,
-  type RefinementWriteDeps,
-  type RefinementWriteRequest,
-  type RefinementWriteResult,
-} from './refinement/write-issue.js'
 export { checkOutFiles, containsSecret } from './out/out-checks.js'
 export { collectOutFiles } from './out/out-collector.js'
 export {
@@ -104,3 +106,86 @@ export {
   type SkipReason,
   type SkippedFile,
 } from './out/out.types.js'
+export {
+  CapabilityAuthority,
+  type Capability,
+  type CapabilityRejection,
+  type VerifyResult,
+} from './credential-proxy/capability.js'
+export {
+  InMemoryAuditSink,
+  type AuditRecord,
+  type AuditOutcome,
+  type AuditSink,
+} from './credential-proxy/audit.js'
+export { SqliteAuditSink } from './credential-proxy/audit-sqlite.js'
+export {
+  createPipeline,
+  type Pipeline,
+  type PipelineDeps,
+  type ProxyCall,
+  type ProxyResult,
+  type Grants,
+  type KeyStore,
+  type Upstream,
+} from './credential-proxy/pipeline.js'
+export {
+  createMcpHandler,
+  serveMcp,
+  type McpTool,
+  type McpHttpRequest,
+  type McpHttpResponse,
+  type RunningMcpServer,
+} from './credential-proxy/mcp-server.js'
+export {
+  openTunnel,
+  cloudflaredLauncher,
+  parseCloudflaredUrl,
+  TunnelDroppedError,
+  type Tunnel,
+  type TunnelLauncher,
+  type LaunchedTunnel,
+} from './credential-proxy/tunnel.js'
+export {
+  createProxyProvisioner,
+  assertNoKey,
+  type ProxyAccess,
+  type ProvisionDeps,
+} from './credential-proxy/session-provision.js'
+export {
+  DockerLifecycle,
+  FailClosedError,
+  ISOLATION_PROFILE,
+  buildCreateArgs,
+  profileViolations,
+  type ContainerInspect,
+  type ContainerSpec,
+  type DockerRuntime,
+  type RpcStdio,
+  type SocketMount,
+  type StartedContainer,
+} from './docker-pi/docker-lifecycle.js'
+export { PiRpcAdapter, type PiOutcome } from './docker-pi/pi-rpc-adapter.js'
+export {
+  DockerPiSandboxProvider,
+  type DockerPiProviderDeps,
+  type PrepareWorkspace,
+} from './docker-pi/provider.js'
+export { createDockerPiFactory } from './docker-pi/factory.js'
+export { gitWorkspace, type GitWorkspaceOptions } from './docker-pi/workspace.js'
+export {
+  NodeDockerRuntime,
+  parseInspect,
+  splitLines,
+  type DockerExec,
+} from './docker-pi/node-docker-runtime.js'
+export { writeRefinedIssue } from './refinement/write-issue.js'
+export {
+  MemoryProposals,
+  memoryTool,
+  type ProposeMemory,
+  type ProposalSource,
+} from './propose-memory.js'
+
+export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
+export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'
