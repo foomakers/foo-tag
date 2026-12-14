@@ -228,6 +228,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     } finally {
       // No terminal event: the remote status is unknown, so the result stays disconnected.
       state.terminal = true
+      this.revoke(state)
       state.stream.abort()
       state.events.end()
     }
