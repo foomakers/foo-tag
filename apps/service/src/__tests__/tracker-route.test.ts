@@ -55,4 +55,35 @@ describe('trackerRouting', () => {
     })
     expect(posts).toHaveLength(1)
   })
+
+  it('failed post: question closed, retry asks again (F7)', async () => {
+    const db = openDb(':memory:')
+    let fail = true
+    const posts: unknown[] = []
+    const trackers = trackerRouting(db, () => ({
+      postQuestion: async post => {
+        if (fail) throw new Error('slack down')
+        posts.push(post)
+        return '9.9'
+      },
+      resolveQuestion: async () => undefined,
+      postEphemeral: async () => undefined,
+    }))
+    await expect(trackers.route(thread, '')).rejects.toThrow()
+    fail = false
+    expect(await trackers.route(thread, '')).toEqual({ kind: 'hold' })
+    expect(posts).toHaveLength(1)
+  })
+
+  it('held write runs when the question is answered (F5)', async () => {
+    const { trackers, db } = setup()
+    await trackers.route(thread, '')
+    const routes: unknown[] = []
+    trackers.hold(thread, async r => void routes.push(r))
+    const questions = new SqliteQuestions(db)
+    questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+    trackers.answered(questions.find(1)!)
+    await new Promise(r => setTimeout(r, 0))
+    expect(routes).toEqual([{ kind: 'write', tracker: 'github' }])
+  })
 })
