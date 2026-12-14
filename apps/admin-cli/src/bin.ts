@@ -5,13 +5,15 @@ import { run } from './index.js'
 import { litestreamReplica } from './litestream.js'
 
 const exec = promisify(execFile)
+// A hung binary/endpoint rejects, which `agent status` reports as replica unreachable.
+const EXEC_TIMEOUT_MS = 30_000
 const { LITESTREAM_CONFIG: config, DB_PATH: dbPath } = process.env
 const replica =
   config && dbPath
     ? litestreamReplica({
         config,
         dbPath,
-        exec: async args => (await exec('litestream', [...args])).stdout,
+        exec: async args => (await exec('litestream', [...args], { timeout: EXEC_TIMEOUT_MS })).stdout,
       })
     : undefined
 
