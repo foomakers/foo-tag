@@ -63,13 +63,6 @@ vi.mock('@learnn/slack', async importOriginal => ({
 async function transport(url: string, init?: RequestInit) {
   if (url.endsWith('/o/r/commits/HEAD'))
     return Response.json({ sha: commit }, { status: headStatus })
-  if (url.endsWith('/git/trees/' + commit + '?recursive=1'))
-    return Response.json({
-      truncated: false,
-      tree: emptyTree
-        ? []
-        : [manifest, adoption].map(path => ({ path, mode: '100644', type: 'blob' })),
-    })
   if (url.endsWith('/contents/' + manifest + '?ref=' + commit)) {
     vi.setSystemTime(Date.now() + manifestMs)
     return Response.json({
@@ -293,7 +286,7 @@ it('publishes the verified update in the originating workspace and counts the th
     {
       body: { body: 'refined' },
       auth: 'Bearer write-only-fixture',
-      row: { target: 'o/r#7', state: 'pending' },
+      row: { status: 'started' },
     },
   ])
   expect(readCollaborativeRefinements(db)).toBe(1)
@@ -322,10 +315,10 @@ it('rejects stale, uncertain and unrelated tracker evidence for the same thread'
       .map(r => r.text)
       .join(' '),
   ).not.toContain('github.com')
-  expect(db.prepare('SELECT state FROM external_operations ORDER BY id').pluck().all()).toEqual([
-    'succeeded',
-    'uncertain',
-    'uncertain',
+  expect(db.prepare('SELECT status FROM operation_keys ORDER BY rowid').pluck().all()).toEqual([
+    'done',
+    'started',
+    'started',
   ])
 })
 
@@ -377,7 +370,7 @@ function issueResponse(url: string, init?: RequestInit) {
   patches.push({
     body: JSON.parse(String(init.body)),
     auth: new Headers(init.headers).get('authorization'),
-    row: db.prepare('SELECT target, state FROM external_operations ORDER BY id DESC LIMIT 1').get(),
+    row: db.prepare('SELECT status FROM operation_keys ORDER BY rowid DESC LIMIT 1').get(),
   })
   return Response.json(
     { ...issue, body: 'refined', number: wrongIssue ? 99 : number },
@@ -446,7 +439,7 @@ it('credits only the originating run when identical refinements overlap across t
   hold.resolve()
   await slow
   expect(patches).toHaveLength(1)
-  expect(db.prepare('SELECT run_id FROM external_operations').pluck().all()).toEqual(['job-2'])
+  expect(db.prepare('SELECT run_id FROM operation_keys').pluck().all()).toEqual(['job-2'])
   expect(readCollaborativeRefinements(db)).toBe(1)
   expect(replies.filter(r => r.text.includes('github.com')).map(r => r.threadTs)).toEqual([other])
 })
@@ -458,8 +451,8 @@ it('issues a receipt for a retry only after a definite rejection', async () => {
   writeStatus = 200
   await say('run refine: #7', 'E2', 'U2')
   expect(patches).toHaveLength(2)
-  expect(db.prepare('SELECT run_id, state FROM external_operations').all()).toEqual([
-    { run_id: 'job-2', state: 'succeeded' },
+  expect(db.prepare('SELECT run_id, status FROM operation_keys').all()).toEqual([
+    { run_id: 'job-2', status: 'done' },
   ])
   expect(readCollaborativeRefinements(db)).toBe(1)
 })

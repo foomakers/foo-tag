@@ -1,8 +1,9 @@
 import { refinementUpdate, type WrittenIssue } from '@learnn/connectors'
-import { recordedWrite, type OperationsStore } from '@learnn/integrity'
+import { runOnce } from '@learnn/integrity'
+import type { Db } from '@learnn/shared'
 
 interface RefinementWriteDeps {
-  operations: OperationsStore
+  db: Db
   writeApi: { updateIssue(number: number, body: string): Promise<WrittenIssue | undefined> }
 }
 
@@ -13,20 +14,19 @@ export async function writeRefinedIssue(
 ) {
   const { repo, issueNumber, refinedBody } = req
   const { key, target, url } = refinementUpdate(repo, issueNumber, refinedBody)
-  return recordedWrite(
-    deps.operations,
-    {
-      runId: req.runId,
-      connector: 'github',
-      operation: 'updateIssue',
-      idempotencyKey: key,
-      target,
-    },
+  // Shared `operation_keys` ledger: an unknown outcome stays `started` until an admin unblocks it.
+  const outcome = await runOnce(
+    deps.db,
+    key,
+    { runId: req.runId, type: 'github.updateIssue' },
     async () => {
       const issue = await deps.writeApi.updateIssue(issueNumber, refinedBody)
-      if (issue && (issue.number !== issueNumber || issue.url !== url))
+      if (!issue) throw Object.assign(new Error('Issue update rejected'), { status: 422 })
+      if (issue.number !== issueNumber || issue.url !== url)
         throw new Error('Unconfirmed issue update')
       return issue
     },
   )
+  if (outcome.executed) return { runId: req.runId, target, result: outcome.value }
+  return undefined
 }

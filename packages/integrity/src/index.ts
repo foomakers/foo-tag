@@ -10,4 +10,3 @@ export {
 } from './save/save-run.js'
 export { runOnce, unblockOperation, type OnceOutcome } from './save/once.js'
 export { readUncertainOperations, readLastBackupAgeMs } from './read/status.js'
-export { applyOperationsMigrations, OperationsStore, recordedWrite } from './operations.js'
