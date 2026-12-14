@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { SessionCreateParams } from '@anthropic-ai/sdk/resources/beta/sessions/sessions'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
@@ -16,10 +16,13 @@ import {
   type FetchInit,
 } from '@learnn/execution'
 import { InMemoryCloneSkillReader } from '@learnn/execution/test-utils'
+import { createBudget, setTariff } from '../budget/index.js'
 import { RealAnthropicClient } from '../coordinator.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { handleMention } from '../pipeline.js'
 
+// The session package resolves execution through dist. Load the real source module
+// so these wire assertions exercise the adapter under edit even before a rebuild.
 vi.mock('@learnn/execution', () => import('../../../execution/src/index.js'))
 vi.mock('@learnn/execution/test-utils', () => import('../../../execution/src/test-utils/index.js'))
 
@@ -29,13 +32,22 @@ function setup(
     throw new Error('Unexpected coordinator request')
   },
 ) {
+  const db = openTestDb()
+  const budget = createBudget({ db })
+  setTariff(db, 'model', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+  // The SDK captures fetch at construction. Keep token counting and usage accounting real.
+  vi.stubGlobal('fetch', fetch)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+    db.close()
+  })
   const publisher = new FakeSlackPublisher()
   return {
     publisher,
     memory: new MemoryProposals(publisher, renderMemoryProposal),
-    anthropic: new RealAnthropicClient('test-key', 'model', fetch),
+    anthropic: new RealAnthropicClient('test-key', 'model', budget, { runId: 'run', jobId: 'job' }),
     config: makeTestConfig(),
-    inputs: new SqliteInputStore(openTestDb()),
+    inputs: new SqliteInputStore(db),
     backlog: new FakeGitHubBacklogApi(),
     logger: createLogger('silent'),
   }
@@ -278,6 +290,10 @@ function checkMetadata(metadata: unknown) {
   }
 }
 
+function checkAdapterPrompt(system: string | null | undefined, initial: unknown) {
+  if (system != null || initial !== undefined) checkPrompt(system, initial)
+}
+
 async function checkCreate(
   raw: string,
   { repositories = snapshots, withTool = true, withRecap = true, sha = commit } = {},
@@ -304,7 +320,8 @@ async function checkCreate(
   ).toBe(true)
   if (body.vault_ids !== undefined) expect(body.vault_ids).toEqual([])
   const { system, skills } = checkAgent(body.agent, withTool)
-  checkPrompt(system, body.initial_events)
+  // The adapter delivers the instruction as the first turn event, after the stream subscription.
+  checkAdapterPrompt(system, body.initial_events)
   expect(body.resources).toEqual([
     expect.objectContaining({ type: 'github_repository', checkout: { type: 'commit', sha } }),
   ])
@@ -317,9 +334,14 @@ async function checkCreate(
   return output
 }
 
+function isPromptEvent(payload: { events: { content?: { text?: string }[] }[] }) {
+  return payload.events[0]?.content?.[0]?.text === prompt
+}
+
 function acceptedEvent(raw: string, publicationError: boolean) {
   const payload = JSON.parse(raw)
   if (payload.events?.[0]?.type === 'user.message') {
+    if (isPromptEvent(payload)) return 'prompt'
     expect(payload).toEqual({ events: [message] })
     return 'input'
   }
@@ -374,6 +396,8 @@ function managedTransport(publicationError = false, withTool = true) {
   let output: string | undefined
   async function dispatch(url: string, init: FetchInit = {}): Promise<Response> {
     checkHeaders(init)
+    if (init.method === 'GET' && url.includes('session.error'))
+      return Response.json({ data: [], next_page: null })
     switch (`${init.method} ${url}`) {
       case 'POST ' + origin + '/v1/sessions':
         output = await checkCreate(init.body ?? '{}', { withTool })
@@ -550,7 +574,8 @@ describe('repository memory tool surfaces', () => {
     async called => {
       const text = (value: string) => ({ type: 'text', text: value })
       const payloads: { tools?: unknown }[] = []
-      const deps = setup(async (_url, init) => {
+      const deps = setup(async (url, init) => {
+        if (String(url).endsWith('/count_tokens')) return Response.json({ input_tokens: 10 })
         payloads.push(JSON.parse(String(init?.body)))
         const content =
           payloads.length === 1
@@ -558,7 +583,7 @@ describe('repository memory tool surfaces', () => {
             : called
               ? [{ type: 'tool_use', name: 'propose_memory', input, id: '1' }]
               : [text('A normal answer')]
-        return Response.json({ content })
+        return Response.json({ content, usage: { input_tokens: 10, output_tokens: 5 } })
       })
       await handleMention(deps, makeMentionEvent({ threadTs: '123.000001' }))
       expect(payloads[0]?.tools).toBeUndefined()
@@ -730,10 +755,13 @@ describe('repository memory tool surfaces', () => {
         apiKey: 'service-secret',
         baseUrl: origin,
         fetch: async (url, init) => {
+          if (init?.method === 'GET' && String(url).includes('session.error'))
+            return Response.json({ data: [], next_page: null })
           if (init?.method === 'GET')
             return new Response(
               'data: {"type":"session.status_idle","stop_reason":{"type":"end_turn"}}\n\n',
             )
+          if (String(url).endsWith('/events')) return Response.json({})
           await checkCreate(init?.body ?? '{}', options)
           expect(url).toBe(origin + '/v1/sessions')
           opened = true
@@ -784,6 +812,7 @@ describe('repository memory tool surfaces', () => {
 
   it('publication-result observes the failed publication and its only outgoing result independently of session creation routes', async () => {
     const deps = setup()
+    // Count failed attempts too. FakeSlackPublisher retains successful replies only.
     const publish = vi.spyOn(deps.publisher, 'publishInThread')
     deps.publisher.nextError = new Error('Slack unavailable')
     const requests: { url: string; init: FetchInit | undefined }[] = []
@@ -794,6 +823,8 @@ describe('repository memory tool surfaces', () => {
       fetch: async (url, init) => {
         requests.push({ url, init })
         if (requests.length === 1) return Response.json({ id: session })
+        if (init?.method === 'GET' && url.includes('session.error'))
+          return Response.json({ data: [], next_page: null })
         if (init?.method === 'GET') return streamReply('after the tool')
         return Response.json({})
       },
@@ -822,7 +853,12 @@ describe('repository memory tool surfaces', () => {
       ],
     ])
     expect(deps.publisher.replies).toEqual([])
-    expect(requests.slice(1).map(request => request.init?.method)).toEqual(['GET', 'POST'])
+    expect(requests.slice(1).map(request => request.init?.method)).toEqual([
+      'GET',
+      'GET',
+      'POST',
+      'POST',
+    ])
     const post = requests.at(-1)!
     expect(post.url).toBe(origin + events)
     expect(acceptedEvent(post.init?.body ?? '{}', true)).toBe('error-receipt')
@@ -862,7 +898,7 @@ describe('repository memory tool surfaces', () => {
     const { transport, deps } = await runSkill(false)
     expect(transport.accepted[0]).toBe('open')
     expect(transport.accepted.at(-1)).toBe('receipt')
-    expect([...transport.accepted].sort()).toEqual(['input', 'open', 'receipt', 'stream'])
+    expect([...transport.accepted].sort()).toEqual(['input', 'open', 'prompt', 'receipt', 'stream'])
     expect(deps.publisher.replies.at(-1)?.text).toContain('Done from the pinned recap manifest')
     expect(deps.publisher.replies.filter(r => r.broadcast)).toEqual([
       {
@@ -891,6 +927,7 @@ async function runSkill(publicationError: boolean) {
     }),
   )
   const deps = setup()
+  // Count failed attempts too. FakeSlackPublisher retains successful replies only.
   const publish = vi.spyOn(deps.publisher, 'publishInThread')
   if (publicationError) deps.publisher.nextError = new Error('Slack unavailable')
   await handleMention(

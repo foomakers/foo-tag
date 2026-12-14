@@ -27,6 +27,7 @@ export {
   type LocalSource,
 } from './repository-workspace/ground-local-copy.js'
 export {
+  PromptDeliveryUnknownError,
   UnknownJobError,
   type SandboxProvider,
   type SandboxJob,
@@ -130,3 +131,6 @@ export {
   type ProposeMemory,
   type ProposalSource,
 } from './propose-memory.js'
+
+export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
+export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'

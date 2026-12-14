@@ -1,3 +1,5 @@
+import { posix } from 'node:path'
+
 /** Line-oriented stdio of the process inside a container (pi `--mode rpc`). */
 export interface RpcStdio {
   /** Write one record (the implementation appends the LF). */
@@ -9,6 +11,7 @@ export interface RpcStdio {
 
 /** The facts of a created container the isolation self-test checks. */
 export interface ContainerInspect {
+  readonly unsafeSettings: readonly string[]
   readonly networkMode: string
   readonly readonlyRootfs: boolean
   readonly capDrop: readonly string[]
@@ -29,8 +32,10 @@ export interface DockerRuntime {
   /** `docker create <args>`; returns the container id. */
   create(args: readonly string[]): Promise<string>
   inspect(id: string): Promise<ContainerInspect>
-  /** Start the container attached to its stdio. */
-  attach(id: string): Promise<RpcStdio>
+  startIdle(id: string): Promise<void>
+  verifyIsolation(id: string, spec: ContainerSpec): Promise<void>
+  /** Launch the job in the verified container and attach its stdio. */
+  attach(id: string, command: readonly string[]): Promise<RpcStdio>
   /** Force-remove; idempotent. */
   remove(id: string): Promise<void>
 }
@@ -46,6 +51,7 @@ export const ISOLATION_PROFILE = {
   pidsLimit: 256,
   workspaceMount: '/workspace',
   home: '/tmp',
+  idleCommand: ['-e', 'setInterval(() => {}, 60000)'],
 } as const
 
 export interface SocketMount {
@@ -80,12 +86,56 @@ export class FailClosedError extends Error {
 }
 
 const DOCKER_SOCKET = /docker\.sock/
+const SANDBOX_HOME = `HOME=${ISOLATION_PROFILE.home}`
+// Moby v28.0.0, oci/defaults.go: the default Linux executable search path.
+const DOCKER_PATH = 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+
+function expectedBinds(spec: ContainerSpec): string[] {
+  return [
+    `${spec.workspaceDir}:${ISOLATION_PROFILE.workspaceMount}:rw`,
+    ...spec.sockets.map(s => `${s.hostPath}:${s.containerPath}:ro`),
+  ]
+}
+
+function validateSpec(spec: ContainerSpec): void {
+  const sources = [spec.workspaceDir, ...spec.sockets.map(s => s.hostPath)]
+  const invalidPath = sources.some(
+    path =>
+      !posix.isAbsolute(path) ||
+      path === '/' ||
+      posix.normalize(path) !== path ||
+      /[:,"]/.test(path) ||
+      [...path].some(ch => ch.charCodeAt(0) < 32) ||
+      DOCKER_SOCKET.test(path),
+  )
+  const roles = spec.sockets.map(s => s.containerPath)
+  const credential = roles.filter(path =>
+    ['/run/cred.sock', '/run/credential-proxy.sock'].includes(path),
+  )
+  const model = roles.filter(path => ['/run/model.sock', '/run/model-proxy.sock'].includes(path))
+  if (
+    invalidPath ||
+    new Set(sources).size !== sources.length ||
+    roles.length !== 2 ||
+    credential.length !== 1 ||
+    model.length !== 1 ||
+    !spec.image ||
+    spec.image.startsWith('-')
+  ) {
+    throw new FailClosedError(
+      'unsafe-spec',
+      'expected a job directory, image and distinct credential/model proxy sockets',
+    )
+  }
+}
 
 /** `docker create` argv for a spec under the ADR-003 profile. */
 export function buildCreateArgs(spec: ContainerSpec): string[] {
+  validateSpec(spec)
   const p = ISOLATION_PROFILE
   return [
     'create',
+    '--no-healthcheck',
     '-i',
     '--network',
     p.network,
@@ -105,29 +155,33 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     '--tmpfs',
     p.home,
     '--env',
-    `HOME=${p.home}`,
+    SANDBOX_HOME,
     '--workdir',
     p.workspaceMount,
-    '--volume',
-    `${spec.workspaceDir}:${p.workspaceMount}:rw`,
-    ...spec.sockets.flatMap(s => ['--volume', `${s.hostPath}:${s.containerPath}`]),
+    '--mount',
+    `type=bind,src=${spec.workspaceDir},dst=${p.workspaceMount},bind-recursive=disabled`,
+    ...spec.sockets.flatMap(s => [
+      '--mount',
+      `type=bind,src=${s.hostPath},dst=${s.containerPath},readonly`,
+    ]),
+    '--entrypoint',
+    'node',
     spec.image,
-    ...spec.command,
+    ...p.idleCommand,
   ]
 }
 
-const SECRET_ENV = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i
-
-const isRoot = (user: string): boolean => user === '' || user === 'root' || /^0(:|$)/.test(user)
+function approvedEnvironment(env: readonly string[]): boolean {
+  return (
+    env.includes(SANDBOX_HOME) &&
+    (env.length === 1 || (env.length === 2 && env.includes(DOCKER_PATH)))
+  )
+}
 
 function mountViolations(spec: ContainerSpec, binds: readonly string[]): string[] {
-  const allowed = new Set([
-    `${spec.workspaceDir}:${ISOLATION_PROFILE.workspaceMount}:rw`,
-    ...spec.sockets.map(s => `${s.hostPath}:${s.containerPath}`),
-  ])
-  return binds
-    .filter(b => !allowed.has(b) || DOCKER_SOCKET.test(b))
-    .map(b => `unexpected-mount=${b}`)
+  const expected = expectedBinds(spec)
+  if (binds.length === expected.length && expected.every(b => binds.includes(b))) return []
+  return [`mounts expected=${JSON.stringify(expected)} actual=${JSON.stringify(binds)}`]
 }
 
 /** Violations of the ADR-003 profile in a created container (empty = passes). */
@@ -136,15 +190,19 @@ export function profileViolations(spec: ContainerSpec, c: ContainerInspect): str
   const checks: Array<[boolean, string]> = [
     [c.networkMode !== p.network, `network=${c.networkMode}`],
     [!c.readonlyRootfs, 'rootfs-writable'],
-    [isRoot(c.user), `user=${c.user || 'root'}`],
+    [c.user !== p.user, `user=${c.user || 'root'}`],
     [!c.capDrop.includes(p.capDrop), 'caps-not-dropped'],
     [!c.securityOpt.includes(p.securityOpt), 'no-new-privileges-missing'],
-    [c.memoryBytes <= 0, 'no-memory-limit'],
-    [c.pidsLimit <= 0, 'no-pids-limit'],
-    [c.nanoCpus <= 0, 'no-cpu-limit'],
-    [c.env.some(e => SECRET_ENV.test(e.split('=')[0] ?? '')), 'secret-in-env'],
+    [c.memoryBytes !== p.memoryBytes, `memory expected=${p.memoryBytes} actual=${c.memoryBytes}`],
+    [c.pidsLimit !== p.pidsLimit, `pids expected=${p.pidsLimit} actual=${c.pidsLimit}`],
+    [c.nanoCpus !== p.cpus * 1e9, `nanoCpus expected=${p.cpus * 1e9} actual=${c.nanoCpus}`],
+    [!approvedEnvironment(c.env), 'unapproved environment'],
   ]
-  return [...checks.filter(([bad]) => bad).map(([, why]) => why), ...mountViolations(spec, c.binds)]
+  return [
+    ...c.unsafeSettings,
+    ...checks.filter(([bad]) => bad).map(([, why]) => why),
+    ...mountViolations(spec, c.binds),
+  ]
 }
 
 export interface StartedContainer {
@@ -160,11 +218,8 @@ export interface StartedContainer {
 export class DockerLifecycle {
   constructor(private readonly runtime: DockerRuntime) {}
 
-  async start(spec: ContainerSpec): Promise<StartedContainer> {
-    const mounts = [spec.workspaceDir, ...spec.sockets.map(s => s.hostPath)]
-    if (mounts.some(m => DOCKER_SOCKET.test(m))) {
-      throw new FailClosedError('unsafe-spec', 'docker socket must never be mounted')
-    }
+  async start(spec: ContainerSpec, beforeAttach?: (id: string) => void): Promise<StartedContainer> {
+    const args = buildCreateArgs(spec)
     try {
       await this.runtime.ping()
     } catch (e) {
@@ -172,20 +227,32 @@ export class DockerLifecycle {
     }
     let id: string
     try {
-      id = await this.runtime.create(buildCreateArgs(spec))
+      id = await this.runtime.create(args)
     } catch (e) {
       throw new FailClosedError('create-failed', String(e))
     }
     try {
-      const violations = profileViolations(spec, await this.runtime.inspect(id))
-      if (violations.length > 0)
-        throw new FailClosedError('self-test-failed', violations.join(', '))
-      return { id, stdio: await this.runtime.attach(id) }
+      await this.checkProfile(id, spec)
+      await this.runtime.startIdle(id)
+      await this.checkProfile(id, spec)
+      await this.runtime.verifyIsolation(id, spec)
+    } catch (e) {
+      await this.stop(id)
+      throw new FailClosedError('self-test-failed', e instanceof Error ? e.message : String(e))
+    }
+    try {
+      beforeAttach?.(id)
+      return { id, stdio: await this.runtime.attach(id, spec.command) }
     } catch (e) {
       await this.stop(id)
       if (e instanceof FailClosedError) throw e
       throw new FailClosedError('attach-failed', String(e))
     }
+  }
+
+  private async checkProfile(id: string, spec: ContainerSpec): Promise<void> {
+    const violations = profileViolations(spec, await this.runtime.inspect(id))
+    if (violations.length) throw new Error(violations.join(', '))
   }
 
   /** Reap the container; never throws (cleanup must not mask the outcome). */

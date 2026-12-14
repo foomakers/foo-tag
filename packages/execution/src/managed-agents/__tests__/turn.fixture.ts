@@ -39,6 +39,8 @@ export function session(events: readonly object[]) {
   let currentFrame = ''
   const wire = new AnthropicManagedAgentsSdk({
     apiKey: 'fixture-key',
+    agentId: 'agent_test',
+    environmentId: 'env_test',
     fetch: async (_url, init) => {
       if (init?.body) {
         receipts.push(JSON.parse(init.body))

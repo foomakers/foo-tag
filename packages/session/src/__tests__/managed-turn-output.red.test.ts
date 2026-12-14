@@ -19,8 +19,13 @@ it('event-consumers returns completed with ABC through the sandbox skill executo
     .join('')
   const sdk = new AnthropicManagedAgentsSdk({
     apiKey: 'fixture-key',
-    fetch: async (_url, init) =>
-      init?.method === 'POST' ? Response.json({ id: 'session-1' }) : new Response(body),
+    agentId: 'agent_test',
+    environmentId: 'env_test',
+    fetch: async (url, init) => {
+      if (init?.method === 'POST') return Response.json({ id: 'session-1' })
+      if (url.includes('session.error')) return Response.json({ data: [], next_page: null })
+      return new Response(body)
+    },
   })
   const provider = new ManagedAgentsSandboxProvider({
     resolveMount: async () => ({ commit: 'abc', skills: ['recap'] }),

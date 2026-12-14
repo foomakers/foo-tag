@@ -1,4 +1,4 @@
-import { type AnthropicClient } from '../coordinator.js'
+import { BudgetRefusal, type AnthropicClient } from '../coordinator.js'
 
 export type Confidence = 'high' | 'low'
 
@@ -44,11 +44,16 @@ export async function classifyMention(
 ): Promise<Classification> {
   let raw: string
   try {
-    raw = await withTimeout(client.complete(CLASSIFY_PROMPT(mention)), timeoutMs)
-  } catch {
+    raw = await withTimeout(signal => client.complete(CLASSIFY_PROMPT(mention), signal), timeoutMs)
+  } catch (error) {
+    if (error instanceof BudgetRefusal) throw error
     return { kind: 'error' }
   }
   return parseVerdict(raw)
+}
+
+function label(value: unknown): string {
+  return typeof value === 'string' ? value.toLowerCase() : ''
 }
 
 function parseVerdict(raw: string): Classification {
@@ -56,9 +61,8 @@ function parseVerdict(raw: string): Classification {
   if (parsed === null)
     return { kind: 'needs-sandbox', confidence: 'low', deferred: DEFAULT_DEFERRED }
 
-  const verdict = String(parsed['verdict'] ?? '').toLowerCase()
-  const confidence: Confidence =
-    String(parsed['confidence'] ?? 'low').toLowerCase() === 'high' ? 'high' : 'low'
+  const verdict = label(parsed['verdict'])
+  const confidence: Confidence = label(parsed['confidence']) === 'high' ? 'high' : 'low'
   const named = parsed['deferred']
   const deferred =
     typeof named === 'string' && named.trim() !== '' ? named.trim() : DEFAULT_DEFERRED
@@ -66,7 +70,14 @@ function parseVerdict(raw: string): Classification {
   // Answerable holds only at high confidence; anything else fails closed.
   if (verdict === 'answerable' && confidence === 'high') return { kind: 'answerable', confidence }
   if (verdict === 'mixed') return { kind: 'mixed', confidence, deferred }
-  return { kind: 'needs-sandbox', confidence, deferred }
+  // Only a standalone JSON object can start a job. Prose extraction is for read-only replies.
+  if (verdict === 'needs-sandbox' && isStandaloneObject(raw))
+    return { kind: 'needs-sandbox', confidence, deferred }
+  return { kind: 'needs-sandbox', confidence: 'low', deferred }
+}
+
+function isStandaloneObject(raw: string): boolean {
+  return raw.trimStart().startsWith('{') && raw.trimEnd().endsWith('}')
 }
 
 /** Extract the first JSON object from a model response, tolerant of surrounding prose. */
@@ -82,10 +93,15 @@ function extractJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController()
+  const promise = run(controller.signal)
   let timer: ReturnType<typeof setTimeout>
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('coordinator timeout')), ms)
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error('coordinator timeout'))
+    }, ms)
     timer.unref?.()
   })
   return Promise.race([promise.finally(() => clearTimeout(timer)), timeout])

@@ -1,4 +1,5 @@
 import { memoryTool } from '../propose-memory.js'
+import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
 import {
   ManagedAgentsSessionError,
@@ -17,6 +18,7 @@ export interface FetchResponse {
 }
 
 export interface FetchInit {
+  readonly signal?: AbortSignal
   readonly method?: string
   readonly headers?: Record<string, string>
   readonly body?: string
@@ -29,6 +31,8 @@ export interface AnthropicManagedAgentsOptions {
   readonly apiKey: string
   readonly agentId: string
   readonly environmentId: string
+  /** Repository-scoped read grant for private checkouts only. */
+  readonly githubReadToken?: string | undefined
   /** Managed Agents API base (default Anthropic cloud). */
   readonly baseUrl?: string
   /** Anthropic API version header. */
@@ -48,23 +52,10 @@ const defaultFetch: FetchLike = (url, init) => {
   return globalFetch(url, init)
 }
 
-function str(value: unknown): string {
-  return typeof value === 'string' ? value : ''
-}
-
-function validSessionId(id: unknown): string {
-  if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..') {
-    throw new ManagedAgentsSessionError('managed-agents returned an invalid session id')
-  }
-  return id
-}
-
-function eventsPath(id: string): string {
-  return `/v1/sessions/${encodeURIComponent(validSessionId(id))}/events`
-}
-
-function userMessage(text: string) {
-  return { type: 'user.message', content: [{ type: 'text', text }] }
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)[key]
+    : undefined
 }
 
 type ProposalEvent = Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>
@@ -113,80 +104,76 @@ function* pendingCalls(
   }
 }
 
-function agentMessage(content: unknown): ManagedAgentsEvent | null {
+function userMessage(text: string) {
+  return { type: 'user.message', content: [{ type: 'text', text }] }
+}
+
+function message(
+  content: unknown,
+  source: 'user.message' | 'agent.message',
+): ManagedAgentsEvent | null {
   if (!Array.isArray(content)) return null
-  const text = content
-    .map(recordOf)
-    .filter(block => block['type'] === 'text')
-    .map(block => str(block['text']))
-    .join('')
-  return text ? { type: 'output', text } : null
-}
-
-function idleEvent(stopReason: unknown): ManagedAgentsEvent | null {
-  const reason = recordOf(stopReason)['type']
-  switch (reason) {
-    case 'end_turn':
-      return { type: 'completed' }
-    case 'budget_reached':
-    case 'retries_exhausted':
-    case 'refusal':
-      return { type: 'failed', reason }
-    default:
-      return null
+  let text = ''
+  for (const block of content) {
+    const value = field(block, 'text')
+    if (field(block, 'type') === 'text' && typeof value === 'string') text += value
   }
+  if (!text) return null
+  return { type: source === 'user.message' ? 'input-received' : 'output', text }
 }
 
-function legacyEvent(record: Record<string, unknown>): ManagedAgentsEvent | null {
-  switch (record['type']) {
-    case 'session.started':
-      return { type: 'started' }
-    case 'session.input':
-      return { type: 'input-received', text: str(record['text']) }
-    case 'session.output':
-      return { type: 'output', text: str(record['text']) }
-    case 'session.stopped':
-      return { type: 'stopped' }
-    case 'session.completed':
-      return { type: 'completed' }
-    default:
-      return null
-  }
+function idle(reason: unknown): ManagedAgentsEvent | null {
+  const type = field(reason, 'type')
+  if (type === 'end_turn') return { type: 'completed' }
+  if (type === 'requires_action') return null
+  return { type: 'failed', reason: typeof type === 'string' ? type : 'invalid stop reason' }
 }
 
-function sessionError(record: Record<string, unknown>): ManagedAgentsEvent | null {
-  const error = recordOf(record['error'])
-  if (recordOf(error['retry_status'])['type'] === 'retrying') return null
-  return {
-    type: 'failed',
-    reason: str(error['message']) || str(record['message']) || 'session error',
-  }
+function sessionError(error: unknown): ManagedAgentsEvent | null {
+  const type = field(error, 'type')
+  const retrying = field(field(error, 'retry_status'), 'type') === 'retrying'
+  // An absent repository invalidates the run even if the agent keeps working.
+  if (retrying && typeof type === 'string' && !type.startsWith('repository_')) return null
+  const reason = field(error, 'message')
+  return { type: 'failed', reason: typeof reason === 'string' ? reason : 'session error' }
 }
 
-function interruptEvent(record: Record<string, unknown>): ManagedAgentsEvent | null {
-  if (record['session_thread_id'] != null || !str(record['processed_at'])) return null
-  return { type: 'stopped' }
+function waitsOnAction(raw: unknown): boolean {
+  return (
+    field(raw, 'type') === 'session.status_idle' &&
+    field(field(raw, 'stop_reason'), 'type') === 'requires_action'
+  )
 }
 
 /** Map one raw beta event object onto our event union; unknown shapes are ignored. */
 export function toManagedAgentsEvent(raw: unknown): ManagedAgentsEvent | null {
-  const record = recordOf(raw)
-  switch (record['type']) {
+  const type = field(raw, 'type')
+  switch (type) {
+    case 'session.status_running':
+      return { type: 'started' }
+    case 'user.message':
     case 'agent.message':
-      return agentMessage(record['content'])
+      return message(field(raw, 'content'), type)
     case 'user.interrupt':
-      return interruptEvent(record)
+      return field(raw, 'session_thread_id') == null ? { type: 'stopped' } : null
     case 'session.status_idle':
-      return idleEvent(record['stop_reason'])
-    case 'session.status_terminated':
-    case 'session.deleted':
-      return { type: 'failed', reason: record['type'] }
-    case 'agent.custom_tool_use':
-      return record['evaluated_permission'] === 'allow' ? memoryCall(record) : null
-    case 'session.error':
-      return sessionError(record)
+      return idle(field(raw, 'stop_reason'))
     default:
-      return legacyEvent(record)
+      return sessionEvent(raw, type)
+  }
+}
+
+function sessionEvent(raw: unknown, type: unknown): ManagedAgentsEvent | null {
+  switch (type) {
+    case 'session.deleted':
+    case 'session.status_terminated':
+      return { type: 'failed', reason: type }
+    case 'agent.custom_tool_use':
+      return field(raw, 'evaluated_permission') === 'allow' ? memoryCall(recordOf(raw)) : null
+    case 'session.error':
+      return sessionError(field(raw, 'error'))
+    default:
+      return null
   }
 }
 
@@ -212,8 +199,8 @@ export async function* parseSseData(body: AsyncIterable<Uint8Array>): AsyncItera
 /**
  * The real Managed Agents SDK wrapper (ADR-004). It pins the beta header
  * `managed-agents-2026-04-01` on EVERY request — the pinned-beta contract test
- * proves it at the request the wrapper actually emits — and never places a
- * credential in the session body (ADR-004 invariant).
+ * proves it at the request the wrapper actually emits. Only the repository
+ * resource can receive a clone grant. Service secrets stay outside the sandbox.
  */
 export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   private readonly baseUrl: string
@@ -221,6 +208,9 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   private readonly headers: Record<string, string>
 
   constructor(private readonly options: AnthropicManagedAgentsOptions) {
+    if (!options.agentId || !options.environmentId) {
+      throw new ManagedAgentsSessionError('Managed Agents requires an agent and environment ID')
+    }
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
     this.fetch = options.fetch ?? defaultFetch
     this.headers = {
@@ -232,61 +222,158 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   }
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
-    const { agent, environment } = definition
+    const { repo, commit } = definition.environment
+    const { tools } = definition.agent
     const response = await this.post('/v1/sessions', {
-      agent: { type: 'agent_with_overrides', id: this.options.agentId, tools: agent.tools },
+      agent: tools
+        ? { type: 'agent_with_overrides', id: this.options.agentId, tools }
+        : this.options.agentId,
       environment_id: this.options.environmentId,
-      initial_events: [userMessage(agent.prompt)],
-      // Repository skills live in the pinned checkout. The API's skills field takes registered IDs.
       resources: [
         {
           type: 'github_repository',
-          url: `https://github.com/${environment.repo}`,
-          checkout: { type: 'commit', sha: environment.commit },
+          url: `https://github.com/${repo}`,
+          checkout: { type: 'commit', sha: commit },
+          authorization_token: this.options.githubReadToken,
         },
       ],
     })
-    return { sessionId: validSessionId(recordOf(await response.json())['id']) }
+    const sessionId = field(await response.json(), 'id')
+    if (
+      typeof sessionId !== 'string' ||
+      !sessionId.trim() ||
+      sessionId === '.' ||
+      sessionId === '..'
+    ) {
+      throw new ManagedAgentsSessionError('managed-agents open returned no session id')
+    }
+    return { sessionId }
   }
 
-  sendEvent(sessionId: string, text: string): Promise<void> {
-    return this.send(sessionId, userMessage(text))
+  async sendEvent(sessionId: string, text: string): Promise<void> {
+    await this.post(eventsPath(sessionId), {
+      events: [userMessage(text)],
+    })
   }
 
-  sendToolResult(sessionId: string, id: string, text: string, isError = false): Promise<void> {
-    return this.send(sessionId, {
-      type: 'user.custom_tool_result',
-      custom_tool_use_id: id,
-      content: [{ type: 'text', text }],
-      ...(isError ? { is_error: true } : {}),
+  async sendToolResult(
+    sessionId: string,
+    id: string,
+    text: string,
+    isError = false,
+  ): Promise<void> {
+    await this.post(eventsPath(sessionId), {
+      events: [
+        {
+          type: 'user.custom_tool_result',
+          custom_tool_use_id: id,
+          content: [{ type: 'text', text }],
+          ...(isError ? { is_error: true } : {}),
+        },
+      ],
     })
   }
 
   async *events(sessionId: string): AsyncIterable<ManagedAgentsEvent> {
-    const response = await this.get(`${eventsPath(sessionId)}/stream`)
-    if (response.body === null) return
-    const pending = new Map<string, ProposalEvent>()
-    for await (const raw of parseSseData(response.body)) {
-      yield* pendingCalls(raw, pending)
-      const event = toManagedAgentsEvent(raw)
-      if (event !== null) yield event
+    yield* await this.startTurn(sessionId)
+  }
+
+  async startTurn(
+    sessionId: string,
+    prompt?: string,
+    signal?: AbortSignal,
+  ): Promise<AsyncIterable<ManagedAgentsEvent>> {
+    const response = await this.request(eventsPath(sessionId) + '/stream', {
+      method: 'GET',
+      headers: this.headers,
+      ...(signal && { signal }),
+    })
+    if (!response.body) {
+      if (prompt === undefined) return (async function* () {})()
+      throw new ManagedAgentsSessionError('session stream unavailable')
+    }
+    // The stream doesn't replay checkout errors from before the subscription was ready.
+    const failure = prompt === undefined ? null : await this.setupFailure(sessionId)
+    if (!failure && prompt !== undefined) await this.sendInitialPrompt(sessionId, prompt)
+    return this.decode(response.body, failure)
+  }
+
+  private async sendInitialPrompt(sessionId: string, prompt: string): Promise<void> {
+    try {
+      await this.sendEvent(sessionId, prompt)
+    } catch (error) {
+      // Only an explicit rejection rules out a turn starting before the reply was lost.
+      const status = error instanceof ManagedAgentsSessionError ? error.reason : undefined
+      if (typeof status === 'number' && [400, 401, 403, 404, 413, 422, 429].includes(status)) {
+        throw error
+      }
+      throw new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
     }
   }
 
-  closeSession(sessionId: string): Promise<void> {
-    return this.send(sessionId, { type: 'user.interrupt' })
+  private async historyPage(path: string): Promise<unknown> {
+    try {
+      const response = await this.request(path, { method: 'GET', headers: this.headers })
+      return await response.json()
+    } catch {
+      // Startup errors reach Slack. Keep the request URL and response body private.
+      throw new ManagedAgentsSessionError('could not read session history')
+    }
   }
 
-  private async send(sessionId: string, event: unknown): Promise<void> {
-    await this.post(eventsPath(sessionId), { events: [event] })
+  private async setupFailure(sessionId: string): Promise<ManagedAgentsEvent | null> {
+    const path = eventsPath(sessionId)
+    const query = new URLSearchParams({ 'types[]': 'session.error' })
+    const seen = new Set<string>()
+    for (;;) {
+      const page = await this.historyPage(`${path}?${query}`)
+      const data = field(page, 'data')
+      if (!Array.isArray(data)) throw new ManagedAgentsSessionError('invalid session history')
+      for (const raw of data) {
+        const failure = historyError(raw)
+        if (failure) return failure
+      }
+      const next = field(page, 'next_page')
+      if (next === null) return null
+      if (typeof next !== 'string' || !next || seen.has(next)) {
+        throw new ManagedAgentsSessionError('invalid session history cursor')
+      }
+      seen.add(next)
+      query.set('page', next)
+    }
+  }
+
+  private async *decode(
+    body: AsyncIterable<Uint8Array>,
+    failure: ManagedAgentsEvent | null,
+  ): AsyncIterable<ManagedAgentsEvent> {
+    if (failure) {
+      yield failure
+      return
+    }
+    const pending = new Map<string, ProposalEvent>()
+    let sawCall = false
+    for await (const raw of parseSseData(body)) {
+      sawCall ||= field(raw, 'type') === 'agent.custom_tool_use'
+      let dispatched = false
+      for (const call of pendingCalls(raw, pending)) {
+        dispatched = true
+        yield call
+      }
+      // An idle that only waits on a dispatched tool result is not a failure.
+      if (dispatched) continue
+      const event = toManagedAgentsEvent(raw)
+      if (event !== null) yield event
+      else if (!sawCall && waitsOnAction(raw)) yield { type: 'failed', reason: 'requires_action' }
+    }
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    await this.post(eventsPath(sessionId), { events: [{ type: 'user.interrupt' }] })
   }
 
   private async post(path: string, body: unknown): Promise<FetchResponse> {
     return this.request(path, { method: 'POST', headers: this.headers, body: JSON.stringify(body) })
-  }
-
-  private async get(path: string): Promise<FetchResponse> {
-    return this.request(path, { method: 'GET', headers: this.headers })
   }
 
   private async request(path: string, init: FetchInit): Promise<FetchResponse> {
@@ -294,8 +381,28 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     if (!response.ok) {
       throw new ManagedAgentsSessionError(
         `managed-agents request failed: ${response.status} ${path}`,
+        response.status,
       )
     }
     return response
   }
+}
+
+function historyError(raw: unknown): ManagedAgentsEvent | null {
+  // Unlike the live stream, filtered history must contain only session errors.
+  const error = field(raw, 'error')
+  const type = field(error, 'type')
+  if (
+    field(raw, 'type') !== 'session.error' ||
+    typeof type !== 'string' ||
+    !type ||
+    type.trim() !== type
+  ) {
+    throw new ManagedAgentsSessionError('invalid session history entry')
+  }
+  return sessionError(error)
+}
+
+function eventsPath(sessionId: string): string {
+  return `/v1/sessions/${encodeURIComponent(sessionId)}/events`
 }

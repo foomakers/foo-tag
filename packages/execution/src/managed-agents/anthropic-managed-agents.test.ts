@@ -76,6 +76,10 @@ async function collect(events: AsyncIterable<ManagedAgentsEvent>) {
   return seen
 }
 
+function isPrompt(call: Call): boolean {
+  return JSON.parse(call.init?.body ?? '{}').events?.[0]?.type === 'user.message'
+}
+
 function toolFreeSystem(agent: string | Record<string, unknown>) {
   if (typeof agent === 'string') {
     expect(agent).toBe(ids.agentId)
@@ -313,14 +317,20 @@ describe('AnthropicManagedAgentsSdk — pinned beta boundary (ADR-004)', () => {
   })
 
   it('http-create-body uses SDK identifiers and the requested commit without credentials', async () => {
-    const { sdk, calls } = transport(() => jsonResponse({ id: sessionId }))
-    await sdk.openSession(definition)
+    const { sdk, calls } = transport(call =>
+      call.init?.method === 'GET'
+        ? { ...jsonResponse({ data: [], next_page: null }), body: encodeChunks([]) }
+        : jsonResponse({ id: sessionId }),
+    )
+    const session = await sdk.openSession(definition)
+    // The instruction is delivered as the first turn event, after the stream subscription.
+    await sdk.startTurn(session.sessionId, definition.agent.prompt)
     const raw = calls[0]?.init?.body ?? '{}'
     expect(raw).not.toContain('key-123')
     const body = JSON.parse(raw)
     expect(body).not.toHaveProperty('environment')
     expect(body.environment_id).toBe(ids.environmentId)
-    checkInstruction(body.agent, body.initial_events)
+    checkInstruction(body.agent, JSON.parse(calls.at(-1)?.init?.body ?? '{}').events)
     checkRepository(body.resources)
   })
 
@@ -439,6 +449,8 @@ describe('AnthropicManagedAgentsSdk — pinned beta boundary (ADR-004)', () => {
       const release = Promise.withResolvers<void>()
       let interrupted = origin === 'session'
       const { sdk } = transport(call => {
+        if (call.init?.method === 'GET' && call.url.includes('session.error'))
+          return jsonResponse({ data: [], next_page: null })
         if (call.init?.method === 'GET')
           return {
             ...jsonResponse({}),
@@ -465,7 +477,7 @@ describe('AnthropicManagedAgentsSdk — pinned beta boundary (ADR-004)', () => {
               ])
             })(),
           }
-        if (call.url === endpoint + sessionPath + '/events') {
+        if (call.url === endpoint + sessionPath + '/events' && !isPrompt(call)) {
           wire(call, 'POST', sessionPath + '/events')
           expect(JSON.parse(call.init?.body ?? '{}')).toEqual({
             events: [{ type: 'user.interrupt' }],
@@ -520,23 +532,169 @@ describe('AnthropicManagedAgentsSdk — pinned beta boundary (ADR-004)', () => {
   })
 })
 
+const legacy = [
+  { type: 'session.started' },
+  { type: 'session.input', text: 'wrong' },
+  { type: 'session.output', text: 'x' },
+  { type: 'session.stopped' },
+  { type: 'session.completed' },
+]
+const image = { type: 'image', source: { type: 'url', url: 'https://example.test/image.png' } }
+const documentBlock = {
+  type: 'document',
+  source: { type: 'text', media_type: 'text/plain', data: 'not an echo' },
+}
+const frames = [
+  { type: 'session.status_running' },
+  { type: 'user.message', content: [{ type: 'text', text: 'go' }] },
+  {
+    type: 'user.message',
+    content: [
+      { type: 'text', text: 'a' },
+      image,
+      documentBlock,
+      { type: 'redacted' },
+      { type: 'text', text: 'b' },
+    ],
+  },
+  { type: 'user.message', content: [image] },
+  {
+    type: 'agent.message',
+    content: [{ type: 'text', text: 'h' }, { type: 'redacted' }, { type: 'text', text: 'i' }],
+  },
+  { type: 'agent.message', content: [{ type: 'redacted' }] },
+  { type: 'user.message', content: [documentBlock] },
+  { type: 'session.status_idle', stop_reason: { type: 'end_turn' }, stop_details: null },
+]
+const expected = [
+  { type: 'started' },
+  { type: 'input-received', text: 'go' },
+  { type: 'input-received', text: 'ab' },
+  null,
+  { type: 'output', text: 'hi' },
+  null,
+  null,
+  { type: 'completed' },
+]
+const sse = (event: unknown) => 'data: ' + JSON.stringify(event) + '\n\n'
+
+describe('AnthropicManagedAgentsSdk — pinned beta boundary (ADR-004, DoD)', () => {
+  const options = {
+    apiKey: 'secret',
+    deferPrompt: true,
+    agentId: 'agent_01Test',
+    environmentId: 'env_01Test',
+    baseUrl: 'https://ma.test',
+  }
+  const definition = {
+    agent: { prompt: 'go', skills: [] },
+    environment: { repo: 'o/r', commit: 'a'.repeat(40) },
+  }
+
+  it('W1 pins the beta and mounts the recorded commit without credentials', async () => {
+    const { fetch, calls } = recordingFetch(() => jsonResponse({ id: 'sess-1' }))
+    const sdk = new AnthropicManagedAgentsSdk({ ...options, fetch })
+    await sdk.openSession(definition)
+    expect(calls[0]!.url).toBe('https://ma.test/v1/sessions')
+    expect(calls[0]!.init!.method).toBe('POST')
+    expect(calls[0]!.init!.headers!['anthropic-beta']).toBe('managed-agents-2026-04-01')
+    expect(calls[0]!.init!.headers!['x-api-key']).toBe('secret')
+    expect(calls[0]!.init!.body).not.toContain('secret')
+    expect(JSON.parse(calls[0]!.init!.body ?? '{}')).toEqual({
+      agent: options.agentId,
+      environment_id: options.environmentId,
+      resources: [
+        {
+          type: 'github_repository',
+          url: 'https://github.com/o/r',
+          checkout: { type: 'commit', sha: definition.environment.commit },
+        },
+      ],
+    })
+  })
+
+  it('C1 returns the session id the API reports', async () => {
+    const { fetch } = recordingFetch(() => jsonResponse({ id: 'sess-42' }))
+    const sdk = new AnthropicManagedAgentsSdk({ ...options, fetch })
+    const session = await sdk.openSession(definition)
+    expect(session.sessionId).toBe('sess-42')
+  })
+
+  it('C1 fails closed when the API returns an error status', async () => {
+    const { fetch } = recordingFetch(() => ({
+      ok: false,
+      status: 500,
+      json: async () => ({}),
+      body: null,
+    }))
+    const sdk = new AnthropicManagedAgentsSdk({ ...options, fetch })
+    await expect(sdk.openSession(definition)).rejects.toThrow(/request failed/)
+  })
+
+  it.each([
+    ['send', { type: 'user.message', content: [{ type: 'text', text: 'hello' }] }],
+    ['stop', { type: 'user.interrupt' }],
+  ] as const)('W2 posts %s to session events', async (action, event) => {
+    const { fetch, calls } = recordingFetch(() => jsonResponse({ data: [] }))
+    const sdk = new AnthropicManagedAgentsSdk({ ...options, fetch })
+    if (action === 'send') await sdk.sendEvent('sess-1', 'hello')
+    else await sdk.closeSession('sess-1')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.url).toBe('https://ma.test/v1/sessions/sess-1/events')
+    expect(calls[0]!.init!.method).toBe('POST')
+    expect(calls[0]!.init!.headers!['anthropic-beta']).toBe('managed-agents-2026-04-01')
+    expect(JSON.parse(calls[0]!.init!.body ?? '{}')).toEqual({ events: [event] })
+  })
+
+  it('W3 mapping preserves ordered text through the exported mapper', () => {
+    expect(frames.map(toManagedAgentsEvent)).toEqual(expected)
+  })
+
+  it('W3 streams beta session events and preserves text block order', async () => {
+    const { fetch, calls } = recordingFetch(() => streamResponse(frames.map(sse)))
+    const sdk = new AnthropicManagedAgentsSdk({ ...options, fetch })
+    const events: ManagedAgentsEvent[] = []
+    for await (const event of sdk.events('sess-1')) events.push(event)
+    expect(events).toEqual(expected.filter(Boolean))
+    expect(calls[0]!.url).toBe('https://ma.test/v1/sessions/sess-1/events/stream')
+    expect(calls[0]!.init!.method).toBe('GET')
+    expect(calls[0]!.init!.headers!['anthropic-beta']).toBe('managed-agents-2026-04-01')
+  })
+
+  it('W4 decoder ignores synthetic frames until the real interrupt', async () => {
+    const raw = [frames[0], ...legacy, frames[1], frames[4], { type: 'user.interrupt' }]
+    const { fetch } = recordingFetch(() => streamResponse(raw.map(sse)))
+    const sdk = new AnthropicManagedAgentsSdk({ ...options, fetch })
+    const events: ManagedAgentsEvent[] = []
+    for await (const event of sdk.events('sess-1')) events.push(event)
+    expect(events).toEqual([expected[0], expected[1], expected[4], { type: 'stopped' }])
+    expect(toManagedAgentsEvent(raw.at(-1))).toEqual({ type: 'stopped' })
+  })
+})
+
 describe('toManagedAgentsEvent — beta wire mapping', () => {
-  it('maps every known beta event type', () => {
-    expect(toManagedAgentsEvent({ type: 'session.started' })).toEqual({ type: 'started' })
-    expect(toManagedAgentsEvent({ type: 'session.input', text: 'x' })).toEqual({
-      type: 'input-received',
-      text: 'x',
-    })
-    expect(toManagedAgentsEvent({ type: 'session.output', text: 'y' })).toEqual({
-      type: 'output',
-      text: 'y',
-    })
-    expect(toManagedAgentsEvent({ type: 'session.stopped' })).toEqual({ type: 'stopped' })
-    expect(toManagedAgentsEvent({ type: 'session.completed' })).toEqual({ type: 'completed' })
-    expect(toManagedAgentsEvent({ type: 'session.error', message: 'boom' })).toEqual({
-      type: 'failed',
-      reason: 'boom',
-    })
+  it('W5 a retrying model error is not a terminal failure', () => {
+    expect(
+      toManagedAgentsEvent({
+        type: 'session.error',
+        error: {
+          type: 'model_overloaded_error',
+          retry_status: { type: 'retrying' },
+          message: 'busy',
+        },
+      }),
+    ).toBeNull()
+  })
+
+  it.each(legacy)('W4 ignores legacy %j', raw => expect(toManagedAgentsEvent(raw)).toBeNull())
+
+  it.each([
+    { type: 'agent.message', content: [{ type: 'redacted' }] },
+    { type: 'agent.message', content: [{ type: 'text', text: 7 }] },
+    { type: 'agent.message', content: 'bad' },
+    { type: 'agent.thinking', text: 'private' },
+  ])('C2 ignores non-output %j', raw => {
+    expect(toManagedAgentsEvent(raw)).toBeNull()
   })
 
   it.each(['ask', 'deny', 'unrecognized', null])(
@@ -565,11 +723,17 @@ describe('toManagedAgentsEvent — beta wire mapping', () => {
       type: 'session.status_idle',
       stop_reason: { type: 'requires_action', event_ids: ['2', 'unknown'] },
     }
-    const raw = [call('1'), call('2'), idle, idle, { type: 'session.completed' }]
+    const raw = [
+      call('1'),
+      call('2'),
+      idle,
+      idle,
+      { type: 'session.status_idle', stop_reason: { type: 'end_turn' } },
+    ]
     const { fetch } = recordingFetch(() =>
       streamResponse(raw.map(event => 'data: ' + JSON.stringify(event) + '\n')),
     )
-    const sdk = new AnthropicManagedAgentsSdk({ apiKey: 'test', fetch })
+    const sdk = new AnthropicManagedAgentsSdk({ ...ids, apiKey: 'test', fetch })
     const events = []
     for await (const event of sdk.events('s')) events.push(event)
     expect(events).toEqual([
@@ -578,7 +742,7 @@ describe('toManagedAgentsEvent — beta wire mapping', () => {
     ])
   })
 
-  it('ignores an unknown or malformed event shape', () => {
+  it('C2 ignores an unknown or malformed event shape', () => {
     expect(toManagedAgentsEvent({ type: 'session.unknown' })).toBeNull()
     expect(toManagedAgentsEvent(null)).toBeNull()
     expect(toManagedAgentsEvent('nope')).toBeNull()
@@ -586,7 +750,7 @@ describe('toManagedAgentsEvent — beta wire mapping', () => {
 })
 
 describe('parseSseData', () => {
-  it('parses data-framed payloads split across chunks', async () => {
+  it('C3 parses data-framed payloads split across chunks', async () => {
     const payloads: unknown[] = []
     for await (const value of parseSseData(
       encodeChunks(['data: {"a":', '1}\n', 'ignored line\n']),

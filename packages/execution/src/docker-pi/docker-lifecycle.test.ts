@@ -1,3 +1,4 @@
+import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { describe, it, expect } from 'vitest'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import {
@@ -11,7 +12,7 @@ import {
 const spec: ContainerSpec = {
   image: 'learnn/pi:1.4.0',
   workspaceDir: '/data/jobs/j1',
-  sockets: [{ hostPath: '/run/cred.sock', containerPath: '/run/cred.sock' }],
+  sockets: fakeProxySockets,
   command: ['pi', '--mode', 'rpc'],
 }
 
@@ -28,14 +29,16 @@ describe('DockerLifecycle', () => {
     expect(args).toEqual(expect.arrayContaining(['--security-opt', 'no-new-privileges']))
     expect(args).toEqual(expect.arrayContaining(['--user', ISOLATION_PROFILE.user]))
     for (const flag of ['--cpus', '--memory', '--pids-limit']) expect(args).toContain(flag)
-    expect(args.slice(-3)).toEqual(['pi', '--mode', 'rpc'])
+    expect(runtime.commands.get(started.id)).toEqual(['pi', '--mode', 'rpc'])
   })
 
   it('mounts only the workspace (rw) and proxy sockets', () => {
-    const vols = buildCreateArgs(spec).flatMap((a, i, all) =>
-      a === '--volume' ? [all[i + 1]] : [],
-    )
-    expect(vols).toEqual(['/data/jobs/j1:/workspace:rw', '/run/cred.sock:/run/cred.sock'])
+    const vols = buildCreateArgs(spec).flatMap((a, i, all) => (a === '--mount' ? [all[i + 1]] : []))
+    expect(vols).toEqual([
+      'type=bind,src=/data/jobs/j1,dst=/workspace,bind-recursive=disabled',
+      'type=bind,src=/run/cred.sock,dst=/run/cred.sock,readonly',
+      'type=bind,src=/run/model.sock,dst=/run/model.sock,readonly',
+    ])
   })
 
   it('fails closed when Docker is unavailable: nothing created', async () => {
@@ -65,6 +68,9 @@ describe('DockerLifecycle', () => {
     ['memory limit', { memoryBytes: 0 }],
     ['pids limit', { pidsLimit: 0 }],
     ['cpu limit', { nanoCpus: 0 }],
+    ['missing mounts', { binds: [] }],
+    ['wrong user', { user: 'root:root' }],
+    ['weakened memory limit', { memoryBytes: ISOLATION_PROFILE.memoryBytes * 2 }],
     ['extra mount', { binds: ['/var/run/docker.sock:/var/run/docker.sock'] }],
     ['secret env', { env: ['ANTHROPIC_API_KEY=x'] }],
   ])('fails closed and reaps when the self-test finds %s', async (_name, patch) => {
@@ -90,6 +96,31 @@ describe('DockerLifecycle', () => {
       reason: 'unsafe-spec',
     })
     expect(runtime.created).toHaveLength(0)
+  })
+
+  it.each(
+    [
+      [],
+      [fakeProxySockets[0]!],
+      [fakeProxySockets[0]!, fakeProxySockets[0]!],
+      [...fakeProxySockets, { hostPath: '/host/extra', containerPath: '/run/extra' }],
+      [fakeProxySockets[0]!, { hostPath: 'relative', containerPath: '/run/model.sock' }],
+    ].map(sockets => ({ sockets })),
+  )('refuses invalid proxy bindings before creating a container', async ({ sockets }) => {
+    const runtime = new FakeDockerRuntime()
+    await expect(new DockerLifecycle(runtime).start({ ...spec, sockets })).rejects.toMatchObject({
+      reason: 'unsafe-spec',
+    })
+    expect(runtime.created).toHaveLength(0)
+  })
+
+  it('checks isolation before and after starting the idle container', async () => {
+    const runtime = new FakeDockerRuntime()
+    let inspections = 0
+    runtime.tamper = facts => (++inspections === 2 ? { ...facts, networkMode: 'bridge' } : facts)
+    await expect(new DockerLifecycle(runtime).start(spec)).rejects.toThrow('network=bridge')
+    expect(runtime.commands.size).toBe(0)
+    expect(runtime.running).toEqual([])
   })
 
   it('stop reaps once and never throws', async () => {

@@ -68,12 +68,14 @@ export async function publishFinalResult(
   }
 
   try {
-    await deps.publisher.publishResult({
+    const delivered = await deps.publisher.publishResult({
       channelId: input.channelId,
       threadTs: input.threadTs,
       text: renderFinalResult(input.result, input.withheld ?? []),
       files: input.files,
     })
+    if (delivered === false)
+      return { status: 'publish-failed', reason: 'Result message was deleted' }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     // The single publish point owns once-only (AC-1) across the post/upload
