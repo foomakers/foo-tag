@@ -44,8 +44,8 @@ Optional. Add this key to the host `.env`; the service reads it at start-up.
   and every other service secret.
 - **Migrations.** The first start with this release creates the pilot KPI and session timing
   tables in the SQLite database. Back up (or confirm the Litestream replica) before deploy.
-- **Unknown outcome.** An issue update that times out stays blocked in `operation_keys` for that
-  exact body until an admin unblocks it.
+- **Unknown outcome.** An issue update that times out is reported `failed`. No unblock command
+  exists; retry by re-running.
 
 ## 2. Release (cut a version)
 
