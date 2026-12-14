@@ -49,7 +49,12 @@ import {
 } from '@learnn/slack'
 import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
-import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
+import {
+  readBacklogAnswer,
+  isBacklogQuestion,
+  parseBacklogQuery,
+  type BacklogQuery,
+} from './backlog.js'
 import {
   handleSkillCommand,
   postStatus,
@@ -58,6 +63,9 @@ import {
 } from './skills/dispatch.js'
 import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinator.js'
 import type { ThreadRuns } from './next-run-input.js'
+import type { SandboxQueue } from './sandbox-queue.js'
+import type { PilotActivity } from './metrics/activity.js'
+import type { SessionTimings } from './metrics/latency.js'
 import type { RunIssuer } from './sandbox-run.js'
 import { queueKey } from './next-run-input.js'
 import {
@@ -93,8 +101,13 @@ export interface MentionPipelineDeps {
   ) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
   publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
-  backlog: GitHubBacklogApi
+  backlog: GitHubBacklogApi | ((query: BacklogQuery) => GitHubBacklogApi)
   sandbox?: SandboxConversationDeps
+  /** Pilot KPI producers; absent means nothing is measured. */
+  timings?: SessionTimings
+  activity?: PilotActivity
+  /** Shared across the service: caps concurrent sandbox runs. */
+  sandboxQueue?: SandboxQueue
   /** Resolves once the acknowledgement reaction is visible; set per delivery by handleMention. */
   reaction?: Promise<void>
   logger: Logger
@@ -266,15 +279,16 @@ export function parseRepo(repo: string): RepoRef {
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
-async function backlogReply(deps: MentionPipelineDeps, prompt: string): Promise<string> {
-  return answerBacklog(
+async function backlogReply(deps: MentionPipelineDeps, prompt: string) {
+  const query = parseBacklogQuery(prompt)
+  return readBacklogAnswer(
     {
-      backlog: deps.backlog,
+      backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
       repo: parseRepo(deps.config.channel.repo),
       botName: deps.config.slack.botName,
       logger: deps.logger,
     },
-    parseBacklogQuery(prompt),
+    query,
   )
 }
 
@@ -349,7 +363,7 @@ async function answerText(
 /** Turn a triage outcome into the thread-reply text (null = post nothing). */
 async function replyFor(
   deps: MentionPipelineDeps,
-  outcome: TriageOutcome,
+  outcome: Exclude<TriageOutcome, { kind: 'answer' }>,
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
@@ -363,10 +377,6 @@ async function replyFor(
       return presentSandboxNeeded(outcome.deferred)
     case 'notice':
       return presentError(botName)
-    case 'answer': {
-      const answer = await answerText(deps, conv, prompt)
-      return answer === null ? presentError(botName) : presentAnswer(answer)
-    }
     case 'mixed': {
       const answer = await answerText(deps, conv, prompt)
       return answer === null ? presentError(botName) : presentMixed(answer, outcome.deferred)
@@ -405,6 +415,8 @@ async function routeCommand(
         ...(deps.connectors ? { connectorState: deps.connectors.state } : {}),
         ...deps.commands,
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
+        timings: deps.timings,
+        activity: deps.activity,
         inputs: deps.inputs,
         publisher,
         ...(deps.budget && { budget: deps.budget }),
@@ -470,7 +482,7 @@ export async function handleMention(
   const { botUserId } = deps.config.slack
   if (isFromBotOrSelf(event, botUserId) || isNote(event.text, botUserId)) return
   const threadTs = replyThreadTs(event)
-  if (event.retryRefusal || !authorize(deps.allowlist, event.channelId, event.userId)) {
+  if (event.retryRefusal || !allowed(deps, event)) {
     return refuseUnauthorized(deps, event, threadTs)
   }
   const prompt = stripMention(event.text, botUserId)
@@ -507,10 +519,13 @@ async function registerMention(
     attachmentNoticePending: !!event.hasAttachments,
   })
   if (!registered.isNew) return
+  deps.activity?.mention(event.eventId)
   const route = (d: MentionPipelineDeps) =>
     queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   if (!onRegistered) return route(deps)
-  const reaction = Promise.resolve(onRegistered())
+  const reaction = Promise.resolve(onRegistered()).then(() =>
+    deps.timings?.capture(event.eventId, 'reaction', Math.round(Number(event.ts) * 1000)),
+  )
   // Nothing becomes visible before the acknowledgement reaction.
   const gated: MentionPipelineDeps = {
     ...deps,
@@ -682,6 +697,9 @@ function commandContext(
   let reroute = false
   const ctx: SkillCommandContext = {
     ...skillContext(deps, event.channelId, threadTs),
+    teamId: event.teamId,
+    eventId: event.eventId,
+    ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
     consumeInput: () => {
       const current = latest()
@@ -728,12 +746,25 @@ async function deliver(
       break
     }
     const { ctx, rerouted } = commandContext(deps, event, command, { latest, claim })
-    await routeCommand(deps, ctx, prompt, claim)
+    const route = async () => void (await routeCommand(deps, ctx, prompt, claim))
+    await runCommand(deps, event, command.kind, route)
     if (!rerouted()) break
     // The old sandbox has stopped. Resolve the latest intent with fresh grants.
     live = latest()
   }
   if (consumed) deps.inputs.complete(event)
+}
+
+/** Runs queue for a sandbox slot; a status reply counts as an answered mention. */
+async function runCommand(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  kind: string,
+  route: () => Promise<void>,
+): Promise<void> {
+  if (kind === 'run') return inSandboxSlot(deps, event, route)
+  await route()
+  if (kind === 'status') deps.activity?.answered(event.eventId)
 }
 
 function completeMention(inputs: InputStore, event: SlackMessageEvent): void {
@@ -783,6 +814,21 @@ function standalone({
 }: SlackMessageEvent & { threadTs: string }) {
   return { ...(teamId && { teamId }), channelId, threadTs, userId, messageTs: ts }
 }
+async function answerBacklog(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+  prompt: string,
+): Promise<void> {
+  deps.logger.info(
+    { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
+    'triage decision',
+  )
+  const { text, answered } = await backlogReply(deps, prompt)
+  await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+  if (answered) deps.activity?.answered(event.eventId)
+}
+
 async function processMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
@@ -790,15 +836,8 @@ async function processMention(
   prompt: string,
 ): Promise<void> {
   const proposeMemory = memoryFor(deps, event, threadTs)
-  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
-    deps.logger.info(
-      { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
-      'triage decision',
-    )
-    const text = await backlogReply(deps, prompt)
-    await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
-    return
-  }
+  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt))
+    return answerBacklog(deps, event, threadTs, prompt)
 
   const outcome = await triageMention({ anthropic: deps.anthropic, logger: deps.logger }, prompt, {
     eventId: event.eventId,
@@ -822,36 +861,80 @@ async function processMention(
     authorId: event.userId,
     eventTs: event.ts,
   }
+  if (outcome.kind === 'answer') return postAnswer(deps, conv, prompt)
   const text = await replyFor(deps, outcome, conv, prompt)
   if (text === null) return
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 }
 
+async function postAnswer(deps: MentionPipelineDeps, conv: Conversation, prompt: string) {
+  const answer = await answerText(deps, conv, prompt)
+  const botName = deps.config.slack.botName
+  const text = answer === null ? presentError(botName) : presentAnswer(answer)
+  await deps.publisher.publishInThread({ channelId: conv.channelId, threadTs: conv.threadTs, text })
+  if (answer !== null) deps.activity?.answered(conv.eventId)
+}
+
 async function runSandbox(
-  { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
+  deps: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
   event: SlackMessageEvent,
   { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
   reaction: Promise<void>,
 ): Promise<void> {
+  const { sandbox, inputs, config, timings, activity } = deps
   try {
-    const opened = await openSandboxConversation(
-      sandbox,
-      {
-        channelId: event.channelId,
-        repo: config.channel.repo,
-        prompt,
-        ...(proposeMemory ? { proposeMemory } : {}),
-      },
-      { channelId: event.channelId, threadTs: replyThreadTs(event) },
-      reaction,
-    )
-    if (opened.ok) await opened.conversation.done
+    await inSandboxSlot(deps, event, async () => {
+      const opened = await openSandboxConversation(
+        {
+          ...sandbox,
+          requestedMs: timings?.now() ?? Date.now(),
+          ...(timings && { timings }),
+          ...(activity && { activity }),
+        },
+        {
+          channelId: event.channelId,
+          repo: config.channel.repo,
+          prompt,
+          ...(proposeMemory ? { proposeMemory } : {}),
+        },
+        { channelId: event.channelId, threadTs: replyThreadTs(event) },
+        reaction,
+      )
+      if (opened.ok) await opened.conversation.done
+    })
   } catch (error) {
     // The sandbox has already handled this input. Recovery must not start another run.
     inputs.consume(event)
     inputs.complete(event)
     throw error
   }
+}
+
+/** A policy store that cannot answer denies: access is never granted by default. */
+function allowed(deps: MentionPipelineDeps, event: SlackMessageEvent): boolean {
+  try {
+    return authorize(deps.allowlist, event.channelId, event.userId)
+  } catch {
+    deps.logger.warn({ event: 'allowlist.unavailable' }, 'channel policy unavailable')
+    return false
+  }
+}
+
+/** At most four sandbox runs at once; a grant revoked while waiting is checked again. */
+async function inSandboxSlot(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  run: () => Promise<void>,
+): Promise<void> {
+  if (!deps.sandboxQueue) return run()
+  await deps.sandboxQueue.run(async () => {
+    if (allowed(deps, event)) return run()
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs: replyThreadTs(event),
+      text: presentUnauthorized(),
+    })
+  })
 }
 
 type ChangeDeps = Pick<

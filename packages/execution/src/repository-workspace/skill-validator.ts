@@ -43,6 +43,8 @@ export interface SkillError {
 export interface SkillSet {
   readonly runnable: readonly Skill[]
   readonly errors: readonly SkillError[]
+  /** The catalogue could not be loaded; the empty set says nothing about the repository. */
+  readonly unavailable?: boolean
 }
 
 /**
@@ -197,4 +199,9 @@ function unquote(value: string): string {
 function toStringList(value: string | string[] | undefined): string[] {
   if (value === undefined) return []
   return Array.isArray(value) ? value.filter(item => item !== '') : value === '' ? [] : [value]
+}
+
+export function declaresGitHubTracker(adoption: string): boolean {
+  const section = adoption.split(/^## Project Management\s*$/m)[1]?.split(/^## /m)[0]
+  return /^- GitHub (Projects|Issues) is adopted for project management\b/m.test(section ?? '')
 }

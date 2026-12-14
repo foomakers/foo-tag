@@ -71,7 +71,7 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 | Path | What it contains |
 | ---- | ---------------- |
 | `apps/service` | Slack frontend and composition root |
-| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `unblock`, `restore`) |
+| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`) |
 | `packages/*` | One package per bounded context (target: `collaboration`, `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
 

@@ -1,12 +1,12 @@
 import { git, type GitRunner } from './git-runner.js'
 import { DEFAULT_SKILL_ROOTS, SKILL_MANIFEST, type RawSkill } from './skill-loader.js'
-import { validateSkills, type SkillSet } from './skill-validator.js'
+import { declaresGitHubTracker, validateSkills, type SkillSet } from './skill-validator.js'
 
 /** Only regular manifests in the bound checkout at the exact revision the sandbox mounts. */
 export async function checkoutSkills(
   repo: string,
   runner: GitRunner,
-): Promise<{ commit: string; skills: SkillSet }> {
+): Promise<{ commit: string; skills: SkillSet; githubTracker: boolean }> {
   const origin = await git(runner, ['remote', 'get-url', 'origin'])
   const bound = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/i.exec(
     origin,
@@ -36,5 +36,9 @@ export async function checkoutSkills(
     const manifest = await git(runner, ['cat-file', 'blob', match[1]!])
     raw.push({ root, dir, path, manifest })
   }
-  return { commit, skills: validateSkills(raw) }
+  const adoption = await git(runner, [
+    'show',
+    `${commit}:.pair/adoption/tech/way-of-working.md`,
+  ]).catch(() => '')
+  return { commit, skills: validateSkills(raw), githubTracker: declaresGitHubTracker(adoption) }
 }

@@ -9,6 +9,7 @@ export {
 } from './triage/index.js'
 export {
   answerBacklog,
+  readBacklogAnswer,
   isBacklogQuestion,
   parseBacklogQuery,
   type BacklogAnswerDeps,
@@ -20,6 +21,7 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
+export { SandboxQueue } from './sandbox-queue.js'
 export {
   handleMention,
   handleMessageChange,
@@ -78,4 +80,7 @@ export {
 } from './budget/index.js'
 export { budgetBlockNotifier } from './budget/notify.js'
 export { readRunCounts, readBudgetConsumption, type RunCounts } from './read/runs.js'
+export { PilotActivity, readPilotActivity } from './metrics/activity.js'
+export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
+export { confirmedWrites, refinementProposal } from './skills/refinement.js'

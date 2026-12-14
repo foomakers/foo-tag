@@ -28,11 +28,14 @@ export interface StartJobRequest {
   readonly repo: string
   /** The instruction the agent runs. */
   readonly prompt: string
+  /** A provider that can start a single turn with input acknowledges it on the handle. */
+  readonly initialInput?: string
 }
 
 /** Handle to a started job. */
 export interface SandboxJob {
   readonly jobId: string
+  readonly initialInputSent?: boolean
 }
 
 /** Terminal outcome of a job. */

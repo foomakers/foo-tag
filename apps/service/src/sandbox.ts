@@ -11,6 +11,7 @@ function githubReadToken(config: AppConfig) {
   const token = process.env['ANTHROPIC_GITHUB_READ_TOKEN']?.trim()
   const serviceSecrets = [
     config.github.token,
+    process.env['GITHUB_ISSUES_WRITE_TOKEN'],
     config.anthropic.apiKey,
     config.slack.botToken,
     config.slack.appToken,

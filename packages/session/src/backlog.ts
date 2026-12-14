@@ -117,17 +117,27 @@ function formatList(issues: BacklogIssue[], query: BacklogQuery): string {
  * fabricating items (AC-1..4).
  */
 export async function answerBacklog(deps: BacklogAnswerDeps, query: BacklogQuery): Promise<string> {
+  return (await readBacklogAnswer(deps, query)).text
+}
+
+export async function readBacklogAnswer(
+  deps: BacklogAnswerDeps,
+  query: BacklogQuery,
+): Promise<{ text: string; answered: boolean }> {
   const prefix = query.write ? DECLINE_WRITE : ''
   if (query.issueNumber !== undefined) {
     const result = await deps.backlog.getIssue(deps.repo, query.issueNumber)
     if (!result.ok) {
       logUnavailable(deps, result.detail)
-      return backlogError(deps.botName)
+      return { text: backlogError(deps.botName), answered: false }
     }
     if (result.value === null) {
-      return `${prefix}No issue #${query.issueNumber} found in ${repoLabel(deps.repo)}.`
+      return {
+        text: `${prefix}No issue #${query.issueNumber} found in ${repoLabel(deps.repo)}.`,
+        answered: !query.write,
+      }
     }
-    return prefix + formatSingle(result.value)
+    return { text: prefix + formatSingle(result.value), answered: !query.write }
   }
   const result = await deps.backlog.listIssues(deps.repo, {
     state: query.state,
@@ -135,10 +145,13 @@ export async function answerBacklog(deps: BacklogAnswerDeps, query: BacklogQuery
   })
   if (!result.ok) {
     logUnavailable(deps, result.detail)
-    return backlogError(deps.botName)
+    return { text: backlogError(deps.botName), answered: false }
   }
   if (result.value.length === 0) {
-    return `${prefix}No matching issues found in ${repoLabel(deps.repo)}.`
+    return {
+      text: `${prefix}No matching issues found in ${repoLabel(deps.repo)}.`,
+      answered: !query.write,
+    }
   }
-  return prefix + formatList(result.value, query)
+  return { text: prefix + formatList(result.value, query), answered: !query.write }
 }

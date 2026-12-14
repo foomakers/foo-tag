@@ -32,6 +32,21 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 8. **Channel access**. Set [the initial channel admin IDs](../README.md#channel-access) before
    starting the service with this release. A channel with no grants refuses every mention and command.
 
+### Pilot configuration
+
+Optional. Add this key to the host `.env`; the service reads it at start-up.
+
+| Key | Effect when unset |
+| --- | --- |
+| `GITHUB_ISSUES_WRITE_TOKEN` | Refinements are not written to GitHub. Use a repository-scoped token. It stays on the host and never enters a sandbox. |
+
+- **Distinct secrets.** `GITHUB_ISSUES_WRITE_TOKEN` must differ from `ANTHROPIC_GITHUB_READ_TOKEN`
+  and every other service secret.
+- **Migrations.** The first start with this release creates the pilot KPI and session timing
+  tables in the SQLite database. Back up (or confirm the Litestream replica) before deploy.
+- **Unknown outcome.** An issue update that times out is reported `failed`. No unblock command
+  exists; retry by re-running.
+
 ## 2. Release (cut a version)
 
 From a clean `main`:

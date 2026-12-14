@@ -26,6 +26,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "catalog:",
     "@learnn/connectors": "workspace:*",
+    "@learnn/integrity": "workspace:*",
     "@learnn/shared": "workspace:*",
     "@learnn/slack": "workspace:*",
     "better-sqlite3": "catalog:"
