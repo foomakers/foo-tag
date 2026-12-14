@@ -74,6 +74,13 @@ async function streamToProgress(
   }
 }
 
+/** The session opened, but startup could not deliver its queued inputs. */
+class StartupFailed extends Error {
+  constructor() {
+    super('queued inputs could not be delivered')
+  }
+}
+
 /** A handle follows the current run. Each stream still finishes against its own provider id. */
 async function openHandle(
   deps: SandboxConversationDeps,
@@ -88,9 +95,14 @@ async function openHandle(
     const { jobId } = run
     const progress = new CoalescedProgress(deps.progress, target)
     const done = streamToProgress(deps, jobId, progress, threadTs)
-    return { jobId, done }
+    return { jobId, done, failed: run.status === 'failed' }
+  }
+  const idle = () => {
+    const job = deps.jobs?.get(threadTs)
+    return job?.jobId === live.jobId && job.status === 'open' && job.activeRunId === null
   }
   let live = await start()
+  if (live.failed) throw new StartupFailed()
   return {
     get jobId() {
       return live.jobId
@@ -99,12 +111,12 @@ async function openHandle(
       return live.done
     },
     async send(text) {
-      const job = deps.jobs?.get(threadTs)
       const unavailable = { ok: false, notice: presentSessionNotReady() } as const
       try {
-        if (job?.jobId === live.jobId && job.status === 'open' && job.activeRunId === null) {
-          if (!deps.execution || !canStartRun(ctx)) return unavailable
+        if (idle() && (!deps.execution || !canStartRun(ctx))) return unavailable
+        if (idle()) {
           live = await start()
+          if (live.failed) return unavailable
         }
         const sent = await sendRunInput(deps.provider, ctx, live.jobId, text)
         return sent ? { ok: true } : unavailable
@@ -134,7 +146,10 @@ export async function openSandboxConversation(
   try {
     return { ok: true, conversation: await openHandle(deps, request, target) }
   } catch (error) {
-    const notice = presentSessionOpenFailed(detailOf(error))
+    // A close that failed leaves the session possibly running: only `stop` can retry it.
+    const notice = deps.jobs?.get(target.threadTs)?.stopPending
+      ? 'The session may still be running. Retry `stop` before resuming.'
+      : presentSessionOpenFailed(detailOf(error))
     deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
     await new CoalescedProgress(deps.progress, target).note(notice)
     return { ok: false, notice }
