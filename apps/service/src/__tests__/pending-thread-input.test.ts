@@ -245,6 +245,44 @@ it('ignores notes and unbound channels during the run', async () => {
   expect(publisher.replies).toHaveLength(1)
 })
 
+it('sends no attachment notice for a queued message edited into a note', async () => {
+  const { requests, release, run } = await startRun()
+  await slack.process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true })
+  await slack.processChange!({
+    ...reply,
+    kind: 'edited',
+    eventId: 'edit',
+    messageTs: reply.ts,
+    text: '<@U_BOT> // team only',
+  })
+  release()
+  await run
+  expect(requests).toEqual([1])
+  expect(publisher.replies.filter(r => r.text === presentAttachmentsIgnored())).toHaveLength(0)
+})
+
+it('keeps a rejected attachment notice for the retry', async () => {
+  let fail = true
+  class Publisher extends FakeSlackPublisher {
+    override async publishInThread(post: ThreadReply) {
+      if (post.text === presentAttachmentsIgnored() && fail) {
+        fail = false
+        throw new Error('notice failed')
+      }
+      await super.publishInThread(post)
+    }
+  }
+  publisher = new Publisher()
+  const { release, run } = await startRun()
+  await slack
+    .process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true })
+    .catch(() => {})
+  release()
+  await run.catch(() => {})
+  await slack.process(later)
+  expect(publisher.replies.filter(r => r.text === presentAttachmentsIgnored())).toHaveLength(1)
+})
+
 it.each([{ teamId: 'T2' }, { threadTs: '1700000000.000010' }])(
   'allows another conversation to run independently (%o)',
   async other => {
