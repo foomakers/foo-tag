@@ -26,14 +26,15 @@ type ThreadKey = { teamId: string; channelId: string; threadTs: string }
 
 /** Refinement writes parked until the thread's tracker question is answered. */
 function heldWrites() {
-  const held = new Map<string, Resume>()
+  const held = new Map<string, Resume[]>()
   const key = (t: ThreadKey) => `${t.teamId}/${t.channelId}/${t.threadTs}`
   return {
-    hold: (t: ThreadKey, resume: Resume) => void held.set(key(t), resume),
+    hold: (t: ThreadKey, resume: Resume) =>
+      void held.set(key(t), [...(held.get(key(t)) ?? []), resume]),
     take: (t: ThreadKey) => {
-      const resume = held.get(key(t))
+      const resumes = held.get(key(t)) ?? []
       held.delete(key(t))
-      return resume
+      return resumes
     },
   }
 }
@@ -97,9 +98,8 @@ export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
     const a = trackerAnswer(questions, q, { ...q, requesterId: q.allowedAnswerers[0] ?? '' })
     if (a.kind === 'chosen') {
       store.set(q.teamId, q.channelId, a.tracker)
-      void held
-        .take(q)?.(routeRefinement({ kind: 'remembered', tracker: a.tracker }))
-        .catch(() => undefined)
+      for (const resume of held.take(q))
+        void resume(routeRefinement({ kind: 'remembered', tracker: a.tracker }))
     }
     return true
   }

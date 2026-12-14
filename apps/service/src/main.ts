@@ -63,7 +63,6 @@ import {
   ThreadRuns,
   threadBudgetStatus,
   type BacklogQuery,
-  type RefinementRoute,
   refinementProposal,
 } from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
@@ -418,11 +417,21 @@ function publishSkillVia(
           )
           .catch(() => undefined)
       : undefined
-    const publishWith = (r?: RefinementRoute) =>
-      publish(thread, publisher())(invocation, jobId, output, r)
-    // Hold: park the proposal; it is written (or reported) once the question is answered.
-    if (route?.kind === 'hold') return trackers.hold(t, publishWith)
-    return publishWith(route)
+    const publishWith = () => publish(thread, publisher())
+    // Hold: publish and save the run now ("held"); only the write waits for the answer.
+    if (route?.kind === 'hold') {
+      trackers.hold(t, r =>
+        publishWith()
+          .late(invocation, jobId, output, r)
+          .catch(e =>
+            publisher().publishInThread({
+              ...thread,
+              text: `Issue update failed after the tracker answer: ${e instanceof Error ? e.message : String(e)}`,
+            }),
+          ),
+      )
+    }
+    return publishWith().publish(invocation, jobId, output, route)
   }
 }
 

@@ -87,3 +87,18 @@ describe('trackerRouting', () => {
     expect(routes).toEqual([{ kind: 'write', tracker: 'github' }])
   })
 })
+
+describe('held writes (F8)', () => {
+  it('a second refinement in the thread does not drop the first held write', async () => {
+    const { trackers, db } = setup()
+    await trackers.route(thread, '')
+    const runs: string[] = []
+    trackers.hold(thread, async () => void runs.push('first'))
+    trackers.hold(thread, async () => void runs.push('second'))
+    const questions = new SqliteQuestions(db)
+    questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+    trackers.answered(questions.find(1)!)
+    await new Promise(r => setTimeout(r, 0))
+    expect(runs).toEqual(['first', 'second'])
+  })
+})
