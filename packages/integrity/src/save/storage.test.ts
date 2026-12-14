@@ -44,6 +44,22 @@ describe('createS3ObjectStore', () => {
     expect(auth).toContain('Signature=f9e63873fef9bddc8939cbaba0941ab7c85ebca4e32ab6a81397daf6a97cbd4c')
   })
 
+  it('keeps an endpoint path prefix in URL and signed path', async () => {
+    const urls: string[] = []
+    const store = createS3ObjectStore({
+      endpoint: 'http://h/minio/',
+      bucket: 'b',
+      accessKeyId: 'a',
+      secretAccessKey: 's',
+      fetch: async url => {
+        urls.push(String(url))
+        return new Response('', { status: 200 })
+      },
+    })
+    await store.put('k', 'v')
+    expect(urls).toEqual(['http://h/minio/b/k'])
+  })
+
   it('throws on a server error', async () => {
     const store = createS3ObjectStore({
       endpoint: 'http://h',
