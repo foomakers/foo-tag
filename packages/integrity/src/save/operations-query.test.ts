@@ -58,9 +58,9 @@ describe('operationsForRun (per-run write classification)', () => {
       `CREATE TRIGGER no_verified BEFORE INSERT ON operations WHEN NEW.status = 'verified'
        BEGIN SELECT RAISE(ABORT, 'crash'); END`,
     )
-    await expect(
-      runOnce(db, 'k1', { runId: 'r1', type: 'write' }, async () => 1),
-    ).rejects.toThrow('crash')
+    await expect(runOnce(db, 'k1', { runId: 'r1', type: 'write' }, async () => 1)).rejects.toThrow(
+      'crash',
+    )
     expect(operationsForRun(db, 'r1')).toMatchObject({ hasExternalWrite: true, uncertain: true })
   })
 })
