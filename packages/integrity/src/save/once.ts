@@ -35,10 +35,13 @@ export async function runOnce<T>(
   if (refused) return refused
   try {
     const value = await fn()
-    db.prepare(
-      `UPDATE operation_keys SET status = 'done', updated_at = datetime('now') WHERE key = ?`,
-    ).run(key)
-    recordOperation(db, { runId: meta.runId, type: meta.type, status: 'verified' })
+    // One transaction: a crash never leaves a done key without its verified row.
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE operation_keys SET status = 'done', updated_at = datetime('now') WHERE key = ?`,
+      ).run(key)
+      recordOperation(db, { runId: meta.runId, type: meta.type, status: 'verified' })
+    })()
     return { executed: true, value }
   } catch (error) {
     // Definite rejection = the server definitively rejected (4xx, not 408); anything else may have landed.

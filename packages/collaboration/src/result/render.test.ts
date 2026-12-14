@@ -33,7 +33,15 @@ describe('renderFinalResult', () => {
 
 describe('failure rendering (AC-4)', () => {
   it('never claims "done" on a save failure', () => {
-    expect(renderSaveFailure('disk full')).toContain('disk full')
+    const text = renderSaveFailure('disk full')
+    expect(text).toContain('disk full')
+    expect(text).not.toMatch(/\bdone\b/i)
+  })
+
+  it('names checkpoint_failed on a save failure and does not claim a kept workspace (AC-3, AC-4)', () => {
+    const text = renderSaveFailure('disk full')
+    expect(text).toContain('checkpoint_failed')
+    expect(text).not.toContain('workspace is kept')
   })
 
   it('never claims "done" on an upload failure', () => {

@@ -41,6 +41,8 @@ export {
 } from './queue-input.js'
 export {
   presentAnswer,
+  presentRecoveryBlocks,
+  type RecoveryBlockView,
   presentUnauthorized,
   presentError,
   presentStopConfirmed,
@@ -127,3 +129,10 @@ export {
   type Question,
   type RaiseQuestion,
 } from './question.js'
+export {
+  raiseTrackerQuestion,
+  openTrackerQuestion,
+  trackerAnswer,
+  TRACKER_ACTION,
+  type TrackerAnswer,
+} from './tracker-question.js'
