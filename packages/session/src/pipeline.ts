@@ -287,7 +287,12 @@ async function processMention(
     return
   }
   if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
-    return runSandbox({ ...deps, sandbox: deps.sandbox }, event, { prompt, proposeMemory }, reaction)
+    return runSandbox(
+      { ...deps, sandbox: deps.sandbox },
+      event,
+      { prompt, proposeMemory },
+      reaction,
+    )
   }
 
   const text = await replyFor(deps, outcome, conv, prompt)
