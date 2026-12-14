@@ -21,11 +21,11 @@ function section(text: string): string | undefined {
 
 /** The tracker a way-of-working text declares. Pure; never guesses. */
 export function parseDeclaredTracker(text: string): DeclaredTracker {
-  const body = section(text)
+  const body = section(text)?.replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, '') // fenced examples are never read
   if (body === undefined) return 'none'
   const names = [
     ...[...body.matchAll(ADOPTED)].map(m => (m[1] ?? '').replace(/\s+(projects|issues)$/i, '')),
-    ...[...body.matchAll(PM_TOOL)].map(m => m[1] ?? ''),
+    ...[...body.matchAll(PM_TOOL)].map(m => (m[1] ?? '').replace(/-(projects|issues)$/i, '')), // KB aliases: github-projects
   ]
   if (names.length === 0) return 'none'
   const known = new Set<TrackerId>()
