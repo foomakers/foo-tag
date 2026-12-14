@@ -53,7 +53,7 @@ async function decide(anthropic: AnthropicClient, text: string): Promise<TriageO
       return {
         kind: 'sandbox-needed',
         deferred: classification.deferred,
-        ...(classification.confidence === 'low' ? { deferOnly: true as const } : {}),
+        ...(classification.confidence === 'low' && { deferOnly: true as const }),
       }
     case 'mixed':
       return { kind: 'mixed', deferred: classification.deferred }

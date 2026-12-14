@@ -28,22 +28,28 @@ import {
   createSlackApp,
   SqliteRawEventStore,
   type SlackMessageEvent,
+  type SlackTransportDeps,
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
+import { ManagedAgentsSandboxProvider, type SandboxProvider } from '@learnn/execution'
 import {
-  readBacklogAnswer,
-  type BacklogQuery,
+  createBudget,
   handleMention,
+  managedBudgetBlock,
   parseRepo,
+  readBacklogAnswer,
   RealAnthropicClient,
+  threadBudgetStatus,
   PilotActivity,
   SessionTimings,
   SandboxQueue,
+  type BacklogQuery,
 } from '@learnn/session'
 
 import { skillPublication } from './skill-result.js'
-import { prepareSandbox } from './sandbox.js'
+import { configuredProvider, prepareSandbox } from './sandbox.js'
+import { publishCompletedRun } from './sandbox-result.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -197,6 +203,45 @@ function wireConnectors(config: AppConfig, db: Db, logger: Logger, activity: Pil
   return { connectors, backlogFor, startRecovery }
 }
 
+function wirePilotState(config: AppConfig, db: Db, logger: Logger) {
+  runAllowlistMigration(db)
+  const allowlist = new SqliteAllowlistStore(db)
+  allowlist.seedFromConfig(config.channel)
+  return {
+    allowlist,
+    activity: new PilotActivity(db, logger),
+    timings: new SessionTimings(db, Date.now, logger),
+  }
+}
+
+function wireSandbox(config: AppConfig, db: Db) {
+  return {
+    sandbox: {
+      queue: new SandboxQueue(),
+      provider: configuredProvider(config),
+      prepare: prepareSandbox(config),
+      publishCompleted: publishCompletedRun(db),
+    },
+    publish: skillPublication(db, config.channel.repo),
+  }
+}
+
+function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
+  const budget = createBudget({ db })
+  return (event: SlackMessageEvent, threadTs: string) => {
+    const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
+    const runId = `${jobId}/${event.eventId}`
+    return {
+      anthropic: new RealAnthropicClient(apiKey, model, budget, { runId, jobId }),
+      budget: () => threadBudgetStatus(db, jobId, model),
+      checkBudget: (provider: SandboxProvider) =>
+        provider instanceof ManagedAgentsSandboxProvider
+          ? managedBudgetBlock(db, runId)
+          : undefined,
+    }
+  }
+}
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
@@ -205,40 +250,46 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
-  runAllowlistMigration(db)
-  const allowlist = new SqliteAllowlistStore(db)
-  allowlist.seedFromConfig(config.channel)
-  const activity = new PilotActivity(db, logger)
-  const timings = new SessionTimings(db, Date.now, logger)
-  const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
+  const { allowlist, activity, timings } = wirePilotState(config, db, logger)
+  const coordinator = coordinatorFor(db, config.anthropic)
   const { connectors, backlogFor, startRecovery } = wireConnectors(config, db, logger, activity)
-  const queue = new SandboxQueue()
-  const prepare = prepareSandbox(config)
-  const publish = skillPublication(db, config.channel.repo)
-  const inputs = new SqliteInputStore(db)
-  const mention = { config, allowlist, inputs, timings, activity, anthropic, logger, connectors }
-  const dispatch = async (event: SlackMessageEvent): Promise<void> => {
+  const { sandbox, publish } = wireSandbox(config, db)
+  const mention = {
+    config,
+    allowlist,
+    inputs: new SqliteInputStore(db),
+    timings,
+    activity,
+    logger,
+    connectors,
+  }
+  const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
+    // A concurrent mention can change the recovery target while we wait for Slack.
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
     const publisher = slack.publisher
-    await handleMention(
+    const { checkBudget, ...client } = coordinator(event, thread.threadTs)
+    return handleMention(
       {
         ...mention,
+        ...client,
         publisher,
         backlog: backlogFor(event.eventId, thread, publisher),
         sandbox: {
-          queue,
-          prepare,
+          ...sandbox,
           progress: slack.progress,
+          checkBudget,
           publishSkill: publish({ teamId: event.teamId, ...thread }, publisher),
         },
       },
       event,
+      acknowledge,
     )
   }
 
   const slack = createSlackApp({
     config,
     rawEvents: new SqliteRawEventStore(db),
+    logger,
     process: dispatch,
   })
   startRecovery(slack.publisher)

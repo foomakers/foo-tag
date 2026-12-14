@@ -244,7 +244,9 @@ it('streams a triaged sandbox run and measures first visible progress', async ()
   expect(messages).toEqual(['fix the build'])
   expect(readPilotActivity(db)).toMatchObject({ jobs: 1, skills: 0, answers: 0 })
   expect(readTimings(db).map(t => t.kind)).toEqual(['ready', 'progress'])
-  expect(progress).toEqual([{ channelId: 'C1', threadTs: '1700000000.0', text: 'done' }])
+  expect(progress).toEqual([
+    { channelId: 'C1', threadTs: '1700000000.0', text: 'Starting sandbox session…' },
+  ])
 })
 
 it('defers uncertain triage and refuses unknown skills without opening a session', async () => {
@@ -429,14 +431,14 @@ it('issues a receipt for a retry only after a definite rejection', async () => {
   expect(readCollaborativeRefinements(db)).toBe(1)
 })
 
-it('includes repository preparation in both ready samples and first visible progress', async () => {
+it('includes repository preparation in the skill ready sample; triaged runs only pin HEAD', async () => {
   manifestMs = 65000
   await say('run refine: #7')
   await say('fix the build', 'E2')
   expect(readTimings(db)).toEqual([
     { kind: 'ready', ms: 65000 },
-    { kind: 'ready', ms: 65000 },
-    { kind: 'progress', ms: 65000 },
+    { kind: 'ready', ms: 0 },
+    { kind: 'progress', ms: 0 },
   ])
 })
 

@@ -2,8 +2,8 @@ import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
 import { readConnectorStates } from '@learnn/connectors'
 import { readQueueDepth } from '@learnn/collaboration'
 import { readLastBackupAgeMs, readUncertainOperations } from '@learnn/integrity'
-import { readBudgetConsumption, readRunCounts } from '@learnn/session'
-import type { Readable } from '@learnn/shared'
+import { readBudgetConsumption, readBudgetLedger, readRunCounts } from '@learnn/session'
+import type { Db, Readable } from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
@@ -15,6 +15,20 @@ const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =
 
 const age = (ms: number | null): string =>
   ms === null ? 'no backup yet' : `${Math.round(ms / 60000)} min`
+
+function budgetLines(db: Db, now?: Date): string[] {
+  const ledger = readBudgetLedger(db, now)
+  if (!ledger.available)
+    return [line('budget consumed', readBudgetConsumption(db), v => `$${v.toFixed(2)}`)]
+  const { usage, limits, blocks } = ledger.value
+  return [
+    'budget consumed / limit (micro-dollars)',
+    ...usage.map(
+      ({ scope, key, used }) => `${scope} ${key}: ${used} / ${limits[scope] ?? 'unlimited'}`,
+    ),
+    ...blocks.map(({ scope, reason }) => `budget block ${scope}: ${reason}`),
+  ]
+}
 
 /** `agent status`: read-only metrics from the DB; a missing read-model prints "not available". */
 export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
@@ -36,7 +50,7 @@ export function status(deps: Pick<Deps, 'env' | 'now'>): CommandResult {
       line('active runs', runs, r => String(r.active)),
       line('blocked runs', runs, r => String(r.blocked)),
       line('uncertain operations', readUncertainOperations(db), String),
-      line('budget consumed', readBudgetConsumption(db), v => `$${v.toFixed(2)}`),
+      ...budgetLines(db, deps.now),
       line('last backup age', readLastBackupAgeMs(db, deps.now), age),
       ...connLines,
       renderPilotKpis(db),

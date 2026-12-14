@@ -26,6 +26,7 @@ import {
   presentError,
   presentSkillList,
   presentStatus,
+  type BudgetView,
   type InputStore,
   presentSkillUnavailable,
   presentConnectorNotice,
@@ -89,10 +90,12 @@ export interface SkillCommandDeps extends SkillMetrics {
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
   readonly executor: SkillExecutor
-  readonly publisher: SlackPublisher
+  readonly publisher: Pick<SlackPublisher, 'publishInThread'>
   readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
+  /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
+  readonly budget?: () => BudgetView
   /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
   /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
@@ -201,7 +204,7 @@ async function postIfBlocked(
  * is excluded from the pending count (it is not a pending input of its own).
  */
 export async function postStatus(
-  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'connectors'>,
+  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'budget' | 'connectors'>,
   ctx: SkillCommandContext,
 ): Promise<void> {
   const pending = Math.max(
@@ -221,6 +224,7 @@ export async function postStatus(
       repo: ctx.repo,
       channelId: ctx.channelId,
       pending,
+      ...(deps.budget && { budget: deps.budget() }),
       ...(connectors ? { connectors } : {}),
     }),
   )
@@ -228,7 +232,7 @@ export async function postStatus(
 
 /** Bind connector notices to thread posting (fire-and-forget; a failed post is swallowed). */
 export function makeConnectorNotifier(
-  publisher: SlackPublisher,
+  publisher: Pick<SlackPublisher, 'publishInThread'>,
   target: { channelId: string; threadTs: string },
 ): (notice: ConnectorNotice) => void {
   return notice => {

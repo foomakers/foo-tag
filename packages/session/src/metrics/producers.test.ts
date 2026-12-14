@@ -15,7 +15,7 @@ it('counts posted answers, excluding deferrals, failures, retries and notes', as
   const db = openTestDb()
   const activity = new PilotActivity(db)
   const timings = new SessionTimings(db, () => 2000)
-  const publisher = Object.assign(new FakeSlackPublisher(), { acknowledgeMention: async () => {} })
+  const publisher = new FakeSlackPublisher()
   const deps = {
     config: makeTestConfig(),
     allowlist: { isAllowed: () => true },
@@ -36,6 +36,7 @@ it('counts posted answers, excluding deferrals, failures, retries and notes', as
         }),
       },
       makeMentionEvent({ text: '<@U_BOT> ' + text, eventId: id, ts: '1.000' }),
+      async () => {},
     )
   }
   await send('1', 'hello', 'answerable')
@@ -143,7 +144,7 @@ it.each([
 })
 
 it.each(['open', 'update'])(
-  'counts completed jobs when Slack rejects progress %s',
+  'does not count a job stopped after Slack rejects progress %s',
   async failure => {
     const db = openTestDb()
     const provider = new InMemoryFakeSandboxProvider()
@@ -171,12 +172,13 @@ it.each(['open', 'update'])(
     await conversation.send('two')
     await provider.complete(conversation.jobId)
     const outcome = await conversation.done.catch((error: unknown) => error)
-    expect(readPilotActivity(db).jobs).toBe(1)
+    // The sandbox is stopped after a Slack failure, so no completed job is counted.
+    expect(readPilotActivity(db).jobs).toBe(0)
     expect(opens).toBe(1)
     expect(readTimings(db).filter(t => t.kind === 'progress')).toHaveLength(
       failure === 'open' ? 0 : 1,
     )
-    expect(outcome).toBeUndefined()
+    expect(outcome).toBeInstanceOf(Error)
     db.close()
   },
 )

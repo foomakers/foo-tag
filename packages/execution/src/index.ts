@@ -127,3 +127,5 @@ export {
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
 export { writeRefinedIssue } from './refinement/write-issue.js'
+export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
+export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'

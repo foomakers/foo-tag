@@ -31,9 +31,11 @@ export {
   presentSkillUnavailable,
   presentSkillList,
   presentStatus,
+  presentBudgetBlock,
   presentConnectorNotice,
   type ConnectorStatusView,
   type StatusView,
+  type BudgetView,
 } from './present.js'
 export { CoalescedProgress, type ProgressSink, type ProgressTarget } from './progress.js'
 export {

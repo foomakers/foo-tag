@@ -1,8 +1,9 @@
 import { App, LogLevel } from '@slack/bolt'
-import type { AppConfig } from '@learnn/shared'
+import { createLogger, type AppConfig, type Logger } from '@learnn/shared'
 import type { SlackMessageEvent } from './events.js'
 import type { RawEventStore } from './event-log.js'
 import { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
+import { BoltProgressSink } from './publish/progress-sink.js'
 import { receiveEvent } from './receive.js'
 
 interface RawBoltEvent {
@@ -51,8 +52,8 @@ function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent
 export class BoltSlackPublisher implements SlackPublisher {
   constructor(private readonly app: App) {}
 
-  async acknowledgeMention(channelId: string, ts: string): Promise<void> {
-    await this.app.client.reactions.add({ channel: channelId, timestamp: ts, name: 'eyes' })
+  async addReaction(channelId: string, ts: string, name: string): Promise<void> {
+    await this.app.client.reactions.add({ channel: channelId, timestamp: ts, name })
   }
 
   async publishInThread(reply: ThreadReply): Promise<void> {
@@ -65,28 +66,28 @@ export class BoltSlackPublisher implements SlackPublisher {
   }
 }
 
-class BoltProgress {
-  constructor(private readonly app: App) {}
-
-  async open(target: Omit<ThreadReply, 'text'>, text: string): Promise<string> {
-    const result = await this.app.client.chat.postMessage({
-      channel: target.channelId,
-      thread_ts: target.threadTs,
-      text,
-    })
-    if (!result.ts) throw new Error('Missing Slack progress timestamp')
-    return result.ts
-  }
-
-  async update(target: Omit<ThreadReply, 'text'>, ts: string, text: string): Promise<void> {
-    await this.app.client.chat.update({ channel: target.channelId, ts, text })
-  }
-}
-
 export interface SlackTransportDeps {
   config: AppConfig
   rawEvents: RawEventStore
-  process: (event: SlackMessageEvent) => Promise<void>
+  logger?: Logger
+  process: (event: SlackMessageEvent, acknowledge: () => Promise<void>) => Promise<void>
+}
+
+/** Give the reaction the first visible slot, bounded by its 3 s feedback budget. */
+async function acknowledge(publisher: SlackPublisher, event: SlackMessageEvent, logger: Logger) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      publisher.addReaction(event.channelId, event.ts, 'eyes'),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('reaction timed out')), 3000)
+      }),
+    ])
+  } catch {
+    logger.warn({ eventId: event.eventId }, 'Slack acknowledgement reaction failed or timed out')
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
@@ -100,11 +101,7 @@ export interface SlackTransportDeps {
  * the event_id-keyed dedup and produced two replies. Non-mention messages need
  * no handler (AC-2), so `app.message` is intentionally not wired.
  */
-export function createSlackApp(deps: SlackTransportDeps): {
-  app: App
-  publisher: SlackPublisher
-  progress: BoltProgress
-} {
+export function createSlackApp(deps: SlackTransportDeps) {
   const app = new App({
     token: deps.config.slack.botToken,
     appToken: deps.config.slack.appToken,
@@ -112,14 +109,20 @@ export function createSlackApp(deps: SlackTransportDeps): {
     socketMode: true,
     logLevel: LogLevel.INFO,
   })
+  const publisher = new BoltSlackPublisher(app)
+  const logger = deps.logger ?? createLogger()
   const onEvent = async (args: BoltArgs): Promise<void> => {
     const event = normalizeEvent(args.event as RawBoltEvent, args.body as RawBoltBody)
     await receiveEvent(
-      { rawEvents: deps.rawEvents, botUserId: deps.config.slack.botUserId, process: deps.process },
+      {
+        rawEvents: deps.rawEvents,
+        botUserId: deps.config.slack.botUserId,
+        process: e => deps.process(e, () => acknowledge(publisher, e, logger)),
+      },
       event,
       async () => {},
     )
   }
   app.event('app_mention', onEvent)
-  return { app, publisher: new BoltSlackPublisher(app), progress: new BoltProgress(app) }
+  return { app, publisher, progress: new BoltProgressSink(app, logger) }
 }
