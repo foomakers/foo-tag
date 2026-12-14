@@ -94,6 +94,36 @@ export const MIGRATIONS: readonly string[] = [
      seq INTEGER PRIMARY KEY,
      state TEXT NOT NULL CHECK (state IN ('sending', 'accepted'))
    )`,
+  // Clarifying questions with option buttons. `allowed_answerers` / `options` are JSON arrays;
+  // answerers are Slack user ids only. `expires_at` is epoch ms.
+  `CREATE TABLE IF NOT EXISTS questions (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     job_id TEXT NOT NULL,
+     action TEXT NOT NULL,
+     prompt TEXT NOT NULL,
+     options TEXT NOT NULL,
+     allowed_answerers TEXT NOT NULL,
+     expires_at INTEGER NOT NULL,
+     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+     chosen_option TEXT,
+     closed_by TEXT,
+     message_ts TEXT,
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  // Every accepted click. `action_key` dedups a retried interaction; `closing` marks the winner.
+  `CREATE TABLE IF NOT EXISTS question_answers (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+     actor_id TEXT NOT NULL,
+     option TEXT NOT NULL,
+     action_key TEXT NOT NULL,
+     closing INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL DEFAULT (datetime('now')),
+     UNIQUE (question_id, action_key)
+   )`,
   // Connector availability + durable queue. Same DDL as @learnn/connectors' CONNECTOR_MIGRATIONS
   // (shared cannot import connectors); idempotent, so both may run.
   `CREATE TABLE IF NOT EXISTS connector_state (

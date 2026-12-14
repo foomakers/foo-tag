@@ -73,4 +73,28 @@ describe('openDb + migrations', () => {
     expect(second.changes).toBe(0)
     db.close()
   })
+
+  it('creates the questions and question_answers tables idempotently', () => {
+    const db = openDb(':memory:')
+    runMigrations(db)
+    expect(tableColumns(db, 'questions')).toEqual(
+      expect.arrayContaining([
+        'id',
+        'team_id',
+        'channel_id',
+        'thread_ts',
+        'job_id',
+        'action',
+        'options',
+        'allowed_answerers',
+        'expires_at',
+        'status',
+        'chosen_option',
+      ]),
+    )
+    expect(tableColumns(db, 'question_answers')).toEqual(
+      expect.arrayContaining(['question_id', 'actor_id', 'option', 'action_key', 'closing']),
+    )
+    db.close()
+  })
 })
