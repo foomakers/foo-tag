@@ -94,19 +94,38 @@ const POST_REJECTIONS = new Set([
   'restricted_action_thread_only_channel',
 ])
 
-// Node fetch wraps DNS and connection failures in a TypeError. A reset or
+// Node fetch wraps DNS, connection and TLS failures in a TypeError. A reset or
 // timeout without evidence of the failed phase may follow a successful POST.
+const PRE_SEND_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'UND_ERR_CONNECT_TIMEOUT',
+  // Certificate verification fails during the handshake, before any request bytes.
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'CERT_REVOKED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+])
+
 function failedBeforeSend(error: Error): boolean {
   const cause = error.cause ?? error
-  if (typeof cause !== 'object') return false
+  if (typeof cause !== 'object' || cause === null) return false
+  if (cause instanceof AggregateError) {
+    return cause.errors.length > 0 && cause.errors.every(e => e instanceof Error && failedBeforeSend(e))
+  }
+  return hasPreSendMarker(cause)
+}
+
+function hasPreSendMarker(cause: object): boolean {
   if ('syscall' in cause && (cause.syscall === 'getaddrinfo' || cause.syscall === 'connect')) {
     return true
   }
-  return (
-    'code' in cause &&
-    typeof cause.code === 'string' &&
-    ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(cause.code)
-  )
+  return 'code' in cause && typeof cause.code === 'string' && PRE_SEND_CODES.has(cause.code)
 }
 
 /** Publishes replies through the Bolt web client, keyed to the thread. */
