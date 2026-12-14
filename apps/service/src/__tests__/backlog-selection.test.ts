@@ -30,4 +30,20 @@ describe('selectBacklogApi', () => {
     await api.listIssues({ owner: 'o', name: 'n' })
     expect(seen).toEqual([{ url: 'https://api.linear.app/graphql', auth: 'lin_1' }])
   })
+
+  it('follows the repo declaration when env is unset', () => {
+    const linear = { token: 'l', teamKey: 'ENG' }
+    expect(selectBacklogApi({ github: {}, linear }, 'linear')).toBeInstanceOf(LinearBacklogApi)
+    expect(selectBacklogApi({ github: {}, linear }, 'github')).toBeInstanceOf(RestGitHubBacklogApi)
+  })
+
+  it('fails fast when env and repo declaration disagree', () => {
+    const linear = { token: 'l', teamKey: 'ENG' }
+    expect(() => selectBacklogApi({ tracker: 'linear', github: {}, linear }, 'github')).toThrow(
+      /LEARNN_TAG_TRACKER/,
+    )
+    expect(() => selectBacklogApi({ tracker: 'github', github: {}, linear }, 'linear')).toThrow(
+      /LEARNN_TAG_TRACKER/,
+    )
+  })
 })
