@@ -116,9 +116,7 @@ export class SqlitePendingInputs implements PendingInputs {
         )
         .run(jobId)
       this.db
-        .prepare(
-          'DELETE FROM pending_deliveries WHERE seq NOT IN (SELECT seq FROM pending_inputs)',
-        )
+        .prepare('DELETE FROM pending_deliveries WHERE seq NOT IN (SELECT seq FROM pending_inputs)')
         .run()
     })()
   }

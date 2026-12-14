@@ -1,9 +1,9 @@
 import {
   createLogger,
   loadConfig,
-  loadSandboxConfig,
   openDb,
   type AppConfig,
+  type Db,
   type Logger,
 } from '@learnn/shared'
 import {
@@ -27,24 +27,28 @@ import {
   createSlackApp,
   SqliteRawEventStore,
   type SlackMessageEvent,
+  type SlackTransportDeps,
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
 import {
-  ManagedAgentsSandboxProvider,
-  AnthropicManagedAgentsSdk,
   checkoutSkills,
-  createProviderResolver,
+  ManagedAgentsSandboxProvider,
   nodeGitRunner,
   type SandboxProvider,
 } from '@learnn/execution'
 import {
   answerBacklog,
+  createBudget,
   handleMention,
+  managedBudgetBlock,
   parseRepo,
   RealAnthropicClient,
   SandboxSkillExecutor,
+  threadBudgetStatus,
 } from '@learnn/session'
+import { configuredProvider } from './sandbox.js'
+import { publishCompletedRun } from './sandbox-result.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
@@ -156,52 +160,70 @@ function scheduleRecovery(o: {
   }, RECOVERY_INTERVAL_MS).unref()
 }
 
-/** Notices go to the most recent active thread; real reads are strict then wrapped with retry/queue/availability. */
-function wireConnectors(backlog: RestGitHubBacklogApi, connectors: Connectors, refs: Refs) {
-  const notify = (notice: ConnectorNotice): void => {
+function notifier(refs: Refs) {
+  return (notice: ConnectorNotice): void => {
     if (!refs.publisher || !refs.thread) return
     void refs.publisher
       .publishInThread({ ...refs.thread, text: presentConnectorNotice(notice) })
       .catch(() => undefined)
   }
-  const strictApi = strict(backlog)
-  return { notify, strictApi, resilientApi: resilient({ strictApi, connectors, refs, notify }) }
 }
 
-/** Reuse the same provider and stores across thread messages. */
-function wireJobControl(config: AppConfig, logger: Logger) {
-  const control = {
-    execution: new InMemoryRunCapabilityStore(),
-    jobs: new InMemoryJobStore(),
-    commandAllowlist: config.commandAllowlist,
+function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
+  const budget = createBudget({ db })
+  return (event: SlackMessageEvent, threadTs: string) => {
+    const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
+    const runId = `${jobId}/${event.eventId}`
+    return {
+      anthropic: new RealAnthropicClient(apiKey, model, budget, { runId, jobId }),
+      budget: () => threadBudgetStatus(db, jobId, model),
+      checkBudget: (provider: SandboxProvider) =>
+        provider instanceof ManagedAgentsSandboxProvider
+          ? managedBudgetBlock(db, runId)
+          : undefined,
+    }
   }
+}
+
+/**
+ * Thread `stop`/`resume` and skills share one provider, so a stop reaches the session a later
+ * mention started. Resolved lazily: an unavailable sandbox must not disable read-only replies.
+ */
+function wireJobControl(config: AppConfig, logger: Logger, db: Db) {
+  const { channelId, repo } = config.channel
   let checkout: ReturnType<typeof checkoutSkills> | undefined
-  const load = () => (checkout ??= checkoutSkills(config.channel.repo, nodeGitRunner))
-  const managed = () =>
-    new ManagedAgentsSandboxProvider({
-      sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
-      resolveMount: async () => {
-        const { commit, skills } = await load()
-        return { commit, skills: skills.runnable.map(skill => skill.name) }
-      },
-    })
-  let provider: SandboxProvider
+  const load = () => (checkout ??= checkoutSkills(repo, nodeGitRunner))
+  const provider = configuredProvider(config, async () => {
+    const { commit, skills } = await load()
+    return { commit, skills: skills.runnable.map(skill => skill.name) }
+  })
   try {
-    provider = createProviderResolver(loadSandboxConfig(), {
-      'managed-agents': managed,
-    }).resolve(config.channel.channelId)
+    provider(channelId)
   } catch {
-    logger.error(
-      { event: 'sandbox.unavailable' },
-      'Configured sandbox unavailable. Skills disabled.',
-    )
-    return control
+    // Later routes retry; read-only replies never depend on the sandbox.
+    logger.error({ event: 'sandbox.unavailable' }, 'Configured sandbox unavailable')
   }
+  const execution = new InMemoryRunCapabilityStore()
+  const jobs = new InMemoryJobStore()
+  const pending = new SqlitePendingInputs(db)
   return {
-    ...control,
-    provider,
+    /** What the sandbox conversation shares with the thread controls. */
+    sandbox: { provider, execution, jobs, pending },
+    execution,
+    jobs,
+    pending,
+    commandAllowlist: config.commandAllowlist,
+    provider: { stop: (jobId: string) => provider(channelId).stop(jobId) },
     commands: {
-      executor: new SandboxSkillExecutor(provider),
+      executor: {
+        run: async (...args: Parameters<SandboxSkillExecutor['run']>) => {
+          try {
+            return await new SandboxSkillExecutor(provider(channelId)).run(...args)
+          } catch {
+            return { status: 'failed' as const, output: '', reason: 'open_failed' as const }
+          }
+        },
+      },
       skills: async () => {
         try {
           return (await load()).skills
@@ -223,38 +245,38 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
-  const inputs = new SqliteInputStore(db)
-  const pending = new SqlitePendingInputs(db)
   const rawEvents = new SqliteRawEventStore(db)
-  const anthropic = new RealAnthropicClient(config.anthropic.apiKey, config.anthropic.model)
-  const backlog = new RestGitHubBacklogApi(
-    config.github.token ? { token: config.github.token } : {},
-  )
-  const jobControl = wireJobControl(config, logger)
+  const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
-
   const refs: Refs = {}
-  const { notify, strictApi, resilientApi } = wireConnectors(backlog, connectors, refs)
-  const dispatch = async (event: SlackMessageEvent): Promise<void> => {
-    if (!refs.publisher) return
-    refs.thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
-    await handleMention(
+  const github = config.github.token ? { token: config.github.token } : {}
+  const strictApi = strict(new RestGitHubBacklogApi(github))
+  const { sandbox, ...jobControl } = wireJobControl(config, logger, db)
+  const publishCompleted = publishCompletedRun(db)
+  const mentionDeps = { config, inputs: new SqliteInputStore(db), logger, connectors }
+  const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
+    // A concurrent mention can change the recovery target while we wait for Slack.
+    const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
+    const target = { publisher: slack.publisher, thread }
+    const { checkBudget, ...client } = coordinator(event, thread.threadTs)
+    return handleMention(
       {
-        config,
-        inputs,
-        pending,
-        anthropic,
-        publisher: refs.publisher,
-        backlog: resilientApi,
-        logger,
-        connectors,
+        ...mentionDeps,
+        ...client,
+        backlog: resilient({ strictApi, connectors, refs: target, notify: notifier(target) }),
+        publisher: slack.publisher,
         ...jobControl,
+        sandbox: { ...sandbox, checkBudget, progress: slack.progress, logger, publishCompleted },
       },
       event,
+      () => {
+        refs.thread = thread
+        return acknowledge?.()
+      },
     )
   }
 
-  const slack = createSlackApp({ config, rawEvents, process: dispatch })
+  const slack = createSlackApp({ config, rawEvents, logger, process: dispatch })
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,
@@ -263,7 +285,7 @@ export async function main(): Promise<void> {
     botName: config.slack.botName,
     logger,
     refs,
-    notify,
+    notify: notifier(refs),
   })
   await slack.app.start()
   logger.info({ channel: config.channel.channelId }, 'learnn-tag service started')

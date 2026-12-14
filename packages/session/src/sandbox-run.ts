@@ -175,14 +175,25 @@ export async function watchSandboxRun(
 ): Promise<SandboxResult> {
   let result: SandboxResult | undefined
   let finished: FinishStatus | undefined
+  // The consumer owns the stop after its own failure; closing here would double it.
+  let consumerFailed = false
+  const forward = async (text: string) => {
+    try {
+      await onOutput?.(text)
+    } catch (error) {
+      consumerFailed = true
+      throw error
+    }
+  }
   try {
     for await (const event of provider.events(jobId)) {
-      if (event.type === 'output') await onOutput?.(event.text)
+      if (event.type === 'output') await forward(event.text)
       if (event.type === 'completed' || event.type === 'stopped') break
     }
     result = await provider.result(jobId)
   } finally {
-    finished = await finishSandboxRun(ctx, jobId, !result || result.disconnected ? provider : undefined)
+    const close = !consumerFailed && (!result || result.disconnected)
+    finished = await finishSandboxRun(ctx, jobId, close ? provider : undefined)
   }
   // A stop released this run: a stream that just ends is the cancellation, not a failure.
   return finished === 'already_stopped' && result.status === 'failed'
@@ -198,7 +209,7 @@ async function closeIfRunning(provider: SandboxProvider, jobId: string): Promise
 
 type FinishStatus = 'finished' | 'already_stopped' | 'close_pending'
 
-async function finishSandboxRun(
+export async function finishSandboxRun(
   { jobs, threadTs, execution }: RunContext,
   jobId: string,
   close?: SandboxProvider,

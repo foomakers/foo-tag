@@ -6,7 +6,7 @@ import {
   presentUnauthorizedCommand,
 } from '@learnn/collaboration'
 import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
-import type { RunCapability } from '@learnn/execution'
+import { ManagedAgentsSessionError, type RunCapability } from '@learnn/execution'
 import { type MentionPipelineDeps } from '@learnn/session'
 import type { SlackMessageEvent } from '@learnn/slack'
 
@@ -70,6 +70,15 @@ vi.mock('@learnn/execution', async importOriginal => {
     },
   }
 })
+
+vi.mock('@learnn/connectors', async importOriginal => ({
+  ...(await importOriginal<typeof import('@learnn/connectors')>()),
+  RestGitHubReadApi: class {
+    async getRemoteHead() {
+      return { ok: true, value: 'a'.repeat(40) }
+    }
+  },
+}))
 
 vi.mock('@learnn/shared', async importOriginal => {
   const actual = await importOriginal<typeof import('@learnn/shared')>()
@@ -335,7 +344,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
         if (hold) {
           entered.resolve(id)
           await release.promise
-          if (outcome === 'rejected') throw new Error('not delivered')
+          if (outcome === 'rejected') throw new ManagedAgentsSessionError('not delivered')
         }
       }
       const second = dispatch(say('run refine: interrupted', 'Ev-second'))
