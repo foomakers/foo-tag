@@ -10,6 +10,7 @@ import {
 import {
   FakeDockerRuntime,
   FakeManagedAgentsSdk,
+  fakeProviderProxies,
   InMemoryFakeSandboxProvider,
 } from '@learnn/execution/test-utils'
 import { openDb } from '@learnn/shared'
@@ -134,16 +135,18 @@ it.each([false, true])(
 
       override async closeSession(id: string) {
         await stop.promise
-        if (failStop) throw new Error('stop failed')
+        if (!canClose) throw new Error('stop failed')
         await super.closeSession(id)
       }
     }
+    let canClose = !failStop
     const sdk = new FailedDelivery()
     const provider = new ManagedAgentsSandboxProvider({
       sdk,
       resolveMount: async () => ({ commit: 'abc', skills: [] }),
     })
     const publisher = new RecordingPublisher()
+    if (failStop) vi.useFakeTimers({ toFake: ['setTimeout'] })
     try {
       const admission = startSkillAdmission({
         ...deps,
@@ -158,18 +161,17 @@ it.each([false, true])(
       await tick()
       if (failStop) {
         expect(sdk.opened).toHaveLength(4)
-        sdk.completeSession('fake-session-1')
-        await tick()
+        canClose = true
+        await vi.advanceTimersByTimeAsync(5000)
       }
-      expect((await provider.result('fake-session-1')).status).toBe(
-        failStop ? 'completed' : 'stopped',
-      )
+      expect((await provider.result('fake-session-1')).status).toBe(failStop ? 'failed' : 'stopped')
       expect(sdk.opened).toHaveLength(5)
       expect(admission.queuedRefs()).toEqual([])
       expect(publisher.replies.filter(r => r.threadTs === 'A').at(-1)?.text).toMatch(
         /error|wrong|fail|couldn/i,
       )
     } finally {
+      vi.useRealTimers()
       stop.resolve()
       for (let i = 1; i <= sdk.opened.length; i++) sdk.completeSession(`fake-session-${i}`)
       await tick()
@@ -256,7 +258,7 @@ it.each(['settle', 'crash', 'stop', 'forced stop', 'remove failed'])(
       resolveMount: async () => ({ commit: 'abc', skills: [] }),
       prepareWorkspace: async () => mkdtempSync(join(dir, 'job-')),
       image: 'learnn/pi:1.4.0',
-      sockets: [],
+      ...fakeProviderProxies(),
       stopTimeoutMs: 10,
     })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -396,7 +398,6 @@ it('r1-2 recovers a crash after drain in FIFO order, excluding opened sandboxes'
     rmSync(dir, { recursive: true, force: true })
   }
 })
-
 it('r1-3 hands off B then C even while Slack holds the first start notice', async () => {
   const deps = waiting('B', 'C')
   const slack = new RecordingPublisher()

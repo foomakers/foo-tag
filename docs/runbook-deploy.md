@@ -17,6 +17,10 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
+   Set `COMMAND_ALLOWLIST` to the comma-separated Slack member IDs allowed to issue `run`, `stop` and
+   `resume` in the bound channel. For example, use `COMMAND_ALLOWLIST=U012ABC3456,U078DEF9012`.
+   Copy each member ID from their Slack profile. Spaces around IDs and empty entries are ignored.
+   **An unset or empty list denies all three commands to everyone.** Restart the service after changes.
 6. **Sandbox provider** — Export `SANDBOX_PROVIDER=managed-agents` or `SANDBOX_PROVIDER=docker-pi`
    to the service process for skill runs (ADR-004). The deploy tool defaults to `managed-agents`.
    The service can omit the provider only for coordinator-only use with no waiting jobs.
@@ -31,6 +35,8 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /
    `LEARNN_BUILD_CMD` let you wire the host process manager (e.g. `launchctl`). Defaults target the
    `@learnn/service` package scripts.
+8. **Channel access**. Set [the initial channel admin IDs](../README.md#channel-access) before
+   starting the service with this release. A channel with no grants refuses every mention and command.
 
 ## 2. Release (cut a version)
 
@@ -64,7 +70,6 @@ pnpm deploy
    the dogfooding bot on `learnn-com/learnn-tag` answers from the deployed version.
 
 Verify: confirm the bot answers from the new build.
-
 ## 4. Rollback (restore the previous version)
 
 After a bad deploy:
@@ -89,3 +94,4 @@ check out the target tag and run `pnpm deploy`.
 
 - Single-host availability is an accepted POC trade-off (ADR-002): the Mac must stay on.
 - Secrets never leave the host; the artifact is a source build with no bundled env file.
+

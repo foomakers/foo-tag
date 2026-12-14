@@ -1,5 +1,11 @@
 import { z } from 'zod'
 
+export const slackUserIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[UW][A-Z0-9]+$/)
+const seedIds = z.array(slackUserIdSchema).default([])
+
 /**
  * Validated application configuration. Bot identity (name and mention handle) and
  * the channel binding are configuration — nothing hard-codes a name (PRD rule 10).
@@ -29,6 +35,8 @@ export const configSchema = z.object({
   channel: z.object({
     channelId: z.string().min(1),
     repo: z.string().min(1),
+    allowlist: seedIds,
+    admins: seedIds,
   }),
   /** GitHub PM-tool access; the token stays in the service environment. */
   github: z.object({
@@ -42,6 +50,8 @@ export const configSchema = z.object({
       minMemoryBytes: admissionBytes.default(DEFAULT_MIN_MEMORY_BYTES),
     })
     .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
+  /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
+  commandAllowlist: z.array(z.string()).default([]),
 })
 
 export type AppConfig = z.infer<typeof configSchema>
@@ -56,11 +66,27 @@ const ENV_KEYS = {
   anthropicModel: 'ANTHROPIC_MODEL',
   channelId: 'LEARNN_TAG_CHANNEL_ID',
   repo: 'LEARNN_TAG_REPO',
+  allowlist: 'LEARNN_TAG_ALLOWLIST',
+  admins: 'LEARNN_TAG_ADMINS',
   githubToken: 'GITHUB_TOKEN',
   dbPath: 'DB_PATH',
   minDiskBytes: 'ADMISSION_MIN_DISK_BYTES',
   minMemoryBytes: 'ADMISSION_MIN_MEMORY_BYTES',
+  commandAllowlist: 'COMMAND_ALLOWLIST',
 } as const
+
+/** Parse a comma-separated env value into a trimmed, non-empty string list. */
+function parseList(value: string | undefined): string[] {
+  if (value === undefined) return []
+  return value
+    .split(',')
+    .map(entry => entry.trim())
+    .filter(entry => entry.length > 0)
+}
+
+function splitIds(value: string | undefined): string[] | undefined {
+  return value?.trim() ? value.split(',') : undefined
+}
 
 /**
  * Build the config object from an environment map, then validate it with the
@@ -82,6 +108,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     channel: {
       channelId: env[ENV_KEYS.channelId],
       repo: env[ENV_KEYS.repo],
+      allowlist: splitIds(env[ENV_KEYS.allowlist]),
+      admins: splitIds(env[ENV_KEYS.admins]),
     },
     github: {
       token: env[ENV_KEYS.githubToken],
@@ -91,5 +119,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       minDiskBytes: env[ENV_KEYS.minDiskBytes],
       minMemoryBytes: env[ENV_KEYS.minMemoryBytes],
     },
+    commandAllowlist: parseList(env[ENV_KEYS.commandAllowlist]),
   })
 }

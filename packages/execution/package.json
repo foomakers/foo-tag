@@ -24,12 +24,16 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "catalog:",
     "@learnn/connectors": "workspace:*",
-    "@learnn/shared": "workspace:*"
+    "@learnn/shared": "workspace:*",
+    "@learnn/slack": "workspace:*",
+    "better-sqlite3": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
+    "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

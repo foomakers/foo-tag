@@ -14,8 +14,14 @@
  *    the agent.
  */
 
+import type { ProposeMemory } from './propose-memory.js'
+
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
+  /** Thread-bound callback executed by the host. */
+  readonly proposeMemory?: ProposeMemory
+  /** Service-assigned identity for a resumed run. New standalone jobs start generation one. */
+  readonly run?: { readonly id: string; readonly generation: number }
   /** Slack channel the job originates from; drives per-channel provider choice. */
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
@@ -45,6 +51,8 @@ export interface SandboxResult {
   readonly jobId: string
   readonly status: SandboxJobStatus
   readonly output: string
+  /** The stream ended without confirming that the remote session ended. */
+  readonly disconnected?: boolean
 }
 
 /**
@@ -64,10 +72,24 @@ export interface SandboxProvider {
   result(jobId: string): Promise<SandboxResult>
 }
 
+/** The initial prompt may have reached the sandbox despite a failed start. */
+export class PromptDeliveryUnknownError extends Error {}
+
 /** Raised when a job is referenced that the provider does not know. */
 export class UnknownJobError extends Error {
   constructor(readonly jobId: string) {
     super(`unknown job: ${jobId}`)
     this.name = 'UnknownJobError'
+  }
+}
+
+/**
+ * `sendInput` lost the provider's answer (network drop, timeout): the input may
+ * or may not have been accepted. Any other rejection is a confirmed refusal.
+ */
+export class InputDeliveryUnknownError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super('input delivery outcome is unknown', options)
+    this.name = 'InputDeliveryUnknownError'
   }
 }

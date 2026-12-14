@@ -13,7 +13,7 @@ import {
 } from '@learnn/session/test-utils'
 import { startCommands } from '../skills.js'
 
-const config = makeTestConfig()
+const config = makeTestConfig({ commandAllowlist: ['U_HUMAN'] })
 const grants = { connectors: ['github'], levels: ['read'] }
 const skill = {
   name: 'refine',
@@ -53,6 +53,7 @@ it.each([false, true])(
         },
       })),
       inputs: new SqliteInputStore(deps.db),
+      allowlist: { isAllowed: () => true },
       backlog: new FakeGitHubBacklogApi({ issues: [] }),
       anthropic: {
         async complete(prompt: string) {
@@ -95,6 +96,7 @@ it('r3-2 aborts timed-out triage and waits for settlement before the next mentio
     ...deps,
     ...(await startCommands(deps, { skills, executor: new FakeSkillExecutor() })),
     inputs: new SqliteInputStore(deps.db),
+    allowlist: { isAllowed: () => true },
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     anthropic: {
       async complete(_prompt: string, signal?: AbortSignal) {

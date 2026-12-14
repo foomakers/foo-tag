@@ -3,6 +3,10 @@ export function presentAnswer(text: string): string {
   return text.trim()
 }
 
+export function presentUnauthorized(): string {
+  return 'Non hai accesso al bot in questo canale.'
+}
+
 /** In-thread presentation of an error, surfaced to the user without leaking internals. */
 export function presentError(botName: string): string {
   return `${botName} couldn't generate a reply right now. Please try again.`
@@ -54,7 +58,6 @@ export function presentAttachmentsIgnored(): string {
 export function presentSkillUnavailable(skill: string): string {
   return `Skill \`${escapeMrkdwn(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
-
 /** Escape Slack mrkdwn control characters in untrusted text. */
 const escapeMrkdwn = (t: string): string =>
   t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -76,6 +79,24 @@ export interface StatusView {
   readonly pending: number
   /** Connector availability, queue depth and blocks (omitted when none are tracked). */
   readonly connectors?: readonly ConnectorStatusView[]
+  /** Budget used/limits and active budget blocks, in micro-dollars; absent ⇒ not tracked. */
+  readonly budget?: BudgetView
+}
+
+export interface BudgetView {
+  readonly used: { readonly run: number; readonly job: number; readonly day: number }
+  readonly limits: { readonly run?: number; readonly job?: number; readonly day?: number }
+  readonly blocks: readonly { readonly scope: string; readonly reason: string }[]
+}
+
+const usd = (micro: number): string => `$${(Math.trunc(micro / 10_000) / 100).toFixed(2)}`
+
+const budgetLine = (label: string, used: number, limit: number | undefined): string =>
+  `${label} ${usd(used)}${limit === undefined ? '' : ` / ${usd(limit)}`}`
+
+/** Thread message for a placed `budget` block — distinct from other block types. */
+export function presentBudgetBlock(block: { readonly reason: string }): string {
+  return `:no_entry: Budget block: ${escapeMrkdwn(block.reason)}. The request was not sent to the model. Budget blocks clear at midnight (Europe/Rome).`
 }
 
 export interface ConnectorStatusView {
@@ -105,12 +126,19 @@ export function presentConnectorNotice(
 
 /** In-thread presentation of the conversation state (deterministic, no model). */
 export function presentStatus(view: StatusView): string {
+  const b = view.budget
+  const cost = b
+    ? [
+        `• Budget: ${budgetLine('run', b.used.run, b.limits.run)} · ${budgetLine('job', b.used.job, b.limits.job)} · ${budgetLine('day', b.used.day, b.limits.day)}`,
+        `• Budget blocks: ${b.blocks.length === 0 ? 'none' : b.blocks.map(x => `${escapeMrkdwn(x.scope)} (${escapeMrkdwn(x.reason)})`).join('; ')}`,
+      ]
+    : ['• Cost: not tracked yet (0)']
   return [
     'Conversation status:',
     `• Repository: \`${view.repo}\``,
     `• Channel: ${view.channelId}`,
     `• Pending inputs: ${view.pending}`,
-    '• Cost: not tracked yet (0)',
+    ...cost,
     ...(view.connectors ?? []).map(c => {
       const state =
         c.status === 'available'
@@ -134,4 +162,44 @@ export function presentQueuedStarted(): string {
 /** In-thread notice that admission refused the job for lack of disk/memory (AC-4). */
 export function presentAtCapacity(): string {
   return `The service is at capacity (low disk or memory), so I didn't start this. Nothing was dropped silently — please try again later.`
+}
+
+/** In-thread notice that an edited message was already acted on; `redo` is suggested, not asserted to exist. */
+export function presentAlreadyActedOn(): string {
+  return `That message was already acted on, so the edit doesn't change it. Ask me again (or use \`redo\` if available) to re-run with your new wording.`
+}
+
+/** `stop` confirmed: the run was revoked and stopped (AC1). */
+export function presentStopConfirmed(): string {
+  return `Stopped. I've revoked the run and blocked this job — your queued inputs are kept. Send \`resume\` to continue.`
+}
+
+/** `stop` on an already-stopped job: idempotent confirmation (AC3). */
+export function presentAlreadyStopped(): string {
+  return `This job is already stopped. Send \`resume\` to continue.`
+}
+
+/** `resume` confirmed and the job can be worked again (AC2). */
+export function presentResumeConfirmed(): string {
+  return `Resumed. This job can be worked again.`
+}
+
+/** `resume` lifted `manual_stop` but another block remains (AC4). */
+export function presentResumeStillBlocked(): string {
+  return `I've lifted the manual stop, but this job is still blocked by something else — it won't proceed yet.`
+}
+
+/** `resume` with no `manual_stop`: nothing to resume (AC5). */
+export function presentNothingToResume(): string {
+  return `There's nothing to resume — this job isn't manually stopped.`
+}
+
+/** `stop` on a done/closed job: no-op notice, no state change. */
+export function presentJobClosed(): string {
+  return `This job is already finished — there's nothing to stop.`
+}
+
+/** A refused command from an unauthorized user: side-effect-free (AC6). */
+export function presentUnauthorizedCommand(): string {
+  return `You're not authorized to run that command in this channel.`
 }

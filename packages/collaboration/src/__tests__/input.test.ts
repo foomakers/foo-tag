@@ -19,6 +19,33 @@ describe('SqliteInputStore', () => {
     db.close()
   })
 
+  it('stores the Slack message timestamp separately from event order', () => {
+    const db = openTestDb()
+    const store = new SqliteInputStore(db)
+    const input = { ...candidate, messageTs: '1700000001.000100', eventTs: '1700000001.000200' }
+    store.register(input)
+    expect(db.prepare('SELECT message_ts, event_ts FROM inputs').get()).toEqual({
+      message_ts: input.messageTs,
+      event_ts: input.eventTs,
+    })
+    db.close()
+  })
+
+  it('finds a registered message only within its team, channel and thread', () => {
+    const db = openTestDb()
+    const store = new SqliteInputStore(db)
+    const { teamId, channelId, threadTs } = candidate
+    const key = { teamId, channelId, threadTs, messageTs: '1700000001.000100' }
+    const input = { ...candidate, ...key, eventTs: '1700000001.000200' }
+    store.register(input)
+    expect(store.findByMessageTs(key)).toMatchObject(input)
+    expect(store.findByMessageTs({ ...key, threadTs: '9.9' })).toBeUndefined()
+    expect(store.findByMessageTs({ ...key, channelId: 'C2' })).toBeUndefined()
+    expect(store.findByMessageTs({ ...key, teamId: 'T2' })).toBeUndefined()
+    expect(store.findByMessageTs({ ...key, messageTs: input.eventTs })).toBeUndefined()
+    db.close()
+  })
+
   it('collapses a duplicate delivery to one input (AC-3)', () => {
     const db = openTestDb()
     const store = new SqliteInputStore(db)

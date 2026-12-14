@@ -3,7 +3,7 @@ import { fail, pass, type Check } from './check.js'
 
 export type Fetch = (
   url: string,
-  init?: { headers?: Record<string, string> },
+  init?: { method?: 'POST'; headers?: Record<string, string> },
 ) => Promise<{
   status: number
   json(): Promise<unknown>
@@ -17,12 +17,17 @@ export interface Deps {
 
 const cause = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
+export function slackAuthTest(token: string, fetch: Fetch) {
+  return fetch('https://slack.com/api/auth.test', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
 /** Slack bot token accepted by `auth.test` (read-only call). */
 export async function slackCheck(config: AppConfig, fetch: Fetch): Promise<Check> {
   try {
-    const res = await fetch('https://slack.com/api/auth.test', {
-      headers: { Authorization: `Bearer ${config.slack.botToken}` },
-    })
+    const res = await slackAuthTest(config.slack.botToken, fetch)
     const body = (await res.json()) as { ok?: boolean; error?: string }
     return body.ok
       ? pass('slack', 'auth.test ok')

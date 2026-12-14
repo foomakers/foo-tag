@@ -20,7 +20,32 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
-export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export {
+  handleMention,
+  handleMessageChange,
+  parseRepo,
+  type MentionPipelineDeps,
+  type JobStore,
+} from './pipeline.js'
+export {
+  stopJob,
+  resumeJob,
+  type Block,
+  type JobState,
+  type StopDeps,
+  type StopOutcome,
+  type StopResult,
+  type ResumeOutcome,
+  type ResumeResult,
+} from './stop-resume.js'
+export {
+  openSandboxConversation,
+  type SandboxConversation,
+  type SandboxConversationDeps,
+  type RunIssuer,
+  type OpenOutcome,
+  type SendOutcome,
+} from './sandbox-conversation.js'
 export {
   handleSkillCommand,
   startSkillAdmission,
@@ -45,10 +70,31 @@ export {
   type Resources,
 } from './admission.js'
 export {
+  createBudget,
+  managedBudgetBlock,
+  setLimit,
+  setTariff,
+  getLimits,
+  getTariff,
+  budgetStatus,
+  readBudgetLedger,
+  threadBudgetStatus,
+  applyBudgetSchema,
+  sweepBudgetBlocks,
+  type Budget,
+  type BudgetBlock,
+  type BudgetDecision,
+  type BudgetRequest,
+  type BudgetUsage,
+  type BudgetStatus,
+  type BudgetDeps,
+} from './budget/index.js'
+export { budgetBlockNotifier } from './budget/notify.js'
+export {
   readRunCounts,
   readBudgetConsumption,
   readQueuedJobs,
   readActiveSkillRuns,
   type RunCounts,
 } from './read/runs.js'
-export { composeNextRunInput } from './next-run-input.js'
+export { composeNextRunInput, ThreadRuns } from './next-run-input.js'

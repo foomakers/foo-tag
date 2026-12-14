@@ -1,4 +1,4 @@
-import { type AnthropicClient } from '../coordinator.js'
+import { BudgetRefusal, type AnthropicClient } from '../coordinator.js'
 
 export type Confidence = 'high' | 'low'
 
@@ -21,6 +21,7 @@ const CLASSIFY_PROMPT = (mention: string): string =>
   [
     'You are the triage step of a read-only assistant. Classify the request as one of:',
     '- "answerable": fully answerable read-only from the GitHub API, the PM tool, or a local repository copy;',
+    'Suggesting a repository memory change for human review is answerable. Applying it requires a sandbox.',
     '- "needs-sandbox": needs work beyond read-only answering (code changes, running a skill, writes to external tools);',
     '- "mixed": one part is answerable read-only and another part needs a sandbox.',
     'Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"}.',
@@ -48,11 +49,16 @@ export async function classifyMention(
     // Keep the coordinator occupied through cancellation, even for a late reply.
     const raw = await client.complete(CLASSIFY_PROMPT(mention), controller.signal)
     return controller.signal.aborted ? { kind: 'error' } : parseVerdict(raw)
-  } catch {
+  } catch (error) {
+    if (error instanceof BudgetRefusal) throw error
     return { kind: 'error' }
   } finally {
     clearTimeout(timer)
   }
+}
+
+function label(value: unknown): string {
+  return typeof value === 'string' ? value.toLowerCase() : ''
 }
 
 function parseVerdict(raw: string): Classification {
@@ -60,9 +66,8 @@ function parseVerdict(raw: string): Classification {
   if (parsed === null)
     return { kind: 'needs-sandbox', confidence: 'low', deferred: DEFAULT_DEFERRED }
 
-  const verdict = String(parsed['verdict'] ?? '').toLowerCase()
-  const confidence: Confidence =
-    String(parsed['confidence'] ?? 'low').toLowerCase() === 'high' ? 'high' : 'low'
+  const verdict = label(parsed['verdict'])
+  const confidence: Confidence = label(parsed['confidence']) === 'high' ? 'high' : 'low'
   const named = parsed['deferred']
   const deferred =
     typeof named === 'string' && named.trim() !== '' ? named.trim() : DEFAULT_DEFERRED
@@ -70,7 +75,14 @@ function parseVerdict(raw: string): Classification {
   // Answerable holds only at high confidence; anything else fails closed.
   if (verdict === 'answerable' && confidence === 'high') return { kind: 'answerable', confidence }
   if (verdict === 'mixed') return { kind: 'mixed', confidence, deferred }
-  return { kind: 'needs-sandbox', confidence, deferred }
+  // Only a standalone JSON object can start a job. Prose extraction is for read-only replies.
+  if (verdict === 'needs-sandbox' && isStandaloneObject(raw))
+    return { kind: 'needs-sandbox', confidence, deferred }
+  return { kind: 'needs-sandbox', confidence: 'low', deferred }
+}
+
+function isStandaloneObject(raw: string): boolean {
+  return raw.trimStart().startsWith('{') && raw.trimEnd().endsWith('}')
 }
 
 /** Extract the first JSON object from a model response, tolerant of surrounding prose. */

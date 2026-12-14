@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os'
 import {
   AnthropicManagedAgentsSdk,
   createDockerPiFactory,
+  createModelProxy,
   createProviderResolver,
   DockerLifecycle,
   gitWorkspace,
@@ -13,6 +14,7 @@ import {
   type SkillSet,
 } from '@learnn/execution'
 import {
+  createBudget,
   parseRepo,
   readQueuedJobs,
   restoreRefusals,
@@ -30,11 +32,44 @@ import {
 import type { SlackPublisher } from '@learnn/slack'
 
 export interface SkillRuntime {
-  skills: SkillSet
+  /** A function defers loading: an unavailable checkout must not disable read-only replies. */
+  skills: SkillSet | (() => Promise<SkillSet>)
   executor: SkillExecutor
 }
 
-async function repositoryRuntime(config: AppConfig): Promise<SkillRuntime> {
+const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
+
+function dockerFactory(
+  config: AppConfig,
+  db: Db,
+  docker: ReturnType<typeof loadDockerPiConfig>,
+  mount: {
+    resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
+    workspace: ReturnType<typeof gitWorkspace>
+  },
+) {
+  const { resolveMount, workspace } = mount
+  return createDockerPiFactory({
+    lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
+    image: docker.image,
+    modelProxy: createModelProxy({
+      db,
+      budget: createBudget({ db }),
+      socketRoot: tmpdir(),
+      model: config.anthropic.model,
+      apiKey: config.anthropic.apiKey,
+      ttlMs: MODEL_LEASE_TTL_MS,
+    }),
+    resolveMount,
+    prepareWorkspace: (repo, sha) =>
+      workspace(repo, sha).catch(() => {
+        throw new Error('Cannot prepare the skill workspace')
+      }),
+    sockets: [{ hostPath: docker.modelProxySocket, containerPath: '/run/model-proxy.sock' }],
+  })
+}
+
+async function repositoryRuntime(config: AppConfig, db: Db): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
   const docker =
     resolveProviderName(sandbox, config.channel.channelId) === 'docker-pi'
@@ -57,23 +92,38 @@ async function repositoryRuntime(config: AppConfig): Promise<SkillRuntime> {
   const providers = createProviderResolver(sandbox, {
     'managed-agents': () =>
       new ManagedAgentsSandboxProvider({
-        sdk: new AnthropicManagedAgentsSdk({ apiKey: config.anthropic.apiKey }),
+        sdk: new AnthropicManagedAgentsSdk({
+          apiKey: config.anthropic.apiKey,
+          agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
+          environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
+        }),
         resolveMount,
       }),
-    ...(docker && {
-      'docker-pi': createDockerPiFactory({
-        lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
-        image: docker.image,
-        resolveMount,
-        prepareWorkspace: (repo, sha) =>
-          workspace(repo, sha).catch(() => {
-            throw new Error('Cannot prepare the skill workspace')
-          }),
-        sockets: [{ hostPath: docker.modelProxySocket, containerPath: '/run/model-proxy.sock' }],
-      }),
-    }),
+    ...(docker && { 'docker-pi': dockerFactory(config, db, docker, { resolveMount, workspace }) }),
   })
   return { skills, executor: new SandboxSkillExecutor(providers.resolve(config.channel.channelId)) }
+}
+
+/** Queued jobs are checked against the latest loaded set; a lazy loader is only awaited to restore a backlog. */
+async function knownSkills(
+  skills: SkillRuntime['skills'],
+  queued: ReturnType<typeof readQueuedJobs>,
+): Promise<{ known: SkillSet; load: SkillRuntime['skills'] }> {
+  if (typeof skills !== 'function') return { known: skills, load: skills }
+  let latest: SkillSet = { runnable: [], errors: [] }
+  const load = async () => (latest = await skills())
+  if (!queued.available || queued.value > 0) await load()
+  return {
+    known: {
+      get runnable() {
+        return latest.runnable
+      },
+      get errors() {
+        return latest.errors
+      },
+    },
+    load,
+  }
 }
 
 export async function startCommands(
@@ -90,15 +140,16 @@ export async function startCommands(
       return { tracker }
     }
   }
-  const { skills, executor } = runtime ?? (await repositoryRuntime(config))
+  const { skills, executor } = runtime ?? (await repositoryRuntime(config, db))
+  const { known, load } = await knownSkills(skills, readQueuedJobs(db, true))
   const admission = startSkillAdmission({
     ...deps,
     channel: config.channel,
     tracker,
-    skills,
+    skills: known,
     executor,
     limits: config.admission,
     botName: config.slack.botName,
   })
-  return { tracker, commands: { skills, admission } }
+  return { tracker, commands: { skills: load, executor, admission } }
 }

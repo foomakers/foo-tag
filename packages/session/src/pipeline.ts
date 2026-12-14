@@ -1,44 +1,260 @@
+import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
+  ingestThreadMessage,
+  authorize,
   isBoundChannel,
+  isModelInput,
+  isThreadControl,
   parseSkillCommand,
   presentAnswer,
+  presentBudgetBlock,
   presentError,
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
+  parseThreadCommand,
+  isCommandAuthorized,
+  presentStopConfirmed,
+  presentAlreadyStopped,
+  presentJobClosed,
+  presentResumeConfirmed,
+  presentResumeStillBlocked,
+  presentNothingToResume,
+  presentUnauthorizedCommand,
   presentAttachmentsIgnored,
+  presentAlreadyActedOn,
+  presentInputQueued,
   presentSkillList,
   presentSkillUnavailable,
+  presentUnauthorized,
+  type AllowlistStore,
   type InputStore,
+  type PendingInputs,
+  type ThreadCommand,
+  type BudgetView,
 } from '@learnn/collaboration'
+import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
 import {
+  isFromBotOrSelf,
   isNote,
+  isActionableMention,
+  publishRefusal,
   replyThreadTs,
   stripMention,
+  type SlackMessageChange,
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
+import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
-import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
-import { generateReply, type AnthropicClient } from './coordinator.js'
+import {
+  handleSkillCommand,
+  postStatus,
+  type SkillCommandContext,
+  type SkillCommandDeps,
+} from './skills/dispatch.js'
+import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinator.js'
+import type { ThreadRuns } from './next-run-input.js'
+import type { RunIssuer } from './sandbox-run.js'
+import { queueKey } from './next-run-input.js'
+import {
+  stopJob,
+  resumeJob,
+  startingRun,
+  serializeCommand,
+  serializeReply,
+  withManualStop,
+  type JobState,
+  type StartingRun,
+} from './stop-resume.js'
+
+/** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
+export interface JobStore {
+  get(threadTs: string): JobState | null
+  set(threadTs: string, job: JobState): void
+}
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  allowlist: Pick<AllowlistStore, 'isAllowed'>
+  memory?: MemoryProposals
   inputs: InputStore
+  /** Service-wide in-flight requests and their registered replies. */
+  runs?: ThreadRuns
+  /** Standalone queues from before replies referenced registered inputs. */
+  pending?: PendingInputs
   anthropic: AnthropicClient
   tracker?: RunTracker
-  publisher: SlackPublisher
+  /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
+  scope?: (
+    event: SlackMessageEvent,
+  ) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
+  publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
+  sandbox?: SandboxConversationDeps
+  /** Resolves once the acknowledgement reaction is visible; set per delivery by handleMention. */
+  reaction?: Promise<void>
   logger: Logger
-  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
+  /** Budget view for `status` (read-only). */
+  budget?: () => BudgetView
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
+  /** Execution capability store; a `stop` revokes the active run through it. */
+  execution?: RunIssuer
+  /** Per-thread job state the `stop`/`resume` dispatch reads and writes. */
+  jobs?: JobStore
+  /** Slack user ids allowed to run thread commands (authorization is by id). */
+  commandAllowlist?: readonly string[]
+  /** Sandbox provider; a `stop` stops the job's run through it after revoking. */
+  provider?: Pick<SandboxProvider, 'stop'>
+}
+
+/** Map a `stopJob` outcome to its thread confirmation text. */
+function stopReply(
+  outcome: Awaited<ReturnType<typeof stopJob>>['outcome'],
+  botName: string,
+): string {
+  switch (outcome) {
+    case 'stopped':
+      return presentStopConfirmed()
+    case 'already_stopped':
+      return presentAlreadyStopped()
+    case 'job_closed':
+      return presentJobClosed()
+    case 'revoke_failed':
+      // Fail-closed: the stop was not acknowledged, so report an error, no state change.
+      return presentError(botName)
+  }
+}
+
+/** Map a `resumeJob` outcome to its thread confirmation text. */
+function resumeReply(outcome: ReturnType<typeof resumeJob>['outcome']): string {
+  switch (outcome) {
+    case 'resumed':
+      return presentResumeConfirmed()
+    case 'resumed_still_blocked':
+      return presentResumeStillBlocked()
+    case 'nothing_to_resume':
+      return presentNothingToResume()
+  }
+}
+
+/** Slack has already deduplicated the raw command. Never add it to model history. */
+async function dispatchThreadCommand(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  command: ThreadCommand,
+  threadTs: string,
+): Promise<void> {
+  const { jobs, execution } = deps
+  const publish = (text: string): Promise<void> =>
+    deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+
+  if (!jobs || !execution) return publish(presentError(deps.config.slack.botName))
+
+  const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
+  const ctx: CommandCtx = { jobs, execution, threadTs, post }
+  const reply = await serializeCommand(jobs, threadTs, () => {
+    const job = jobs.get(threadTs)
+    return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
+  })
+  await post(reply)
+}
+
+interface CommandCtx {
+  jobs: JobStore
+  execution: RunCapabilityStore
+  threadTs: string
+  post: (text: string) => Promise<void>
+}
+
+/** Apply the block to the latest state of the same run, preserving concurrent updates. */
+function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
+  const current = ctx.jobs.get(ctx.threadTs)
+  if (
+    current?.status !== 'open' ||
+    current.jobId !== job.jobId ||
+    current.activeRunId !== job.activeRunId
+  ) {
+    return false
+  }
+  ctx.jobs.set(ctx.threadTs, withManualStop(current, pending))
+  return true
+}
+
+function stopBeforeOpen({ jobs, threadTs }: CommandCtx): string {
+  const job = jobs.get(threadTs) ?? { blocks: [], queuedInputs: [] }
+  jobs.set(threadTs, withManualStop({ ...job, status: 'open', activeRunId: null }, false))
+  return presentStopConfirmed()
+}
+
+function stopDuringStart(
+  deps: MentionPipelineDeps,
+  ctx: CommandCtx,
+  starting: StartingRun,
+): string {
+  const { jobs, threadTs, post } = ctx
+  if (starting.cancelDiscovery) {
+    starting.cancelDiscovery()
+    return stopBeforeOpen(ctx)
+  }
+  starting.stop = async started => {
+    const reply = await serializeCommand(jobs, threadTs, () => {
+      if (!started) return stopBeforeOpen(ctx)
+      if (jobs.get(threadTs)?.activeRunId !== started.activeRunId) return undefined
+      return applyStop(deps, ctx, started)
+    })
+    if (reply) await post(reply)
+  }
+  return 'Stop requested. Waiting for the session to open and close.'
+}
+
+async function applyStop(
+  deps: MentionPipelineDeps,
+  ctx: CommandCtx,
+  job: JobState | null,
+): Promise<string> {
+  const { jobs, execution, threadTs } = ctx
+  const starting = startingRun(jobs, threadTs)
+  if (starting) return stopDuringStart(deps, ctx, starting)
+  if (job === null) return presentJobClosed()
+  const botName = deps.config.slack.botName
+  const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
+  if (result.outcome !== 'stopped') return stopReply(result.outcome, botName)
+  if (job.activeRunId !== null && job.jobId !== undefined) {
+    if (!recordStop(ctx, job, true)) return presentError(botName)
+    try {
+      if (!deps.provider) throw new Error('Missing sandbox provider')
+      await deps.provider.stop(job.jobId)
+    } catch (error) {
+      deps.logger.error(
+        { event: 'sandbox.stop.failed', jobId: job.jobId, err: error },
+        'stop failed',
+      )
+      return 'The session may still be running. Retry `stop` before resuming.'
+    }
+  }
+  return recordStop(ctx, job, false) ? presentStopConfirmed() : presentError(botName)
+}
+
+function applyResume({ jobs, threadTs }: CommandCtx, job: JobState | null): string {
+  const starting = startingRun(jobs, threadTs)
+  if (starting?.stop) {
+    delete starting.stop
+    return job?.blocks.length ? presentResumeStillBlocked() : presentResumeConfirmed()
+  }
+  if (job === null) return presentNothingToResume()
+  if (job.stopPending) return 'Stop is pending. Retry `stop` before resuming.'
+  const result = resumeJob(job)
+  jobs.set(threadTs, result.job)
+  return resumeReply(result.outcome)
 }
 
 /** Parse the bound channel's `owner/name` repo string into a connector ref. */
@@ -73,17 +289,49 @@ interface Conversation {
   channelId: string
   threadTs: string
   eventId: string
+  proposeMemory?: ProposeMemory | undefined
+  /** Author of the live event. */
+  authorId: string
+  /** Slack ts of the live event: context only lists inputs sent before it. */
+  eventTs: string
 }
 
-/** Prepend a conversation's earlier inputs (registration order) to the prompt; none ⇒ unchanged. */
+/** Slack ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
+const tsKey = (ts: string): [number, number] => {
+  const [s = '0', u = '0'] = ts.split('.')
+  return [Number(s), Number(u.padEnd(6, '0'))]
+}
+const sentBefore = (a: { eventTs?: string; eventId: string }, conv: Conversation): boolean => {
+  const [as, au] = tsKey(a.eventTs ?? '0')
+  const [bs, bu] = tsKey(conv.eventTs)
+  return as !== bs ? as < bs : au !== bu ? au < bu : a.eventId < conv.eventId
+}
+
+/** Author tag shown to the model; untagged when the author is unknown (legacy rows). */
+const tagged = (authorId: string | undefined, text: string): string =>
+  authorId === undefined || authorId === '' ? text : `<@${authorId}>: ${text}`
+
+function ignoredText(text: string, botUserId: string): boolean {
+  return isNote(text, botUserId) || isThreadControl(stripMention(text, botUserId))
+}
+
+/** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
 function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
   const prior = deps.inputs
-    .readConversation({ ...conv, beforeEventId: conv.eventId, limit: CONTEXT_LIMIT + 1 })
-    .filter(i => i.eventId !== conv.eventId)
+    .readConversation({
+      ...conv,
+      beforeEventId: conv.eventId,
+      limit: Number.MAX_SAFE_INTEGER,
+      excludeRevoked: true,
+      deliveredOnly: true,
+    })
+    .filter(
+      i => sentBefore(i, conv) && isModelInput(stripMention(i.text, deps.config.slack.botUserId)),
+    )
     .slice(-CONTEXT_LIMIT)
-    .map(i => stripMention(i.text, deps.config.slack.botUserId))
+    .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
   if (prior.length === 0) return prompt
-  return `Earlier in this conversation:\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${prompt}`
+  return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
 }
 
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
@@ -92,7 +340,11 @@ async function answerText(
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
-  const result = await generateReply(deps.anthropic, withContext(deps, conv, prompt))
+  const result = await generateReply(
+    deps.anthropic,
+    withContext(deps, conv, prompt),
+    conv.proposeMemory,
+  )
   return result.ok ? result.text : null
 }
 
@@ -124,18 +376,30 @@ async function replyFor(
   }
 }
 
-/** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
-async function routeCommand(
-  deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-  threadTs: string,
-  prompt: string,
-): Promise<boolean> {
-  const ctx = {
-    channelId: event.channelId,
+function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: string) {
+  return {
+    channelId,
     threadTs,
     repo: deps.config.channel.repo,
     registered: true,
+    ...(deps.pending && { pending: deps.pending }),
+    ...(deps.jobs && { jobs: deps.jobs }),
+    ...(deps.execution && { execution: deps.execution }),
+  }
+}
+
+/** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
+async function routeCommand(
+  deps: MentionPipelineDeps,
+  ctx: SkillCommandContext,
+  prompt: string,
+  claim: () => boolean,
+): Promise<boolean> {
+  // A command without a sandbox is acted on when its reply is dispatched.
+  const publisher: MentionPipelineDeps['publisher'] = {
+    async publishInThread(reply) {
+      if (claim()) await deps.publisher.publishInThread(reply)
+    },
   }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
@@ -144,7 +408,8 @@ async function routeCommand(
         ...deps.commands,
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
         inputs: deps.inputs,
-        publisher: deps.publisher,
+        publisher,
+        ...(deps.budget && { budget: deps.budget }),
         botName: deps.config.slack.botName,
         logger: deps.logger,
       },
@@ -159,7 +424,8 @@ async function routeCommand(
     await postStatus(
       {
         inputs: deps.inputs,
-        publisher: deps.publisher,
+        publisher,
+        ...(deps.budget && { budget: deps.budget }),
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
       },
       ctx,
@@ -167,50 +433,365 @@ async function routeCommand(
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    await publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
   }
   return true
 }
 
+function authorized(deps: MentionPipelineDeps, userId: string): boolean {
+  return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
+}
+
+function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string) {
+  const command = parseThreadCommand(prompt)
+  const skill = parseSkillCommand(prompt)
+  if (command || skill) {
+    return { command, requiresAuth: command !== null || skill?.kind === 'run' }
+  }
+  const { jobs } = deps
+  const queue =
+    jobs && (jobs.get(threadTs)?.status === 'open' || startingRun(jobs, threadTs))
+      ? deps.pending
+      : undefined
+  return { queue, requiresAuth: !!queue }
+}
 /**
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
- * answer path or a "sandbox needed" deferral. No external write, no sandbox is
- * ever created here (AC-4); deterministic commands bypass triage (AC-3).
+ * answer, deferral or configured sandbox. Deterministic commands bypass triage.
+ * Thread controls are handled separately from inputs that enter conversation history.
+ * A claimed refusal retry keeps the original decision across grant changes.
+ * Only authorized users enter registration, command dispatch or triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
+  onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
-  if (isNote(event.text, deps.config.slack.botUserId)) return
+  const { botUserId } = deps.config.slack
+  if (isFromBotOrSelf(event, botUserId) || isNote(event.text, botUserId)) return
   const threadTs = replyThreadTs(event)
-  const { isNew } = deps.inputs.register({
-    teamId: event.teamId,
-    channelId: event.channelId,
-    eventId: event.eventId,
-    threadTs,
-    text: event.text,
-  })
-  if (!isNew) return
-  if (event.hasAttachments === true) {
-    await deps.publisher.publishInThread({
-      channelId: event.channelId,
-      threadTs,
-      text: presentAttachmentsIgnored(),
-    })
+  if (event.retryRefusal || !authorize(deps.allowlist, event.channelId, event.userId)) {
+    return refuseUnauthorized(deps, event, threadTs)
   }
-  await processMention(deps, event, threadTs)
-  deps.inputs.markProcessed(event)
+  const prompt = stripMention(event.text, botUserId)
+  const { command, queue, requiresAuth } = inputRoute(deps, threadTs, prompt)
+  if (requiresAuth && !authorized(deps, event.userId)) return refuseCommand(deps, event, threadTs)
+  if (command) {
+    await onRegistered?.()
+    return dispatchThreadCommand(deps, event, command, threadTs)
+  }
+  await registerMention(deps, { ...event, threadTs }, { prompt, queue, onRegistered })
 }
 
-async function processMention(
+interface Registration {
+  prompt: string
+  queue: PendingInputs | undefined
+  onRegistered?: (() => Promise<void> | void) | undefined
+}
+
+async function registerMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent & { threadTs: string },
+  { prompt, queue, onRegistered }: Registration,
+): Promise<void> {
+  const { threadTs } = event
+  const registered = deps.inputs.register({
+    channelId: event.channelId,
+    threadTs,
+    teamId: event.teamId,
+    eventId: event.eventId,
+    text: event.text,
+    authorId: event.userId,
+    eventTs: event.ts,
+    messageTs: event.ts,
+    attachmentNoticePending: !!event.hasAttachments,
+  })
+  if (!registered.isNew) return
+  const route = (d: MentionPipelineDeps) =>
+    queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
+  if (!onRegistered) return route(deps)
+  const reaction = Promise.resolve(onRegistered())
+  // Nothing becomes visible before the acknowledgement reaction.
+  const gated: MentionPipelineDeps = {
+    ...deps,
+    reaction,
+    publisher: {
+      publishInThread: async reply => {
+        await reaction
+        return deps.publisher.publishInThread(reply)
+      },
+    },
+  }
+  return route(gated)
+}
+
+/** An unauthorized control or queued reply is refused only when it mentions the bot. */
+function refuseCommand(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+): Promise<void> | undefined {
+  if (!isActionableMention(event, deps.config.slack.botUserId)) return
+  return publishRefusal(deps.publisher, {
+    channelId: event.channelId,
+    threadTs,
+    text: presentUnauthorizedCommand(),
+  })
+}
+
+/** Unauthorized: refuse a mention (or its retry); other thread replies are dropped silently. */
+async function refuseUnauthorized(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
   threadTs: string,
 ): Promise<void> {
-  const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await routeCommand(deps, event, threadTs, prompt)) return
+  if (!event.retryRefusal && !isActionableMention(event, deps.config.slack.botUserId)) return
+  await publishRefusal(deps.publisher, {
+    channelId: event.channelId,
+    threadTs,
+    text: presentUnauthorized(),
+  })
+}
+
+async function routeInput(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  inputId: number,
+): Promise<void> {
+  const { runs } = deps
+  if (!runs) {
+    if (deps.inputs.lease(event)) await deliver(deps, event)
+    return
+  }
+  const { botUserId } = deps.config.slack
+  const threadTs = replyThreadTs(event)
+  const jobId = runs.activeJobId(event.channelId, threadTs, event.teamId)
+  if (!jobId) {
+    return runs.run({ ...event, inputId, botUserId }, next => deliver(deps, next))
+  }
+  if (isDeterministicCommand(stripMention(event.text, botUserId))) {
+    // Reserve the position before a notice or sandbox startup can yield to another reply.
+    runs.pending.append(jobId, event.text, { inputId }, botUserId)
+    return deliverCommand(deps, runs, event, jobId)
+  }
+  await ingestThreadMessage(
+    {
+      pending: runs.pending,
+      runs,
+      publisher: deps.publisher,
+      botUserId,
+      isAuthorized: message => isBoundChannel(deps.config, message.channelId),
+    },
+    { ...event, threadTs, inputId },
+  )
+  if (event.hasAttachments) await notifyAttachments(deps, event)
+}
+
+async function deliverCommand(
+  deps: MentionPipelineDeps,
+  runs: ThreadRuns,
+  event: SlackMessageEvent,
+  jobId: string,
+): Promise<void> {
+  if (!deps.inputs.lease(event)) return
+  const { channelId, teamId } = event
+  const threadTs = replyThreadTs(event)
+  let announce = false
+  try {
+    await deliver(deps, event, 'command-only')
+  } finally {
+    // Dispatch unlinks the row. A failed or edited command keeps its original position.
+    const requeued = runs.pending.release(event)
+    if (!runs.activeJobId(channelId, threadTs, teamId)) {
+      // The original run stopped at this lease. Resume even if the command was consumed.
+      await runs.drain(event, jobId, next => deliver(deps, next))
+    } else {
+      announce = requeued && runs.pending.listPending(jobId).length === 1
+    }
+  }
+  if (announce) {
+    await deps.publisher.publishInThread({ channelId, threadTs, text: presentInputQueued() })
+  }
+}
+
+async function notifyAttachments(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+): Promise<void> {
+  const current = deps.inputs.findByMessageTs({
+    ...event,
+    threadTs: replyThreadTs(event),
+    messageTs: event.ts,
+  })
+  if (!current || ignoredText(current.text, deps.config.slack.botUserId)) return
+  if (!deps.inputs.takeAttachmentNotice(event)) return
+  try {
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs: replyThreadTs(event),
+      text: presentAttachmentsIgnored(),
+    })
+  } catch (error) {
+    deps.inputs.restoreAttachmentNotice(event)
+    throw error
+  }
+}
+
+/** Only the argument may change under an already authorized skill. */
+function skillArgument(prompt: string, skill: string): string | false {
+  if (prompt === '') return ''
+  const command = parseSkillCommand(prompt)
+  return command?.kind === 'run' && command.skill === skill ? command.input : false
+}
+
+type Command = NonNullable<ReturnType<typeof parseSkillCommand>>
+
+function memoryFor(deps: MentionPipelineDeps, event: SlackMessageEvent, threadTs: string) {
+  const source = { channelId: event.channelId, threadTs, authorId: event.userId }
+  return event.userId ? deps.memory?.propose.bind(deps.memory, source) : undefined
+}
+
+/** A budget refusal replaces the reply with its block notice. */
+async function processOrRefuse(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+  prompt: string,
+): Promise<void> {
+  try {
+    await processMention(deps, event, threadTs, prompt)
+  } catch (error) {
+    if (!(error instanceof BudgetRefusal)) throw error
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentBudgetBlock(error.block),
+    })
+  }
+}
+
+function commandContext(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  command: Command,
+  { latest, claim }: { latest: () => { text: string } | undefined; claim: () => boolean },
+) {
+  const { botUserId } = deps.config.slack
+  const threadTs = replyThreadTs(event)
+  const proposeMemory = memoryFor(deps, event, threadTs)
+  let reroute = false
+  const ctx: SkillCommandContext = {
+    ...skillContext(deps, event.channelId, threadTs),
+    ...(proposeMemory && { proposeMemory }),
+    consumeInput: () => {
+      const current = latest()
+      if (!current || command.kind !== 'run') return false
+      const argument = skillArgument(stripMention(current.text, botUserId), command.skill)
+      if (argument === false) {
+        reroute = true
+        return false
+      }
+      return claim() ? argument : false
+    },
+  }
+  return { ctx, rerouted: () => reroute }
+}
+
+const scoped = (deps: MentionPipelineDeps, event: SlackMessageEvent): MentionPipelineDeps =>
+  deps.scope ? { ...deps, ...deps.scope(event) } : deps
+
+async function deliver(
+  base: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  mode?: 'command-only',
+): Promise<void> {
+  const deps = scoped(base, event)
+  const threadTs = replyThreadTs(event)
+  const key = { ...event, threadTs, messageTs: event.ts }
+  const latest = () => deps.inputs.findByMessageTs(key)
+  let consumed = false
+  const claim = () => (consumed ||= deps.inputs.consume(event))
+  const { botUserId } = deps.config.slack
+  if (event.hasAttachments) await notifyAttachments(deps, event)
+  let live: { text: string } | undefined = event.hasAttachments ? latest() : event
+  while (live) {
+    if (ignoredText(live.text, botUserId)) {
+      deps.inputs.remove(key)
+      return
+    }
+    const prompt = stripMention(live.text, botUserId)
+    const command = parseSkillCommand(prompt)
+    if (!command) {
+      if (mode === 'command-only') return
+      if (!claim()) return
+      await processOrRefuse(deps, event, threadTs, prompt)
+      break
+    }
+    const { ctx, rerouted } = commandContext(deps, event, command, { latest, claim })
+    await routeCommand(deps, ctx, prompt, claim)
+    if (!rerouted()) break
+    // The old sandbox has stopped. Resolve the latest intent with fresh grants.
+    live = latest()
+  }
+  if (consumed) deps.inputs.complete(event)
+}
+
+function completeMention(inputs: InputStore, event: SlackMessageEvent): void {
+  inputs.consume(event)
+  inputs.complete(event)
+}
+
+/** A reply while a sandbox job is open joins the next run's FIFO. */
+async function queueMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent & { threadTs: string },
+  prompt: string,
+  pending: PendingInputs,
+): Promise<void> {
+  if (!deps.inputs.lease(event)) return
+  if (event.hasAttachments) await notifyAttachments(deps, event)
+  const job = deps.jobs?.get(event.threadTs)
+  const { botUserId } = deps.config.slack
+  // Idle inputs join the same FIFO without a queued-during-run notice.
+  if (!job?.activeRunId) {
+    pending.append(queueKey(event.channelId, event.threadTs), prompt, standalone(event), botUserId)
+    return completeMention(deps.inputs, event)
+  }
+  const firstInRun = !job.hasQueuedFollowUp
+  await ingestThreadMessage(
+    {
+      pending,
+      firstInRun,
+      onQueued() {
+        if (firstInRun) deps.jobs?.set(event.threadTs, { ...job, hasQueuedFollowUp: true })
+        completeMention(deps.inputs, event)
+      },
+      runs: { activeJobId: queueKey },
+      isAuthorized: message => authorized(deps, message.userId),
+      publisher: deps.publisher,
+      botUserId,
+    },
+    event,
+  )
+}
+function standalone({
+  teamId,
+  channelId,
+  threadTs,
+  userId,
+  ts,
+}: SlackMessageEvent & { threadTs: string }) {
+  return { ...(teamId && { teamId }), channelId, threadTs, userId, messageTs: ts }
+}
+async function processMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+  prompt: string,
+): Promise<void> {
+  const proposeMemory = memoryFor(deps, event, threadTs)
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
@@ -220,18 +801,115 @@ async function processMention(
     await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
     return
   }
+  const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
+  if (result === SANDBOX && deps.sandbox)
+    return runSandbox(
+      { ...deps, sandbox: deps.sandbox },
+      event,
+      { prompt, proposeMemory },
+      deps.reaction ?? Promise.resolve(),
+    )
+  if (result === SANDBOX || result === null) return
+  await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text: result })
+}
 
+const SANDBOX = Symbol('sandbox')
+
+/** Triage and reply under the coordinator slot; a sandbox run starts outside it. */
+async function coordinateMention(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
+): Promise<string | null | typeof SANDBOX> {
   const coordinate = async () => {
-    const outcome = await triageMention(deps, prompt, { eventId: event.eventId })
+    const outcome = await triageMention(
+      { anthropic: deps.anthropic, logger: deps.logger },
+      prompt,
+      { eventId: event.eventId },
+    )
+    if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId)
+      return SANDBOX
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,
       threadTs,
       eventId: event.eventId,
+      proposeMemory,
+      authorId: event.userId,
+      eventTs: event.ts,
     }
     return replyFor(deps, outcome, conv, prompt)
   }
-  const text = await (deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate())
-  if (text === null) return
-  await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+  return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
+}
+
+async function runSandbox(
+  { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
+  event: SlackMessageEvent,
+  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
+  reaction: Promise<void>,
+): Promise<void> {
+  try {
+    const opened = await openSandboxConversation(
+      sandbox,
+      {
+        channelId: event.channelId,
+        repo: config.channel.repo,
+        prompt,
+        ...(proposeMemory ? { proposeMemory } : {}),
+      },
+      { channelId: event.channelId, threadTs: replyThreadTs(event) },
+      reaction,
+    )
+    if (opened.ok) await opened.conversation.done
+  } catch (error) {
+    // The sandbox has already handled this input. Recovery must not start another run.
+    inputs.consume(event)
+    inputs.complete(event)
+    throw error
+  }
+}
+
+type ChangeDeps = Pick<
+  MentionPipelineDeps,
+  'config' | 'allowlist' | 'inputs' | 'pending' | 'publisher'
+>
+
+function applyEdit(deps: ChangeDeps, change: SlackMessageChange) {
+  const { channelId, messageTs, text = '' } = change
+  const key = { ...change, botUserId: deps.config.slack.botUserId }
+  const prompt = stripMention(text, key.botUserId)
+  // A command or note may be edited back into a question before dispatch.
+  if (deps.pending?.edit(channelId, messageTs, prompt, key) === 'replaced') {
+    return 'replaced'
+  }
+  return deps.inputs.edit(key, text)
+}
+
+/**
+ * Apply a user's edit/deletion of an earlier message to its registered input:
+ * pending inputs change or vanish, acted-on ones stay immutable (edit → notice,
+ * delete → revoked). Messages that were never inputs are no-ops.
+ */
+export async function handleMessageChange(
+  deps: ChangeDeps,
+  change: SlackMessageChange,
+): Promise<void> {
+  if (!isBoundChannel(deps.config, change.channelId)) return
+  const { channelId, messageTs } = change
+  if (change.kind === 'deleted') {
+    if (deps.pending?.remove(channelId, messageTs, change) === 'removed') return
+    deps.inputs.remove(change)
+    return
+  }
+  // An edit is new content: a revoked author cannot rewrite a pending input (#21).
+  if (!authorize(deps.allowlist, channelId, change.userId)) return
+  const threadTs = change.threadTs ?? messageTs
+  if (applyEdit(deps, { ...change, threadTs }) !== 'acted-on') return
+  await deps.publisher.publishInThread({
+    channelId,
+    threadTs,
+    text: presentAlreadyActedOn(),
+  })
 }

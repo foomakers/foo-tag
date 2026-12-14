@@ -19,7 +19,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 - Two sandbox providers ([ADR-004](./adr/adr-004-sandbox-provider-abstraction.md)): `managed-agents` (Anthropic cloud environment, no sandbox infrastructure on our side; first) and `docker-pi` (below; second).
 
-- With `docker-pi`, the service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)).
+- With `docker-pi`, the service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)). The service verifies the running container against its configured SQLite file (`DB_PATH`) and workspace boundary before launching pi.
 - Container profile: `--network none`, non-root user, read-only root filesystem, only the job workspace (with the repository clone) writable, `--cap-drop ALL`, `no-new-privileges`, CPU/memory/PID limits.
 - The credential proxy and the model proxy are reachable from a container **only through mounted Unix sockets**. The Docker socket is never mounted into a container.
 - Fail-closed: if Docker is unavailable or the isolation profile fails its tests, no job starts.
@@ -40,7 +40,8 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Secrets
 
-- All keys (Slack, Linear, GitHub App, Anthropic, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
+- Service keys (Slack, Linear, GitHub App, Anthropic, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
+- For [channel access changes](../decision-log/2026-12-12-channel-access.md), supply the operator CLI with the workspace bot token and the operator's own `SLACK_USER_TOKEN`. Keep the user token in the operator shell only. Never pass tokens as command arguments.
 
 ## Prerequisites
 

@@ -93,5 +93,7 @@ it('r2-7 requires no Docker settings for a managed channel', async () => {
     JSON.stringify({ [config.channel.channelId]: 'managed-agents' }),
   )
   vi.stubEnv('PI_IMAGE', undefined)
+  vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent_test')
+  vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env_test')
   await expect(start()).resolves.toBe(true)
 })
