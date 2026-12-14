@@ -29,25 +29,32 @@ export interface SaveRunDeps {
   readonly persist?: (input: SaveRunInput) => void
 }
 
-interface ManifestEntry {
+export interface ManifestEntry {
   readonly name: string
   readonly sha256: string
+  readonly size: number
 }
 
-interface Manifest {
+export interface Manifest {
   readonly output: string
+  readonly outputSize: number
   readonly files: readonly ManifestEntry[]
 }
 
-function sha256(content: string): string {
+export function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex')
 }
 
-function computeManifest(input: SaveRunInput): Manifest {
+export function computeManifest(input: SaveRunInput): Manifest {
   return {
     output: sha256(input.output),
+    outputSize: Buffer.byteLength(input.output, 'utf8'),
     files: input.workspace
-      .map(file => ({ name: file.name, sha256: sha256(file.content) }))
+      .map(file => ({
+        name: file.name,
+        sha256: sha256(file.content),
+        size: Buffer.byteLength(file.content, 'utf8'),
+      }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   }
 }

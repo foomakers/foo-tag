@@ -103,3 +103,25 @@ export { PilotActivity, readPilotActivity } from './metrics/activity.js'
 export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
 export { confirmedWrites, refinementProposal } from './skills/refinement.js'
+export { QuestionBroker, type QuestionBrokerDeps } from './question-broker.js'
+export {
+  resolveTracker,
+  rememberTracker,
+  routeRefinement,
+  type RefinementRoute,
+  type TrackerContext,
+  type TrackerResolverDeps,
+} from './tracker-resolver.js'
+export {
+  classifyRun,
+  type RecoveryDeps,
+  type RunClassification,
+  type WriteRecord,
+} from './recovery/classify.js'
+export { replayRun, type RecoverableRun, type ReplayDeps } from './recovery/replay.js'
+export { blockRun, type RecoveryBlock, type BlockDeps } from './recovery/block.js'
+export {
+  recoverOnStartup,
+  type RecoverOnStartupDeps,
+  type RecoveryResult,
+} from './recovery/recover.js'

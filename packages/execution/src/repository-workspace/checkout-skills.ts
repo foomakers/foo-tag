@@ -6,7 +6,7 @@ import { declaresGitHubTracker, validateSkills, type SkillSet } from './skill-va
 export async function checkoutSkills(
   repo: string,
   runner: GitRunner,
-): Promise<{ commit: string; skills: SkillSet; githubTracker: boolean }> {
+): Promise<{ commit: string; skills: SkillSet; githubTracker: boolean; adoption: string }> {
   const origin = await git(runner, ['remote', 'get-url', 'origin'])
   const bound = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/i.exec(
     origin,
@@ -40,5 +40,10 @@ export async function checkoutSkills(
     'show',
     `${commit}:.pair/adoption/tech/way-of-working.md`,
   ]).catch(() => '')
-  return { commit, skills: validateSkills(raw), githubTracker: declaresGitHubTracker(adoption) }
+  return {
+    commit,
+    skills: validateSkills(raw),
+    githubTracker: declaresGitHubTracker(adoption),
+    adoption,
+  }
 }

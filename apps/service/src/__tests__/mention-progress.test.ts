@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { renderPublishFailure, SqliteInputStore } from '@learnn/collaboration'
 import type { ManagedAgentsEvent, SessionDefinition } from '@learnn/execution'
+import { InMemoryObjectStore } from '@learnn/integrity'
 import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
 import { recordingLogger } from '@learnn/session/test-utils'
 import { expectProgressBody } from './progress-body.js'
@@ -51,6 +52,7 @@ beforeAll(async () => {
       event(name: string, handler: typeof receive) {
         if (name === 'app_mention') receive = handler
       }
+      action() {}
       async start() {}
     },
     LogLevel: { INFO: 'info' },
@@ -97,6 +99,10 @@ beforeAll(async () => {
         yield terminal
       }
     },
+  }))
+  vi.doMock('../sandbox-result.js', async original => ({
+    ...(await original<typeof import('../sandbox-result.js')>()),
+    objectStoreFromEnv: () => new InMemoryObjectStore(),
   }))
   vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))

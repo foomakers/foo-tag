@@ -34,6 +34,8 @@ export {
 } from './queue-input.js'
 export {
   presentAnswer,
+  presentRecoveryBlocks,
+  type RecoveryBlockView,
   presentUnauthorized,
   presentError,
   presentStopConfirmed,
@@ -100,3 +102,18 @@ export {
 } from './result/publish-coordinator.js'
 export { readQueueDepth } from './read/queue.js'
 export { renderMemoryProposal } from './memory-proposal.js'
+export {
+  SqliteQuestions,
+  isAllowedAnswerer,
+  type AnswerOutcome,
+  type Click,
+  type Question,
+  type RaiseQuestion,
+} from './question.js'
+export {
+  raiseTrackerQuestion,
+  openTrackerQuestion,
+  trackerAnswer,
+  TRACKER_ACTION,
+  type TrackerAnswer,
+} from './tracker-question.js'
