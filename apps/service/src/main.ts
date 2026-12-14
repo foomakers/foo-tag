@@ -10,6 +10,7 @@ import { MemoryProposals } from '@learnn/execution'
 import {
   SqliteInputStore,
   renderMemoryProposal,
+  SqlitePublishLedger,
   presentConnectorNotice,
 } from '@learnn/collaboration'
 import {
@@ -183,6 +184,9 @@ function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   }
 }
 
+const memoryProposals = (db: Db, publisher: SlackPublisher) =>
+  new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
@@ -222,7 +226,7 @@ export async function main(): Promise<void> {
   }
 
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch })
-  const memory = new MemoryProposals(slack.publisher, renderMemoryProposal)
+  const memory = memoryProposals(db, slack.publisher)
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

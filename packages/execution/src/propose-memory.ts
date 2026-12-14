@@ -27,6 +27,12 @@ export const memoryTool = {
   },
 }
 
+/** Durable post-once record, so a restart does not repost an identical proposal. */
+export interface ProposalLedger {
+  has(key: string): boolean
+  record(key: string): void
+}
+
 type Render = (
   input: unknown,
   source: ProposalSource,
@@ -38,6 +44,7 @@ export class MemoryProposals {
   constructor(
     private readonly publisher: SlackPublisher,
     private readonly render: Render,
+    private readonly ledger?: ProposalLedger,
   ) {}
 
   async propose(
@@ -50,6 +57,8 @@ export class MemoryProposals {
     const key = createHash('sha256')
       .update(JSON.stringify([channelId, threadTs, proposal.suggestion]))
       .digest('hex')
+    const stored = `memory:${key}`
+    if (this.ledger?.has(stored)) return 'duplicate'
     const existing = this.posts.get(key)
     if (existing) {
       await existing
@@ -64,6 +73,7 @@ export class MemoryProposals {
     this.posts.set(key, post)
     try {
       await post
+      this.ledger?.record(stored)
       return 'posted'
     } catch (error) {
       this.posts.delete(key)
