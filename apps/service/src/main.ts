@@ -7,6 +7,13 @@ import {
   type Logger,
 } from '@learnn/shared'
 import { routedBacklogApi } from './backlog-selection.js'
+import {
+  resilient,
+  trackerFor,
+  type Connectors,
+  type Queued,
+  type Refs,
+} from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
@@ -23,7 +30,6 @@ import {
   ConnectorStateStore,
   declaredTrackerOf,
   probeAndResume,
-  withRetry,
   type ConnectorRead,
   type BacklogApi,
   WorkQueue,
@@ -77,18 +83,6 @@ import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
-type Refs = { publisher?: SlackPublisher; thread?: { channelId: string; threadTs: string } }
-
-type Connectors = { state: ConnectorStateStore; queue: WorkQueue }
-type Op =
-  | { op: 'list'; state?: 'open' | 'closed' | 'all'; labels?: string[] }
-  | { op: 'get'; n: number | string }
-/** The mention a backlog read serves, so a replay credits the original event. */
-type Source = { eventId: string; write: boolean }
-type Queued = Op & { repo?: RepoRef; thread?: Refs['thread'] } & Partial<Source>
-
-const GITHUB = 'github'
-
 /** Strict view of the raw API: a failed read throws (ConnectorError carries the HTTP status). */
 function strict(raw: BacklogApi): BacklogApi {
   const check = <T>(r: ConnectorRead<T>): T => {
@@ -101,54 +95,6 @@ function strict(raw: BacklogApi): BacklogApi {
   return {
     listIssues: async (repo, f) => ({ ok: true, value: check(await raw.listIssues(repo, f)) }),
     getIssue: async (repo, n) => ({ ok: true, value: check(await raw.getIssue(repo, n)) }),
-  }
-}
-
-/** Real reads go through withRetry; exhaustion marks github unavailable, notifies, and queues the request for replay. */
-function resilient(o: {
-  strictApi: BacklogApi
-  connectors: Connectors
-  refs: Refs
-  source?: Source
-  notify: (n: ConnectorNotice) => void
-}): BacklogApi {
-  const { strictApi, connectors, refs, source, notify } = o
-  const guard = async <T>(
-    q: Op,
-    repo: RepoRef,
-    run: () => Promise<ConnectorRead<T>>,
-  ): Promise<ConnectorRead<T>> => {
-    const queue = (): void => {
-      connectors.queue.enqueue(
-        GITHUB,
-        JSON.stringify({ ...q, repo, thread: refs.thread, ...source } satisfies Queued),
-      )
-    }
-    const down: ConnectorRead<T> = {
-      ok: false,
-      reason: 'unavailable',
-      detail: 'connector unavailable',
-    }
-    if (connectors.state.isBlocked(GITHUB)) {
-      queue()
-      return down
-    }
-    const r = await withRetry(run)
-    if (r.ok) return r.value
-    const reason = r.reason === 'revoked' ? 'revoked' : 'transient-timeout'
-    connectors.state.markUnavailable(GITHUB, reason)
-    notify({ connector: GITHUB, event: 'unavailable', reason })
-    queue()
-    return down
-  }
-  return {
-    listIssues: (repo, f) =>
-      guard(
-        { op: 'list', ...(f?.state ? { state: f.state } : {}), labels: f?.labels ?? [] },
-        repo,
-        () => strictApi.listIssues(repo, f),
-      ),
-    getIssue: (repo, n) => guard({ op: 'get', n }, repo, () => strictApi.getIssue(repo, n)),
   }
 }
 
@@ -170,13 +116,14 @@ function scheduleRecovery(o: {
   connectors: Connectors
   strictApi: BacklogApi
   channels: AppConfig['channels']
+  trackerOf: (repo: RepoRef) => string
   botName: string
   activity: PilotActivity
   logger: Logger
   refs: Refs
   notify: (n: ConnectorNotice) => void
 }): void {
-  const { connectors, strictApi, channels, botName, activity, logger, refs, notify } = o
+  const { connectors, strictApi, channels, trackerOf, botName, activity, logger, refs, notify } = o
   const repos = [...new Set(channels.map(b => b.repo))].map(parseRepo)
   const recovery = {
     ...connectors,
@@ -196,13 +143,14 @@ function scheduleRecovery(o: {
     },
     notify,
   }
-  const probe = async (): Promise<void> => {
-    for (const repo of repos) await strictApi.listIssues(repo, { state: 'open' })
+  const probe = async (connector: string): Promise<void> => {
+    for (const repo of repos.filter(r => trackerOf(r) === connector))
+      await strictApi.listIssues(repo, { state: 'open' })
   }
   setInterval(() => {
     for (const c of connectors.state.list()) {
       if (c.status === 'unavailable') {
-        void probeAndResume(c.connector, probe, recovery).catch(() => undefined)
+        void probeAndResume(c.connector, () => probe(c.connector), recovery).catch(() => undefined)
       }
     }
   }, RECOVERY_INTERVAL_MS).unref()
@@ -388,7 +336,12 @@ function mentionBase(
 
 /** One backlog connector per mention; a replay credits and answers in the original thread. */
 function backlogFor(
-  shared: { strictApi: BacklogApi; connectors: Connectors; refs: Refs },
+  shared: {
+    strictApi: BacklogApi
+    connectors: Connectors
+    refs: Refs
+    trackerOf: (repo: RepoRef) => string
+  },
   event: SlackMessageEvent,
   publisher: SlackPublisher,
 ) {
@@ -596,6 +549,7 @@ function recover(deps: {
     connectors,
     strictApi,
     channels: config.channels,
+    trackerOf: trackerFor(config),
     botName: config.slack.botName,
     activity,
     logger,
@@ -637,7 +591,7 @@ export async function main(
         ...scope(event),
         scope,
         memory,
-        backlog: backlogFor({ strictApi, connectors, refs }, event, slack.publisher),
+        backlog: backlogFor({ strictApi, connectors, refs, trackerOf: trackerFor(config) }, event, slack.publisher),
         publisher: slack.publisher,
         lifecycle,
         ...jobControl,
