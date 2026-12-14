@@ -41,13 +41,20 @@ describe('completion gate: done only after a verified archive', () => {
     }
     const { messages, manifests, checkpoint } = await complete(store)
     expect(messages.join('\n')).not.toContain('Run complete.')
-    expect(messages.at(-1)).toMatch(/couldn't save.*checkpoint_failed.*workspace is kept/i)
+    expect(messages.at(-1)).toMatch(/couldn't save.*checkpoint_failed/i)
     expect(manifests).toEqual([])
     expect(checkpoint).toBeDefined()
   })
 
-  it('object store is configured only when fully set in the environment', () => {
-    expect(objectStoreFromEnv({})).toBeUndefined()
+  it('storage not configured ⇒ never done, checkpoint_failed recorded', async () => {
+    const { messages, manifests, checkpoint } = await complete(objectStoreFromEnv({}))
+    expect(messages.join('\n')).not.toContain('Run complete.')
+    expect(manifests).toEqual([])
+    expect(checkpoint).toBeDefined()
+  })
+
+  it('object store is configured only when fully set in the environment', async () => {
+    await expect(objectStoreFromEnv({}).put('k', 'v')).rejects.toThrow('not configured')
     expect(
       objectStoreFromEnv({
         S3_ENDPOINT: 'http://127.0.0.1:9000',

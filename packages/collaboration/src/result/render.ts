@@ -43,7 +43,7 @@ export function renderFinalResult(
 
 /** The thread message when the verified save did not complete — never "done" (AC-4). */
 export function renderSaveFailure(reason: string): string {
-  return `I couldn't save and verify this run (${reason}), so I'm not posting a result. Nothing was lost: the run is marked checkpoint_failed, the workspace is kept for recovery, and the failure is recorded.`
+  return `I couldn't save and verify this run (${reason}), so I'm not posting a result. The run is marked checkpoint_failed and the failure is recorded.`
 }
 
 /** The thread message when the save verified but the upload failed — never "done" (AC-4). */

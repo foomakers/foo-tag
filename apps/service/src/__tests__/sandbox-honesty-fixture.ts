@@ -4,6 +4,7 @@ import { createLogger, type Db } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import { openSandboxConversation } from '@learnn/session/test-utils'
 import { recordingProgress, type ProgressMessage } from '@learnn/slack/test-utils'
+import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
 
 type Scenario =
@@ -143,7 +144,7 @@ export async function run(
 ) {
   const db = openTestDb()
   try {
-    const publish = publishCompletedRun(db)
+    const publish = publishCompletedRun(db, new InMemoryObjectStore())
     const writes = database(db, scenario)
     const stream: Stream = { phase: 'startup', output: '' }
     const { progress, attempted, delivered, posts, updates } = slack(db, scenario, stream)

@@ -11,24 +11,26 @@ import {
   archiveRun,
   createS3ObjectStore,
   runIntegrityMigrations,
-  saveRun,
   type ObjectStore,
 } from '@learnn/integrity'
 import type { Db } from '@learnn/shared'
 
-/** Managed sessions return text. Publish their verified result into the existing thread message. */
-/** S3-compatible store (MinIO locally) from the service environment; absent unless fully configured. */
-export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore | undefined {
+/** Always an `ObjectStore`: without full `S3_*` env, every write fails so a run is never reported done unarchived. */
+export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore {
   const endpoint = env['S3_ENDPOINT']?.trim()
   const bucket = env['S3_BUCKET']?.trim()
   const accessKeyId = env['S3_ACCESS_KEY_ID']?.trim()
   const secretAccessKey = env['S3_SECRET_ACCESS_KEY']?.trim()
-  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return undefined
-  return createS3ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey })
+  if (endpoint && bucket && accessKeyId && secretAccessKey)
+    return createS3ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey })
+  const unconfigured = async (): Promise<never> => {
+    throw new Error('object storage is not configured (S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY)')
+  }
+  return { put: unconfigured, get: unconfigured }
 }
 
-/** With a `store`, "done" requires the archive in object storage to be read back and verified. */
-export function publishCompletedRun(db: Db, store?: ObjectStore) {
+/** Managed sessions return text. Publish their verified result into the existing thread message. "Done" requires the archive in `store` to be read back and verified. */
+export function publishCompletedRun(db: Db, store: ObjectStore) {
   runIntegrityMigrations(db)
   runPublishLedgerMigration(db)
   const ledger = new SqlitePublishLedger(db)
@@ -49,7 +51,7 @@ export function publishCompletedRun(db: Db, store?: ObjectStore) {
         saver: {
           save: async () => {
             const input = { runId, output: result.output, workspace: [] }
-            return store ? archiveRun(db, input, { store }) : saveRun(db, input)
+            return archiveRun(db, input, { store })
           },
         },
         publisher: { publishResult: message => progress.replace(message.text) },
