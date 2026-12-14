@@ -10,6 +10,7 @@ import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
   SqliteInputStore,
+  SqliteQuestions,
   SqlitePendingInputs,
   runAllowlistMigration,
   renderMemoryProposal,
@@ -30,6 +31,7 @@ import {
 } from '@learnn/connectors'
 import {
   createSlackApp,
+  type QuestionPublisher,
   SqliteRawEventStore,
   type SlackMessageChange,
   type SlackMessageEvent,
@@ -53,6 +55,7 @@ import {
   type SkillRunInvocation,
   parseRepo,
   PilotActivity,
+  QuestionBroker,
   readBacklogAnswer,
   RealAnthropicClient,
   SandboxQueue,
@@ -232,6 +235,32 @@ function sandboxFor(
     logger,
     publishCompleted,
     ...live,
+  })
+}
+
+const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
+
+/** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
+function questionBroker(
+  db: Db,
+  allowlist: SqliteAllowlistStore,
+  pending: SqlitePendingInputs,
+  publisher: () => QuestionPublisher,
+) {
+  return new QuestionBroker({
+    questions: new SqliteQuestions(db),
+    publisher: {
+      postQuestion: post => publisher().postQuestion(post),
+      resolveQuestion: (...args) => publisher().resolveQuestion(...args),
+      postEphemeral: (...args) => publisher().postEphemeral(...args),
+    },
+    admins: channelId =>
+      allowlist
+        .list(channelId)
+        .filter(e => e.isAdmin)
+        .map(e => e.slackUserId),
+    handBack: q => pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`),
+    ttlMs: QUESTION_TTL_MS,
   })
 }
 
@@ -480,7 +509,11 @@ export async function main(
     )
   }
 
-  const hooks = threadHooks({ ...mentionDeps, pending: jobControl.pending }, () => slack.publisher)
+  const publisher = () => slack.publisher
+  const hooks = {
+    ...threadHooks({ ...mentionDeps, pending: jobControl.pending }, publisher),
+    questionActions: questionBroker(db, mentionDeps.allowlist, jobControl.pending, publisher),
+  }
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   resolveReady(

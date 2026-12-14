@@ -48,9 +48,9 @@ export function normalizeBlockAction(body: unknown): SlackBlockAction | null {
 
 export interface ReceiveActionDeps<Outcome> {
   /** Synchronous and durable: runs before the ack. */
-  resolve: (action: SlackBlockAction) => Outcome
+  resolve(action: SlackBlockAction): Outcome
   /** Visible effects (message update, ephemeral refusal) after the ack. */
-  respond: (action: SlackBlockAction, outcome: Outcome) => Promise<void>
+  respond(action: SlackBlockAction, outcome: Outcome): Promise<void>
 }
 
 /** Same persist-before-ack invariant as {@link receiveEvent}, for interactive clicks. */
