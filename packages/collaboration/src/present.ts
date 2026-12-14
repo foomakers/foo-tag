@@ -149,3 +149,38 @@ export function presentStatus(view: StatusView): string {
     }),
   ].join('\n')
 }
+
+/** `stop` confirmed: the run was revoked and stopped (AC1). */
+export function presentStopConfirmed(): string {
+  return `Stopped. I've revoked the run and blocked this job — your queued inputs are kept. Send \`resume\` to continue.`
+}
+
+/** `stop` on an already-stopped job: idempotent confirmation (AC3). */
+export function presentAlreadyStopped(): string {
+  return `This job is already stopped. Send \`resume\` to continue.`
+}
+
+/** `resume` confirmed and the job can be worked again (AC2). */
+export function presentResumeConfirmed(): string {
+  return `Resumed. This job can be worked again.`
+}
+
+/** `resume` lifted `manual_stop` but another block remains (AC4). */
+export function presentResumeStillBlocked(): string {
+  return `I've lifted the manual stop, but this job is still blocked by something else — it won't proceed yet.`
+}
+
+/** `resume` with no `manual_stop`: nothing to resume (AC5). */
+export function presentNothingToResume(): string {
+  return `There's nothing to resume — this job isn't manually stopped.`
+}
+
+/** `stop` on a done/closed job: no-op notice, no state change. */
+export function presentJobClosed(): string {
+  return `This job is already finished — there's nothing to stop.`
+}
+
+/** A refused command from an unauthorized user: side-effect-free (AC6). */
+export function presentUnauthorizedCommand(): string {
+  return `You're not authorized to run that command in this channel.`
+}

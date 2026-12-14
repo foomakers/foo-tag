@@ -28,7 +28,7 @@ const refusal = expect.stringMatching(/non (sei autorizzat|hai accesso).*canale/
 describe('mention→reply flow contract', () => {
   function wire(post?: (body: URLSearchParams) => Response) {
     const db = openTestDb()
-    const config = makeTestConfig()
+    const config = makeTestConfig({ commandAllowlist: ['U1', 'U_HUMAN'] })
     runAllowlistMigration(db)
     const allowlist = new SqliteAllowlistStore(db)
     allowlist.add(config.channel.channelId, 'U_HUMAN', 'allowlist')

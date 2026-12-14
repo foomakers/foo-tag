@@ -17,7 +17,8 @@ export {
   type InputKey,
   type ConversationKey,
 } from './input.js'
-export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
+export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
+export { SqlitePendingInputs, type PendingInputs, type DeliveryRow } from './pending-input.js'
 export {
   ingestThreadMessage,
   presentInputQueued,
@@ -30,6 +31,13 @@ export {
   presentAnswer,
   presentUnauthorized,
   presentError,
+  presentStopConfirmed,
+  presentAlreadyStopped,
+  presentResumeConfirmed,
+  presentResumeStillBlocked,
+  presentNothingToResume,
+  presentJobClosed,
+  presentUnauthorizedCommand,
   presentSandboxNeeded,
   presentMixed,
   presentClarification,

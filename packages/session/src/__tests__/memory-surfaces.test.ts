@@ -46,7 +46,7 @@ function setup(
     publisher,
     memory: new MemoryProposals(publisher, renderMemoryProposal),
     anthropic: new RealAnthropicClient('test-key', 'model', budget, { runId: 'run', jobId: 'job' }),
-    config: makeTestConfig(),
+    config: makeTestConfig({ commandAllowlist: ['U_HUMAN'] }),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     backlog: new FakeGitHubBacklogApi(),
@@ -339,19 +339,28 @@ function isPromptEvent(payload: { events: { content?: { text?: string }[] }[] })
   return payload.events[0]?.content?.[0]?.text === prompt
 }
 
+function errorReceipt(payload: unknown) {
+  expect(payload).toEqual({
+    events: [{ ...receipt, is_error: true, content: [text('Slack publication failed.')] }],
+  })
+  return 'error-receipt'
+}
+
 function acceptedEvent(raw: string, publicationError: boolean) {
   const payload = JSON.parse(raw)
-  if (payload.events?.[0]?.type === 'user.message') {
+  const type = payload.events?.[0]?.type
+  if (type === 'user.message') {
     if (isPromptEvent(payload)) return 'prompt'
     expect(payload).toEqual({ events: [message] })
     return 'input'
   }
-  if (publicationError) {
-    expect(payload).toEqual({
-      events: [{ ...receipt, is_error: true, content: [text('Slack publication failed.')] }],
-    })
-    return 'error-receipt'
-  }
+  if (type === 'user.interrupt') return 'interrupt'
+  const failed = publicationError && errorReceipt(payload)
+  if (failed) return failed
+  return okReceipt(payload)
+}
+
+function okReceipt(payload: { events?: { is_error?: boolean }[] }) {
   const expected =
     payload.events?.[0]?.is_error === false ? { ...receipt, is_error: false } : receipt
   expect(payload).toEqual({ events: [expected] })
@@ -882,8 +891,9 @@ describe('repository memory tool surfaces', () => {
       'GET',
       'POST',
       'POST',
+      'POST', // interrupt: the run ended without a terminal status, so it is closed
     ])
-    const post = requests.at(-1)!
+    const post = requests.at(-2)!
     expect(post.url).toBe(origin + events)
     expect(acceptedEvent(post.init?.body ?? '{}', true)).toBe('error-receipt')
   })

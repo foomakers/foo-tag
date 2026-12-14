@@ -10,6 +10,7 @@ import { MemoryProposals } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
   SqliteInputStore,
+  SqlitePendingInputs,
   runAllowlistMigration,
   renderMemoryProposal,
   SqlitePublishLedger,
@@ -35,7 +36,12 @@ import {
   replyThreadTs,
   type SlackPublisher,
 } from '@learnn/slack'
-import { ManagedAgentsSandboxProvider, type SandboxProvider } from '@learnn/execution'
+import {
+  checkoutSkills,
+  ManagedAgentsSandboxProvider,
+  nodeGitRunner,
+  type SandboxProvider,
+} from '@learnn/execution'
 import {
   answerBacklog,
   createBudget,
@@ -43,10 +49,12 @@ import {
   managedBudgetBlock,
   parseRepo,
   RealAnthropicClient,
+  SandboxSkillExecutor,
   threadBudgetStatus,
 } from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
 import { publishCompletedRun } from './sandbox-result.js'
+import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -197,6 +205,58 @@ const memoryProposals = (db: Db, publisher: SlackPublisher) =>
   new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
 
 /**
+ * Thread `stop`/`resume` and skills share one provider, so a stop reaches the session a later
+ * mention started. Resolved lazily: an unavailable sandbox must not disable read-only replies.
+ */
+function wireJobControl(config: AppConfig, logger: Logger, db: Db) {
+  const { channelId, repo } = config.channel
+  let checkout: ReturnType<typeof checkoutSkills> | undefined
+  const load = () => (checkout ??= checkoutSkills(repo, nodeGitRunner))
+  const provider = configuredProvider(config, async () => {
+    const { commit, skills } = await load()
+    return { commit, skills: skills.runnable.map(skill => skill.name) }
+  })
+  try {
+    provider(channelId)
+  } catch {
+    // Later routes retry; read-only replies never depend on the sandbox.
+    logger.error({ event: 'sandbox.unavailable' }, 'Configured sandbox unavailable')
+  }
+  const execution = new InMemoryRunCapabilityStore()
+  const jobs = new InMemoryJobStore()
+  const pending = new SqlitePendingInputs(db)
+  return {
+    /** What the sandbox conversation shares with the thread controls. */
+    sandbox: { provider, execution, jobs, pending },
+    execution,
+    jobs,
+    pending,
+    commandAllowlist: config.commandAllowlist,
+    provider: { stop: (jobId: string) => provider(channelId).stop(jobId) },
+    commands: {
+      executor: {
+        run: async (...args: Parameters<SandboxSkillExecutor['run']>) => {
+          try {
+            return await new SandboxSkillExecutor(provider(channelId)).run(...args)
+          } catch {
+            return { status: 'failed' as const, output: '', reason: 'open_failed' as const }
+          }
+        },
+      },
+      skills: async () => {
+        try {
+          return (await load()).skills
+        } catch {
+          checkout = undefined
+          logger.error({ event: 'skills.unavailable' }, 'Bound checkout unavailable')
+          return { runnable: [], errors: [] }
+        }
+      },
+    },
+  }
+}
+
+/**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
  */
@@ -209,8 +269,8 @@ export async function main(): Promise<void> {
   const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
+  const { sandbox, ...jobControl } = wireJobControl(config, logger, db)
   const strictApi = strict(githubBacklog(config))
-  const provider = configuredProvider(config)
   const publishCompleted = publishCompletedRun(db)
   const mentionDeps = { config, allowlist, inputs: new SqliteInputStore(db), logger, connectors }
   const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
@@ -225,7 +285,8 @@ export async function main(): Promise<void> {
         memory,
         backlog: resilient({ strictApi, connectors, refs: target, notify: notifier(target) }),
         publisher: slack.publisher,
-        sandbox: { provider, checkBudget, progress: slack.progress, logger, publishCompleted },
+        ...jobControl,
+        sandbox: { ...sandbox, checkBudget, progress: slack.progress, logger, publishCompleted },
       },
       event,
       () => {
@@ -234,7 +295,6 @@ export async function main(): Promise<void> {
       },
     )
   }
-
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch })
   const memory = memoryProposals(db, slack.publisher)
   refs.publisher = slack.publisher

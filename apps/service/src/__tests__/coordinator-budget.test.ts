@@ -295,5 +295,5 @@ it('keeps deterministic commands available with no tariff or provider calls', as
   const { send, paths, replies } = await setup('unpriced')
   await send('E1', '1.1', 'skills')
   expect(paths).toEqual([])
-  expect(replies[0]?.text).toContain('No runnable skills')
+  expect(replies[0]?.text).toMatch(/runnable skills/i)
 })

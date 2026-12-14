@@ -20,7 +20,26 @@ export {
   type AnthropicClient,
   type ReplyResult,
 } from './coordinator.js'
-export { handleMention, parseRepo, type MentionPipelineDeps } from './pipeline.js'
+export { handleMention, parseRepo, type MentionPipelineDeps, type JobStore } from './pipeline.js'
+export {
+  stopJob,
+  resumeJob,
+  type Block,
+  type JobState,
+  type StopDeps,
+  type StopOutcome,
+  type StopResult,
+  type ResumeOutcome,
+  type ResumeResult,
+} from './stop-resume.js'
+export {
+  openSandboxConversation,
+  type SandboxConversation,
+  type SandboxConversationDeps,
+  type RunIssuer,
+  type OpenOutcome,
+  type SendOutcome,
+} from './sandbox-conversation.js'
 export {
   handleSkillCommand,
   SandboxSkillExecutor,

@@ -1,3 +1,4 @@
+export { checkoutSkills } from './repository-workspace/checkout-skills.js'
 export { checkFreshness, type Freshness } from './repository-workspace/freshness.js'
 export type { LocalCopy } from './repository-workspace/local-copy.js'
 export {
@@ -29,6 +30,7 @@ export {
 export {
   PromptDeliveryUnknownError,
   UnknownJobError,
+  InputDeliveryUnknownError,
   type SandboxProvider,
   type SandboxJob,
   type SandboxJobStatus,
@@ -65,6 +67,12 @@ export {
   type MountResolver,
   type SessionMount,
 } from './managed-agents/provider.js'
+export {
+  revokeRun,
+  type RunCapability,
+  type RunCapabilityStore,
+  type RevokeOutcome,
+} from './run-capability.js'
 export {
   AnthropicManagedAgentsSdk,
   toManagedAgentsEvent,
