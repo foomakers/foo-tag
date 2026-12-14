@@ -188,6 +188,17 @@ describe('edits and deletions in the pipeline', () => {
     expect(row.revoked_at).not.toBeNull()
   })
 
+  it('edit by a revoked author is ignored; their deletion still applies', async () => {
+    const { deps, publisher, register, texts } = setup()
+    register()
+    deps.allowlist = { isAllowed: () => false }
+    await handleMessageChange(deps, change({ text: 'run deploy: prod' }))
+    expect(texts()).toEqual(['orig'])
+    expect(publisher.replies).toEqual([])
+    await handleMessageChange(deps, change({ kind: 'deleted' }))
+    expect(texts()).toEqual([])
+  })
+
   it('never-registered messages and unbound channels are no-ops', async () => {
     const { deps, publisher, register, texts } = setup()
     register()
