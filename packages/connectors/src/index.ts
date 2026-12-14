@@ -24,3 +24,16 @@ export * from './state/index.js'
 export * from './queue/index.js'
 export * from './resume/index.js'
 export { refinementUpdate, githubIssueProxy, type WrittenIssue } from './github/refinement.js'
+export {
+  LINEAR_WRITE_OPERATIONS,
+  assertAllowedGraphql,
+  assertLinearWriteOperation,
+  isLinearWriteOperation,
+  type LinearWriteOperation,
+} from './linear/operation-list.js'
+export {
+  clientIssueId,
+  linearIssueProxy,
+  linearWriteKey,
+  type WrittenLinearIssue,
+} from './linear/write.js'

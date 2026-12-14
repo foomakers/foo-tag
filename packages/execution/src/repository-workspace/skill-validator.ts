@@ -205,3 +205,11 @@ export function declaresGitHubTracker(adoption: string): boolean {
   const section = adoption.split(/^## Project Management\s*$/m)[1]?.split(/^## /m)[0]
   return /^- GitHub (Projects|Issues) is adopted for project management\b/m.test(section ?? '')
 }
+
+/** Team key of the Linear tracker the adoption declares (`- Linear is adopted ... team `ENG``), if any. */
+export function declaredLinearTeam(adoption: string): string | undefined {
+  const section = adoption.split(/^## Project Management\s*$/m)[1]?.split(/^## /m)[0]
+  return /^- Linear is adopted for project management\b.*\b[Tt]eam[: ]+`?([A-Z][A-Z0-9]*)`?/m.exec(
+    section ?? '',
+  )?.[1]
+}

@@ -5,37 +5,29 @@ import {
   SqlitePublishLedger,
   type ConversationKey,
 } from '@learnn/collaboration'
-import { githubIssueProxy } from '@learnn/connectors'
-import { writeRefinedIssue } from '@learnn/execution'
 import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
-import { confirmedWrites, refinementProposal, type SkillRunInvocation } from '@learnn/session'
+import { confirmedWrites, type SkillRunInvocation } from '@learnn/session'
+import { refinementWriter, type SkillTrackers } from './refinement-write.js'
 import type { Db } from '@learnn/shared'
 import type { SlackPublisher } from '@learnn/slack'
 
+export type { SkillTrackers } from './refinement-write.js'
+
 /** Bind the writer's confirmation and verified save to the original Slack workspace and thread. */
 export function skillPublication(db: Db, repo: string) {
-  const token = process.env['GITHUB_ISSUES_WRITE_TOKEN']?.trim()
-  const writeApi = githubIssueProxy(repo, token)
+  const write = refinementWriter(db, repo)
   runIntegrityMigrations(db)
   runPublishLedgerMigration(db)
   const ledger = new SqlitePublishLedger(db)
+
   return (thread: ConversationKey, publisher: SlackPublisher) =>
-    async (
-      invocation: SkillRunInvocation,
-      runId: string,
-      output: string,
-      githubTracker?: boolean,
-    ) => {
-      const proposal = refinementProposal(invocation, output)
-      const receipt =
-        proposal && githubTracker && proposal.repo === repo && token
-          ? await writeRefinedIssue({ db, writeApi }, { ...proposal, runId }).catch(() => undefined)
-          : undefined
+    async (inv: SkillRunInvocation, runId: string, output: string, trackers: SkillTrackers = {}) => {
+      const { summary: proposed, receipt } = await write(inv, runId, output, trackers)
       const writes = confirmedWrites(runId, receipt)
       const summary =
-        proposal && !writes.length
+        proposed !== undefined && !writes.length
           ? 'No new issue update confirmed.'
-          : (proposal?.summary ?? output)
+          : (proposed ?? output)
       const result = buildFinalResult({ summary, toolsRead: [], writes })
       await publishFinalResult(
         { ...thread, runId, result, files: [] },

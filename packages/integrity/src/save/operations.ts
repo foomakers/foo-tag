@@ -1,7 +1,7 @@
 import type { Db } from '@learnn/shared'
 
 /** Terminal status of a recorded operation. */
-export type OperationStatus = 'verified' | 'failed'
+export type OperationStatus = 'started' | 'verified' | 'failed'
 
 /** An `operations` audit row — written before any external claim of "done". */
 export interface OperationRow {
@@ -17,4 +17,9 @@ export function recordOperation(db: Db, row: OperationRow): number {
     .prepare(`INSERT INTO operations (run_id, type, status, detail) VALUES (?, ?, ?, ?)`)
     .run(row.runId, row.type, row.status, row.detail ?? null)
   return Number(result.lastInsertRowid)
+}
+
+/** Settle a row recorded `started` before its external write. */
+export function settleOperation(db: Db, id: number, status: 'verified' | 'failed'): void {
+  db.prepare(`UPDATE operations SET status = ? WHERE id = ?`).run(status, id)
 }

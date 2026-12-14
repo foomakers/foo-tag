@@ -352,12 +352,12 @@ function publishSkillVia(
     jobId: string,
     output: string,
   ) => {
-    const githubTracker = await load().then(
-      checked => checked.githubTracker,
-      () => false,
+    const tracker = await load().then(
+      checked => ({ github: checked.githubTracker, linear: checked.linearTeam }),
+      () => ({ github: false, linear: undefined }),
     )
     const thread = { teamId: ctx.teamId ?? '', channelId: ctx.channelId, threadTs: ctx.threadTs }
-    return publish(thread, publisher())(invocation, jobId, output, githubTracker)
+    return publish(thread, publisher())(invocation, jobId, output, tracker)
   }
 }
 
