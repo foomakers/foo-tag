@@ -1,6 +1,23 @@
 export const packageName = '@learnn/integrity'
 export { INTEGRITY_MIGRATIONS, runIntegrityMigrations } from './save/schema.js'
-export { recordOperation, type OperationRow, type OperationStatus } from './save/operations.js'
+export {
+  recordOperation,
+  recordPlanned,
+  markInFlight,
+  settle,
+  transitionOperation,
+  getOperation,
+  appendAudit,
+  listAudit,
+  type Operation,
+  type OperationRow,
+  type OperationState,
+  type OperationStatus,
+  type PlannedOperation,
+  type SettledState,
+  type AuditRecord,
+  type TransitionExtras,
+} from './save/operations.js'
 export {
   saveRun,
   type SaveRunInput,

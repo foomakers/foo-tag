@@ -1,20 +1,171 @@
 import type { Db } from '@learnn/shared'
 
-/** Terminal status of a recorded operation. */
-export type OperationStatus = 'verified' | 'failed'
+/** Lifecycle of an external write: `planned → in_flight → succeeded | uncertain | failed`. */
+export type OperationState = 'planned' | 'in_flight' | 'succeeded' | 'uncertain' | 'failed'
+export type SettledState = Extract<OperationState, 'succeeded' | 'uncertain' | 'failed'>
 
-/** An `operations` audit row — written before any external claim of "done". */
+/** Stored in `operations.status`; legacy terminal audit rows use `verified`. */
+export type OperationStatus = OperationState | 'verified'
+
+/** Legal moves. `succeeded` is terminal; `uncertain`/`failed` re-enter only via an explicit retry. */
+const TRANSITIONS: Record<OperationState, readonly OperationState[]> = {
+  planned: ['in_flight'],
+  in_flight: ['succeeded', 'uncertain', 'failed'],
+  uncertain: ['succeeded', 'failed', 'in_flight'],
+  failed: ['in_flight'],
+  succeeded: [],
+}
+
+/** A legacy terminal `operations` audit row. */
 export interface OperationRow {
   readonly runId: string
   readonly type: string
-  readonly status: OperationStatus
+  readonly status: 'verified' | 'failed'
   readonly detail?: string
 }
 
-/** Append an `operations` row; returns its id. No silent loss (AC-4). */
+/** Append a terminal `operations` row; returns its id. No silent loss. */
 export function recordOperation(db: Db, row: OperationRow): number {
   const result = db
     .prepare(`INSERT INTO operations (run_id, type, status, detail) VALUES (?, ?, ?, ?)`)
     .run(row.runId, row.type, row.status, row.detail ?? null)
   return Number(result.lastInsertRowid)
+}
+
+export interface PlannedOperation {
+  readonly runId: string
+  readonly type: string
+  readonly input?: Record<string, unknown>
+  readonly idempotencyKey?: string
+}
+
+/** Record an external write as `planned`, before the call. Returns its id. */
+export function recordPlanned(db: Db, op: PlannedOperation): number {
+  const result = db
+    .prepare(
+      `INSERT INTO operations (run_id, type, status, idempotency_key, input_json)
+       VALUES (?, ?, 'planned', ?, ?)`,
+    )
+    .run(op.runId, op.type, op.idempotencyKey ?? null, JSON.stringify(op.input ?? {}))
+  return Number(result.lastInsertRowid)
+}
+
+export interface Operation {
+  readonly id: number
+  readonly runId: string
+  readonly type: string
+  readonly state: OperationStatus
+  readonly idempotencyKey: string | null
+  readonly input: Record<string, unknown>
+  readonly externalRef: string | null
+  readonly detail: string | null
+}
+
+interface RawOperation {
+  id: number
+  run_id: string
+  type: string
+  status: OperationStatus
+  idempotency_key: string | null
+  input_json: string | null
+  external_ref: string | null
+  detail: string | null
+}
+
+export function getOperation(db: Db, id: number): Operation | undefined {
+  const r = db.prepare(`SELECT * FROM operations WHERE id = ?`).get(id) as RawOperation | undefined
+  return (
+    r && {
+      id: r.id,
+      runId: r.run_id,
+      type: r.type,
+      state: r.status,
+      idempotencyKey: r.idempotency_key,
+      input: JSON.parse(r.input_json ?? '{}') as Record<string, unknown>,
+      externalRef: r.external_ref,
+      detail: r.detail,
+    }
+  )
+}
+
+export interface TransitionExtras {
+  readonly detail?: string
+  readonly externalRef?: string
+}
+
+/**
+ * Move `from → to` only while the row is still in `from` (compare-and-set), so concurrent
+ * resolution settles once. Returns false when the row already left `from`; throws on an
+ * illegal move or an unknown id.
+ */
+export function transitionOperation(
+  db: Db,
+  id: number,
+  { from, to }: { from: OperationState; to: OperationState },
+  extras: TransitionExtras = {},
+): boolean {
+  if (!TRANSITIONS[from].includes(to)) throw new Error(`illegal transition ${from} → ${to}`)
+  const result = db
+    .prepare(
+      `UPDATE operations SET status = ?, detail = COALESCE(?, detail), external_ref = COALESCE(?, external_ref)
+       WHERE id = ? AND status = ?`,
+    )
+    .run(to, extras.detail ?? null, extras.externalRef ?? null, id, from)
+  if (result.changes === 1) return true
+  if (!getOperation(db, id)) throw new Error(`operation ${id} not found`)
+  return false
+}
+
+function move(db: Db, id: number, to: OperationState, extras?: TransitionExtras): void {
+  const op = getOperation(db, id)
+  if (!op) throw new Error(`operation ${id} not found`)
+  const from = op.state as OperationState
+  if (!(from in TRANSITIONS) || !TRANSITIONS[from].includes(to))
+    throw new Error(`illegal transition ${op.state} → ${to}`)
+  if (!transitionOperation(db, id, { from, to }, extras))
+    throw new Error(`illegal transition ${op.state} → ${to}`)
+}
+
+export function markInFlight(db: Db, id: number): void {
+  move(db, id, 'in_flight')
+}
+
+/** Settle an `in_flight` (or `uncertain`) operation. Default for an ambiguous outcome is `uncertain`. */
+export function settle(db: Db, id: number, to: SettledState, extras?: TransitionExtras): void {
+  move(db, id, to, extras)
+}
+
+export interface AuditRecord {
+  readonly operationId: number
+  readonly actor: string
+  readonly action: string
+  readonly detail?: string
+}
+
+/** Append an operator audit record (who, when, what). */
+export function appendAudit(db: Db, a: AuditRecord): void {
+  db.prepare(
+    `INSERT INTO operation_audit (operation_id, actor, action, detail) VALUES (?, ?, ?, ?)`,
+  ).run(a.operationId, a.actor, a.action, a.detail ?? null)
+}
+
+export function listAudit(db: Db, operationId: number) {
+  const rows = db
+    .prepare(
+      `SELECT operation_id, actor, action, detail, created_at FROM operation_audit WHERE operation_id = ? ORDER BY id`,
+    )
+    .all(operationId) as {
+    operation_id: number
+    actor: string
+    action: string
+    detail: string | null
+    created_at: string
+  }[]
+  return rows.map(r => ({
+    operationId: r.operation_id,
+    actor: r.actor,
+    action: r.action,
+    detail: r.detail,
+    createdAt: r.created_at,
+  }))
 }
