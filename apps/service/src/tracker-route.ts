@@ -99,7 +99,8 @@ export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
     if (a.kind === 'chosen') {
       store.set(q.teamId, q.channelId, a.tracker)
       for (const resume of held.take(q))
-        void resume(routeRefinement({ kind: 'remembered', tracker: a.tracker }))
+        // Terminal: a failed late write (and its fallback post) must not become an unhandled rejection.
+        resume(routeRefinement({ kind: 'remembered', tracker: a.tracker })).catch(() => undefined)
     }
     return true
   }
