@@ -32,30 +32,20 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 8. **Channel access**. Set [the initial channel admin IDs](../README.md#channel-access) before
    starting the service with this release. A channel with no grants refuses every mention and command.
 
-### Pilot configuration (required before first deploy)
+### Pilot configuration
 
-Add these keys to the host `.env`. The service reads them at start-up.
+Optional. Add this key to the host `.env`; the service reads it at start-up.
 
-| Key | Required | Effect when unset |
-| --- | --- | --- |
-| `LEARNN_TAG_ALLOWLIST` | Yes | Comma-separated Slack user ids (`U…`/`W…`) allowed to mention the bot. |
-| `LEARNN_TAG_ADMINS` | Yes | Comma-separated Slack user ids seeded as allowlist admins. |
-| `ANTHROPIC_AGENT_ID` | `managed-agents` | Managed Agents sessions cannot start; the mention gets an open-failure notice. |
-| `ANTHROPIC_ENVIRONMENT_ID` | `managed-agents` | Same as above. |
-| `ANTHROPIC_GITHUB_READ_TOKEN` | Private repositories | `authorization_token` is omitted from the session repository mount, so only public repositories clone. A private checkout fails closed and publishes nothing. Use a read-only, repository-scoped token. |
-| `GITHUB_ISSUES_WRITE_TOKEN` | Issue refinement | Refinements are not written to GitHub. The token stays on the host and never enters a sandbox. |
+| Key | Effect when unset |
+| --- | --- |
+| `GITHUB_ISSUES_WRITE_TOKEN` | Refinements are not written to GitHub. Use a repository-scoped token. It stays on the host and never enters a sandbox. |
 
-- **Deny by default.** With `LEARNN_TAG_ALLOWLIST` and `LEARNN_TAG_ADMINS` both unset, every
-  mention is refused after deploy, including Q&A and `status`. Set at least one admin before
-  restarting the service.
-- **Seed once.** The two lists seed the channel's allowlist on the first start with a non-empty
-  value. Later edits to the env keys do not change an already seeded channel. A policy read failure
-  also denies.
-- **Distinct secrets.** `ANTHROPIC_GITHUB_READ_TOKEN` must differ from `GITHUB_TOKEN`,
-  `GITHUB_ISSUES_WRITE_TOKEN` and the Anthropic and Slack secrets. If it matches one, the service
-  ignores it and treats the read token as unset.
-- **Migrations.** The first start with this release creates the allowlist, external operations and
-  integrity tables in the SQLite database. Back up (or confirm the Litestream replica) before deploy.
+- **Distinct secrets.** `GITHUB_ISSUES_WRITE_TOKEN` must differ from `ANTHROPIC_GITHUB_READ_TOKEN`
+  and every other service secret.
+- **Migrations.** The first start with this release creates the pilot KPI and session timing
+  tables in the SQLite database. Back up (or confirm the Litestream replica) before deploy.
+- **Unknown outcome.** An issue update that times out stays blocked in `operation_keys` for that
+  exact body until an admin unblocks it.
 
 ## 2. Release (cut a version)
 
