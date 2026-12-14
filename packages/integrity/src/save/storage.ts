@@ -79,9 +79,10 @@ function sign(config: S3Config, host: string, req: { method: string; path: strin
 export function createS3ObjectStore(config: S3Config): ObjectStore {
   const doFetch = config.fetch ?? fetch
   const base = new URL(config.endpoint)
+  const prefix = base.pathname.replace(/\/+$/, '')
 
   function request(method: 'PUT' | 'GET', key: string, body = ''): Promise<Response> {
-    const path = `/${config.bucket}/${encodeKey(key)}`
+    const path = `${prefix}/${config.bucket}/${encodeKey(key)}`
     return doFetch(`${base.origin}${path}`, {
       method,
       headers: sign(config, base.host, { method, path, body }),
