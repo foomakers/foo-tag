@@ -116,7 +116,9 @@ function failedBeforeSend(error: Error): boolean {
   const cause = error.cause ?? error
   if (typeof cause !== 'object' || cause === null) return false
   if (cause instanceof AggregateError) {
-    return cause.errors.length > 0 && cause.errors.every(e => e instanceof Error && failedBeforeSend(e))
+    return (
+      cause.errors.length > 0 && cause.errors.every(e => e instanceof Error && failedBeforeSend(e))
+    )
   }
   return hasPreSendMarker(cause)
 }
