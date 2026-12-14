@@ -16,7 +16,7 @@ import {
   presentSaveFailed,
 } from '@learnn/collaboration'
 import type { LifecycleCommand } from '@learnn/collaboration'
-import type { JobState } from './stop-resume.js'
+import { serializeCommand, type JobState } from './stop-resume.js'
 
 export type SaveResult =
   | { readonly verified: true }
@@ -45,7 +45,7 @@ async function safeSave(deps: SaveDeps, job: JobState): Promise<SaveResult> {
 export async function archiveJob(deps: SaveDeps, job: JobState | null): Promise<ArchiveOutcome> {
   if (job === null) return { outcome: 'no_job' }
   if (job.status === 'closed') return { outcome: 'already_closed' }
-  if (job.activeRunId !== null) return { outcome: 'run_active' }
+  if (job.activeRunId !== null || job.runPending) return { outcome: 'run_active' }
   const saved = await safeSave(deps, job)
   if (!saved.verified) return { outcome: 'save_failed', reason: saved.reason }
   return { outcome: 'archived', job: { ...job, status: 'closed', blocks: [], stopPending: false } }
@@ -138,8 +138,11 @@ export async function archiveThread(
   deps: SaveDeps & { jobs: ArchiveStore; publish(text: string): Promise<void> },
   threadTs: string,
 ): Promise<void> {
-  const result = await archiveJob(deps, deps.jobs.get(threadTs))
-  if (result.outcome === 'archived') deps.jobs.set(threadTs, result.job)
+  const result = await serializeCommand(deps.jobs, threadTs, async () => {
+    const archived = await archiveJob(deps, deps.jobs.get(threadTs))
+    if (archived.outcome === 'archived') deps.jobs.set(threadTs, archived.job)
+    return archived
+  })
   await deps.publish(archiveReply(result))
 }
 
@@ -192,7 +195,7 @@ async function closeReply(
   ctx: LifecycleCtx,
   job: JobState,
 ): Promise<string | undefined> {
-  if (job.activeRunId !== null) return presentCloseNeedsStop()
+  if (job.activeRunId !== null || job.runPending) return presentCloseNeedsStop()
   const { teamId, channelId, threadTs, requesterId } = ctx
   await run.lifecycle.confirmClose({
     teamId,
@@ -224,6 +227,7 @@ async function redoResult(
     blocks: [],
     activeRunId: null,
     stopPending: false,
+    runPending: true,
   })
   return { reply: presentRedoStarted(), startRun: true }
 }

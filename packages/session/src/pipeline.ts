@@ -198,7 +198,8 @@ async function dispatchLifecycle(
   const { jobs, execution, lifecycle } = deps
   const publish = (text: string): Promise<void> =>
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
-  if (!jobs || !execution || !lifecycle) return publish(presentError(deps.config.slack.botName))
+  if (!jobs || !execution || !lifecycle || (command.kind === 'redo' && !deps.sandbox))
+    return publish(presentError(deps.config.slack.botName))
   const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
   const ctx: CommandCtx = { jobs, execution, threadTs, post }
   const stop = async (job: JobState): Promise<boolean> => {
@@ -215,13 +216,28 @@ async function dispatchLifecycle(
     }),
   )
   if (reply !== undefined) await post(reply)
-  if (startRun && command.kind === 'redo' && deps.sandbox) {
+  if (startRun && command.kind === 'redo') await startRedoRun(deps, event, command.input)
+}
+
+/** The redo run starts outside the command lock; the job stays `runPending` until it registers or fails. */
+async function startRedoRun(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  prompt: string,
+): Promise<void> {
+  const { jobs, sandbox } = deps
+  if (!jobs || !sandbox) return
+  const threadTs = replyThreadTs(event)
+  try {
     await runSandbox(
-      { ...deps, sandbox: deps.sandbox },
+      { ...deps, sandbox },
       event,
-      { prompt: command.input, proposeMemory: memoryFor(deps, event, threadTs) },
+      { prompt, proposeMemory: memoryFor(deps, event, threadTs) },
       deps.reaction ?? Promise.resolve(),
     )
+  } finally {
+    const current = jobs.get(threadTs)
+    if (current?.runPending) jobs.set(threadTs, { ...current, runPending: false })
   }
 }
 
