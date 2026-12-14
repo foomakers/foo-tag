@@ -1,11 +1,13 @@
 export interface ThreadReply {
   channelId: string
   threadTs: string
+  broadcast?: boolean
   text: string
 }
 
 /** Posts replies back to Slack, always inside the originating thread. */
 export interface SlackPublisher {
+  addReaction(channelId: string, ts: string, name: string): Promise<void>
   publishInThread(reply: ThreadReply): Promise<void>
 }
 

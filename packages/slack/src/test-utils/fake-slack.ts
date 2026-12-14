@@ -5,8 +5,20 @@ import type { SlackMessageEvent } from '../events.js'
 /** Records every reply so a test can assert what was posted and how many. */
 export class FakeSlackPublisher implements SlackPublisher {
   readonly replies: ThreadReply[] = []
+  readonly reactions: Array<{ channelId: string; ts: string; name: string }> = []
+
+  async addReaction(channelId: string, ts: string, name: string): Promise<void> {
+    this.reactions.push({ channelId, ts, name })
+  }
+
+  nextError?: Error
 
   async publishInThread(reply: ThreadReply): Promise<void> {
+    if (this.nextError) {
+      const error = this.nextError
+      delete this.nextError
+      throw error
+    }
     this.replies.push({ ...reply })
   }
 }

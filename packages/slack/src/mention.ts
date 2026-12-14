@@ -18,6 +18,7 @@ export function isNote(text: string, botUserId: string): boolean {
 /** True when the event is an actionable mention: a human mentioning this bot, not a `//` note. */
 export function isActionableMention(event: SlackMessageEvent, botUserId: string): boolean {
   return (
+    event.userId !== '' &&
     !isFromBotOrSelf(event, botUserId) &&
     detectMention(event.text, botUserId) &&
     !isNote(event.text, botUserId)

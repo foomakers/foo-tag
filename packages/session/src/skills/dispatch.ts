@@ -7,7 +7,7 @@
  * grants).
  */
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider } from '@learnn/execution'
+import type { SandboxProvider, ProposeMemory } from '@learnn/execution'
 import type { SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
 import {
@@ -23,6 +23,7 @@ import {
   presentError,
   presentSkillList,
   presentStatus,
+  type BudgetView,
   type InputStore,
   presentSkillUnavailable,
   presentConnectorNotice,
@@ -36,6 +37,7 @@ export interface SkillGrants {
 
 /** A request to run a resolved skill. */
 export interface SkillRunInvocation {
+  readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
   readonly repo: string
   readonly skill: string
@@ -61,6 +63,7 @@ export interface SkillExecutor {
 }
 
 export interface SkillCommandContext {
+  readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
   readonly threadTs: string
   readonly repo: string
@@ -73,10 +76,12 @@ export interface SkillCommandDeps {
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet
   readonly executor: SkillExecutor
-  readonly publisher: SlackPublisher
+  readonly publisher: Pick<SlackPublisher, 'publishInThread'>
   readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
+  /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
+  readonly budget?: () => BudgetView
   /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
   /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
@@ -127,14 +132,7 @@ export async function handleSkillCommand(
     { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
-  const result = await deps.executor.run({
-    channelId: ctx.channelId,
-    repo: ctx.repo,
-    skill: skill.name,
-    input: command.input,
-    ...(ctx.consumeInput && { consumeInput: ctx.consumeInput }),
-    grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
-  })
+  const result = await deps.executor.run(runRequest(ctx, skill, command.input))
   if (result.inputWithdrawn) return true
   const text2 =
     result.status === 'failed' || result.output.trim() === ''
@@ -142,6 +140,27 @@ export async function handleSkillCommand(
       : presentAnswer(result.output)
   await post(deps, ctx, text2)
   return true
+}
+
+type RunRequest = Parameters<SkillCommandDeps['executor']['run']>[0]
+
+function runRequest(
+  ctx: SkillCommandContext,
+  skill: {
+    name: string
+    frontmatter: { connectors: readonly string[]; levels: RunRequest['grants']['levels'] }
+  },
+  input: string,
+): RunRequest {
+  return {
+    channelId: ctx.channelId,
+    ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
+    repo: ctx.repo,
+    skill: skill.name,
+    input,
+    ...(ctx.consumeInput && { consumeInput: ctx.consumeInput }),
+    grants: { connectors: skill.frontmatter.connectors, levels: skill.frontmatter.levels },
+  }
 }
 
 /** Post the reason and return true when a declared connector is unavailable (AC-4). */
@@ -169,7 +188,7 @@ async function postIfBlocked(
  * is excluded from the pending count (it is not a pending input of its own).
  */
 export async function postStatus(
-  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'connectors'>,
+  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'budget' | 'connectors'>,
   ctx: SkillCommandContext,
 ): Promise<void> {
   const pending = Math.max(
@@ -189,6 +208,7 @@ export async function postStatus(
       repo: ctx.repo,
       channelId: ctx.channelId,
       pending,
+      ...(deps.budget && { budget: deps.budget() }),
       ...(connectors ? { connectors } : {}),
     }),
   )
@@ -196,7 +216,7 @@ export async function postStatus(
 
 /** Bind connector notices to thread posting (fire-and-forget; a failed post is swallowed). */
 export function makeConnectorNotifier(
-  publisher: SlackPublisher,
+  publisher: Pick<SlackPublisher, 'publishInThread'>,
   target: { channelId: string; threadTs: string },
 ): (notice: ConnectorNotice) => void {
   return notice => {
@@ -276,6 +296,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
       channelId: invocation.channelId,
       repo: invocation.repo,
       prompt: this.buildPrompt(invocation),
+      ...(invocation.proposeMemory ? { proposeMemory: invocation.proposeMemory } : {}),
     })
     const input = invocation.consumeInput?.() ?? invocation.input
     if (input === false) {

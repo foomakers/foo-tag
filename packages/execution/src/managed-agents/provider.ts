@@ -6,7 +6,8 @@ import type {
   SandboxResult,
   StartJobRequest,
 } from '../sandbox-provider.js'
-import { UnknownJobError } from '../sandbox-provider.js'
+import { memoryTool, type ProposeMemory } from '../propose-memory.js'
+import { PromptDeliveryUnknownError, UnknownJobError } from '../sandbox-provider.js'
 import { AsyncQueue } from './async-queue.js'
 import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
 
@@ -24,11 +25,19 @@ export interface SessionMount {
 export type MountResolver = (repo: string) => Promise<SessionMount>
 
 export interface ManagedAgentsProviderDeps {
-  readonly sdk: ManagedAgentsSdk
+  readonly sdk: ManagedAgentsSdk & {
+    /** For transports that deliver the prompt separately from session creation. */
+    startTurn?(
+      sessionId: string,
+      prompt: string,
+      signal: AbortSignal,
+    ): Promise<AsyncIterable<ManagedAgentsEvent>>
+  }
   readonly resolveMount: MountResolver
 }
 
 interface JobState {
+  readonly stream: AbortController
   readonly sessionId: string
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
@@ -43,8 +52,8 @@ interface JobState {
  *
  * Job state, budget and triage stay in our service — this provider only runs the
  * agent: it derives status and coalesced output from the session's own event
- * stream and never asks the provider for either (AC-4). No credential is placed
- * in the session (ADR-004); writes are the credential proxy's job (#55).
+ * stream and never asks the provider for either (AC-4). Writes remain the
+ * credential proxy's job (#55), separate from the repository read grant.
  */
 export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
@@ -54,11 +63,31 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
     const definition: SessionDefinition = {
-      agent: { prompt: request.prompt, skills: mount.skills },
+      agent: {
+        prompt: request.prompt,
+        skills: mount.skills,
+        ...(request.proposeMemory ? { tools: [{ type: 'custom', ...memoryTool }] } : {}),
+      },
       environment: { repo: request.repo, commit: mount.commit },
     }
     const session = await this.deps.sdk.openSession(definition)
+    const stream = new AbortController()
+    const { sdk } = this.deps
+    let events: AsyncIterable<ManagedAgentsEvent>
+    try {
+      events = sdk.startTurn
+        ? await sdk.startTurn(session.sessionId, request.prompt, stream.signal)
+        : sdk.events(session.sessionId)
+    } catch (error) {
+      stream.abort()
+      if (error instanceof PromptDeliveryUnknownError) {
+        // An interrupt request cannot confirm the turn stopped, even if accepted.
+        await sdk.closeSession(session.sessionId).catch(() => {})
+      }
+      throw error
+    }
     const state: JobState = {
+      stream,
       sessionId: session.sessionId,
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
@@ -66,7 +95,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       terminal: false,
     }
     this.jobs.set(session.sessionId, state)
-    void this.pump(session.sessionId, state)
+    void this.pump(session.sessionId, state, events, request.proposeMemory)
     return { jobId: session.sessionId }
   }
 
@@ -81,7 +110,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   async stop(jobId: string): Promise<void> {
-    await this.deps.sdk.closeSession(this.require(jobId).sessionId)
+    const state = this.require(jobId)
+    try {
+      await this.deps.sdk.closeSession(state.sessionId)
+      if (!state.terminal) this.translate(jobId, state, { type: 'stopped' })
+    } catch (error) {
+      this.markTerminal(state, 'failed')
+      throw error
+    } finally {
+      state.stream.abort()
+      state.events.end()
+    }
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -91,10 +130,28 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   /** Single consumer of the session stream: translation and ordering happen here. */
-  private async pump(jobId: string, state: JobState): Promise<void> {
+  private async pump(
+    jobId: string,
+    state: JobState,
+    events: AsyncIterable<ManagedAgentsEvent>,
+    propose?: ProposeMemory,
+  ): Promise<void> {
     try {
-      for await (const event of this.deps.sdk.events(state.sessionId)) {
-        this.translate(jobId, state, event)
+      for await (const event of events) {
+        if (state.terminal) break
+        if (event.type === 'memory-proposal') {
+          if (!propose) throw new Error('Memory tool is unavailable for this job')
+          let receipt
+          try {
+            receipt = await propose(event.input)
+          } catch (error) {
+            await this.deps.sdk.sendToolResult(jobId, event.id, 'Slack publication failed.', true)
+            throw error
+          }
+          await this.deps.sdk.sendToolResult(jobId, event.id, receipt)
+        } else {
+          this.translate(jobId, state, event)
+        }
         if (state.terminal) break
       }
     } catch {
@@ -102,11 +159,16 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     } finally {
       // A stream that ends without a terminal event is a dropped session (edge case).
       this.markTerminal(state, 'failed')
+      state.stream.abort()
       state.events.end()
     }
   }
 
-  private translate(jobId: string, state: JobState, event: ManagedAgentsEvent): void {
+  private translate(
+    jobId: string,
+    state: JobState,
+    event: Exclude<ManagedAgentsEvent, { type: 'memory-proposal' }>,
+  ): void {
     switch (event.type) {
       case 'started':
         return state.events.push({ type: 'started', jobId })

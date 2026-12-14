@@ -11,6 +11,7 @@ import {
   presentAttachmentsIgnored,
   presentSkillList,
   presentStatus,
+  presentBudgetBlock,
 } from '../present.js'
 
 describe('presentation', () => {
@@ -67,6 +68,40 @@ describe('presentStatus (AC-1, AC-2)', () => {
     expect(text).toContain('C1')
     expect(text).toContain('Pending inputs: 0')
     expect(text).toContain('Cost: not tracked yet (0)')
+  })
+})
+
+describe('budget presentation (AC1, AC4)', () => {
+  it('AC1: the block message names the budget cause and is distinct', () => {
+    const text = presentBudgetBlock({ reason: 'run budget limit would be exceeded' })
+    expect(text).toContain('Budget block')
+    expect(text).toContain('run budget limit would be exceeded')
+  })
+  it('AC4: status shows budget used per run/job/day and current blocks', () => {
+    const text = presentStatus({
+      repo: 'r',
+      channelId: 'C1',
+      pending: 0,
+      budget: {
+        used: { run: 1_500_000, job: 2_000_000, day: 3_250_000 },
+        limits: { run: 5_000_000, day: 50_000_000 },
+        blocks: [{ scope: 'run:r1', reason: 'run budget limit would be exceeded' }],
+      },
+    })
+    expect(text).toContain('run $1.50 / $5.00')
+    expect(text).toContain('job $2.00')
+    expect(text).toContain('day $3.25 / $50.00')
+    expect(text).toContain('run:r1')
+    expect(text).not.toContain('not tracked')
+  })
+  it('AC4: no blocks reads as none', () => {
+    const text = presentStatus({
+      repo: 'r',
+      channelId: 'C',
+      pending: 0,
+      budget: { used: { run: 0, job: 0, day: 0 }, limits: {}, blocks: [] },
+    })
+    expect(text).toContain('Budget blocks: none')
   })
 })
 

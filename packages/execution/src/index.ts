@@ -27,6 +27,7 @@ export {
   type LocalSource,
 } from './repository-workspace/ground-local-copy.js'
 export {
+  PromptDeliveryUnknownError,
   UnknownJobError,
   type SandboxProvider,
   type SandboxJob,
@@ -124,3 +125,12 @@ export {
   splitLines,
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
+export {
+  MemoryProposals,
+  memoryTool,
+  type ProposeMemory,
+  type ProposalSource,
+} from './propose-memory.js'
+
+export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
+export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'

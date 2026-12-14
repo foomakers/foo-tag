@@ -1,9 +1,10 @@
 import { App, LogLevel } from '@slack/bolt'
-import type { AppConfig } from '@learnn/shared'
+import { createLogger, type AppConfig, type Logger } from '@learnn/shared'
 import type { SlackMessageChange, SlackMessageEvent } from './events.js'
 import type { ChangeEventStore } from './event-log.js'
 import { detectMention, isFromBotOrSelf, isNote } from './mention.js'
 import { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
+import { BoltProgressSink } from './publish/progress-sink.js'
 import { receiveChange, receiveEvent } from './receive.js'
 
 export interface RawBoltEvent {
@@ -116,6 +117,10 @@ export function normalizeChange(raw: RawBoltEvent, body: RawBoltBody): SlackMess
 export class BoltSlackPublisher implements SlackPublisher {
   constructor(private readonly app: App) {}
 
+  async addReaction(channelId: string, ts: string, name: string): Promise<void> {
+    await this.app.client.reactions.add({ channel: channelId, timestamp: ts, name })
+  }
+
   async publishInThread(reply: ThreadReply): Promise<void> {
     await this.app.client.chat.postMessage({
       channel: reply.channelId,
@@ -129,7 +134,8 @@ export class BoltSlackPublisher implements SlackPublisher {
 export interface SlackTransportDeps {
   config: AppConfig
   rawEvents: ChangeEventStore
-  process: (event: SlackMessageEvent) => Promise<void>
+  logger?: Logger
+  process: (event: SlackMessageEvent, acknowledge: () => Promise<void>) => Promise<void>
   /** Accept plain replies only while this conversation has an active run. */
   isActiveThread?: (event: SlackMessageEvent) => boolean
   /** Edits/deletions of earlier messages; absent ⇒ they are not subscribed. */
@@ -151,6 +157,23 @@ function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): bool
   )
 }
 
+/** Give the reaction the first visible slot, bounded by its 3 s feedback budget. */
+async function acknowledge(publisher: SlackPublisher, event: SlackMessageEvent, logger: Logger) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      publisher.addReaction(event.channelId, event.ts, 'eyes'),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('reaction timed out')), 3000)
+      }),
+    ])
+  } catch {
+    logger.warn({ eventId: event.eventId }, 'Slack acknowledgement reaction failed or timed out')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Wire a Socket Mode Bolt app. The envelope ack is managed by Bolt; the
  * persist-before-ack and dedup invariants are enforced in {@link receiveEvent}.
@@ -162,7 +185,7 @@ function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): bool
  * the event_id-keyed dedup and produced two replies. Only changes and plain
  * replies in active threads are handled by the `message` listener.
  */
-export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher: SlackPublisher } {
+export function createSlackApp(deps: SlackTransportDeps) {
   const app = new App({
     token: deps.config.slack.botToken,
     appToken: deps.config.slack.appToken,
@@ -170,8 +193,14 @@ export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher:
     socketMode: true,
     logLevel: LogLevel.INFO,
   })
-  const { rawEvents, process, processChange, isActiveThread } = deps
-  const incoming = { rawEvents, botUserId: deps.config.slack.botUserId, process }
+  const { rawEvents, processChange, isActiveThread } = deps
+  const publisher = new BoltSlackPublisher(app)
+  const logger = deps.logger ?? createLogger()
+  const incoming = {
+    rawEvents,
+    botUserId: deps.config.slack.botUserId,
+    process: (e: SlackMessageEvent) => deps.process(e, () => acknowledge(publisher, e, logger)),
+  }
   app.event('app_mention', async (args: BoltArgs): Promise<void> => {
     const event = normalizeEvent(args.event as RawBoltEvent, args.body as RawBoltBody)
     await receiveEvent(incoming, event, async () => {})
@@ -193,5 +222,5 @@ export function createSlackApp(deps: SlackTransportDeps): { app: App; publisher:
       await receiveChange({ rawEvents, process: processChange }, change, async () => {}, raw)
     })
   }
-  return { app, publisher: new BoltSlackPublisher(app) }
+  return { app, publisher, progress: new BoltProgressSink(app, logger) }
 }

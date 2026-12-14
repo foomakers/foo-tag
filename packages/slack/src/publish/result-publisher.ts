@@ -21,7 +21,8 @@ export interface ResultMessage {
  * Withheld files never reach a publisher: they are absent from `files`.
  */
 export interface SlackResultPublisher {
-  publishResult(message: ResultMessage): Promise<void>
+  /** False when the destination message was deleted before delivery. */
+  publishResult(message: ResultMessage): Promise<boolean | void>
 }
 
 /** Render the result text as a Block Kit section (the message body). */

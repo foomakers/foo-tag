@@ -35,9 +35,11 @@ export {
   presentSkillUnavailable,
   presentSkillList,
   presentStatus,
+  presentBudgetBlock,
   presentConnectorNotice,
   type ConnectorStatusView,
   type StatusView,
+  type BudgetView,
 } from './present.js'
 export { CoalescedProgress, type ProgressSink, type ProgressTarget } from './progress.js'
 export {
@@ -74,3 +76,4 @@ export {
   type SaveResult,
 } from './result/publish-coordinator.js'
 export { readQueueDepth } from './read/queue.js'
+export { renderMemoryProposal } from './memory-proposal.js'

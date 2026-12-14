@@ -1,6 +1,7 @@
 {
   "extends": "@learnn/ts-config/node.json",
   "compilerOptions": {
+    "allowJs": true,
     "outDir": "dist",
     "rootDir": "src",
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
