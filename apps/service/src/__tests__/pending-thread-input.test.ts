@@ -249,9 +249,7 @@ it('ignores notes and unbound channels during the run', async () => {
 
 it('sends no attachment notice for a pending notice whose message was edited into a note', async () => {
   const { requests, release, run } = await startRunWithFailingNotice()
-  await slack
-    .process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true })
-    .catch(() => {})
+  await slack.process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true }).catch(() => {})
   await slack.processChange!({
     ...reply,
     kind: 'edited',
@@ -282,9 +280,7 @@ async function startRunWithFailingNotice() {
 
 it('keeps a rejected attachment notice for the retry', async () => {
   const { release, run } = await startRunWithFailingNotice()
-  await slack
-    .process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true })
-    .catch(() => {})
+  await slack.process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true }).catch(() => {})
   release()
   await run.catch(() => {})
   await slack.process(later)
