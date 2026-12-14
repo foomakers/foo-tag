@@ -53,7 +53,9 @@ export interface MentionPipelineDeps {
   pending?: PendingInputs
   anthropic: AnthropicClient
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
-  scope?: (event: SlackMessageEvent) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
+  scope?: (
+    event: SlackMessageEvent,
+  ) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
   publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
