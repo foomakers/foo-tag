@@ -19,7 +19,10 @@ const logger = createLogger('silent')
 
 it('F6: stop passes the job channel to the provider', async () => {
   const map = new Map<string, JobState>()
-  const jobs = { get: (t: string) => map.get(t) ?? null, set: (t: string, j: JobState) => void map.set(t, j) }
+  const jobs = {
+    get: (t: string) => map.get(t) ?? null,
+    set: (t: string, j: JobState) => void map.set(t, j),
+  }
   const execution = new InMemoryRunCapabilityStore()
   const sandbox = new InMemoryFakeSandboxProvider()
   const calls: [string, string][] = []
