@@ -82,8 +82,17 @@ describe('litestreamReplica (Litestream v0.5 CLI)', () => {
       exec: async args => (calls.push([...args]), table),
     })
     const pts = await port.points()
-    expect(calls[0]).toEqual(['ltx', '-config', '/etc/litestream.yml', '-level', 'all', '/data/app.db'])
-    expect(pts.map(p => [p.id, p.at.toISOString()])).toEqual([['000000000000000a', '2026-01-02T00:30:00.000Z']])
+    expect(calls[0]).toEqual([
+      'ltx',
+      '-config',
+      '/etc/litestream.yml',
+      '-level',
+      'all',
+      '/data/app.db',
+    ])
+    expect(pts.map(p => [p.id, p.at.toISOString()])).toEqual([
+      ['000000000000000a', '2026-01-02T00:30:00.000Z'],
+    ])
   })
 
   it('idle primary: only compacted levels remain, newest point still found (-level all)', async () => {
@@ -98,12 +107,18 @@ describe('litestreamReplica (Litestream v0.5 CLI)', () => {
     const port = litestreamReplica({
       config: '/c.yml',
       dbPath: '/data/app.db',
-      exec: async args => (calls.push([...args]), args.includes('all') ? real : table.split('\n')[0]!),
+      exec: async args => (
+        calls.push([...args]),
+        args.includes('all') ? real : table.split('\n')[0]!
+      ),
     })
     const pts = await port.points()
     expect(calls[0]).toEqual(['ltx', '-config', '/c.yml', '-level', 'all', '/data/app.db'])
     expect(pts).toHaveLength(1)
-    expect([pts[0]!.id, pts[0]!.at.toISOString()]).toEqual(['000000000000000a', '2026-01-02T00:30:05.000Z'])
+    expect([pts[0]!.id, pts[0]!.at.toISOString()]).toEqual([
+      '000000000000000a',
+      '2026-01-02T00:30:05.000Z',
+    ])
   })
 
   it('restores one txid to the target path', async () => {

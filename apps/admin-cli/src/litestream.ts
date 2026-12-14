@@ -24,7 +24,10 @@ export function litestreamReplica(opts: {
         .map(cols => ({ id: cols[2]!, at: new Date(cols[cols.length - 1]!) }))
         .filter(p => !Number.isNaN(p.at.getTime()))
       // txids are fixed-width hex: lexicographic = numeric.
-      const newest = all.reduce<ReplicaPoint | undefined>((a, p) => (!a || p.id > a.id ? p : a), undefined)
+      const newest = all.reduce<ReplicaPoint | undefined>(
+        (a, p) => (!a || p.id > a.id ? p : a),
+        undefined,
+      )
       return newest ? [newest] : []
     },
     async fetch(point, targetPath) {
