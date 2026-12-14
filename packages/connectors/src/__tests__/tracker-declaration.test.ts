@@ -56,4 +56,14 @@ describe('readDeclaredTracker', () => {
     write('## Project Management\n\n- `pm-tool`: `filesystem`\n')
     expect(readDeclaredTracker(root)).toBe('none')
   })
+  it('KB alias github-projects → github (F6)', () => {
+    write('## Project Management\n\n- `pm-tool`: `github-projects`\n')
+    expect(readDeclaredTracker(root)).toBe('github')
+  })
+  it('fenced example in the section is never read (F6)', () => {
+    write(
+      '## Project Management\n\n- GitHub is adopted for project management.\n\n```md\n- Linear is adopted for project management.\n```\n',
+    )
+    expect(readDeclaredTracker(root)).toBe('github')
+  })
 })
