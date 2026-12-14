@@ -178,13 +178,13 @@ function openThreadInputs(db: Db) {
 }
 
 function threadHooks(
-  deps: { config: AppConfig; inputs: SqliteInputStore; runs: ThreadRuns },
+  deps: Pick<MentionPipelineDeps, 'config' | 'allowlist' | 'inputs'> & { runs: ThreadRuns },
   publisher: () => SlackPublisher,
 ) {
-  const { config, inputs, runs } = deps
+  const { config, allowlist, inputs, runs } = deps
   return {
     processChange: (change: SlackMessageChange) =>
-      handleMessageChange({ config, inputs, publisher: publisher() }, change),
+      handleMessageChange({ config, allowlist, inputs, publisher: publisher() }, change),
     isActiveThread: ({ teamId, channelId, threadTs }: SlackMessageEvent) =>
       threadTs !== undefined && runs.activeJobId(channelId, threadTs, teamId) !== undefined,
   }

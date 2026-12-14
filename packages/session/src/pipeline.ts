@@ -566,7 +566,10 @@ async function runSandbox(
   }
 }
 
-type ChangeDeps = Pick<MentionPipelineDeps, 'config' | 'inputs' | 'pending' | 'publisher'>
+type ChangeDeps = Pick<
+  MentionPipelineDeps,
+  'config' | 'allowlist' | 'inputs' | 'pending' | 'publisher'
+>
 
 function applyEdit(deps: ChangeDeps, change: SlackMessageChange) {
   const { channelId, messageTs, text = '' } = change
@@ -595,6 +598,8 @@ export async function handleMessageChange(
     deps.inputs.remove(change)
     return
   }
+  // An edit is new content: a revoked author cannot rewrite a pending input (#21).
+  if (!authorize(deps.allowlist, channelId, change.userId)) return
   const threadTs = change.threadTs ?? messageTs
   if (applyEdit(deps, { ...change, threadTs }) !== 'acted-on') return
   await deps.publisher.publishInThread({
