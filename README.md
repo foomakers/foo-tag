@@ -71,7 +71,7 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 | Path | What it contains |
 | ---- | ---------------- |
 | `apps/service` | Slack frontend and composition root |
-| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `unblock`, `restore`) |
+| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `unblock`, `restore`) |
 | `packages/*` | One package per bounded context (target: `collaboration`, `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
 
@@ -113,6 +113,29 @@ pnpm quality-gate   # ts:check + test + lint + format:check
 Everything runs on macOS in a `dev` profile with reusable fakes for Slack, Linear, GitHub, Anthropic, Docker and pi — no external account needed. Real integrations are wired at the end of the POC ([development strategy](.pair/adoption/decision-log/2026-10-27-development-strategy.md)).
 
 Tests use Vitest with in-memory SQLite and hand-written fakes from each package's `src/test-utils/` — no `vi.mock`.
+
+## Channel access
+
+Before the first start, set `LEARNN_TAG_ADMINS` for the channel in `LEARNN_TAG_CHANNEL_ID`. Optionally set `LEARNN_TAG_ALLOWLIST` for people who only need to use the bot. Both accept comma-separated Slack member IDs.
+
+```dotenv
+LEARNN_TAG_CHANNEL_ID=C0123456789
+LEARNN_TAG_ADMINS=U0123456789
+LEARNN_TAG_ALLOWLIST=U1234567890,W1234567890
+```
+
+An empty channel denies everyone. The first nonempty seed initializes that channel once. Include an admin in that seed so someone can manage access. SQLite keeps later changes across restarts, including removals. Admins can use the bot even without a separate allowlist entry.
+
+To change access, set `DB_PATH` to the running service's SQLite file. Supply `SLACK_BOT_TOKEN` and your own `SLACK_USER_TOKEN` in the operator shell. Keep the user token out of the service environment. The CLI verifies your Slack identity and requires admin access in the target channel.
+
+```bash
+agent allowlist add C0123456789 U2345678901
+agent admin add C0123456789 U2345678901
+agent admin remove C0123456789 U2345678901
+agent allowlist remove C0123456789 U2345678901
+```
+
+Changes apply to the next message. Removing admin rights keeps an explicit allowlist entry. Removing the allowlist entry leaves any admin rights intact. Keep at least one admin so you can continue managing access.
 
 ## Built with pair
 

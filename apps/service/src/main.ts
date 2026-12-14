@@ -8,8 +8,10 @@ import {
 } from '@learnn/shared'
 import { MemoryProposals } from '@learnn/execution'
 import {
+  SqliteAllowlistStore,
   SqliteInputStore,
   SqlitePendingInputs,
+  runAllowlistMigration,
   renderMemoryProposal,
   SqlitePublishLedger,
   presentConnectorNotice,
@@ -233,6 +235,23 @@ function runScope(
   }
 }
 
+function channelAllowlist(db: Db, { channel }: AppConfig): SqliteAllowlistStore {
+  runAllowlistMigration(db)
+  const allowlist = new SqliteAllowlistStore(db)
+  allowlist.seedFromConfig(channel)
+  return allowlist
+}
+
+function mentionBase(
+  db: Db,
+  config: AppConfig,
+  logger: Logger,
+  connectors: { state: ConnectorStateStore; queue: WorkQueue },
+) {
+  const allowlist = channelAllowlist(db, config)
+  return { config, allowlist, ...openThreadInputs(db), logger, connectors }
+}
+
 const memoryProposals = (db: Db, publisher: SlackPublisher) =>
   new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
 
@@ -250,8 +269,7 @@ export async function main(): Promise<void> {
   const refs: Refs = {}
   const strictApi = strict(githubBacklog(config))
   const sandbox = sandboxFor(db, config, logger)
-  const { inputs, runs } = openThreadInputs(db)
-  const mentionDeps = { config, inputs, runs, logger, connectors }
+  const mentionDeps = mentionBase(db, config, logger, connectors)
   const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
     // A concurrent mention can change the recovery target while we wait for Slack.
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
@@ -274,7 +292,7 @@ export async function main(): Promise<void> {
     )
   }
 
-  const hooks = threadHooks({ config, inputs, runs }, () => slack.publisher)
+  const hooks = threadHooks(mentionDeps, () => slack.publisher)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   refs.publisher = slack.publisher

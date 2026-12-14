@@ -1,6 +1,6 @@
 import type { SlackPublisher, ThreadReply } from '../publish.js'
 import type { RawEventStore, PersistResult } from '../event-log.js'
-import type { SlackMessageEvent } from '../events.js'
+import { replyThreadTs, type SlackMessageEvent } from '../events.js'
 
 /** Records every reply so a test can assert what was posted and how many. */
 export class FakeSlackPublisher implements SlackPublisher {
@@ -23,20 +23,35 @@ export class FakeSlackPublisher implements SlackPublisher {
   }
 }
 
+const eventKey = (event: SlackMessageEvent) =>
+  JSON.stringify([event.teamId, event.channelId, event.eventId])
+
 /**
  * In-memory raw event store with the same dedup contract as the SQLite one, plus
  * an append-only `order` log shared with an ack fake to prove persist-before-ack.
  */
 export class FakeRawEventStore implements RawEventStore {
   private readonly seen = new Set<string>()
+  private readonly refusals = new Map<string, string>()
   constructor(readonly order: string[] = []) {}
 
   persist(event: SlackMessageEvent): PersistResult {
-    const key = `${event.teamId}:${event.channelId}:${event.eventId}`
+    const key = eventKey(event)
     this.order.push('persist')
     if (this.seen.has(key)) return { isNew: false }
     this.seen.add(key)
     return { isNew: true }
+  }
+
+  deferRefusal(event: SlackMessageEvent): void {
+    this.refusals.set(eventKey(event), replyThreadTs(event))
+  }
+
+  claimRefusal(event: SlackMessageEvent): string | undefined {
+    const key = eventKey(event)
+    const thread = this.refusals.get(key)
+    this.refusals.delete(key)
+    return thread
   }
 }
 

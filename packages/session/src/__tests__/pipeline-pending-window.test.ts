@@ -42,6 +42,7 @@ function setup() {
   })
   const deps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     pending,
     anthropic,

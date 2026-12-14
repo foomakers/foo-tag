@@ -4,6 +4,7 @@ import type { PendingInputs } from '@learnn/collaboration'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   ingestThreadMessage,
+  authorize,
   isBoundChannel,
   isModelInput,
   isThreadControl,
@@ -19,12 +20,16 @@ import {
   presentInputQueued,
   presentSkillList,
   presentSkillUnavailable,
+  presentUnauthorized,
+  type AllowlistStore,
   type InputStore,
   type BudgetView,
 } from '@learnn/collaboration'
 import {
   isFromBotOrSelf,
   isNote,
+  isActionableMention,
+  publishRefusal,
   replyThreadTs,
   stripMention,
   type SlackMessageChange,
@@ -45,6 +50,7 @@ import type { ThreadRuns } from './next-run-input.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  allowlist: Pick<AllowlistStore, 'isAllowed'>
   memory?: MemoryProposals
   inputs: InputStore
   /** Service-wide in-flight requests and their registered replies. */
@@ -246,6 +252,8 @@ async function routeCommand(
  * answer path or a "sandbox needed" deferral. Triage itself writes nothing and
  * creates no sandbox (AC-4); a sandbox runs only for an authorized `run` command;
  * deterministic commands bypass triage (AC-3).
+ * A claimed refusal retry keeps the original decision across grant changes.
+ * Only authorized users enter registration, command dispatch or triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -256,11 +264,14 @@ export async function handleMention(
   const { botUserId } = deps.config.slack
   if (isFromBotOrSelf(event, botUserId) || ignoredText(event.text, botUserId)) return
   const threadTs = replyThreadTs(event)
+  if (event.retryRefusal || !authorize(deps.allowlist, event.channelId, event.userId)) {
+    return refuseUnauthorized(deps, event, threadTs)
+  }
   const registered = deps.inputs.register({
-    teamId: event.teamId,
     channelId: event.channelId,
-    eventId: event.eventId,
     threadTs,
+    teamId: event.teamId,
+    eventId: event.eventId,
     text: event.text,
     authorId: event.userId,
     eventTs: event.ts,
@@ -282,6 +293,20 @@ export async function handleMention(
     },
   }
   return routeInput(gated, event, registered.inputId)
+}
+
+/** Unauthorized: refuse a mention (or its retry); other thread replies are dropped silently. */
+async function refuseUnauthorized(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  threadTs: string,
+): Promise<void> {
+  if (!event.retryRefusal && !isActionableMention(event, deps.config.slack.botUserId)) return
+  await publishRefusal(deps.publisher, {
+    channelId: event.channelId,
+    threadTs,
+    text: presentUnauthorized(),
+  })
 }
 
 async function routeInput(

@@ -20,6 +20,8 @@ export interface SlackMessageEvent {
   threadTs?: string
   /** Set when the message carries one or more files; they are never downloaded or read. */
   hasAttachments?: boolean
+  /** Set by receiveEvent only. The original denial is final, even after a grant. */
+  retryRefusal?: true
 }
 
 /** A user's edit or deletion of an earlier message, normalized from `message_changed` / `message_deleted`. */

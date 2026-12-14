@@ -2,6 +2,7 @@ import { budget } from './budget.js'
 import type { CommandResult } from './check.js'
 import { doctor } from './commands/doctor.js'
 import { init } from './commands/init.js'
+import { grantCommand, GRANT_USAGE } from './commands/manage-grant.js'
 import { status } from './commands/status.js'
 import type { Deps } from './probes.js'
 
@@ -14,7 +15,8 @@ commands:
   init     validate Slack, binding, connectors, storage and sandbox config
   status   print queue, runs, uncertain operations, budget and backup age
   budget   set-limit, set-tariff or show [model] in micro-dollars
-  doctor   run non-destructive checks; non-zero exit on any failure`
+  doctor   run non-destructive checks; non-zero exit on any failure
+  ${GRANT_USAGE}`
 
 /** Dispatch `argv` (without node/script) to a command. Unknown command → usage, exit 2. */
 export async function run(argv: readonly string[], deps: Deps): Promise<CommandResult> {
@@ -28,6 +30,9 @@ export async function run(argv: readonly string[], deps: Deps): Promise<CommandR
       return budget(args, deps)
     case 'doctor':
       return doctor(deps)
+    case 'allowlist':
+    case 'admin':
+      return grantCommand(argv, deps)
     case '--help':
     case '-h':
       return { output: USAGE, code: 0 }

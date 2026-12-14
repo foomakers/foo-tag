@@ -88,6 +88,7 @@ function pipelineDeps(withCommands: boolean) {
     connectors: { state: ConnectorStateStore; queue: WorkQueue }
   } = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: new FakeAnthropicClient({ reply: 'unused' }),
     publisher,

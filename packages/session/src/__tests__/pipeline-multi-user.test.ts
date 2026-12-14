@@ -17,6 +17,7 @@ function setup() {
   const inputs = new SqliteInputStore(openTestDb())
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs,
     anthropic,
     publisher: new FakeSlackPublisher(),

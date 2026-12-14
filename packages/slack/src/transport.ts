@@ -1,4 +1,4 @@
-import { App, LogLevel } from '@slack/bolt'
+import { App, LogLevel, webApi } from '@slack/bolt'
 import { createLogger, type AppConfig, type Logger } from '@learnn/shared'
 import type { SlackMessageChange, SlackMessageEvent } from './events.js'
 import type { ChangeEventStore } from './event-log.js'
@@ -113,24 +113,153 @@ export function normalizeChange(raw: RawBoltEvent, body: RawBoltBody): SlackMess
   return null
 }
 
+// Slack can report partial success for internal_error and fatal_error.
+// Only known rejections establish that no message was posted.
+const RATE_LIMITS = new Set(['rate_limited', 'ratelimited'])
+const POST_REJECTIONS = new Set([
+  ...RATE_LIMITS,
+  'message_limit_exceeded',
+  // Slack rejected a missing or truncated POST body. A network timeout is ambiguous.
+  'request_timeout',
+  'invalid_form_data',
+  'invalid_post_type',
+  'missing_post_type',
+  'invalid_arguments',
+  'invalid_blocks',
+  'invalid_blocks_format',
+  'missing_argument',
+  'no_text',
+  'not_authed',
+  'invalid_auth',
+  'not_allowed_token_type',
+  'account_inactive',
+  'token_expired',
+  'token_revoked',
+  'two_factor_setup_required',
+  'missing_scope',
+  'no_permission',
+  'access_denied',
+  'accesslimited',
+  'app_access_restricted',
+  'ekm_access_denied',
+  'enterprise_is_restricted',
+  'org_login_required',
+  'team_access_not_granted',
+  'team_added_to_org',
+  'team_not_found',
+  'messages_tab_disabled',
+  'channel_not_found',
+  'cannot_reply_to_message',
+  'is_archived',
+  'not_in_channel',
+  'posting_to_channel_denied',
+  'restricted_action',
+  'restricted_action_non_threadable_channel',
+  'restricted_action_read_only_channel',
+  'restricted_action_thread_locked',
+  'restricted_action_thread_only_channel',
+])
+
+// Node fetch wraps DNS, connection and TLS failures in a TypeError. A reset or
+// timeout without evidence of the failed phase may follow a successful POST.
+const PRE_SEND_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'UND_ERR_CONNECT_TIMEOUT',
+  // Certificate verification fails during the handshake, before any request bytes.
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'CERT_REVOKED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+])
+
+function failedBeforeSend(error: Error): boolean {
+  const cause = error.cause ?? error
+  if (typeof cause !== 'object' || cause === null) return false
+  if (cause instanceof AggregateError) {
+    return (
+      cause.errors.length > 0 && cause.errors.every(e => e instanceof Error && failedBeforeSend(e))
+    )
+  }
+  return hasPreSendMarker(cause)
+}
+
+function hasPreSendMarker(cause: object): boolean {
+  if ('syscall' in cause && (cause.syscall === 'getaddrinfo' || cause.syscall === 'connect')) {
+    return true
+  }
+  return 'code' in cause && typeof cause.code === 'string' && PRE_SEND_CODES.has(cause.code)
+}
+
 /** Publishes replies through the Bolt web client, keyed to the thread. */
 export class BoltSlackPublisher implements SlackPublisher {
+  private refusalClient?: webApi.WebClient
+  private retryAt = 0
+
   constructor(private readonly app: App) {}
 
   async addReaction(channelId: string, ts: string, name: string): Promise<void> {
     await this.app.client.reactions.add({ channel: channelId, timestamp: ts, name })
   }
 
-  async publishInThread(reply: ThreadReply): Promise<void> {
-    await this.app.client.chat.postMessage({
-      channel: reply.channelId,
-      thread_ts: reply.threadTs,
-      reply_broadcast: reply.broadcast ?? false,
-      text: reply.text,
-      ...(reply.broadcast
-        ? { unfurl_links: false, unfurl_media: false }
-        : { blocks: toBlocks(reply.text) }),
+  private getRefusalClient(): webApi.WebClient {
+    // A later rejection cannot rule out delivery of an earlier POST whose response was lost.
+    this.refusalClient ??= new webApi.WebClient(this.app.client.token, {
+      slackApiUrl: this.app.client.slackApiUrl,
+      retryConfig: { retries: 0 },
+      rejectRateLimitedCalls: true,
     })
+    return this.refusalClient
+  }
+
+  async publishInThread(reply: ThreadReply, kind: 'reply' | 'refusal' = 'reply'): Promise<void> {
+    const client = kind === 'refusal' ? this.getRefusalClient() : this.app.client
+    // Slack limits chat.postMessage per workspace. A concurrent 429 can extend the wait.
+    while (this.retryAt > Date.now()) {
+      await new Promise(resolve => setTimeout(resolve, this.retryAt - Date.now()))
+    }
+    try {
+      await client.chat.postMessage({
+        channel: reply.channelId,
+        thread_ts: reply.threadTs,
+        reply_broadcast: reply.broadcast ?? false,
+        text: reply.text,
+        ...(reply.broadcast
+          ? { unfurl_links: false, unfurl_media: false }
+          : { blocks: toBlocks(reply.text) }),
+      })
+    } catch (error) {
+      this.recordRejection(error)
+      throw error
+    }
+  }
+
+  private recordRejection(error: unknown): void {
+    if (error instanceof webApi.WebAPIRateLimitedError) {
+      this.markUnsent(error, true, error.retryAfter)
+    } else if (error instanceof webApi.WebAPIRequestError && failedBeforeSend(error.original)) {
+      this.markUnsent(error, false)
+    } else if (
+      error instanceof webApi.WebAPIPlatformError &&
+      error.data.ok === false &&
+      POST_REJECTIONS.has(error.data.error)
+    ) {
+      this.markUnsent(
+        error,
+        RATE_LIMITS.has(error.data.error),
+        error.data.response_metadata?.retryAfter,
+      )
+    }
+  }
+
+  private markUnsent(error: Error, rateLimited: boolean, retryAfter = rateLimited ? 1 : 0): void {
+    this.retryAt = Math.max(this.retryAt, Date.now() + retryAfter * 1000)
+    Object.assign(error, { posted: false, retryAt: rateLimited ? this.retryAt : undefined })
   }
 }
 

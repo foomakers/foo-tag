@@ -1,5 +1,5 @@
 import type { Db } from '@learnn/shared'
-import type { SlackMessageChange, SlackMessageEvent } from './events.js'
+import { replyThreadTs, type SlackMessageChange, type SlackMessageEvent } from './events.js'
 
 export interface PersistResult {
   /** False when the same (team, channel, event) was already recorded (a retry). */
@@ -9,6 +9,9 @@ export interface PersistResult {
 /** The raw event log: every delivery is written here before the ack. */
 export interface RawEventStore {
   persist(event: SlackMessageEvent | SlackMessageChange, payload?: object): PersistResult
+  deferRefusal(event: SlackMessageEvent): void
+  /** Atomically take the original thread for one retry. */
+  claimRefusal(event: SlackMessageEvent): string | undefined
 }
 
 export interface ChangeEventStore extends RawEventStore {
@@ -67,5 +70,24 @@ export class SqliteRawEventStore implements ChangeEventStore {
     } finally {
       if (active.get(row.id) === attempt) active.delete(row.id)
     }
+  }
+
+  deferRefusal(event: SlackMessageEvent): void {
+    this.db
+      .prepare(
+        `INSERT INTO pending_refusals (team_id, channel_id, event_id, thread_ts)
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      )
+      .run(event.teamId, event.channelId, event.eventId, replyThreadTs(event))
+  }
+
+  claimRefusal(event: SlackMessageEvent): string | undefined {
+    return this.db
+      .prepare(
+        `DELETE FROM pending_refusals WHERE team_id = ? AND channel_id = ? AND event_id = ?
+         RETURNING thread_ts`,
+      )
+      .pluck()
+      .get(event.teamId, event.channelId, event.eventId) as string | undefined
   }
 }

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   presentAnswer,
   presentError,
+  presentUnauthorized,
   presentSandboxNeeded,
   presentMixed,
   presentClarification,
@@ -15,6 +16,10 @@ import {
 } from '../present.js'
 
 describe('presentation', () => {
+  it('explains that access to the bot is denied in this channel', () => {
+    expect(presentUnauthorized()).toMatch(/non (sei autorizzat|hai accesso).*canale/i)
+  })
+
   it('trims the generated answer', () => {
     expect(presentAnswer('  hello  ')).toBe('hello')
   })

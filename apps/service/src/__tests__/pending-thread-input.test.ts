@@ -24,10 +24,10 @@ vi.mock('@learnn/slack', async importOriginal => ({
   },
 }))
 
-const root = makeMentionEvent({ text: '<@U_BOT> issue #1' })
+const root = makeMentionEvent({ text: '<@U_BOT> issue #1', userId: 'UHUMAN' })
 const reply = makeMentionEvent({
   eventId: 'Ev2',
-  userId: 'U_TWO',
+  userId: 'UTWO',
   threadTs: root.ts,
   ts: '1700000000.000200',
   text: 'issue #2',
@@ -47,6 +47,7 @@ async function startRun(dbPath = ':memory:') {
     ANTHROPIC_MODEL: 'm',
     LEARNN_TAG_CHANNEL_ID: root.channelId,
     LEARNN_TAG_REPO: 'o/r',
+    LEARNN_TAG_ALLOWLIST: 'UHUMAN,UTWO,UTHREE',
     DB_PATH: dbPath,
   }
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value)
@@ -117,7 +118,7 @@ it.each([true, false])(
     await editCommand()
     release()
     await run
-    const next = { ...later, userId: 'U_THREE', hasAttachments }
+    const next = { ...later, userId: 'UTHREE', hasAttachments }
     await slack.process(next)
     expect.soft(requests).toEqual([1])
     notice.resolve()

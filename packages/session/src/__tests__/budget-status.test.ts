@@ -21,6 +21,7 @@ describe('status shows budget (AC4)', () => {
     await handleMention(
       {
         config: makeTestConfig(),
+        allowlist: { isAllowed: () => true },
         inputs: new SqliteInputStore(db),
         anthropic: new FakeAnthropicClient({ reply: 'unused' }),
         publisher,
