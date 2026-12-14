@@ -313,12 +313,23 @@ async function notifyAttachments(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
 ): Promise<void> {
-  if (!deps.inputs.takeAttachmentNotice(event)) return
-  await deps.publisher.publishInThread({
-    channelId: event.channelId,
+  const current = deps.inputs.findByMessageTs({
+    ...event,
     threadTs: replyThreadTs(event),
-    text: presentAttachmentsIgnored(),
+    messageTs: event.ts,
   })
+  if (!current || ignoredText(current.text, deps.config.slack.botUserId)) return
+  if (!deps.inputs.takeAttachmentNotice(event)) return
+  try {
+    await deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs: replyThreadTs(event),
+      text: presentAttachmentsIgnored(),
+    })
+  } catch (error) {
+    deps.inputs.restoreAttachmentNotice(event)
+    throw error
+  }
 }
 
 /** Only the argument may change under an already authorized skill. */

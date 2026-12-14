@@ -78,6 +78,7 @@ export interface InputStore {
   register(input: InputCandidate): RegisterResult
   /** Claim the notice once across immediate and queued delivery. */
   takeAttachmentNotice(input: InputKey): boolean
+  restoreAttachmentNotice(input: InputKey): void
   findByMessageTs(key: MessageKey): InputCandidate | undefined
   /** A conversation's registered inputs in send order (event ts, then event_id), bounded to the most recent `limit`. */
   readConversation(query: ConversationQuery): InputCandidate[]
@@ -315,6 +316,15 @@ export class SqliteInputStore implements InputStore {
       )
       .run(input.teamId, input.channelId, input.eventId)
     return result.changes === 1
+  }
+
+  restoreAttachmentNotice(input: InputKey): void {
+    this.db
+      .prepare(
+        `UPDATE inputs SET attachment_notice_pending = 1
+         WHERE team_id = ? AND channel_id = ? AND event_id = ?`,
+      )
+      .run(input.teamId, input.channelId, input.eventId)
   }
 
   readConversation(q: ConversationQuery): InputCandidate[] {

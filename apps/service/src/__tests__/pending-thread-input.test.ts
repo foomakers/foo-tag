@@ -78,10 +78,12 @@ afterEach(() => {
 async function commandDuringRun() {
   const posting = Promise.withResolvers<void>()
   const notice = Promise.withResolvers<void>()
+  let held = false
   class Publisher extends FakeSlackPublisher {
     override async publishInThread(post: ThreadReply) {
       await super.publishInThread(post)
-      if (post.text === presentAttachmentsIgnored()) {
+      if (post.text === presentAttachmentsIgnored() && !held) {
+        held = true
         posting.resolve()
         await notice.promise
       }
@@ -245,9 +247,11 @@ it('ignores notes and unbound channels during the run', async () => {
   expect(publisher.replies).toHaveLength(1)
 })
 
-it('sends no attachment notice for a queued message edited into a note', async () => {
-  const { requests, release, run } = await startRun()
-  await slack.process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true })
+it('sends no attachment notice for a pending notice whose message was edited into a note', async () => {
+  const { requests, release, run } = await startRunWithFailingNotice()
+  await slack
+    .process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true })
+    .catch(() => {})
   await slack.processChange!({
     ...reply,
     kind: 'edited',
@@ -261,7 +265,7 @@ it('sends no attachment notice for a queued message edited into a note', async (
   expect(publisher.replies.filter(r => r.text === presentAttachmentsIgnored())).toHaveLength(0)
 })
 
-it('keeps a rejected attachment notice for the retry', async () => {
+async function startRunWithFailingNotice() {
   let fail = true
   class Publisher extends FakeSlackPublisher {
     override async publishInThread(post: ThreadReply) {
@@ -273,7 +277,11 @@ it('keeps a rejected attachment notice for the retry', async () => {
     }
   }
   publisher = new Publisher()
-  const { release, run } = await startRun()
+  return startRun()
+}
+
+it('keeps a rejected attachment notice for the retry', async () => {
+  const { release, run } = await startRunWithFailingNotice()
   await slack
     .process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true })
     .catch(() => {})
