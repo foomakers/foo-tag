@@ -33,7 +33,12 @@ export interface RunOperations {
 export function operationsForRun(db: Db, runId: string): RunOperations {
   const recorded = db
     .prepare(`SELECT run_id, type, status, detail FROM operations WHERE run_id = ? ORDER BY id`)
-    .all(runId) as { run_id: string; type: string; status: OperationStatus; detail: string | null }[]
+    .all(runId) as {
+    run_id: string
+    type: string
+    status: OperationStatus
+    detail: string | null
+  }[]
   const started = db
     .prepare(`SELECT key FROM operation_keys WHERE run_id = ? AND status = 'started' ORDER BY key`)
     .all(runId) as { key: string }[]
