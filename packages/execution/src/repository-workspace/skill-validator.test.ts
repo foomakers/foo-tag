@@ -101,12 +101,20 @@ describe('validateSkills (AC-2: invalid excluded with a named error)', () => {
 describe('declaredLinearTeam', () => {
   const doc = (line: string) => `# W\n\n## Project Management\n\n${line}\n\n## Other\n`
   it('reads the team key of a declared Linear tracker', () => {
-    expect(declaredLinearTeam(doc('- Linear is adopted for project management. Team `ENG`.'))).toBe('ENG')
-    expect(declaredLinearTeam(doc('- Linear is adopted for project management, team: OPS'))).toBe('OPS')
+    expect(declaredLinearTeam(doc('- Linear is adopted for project management. Team `ENG`.'))).toBe(
+      'ENG',
+    )
+    expect(declaredLinearTeam(doc('- Linear is adopted for project management, team: OPS'))).toBe(
+      'OPS',
+    )
   })
   it('is undefined without a Linear declaration or a team', () => {
-    expect(declaredLinearTeam(doc('- GitHub Projects is adopted for project management.'))).toBeUndefined()
+    expect(
+      declaredLinearTeam(doc('- GitHub Projects is adopted for project management.')),
+    ).toBeUndefined()
     expect(declaredLinearTeam(doc('- Linear is adopted for project management.'))).toBeUndefined()
-    expect(declaredLinearTeam('- Linear is adopted for project management. Team ENG')).toBeUndefined()
+    expect(
+      declaredLinearTeam('- Linear is adopted for project management. Team ENG'),
+    ).toBeUndefined()
   })
 })

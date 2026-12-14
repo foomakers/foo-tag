@@ -48,14 +48,18 @@ describe('writeRefinedLinearIssue', () => {
 
   it('malformed body: no write, no row, error surfaced', async () => {
     const { db, linear, writeApi, ops } = setup()
-    await expect(writeRefinedLinearIssue({ db, writeApi }, req({ refinedBody: ' ' }))).rejects.toThrow()
+    await expect(
+      writeRefinedLinearIssue({ db, writeApi }, req({ refinedBody: ' ' })),
+    ).rejects.toThrow()
     expect(linear.calls).toEqual([])
     expect(ops()).toEqual([])
   })
 
   it('missing/archived issue on update: recorded failure, never a create', async () => {
     const { db, linear, writeApi, ops } = setup()
-    await expect(writeRefinedLinearIssue({ db, writeApi }, req())).rejects.toMatchObject({ status: 422 })
+    await expect(writeRefinedLinearIssue({ db, writeApi }, req())).rejects.toMatchObject({
+      status: 422,
+    })
     expect(ops()).toEqual([{ type: 'linear.issueUpdate', status: 'failed', detail: 'ENG-1' }])
     expect(linear.calls.some(c => c.kind === 'mutation')).toBe(false)
   })

@@ -19,7 +19,16 @@ export function recordOperation(db: Db, row: OperationRow): number {
   return Number(result.lastInsertRowid)
 }
 
-/** Settle a row recorded `started` before its external write. */
-export function settleOperation(db: Db, id: number, status: 'verified' | 'failed'): void {
-  db.prepare(`UPDATE operations SET status = ? WHERE id = ?`).run(status, id)
+/**
+ * Start an operation: with `detail`, a `started` row exists now and is settled in place later;
+ * without it, one row is recorded at settlement. Returns the settle function.
+ */
+export function beginOperation(
+  db: Db,
+  meta: { runId: string; type: string; detail?: string },
+): (status: 'verified' | 'failed') => void {
+  const { runId, type, detail } = meta
+  if (detail === undefined) return status => void recordOperation(db, { runId, type, status })
+  const id = recordOperation(db, { runId, type, status: 'started', detail })
+  return status => void db.prepare(`UPDATE operations SET status = ? WHERE id = ?`).run(status, id)
 }

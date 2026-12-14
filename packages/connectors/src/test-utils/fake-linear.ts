@@ -37,7 +37,10 @@ export class FakeLinear {
   }
 
   readonly fetch: typeof fetch = async (_url, init) => {
-    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Vars }
+    const { query, variables } = JSON.parse(String(init?.body)) as {
+      query: string
+      variables: Vars
+    }
     const auth = new Headers(init?.headers).get('Authorization') ?? ''
     const kind = /^\s*mutation\b/.test(query) ? 'mutation' : 'query'
     const field = /\{\s*(\w+)/.exec(query.slice(query.indexOf('{')))![1]!

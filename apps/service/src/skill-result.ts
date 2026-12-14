@@ -21,7 +21,12 @@ export function skillPublication(db: Db, repo: string) {
   const ledger = new SqlitePublishLedger(db)
 
   return (thread: ConversationKey, publisher: SlackPublisher) =>
-    async (inv: SkillRunInvocation, runId: string, output: string, trackers: SkillTrackers = {}) => {
+    async (
+      inv: SkillRunInvocation,
+      runId: string,
+      output: string,
+      trackers: SkillTrackers = {},
+    ) => {
       const { summary: proposed, receipt } = await write(inv, runId, output, trackers)
       const writes = confirmedWrites(runId, receipt)
       const summary =

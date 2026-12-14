@@ -1,5 +1,5 @@
 import type { Db } from '@learnn/shared'
-import { recordOperation, settleOperation } from './operations.js'
+import { beginOperation } from './operations.js'
 
 export type OnceOutcome<T> =
   | { executed: true; value: T }
@@ -34,14 +34,7 @@ export async function runOnce<T>(
   })
   const refused = claim()
   if (refused) return refused
-  const pre =
-    meta.detail === undefined
-      ? undefined
-      : recordOperation(db, { runId: meta.runId, type: meta.type, status: 'started', detail: meta.detail })
-  const settle = (status: 'verified' | 'failed') =>
-    pre === undefined
-      ? recordOperation(db, { runId: meta.runId, type: meta.type, status })
-      : settleOperation(db, pre, status)
+  const settle = beginOperation(db, meta)
   try {
     const value = await fn()
     db.prepare(

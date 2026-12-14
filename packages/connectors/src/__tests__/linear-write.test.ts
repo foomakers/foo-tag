@@ -18,15 +18,21 @@ describe('linear write operation list', () => {
   })
   it('allows queries and listed mutations', () => {
     expect(() => assertAllowedGraphql('query { issue(id: "x") { id } }')).not.toThrow()
-    expect(() => assertAllowedGraphql('mutation { issueUpdate(id: "x") { success } }')).not.toThrow()
+    expect(() =>
+      assertAllowedGraphql('mutation { issueUpdate(id: "x") { success } }'),
+    ).not.toThrow()
   })
   it('rejects unlisted mutations, mixed and destructive documents', () => {
     expect(() => assertAllowedGraphql('mutation { issueDelete(id: "x") { success } }')).toThrow()
     expect(() => assertAllowedGraphql('mutation { teamCreate(input: {}) { success } }')).toThrow()
     expect(() =>
-      assertAllowedGraphql('mutation { issueUpdate(id: "x") { success } issueDelete(id: "x") { success } }'),
+      assertAllowedGraphql(
+        'mutation { issueUpdate(id: "x") { success } issueDelete(id: "x") { success } }',
+      ),
     ).toThrow()
-    expect(() => assertAllowedGraphql('query { a } mutation { issueDelete(id: "x") { success } }')).toThrow()
+    expect(() =>
+      assertAllowedGraphql('query { a } mutation { issueDelete(id: "x") { success } }'),
+    ).toThrow()
   })
 })
 
@@ -40,14 +46,17 @@ describe('linearIssueProxy', () => {
     })
     expect(linear.issues.get('id-ENG-1')!.description).toBe('refined')
     expect(linear.calls.every(c => c.auth === 'lin_key')).toBe(true)
-    expect(linear.calls.filter(c => c.kind === 'mutation').map(c => c.field)).toEqual(['issueUpdate'])
+    expect(linear.calls.filter(c => c.kind === 'mutation').map(c => c.field)).toEqual([
+      'issueUpdate',
+    ])
   })
 
   it('refuses missing, archived and other-team issues without any mutation', async () => {
     const { linear, proxy } = setup()
     linear.addIssue('ENG-2', 'old', 'ENG', '2026-01-01')
     linear.addIssue('OPS-3', 'old', 'OPS')
-    for (const id of ['ENG-9', 'ENG-2', 'OPS-3']) expect(await proxy.updateIssue(id, 'x')).toBeUndefined()
+    for (const id of ['ENG-9', 'ENG-2', 'OPS-3'])
+      expect(await proxy.updateIssue(id, 'x')).toBeUndefined()
     expect(linear.calls.some(c => c.kind === 'mutation')).toBe(false)
   })
 
@@ -56,7 +65,9 @@ describe('linearIssueProxy', () => {
     linear.addIssue('ENG-1')
     expect(await proxy.updateIssue('ENG-1', '  ')).toBeUndefined()
     expect(await proxy.updateIssue('bad id', 'x')).toBeUndefined()
-    expect(await linearIssueProxy('ENG', undefined, linear.fetch).updateIssue('ENG-1', 'x')).toBeUndefined()
+    expect(
+      await linearIssueProxy('ENG', undefined, linear.fetch).updateIssue('ENG-1', 'x'),
+    ).toBeUndefined()
     expect(linear.calls).toEqual([])
   })
 

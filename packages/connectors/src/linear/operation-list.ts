@@ -18,7 +18,8 @@ export function assertLinearWriteOperation(op: string): asserts op is LinearWrit
  */
 export function assertAllowedGraphql(document: string): void {
   if (!/^\s*mutation\b/.test(document)) {
-    if (/\bmutation\b/.test(document)) throw new Error('linear operation not allowed: mixed document')
+    if (/\bmutation\b/.test(document))
+      throw new Error('linear operation not allowed: mixed document')
     return
   }
   const body = document.slice(document.indexOf('{') + 1)

@@ -35,7 +35,13 @@ export function refinementWriter(db: Db, repo: string) {
       inv.repo === repo && linearToken
         ? await writeRefinedLinearIssue(
             { db, writeApi: linearIssueProxy(team, linearToken) },
-            { runId, team, target: proposal.target, refinedBody: proposal.refinedBody, title: proposal.summary },
+            {
+              runId,
+              team,
+              target: proposal.target,
+              refinedBody: proposal.refinedBody,
+              title: proposal.summary,
+            },
           ).catch(() => undefined)
         : undefined
     return { summary: proposal.summary, receipt }

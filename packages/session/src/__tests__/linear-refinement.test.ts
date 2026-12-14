@@ -38,9 +38,17 @@ describe('linearRefinementProposal', () => {
 describe('confirmedWrites for a Linear receipt', () => {
   it('links the Linear issue once', () => {
     expect(
-      confirmedWrites('r1', { runId: 'r1', target: 'ENG:ENG-1', result: { url: 'https://l/ENG-1' } }),
+      confirmedWrites('r1', {
+        runId: 'r1',
+        target: 'ENG:ENG-1',
+        result: { url: 'https://l/ENG-1' },
+      }),
     ).toEqual([
-      { kind: 'refinement.issue-updated', summary: 'Updated issue', issue: { title: 'ENG:ENG-1', url: 'https://l/ENG-1' } },
+      {
+        kind: 'refinement.issue-updated',
+        summary: 'Updated issue',
+        issue: { title: 'ENG:ENG-1', url: 'https://l/ENG-1' },
+      },
     ])
   })
 })

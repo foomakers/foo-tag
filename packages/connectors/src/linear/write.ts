@@ -74,7 +74,11 @@ function confirmedIssue(teamKey: string, issue: LinearIssueNode | null | undefin
 type Gql = ReturnType<typeof linearTransport>
 
 async function createLinearIssue(
-  ctx: { gql: Gql; readIssue: (id: string) => Promise<LinearIssueNode | null | undefined>; teamKey: string },
+  ctx: {
+    gql: Gql
+    readIssue: (id: string) => Promise<LinearIssueNode | null | undefined>
+    teamKey: string
+  },
   { id, title, body }: { id: string; title: string; body: string },
 ): Promise<WrittenLinearIssue | undefined> {
   const existing = await ctx.readIssue(id).catch(() => undefined)
