@@ -16,6 +16,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { assert, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { DockerLifecycle, FailClosedError, type DockerRuntime } from './docker-lifecycle.js'
 import { NodeDockerRuntime } from './node-docker-runtime.js'
@@ -273,7 +274,7 @@ it.each(roles)('startJob reports the missing %s check before any prompt', async 
     resolveMount: async () => ({ commit: 'c0ffee', skills: [] }),
     prepareWorkspace: async () => paths.workspaceDir,
     image: job.spec.image,
-    sockets: job.spec.sockets,
+    ...fakeProviderProxies(job.spec.sockets),
   })
   const result = provider.startJob({ channelId: 'C1', repo: 'o/r', prompt: 'go' })
   expectMissing(await blocked(job, result), role)

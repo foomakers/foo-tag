@@ -71,11 +71,33 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 | Path | What it contains |
 | ---- | ---------------- |
 | `apps/service` | Slack frontend and composition root |
-| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `doctor`, `allowlist`, `admin`, `unblock`, `restore`) |
+| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `unblock`, `restore`) |
 | `packages/*` | One package per bounded context (target: `collaboration`, `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
 
 > The current `packages/` scaffold predates the bounded-context mapping and will be reshaped into the target list.
+
+## Model budgets
+
+The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit is configured. Without limits, remote spend remains unmetered.
+
+Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
+
+For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. Only actual usage is charged.
+
+The following values are examples. Replace them with your model prices and spending limits.
+
+```sh
+agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
+agent budget set-limit run 4000000
+agent budget set-limit job 8000000
+agent budget set-limit day 20000000
+agent budget show
+agent budget show "$ANTHROPIC_MODEL"
+agent status
+```
+
+Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Each proxy lease waits for the previous generation's usage before checking the next request. The coordinator does the same for mentions in one Slack thread. Separate jobs can still spend against the same daily balance.
 
 ## Development
 

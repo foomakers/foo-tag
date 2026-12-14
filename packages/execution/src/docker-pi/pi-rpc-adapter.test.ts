@@ -46,6 +46,18 @@ describe('PiRpcAdapter', () => {
     expect(await collect(adapter)).toEqual([{ type: 'settled', aborted: true }])
   })
 
+  it('surfaces a final model failure after pi settles and permits a successful retry', async () => {
+    for (const recovered of [false, true]) {
+      const pi = new FakePiRpc()
+      const adapter = new PiRpcAdapter(pi)
+      pi.emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'error' } })
+      if (recovered)
+        pi.emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } })
+      pi.settle()
+      expect((await collect(adapter)).at(-1)?.type).toBe(recovered ? 'settled' : 'failed')
+    }
+  })
+
   it('maps a stream break to failed', async () => {
     const pi = new FakePiRpc()
     const adapter = new PiRpcAdapter(pi)

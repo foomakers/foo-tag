@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { DockerLifecycle, FailClosedError, type DockerRuntime } from './docker-lifecycle.js'
 import { NodeDockerRuntime, type DockerExec } from './node-docker-runtime.js'
@@ -45,7 +46,7 @@ async function setup(exec: DockerExec) {
     resolveMount: async () => ({ commit: 'abc', skills: [] }),
     prepareWorkspace: async () => workspace,
     image: 'fixture',
-    sockets,
+    ...fakeProviderProxies(sockets),
   })
   return { fake, attach, provider, root: await fs.realpath(root) }
 }

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { openDb, runMigrations } from '@learnn/shared'
 import { runIntegrityMigrations } from '@learnn/integrity'
 import { runAllowlistMigration, SqliteInputStore } from '@learnn/collaboration'
+import { createBudget, getLimits, getTariff, setLimit, setTariff } from '@learnn/session'
 import { exitCode, renderChecks } from '../render.js'
 import { run } from '../index.js'
 import { migrationsCurrent } from '../bootstrap.js'
@@ -60,15 +61,47 @@ describe('renderer and exit contract', () => {
 })
 
 describe('dispatch', () => {
-  it('--help lists the three commands', async () => {
+  it('--help lists the commands', async () => {
     const r = await run(['--help'], deps({}))
     expect(r.code).toBe(0)
-    for (const c of ['init', 'status', 'doctor']) expect(r.output).toContain(c)
+    for (const c of ['init', 'status', 'doctor', 'budget'])
+      expect(r.output).toMatch(new RegExp(`^\\s+${c}\\b`, 'm'))
   })
   it('unknown command exits non-zero with usage', async () => {
     const r = await run(['nope'], deps({}))
     expect(r.code).not.toBe(0)
     expect(r.output).toContain('usage: agent')
+  })
+})
+
+describe('agent budget', () => {
+  it('persists and shows limits in micro-dollars', async () => {
+    const path = tmpDb()
+    const options = deps(envFor(path))
+    expect((await run(['budget', 'set-limit', 'job', '2500'], options)).code).toBe(0)
+    const db = openDb(path)
+    const limits = getLimits(db)
+    db.close()
+    expect(limits).toEqual({ job: 2500 })
+    const shown = await run(['budget', 'show'], options)
+    expect(shown.code).toBe(0)
+    expect(JSON.parse(shown.output)).toEqual(limits)
+  })
+
+  it('persists and shows a model tariff unchanged after a malformed update', async () => {
+    const path = tmpDb()
+    const options = deps(envFor(path))
+    expect((await run(['budget', 'set-tariff', 'm', '3', '15'], options)).code).toBe(0)
+    const invalid = await run(['budget', 'set-tariff', 'm', '7', '1.5'], options)
+    expect(invalid.code).not.toBe(0)
+    expect(invalid.output).not.toContain('secret')
+    const db = openDb(path)
+    const tariff = getTariff(db, 'm')
+    db.close()
+    expect(tariff).toEqual({ inputMicroPerToken: 3, outputMicroPerToken: 15 })
+    const shown = await run(['budget', 'show', 'm'], options)
+    expect(shown.code).toBe(0)
+    expect(JSON.parse(shown.output)).toEqual(tariff)
   })
 })
 
@@ -179,6 +212,36 @@ describe('agent doctor', () => {
 })
 
 describe('agent status', () => {
+  it('reads usage, limits and current blocks across Rome midnight without writing', async () => {
+    const now = new Date('2026-03-10T22:59:59Z')
+    const path = tmpDb(db => {
+      const budget = createBudget({ db, now: () => now })
+      setTariff(db, 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+      setLimit(db, 'run', 15)
+      setLimit(db, 'job', 40)
+      setLimit(db, 'day', 60)
+      const scope = { runId: 'r1', jobId: 'j1', model: 'm' }
+      budget.record({ ...scope, inputTokens: 13, outputTokens: 0 })
+      budget.record({ ...scope, runId: 'r2', inputTokens: 7, outputTokens: 0 })
+      budget.record({ ...scope, runId: 'r3', jobId: 'j2', inputTokens: 9, outputTokens: 0 })
+      budget.check({ ...scope, promptTokens: 3, maxOutputTokens: 0 })
+    })
+    const before = readFileSync(path)
+    const options = deps(envFor(path))
+    const today = await run(['status'], { ...options, now })
+    const tomorrow = await run(['status'], { ...options, now: new Date('2026-03-10T23:00:00Z') })
+    expect(readFileSync(path).equals(before)).toBe(true)
+    expect(today.code).toBe(0)
+    expect(today.output).toMatch(/run.*r1.*\b13\b.*\b15\b/)
+    expect(today.output).toMatch(/job.*j1.*\b20\b.*\b40\b/)
+    expect(today.output).toMatch(/day.*2026-03-10.*\b29\b.*\b60\b/)
+    expect(today.output).toMatch(/micro-dollars|µUSD/i)
+    expect(today.output).toContain('run budget limit would be exceeded')
+    expect(tomorrow.code).toBe(0)
+    expect(tomorrow.output).toMatch(/day.*2026-03-11.*\b0\b.*\b60\b/)
+    expect(tomorrow.output).not.toContain('2026-03-10')
+    expect(tomorrow.output).not.toContain('run budget limit would be exceeded')
+  })
   it('missing read-models degrade to "not available" and exit 0', async () => {
     const r = await run(['status'], deps(envFor(tmpDb()), okFetch))
     expect(r.code).toBe(0)

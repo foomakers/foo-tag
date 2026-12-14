@@ -1,5 +1,6 @@
-import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { describe, it, expect } from 'vitest'
+import type { ModelLease, RunGeneration } from '../model-proxy/run.js'
+import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import { UnknownJobError, type SandboxEvent } from '../sandbox-provider.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
@@ -9,6 +10,7 @@ function setup(over: Partial<DockerPiProviderDeps> = {}) {
   const runtime = new FakeDockerRuntime()
   const prepared: Array<[string, string]> = []
   const provider = new DockerPiSandboxProvider({
+    ...fakeProviderProxies(),
     lifecycle: new DockerLifecycle(runtime),
     resolveMount: async () => ({ commit: 'c0ffee', skills: ['.pi/skills/a'] }),
     prepareWorkspace: async (repo, commit) => {
@@ -16,11 +18,28 @@ function setup(over: Partial<DockerPiProviderDeps> = {}) {
       return `/data/${repo}@${commit}`
     },
     image: 'learnn/pi:1.4.0',
-    sockets: fakeProxySockets,
     stopTimeoutMs: 50,
     ...over,
   })
   return { runtime, provider, prepared }
+}
+
+function setupWithLease() {
+  type Activation = { activate: string; run: RunGeneration | undefined }
+  const calls: Array<'verify' | 'attach' | 'close' | Activation> = []
+  const lease: ModelLease = {
+    model: 'claude',
+    token: 'test-capability',
+    socket: { hostPath: '/host/s', containerPath: '/run/model-proxy.sock' },
+    activate(jobId, run) {
+      calls.push({ activate: jobId, run })
+    },
+    async close() {
+      calls.push('close')
+    },
+  }
+  const { runtime, provider } = setup({ modelProxy: { open: async () => lease } })
+  return { runtime, provider, calls }
 }
 
 const req = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
@@ -35,11 +54,12 @@ describe('DockerPiSandboxProvider', () => {
   it.each(['network', 'database', 'workspace', 'probe unavailable'])(
     'rejects %s before handing a prompt to pi',
     async check => {
-      const { provider, runtime } = setup()
+      const { provider, runtime, calls } = setupWithLease()
       runtime.verifyIsolation = async () => {
         throw new Error(check)
       }
       await expect(provider.startJob(req)).rejects.toThrow(`self-test-failed): ${check}`)
+      expect(calls).toEqual(['close'])
       expect(runtime.running).toEqual([])
       expect([...runtime.pis.values()].flatMap(pi => pi.commands)).toEqual([])
     },
@@ -80,6 +100,29 @@ describe('DockerPiSandboxProvider', () => {
       status: 'completed',
       output: 'echo: go!',
     })
+  })
+
+  it('activates the mounted model lease for the actual container and revokes on stop', async () => {
+    const { runtime, provider, calls } = setupWithLease()
+    runtime.verifyIsolation = async () => {
+      calls.push('verify')
+    }
+    const attach = runtime.attach.bind(runtime)
+    runtime.attach = (id, command) => {
+      calls.push('attach')
+      return attach(id, command)
+    }
+    const run = { id: 'run-1', generation: 3 }
+    const { jobId } = await provider.startJob({ ...req, run })
+    const startup = ['verify', { activate: jobId, run }, 'attach']
+    expect(calls).toEqual(startup)
+    expect(runtime.created[0]!.args).toContain(
+      'type=bind,src=/host/s,dst=/run/model-proxy.sock,readonly',
+    )
+    expect(runtime.created[0]!.args).not.toContain('test-capability')
+    expect(runtime.commands.get(jobId)).toContain('test-capability')
+    await provider.stop(jobId)
+    expect(calls).toEqual([...startup, 'close'])
   })
 
   it('sendInput forwards a pi prompt and emits input-received (AC-3)', async () => {

@@ -1,3 +1,4 @@
+import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
@@ -5,6 +6,7 @@ import {
   isBoundChannel,
   parseSkillCommand,
   presentAnswer,
+  presentBudgetBlock,
   presentError,
   presentSandboxNeeded,
   presentMixed,
@@ -15,6 +17,7 @@ import {
   presentUnauthorized,
   type AllowlistStore,
   type InputStore,
+  type BudgetView,
 } from '@learnn/collaboration'
 import {
   isActionableMention,
@@ -24,24 +27,28 @@ import {
   type SlackMessageEvent,
   type SlackPublisher,
 } from '@learnn/slack'
+import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from './backlog.js'
 import { handleSkillCommand, postStatus, type SkillCommandDeps } from './skills/dispatch.js'
-import { generateReply, type AnthropicClient } from './coordinator.js'
+import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinator.js'
 
 export interface MentionPipelineDeps {
   config: AppConfig
   allowlist: Pick<AllowlistStore, 'isAllowed'>
+  memory?: MemoryProposals
   inputs: InputStore
-  onRegistered?: (thread: { channelId: string; threadTs: string }) => void
   anthropic: AnthropicClient
-  publisher: SlackPublisher
+  publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: GitHubBacklogApi
+  sandbox?: SandboxConversationDeps
   logger: Logger
-  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
+  /** Budget view for `status` (read-only). */
+  budget?: () => BudgetView
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
+  /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
   commands?: Omit<SkillCommandDeps, 'inputs' | 'publisher' | 'botName' | 'logger'>
 }
 
@@ -77,6 +84,7 @@ interface Conversation {
   channelId: string
   threadTs: string
   eventId: string
+  proposeMemory?: ProposeMemory | undefined
   /** Author of the live event. */
   authorId: string
   /** Slack ts of the live event: context only lists inputs sent before it. */
@@ -115,21 +123,23 @@ async function answerText(
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
-  const result = await generateReply(deps.anthropic, withContext(deps, conv, prompt))
+  const result = await generateReply(
+    deps.anthropic,
+    withContext(deps, conv, prompt),
+    conv.proposeMemory,
+  )
   return result.ok ? result.text : null
 }
 
-/** Turn a triage outcome into the thread-reply text (null = post nothing). */
+/** Render an outcome handled by the read-only reply path. */
 async function replyFor(
   deps: MentionPipelineDeps,
-  outcome: TriageOutcome,
+  outcome: Exclude<TriageOutcome, { kind: 'bypass' }>,
   conv: Conversation,
   prompt: string,
-): Promise<string | null> {
+): Promise<string> {
   const botName = deps.config.slack.botName
   switch (outcome.kind) {
-    case 'bypass':
-      return null // deterministic command: handled elsewhere, triage does not reply
     case 'clarify':
       return presentClarification(botName)
     case 'sandbox-needed':
@@ -150,15 +160,15 @@ async function replyFor(
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-  threadTs: string,
+  conv: Conversation,
   prompt: string,
 ): Promise<boolean> {
   const ctx = {
-    channelId: event.channelId,
-    threadTs,
+    channelId: conv.channelId,
+    threadTs: conv.threadTs,
     repo: deps.config.channel.repo,
     registered: true,
+    proposeMemory: conv.proposeMemory,
   }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
@@ -168,6 +178,7 @@ async function routeCommand(
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
         inputs: deps.inputs,
         publisher: deps.publisher,
+        ...(deps.budget && { budget: deps.budget }),
         botName: deps.config.slack.botName,
         logger: deps.logger,
       },
@@ -183,6 +194,7 @@ async function routeCommand(
       {
         inputs: deps.inputs,
         publisher: deps.publisher,
+        ...(deps.budget && { budget: deps.budget }),
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
       },
       ctx,
@@ -190,18 +202,22 @@ async function routeCommand(
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
   }
   return true
 }
 
 /**
+ * The mention→triage→reply pipeline: bound-channel gate, input registration
+ * (dedup collapses a retry), model-based triage, then route to the existing
+ * answer, deferral or configured sandbox. Deterministic commands bypass triage.
  * A claimed refusal retry keeps the original decision across grant changes.
  * Only authorized mentions enter registration, command dispatch or triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
+  onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (!isActionableMention(event, deps.config.slack.botUserId)) return
@@ -218,12 +234,19 @@ export async function handleMention(
     eventTs: event.ts,
   })
   if (!isNew) return
-  deps.onRegistered?.(thread)
+  const reaction = Promise.resolve(onRegistered?.())
   deps.inputs.lease(event)
   if (event.hasAttachments === true) {
+    await reaction
     await deps.publisher.publishInThread({ ...thread, text: presentAttachmentsIgnored() })
   }
-  await processMention(deps, event, thread.threadTs)
+  try {
+    await processMention(deps, event, thread.threadTs, reaction)
+  } catch (error) {
+    if (!(error instanceof BudgetRefusal)) throw error
+    await reaction
+    await deps.publisher.publishInThread({ ...thread, text: presentBudgetBlock(error.block) })
+  }
   deps.inputs.consume(event)
   deps.inputs.complete(event)
 }
@@ -232,10 +255,20 @@ async function processMention(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
   threadTs: string,
+  reaction: Promise<void>,
 ): Promise<void> {
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
-  if (await routeCommand(deps, event, threadTs, prompt)) return
+  const source = { channelId: event.channelId, threadTs, authorId: event.userId }
+  const proposeMemory = event.userId ? deps.memory?.propose.bind(deps.memory, source) : undefined
+  const conv = {
+    ...event,
+    proposeMemory,
+    threadTs,
+    authorId: event.userId,
+    eventTs: event.ts,
+  }
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
+    await reaction
     deps.logger.info(
       { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
       'triage decision',
@@ -249,15 +282,48 @@ async function processMention(
     eventId: event.eventId,
   })
 
-  const conv = {
-    teamId: event.teamId,
-    channelId: event.channelId,
-    threadTs,
-    eventId: event.eventId,
-    authorId: event.userId,
-    eventTs: event.ts,
+  if (outcome.kind === 'bypass') {
+    await reaction
+    await routeCommand(deps, conv, prompt)
+    return
   }
+  if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
+    return runSandbox(
+      { ...deps, sandbox: deps.sandbox },
+      event,
+      { prompt, proposeMemory },
+      reaction,
+    )
+  }
+
   const text = await replyFor(deps, outcome, conv, prompt)
-  if (text === null) return
+  await reaction
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+}
+
+async function runSandbox(
+  { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
+  event: SlackMessageEvent,
+  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
+  reaction: Promise<void>,
+): Promise<void> {
+  try {
+    const opened = await openSandboxConversation(
+      sandbox,
+      {
+        channelId: event.channelId,
+        repo: config.channel.repo,
+        prompt,
+        ...(proposeMemory ? { proposeMemory } : {}),
+      },
+      { channelId: event.channelId, threadTs: replyThreadTs(event) },
+      reaction,
+    )
+    if (opened.ok) await opened.conversation.done
+  } catch (error) {
+    // The sandbox has already handled this input. Recovery must not start another run.
+    inputs.consume(event)
+    inputs.complete(event)
+    throw error
+  }
 }

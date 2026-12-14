@@ -1,7 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import { chmod, readdir, rm } from 'node:fs/promises'
+import { constants } from 'node:os'
 import { join } from 'node:path'
+import { createLogger, type Logger } from '@learnn/shared'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
 import type { MountResolver } from '../managed-agents/provider.js'
+import { modelCommand } from '../model-proxy/command.js'
+import type { ModelLease, RunGeneration, RunModelProxy } from '../model-proxy/run.js'
 import type {
   SandboxEvent,
   SandboxJob,
@@ -17,19 +22,24 @@ import { PiRpcAdapter } from './pi-rpc-adapter.js'
 /** Checks the repository out at the service-recorded commit; returns a per-job host dir the provider removes when the job ends. */
 export type PrepareWorkspace = (repo: string, commit: string) => Promise<string>
 
+type LeaseLogger = Pick<Logger, 'error'>
+
 export interface DockerPiProviderDeps {
   readonly lifecycle: DockerLifecycle
   /** Commit and skills are pinned by our service, never by the container. */
   readonly resolveMount: MountResolver
   readonly prepareWorkspace: PrepareWorkspace
   readonly image: string
-  /** Credential/model proxy sockets — the only way out of the container. */
+  readonly modelProxy: RunModelProxy
+  readonly logger?: LeaseLogger
+  /** Additional credential proxy socket mounts. */
   readonly sockets: readonly SocketMount[]
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
   readonly stopTimeoutMs?: number
 }
 
 interface JobState {
+  readonly closeLease: () => Promise<void>
   readonly containerId: string
   readonly dispose: () => Promise<void>
   readonly adapter: PiRpcAdapter
@@ -49,38 +59,41 @@ interface JobState {
  */
 export class DockerPiSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
+  private readonly logger: LeaseLogger
 
-  constructor(private readonly deps: DockerPiProviderDeps) {}
+  constructor(private readonly deps: DockerPiProviderDeps) {
+    this.logger = deps.logger ?? createLogger()
+  }
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
     const dispose = () => disposeWorkspace(workspaceDir)
+    let lease: ReturnType<typeof bindLease> | undefined
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
-      container = await this.deps.lifecycle.start({
-        image: this.deps.image,
-        workspaceDir,
-        sockets: this.deps.sockets,
-        command: [
-          'pi',
-          '--mode',
-          'rpc',
-          '--no-session',
-          '--no-skills',
-          ...mount.skills.flatMap(s => ['--skill', `/workspace/${s}`]),
-        ],
-      })
+      const modelLease = await this.deps.modelProxy.open()
+      lease = bindLease(modelLease, this.logger, request.run)
+      container = await this.deps.lifecycle.start(
+        {
+          image: this.deps.image,
+          workspaceDir,
+          sockets: [...this.deps.sockets, modelLease.socket],
+          command: modelCommand(modelLease, mount.skills),
+        },
+        lease.activate,
+      )
     } catch (e) {
+      await lease?.close()
       await dispose()
       throw e
     }
     const jobId = container.id
-    const adapter = new PiRpcAdapter(container.stdio)
     const state: JobState = {
+      closeLease: lease.close,
       containerId: container.id,
       dispose,
-      adapter,
+      adapter: new PiRpcAdapter(container.stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       status: undefined,
@@ -90,11 +103,10 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
     try {
       state.events.push({ type: 'started', jobId })
-      adapter.prompt(request.prompt)
+      state.adapter.prompt(request.prompt)
       state.events.push({ type: 'input-received', jobId, text: request.prompt })
     } catch (e) {
-      await this.deps.lifecycle.stop(container.id)
-      await dispose()
+      await this.reap(state)
       throw e
     }
     this.jobs.set(jobId, state)
@@ -117,6 +129,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const state = this.require(jobId)
     if (state.terminal || state.stopping) throw new Error(`job ${jobId} is not running`)
     state.stopping = true
+    void state.closeLease()
     try {
       state.adapter.abort()
     } catch {
@@ -181,7 +194,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     try {
       await this.deps.lifecycle.stop(state.containerId)
     } finally {
-      await state.dispose()
+      await Promise.all([state.closeLease(), state.dispose()])
     }
   }
 
@@ -189,6 +202,42 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const state = this.jobs.get(jobId)
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
+  }
+}
+
+function bindLease(
+  lease: ModelLease,
+  logger: LeaseLogger,
+  run: RunGeneration = { id: randomUUID(), generation: 1 },
+) {
+  let jobId: string | undefined
+  let closing: Promise<void> | undefined
+  async function close() {
+    try {
+      await lease.close()
+    } catch (error) {
+      // Messages, paths and custom error fields may contain credentials.
+      const code = error instanceof Error && 'code' in error ? error.code : undefined
+      const errorCode =
+        typeof code === 'string' && Object.hasOwn(constants.errno, code) ? code : 'UNKNOWN'
+      logger.error(
+        {
+          event: 'sandbox.model_lease.close.failed',
+          jobId,
+          runId: run.id,
+          generation: run.generation,
+          errorCode,
+        },
+        'model lease cleanup failed',
+      )
+    }
+  }
+  return {
+    activate(id: string) {
+      jobId = id
+      lease.activate(id, run)
+    },
+    close: () => (closing ??= close()),
   }
 }
 

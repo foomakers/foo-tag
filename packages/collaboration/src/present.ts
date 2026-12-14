@@ -80,6 +80,24 @@ export interface StatusView {
   readonly pending: number
   /** Connector availability, queue depth and blocks (omitted when none are tracked). */
   readonly connectors?: readonly ConnectorStatusView[]
+  /** Budget used/limits and active budget blocks, in micro-dollars; absent ⇒ not tracked. */
+  readonly budget?: BudgetView
+}
+
+export interface BudgetView {
+  readonly used: { readonly run: number; readonly job: number; readonly day: number }
+  readonly limits: { readonly run?: number; readonly job?: number; readonly day?: number }
+  readonly blocks: readonly { readonly scope: string; readonly reason: string }[]
+}
+
+const usd = (micro: number): string => `$${(Math.trunc(micro / 10_000) / 100).toFixed(2)}`
+
+const budgetLine = (label: string, used: number, limit: number | undefined): string =>
+  `${label} ${usd(used)}${limit === undefined ? '' : ` / ${usd(limit)}`}`
+
+/** Thread message for a placed `budget` block — distinct from other block types. */
+export function presentBudgetBlock(block: { readonly reason: string }): string {
+  return `:no_entry: Budget block: ${escapeMrkdwn(block.reason)}. The request was not sent to the model. Budget blocks clear at midnight (Europe/Rome).`
 }
 
 export interface ConnectorStatusView {
@@ -109,12 +127,19 @@ export function presentConnectorNotice(
 
 /** In-thread presentation of the conversation state (deterministic, no model). */
 export function presentStatus(view: StatusView): string {
+  const b = view.budget
+  const cost = b
+    ? [
+        `• Budget: ${budgetLine('run', b.used.run, b.limits.run)} · ${budgetLine('job', b.used.job, b.limits.job)} · ${budgetLine('day', b.used.day, b.limits.day)}`,
+        `• Budget blocks: ${b.blocks.length === 0 ? 'none' : b.blocks.map(x => `${escapeMrkdwn(x.scope)} (${escapeMrkdwn(x.reason)})`).join('; ')}`,
+      ]
+    : ['• Cost: not tracked yet (0)']
   return [
     'Conversation status:',
     `• Repository: \`${view.repo}\``,
     `• Channel: ${view.channelId}`,
     `• Pending inputs: ${view.pending}`,
-    '• Cost: not tracked yet (0)',
+    ...cost,
     ...(view.connectors ?? []).map(c => {
       const state =
         c.status === 'available'

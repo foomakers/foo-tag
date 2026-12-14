@@ -1,17 +1,31 @@
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider, StartJobRequest } from '@learnn/execution'
+import {
+  PromptDeliveryUnknownError,
+  ProviderConstructionError,
+  type SandboxProvider,
+  type SandboxResult,
+  type StartJobRequest,
+} from '@learnn/execution'
 import {
   CoalescedProgress,
+  presentBudgetBlock,
   presentSessionNotReady,
   presentSessionOpenFailed,
   presentStreamInterrupted,
   type ProgressSink,
   type ProgressTarget,
 } from '@learnn/collaboration'
+import type { BudgetBlock } from './budget/index.js'
 
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
-  readonly provider: SandboxProvider
+  readonly provider: SandboxProvider | ((channelId: string) => SandboxProvider)
+  readonly checkBudget?: (provider: SandboxProvider) => BudgetBlock | undefined
+  readonly publishCompleted?: (
+    result: SandboxResult,
+    target: ProgressTarget,
+    progress: CoalescedProgress,
+  ) => Promise<void>
   /** The one coalesced progress message the agent's output renders into. */
   readonly progress: ProgressSink
   readonly logger: Logger
@@ -34,8 +48,18 @@ export type OpenOutcome =
   | { readonly ok: true; readonly conversation: SandboxConversation }
   | { readonly ok: false; readonly notice: string }
 
-function detailOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function startupNotice(error: unknown): string {
+  if (error instanceof PromptDeliveryUnknownError) {
+    return "I couldn't confirm prompt delivery. The sandbox may still be running. Please avoid duplicate requests."
+  }
+  // Only service-owned messages are safe for the thread.
+  if (error instanceof ProviderConstructionError && error.provider === 'docker-pi') {
+    return presentSessionOpenFailed('docker-pi is unavailable')
+  }
+  if (error instanceof Error && error.message === 'Repository revision unavailable') {
+    return presentSessionOpenFailed('Repository revision unavailable')
+  }
+  return presentSessionOpenFailed('the sandbox is unavailable')
 }
 
 /**
@@ -44,31 +68,44 @@ function detailOf(error: unknown): string {
  * session's own stream (AC-4); a dropped/failed session gets a clear notice.
  */
 async function streamToProgress(
-  deps: SandboxConversationDeps,
+  deps: SandboxConversationDeps & { provider: SandboxProvider },
   jobId: string,
   progress: CoalescedProgress,
+  target: ProgressTarget,
 ): Promise<void> {
+  let output = ''
   for await (const event of deps.provider.events(jobId)) {
-    if (event.type === 'output') await progress.append(event.text)
+    if (event.type !== 'output' || event.text === '') continue
+    output += event.text
+    // Both Slack fields keep the tail when they truncate long previews.
+    await progress.replace(`${output}\n\nProvisional output.`)
   }
   const result = await deps.provider.result(jobId)
   if (result.status === 'failed') {
     deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())
+  } else if (result.status === 'stopped') {
+    await progress.note('Sandbox run stopped.')
+  } else if (deps.publishCompleted) {
+    await deps.publishCompleted(result, target, progress)
   }
 }
 
 async function sendMessage(
-  deps: SandboxConversationDeps,
+  provider: SandboxProvider,
   jobId: string,
   text: string,
 ): Promise<SendOutcome> {
   try {
-    await deps.provider.sendInput(jobId, text)
+    await provider.sendInput(jobId, text)
     return { ok: true }
   } catch {
     return { ok: false, notice: presentSessionNotReady() }
   }
+}
+
+function resolveProvider(source: SandboxConversationDeps['provider'], channelId: string) {
+  return typeof source === 'function' ? source(channelId) : source
 }
 
 /**
@@ -81,23 +118,68 @@ export async function openSandboxConversation(
   deps: SandboxConversationDeps,
   request: StartJobRequest,
   target: ProgressTarget,
+  beforeFeedback?: Promise<void>,
 ): Promise<OpenOutcome> {
   const progress = new CoalescedProgress(deps.progress, target)
-  try {
-    const job = await deps.provider.startJob(request)
-    const done = streamToProgress(deps, job.jobId, progress)
-    return {
-      ok: true,
-      conversation: {
-        jobId: job.jobId,
-        send: (text: string) => sendMessage(deps, job.jobId, text),
-        done,
-      },
-    }
-  } catch (error) {
-    const notice = presentSessionOpenFailed(detailOf(error))
-    deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
+  const notify = async (notice: string): Promise<OpenOutcome> => {
+    await beforeFeedback
     await progress.note(notice)
     return { ok: false, notice }
+  }
+  const openFailed = (reason: unknown) => {
+    deps.logger.error({ event: 'sandbox.open.failed', repo: request.repo }, 'sandbox open failed')
+    return notify(startupNotice(reason))
+  }
+  let provider: SandboxProvider
+  try {
+    provider = resolveProvider(deps.provider, request.channelId)
+  } catch (error) {
+    return openFailed(error)
+  }
+  const block = deps.checkBudget?.(provider)
+  if (block) return notify(presentBudgetBlock(block))
+  const [job, feedback] = await Promise.allSettled([
+    provider.startJob(request),
+    beforeFeedback?.then(() => progress.note('Starting sandbox session…')),
+  ])
+  if (job.status === 'rejected') {
+    if (feedback.status === 'rejected') throw feedback.reason
+    return openFailed(job.reason)
+  }
+  const { jobId } = job.value
+  const anchor = beforeFeedback && feedback.status === 'fulfilled' ? progress : undefined
+  const stopAfterFailure = async (error: unknown): Promise<never> => {
+    await stopAfterProgressFailure(provider, jobId, deps.logger, anchor)
+    throw error
+  }
+  if (feedback.status === 'rejected') return stopAfterFailure(feedback.reason)
+  const stream = streamToProgress({ ...deps, provider }, jobId, progress, target)
+  return {
+    ok: true,
+    conversation: {
+      jobId,
+      send: text => sendMessage(provider, jobId, text),
+      done: stream.catch(stopAfterFailure),
+    },
+  }
+}
+
+async function stopAfterProgressFailure(
+  provider: SandboxProvider,
+  jobId: string,
+  logger: Logger,
+  progress?: CoalescedProgress,
+): Promise<void> {
+  try {
+    await provider.stop(jobId)
+  } catch {
+    logger.error({ jobId }, 'could not stop sandbox after progress failure')
+  }
+  // Only attempt a terminal edit if the startup post succeeded. Never retry a post.
+  try {
+    // A rejected edit may have left an undelivered completion receipt in the buffer.
+    await progress?.replace('Sandbox progress was interrupted.')
+  } catch {
+    logger.warn({ jobId }, 'could not deliver progress interruption notice')
   }
 }
