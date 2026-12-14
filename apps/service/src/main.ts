@@ -6,6 +6,7 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
+import { selectBacklogApi } from './backlog-selection.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
@@ -23,7 +24,6 @@ import {
   withRetry,
   type ConnectorRead,
   type BacklogApi,
-  RestGitHubBacklogApi,
   WorkQueue,
   type RepoRef,
   type ConnectorNotice,
@@ -83,7 +83,7 @@ type Queued = Op & { thread?: Refs['thread'] } & Partial<Source>
 const GITHUB = 'github'
 
 /** Strict view of the raw API: a failed read throws (ConnectorError carries the HTTP status). */
-function strict(raw: RestGitHubBacklogApi): BacklogApi {
+function strict(raw: BacklogApi): BacklogApi {
   const check = <T>(r: ConnectorRead<T>): T => {
     if (r.ok) return r.value
     const m = /^HTTP (\d+)$/.exec(r.detail ?? '')
@@ -238,10 +238,6 @@ function sandboxFor(
 function jobWiring(db: Db, config: AppConfig, logger: Logger, publisher: () => SlackPublisher) {
   const { sandbox: shared, ...jobControl } = wireJobControl(config, logger, db, publisher)
   return { sandbox: sandboxFor(db, logger, shared), jobControl }
-}
-
-function githubBacklog({ github }: AppConfig) {
-  return new RestGitHubBacklogApi(github.token ? { token: github.token } : {})
 }
 
 function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
@@ -458,7 +454,7 @@ export async function main(
   const refs: Refs = {}
   const wiring = jobWiring(db, config, logger, () => slack.publisher)
   const { commands: shared, ...jobControl } = wiring.jobControl
-  const strictApi = strict(githubBacklog(config))
+  const strictApi = strict(selectBacklogApi(config))
   const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()

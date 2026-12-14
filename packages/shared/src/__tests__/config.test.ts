@@ -85,3 +85,28 @@ describe('loadConfig', () => {
     )
   })
 })
+
+describe('loadConfig tracker', () => {
+  it('leaves the tracker unset (GitHub) by default', () => {
+    expect(loadConfig(validEnv).tracker).toBeUndefined()
+  })
+
+  it('parses a Linear tracker with its token and team key', () => {
+    const config = loadConfig({
+      ...validEnv,
+      LEARNN_TAG_TRACKER: 'linear',
+      LINEAR_API_TOKEN: 'lin_1',
+      LINEAR_TEAM_KEY: 'ENG',
+    })
+    expect(config.tracker).toBe('linear')
+    expect(config.linear).toEqual({ token: 'lin_1', teamKey: 'ENG' })
+  })
+
+  it('requires the Linear token for a Linear tracker', () => {
+    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'linear' })).toThrow()
+  })
+
+  it('rejects an unknown tracker', () => {
+    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'jira' })).toThrow()
+  })
+})

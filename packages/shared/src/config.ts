@@ -17,42 +17,56 @@ const admissionBytes = z
   .union([z.number(), z.string().trim().min(1)])
   .pipe(z.coerce.number<string | number>().int().nonnegative())
 
-export const configSchema = z.object({
-  slack: z.object({
-    botToken: z.string().min(1),
-    appToken: z.string().min(1),
-    signingSecret: z.string().min(1),
-    /** The bot's Slack user id; a mention arrives as the markup `<@botUserId>`. */
-    botUserId: z.string().min(1),
-    /** Human-facing mention handle / display name, used in presentation. */
-    botName: z.string().min(1),
-  }),
-  anthropic: z.object({
-    apiKey: z.string().min(1),
-    model: z.string().min(1),
-  }),
-  /** The single channel bound to its repository for this story. */
-  channel: z.object({
-    channelId: z.string().min(1),
-    repo: z.string().min(1),
-    allowlist: seedIds,
-    admins: seedIds,
-  }),
-  /** GitHub PM-tool access; the token stays in the service environment. */
-  github: z.object({
-    token: z.string().min(1).optional(),
-  }),
-  dbPath: z.string().min(1),
-  /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
-  admission: z
-    .object({
-      minDiskBytes: admissionBytes.default(DEFAULT_MIN_DISK_BYTES),
-      minMemoryBytes: admissionBytes.default(DEFAULT_MIN_MEMORY_BYTES),
-    })
-    .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
-  /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
-  commandAllowlist: z.array(z.string()).default([]),
-})
+export const configSchema = z
+  .object({
+    slack: z.object({
+      botToken: z.string().min(1),
+      appToken: z.string().min(1),
+      signingSecret: z.string().min(1),
+      /** The bot's Slack user id; a mention arrives as the markup `<@botUserId>`. */
+      botUserId: z.string().min(1),
+      /** Human-facing mention handle / display name, used in presentation. */
+      botName: z.string().min(1),
+    }),
+    anthropic: z.object({
+      apiKey: z.string().min(1),
+      model: z.string().min(1),
+    }),
+    /** The single channel bound to its repository for this story. */
+    channel: z.object({
+      channelId: z.string().min(1),
+      repo: z.string().min(1),
+      allowlist: seedIds,
+      admins: seedIds,
+    }),
+    /** GitHub PM-tool access; the token stays in the service environment. */
+    github: z.object({
+      token: z.string().min(1).optional(),
+    }),
+    /** Issue tracker of the bound repository; unset means GitHub. */
+    tracker: z.enum(['github', 'linear']).optional(),
+    /** Linear read access; the token stays in the service environment. */
+    linear: z
+      .object({
+        token: z.string().min(1).optional(),
+        teamKey: z.string().min(1).optional(),
+      })
+      .optional(),
+    dbPath: z.string().min(1),
+    /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
+    admission: z
+      .object({
+        minDiskBytes: admissionBytes.default(DEFAULT_MIN_DISK_BYTES),
+        minMemoryBytes: admissionBytes.default(DEFAULT_MIN_MEMORY_BYTES),
+      })
+      .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
+    /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
+    commandAllowlist: z.array(z.string()).default([]),
+  })
+  .refine(config => config.tracker !== 'linear' || config.linear?.token !== undefined, {
+    message: 'LINEAR_API_TOKEN is required when the tracker is linear',
+    path: ['linear', 'token'],
+  })
 
 export type AppConfig = z.infer<typeof configSchema>
 
@@ -69,6 +83,9 @@ const ENV_KEYS = {
   allowlist: 'LEARNN_TAG_ALLOWLIST',
   admins: 'LEARNN_TAG_ADMINS',
   githubToken: 'GITHUB_TOKEN',
+  tracker: 'LEARNN_TAG_TRACKER',
+  linearToken: 'LINEAR_API_TOKEN',
+  linearTeamKey: 'LINEAR_TEAM_KEY',
   dbPath: 'DB_PATH',
   minDiskBytes: 'ADMISSION_MIN_DISK_BYTES',
   minMemoryBytes: 'ADMISSION_MIN_MEMORY_BYTES',
@@ -114,6 +131,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     github: {
       token: env[ENV_KEYS.githubToken],
     },
+    tracker: env[ENV_KEYS.tracker],
+    linear: { token: env[ENV_KEYS.linearToken], teamKey: env[ENV_KEYS.linearTeamKey] },
     dbPath: env[ENV_KEYS.dbPath],
     admission: {
       minDiskBytes: env[ENV_KEYS.minDiskBytes],
