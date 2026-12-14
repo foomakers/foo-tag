@@ -7,13 +7,7 @@ import {
   type Logger,
 } from '@learnn/shared'
 import { routedBacklogApi } from './backlog-selection.js'
-import {
-  resilient,
-  trackerFor,
-  type Connectors,
-  type Queued,
-  type Refs,
-} from './resilient.js'
+import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
@@ -579,6 +573,7 @@ export async function main(
   const wiring = jobWiring(config, logger, stores, () => slack.publisher)
   const { runtimeFor, ...jobControl } = wiring.jobControl
   const strictApi = strictBacklog(config)
+  const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
   const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
@@ -591,7 +586,7 @@ export async function main(
         ...scope(event),
         scope,
         memory,
-        backlog: backlogFor({ strictApi, connectors, refs, trackerOf: trackerFor(config) }, event, slack.publisher),
+        backlog: backlogFor(backlogDeps, event, slack.publisher),
         publisher: slack.publisher,
         lifecycle,
         ...jobControl,
