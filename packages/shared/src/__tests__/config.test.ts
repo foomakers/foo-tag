@@ -112,6 +112,19 @@ describe('loadConfig tracker', () => {
     ).toThrow(/LINEAR_TEAM_KEY/)
   })
 
+  it('follows a repo-declared Linear tracker with env unset: team key and token required', () => {
+    expect(() => loadConfig(validEnv, 'linear')).toThrow(/LINEAR_TEAM_KEY|LINEAR_API_TOKEN/)
+    const config = loadConfig({ ...validEnv, LINEAR_API_TOKEN: 'l', LINEAR_TEAM_KEY: 'ENG' }, 'linear')
+    expect(config.tracker).toBe('linear')
+  })
+
+  it('lets the repo declaration win over an unset env, and fails fast on a mismatch', () => {
+    expect(loadConfig(validEnv, 'github').tracker).toBe('github')
+    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'github' }, 'linear')).toThrow(
+      /LEARNN_TAG_TRACKER/,
+    )
+  })
+
   it('rejects an unknown tracker', () => {
     expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'jira' })).toThrow()
   })
