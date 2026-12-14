@@ -25,3 +25,12 @@ export {
   type ObjectStore,
   type S3Config,
 } from './save/storage.js'
+export type { ReplicaPoint, ReplicaPort } from './restore/port.js'
+export {
+  selectReplicaPoint,
+  readReplicaAgeMs,
+  restoreFromReplica,
+  type RestoreDeps,
+  type RestoreOutcome,
+} from './restore/replica.js'
+export { FakeReplica } from './restore/fakes.js'
