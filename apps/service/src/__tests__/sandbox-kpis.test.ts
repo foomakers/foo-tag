@@ -516,5 +516,5 @@ it('releases the waiting slot after a failed launch and checks queued grants aga
   hold.resolve()
   await Promise.all(jobs)
   expect(sessions).toHaveLength(4)
-  expect(replies.at(-1)?.text).toMatch(/accesso/i)
+  expect(replies.some(reply => /accesso/i.test(reply.text))).toBe(true)
 })

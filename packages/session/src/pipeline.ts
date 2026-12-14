@@ -700,6 +700,7 @@ function commandContext(
   const ctx: SkillCommandContext = {
     ...skillContext(deps, event.channelId, threadTs),
     teamId: event.teamId,
+    userId: event.userId,
     eventId: event.eventId,
     ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
@@ -757,14 +758,13 @@ async function deliver(
   if (consumed) deps.inputs.complete(event)
 }
 
-/** Runs queue for a sandbox slot; a status reply counts as an answered mention. */
+/** Skill runs take their slot from Admission's shared budget; a status reply counts as answered. */
 async function runCommand(
   deps: MentionPipelineDeps,
   event: SlackMessageEvent,
   kind: string,
   route: () => Promise<void>,
 ): Promise<void> {
-  if (kind === 'run') return inSandboxSlot(deps, event, route)
   await route()
   if (kind === 'status') deps.activity?.answered(event.eventId)
 }

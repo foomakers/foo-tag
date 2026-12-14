@@ -124,6 +124,9 @@ export class Admission<P> {
         deps.db.exec('DELETE FROM starting_jobs')
       })
       .immediate()
+    deps.tracker.onConversationFreed(() => {
+      if (!this.retry) this.drain()
+    })
     const gauge = deps.db.prepare(
       'INSERT OR REPLACE INTO admission_status (id, active_skills) VALUES (1, ?)',
     )
@@ -243,7 +246,7 @@ export class Admission<P> {
   }
 
   private hasSlot(): boolean {
-    return this.deps.tracker.counts().skill < this.cap
+    return this.deps.tracker.sandboxes() < this.cap
   }
 
   private hasResources(): boolean {

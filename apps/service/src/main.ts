@@ -6,7 +6,7 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
-import { MemoryProposals } from '@learnn/execution'
+import { MemoryProposals, RunTracker } from '@learnn/execution'
 import {
   SqliteAllowlistStore,
   SqliteInputStore,
@@ -279,11 +279,14 @@ function channelAllowlist(db: Db, { channel }: AppConfig): SqliteAllowlistStore 
   return allowlist
 }
 
-function pilotState(db: Db, logger: Logger) {
+function pilotState(db: Db, config: AppConfig, logger: Logger) {
+  const tracker = new RunTracker()
   return {
+    tracker,
+    allowlist: channelAllowlist(db, config),
     timings: new SessionTimings(db, Date.now, logger),
     activity: new PilotActivity(db, logger),
-    sandboxQueue: new SandboxQueue(),
+    sandboxQueue: new SandboxQueue(tracker),
   }
 }
 
@@ -293,8 +296,7 @@ function mentionBase(
   logger: Logger,
   extras: { connectors: Connectors } & ReturnType<typeof pilotState>,
 ) {
-  const allowlist = channelAllowlist(db, config)
-  return { config, allowlist, ...openThreadInputs(db), logger, ...extras }
+  return { config, ...openThreadInputs(db), logger, ...extras }
 }
 
 /** One backlog connector per mention; a replay credits and answers in the original thread. */
@@ -457,7 +459,7 @@ export async function main(
   const wiring = jobWiring(db, config, logger, () => slack.publisher)
   const { commands: shared, ...jobControl } = wiring.jobControl
   const strictApi = strict(githubBacklog(config))
-  const pilot = pilotState(db, logger)
+  const pilot = pilotState(db, config, logger)
   const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
   const dispatch: SlackTransportDeps['process'] = async (event, acknowledge) => {

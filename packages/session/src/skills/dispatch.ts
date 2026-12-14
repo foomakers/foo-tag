@@ -45,6 +45,9 @@ import {
   presentQueued,
   presentQueuedStarted,
   presentAtCapacity,
+  presentUnauthorized,
+  authorize,
+  type AllowlistStore,
 } from '@learnn/collaboration'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
@@ -57,6 +60,8 @@ export interface SkillGrants {
 export interface SkillRunInvocation {
   readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
+  /** The requester, rechecked against the allowlist when a queued job starts. */
+  readonly userId?: string
   readonly repo: string
   readonly skill: string
   readonly manifestPath?: string
@@ -103,6 +108,7 @@ export interface SkillCommandContext extends RunContext {
   readonly requestedMs?: number
   readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
+  readonly userId?: string
   readonly repo: string
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
   readonly registered?: boolean
@@ -155,6 +161,17 @@ interface SkillAdmissionDeps extends SkillRunner {
   readonly logger: Logger
   readonly channel: AppConfig['channel']
   readonly skills: SkillSet
+  /** When set, the requester is authorized again at dequeue; a store that cannot answer denies. */
+  readonly allowlist?: Pick<AllowlistStore, 'isAllowed'>
+}
+
+function stillAllowed(deps: SkillAdmissionDeps, job: SkillJob): boolean {
+  if (!deps.allowlist) return true
+  try {
+    return !!job.userId && authorize(deps.allowlist, job.channelId, job.userId)
+  } catch {
+    return false
+  }
 }
 
 function queuedRefusal(
@@ -162,6 +179,7 @@ function queuedRefusal(
   job: SkillJob,
 ): string | undefined {
   const { channel, skills } = deps
+  if (!stillAllowed(deps, job)) return presentUnauthorized()
   const skill = resolveRun(skills.runnable, job.skill)
   if (!skill || channel.channelId !== job.channelId || channel.repo !== job.repo) {
     return presentSkillUnavailable(job.skill)
@@ -349,6 +367,7 @@ function runRequest(
 ): SkillRunInvocation {
   return {
     channelId: ctx.channelId,
+    ...(ctx.userId && { userId: ctx.userId }),
     ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
     repo: ctx.repo,
     skill: skill.name,
@@ -385,9 +404,10 @@ async function submitSkillJob(
   ctx: SkillCommandContext,
   request: SkillRunInvocation,
 ): Promise<void> {
-  const { channelId, repo, skill, input, grants } = request
+  const { channelId, userId, repo, skill, input, grants } = request
   const job: SkillJob = {
     channelId,
+    ...(userId && { userId }),
     repo,
     skill,
     input,

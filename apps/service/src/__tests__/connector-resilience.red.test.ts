@@ -122,6 +122,7 @@ it('r1-1 restores before new mentions and shares all four slots with them', asyn
   const db = openTestDb()
   const job: SkillJob = {
     channelId: 'C1',
+    userId: 'U1',
     repo: 'o/r',
     skill: 'refine',
     threadTs: 'old',

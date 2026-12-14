@@ -1,3 +1,4 @@
+import type { AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
   AnthropicManagedAgentsSdk,
@@ -134,11 +135,13 @@ export async function startCommands(
     db: Db
     publisher: SlackPublisher
     logger: Logger
+    tracker?: RunTracker
+    allowlist?: Pick<AllowlistStore, 'isAllowed'>
   } & Pick<SkillCommandDeps, 'timings' | 'activity'>,
   runtime?: SkillRuntime,
 ) {
   const { config, db } = deps
-  const tracker = new RunTracker()
+  const tracker = deps.tracker ?? new RunTracker()
   // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
   if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
     const queued = readQueuedJobs(db, true)

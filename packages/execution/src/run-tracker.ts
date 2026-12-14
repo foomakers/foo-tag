@@ -1,5 +1,7 @@
 export type RunKind = 'skill' | 'coordinator'
 
+/** Sandbox runs share one budget: skill runs plus conversation sandboxes. */
+
 export interface RunCounts {
   readonly skill: number
   readonly coordinator: number
@@ -13,6 +15,9 @@ export interface RunCounts {
 export class RunTracker {
   private skill = 0
   private coordinator = 0
+  private conversation = 0
+  private readonly freed: (() => void)[] = []
+  private readonly conversationFreed: (() => void)[] = []
   private coordinatorTail?: Promise<void>
 
   private publishSkillCount?: (active: number) => void
@@ -34,11 +39,40 @@ export class RunTracker {
     }
   }
 
+  /** Notified after a skill or conversation sandbox slot is released. */
+  onSlotFreed(listener: () => void): void {
+    this.freed.push(listener)
+  }
+
+  /** Notified after a conversation sandbox slot is released (skill releases drain themselves). */
+  onConversationFreed(listener: () => void): void {
+    this.conversationFreed.push(listener)
+  }
+
+  /** Sandboxes in use, whatever started them. */
+  sandboxes(): number {
+    return this.skill + this.conversation
+  }
+
+  /** Take a conversation sandbox slot; the release is idempotent. */
+  beginConversation(): () => void {
+    this.conversation++
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.conversation--
+      for (const notify of this.conversationFreed) notify()
+      for (const notify of this.freed) notify()
+    }
+  }
+
   private change(kind: RunKind, delta: 1 | -1): void {
     if (kind === 'coordinator') this.coordinator += delta
     else {
       this.skill += delta
       this.syncSkillCount()
+      if (delta < 0) for (const notify of this.freed) notify()
     }
   }
 
