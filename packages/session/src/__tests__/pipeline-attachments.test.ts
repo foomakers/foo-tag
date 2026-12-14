@@ -22,6 +22,7 @@ function makeDeps(
   const backlog = new FakeGitHubBacklogApi({ issues })
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic,
     publisher,

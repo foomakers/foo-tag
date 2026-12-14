@@ -17,6 +17,13 @@ export const MIGRATIONS: readonly string[] = [
      received_at TEXT NOT NULL DEFAULT (datetime('now')),
      UNIQUE (team_id, channel_id, event_id)
    )`,
+  `CREATE TABLE IF NOT EXISTS pending_refusals (
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     event_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     PRIMARY KEY (team_id, channel_id, event_id)
+   )`,
   `CREATE TABLE IF NOT EXISTS inputs (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      team_id TEXT NOT NULL,
@@ -58,6 +65,11 @@ export const MIGRATIONS: readonly string[] = [
 
 export function runMigrations(db: Db): void {
   for (const statement of MIGRATIONS) db.exec(statement)
+}
+
+/** Open the running service's database for writes without creating or migrating it. */
+export function openExistingDb(path: string): Db {
+  return new Database(path, { fileMustExist: true })
 }
 
 /** Open a SQLite database in WAL mode with the schema applied. */

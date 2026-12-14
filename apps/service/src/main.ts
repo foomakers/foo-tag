@@ -6,9 +6,14 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
+import { MemoryProposals } from '@learnn/execution'
 import {
+  SqliteAllowlistStore,
   SqliteInputStore,
   SqlitePendingInputs,
+  runAllowlistMigration,
+  renderMemoryProposal,
+  SqlitePublishLedger,
   presentConnectorNotice,
 } from '@learnn/collaboration'
 import {
@@ -169,6 +174,10 @@ function notifier(refs: Refs) {
   }
 }
 
+function githubBacklog({ github }: AppConfig) {
+  return new RestGitHubBacklogApi(github.token ? { token: github.token } : {})
+}
+
 function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   const budget = createBudget({ db })
   return (event: SlackMessageEvent, threadTs: string) => {
@@ -184,6 +193,16 @@ function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
     }
   }
 }
+
+function channelAllowlist(db: Db, { channel }: AppConfig): SqliteAllowlistStore {
+  runAllowlistMigration(db)
+  const allowlist = new SqliteAllowlistStore(db)
+  allowlist.seedFromConfig(channel)
+  return allowlist
+}
+
+const memoryProposals = (db: Db, publisher: SlackPublisher) =>
+  new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
 
 /**
  * Thread `stop`/`resume` and skills share one provider, so a stop reaches the session a later
@@ -245,15 +264,15 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
+  const allowlist = channelAllowlist(db, config)
   const rawEvents = new SqliteRawEventStore(db)
   const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
   const refs: Refs = {}
-  const github = config.github.token ? { token: config.github.token } : {}
-  const strictApi = strict(new RestGitHubBacklogApi(github))
   const { sandbox, ...jobControl } = wireJobControl(config, logger, db)
+  const strictApi = strict(githubBacklog(config))
   const publishCompleted = publishCompletedRun(db)
-  const mentionDeps = { config, inputs: new SqliteInputStore(db), logger, connectors }
+  const mentionDeps = { config, allowlist, inputs: new SqliteInputStore(db), logger, connectors }
   const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
     // A concurrent mention can change the recovery target while we wait for Slack.
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
@@ -263,6 +282,7 @@ export async function main(): Promise<void> {
       {
         ...mentionDeps,
         ...client,
+        memory,
         backlog: resilient({ strictApi, connectors, refs: target, notify: notifier(target) }),
         publisher: slack.publisher,
         ...jobControl,
@@ -275,8 +295,8 @@ export async function main(): Promise<void> {
       },
     )
   }
-
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch })
+  const memory = memoryProposals(db, slack.publisher)
   refs.publisher = slack.publisher
   scheduleRecovery({
     connectors,

@@ -35,6 +35,7 @@ function setup(blocks: JobState['blocks'] = []) {
   ])
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     logger: createLogger('silent'),
     anthropic: new FakeAnthropicClient(),

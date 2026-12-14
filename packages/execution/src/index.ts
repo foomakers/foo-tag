@@ -133,6 +133,12 @@ export {
   splitLines,
   type DockerExec,
 } from './docker-pi/node-docker-runtime.js'
+export {
+  MemoryProposals,
+  memoryTool,
+  type ProposeMemory,
+  type ProposalSource,
+} from './propose-memory.js'
 
 export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
 export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'

@@ -1,6 +1,8 @@
+import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
+  authorize,
   isBoundChannel,
   ingestThreadMessage,
   parseSkillCommand,
@@ -22,6 +24,8 @@ import {
   presentAttachmentsIgnored,
   presentSkillList,
   presentSkillUnavailable,
+  presentUnauthorized,
+  type AllowlistStore,
   type InputStore,
   type PendingInputs,
   type ThreadCommand,
@@ -29,7 +33,8 @@ import {
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
 import {
-  isNote,
+  isActionableMention,
+  publishRefusal,
   replyThreadTs,
   stripMention,
   type SlackMessageEvent,
@@ -61,6 +66,8 @@ export interface JobStore {
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  allowlist: Pick<AllowlistStore, 'isAllowed'>
+  memory?: MemoryProposals
   inputs: InputStore
   pending?: PendingInputs
   anthropic: AnthropicClient
@@ -258,6 +265,7 @@ interface Conversation {
   channelId: string
   threadTs: string
   eventId: string
+  proposeMemory?: ProposeMemory | undefined
   /** Author of the live event. */
   authorId: string
   /** Slack ts of the live event: context only lists inputs sent before it. */
@@ -298,7 +306,11 @@ async function answerText(
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
-  const result = await generateReply(deps.anthropic, withContext(deps, conv, prompt))
+  const result = await generateReply(
+    deps.anthropic,
+    withContext(deps, conv, prompt),
+    conv.proposeMemory,
+  )
   return result.ok ? result.text : null
 }
 
@@ -343,11 +355,13 @@ function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: st
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-  threadTs: string,
+  conv: Conversation,
   prompt: string,
 ): Promise<boolean> {
-  const ctx = skillContext(deps, event.channelId, threadTs)
+  const ctx = {
+    ...skillContext(deps, conv.channelId, conv.threadTs),
+    proposeMemory: conv.proposeMemory,
+  }
   if (deps.commands !== undefined) {
     return handleSkillCommand(
       {
@@ -380,7 +394,7 @@ async function routeCommand(
   } else {
     const text =
       command.kind === 'list' ? presentSkillList([]) : presentSkillUnavailable(command.skill)
-    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs, text })
+    await deps.publisher.publishInThread({ channelId: ctx.channelId, threadTs: ctx.threadTs, text })
   }
   return true
 }
@@ -408,6 +422,8 @@ function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string)
  * (dedup collapses a retry), model-based triage, then route to the existing
  * answer, deferral or configured sandbox. Deterministic commands bypass triage.
  * Thread controls are handled separately from inputs that enter conversation history.
+ * A claimed refusal retry keeps the original decision across grant changes.
+ * Only authorized mentions enter registration, command dispatch or triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -415,16 +431,16 @@ export async function handleMention(
   onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
-  if (isNote(event.text, deps.config.slack.botUserId)) return
+  if (!isActionableMention(event, deps.config.slack.botUserId)) return
   const threadTs = replyThreadTs(event)
+  const thread = { channelId: event.channelId, threadTs }
+  if (event.retryRefusal || !authorize(deps.allowlist, event.channelId, event.userId)) {
+    return publishRefusal(deps.publisher, { ...thread, text: presentUnauthorized() })
+  }
   const prompt = stripMention(event.text, deps.config.slack.botUserId)
   const { command, queue, requiresAuth } = inputRoute(deps, threadTs, prompt)
   if (requiresAuth && !authorized(deps, event.userId)) {
-    return deps.publisher.publishInThread({
-      channelId: event.channelId,
-      threadTs,
-      text: presentUnauthorizedCommand(),
-    })
+    return publishRefusal(deps.publisher, { ...thread, text: presentUnauthorizedCommand() })
   }
   if (command) {
     await onRegistered?.()
@@ -453,11 +469,11 @@ async function registerMention(
   { prompt, queue, onRegistered }: Registration,
 ): Promise<void> {
   const { threadTs } = event
+  const thread = { channelId: event.channelId, threadTs }
   const { isNew } = deps.inputs.register({
+    ...thread,
     teamId: event.teamId,
-    channelId: event.channelId,
     eventId: event.eventId,
-    threadTs,
     text: event.text,
     authorId: event.userId,
     eventTs: event.ts,
@@ -468,11 +484,7 @@ async function registerMention(
   const notice =
     event.hasAttachments === true &&
     reaction.then(() =>
-      deps.publisher.publishInThread({
-        channelId: event.channelId,
-        threadTs,
-        text: presentAttachmentsIgnored(),
-      }),
+      deps.publisher.publishInThread({ ...thread, text: presentAttachmentsIgnored() }),
     )
   if (queue) {
     await Promise.all([notice, queueMention(deps, event, prompt, queue)])
@@ -489,16 +501,13 @@ function completeMention(inputs: InputStore, event: SlackMessageEvent): void {
 
 async function answerMention(deps: MentionPipelineDeps, mention: Mention): Promise<void> {
   const { event, threadTs, reaction } = mention
+  const thread = { channelId: event.channelId, threadTs }
   try {
     await processMention(deps, mention)
   } catch (error) {
     if (!(error instanceof BudgetRefusal)) throw error
     await reaction
-    await deps.publisher.publishInThread({
-      channelId: event.channelId,
-      threadTs,
-      text: presentBudgetBlock(error.block),
-    })
+    await deps.publisher.publishInThread({ ...thread, text: presentBudgetBlock(error.block) })
   }
 }
 
@@ -532,11 +541,19 @@ function queueMention(
   )
 }
 
+function conversationOf(deps: MentionPipelineDeps, event: SlackMessageEvent, threadTs: string) {
+  const source = { channelId: event.channelId, threadTs, authorId: event.userId }
+  const proposeMemory = event.userId ? deps.memory?.propose.bind(deps.memory, source) : undefined
+  return { ...event, proposeMemory, threadTs, authorId: event.userId, eventTs: event.ts }
+}
+
 async function processMention(deps: MentionPipelineDeps, mention: Mention): Promise<void> {
   const { event, threadTs, prompt, reaction } = mention
+  const conv = conversationOf(deps, event, threadTs)
+  const { proposeMemory } = conv
   if (parseSkillCommand(prompt) !== null) {
     await reaction
-    if (await routeCommand(deps, event, threadTs, prompt)) return
+    if (await routeCommand(deps, conv, prompt)) return
   }
   if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt)) {
     await reaction
@@ -555,19 +572,18 @@ async function processMention(deps: MentionPipelineDeps, mention: Mention): Prom
 
   if (outcome.kind === 'bypass') {
     await reaction
-    await routeCommand(deps, event, threadTs, prompt)
+    await routeCommand(deps, conv, prompt)
     return
   }
   if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId) {
-    return runSandbox({ ...deps, sandbox: deps.sandbox }, event, prompt, reaction)
+    return runSandbox(
+      { ...deps, sandbox: deps.sandbox },
+      event,
+      { prompt, proposeMemory },
+      reaction,
+    )
   }
 
-  const conv = {
-    ...event,
-    threadTs,
-    authorId: event.userId,
-    eventTs: event.ts,
-  }
   const text = await replyFor(deps, outcome, conv, prompt)
   await reaction
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
@@ -576,13 +592,18 @@ async function processMention(deps: MentionPipelineDeps, mention: Mention): Prom
 async function runSandbox(
   { sandbox, inputs, config }: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
   event: SlackMessageEvent,
-  prompt: string,
+  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
   reaction: Promise<void>,
 ): Promise<void> {
   try {
     const opened = await openSandboxConversation(
       sandbox,
-      { channelId: event.channelId, repo: config.channel.repo, prompt },
+      {
+        channelId: event.channelId,
+        repo: config.channel.repo,
+        prompt,
+        ...(proposeMemory ? { proposeMemory } : {}),
+      },
       { channelId: event.channelId, threadTs: replyThreadTs(event) },
       reaction,
     )

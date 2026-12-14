@@ -7,7 +7,8 @@ import { recordingLogger } from '@learnn/session/test-utils'
 import { expectProgressBody } from './progress-body.js'
 
 const db = openTestDb()
-const config = makeTestConfig()
+const base = makeTestConfig()
+const config = makeTestConfig({ channel: { ...base.channel, allowlist: ['U1'] } })
 const channel = config.channel.channelId
 const mention = { channel, user: 'U1', ts: '2.1', thread_ts: '1.1', text: '<@U_BOT> edit docs' }
 const body = { team_id: 'T1', event_id: 'E1' }
@@ -42,7 +43,9 @@ beforeAll(async () => {
   // Load the Slack and session entry points through Vitest so Bolt uses the fake App.
   const require = createRequire(import.meta.url)
   const bolt = createRequire(require.resolve('@learnn/slack')).resolve('@slack/bolt')
+  const { webApi } = await vi.importActual<{ webApi: unknown }>(bolt)
   vi.doMock(bolt, () => ({
+    webApi,
     App: class {
       client = { reactions: { add: react }, chat: { postMessage: post, update: edit } }
       event(name: string, handler: typeof receive) {
@@ -180,6 +183,17 @@ it('registers before reacting, starts one configured conversation, and publishes
   )
   expectPublication(writes, true)
   for (const field of writes[3]!.fields) expect(field).toBe('first tail\n\nRun complete.')
+})
+
+it('offers propose_memory to the managed agent started from a mention', async () => {
+  await deliver()
+  expect(open).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      agent: expect.objectContaining({
+        tools: [expect.objectContaining({ type: 'custom', name: 'propose_memory' })],
+      }),
+    }),
+  )
 })
 
 it('rejects unbound, bot, note, anonymous and already registered mentions before feedback', async () => {

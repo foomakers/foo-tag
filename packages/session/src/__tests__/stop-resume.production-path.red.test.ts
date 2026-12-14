@@ -105,6 +105,7 @@ function setup(execution: InMemoryRunCapabilityStore = new InMemoryRunCapability
   const producer: ProducerDeps = { provider, progress: new NullSink(), logger, jobs, execution }
   const pipeline: StopDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),
     publisher,

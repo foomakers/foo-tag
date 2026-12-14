@@ -6,6 +6,7 @@ import type {
   SandboxResult,
   StartJobRequest,
 } from '../sandbox-provider.js'
+import { memoryTool, type ProposeMemory } from '../propose-memory.js'
 import {
   InputDeliveryUnknownError,
   PromptDeliveryUnknownError,
@@ -67,7 +68,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
     const definition: SessionDefinition = {
-      agent: { prompt: request.prompt, skills: mount.skills },
+      agent: {
+        prompt: request.prompt,
+        skills: mount.skills,
+        ...(request.proposeMemory ? { tools: [{ type: 'custom', ...memoryTool }] } : {}),
+      },
       environment: { repo: request.repo, commit: mount.commit },
     }
     const session = await this.deps.sdk.openSession(definition)
@@ -95,7 +100,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       terminal: false,
     }
     this.jobs.set(session.sessionId, state)
-    void this.pump(session.sessionId, state, events)
+    void this.pump(session.sessionId, state, events, request.proposeMemory)
     return { jobId: session.sessionId }
   }
 
@@ -145,11 +150,24 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     jobId: string,
     state: JobState,
     events: AsyncIterable<ManagedAgentsEvent>,
+    propose?: ProposeMemory,
   ): Promise<void> {
     try {
       for await (const event of events) {
         if (state.terminal) break
-        this.translate(jobId, state, event)
+        if (event.type === 'memory-proposal') {
+          if (!propose) throw new Error('Memory tool is unavailable for this job')
+          let receipt
+          try {
+            receipt = await propose(event.input)
+          } catch (error) {
+            await this.deps.sdk.sendToolResult(jobId, event.id, 'Slack publication failed.', true)
+            throw error
+          }
+          await this.deps.sdk.sendToolResult(jobId, event.id, receipt)
+        } else {
+          this.translate(jobId, state, event)
+        }
         if (state.terminal) break
       }
     } catch {
@@ -162,7 +180,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     }
   }
 
-  private translate(jobId: string, state: JobState, event: ManagedAgentsEvent): void {
+  private translate(
+    jobId: string,
+    state: JobState,
+    event: Exclude<ManagedAgentsEvent, { type: 'memory-proposal' }>,
+  ): void {
     switch (event.type) {
       case 'started':
         return state.events.push({ type: 'started', jobId })

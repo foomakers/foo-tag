@@ -75,6 +75,7 @@ function makeDeps(jobs: FakeJobStore): {
   ])
   const deps: StopResumeDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),
     publisher,

@@ -106,6 +106,7 @@ function setupWith<P extends InMemoryFakeSandboxProvider>(provider: P) {
   }
   const pipeline: MentionPipelineDeps = {
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),
     publisher,

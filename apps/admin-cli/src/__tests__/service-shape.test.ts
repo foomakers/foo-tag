@@ -2,8 +2,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { openDb } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { openDb, openExistingDb, tableColumns } from '@learnn/shared'
+import { runAllowlistMigration, SqliteInputStore } from '@learnn/collaboration'
 import { run } from '../index.js'
 import type { Deps, Fetch } from '../probes.js'
 
@@ -27,10 +27,11 @@ const envFor = (dbPath: string): NodeJS.ProcessEnv => ({
 })
 const deps = (dbPath: string): Deps => ({ env: envFor(dbPath), fetch: okFetch })
 
-/** DB exactly as apps/service/src/main.ts creates it: openDb + SqliteInputStore. */
+/** Apply the same migrations as apps/service/src/main.ts. */
 const serviceDb = (name = 'svc.db', mutate?: (db: ReturnType<typeof openDb>) => void): string => {
   const path = join(dir(), name)
   const db = openDb(path)
+  runAllowlistMigration(db)
   new SqliteInputStore(db)
   mutate?.(db)
   db.close()
@@ -43,6 +44,23 @@ describe('doctor migrations vs the service composition root (r0-1)', () => {
     expect(r.output).toContain('PASS migrations: current')
     expect(r.code).toBe(0)
   })
+  it.each(['allowlist', 'allowlist_seeds'])(
+    'reports missing %s without creating it and passes after migration',
+    async table => {
+      const path = serviceDb('stale.db', db => db.exec(`DROP TABLE ${table}`))
+      const stale = await run(['doctor'], deps(path))
+      expect(stale.code).toBe(1)
+      expect(stale.output).toContain(`FAIL migrations: stale schema, missing tables: ${table};`)
+
+      const db = openExistingDb(path)
+      expect(tableColumns(db, table)).toEqual([])
+      runAllowlistMigration(db)
+      db.close()
+      const migrated = await run(['doctor'], deps(path))
+      expect(migrated.code).toBe(0)
+      expect(migrated.output).toContain('PASS migrations: current')
+    },
+  )
   it('W-r0-1b: inputs without the service-applied processed column is stale', async () => {
     const path = join(dir(), 'old.db')
     const db = openDb(path)

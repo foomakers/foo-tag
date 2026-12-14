@@ -10,7 +10,7 @@ import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '
 import { previousQueueId, queueKey } from '../next-run-input.js'
 import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
 import type { Logger } from '@learnn/shared'
-import type { SandboxProvider } from '@learnn/execution'
+import type { SandboxProvider, ProposeMemory } from '@learnn/execution'
 import type { Skill, SkillSet } from '@learnn/execution'
 import type { SlackPublisher } from '@learnn/slack'
 import {
@@ -40,6 +40,7 @@ export interface SkillGrants {
 
 /** A request to run a resolved skill. */
 export interface SkillRunInvocation {
+  readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
   readonly repo: string
   readonly skill: string
@@ -63,6 +64,7 @@ export interface SkillExecutor {
 }
 
 export interface SkillCommandContext extends RunContext {
+  readonly proposeMemory?: ProposeMemory | undefined
   readonly channelId: string
   readonly repo: string
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
@@ -163,6 +165,7 @@ async function runSkill(
   const result = await deps.executor.run(
     {
       channelId: ctx.channelId,
+      ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
       repo: ctx.repo,
       skill: skill.name,
       input,
@@ -330,6 +333,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
         channelId: invocation.channelId,
         repo: invocation.repo,
         prompt: this.buildPrompt(invocation),
+        ...(invocation.proposeMemory ? { proposeMemory: invocation.proposeMemory } : {}),
       },
       context,
       { grants, input: invocation.input },

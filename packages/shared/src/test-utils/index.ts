@@ -17,7 +17,12 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       botName: 'learnn-tag',
     },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
-    channel: { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag' },
+    channel: {
+      channelId: 'C_LEARNN_TAG',
+      repo: 'learnn-com/learnn-tag',
+      allowlist: [],
+      admins: [],
+    },
     github: { token: 'ghp-test' },
     dbPath: ':memory:',
     commandAllowlist: [],

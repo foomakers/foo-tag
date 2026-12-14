@@ -1,5 +1,11 @@
 import { z } from 'zod'
 
+export const slackUserIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[UW][A-Z0-9]+$/)
+const seedIds = z.array(slackUserIdSchema).default([])
+
 /**
  * Validated application configuration. Bot identity (name and mention handle) and
  * the channel binding are configuration — nothing hard-codes a name (PRD rule 10).
@@ -22,6 +28,8 @@ export const configSchema = z.object({
   channel: z.object({
     channelId: z.string().min(1),
     repo: z.string().min(1),
+    allowlist: seedIds,
+    admins: seedIds,
   }),
   /** GitHub PM-tool access; the token stays in the service environment. */
   github: z.object({
@@ -44,6 +52,8 @@ const ENV_KEYS = {
   anthropicModel: 'ANTHROPIC_MODEL',
   channelId: 'LEARNN_TAG_CHANNEL_ID',
   repo: 'LEARNN_TAG_REPO',
+  allowlist: 'LEARNN_TAG_ALLOWLIST',
+  admins: 'LEARNN_TAG_ADMINS',
   githubToken: 'GITHUB_TOKEN',
   dbPath: 'DB_PATH',
   commandAllowlist: 'COMMAND_ALLOWLIST',
@@ -56,6 +66,10 @@ function parseList(value: string | undefined): string[] {
     .split(',')
     .map(entry => entry.trim())
     .filter(entry => entry.length > 0)
+}
+
+function splitIds(value: string | undefined): string[] | undefined {
+  return value?.trim() ? value.split(',') : undefined
 }
 
 /**
@@ -78,6 +92,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     channel: {
       channelId: env[ENV_KEYS.channelId],
       repo: env[ENV_KEYS.repo],
+      allowlist: splitIds(env[ENV_KEYS.allowlist]),
+      admins: splitIds(env[ENV_KEYS.admins]),
     },
     github: {
       token: env[ENV_KEYS.githubToken],
