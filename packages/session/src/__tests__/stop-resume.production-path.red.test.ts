@@ -802,12 +802,12 @@ it('r10-25 does not resend an accepted input after a restart lost the reservatio
   await conversation.done
   await say(pipeline, thread, '<@U_BOT> resume')
 
-  writer.exec('BEGIN IMMEDIATE')
   const send = provider.sendInput.bind(provider)
   let second = ''
   provider.sendInput = async (id, text) => {
     await send(id, text)
     second = id
+    writer.exec('BEGIN IMMEDIATE')
   }
   await conversation.send('next')
   writer.exec('ROLLBACK')

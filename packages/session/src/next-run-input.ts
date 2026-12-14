@@ -1,4 +1,5 @@
 import type { PendingInputs } from '@learnn/collaboration'
+import { InputDeliveryUnknownError } from '@learnn/execution'
 import type { RunContext } from './sandbox-run.js'
 import type { JobState } from './stop-resume.js'
 
@@ -11,6 +12,11 @@ export const previousQueueId = (job: JobState | null | undefined) =>
 interface RunInput {
   id?: number
   text: string
+  /** The provider may already hold it: never send it again. */
+  inDoubt?(): boolean
+  begin?(): void
+  release?(): void
+  accept?(): void
   acknowledge?(): void
 }
 
@@ -45,6 +51,48 @@ export function inputsForRun(ctx: RunContext, channelId: string, initial?: strin
 // Durable rows have stable IDs. Only the head of a thread's in-memory FIFO can be sent.
 const sending = new WeakMap<object, Map<number | string, Promise<boolean>>>()
 
+function skipInDoubt(input: RunInput): boolean {
+  input.acknowledge?.()
+  return true
+}
+
+/** Persist the attempt first. Only a confirmed rejection releases the row for a retry. */
+async function attempt(input: RunInput, send: () => Promise<boolean>): Promise<boolean> {
+  // A failed bookkeeping write must not hide the provider's answer: an unreleased claim only
+  // makes the row in-doubt, and an unrecorded acceptance is covered by the acknowledgement retry.
+  const quiet = (write?: () => void) => {
+    try {
+      write?.()
+    } catch {
+      // Retried through the acknowledgement or resolved as in-doubt.
+    }
+  }
+  try {
+    input.begin?.()
+    const sent = await send()
+    quiet(sent ? input.accept?.bind(input) : input.release?.bind(input))
+    return sent
+  } catch (error) {
+    if (!(error instanceof InputDeliveryUnknownError)) quiet(input.release?.bind(input))
+    return false
+  }
+}
+
+/** First send of a row: at most once, so an unresolved earlier attempt is never repeated. */
+async function firstAttempt(
+  rows: Map<number | string, Promise<boolean>>,
+  key: number | string,
+  input: RunInput,
+  send: () => Promise<boolean>,
+): Promise<boolean> {
+  if (input.inDoubt?.()) return skipInDoubt(input)
+  const delivery = attempt(input, send)
+  rows.set(key, delivery)
+  if (await delivery) return true
+  rows.delete(key)
+  return false
+}
+
 /** A replacement run waits for the previous send. A rejection releases the row for retry. */
 export async function deliverInput(
   ctx: RunContext,
@@ -60,14 +108,7 @@ export async function deliverInput(
   if (previous) {
     if (!(await previous)) return deliverInput(ctx, input, send)
     if (rows.get(key) !== previous) return true
-  } else {
-    const delivery = send().catch(() => false)
-    rows.set(key, delivery)
-    if (!(await delivery)) {
-      rows.delete(key)
-      return false
-    }
-  }
+  } else if (!(await firstAttempt(rows, key, input, send))) return false
   // A failed delete leaves the accepted send reserved. Retry only the acknowledgement.
   input.acknowledge()
   rows.delete(key)

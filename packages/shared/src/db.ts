@@ -34,6 +34,11 @@ export const MIGRATIONS: readonly string[] = [
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
   'CREATE INDEX IF NOT EXISTS pending_inputs_job ON pending_inputs (job_id, seq)',
+  // A row is `sending` from before the provider call; `accepted` once the provider answered.
+  `CREATE TABLE IF NOT EXISTS pending_deliveries (
+     seq INTEGER PRIMARY KEY,
+     state TEXT NOT NULL CHECK (state IN ('sending', 'accepted'))
+   )`,
   // Connector availability + durable queue. Same DDL as @learnn/connectors' CONNECTOR_MIGRATIONS
   // (shared cannot import connectors); idempotent, so both may run.
   `CREATE TABLE IF NOT EXISTS connector_state (

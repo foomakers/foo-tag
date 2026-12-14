@@ -8,7 +8,7 @@ export {
   type ConversationKey,
 } from './input.js'
 export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
-export { SqlitePendingInputs, type PendingInputs } from './pending-input.js'
+export { SqlitePendingInputs, type PendingInputs, type DeliveryRow } from './pending-input.js'
 export {
   ingestThreadMessage,
   presentInputQueued,

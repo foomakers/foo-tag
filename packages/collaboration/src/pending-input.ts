@@ -13,11 +13,23 @@ export interface PendingInputs {
   clearPending(jobId: string): void
   /** List then clear in one transaction: nothing is lost or consumed twice. */
   takePending(jobId: string): string[]
-  /** Snapshot for remote delivery. Remove each row only after the provider accepts it. */
-  forDelivery(
-    jobId: string,
-    previousId?: string,
-  ): { id: number; text: string; acknowledge(): void }[]
+  /**
+   * Snapshot for remote delivery. Call `begin` before the provider call, then `release` on a
+   * confirmed rejection or `accept` + `acknowledge` once it answers. A row whose attempt never
+   * resolved is `inDoubt`: it may have been delivered, so it is never sent again.
+   */
+  forDelivery(jobId: string, previousId?: string): DeliveryRow[]
+}
+
+export interface DeliveryRow {
+  id: number
+  text: string
+  /** An earlier attempt never resolved. Read fresh: a release or acceptance changes it. */
+  inDoubt(): boolean
+  begin(): void
+  release(): void
+  accept(): void
+  acknowledge(): void
 }
 
 /** Durable SQLite-backed {@link PendingInputs}; order is the autoincrement `seq`. */
@@ -61,16 +73,53 @@ export class SqlitePendingInputs implements PendingInputs {
         .prepare('UPDATE pending_inputs SET job_id = ? WHERE job_id = ?')
         .run(jobId, previousId)
     }
+    this.dropAccepted(jobId)
     const rows = this.db
-      .prepare('SELECT seq, text FROM pending_inputs WHERE job_id = ? ORDER BY seq')
+      .prepare(
+        `SELECT p.seq, p.text FROM pending_inputs p
+         WHERE p.job_id = ? ORDER BY p.seq`,
+      )
       .all(jobId) as { seq: number; text: string }[]
-    const remove = this.db.prepare('DELETE FROM pending_inputs WHERE job_id = ? AND seq = ?')
+    const run = (sql: string, seq: number) => this.db.prepare(sql).run(seq)
     return rows.map(({ seq, text }) => ({
       id: seq,
       text,
+      inDoubt: () => {
+        const row = this.db.prepare('SELECT state FROM pending_deliveries WHERE seq = ?').get(seq)
+        return (row as { state: string } | undefined)?.state === 'sending'
+      },
+      begin: () => {
+        run("INSERT OR REPLACE INTO pending_deliveries (seq, state) VALUES (?, 'sending')", seq)
+      },
+      release: () => {
+        run('DELETE FROM pending_deliveries WHERE seq = ?', seq)
+      },
+      accept: () => {
+        run("UPDATE pending_deliveries SET state = 'accepted' WHERE seq = ?", seq)
+      },
       acknowledge: () => {
-        remove.run(jobId, seq)
+        this.db.transaction(() => {
+          run('DELETE FROM pending_inputs WHERE seq = ?', seq)
+          run('DELETE FROM pending_deliveries WHERE seq = ?', seq)
+        })()
       },
     }))
+  }
+
+  /** Rows the provider accepted whose deletion failed are done: never resend them. */
+  private dropAccepted(jobId: string): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `DELETE FROM pending_inputs WHERE job_id = ? AND seq IN
+           (SELECT seq FROM pending_deliveries WHERE state = 'accepted')`,
+        )
+        .run(jobId)
+      this.db
+        .prepare(
+          'DELETE FROM pending_deliveries WHERE seq NOT IN (SELECT seq FROM pending_inputs)',
+        )
+        .run()
+    })()
   }
 }
