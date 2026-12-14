@@ -10,6 +10,7 @@ export {
 } from './save/operations.js'
 export {
   saveRun,
+  hasVerifiedManifest,
   type SaveRunInput,
   type SaveRunDeps,
   type SaveOutcome,

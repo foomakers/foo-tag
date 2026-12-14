@@ -7,16 +7,19 @@ import {
   presentClosePrompt,
   type Question,
 } from '@learnn/collaboration'
-import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
+import { hasVerifiedManifest, runIntegrityMigrations } from '@learnn/integrity'
 import { archiveThread, type LifecycleDeps, type QuestionBroker } from '@learnn/session'
 import type { Db } from '@learnn/shared'
 
 type Jobs = Parameters<typeof archiveThread>[0]['jobs']
 
+/** The job's real output was archived and read back when its run completed; no such manifest, no save. */
 const verifiedSave =
   (db: Db): LifecycleDeps['save'] =>
   async job =>
-    saveRun(db, { runId: job.jobId ?? 'thread', output: '', workspace: [] })
+    job.jobId !== undefined && hasVerifiedManifest(db, job.jobId)
+      ? { verified: true }
+      : { verified: false, reason: 'no verified save of the job output' }
 
 /** Verified save for `redo`/`close`, and the `close` confirmation button (a bound, expiring question). */
 export function lifecycleDeps(db: Db, broker: () => QuestionBroker): LifecycleDeps {

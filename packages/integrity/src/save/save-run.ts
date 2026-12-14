@@ -99,3 +99,11 @@ export function saveRun(db: Db, input: SaveRunInput, deps: SaveRunDeps = {}): Sa
     return { verified: false, reason }
   }
 }
+
+/** True when a verified manifest (real output archived and read back) exists for the run. */
+export function hasVerifiedManifest(db: Db, runId: string): boolean {
+  return (
+    db.prepare(`SELECT 1 FROM manifests WHERE run_id = ? AND verified = 1 LIMIT 1`).get(runId) !==
+    undefined
+  )
+}
