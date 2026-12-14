@@ -35,24 +35,28 @@ export async function recoverOnStartup(deps: RecoverOnStartupDeps): Promise<Reco
   const blocked: RecoveryBlock[] = []
   const skipped: string[] = []
   const handledJobs = new Set<string>()
-  const active: { run: RecoverableRun; decision: string; writes: readonly WriteRecord[] }[] = []
+  const active: {
+    run: RecoverableRun
+    skip: boolean
+    decision: string
+    writes: readonly WriteRecord[]
+  }[] = []
   for (const run of runs) {
-    if (handledJobs.has(run.jobId)) {
-      skipped.push(run.runId)
-      continue
-    }
+    const skip = handledJobs.has(run.jobId)
     handledJobs.add(run.jobId)
-    active.push({ run, ...classifyRun(deps, run.runId) })
+    if (skip) skipped.push(run.runId)
+    active.push({ run, skip, ...classifyRun(deps, run.runId) })
   }
   for (const { run } of active) await deps.preserveInputs(run.jobId, run.inputIds)
-  for (const { run, decision, writes } of active) {
+  for (const { run, skip, decision, writes } of active) {
+    // skipped runs are never replayed, but their writes must still be blocked/reported
     if (decision === 'block') {
       blocked.push(
         run.blocked
           ? { kind: 'uncertain_operation', runId: run.runId, jobId: run.jobId, writes }
           : await blockRun(deps, run, writes),
       )
-    } else {
+    } else if (!skip) {
       await replayRun(deps, run)
       replayed.push(run.runId)
     }
