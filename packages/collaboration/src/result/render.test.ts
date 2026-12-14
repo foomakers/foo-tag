@@ -38,10 +38,10 @@ describe('failure rendering (AC-4)', () => {
     expect(text).not.toMatch(/\bdone\b/i)
   })
 
-  it('names checkpoint_failed and the kept workspace on a save failure (AC-3)', () => {
+  it('names checkpoint_failed on a save failure and does not claim a kept workspace (AC-3, AC-4)', () => {
     const text = renderSaveFailure('disk full')
     expect(text).toContain('checkpoint_failed')
-    expect(text).toContain('workspace is kept')
+    expect(text).not.toContain('workspace is kept')
   })
 
   it('never claims "done" on an upload failure', () => {
