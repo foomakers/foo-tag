@@ -142,7 +142,7 @@ describe('close confirmation button', () => {
     }
     await click('U_REQ', id, 'Close job')
     expect(logged).toHaveLength(1)
-    expect(said.at(-1)).toMatch(/NOT closed.*store down/)
+    expect(said.at(-1)).toMatch(/store down.*NOT closed/)
   })
 
   it('Cancel leaves the job unchanged', async () => {

@@ -5,6 +5,7 @@ import {
   isCommandAuthorized,
   presentCloseCancelled,
   presentClosePrompt,
+  presentSaveFailed,
   type Question,
 } from '@learnn/collaboration'
 import { hasVerifiedManifest, runIntegrityMigrations } from '@learnn/integrity'
@@ -46,21 +47,28 @@ export function closeClick(o: {
   jobs: Jobs
   commandAllowlist: readonly string[]
   publish: (q: Question, text: string) => Promise<void>
+  onError: (error: unknown) => void
 }) {
   return {
     permit: (q: Question, actorId: string): boolean =>
       q.action !== CLOSE_ACTION || isCommandAuthorized(actorId, o.commandAllowlist),
     handBack: async (q: Question): Promise<void> => {
-      if (q.chosenOption === CLOSE_CONFIRM) {
-        await archiveThread(
-          {
-            jobs: o.jobs,
-            save: verifiedSave(o.db),
-            publish: text => o.publish(q, text),
-          },
-          q.threadTs,
-        )
-      } else await o.publish(q, presentCloseCancelled())
+      try {
+        if (q.chosenOption === CLOSE_CONFIRM) {
+          await archiveThread(
+            {
+              jobs: o.jobs,
+              save: verifiedSave(o.db),
+              publish: text => o.publish(q, text),
+            },
+            q.threadTs,
+          )
+        } else await o.publish(q, presentCloseCancelled())
+      } catch (error) {
+        o.onError(error)
+        const reason = error instanceof Error ? error.message : String(error)
+        await o.publish(q, presentSaveFailed('close', reason)).catch(o.onError)
+      }
     },
   }
 }

@@ -231,12 +231,12 @@ function slackHooks(
   stores: Stores,
   mentionDeps: ReturnType<typeof mentionBase>,
   jobControl: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist'>,
-  publisher: () => QuestionPublisher & SlackPublisher,
+  io: { publisher: () => QuestionPublisher & SlackPublisher; logger: Logger },
 ) {
   const { pending } = jobControl
   return {
-    ...threadHooks({ ...mentionDeps, pending }, publisher),
-    questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, publisher),
+    ...threadHooks({ ...mentionDeps, pending }, io.publisher),
+    questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, io),
   }
 }
 
@@ -267,7 +267,7 @@ function questionBroker(
     jobs,
     commandAllowlist,
   }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist'>,
-  publisher: () => QuestionPublisher & SlackPublisher,
+  { publisher, logger }: { publisher: () => QuestionPublisher & SlackPublisher; logger: Logger },
 ) {
   const close = closeClick({
     db,
@@ -275,6 +275,7 @@ function questionBroker(
     commandAllowlist,
     publish: (q, text) =>
       publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
+    onError: err => logger.error({ err }, 'close click failed'),
   })
   return new QuestionBroker({
     questions: trackers.questions,
@@ -290,7 +291,7 @@ function questionBroker(
         .map(e => e.slackUserId),
     permit: close.permit,
     handBack: q => {
-      if (q.action === CLOSE_ACTION) void close.handBack(q).catch(() => undefined)
+      if (q.action === CLOSE_ACTION) void close.handBack(q)
       else if (!trackers.answered(q))
         pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
@@ -565,7 +566,7 @@ export async function main(
         memory,
         backlog: backlogFor({ strictApi, connectors, refs }, event, slack.publisher),
         publisher: slack.publisher,
-        lifecycle: lifecycle(),
+        lifecycle,
         ...jobControl,
         ...(await ready),
       },
@@ -573,8 +574,8 @@ export async function main(
       acknowledge,
     )
   }
-  const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
-  const lifecycle = () => lifecycleDeps(db, () => hooks.questionActions)
+  const hooks = slackHooks(stores, mentionDeps, jobControl, { publisher: () => slack.publisher, logger })
+  const lifecycle = lifecycleDeps(db, () => hooks.questionActions)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   resolveReady(
