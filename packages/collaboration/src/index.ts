@@ -1,5 +1,15 @@
 export { isBoundChannel, boundRepo } from './binding.js'
 export {
+  SqliteAllowlistStore,
+  runAllowlistMigration,
+  ALLOWLIST_MIGRATION,
+  type AllowlistEntry,
+  type AllowlistGrant,
+  type AllowlistStore,
+} from './allowlist.js'
+export { authorize, isAdmin } from './authorize.js'
+export { manageGrant, type GrantChange } from './manage-grant.js'
+export {
   SqliteInputStore,
   type InputStore,
   type InputCandidate,
@@ -18,6 +28,7 @@ export {
 } from './queue-input.js'
 export {
   presentAnswer,
+  presentUnauthorized,
   presentError,
   presentSandboxNeeded,
   presentMixed,

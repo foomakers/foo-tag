@@ -47,6 +47,7 @@ function setup(
     memory: new MemoryProposals(publisher, renderMemoryProposal),
     anthropic: new RealAnthropicClient('test-key', 'model', budget, { runId: 'run', jobId: 'job' }),
     config: makeTestConfig(),
+    allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     backlog: new FakeGitHubBacklogApi(),
     logger: createLogger('silent'),

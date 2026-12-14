@@ -40,7 +40,8 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Secrets
 
-- All keys (Slack, Linear, GitHub App, Anthropic, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
+- Service keys (Slack, Linear, GitHub App, Anthropic, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
+- For [channel access changes](../decision-log/2026-12-12-channel-access.md), supply the operator CLI with the workspace bot token and the operator's own `SLACK_USER_TOKEN`. Keep the user token in the operator shell only. Never pass tokens as command arguments.
 
 ## Prerequisites
 

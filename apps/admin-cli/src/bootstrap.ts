@@ -1,4 +1,5 @@
 import { ZodError } from 'zod'
+import { ALLOWLIST_MIGRATION } from '@learnn/collaboration'
 import {
   loadConfig,
   openDbReadOnly,
@@ -41,11 +42,13 @@ export function bootstrapDb(path: string): Boot<Db> {
   }
 }
 
-const TABLE = /CREATE TABLE IF NOT EXISTS (\w+)/
+const REQUIRED_TABLES = [...MIGRATIONS, ALLOWLIST_MIGRATION].flatMap(sql =>
+  Array.from(sql.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g), match => match[1]),
+)
 
 /**
- * Read-only drift check against what the service applies at startup: every shared
- * MIGRATIONS table plus the `inputs.processed` column (SqliteInputStore).
+ * Check shared and allowlist tables plus the service's `inputs.processed` column
+ * without running any migrations.
  */
 export function migrationsCurrent(db: Db): Check {
   try {
@@ -56,9 +59,7 @@ export function migrationsCurrent(db: Db): Check {
         }[]
       ).map(r => r.name),
     )
-    const missing = MIGRATIONS.map(sql => TABLE.exec(sql)?.[1]).filter(
-      (t): t is string => t !== undefined && !have.has(t),
-    )
+    const missing = REQUIRED_TABLES.filter((t): t is string => t !== undefined && !have.has(t))
     if (have.has('inputs') && !tableColumns(db, 'inputs').includes('processed'))
       missing.push('inputs.processed')
     return missing.length === 0

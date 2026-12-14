@@ -2,6 +2,7 @@ import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
+  authorize,
   isBoundChannel,
   parseSkillCommand,
   presentAnswer,
@@ -13,11 +14,14 @@ import {
   presentAttachmentsIgnored,
   presentSkillList,
   presentSkillUnavailable,
+  presentUnauthorized,
+  type AllowlistStore,
   type InputStore,
   type BudgetView,
 } from '@learnn/collaboration'
 import {
-  isNote,
+  isActionableMention,
+  publishRefusal,
   replyThreadTs,
   stripMention,
   type SlackMessageEvent,
@@ -31,6 +35,7 @@ import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinato
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  allowlist: Pick<AllowlistStore, 'isAllowed'>
   memory?: MemoryProposals
   inputs: InputStore
   anthropic: AnthropicClient
@@ -206,6 +211,8 @@ async function routeCommand(
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
  * answer, deferral or configured sandbox. Deterministic commands bypass triage.
+ * A claimed refusal retry keeps the original decision across grant changes.
+ * Only authorized mentions enter registration, command dispatch or triage.
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
@@ -213,13 +220,15 @@ export async function handleMention(
   onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
-  if (isNote(event.text, deps.config.slack.botUserId)) return
-  const threadTs = replyThreadTs(event)
+  if (!isActionableMention(event, deps.config.slack.botUserId)) return
+  const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
+  if (event.retryRefusal || !authorize(deps.allowlist, event.channelId, event.userId)) {
+    return publishRefusal(deps.publisher, { ...thread, text: presentUnauthorized() })
+  }
   const { isNew } = deps.inputs.register({
+    ...thread,
     teamId: event.teamId,
-    channelId: event.channelId,
     eventId: event.eventId,
-    threadTs,
     text: event.text,
     authorId: event.userId,
     eventTs: event.ts,
@@ -229,22 +238,14 @@ export async function handleMention(
   deps.inputs.lease(event)
   if (event.hasAttachments === true) {
     await reaction
-    await deps.publisher.publishInThread({
-      channelId: event.channelId,
-      threadTs,
-      text: presentAttachmentsIgnored(),
-    })
+    await deps.publisher.publishInThread({ ...thread, text: presentAttachmentsIgnored() })
   }
   try {
-    await processMention(deps, event, threadTs, reaction)
+    await processMention(deps, event, thread.threadTs, reaction)
   } catch (error) {
     if (!(error instanceof BudgetRefusal)) throw error
     await reaction
-    await deps.publisher.publishInThread({
-      channelId: event.channelId,
-      threadTs,
-      text: presentBudgetBlock(error.block),
-    })
+    await deps.publisher.publishInThread({ ...thread, text: presentBudgetBlock(error.block) })
   }
   deps.inputs.consume(event)
   deps.inputs.complete(event)

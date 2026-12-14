@@ -7,7 +7,7 @@ export {
   stripMention,
 } from './mention.js'
 export { type RawEventStore, type PersistResult, SqliteRawEventStore } from './event-log.js'
-export { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
+export { type SlackPublisher, type ThreadReply, publishRefusal, toBlocks } from './publish.js'
 export { receiveEvent, type ReceiveDeps, type AckFn } from './receive.js'
 export { createSlackApp, BoltSlackPublisher, type SlackTransportDeps } from './transport.js'
 export {

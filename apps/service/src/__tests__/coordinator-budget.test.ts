@@ -6,7 +6,8 @@ import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
 import type { SlackTransportDeps } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent, recordingProgress } from '@learnn/slack/test-utils'
 
-const config = makeTestConfig()
+const base = makeTestConfig()
+const config = makeTestConfig({ channel: { ...base.channel, allowlist: ['U_HUMAN'] } })
 const { model } = config.anthropic
 const { channelId } = config.channel
 const count = '/v1/messages/count_tokens'

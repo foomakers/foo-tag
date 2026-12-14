@@ -8,7 +8,9 @@ import {
 } from '@learnn/shared'
 import { MemoryProposals } from '@learnn/execution'
 import {
+  SqliteAllowlistStore,
   SqliteInputStore,
+  runAllowlistMigration,
   renderMemoryProposal,
   SqlitePublishLedger,
   presentConnectorNotice,
@@ -184,6 +186,13 @@ function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   }
 }
 
+function channelAllowlist(db: Db, { channel }: AppConfig): SqliteAllowlistStore {
+  runAllowlistMigration(db)
+  const allowlist = new SqliteAllowlistStore(db)
+  allowlist.seedFromConfig(channel)
+  return allowlist
+}
+
 const memoryProposals = (db: Db, publisher: SlackPublisher) =>
   new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
 
@@ -195,6 +204,7 @@ export async function main(): Promise<void> {
   const config = loadConfig()
   const logger = createLogger()
   const db = openDb(config.dbPath)
+  const allowlist = channelAllowlist(db, config)
   const rawEvents = new SqliteRawEventStore(db)
   const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
@@ -202,7 +212,7 @@ export async function main(): Promise<void> {
   const strictApi = strict(githubBacklog(config))
   const provider = configuredProvider(config)
   const publishCompleted = publishCompletedRun(db)
-  const mentionDeps = { config, inputs: new SqliteInputStore(db), logger, connectors }
+  const mentionDeps = { config, allowlist, inputs: new SqliteInputStore(db), logger, connectors }
   const dispatch: SlackTransportDeps['process'] = (event, acknowledge) => {
     // A concurrent mention can change the recovery target while we wait for Slack.
     const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
