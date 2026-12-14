@@ -218,6 +218,16 @@ describe('mention→reply flow contract', () => {
     })
 
     function failPost(error: string): Response {
+      if (error === 'AggregateError') {
+        const errors = ['::1', '127.0.0.1'].map(address =>
+          Object.assign(new Error('connect'), { code: 'ECONNREFUSED', syscall: 'connect', address }),
+        )
+        throw new TypeError('fetch failed', { cause: new AggregateError(errors) })
+      }
+      if (['CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'ERR_TLS_CERT_ALTNAME_INVALID'].includes(error)) {
+        const cause = Object.assign(new Error(error), { code: error })
+        throw new TypeError('fetch failed', { cause })
+      }
       if (['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT'].includes(error)) {
         const cause = Object.assign(new Error(error), { code: error })
         throw new TypeError('fetch failed', { cause })
@@ -247,6 +257,10 @@ describe('mention→reply flow contract', () => {
       'ENOTFOUND',
       'EAI_AGAIN',
       'ECONNREFUSED',
+      'AggregateError',
+      'CERT_HAS_EXPIRED',
+      'DEPTH_ZERO_SELF_SIGNED_CERT',
+      'ERR_TLS_CERT_ALTNAME_INVALID',
       'HTTP 429',
     ])('retries a confirmed %s rejection once after recovery and a grant', async rejection => {
       vi.useFakeTimers()
