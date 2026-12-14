@@ -137,4 +137,23 @@ describe('managed-agents session lifecycle — tunnel tied to the session (r0-4)
     expect((await provider.result(jobId)).status).toBe('failed')
     expect(state.revokes).toBe(1)
   })
+
+  it('r4-9: a dropped session (no terminal event) revokes once and stays disconnected', async () => {
+    const { provider, sdk, state } = countingProxy()
+    const { jobId } = await provider.startJob(request)
+    sdk.dropSession(jobId)
+    await drain(provider.events(jobId))
+    await flush()
+    expect(state.revokes).toBe(1)
+    expect((await provider.result(jobId)).disconnected).toBe(true)
+  })
+
+  it('r4-10: a startTurn failure revokes the capability and rethrows', async () => {
+    const { provider, sdk, state } = countingProxy()
+    sdk.startTurn = async () => {
+      throw new Error('turn failed')
+    }
+    await expect(provider.startJob(request)).rejects.toThrow('turn failed')
+    expect(state.revokes).toBe(1)
+  })
 })
