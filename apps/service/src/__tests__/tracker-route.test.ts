@@ -101,4 +101,24 @@ describe('held writes (F8)', () => {
     await new Promise(r => setTimeout(r, 0))
     expect(runs).toEqual(['first', 'second'])
   })
+
+  it('a rejecting held write never escapes as an unhandled rejection (F9)', async () => {
+    const { trackers, db } = setup()
+    await trackers.route(thread, '')
+    trackers.hold(thread, async () => {
+      throw new Error('late and fallback post both failed')
+    })
+    const unhandled: unknown[] = []
+    const onUnhandled = (e: unknown) => void unhandled.push(e)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const questions = new SqliteQuestions(db)
+      questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+      trackers.answered(questions.find(1)!)
+      await new Promise(r => setTimeout(r, 10))
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+    expect(unhandled).toEqual([])
+  })
 })
