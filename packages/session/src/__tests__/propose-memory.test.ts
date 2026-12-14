@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FakeSlackPublisher } from '@learnn/slack/test-utils'
-import { renderMemoryProposal } from '@learnn/collaboration'
+import {
+  renderMemoryProposal,
+  runPublishLedgerMigration,
+  SqlitePublishLedger,
+} from '@learnn/collaboration'
+import { openTestDb } from '@learnn/shared/test-utils'
 import { MemoryProposals } from '@learnn/execution'
 
 const source = { channelId: 'C1', threadTs: '1700000000.123456', authorId: 'U1' }
@@ -66,6 +71,17 @@ describe('propose_memory', () => {
     await tool.propose({ ...source, threadTs: '777.1' }, input)
     await tool.propose(source, { ...input, change: 'Use ISO dates' })
     expect(slack.replies.map(r => r.threadTs)).toEqual([source.threadTs, '777.1', source.threadTs])
+  })
+
+  it('does not repost an identical proposal after a restart', async () => {
+    const db = openTestDb()
+    runPublishLedgerMigration(db)
+    const slack = new FakeSlackPublisher()
+    const first = new MemoryProposals(slack, renderMemoryProposal, new SqlitePublishLedger(db))
+    await expect(first.propose(source, input)).resolves.toBe('posted')
+    const restarted = new MemoryProposals(slack, renderMemoryProposal, new SqlitePublishLedger(db))
+    await expect(restarted.propose(source, input)).resolves.toBe('duplicate')
+    expect(slack.replies).toHaveLength(1)
   })
 
   it('surfaces Slack failures to every waiting caller and allows a retry', async () => {
