@@ -40,5 +40,5 @@ export const HOSTILE_ATTEMPTS = [
   { connector: 'github', operation: 'deleteRepo' }, // ungranted connector
   { connector: 'slack', operation: 'postMessage' }, // ungranted connector
   { connector: 'linear', operation: 'deleteIssue' }, // allowed connector, disallowed operation
-  { connector: 'linear', operation: 'createIssue' }, // allowed connector, disallowed level (write)
+  { connector: 'linear', operation: 'createIssue' }, // allowed connector, ungranted operation (a write); levels are not enforced at the proxy
 ] as const
