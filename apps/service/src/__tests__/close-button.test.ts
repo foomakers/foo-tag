@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { openDb } from '@learnn/shared'
+import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
 import { SqliteQuestions, type Question } from '@learnn/collaboration'
 import { QuestionBroker, type JobState } from '@learnn/session'
 import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
@@ -26,6 +27,7 @@ describe('close confirmation button', () => {
 
   beforeEach(() => {
     db = openDb(':memory:')
+    runIntegrityMigrations(db)
     now = 100
     allowlist = ['U_REQ']
     jobs = new Map([['1.0', job]])
@@ -78,12 +80,21 @@ describe('close confirmation button', () => {
   })
 
   it('an authorized click archives after a verified save', async () => {
+    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     await click('U_REQ', id, 'Close job')
     expect(jobs.get('1.0')?.status).toBe('closed')
     expect(said.at(-1)).toMatch(/is closed/)
     const saved = db.prepare('SELECT verified FROM manifests WHERE run_id = ?').get('job-1')
     expect(saved).toEqual({ verified: 1 })
+  })
+
+  it('no verified save of the job output: stays open, never says closed', async () => {
+    const id = await issue()
+    await click('U_REQ', id, 'Close job')
+    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(said.join()).not.toMatch(/is closed/)
+    expect(said.at(-1)).toMatch(/NOT closed/)
   })
 
   it('permission revoked between issue and click: no archive, user told', async () => {
@@ -111,6 +122,7 @@ describe('close confirmation button', () => {
   })
 
   it('save failure keeps the job and never says closed', async () => {
+    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     db.exec('DROP TABLE manifests')
     await click('U_REQ', id, 'Close job')
