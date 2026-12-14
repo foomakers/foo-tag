@@ -24,3 +24,13 @@ export * from './state/index.js'
 export * from './queue/index.js'
 export * from './resume/index.js'
 export { refinementUpdate, githubIssueProxy, type WrittenIssue } from './github/refinement.js'
+export {
+  parseTrackerId,
+  isTrackerId,
+  type TrackerId,
+  type TrackerResolution,
+  type UnsupportedTracker,
+} from '@learnn/shared'
+export { readDeclaredTracker, type DeclaredTracker } from './tracker-declaration.js'
+export { ChannelTrackerStore } from './state/channel-tracker.js'
+export { connectorFor, type TrackerConnector } from './tracker-connector.js'
