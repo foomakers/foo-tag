@@ -13,7 +13,7 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 1. **Node + pnpm**: Node `>=22.19.0`, `pnpm@12.15.0` (`corepack enable`).
 2. **Docker runtime** (OrbStack or Docker Desktop) — required for the `docker-pi` sandbox provider.
 3. **MinIO** (S3-compatible storage) container for DB replication and job output.
-4. **Litestream v0.5+** for SQLite replication.
+4. **Litestream v0.5.8+** for SQLite replication.
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
