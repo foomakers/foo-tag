@@ -1,4 +1,4 @@
-/** One restorable replication point (a Litestream generation). */
+/** One restorable replication point (a Litestream v0.5 txid). */
 export interface ReplicaPoint {
   readonly id: string
   /** When the replica last received data for this point. */

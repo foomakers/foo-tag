@@ -13,7 +13,7 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 1. **Node + pnpm**: Node `>=22.19.0`, `pnpm@12.15.0` (`corepack enable`).
 2. **Docker runtime** (OrbStack or Docker Desktop) — required for the `docker-pi` sandbox provider.
 3. **MinIO** (S3-compatible storage) container for DB replication and job output.
-4. **Litestream** for SQLite replication.
+4. **Litestream v0.5+** for SQLite replication.
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
@@ -126,7 +126,7 @@ Keep it running under the host process manager. Check freshness with `agent stat
 1. Complete § 1 (Node, Docker, MinIO with the replica bucket reachable, Litestream, `.env`).
 2. Make sure `DB_PATH` does not exist (restore refuses a non-empty host).
 3. `set -a; . ./.env; set +a; export LITESTREAM_CONFIG=$PWD/litestream.yml`
-4. `agent restore`: picks the newest replica generation, restores and integrity-checks it beside
+4. `agent restore`: picks the newest replica point (latest txid), restores and integrity-checks it beside
    `DB_PATH`, renames it into place, opens it and prints `elapsed … s; RTO 4 h: met|MISSED`.
    A crash or failed verification leaves no database at `DB_PATH`; re-run.
 5. Check out the target tag and run `pnpm deploy`; confirm the bot answers from the restored build.

@@ -67,14 +67,14 @@ describe('agent restore', () => {
   })
 })
 
-describe('litestreamReplica', () => {
+describe('litestreamReplica (Litestream v0.5 CLI)', () => {
   const table = [
-    'name  generation        lag     start                 end',
-    's3    0123456789abcdef  -       2026-01-01T00:00:00Z  2026-01-01T00:10:00Z',
-    's3    fedcba9876543210  1m2s    2026-01-02T00:00:00Z  2026-01-02T00:30:00Z',
+    'level  min_txid          max_txid          size   created',
+    '0      0000000000000001  0000000000000003  4096   2026-01-01T00:10:00.000Z',
+    '0      0000000000000004  000000000000000a  2048   2026-01-02T00:30:00.000Z',
   ].join('\n')
 
-  it('lists generations from `litestream generations`', async () => {
+  it('lists restore points from `litestream ltx`', async () => {
     const calls: string[][] = []
     const port = litestreamReplica({
       config: '/etc/litestream.yml',
@@ -82,27 +82,27 @@ describe('litestreamReplica', () => {
       exec: async args => (calls.push([...args]), table),
     })
     const pts = await port.points()
-    expect(calls[0]).toEqual(['generations', '-config', '/etc/litestream.yml', '/data/app.db'])
+    expect(calls[0]).toEqual(['ltx', '-config', '/etc/litestream.yml', '/data/app.db'])
     expect(pts.map(p => [p.id, p.at.toISOString()])).toEqual([
-      ['0123456789abcdef', '2026-01-01T00:10:00.000Z'],
-      ['fedcba9876543210', '2026-01-02T00:30:00.000Z'],
+      ['0000000000000003', '2026-01-01T00:10:00.000Z'],
+      ['000000000000000a', '2026-01-02T00:30:00.000Z'],
     ])
   })
 
-  it('restores one generation to the target path', async () => {
+  it('restores one txid to the target path', async () => {
     const calls: string[][] = []
     const port = litestreamReplica({
       config: '/c.yml',
       dbPath: '/data/app.db',
       exec: async args => (calls.push([...args]), ''),
     })
-    await port.fetch({ id: 'gen1', at: new Date() }, '/tmp/x.restoring')
+    await port.fetch({ id: '000000000000000a', at: new Date() }, '/tmp/x.restoring')
     expect(calls[0]).toEqual([
       'restore',
       '-config',
       '/c.yml',
-      '-generation',
-      'gen1',
+      '-txid',
+      '000000000000000a',
       '-o',
       '/tmp/x.restoring',
       '/data/app.db',
