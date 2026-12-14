@@ -327,6 +327,49 @@ it.each(['discovery', 'open'])(
   },
 )
 
+it('r11-30 keeps a cancelled skill silent when its stream ends without a terminal event', async () => {
+  const { pipeline, provider, publisher } = setup()
+  const thread = '330.2'
+  pipeline.commands = {
+    skills: { runnable: [refine], errors: [] },
+    executor: new SandboxSkillExecutor(provider),
+  }
+  // Stop is accepted but the job never emits a terminal event: the stream just ends.
+  const stopped = Promise.withResolvers<void>()
+  const delivered = Promise.withResolvers<void>()
+  provider.stop = async () => {
+    stopped.resolve()
+  }
+  provider.result = async id => ({ jobId: id, status: 'failed', output: '', disconnected: true })
+  provider.events = () => ({
+    [Symbol.asyncIterator]: () => ({
+      next: async () => {
+        await Promise.all([stopped.promise, delivered.promise])
+        return { value: undefined, done: true }
+      },
+    }),
+  })
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const send = provider.sendInput.bind(provider)
+  provider.sendInput = async (id, text) => {
+    entered.resolve()
+    await release.promise
+    await send(id, text)
+    delivered.resolve()
+  }
+  const interrupted = say(pipeline, thread, '<@U_BOT> run refine: cancelled')
+  await entered.promise
+  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, '<@U_BOT> resume')
+  release.resolve()
+  await interrupted
+  expect(publisher.replies.map(reply => reply.text)).toEqual([
+    presentStopConfirmed(),
+    presentResumeConfirmed(),
+  ])
+})
+
 it.each([false, true])(
   'r11-30 keeps a delayed skill cancelled after resume with replacement %s',
   async replace => {
