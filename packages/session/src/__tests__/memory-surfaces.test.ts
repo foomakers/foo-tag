@@ -595,6 +595,29 @@ describe('repository memory tool surfaces', () => {
     },
   )
 
+  it('coordinator returns the tool_result and posts the model answer generated after the call', async () => {
+    const bodies: { messages: { role: string; content: unknown }[] }[] = []
+    const deps = setup(async (url, init) => {
+      if (String(url).endsWith('/count_tokens')) return Response.json({ input_tokens: 10 })
+      bodies.push(JSON.parse(String(init?.body)))
+      const content =
+        bodies.length === 1
+          ? [{ type: 'text', text: '{"verdict":"answerable","confidence":"high"}' }]
+          : bodies.length === 2
+            ? [{ type: 'tool_use', name: 'propose_memory', input, id: 'tu_1' }]
+            : [{ type: 'text', text: 'Proposed it for review.' }]
+      return Response.json({ content, usage: { input_tokens: 10, output_tokens: 5 } })
+    })
+    await handleMention(deps, makeMentionEvent({ threadTs: '123.000001' }))
+    expect(bodies).toHaveLength(3)
+    const last = bodies[2]!.messages
+    expect(last.map(m => m.role)).toEqual(['user', 'assistant', 'user'])
+    expect(last[2]!.content).toEqual([
+      expect.objectContaining({ type: 'tool_result', tool_use_id: 'tu_1' }),
+    ])
+    expect(deps.publisher.replies.map(r => r.text).join('\n')).toContain('Proposed it for review.')
+  })
+
   it('http-sdk-control wire-headers accepts the installed client create, send, stream and receipt requests', async () => {
     const transport = managedTransport()
     const client = pinnedClient(transport.dispatch)
