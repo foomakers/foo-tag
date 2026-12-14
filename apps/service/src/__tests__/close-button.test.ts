@@ -21,6 +21,7 @@ describe('close confirmation button', () => {
   let allowlist: string[]
   let jobs: Map<string, JobState>
   let said: string[]
+  let logged: unknown[]
   let handled: Promise<void>[]
   let slack: FakeQuestionPublisher
   let broker: QuestionBroker
@@ -32,12 +33,14 @@ describe('close confirmation button', () => {
     allowlist = ['U_REQ']
     jobs = new Map([['1.0', job]])
     said = []
+    logged = []
     handled = []
     slack = new FakeQuestionPublisher()
     const close = closeClick({
       db,
       jobs: { get: t => jobs.get(t) ?? null, set: (t, j) => void jobs.set(t, j) },
       commandAllowlist: allowlist,
+      onError: e => void logged.push(e),
       publish: async (_q: Question, text) => void said.push(text),
     })
     broker = new QuestionBroker({
@@ -129,6 +132,17 @@ describe('close confirmation button', () => {
     expect(jobs.get('1.0')?.status).toBe('done')
     expect(said.at(-1)).toMatch(/NOT closed/)
     expect(said.join()).not.toMatch(/is closed/)
+  })
+
+  it('an error after the click is logged and the thread is told (F5)', async () => {
+    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
+    const id = await issue()
+    jobs.set = () => {
+      throw new Error('store down')
+    }
+    await click('U_REQ', id, 'Close job')
+    expect(logged).toHaveLength(1)
+    expect(said.at(-1)).toMatch(/NOT closed.*store down/)
   })
 
   it('Cancel leaves the job unchanged', async () => {
