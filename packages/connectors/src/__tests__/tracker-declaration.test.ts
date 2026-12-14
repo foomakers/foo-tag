@@ -38,4 +38,20 @@ describe('readDeclaredTracker', () => {
     mkdirSync(join(dir, '.pair/adoption/tech/way-of-working.md'), { recursive: true })
     expect(readDeclaredTracker(dir)).toBe('unreadable')
   })
+  it('Linear adopted with GitHub as code host → linear (F2)', () => {
+    write(
+      '## Project Management\n\n- Linear is adopted for project management.\n- Code host: PRs on GitHub.\n',
+    )
+    expect(readDeclaredTracker(root)).toBe('linear')
+  })
+  it('pm-tool line under a ### subheading → read (F2)', () => {
+    write(
+      '## Project Management\n\n### Declaration\n\n- `pm-tool`: `linear`\n\n## Git Workflow\n- `code-host`: `github`\n',
+    )
+    expect(readDeclaredTracker(root)).toBe('linear')
+  })
+  it('pm-tool of an unsupported tool → none (F2)', () => {
+    write('## Project Management\n\n- `pm-tool`: `filesystem`\n')
+    expect(readDeclaredTracker(root)).toBe('none')
+  })
 })
