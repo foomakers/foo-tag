@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { GitHubWriteConnector } from '@learnn/connectors'
-import { FakeGitHubWriteApi } from '@learnn/connectors/test-utils'
+import { GitHubWriteConnector, SlackPostConnector } from '@learnn/connectors'
+import { FakeGitHubWriteApi, FakeSlackPostApi } from '@learnn/connectors/test-utils'
 import { dispatchOperation } from '@learnn/execution'
 import { getOperation, listAudit, runIntegrityMigrations } from '@learnn/integrity'
 import { openTestDb } from '@learnn/shared/test-utils'
@@ -68,5 +68,49 @@ describe('retryOperation', () => {
     expect(res.output).toMatch(/link/)
     expect(getOperation(db, id)?.state).toBe('uncertain')
     expect(listAudit(db, id)[0]?.action).toBe('retry-rejected')
+  })
+
+  it('uncertain Slack post (lookup cannot prove absence) is refused: retry could post twice', async () => {
+    const db = openTestDb()
+    runIntegrityMigrations(db)
+    const api = new FakeSlackPostApi()
+    const connector = new SlackPostConnector(api)
+    api.behavior = 'landed-then-timeout'
+    const { id } = await dispatchOperation(
+      { db, connector },
+      { runId: 'r', op: 'slack.post', input: { channel: 'C1', text: 'hi' } },
+    )
+    api.behavior = 'ok'
+    api.findByMarker = async () => undefined // history lags
+    const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
+    expect(res.code).toBe(1)
+    expect(res.output).toMatch(/link/)
+    expect(api.landed).toHaveLength(1)
+    expect(getOperation(db, id)?.state).toBe('uncertain')
+    expect(listAudit(db, id)[0]?.action).toBe('retry-rejected')
+  })
+
+  it('no connector: exit is audited', async () => {
+    const { db, id } = await setup('timeout')
+    const res = await retryOperation(db, undefined, { id, operatorId: 'U1' })
+    expect(res.output).toMatch(/no connector/)
+    expect(listAudit(db, id)[0]).toMatchObject({ actor: 'U1', action: 'retry-noconnector' })
+  })
+
+  it('unexpected error is reported as such, not as a concurrent resolution', async () => {
+    const { db, id, connector } = await setup('timeout')
+    const broken = Object.assign(Object.create(connector), {
+      execute: async () => {
+        throw new Error('boom')
+      },
+      classifyError: () => {
+        throw new Error('db down')
+      },
+    })
+    const res = await retryOperation(db, broken, { id, operatorId: 'U1' })
+    expect(res.code).toBe(1)
+    expect(res.output).toMatch(/db down/)
+    expect(res.output).not.toMatch(/concurrently/)
+    expect(listAudit(db, id)[0]?.action).toBe('retry-error')
   })
 })

@@ -60,4 +60,11 @@ describe('linkOperation', () => {
       /no connector/,
     )
   })
+
+  it('no connector: exit is audited', async () => {
+    const { db, id } = setup()
+    const res = await linkOperation(db, undefined, { id, ref, operatorId: 'U1' })
+    expect(res.output).toMatch(/no connector/)
+    expect(listAudit(db, id)[0]).toMatchObject({ actor: 'U1', action: 'link-noconnector' })
+  })
 })
