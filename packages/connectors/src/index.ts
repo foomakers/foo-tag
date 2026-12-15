@@ -32,3 +32,9 @@ export {
   type WriteErrorClass,
   type WriteRequest,
 } from './write.js'
+export {
+  GitHubWriteConnector,
+  GITHUB_WRITE_OPERATIONS,
+  type GitHubWriteApi,
+} from './github-write.js'
+export { SlackPostConnector, SLACK_WRITE_OPERATIONS, type SlackPostApi } from './slack-post.js'
