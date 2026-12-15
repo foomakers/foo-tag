@@ -52,8 +52,8 @@ export async function runOnce<T>(
       db.prepare(
         `UPDATE operation_keys SET status = 'failed', updated_at = datetime('now') WHERE key = ?`,
       ).run(key)
+      settle('failed')
     }
-    settle('failed')
     throw error
   }
 }
