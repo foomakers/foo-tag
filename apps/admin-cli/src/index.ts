@@ -1,6 +1,7 @@
 import { budget } from './budget.js'
 import type { CommandResult } from './check.js'
 import { doctor } from './commands/doctor.js'
+import { opCommand, OP_USAGE } from './op/command.js'
 import { init } from './commands/init.js'
 import { grantCommand, GRANT_USAGE } from './commands/manage-grant.js'
 import { status } from './commands/status.js'
@@ -16,27 +17,27 @@ commands:
   status   print queue, runs, uncertain operations, budget, backup age and pilot KPIs
   budget   set-limit, set-tariff or show [model] in micro-dollars
   doctor   run non-destructive checks; non-zero exit on any failure
+  ${OP_USAGE}
   ${GRANT_USAGE}`
+
+type Handler = (argv: readonly string[], deps: Deps) => CommandResult | Promise<CommandResult>
+
+const usage = (code: number): CommandResult => ({ output: USAGE, code })
+
+const COMMANDS: Record<string, Handler> = {
+  init: (_argv, deps) => init(deps),
+  status: (argv, deps) => (argv.length === 1 ? status(deps) : usage(2)),
+  budget: (argv, deps) => budget(argv.slice(1), deps),
+  doctor: (_argv, deps) => doctor(deps),
+  allowlist: grantCommand,
+  admin: grantCommand,
+  op: (argv, deps) => opCommand(argv.slice(1), deps),
+  '--help': () => usage(0),
+  '-h': () => usage(0),
+}
 
 /** Dispatch `argv` (without node/script) to a command. Unknown command → usage, exit 2. */
 export async function run(argv: readonly string[], deps: Deps): Promise<CommandResult> {
-  const [cmd, ...args] = argv
-  switch (cmd) {
-    case 'init':
-      return init(deps)
-    case 'status':
-      return argv.length === 1 ? status(deps) : { output: USAGE, code: 2 }
-    case 'budget':
-      return budget(args, deps)
-    case 'doctor':
-      return doctor(deps)
-    case 'allowlist':
-    case 'admin':
-      return grantCommand(argv, deps)
-    case '--help':
-    case '-h':
-      return { output: USAGE, code: 0 }
-    default:
-      return { output: USAGE, code: 2 }
-  }
+  const handler = Object.hasOwn(COMMANDS, argv[0] ?? '') ? COMMANDS[argv[0] as string] : undefined
+  return handler ? handler(argv, deps) : usage(2)
 }

@@ -1,3 +1,4 @@
+import type { WriteConnector } from '@learnn/connectors'
 import type { AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
 
@@ -13,6 +14,8 @@ export interface Deps {
   readonly env: NodeJS.ProcessEnv
   readonly fetch: Fetch
   readonly now?: Date
+  /** Write connector for an operation type; absent when no external write is configured. */
+  readonly connectors?: (operationType: string) => WriteConnector | undefined
 }
 
 const cause = (err: unknown): string => (err instanceof Error ? err.message : String(err))

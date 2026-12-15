@@ -83,3 +83,14 @@ describe('channel allowlist', () => {
     expect(store.isAllowed('C1', 'U1')).toBe(true)
   })
 })
+
+describe('isAdminAnywhere', () => {
+  it('is true only for an admin of some channel', () => {
+    const { store } = setup()
+    store.add('C1', 'U1', 'admin')
+    store.add('C2', 'U2', 'allowlist')
+    expect(store.isAdminAnywhere('U1')).toBe(true)
+    expect(store.isAdminAnywhere('U2')).toBe(false)
+    expect(store.isAdminAnywhere('U9')).toBe(false)
+  })
+})
