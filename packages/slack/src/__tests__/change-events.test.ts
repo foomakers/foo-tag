@@ -200,7 +200,9 @@ describe('createSlackApp thread and change delivery', () => {
     const seen: SlackMessageChange[] = []
     const inputs: SlackMessageEvent[] = []
     const { app } = createSlackApp({
-      config: makeTestConfig({ channel: { channelId: reply.channel, repo: 'o/r' } }),
+      config: makeTestConfig({
+        channels: [{ channelId: reply.channel, repo: 'o/r', allowlist: [], admins: [] }],
+      }),
       rawEvents: new SqliteRawEventStore(db),
       isActiveThread: (event: SlackMessageEvent) =>
         event.channelId === reply.channel && event.threadTs === reply.thread_ts,

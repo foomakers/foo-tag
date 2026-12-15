@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { expect, it } from 'vitest'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import {
   type Options,
   create,
@@ -15,8 +15,8 @@ import {
 } from './sessions-http.js'
 
 const config = makeTestConfig()
-const url = 'https://github.com/' + config.channel.repo
-const head = 'GET https://api.github.com/repos/' + config.channel.repo + '/commits/HEAD'
+const url = 'https://github.com/' + boundChannel(config).repo
+const head = 'GET https://api.github.com/repos/' + boundChannel(config).repo + '/commits/HEAD'
 const readGrant = 'fixture-pilot-contents-read'
 type Run = Awaited<ReturnType<typeof open>>
 

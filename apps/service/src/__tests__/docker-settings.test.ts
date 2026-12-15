@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
 import { startCommands } from '../skills.js'
 
 const config = makeTestConfig({ github: {} })
@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file')
   vi.stubEnv('GIT_CONFIG_COUNT', '1')
   vi.stubEnv('GIT_CONFIG_KEY_0', `url.${pathToFileURL(dir).href}.insteadOf`)
-  vi.stubEnv('GIT_CONFIG_VALUE_0', `https://github.com/${config.channel.repo}.git`)
+  vi.stubEnv('GIT_CONFIG_VALUE_0', `https://github.com/${boundChannel(config).repo}.git`)
   vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', undefined)
   vi.stubEnv('PI_IMAGE', 'learnn/pi:1.4.0')
@@ -67,7 +67,7 @@ it.each([undefined, ' ', 'relative.sock', '/'])(
     vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
     vi.stubEnv(
       'SANDBOX_CHANNEL_PROVIDERS',
-      JSON.stringify({ [config.channel.channelId]: 'docker-pi' }),
+      JSON.stringify({ [boundChannel(config).channelId]: 'docker-pi' }),
     )
     vi.stubEnv('PI_MODEL_PROXY_SOCKET', value)
     await expect(start()).rejects.toThrow('PI_MODEL_PROXY_SOCKET')
@@ -90,7 +90,7 @@ it('r2-7 accepts a host Unix socket and image', async () => {
 it('r2-7 requires no Docker settings for a managed channel', async () => {
   vi.stubEnv(
     'SANDBOX_CHANNEL_PROVIDERS',
-    JSON.stringify({ [config.channel.channelId]: 'managed-agents' }),
+    JSON.stringify({ [boundChannel(config).channelId]: 'managed-agents' }),
   )
   vi.stubEnv('PI_IMAGE', undefined)
   vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent_test')

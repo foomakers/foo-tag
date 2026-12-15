@@ -3,14 +3,14 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { renderPublishFailure, SqliteInputStore } from '@learnn/collaboration'
 import type { ManagedAgentsEvent, SessionDefinition } from '@learnn/execution'
 import { InMemoryObjectStore } from '@learnn/integrity'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
 import { recordingLogger } from '@learnn/session/test-utils'
 import { expectProgressBody } from './progress-body.js'
 
 const db = openTestDb()
 const base = makeTestConfig()
-const config = makeTestConfig({ channel: { ...base.channel, allowlist: ['U1'] } })
-const channel = config.channel.channelId
+const config = makeTestConfig({ channels: [{ ...boundChannel(base), allowlist: ['U1'] }] })
+const channel = boundChannel(config).channelId
 const mention = { channel, user: 'U1', ts: '2.1', thread_ts: '1.1', text: '<@U_BOT> edit docs' }
 const body = { team_id: 'T1', event_id: 'E1' }
 const anchor = '3.2'
@@ -181,7 +181,7 @@ it('registers before reacting, starts one configured conversation, and publishes
   expect(open).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       agent: expect.objectContaining({ prompt: 'edit docs' }),
-      environment: { repo: config.channel.repo, commit: revision },
+      environment: { repo: boundChannel(config).repo, commit: revision },
     }),
   )
   expect(post).toHaveBeenCalledExactlyOnceWith(

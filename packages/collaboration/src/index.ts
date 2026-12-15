@@ -1,4 +1,4 @@
-export { isBoundChannel, boundRepo } from './binding.js'
+export { isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
 export {
   SqliteAllowlistStore,
   runAllowlistMigration,

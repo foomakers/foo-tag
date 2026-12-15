@@ -117,7 +117,7 @@ it('r1-1 restores before new mentions and shares all four slots with them', asyn
   const { main } = await import('../main.js')
   const config = makeTestConfig({
     commandAllowlist: ['U1'],
-    channel: { channelId: 'C1', repo: 'o/r', allowlist: ['U1'], admins: [] },
+    channels: [{ channelId: 'C1', repo: 'o/r', allowlist: ['U1'], admins: [] }],
   })
   const db = openTestDb()
   const job: SkillJob = {

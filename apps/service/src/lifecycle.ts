@@ -23,19 +23,24 @@ type Jobs = Parameters<typeof archiveThread>[0]['jobs']
 
 /** The job's real output was archived and read back when its run completed; no such manifest, no save. */
 const verifiedSave =
-  (db: Db): LifecycleDeps['save'] =>
+  (db: Db): ((job: Parameters<LifecycleDeps['save']>[0]) => ReturnType<LifecycleDeps['save']>) =>
   async job =>
     job.jobId !== undefined && hasVerifiedManifest(db, job.jobId)
       ? { verified: true }
       : { verified: false, reason: 'no verified save of the job output' }
 
+/** A job's output is read from the provider of its own channel. */
+type ChannelResults = {
+  result: (jobId: string, channelId: string) => ReturnType<SandboxProvider['result']>
+}
+
 /** A stopped run never publishes a completed result: archive what it produced before the save. */
 export const archivingSave =
-  (db: Db, provider: Pick<SandboxProvider, 'result'>, store: ObjectStore): LifecycleDeps['save'] =>
-  async job => {
+  (db: Db, provider: ChannelResults, store: ObjectStore): LifecycleDeps['save'] =>
+  async (job, channelId) => {
     const saved = await verifiedSave(db)(job)
     if (saved.verified || job.jobId === undefined) return saved
-    const { output } = await provider.result(job.jobId)
+    const { output } = await provider.result(job.jobId, channelId)
     return archiveRun(db, { runId: job.jobId, output, workspace: [] }, { store })
   }
 
@@ -43,7 +48,7 @@ export const archivingSave =
 export function lifecycleDeps(
   db: Db,
   broker: () => QuestionBroker,
-  provider: Pick<SandboxProvider, 'result'>,
+  provider: ChannelResults,
   store: ObjectStore = objectStoreFromEnv(),
 ): LifecycleDeps {
   runIntegrityMigrations(db)
@@ -80,7 +85,7 @@ export function closeClick(o: {
           await archiveThread(
             {
               jobs: o.jobs,
-              save: o.save,
+              save: job => o.save(job, q.channelId),
               publish: text => o.publish(q, text),
             },
             q.threadTs,

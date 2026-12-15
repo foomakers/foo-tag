@@ -2,14 +2,14 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { presentBudgetBlock } from '@learnn/collaboration'
 import { applyBudgetSchema, setLimit, setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
 import type { SlackTransportDeps } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent, recordingProgress } from '@learnn/slack/test-utils'
 
 const base = makeTestConfig()
-const config = makeTestConfig({ channel: { ...base.channel, allowlist: ['U_HUMAN'] } })
+const config = makeTestConfig({ channels: [{ ...boundChannel(base), allowlist: ['U_HUMAN'] }] })
 const { model } = config.anthropic
-const { channelId } = config.channel
+const { channelId } = boundChannel(config)
 const count = '/v1/messages/count_tokens'
 const generate = '/v1/messages'
 const modelPath = '/v1/models/' + model

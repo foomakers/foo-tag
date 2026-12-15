@@ -3,7 +3,7 @@ import { ConnectorStateStore } from '@learnn/connectors'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { makeMentionEvent } from '@learnn/slack/test-utils'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
 import { handleMention, handleSkillCommand, type SkillJob } from '@learnn/session'
 import {
   FakeSkillExecutor,
@@ -149,7 +149,7 @@ it.each([
     const deps = setup()
     const executor = new FakeSkillExecutor()
     const job: SkillJob = {
-      ...config.channel,
+      ...boundChannel(config),
       threadTs: 'old',
       skill: skill.name,
       input: 'old',
@@ -187,7 +187,7 @@ it('r2-3 blocks both queued and fresh jobs after connector revocation', async ()
   const submit = (threadTs: string) =>
     handleSkillCommand(
       { ...deps, ...commands!, botName: config.slack.botName, inputs: { pendingCount: () => 0 } },
-      { ...config.channel, threadTs },
+      { ...boundChannel(config), threadTs },
       `run refine: ${threadTs}`,
     )
   const running = ['A', 'B', 'C', 'D'].map(submit)
