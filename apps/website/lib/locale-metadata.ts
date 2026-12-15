@@ -9,7 +9,9 @@ export function localeAlternates(
   available: readonly Language[] = languages,
 ) {
   return {
-    canonical: withTrailingSlash(localizedPath(available.includes(language) ? language : 'en', path)),
+    canonical: withTrailingSlash(
+      localizedPath(available.includes(language) ? language : 'en', path),
+    ),
     languages: Object.fromEntries([
       ['x-default', withTrailingSlash(path)],
       ...available.map(option => [option, withTrailingSlash(localizedPath(option, path))]),

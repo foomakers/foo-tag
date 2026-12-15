@@ -25,9 +25,9 @@ test('sidebar navigates between pages', async ({ page }) => {
   await page.goto('/docs')
   const sidebar = page.getByRole('complementary')
   await sidebar.getByRole('link', { name: 'How it works', exact: true }).click()
-  await expect(page).toHaveURL('/docs/concepts/how-it-works')
+  await expect(page).toHaveURL('/docs/concepts/how-it-works/')
   await sidebar.getByRole('link', { name: 'Security model', exact: true }).click()
-  await expect(page).toHaveURL('/docs/concepts/security')
+  await expect(page).toHaveURL('/docs/concepts/security/')
   await expect(page.locator('h1')).toHaveText('Security model')
 })
 
@@ -41,7 +41,7 @@ test('search returns a result', async ({ page }) => {
   }).toPass()
   await dialog.getByRole('textbox').fill('credential proxy')
   await dialog.getByRole('button', { name: 'Security model', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/docs\/concepts\/security(#.*)?$/)
+  await expect(page).toHaveURL(/\/docs\/concepts\/security\/(#.*)?$/)
 })
 
 test('/llms.txt is served', async ({ request }) => {

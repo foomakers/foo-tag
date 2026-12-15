@@ -53,7 +53,7 @@ test('keeps the docs route when switching languages', async ({ page }) => {
   const path = '/docs/getting-started/slack?from=home'
   await page.goto(path)
   await page.getByRole('combobox', { name: 'Language' }).selectOption('it')
-  await expect(page).toHaveURL('/it' + path)
+  await expect(page).toHaveURL('/it/docs/getting-started/slack/?from=home')
   await expect(page.locator('h1')).toHaveText('Usarlo in Slack')
   await expect(page.locator('html')).toHaveAttribute('lang', 'it')
   await page.goto('/de/docs/concepts/security')
