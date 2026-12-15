@@ -120,6 +120,7 @@ export function LanguageSelect<Code extends string>({
     <details ref={disclosure} className={`group relative text-sm text-tag-text ${className ?? ''}`}>
       <summary
         ref={trigger}
+        role='button'
         aria-label={`${label}: ${selected.label}`}
         title={`${label}: ${selected.label}`}
         className='grid size-10 cursor-pointer list-none place-items-center rounded-full transition-colors bg-tag-border/50 hover:bg-tag-border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tag-primary group-open:bg-tag-border [&::-webkit-details-marker]:hidden'>
