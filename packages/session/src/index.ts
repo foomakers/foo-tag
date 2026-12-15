@@ -27,6 +27,7 @@ export {
   handleMessageChange,
   parseRepo,
   type MentionPipelineDeps,
+  type LifecycleDeps,
   type JobStore,
 } from './pipeline.js'
 export {
@@ -108,3 +109,35 @@ export {
   linearRefinementTarget,
   refinementProposal,
 } from './skills/refinement.js'
+export { QuestionBroker, type QuestionBrokerDeps } from './question-broker.js'
+export {
+  archiveJob,
+  archiveThread,
+  reopenJob,
+  redoJob,
+  type SaveResult,
+  type ArchiveOutcome,
+  type RedoOutcome,
+  type ReopenOutcome,
+} from './lifecycle.js'
+export {
+  resolveTracker,
+  rememberTracker,
+  routeRefinement,
+  type RefinementRoute,
+  type TrackerContext,
+  type TrackerResolverDeps,
+} from './tracker-resolver.js'
+export {
+  classifyRun,
+  type RecoveryDeps,
+  type RunClassification,
+  type WriteRecord,
+} from './recovery/classify.js'
+export { replayRun, type RecoverableRun, type ReplayDeps } from './recovery/replay.js'
+export { blockRun, type RecoveryBlock, type BlockDeps } from './recovery/block.js'
+export {
+  recoverOnStartup,
+  type RecoverOnStartupDeps,
+  type RecoveryResult,
+} from './recovery/recover.js'

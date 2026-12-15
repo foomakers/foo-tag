@@ -22,6 +22,18 @@ describe('linear write operation list', () => {
       assertAllowedGraphql('mutation { issueUpdate(id: "x") { success } }'),
     ).not.toThrow()
   })
+  it('rejects an unlisted non-destructive root after a listed one', () => {
+    expect(() =>
+      assertAllowedGraphql(
+        'mutation { issueUpdate(id: "x") { success } teamCreate(input: {}) { success } }',
+      ),
+    ).toThrow(/not allowed: teamCreate/)
+    expect(() =>
+      assertAllowedGraphql(
+        'mutation { issueUpdate(id: "x") { success } commentCreate(input: {}) { success } }',
+      ),
+    ).not.toThrow()
+  })
   it('rejects unlisted mutations, mixed and destructive documents', () => {
     expect(() => assertAllowedGraphql('mutation { issueDelete(id: "x") { success } }')).toThrow()
     expect(() => assertAllowedGraphql('mutation { teamCreate(input: {}) { success } }')).toThrow()
@@ -97,6 +109,13 @@ describe('linearIssueProxy', () => {
     await expect(proxy.updateIssue('ENG-1', 'x')).rejects.toMatchObject({ status: 403 })
     linear.failNextMutation = 502
     await expect(proxy.updateIssue('ENG-1', 'x')).rejects.not.toHaveProperty('status')
+  })
+
+  it('updating to the body Linear already holds returns the confirmed issue', async () => {
+    const { linear, proxy } = setup()
+    linear.addIssue('ENG-1')
+    await proxy.updateIssue('ENG-1', 'refined')
+    expect(await proxy.updateIssue('ENG-1', 'refined')).toMatchObject({ identifier: 'ENG-1' })
   })
 
   it('comments through the listed mutation', async () => {

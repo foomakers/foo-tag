@@ -16,6 +16,7 @@ export async function checkoutSkills(
   skills: SkillSet
   githubTracker: boolean
   linearTeam?: string | undefined
+  adoption: string
 }> {
   const origin = await git(runner, ['remote', 'get-url', 'origin'])
   const bound = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/i.exec(
@@ -55,5 +56,6 @@ export async function checkoutSkills(
     skills: validateSkills(raw),
     githubTracker: declaresGitHubTracker(adoption),
     linearTeam: declaredLinearTeam(adoption),
+    adoption,
   }
 }

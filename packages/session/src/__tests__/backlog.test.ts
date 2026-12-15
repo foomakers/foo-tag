@@ -7,9 +7,23 @@ const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
 const botName = 'learnn-tag'
 
 const issues: BacklogIssue[] = [
-  { number: 12, title: 'Answer about the backlog', state: 'open', labels: ['P0'], url: 'u12' },
-  { number: 9, title: 'Bot replies to a mention', state: 'open', labels: ['P0'], url: 'u9' },
-  { number: 5, title: 'Old thing', state: 'closed', labels: ['P2'], url: 'u5' },
+  {
+    number: 12,
+    identifier: '12',
+    title: 'Answer about the backlog',
+    state: 'open',
+    labels: ['P0'],
+    url: 'u12',
+  },
+  {
+    number: 9,
+    identifier: '9',
+    title: 'Bot replies to a mention',
+    state: 'open',
+    labels: ['P0'],
+    url: 'u9',
+  },
+  { number: 5, identifier: '5', title: 'Old thing', state: 'closed', labels: ['P2'], url: 'u5' },
 ]
 
 describe('isBacklogQuestion', () => {

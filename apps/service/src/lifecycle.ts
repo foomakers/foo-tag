@@ -1,0 +1,96 @@
+import {
+  CLOSE_ACTION,
+  CLOSE_CANCEL,
+  CLOSE_CONFIRM,
+  isCommandAuthorized,
+  presentCloseCancelled,
+  presentClosePrompt,
+  presentSaveFailed,
+  type Question,
+} from '@learnn/collaboration'
+import type { SandboxProvider } from '@learnn/execution'
+import {
+  archiveRun,
+  hasVerifiedManifest,
+  runIntegrityMigrations,
+  type ObjectStore,
+} from '@learnn/integrity'
+import { archiveThread, type LifecycleDeps, type QuestionBroker } from '@learnn/session'
+import type { Db } from '@learnn/shared'
+import { objectStoreFromEnv } from './sandbox-result.js'
+
+type Jobs = Parameters<typeof archiveThread>[0]['jobs']
+
+/** The job's real output was archived and read back when its run completed; no such manifest, no save. */
+const verifiedSave =
+  (db: Db): LifecycleDeps['save'] =>
+  async job =>
+    job.jobId !== undefined && hasVerifiedManifest(db, job.jobId)
+      ? { verified: true }
+      : { verified: false, reason: 'no verified save of the job output' }
+
+/** A stopped run never publishes a completed result: archive what it produced before the save. */
+export const archivingSave =
+  (db: Db, provider: Pick<SandboxProvider, 'result'>, store: ObjectStore): LifecycleDeps['save'] =>
+  async job => {
+    const saved = await verifiedSave(db)(job)
+    if (saved.verified || job.jobId === undefined) return saved
+    const { output } = await provider.result(job.jobId)
+    return archiveRun(db, { runId: job.jobId, output, workspace: [] }, { store })
+  }
+
+/** Verified save for `redo`/`close`, and the `close` confirmation button (a bound, expiring question). */
+export function lifecycleDeps(
+  db: Db,
+  broker: () => QuestionBroker,
+  provider: Pick<SandboxProvider, 'result'>,
+  store: ObjectStore = objectStoreFromEnv(),
+): LifecycleDeps {
+  runIntegrityMigrations(db)
+  return {
+    save: archivingSave(db, provider, store),
+    confirmClose: async input => {
+      await broker().raise({
+        ...input,
+        action: CLOSE_ACTION,
+        prompt: presentClosePrompt(),
+        options: [CLOSE_CONFIRM, CLOSE_CANCEL],
+      })
+    },
+  }
+}
+
+/**
+ * Click side of the `close` button: the permission is rechecked by Slack user id
+ * at click time, and the archive follows a verified save only.
+ */
+export function closeClick(o: {
+  jobs: Jobs
+  save: LifecycleDeps['save']
+  commandAllowlist: readonly string[]
+  publish: (q: Question, text: string) => Promise<void>
+  onError: (error: unknown) => void
+}) {
+  return {
+    permit: (q: Question, actorId: string): boolean =>
+      q.action !== CLOSE_ACTION || isCommandAuthorized(actorId, o.commandAllowlist),
+    handBack: async (q: Question): Promise<void> => {
+      try {
+        if (q.chosenOption === CLOSE_CONFIRM) {
+          await archiveThread(
+            {
+              jobs: o.jobs,
+              save: o.save,
+              publish: text => o.publish(q, text),
+            },
+            q.threadTs,
+          )
+        } else await o.publish(q, presentCloseCancelled())
+      } catch (error) {
+        o.onError(error)
+        const reason = error instanceof Error ? error.message : String(error)
+        await o.publish(q, presentSaveFailed('close', reason)).catch(o.onError)
+      }
+    },
+  }
+}

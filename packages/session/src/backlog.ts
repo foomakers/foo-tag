@@ -1,10 +1,10 @@
-import type { BacklogIssue, GitHubBacklogApi, IssueState, RepoRef } from '@learnn/connectors'
+import type { BacklogIssue, BacklogApi, IssueState, RepoRef } from '@learnn/connectors'
 import type { Logger } from '@learnn/shared'
 
 /** A parsed backlog question: a specific issue, or a filtered listing. */
 export interface BacklogQuery {
-  /** Set when the question names a specific issue (`#12`, `issue 12`). */
-  issueNumber?: number
+  /** Set when the question names a specific issue: number (`#12`, `issue 12`) or identifier (`ENG-123`). */
+  issueNumber?: number | string
   /** Listing state; defaults to `open`. */
   state: IssueState | 'all'
   /** Priority/label filters extracted from the question. */
@@ -14,6 +14,9 @@ export interface BacklogQuery {
 }
 
 const ISSUE_REF = /(?:#|\bissue\s+)(\d+)/i
+// Tracker-native identifier (`ENG-123`): only for the configured team key, so `SHA-256`/`UTF-8` never match.
+const trackerId = (teamKey?: string) =>
+  teamKey ? new RegExp(`\\b(${teamKey.replace(/[^A-Za-z0-9]/g, '')}-\\d+)\\b`) : undefined
 const PRIORITY_LABEL = /\bP[0-2]\b/gi
 // Mutation / sandbox verbs — `close` matches but `closed` does not (word boundary).
 // Ambiguous read verbs ('update', 'run') are excluded here: they lead plain read
@@ -31,13 +34,20 @@ const AMBIGUOUS_WRITE_INTENT =
 const BACKLOG_TOPIC = /\b(issue|issues|backlog|project|milestone|ticket|tickets|stories|story)\b/i
 
 /** True when the text looks like a question about the repository's backlog. */
-export function isBacklogQuestion(text: string): boolean {
-  return ISSUE_REF.test(text) || BACKLOG_TOPIC.test(text)
+export function isBacklogQuestion(text: string, teamKey?: string): boolean {
+  return ISSUE_REF.test(text) || !!trackerId(teamKey)?.test(text) || BACKLOG_TOPIC.test(text)
+}
+
+function issueRef(text: string, teamKey?: string): number | string | undefined {
+  const id = trackerId(teamKey)?.exec(text)?.[1]
+  if (id) return id
+  const match = ISSUE_REF.exec(text)
+  return match ? Number(match[1]) : undefined
 }
 
 /** Parse a backlog question into a connector query (deterministic, no model). */
-export function parseBacklogQuery(text: string): BacklogQuery {
-  const issueMatch = ISSUE_REF.exec(text)
+export function parseBacklogQuery(text: string, teamKey?: string): BacklogQuery {
+  const ref = issueRef(text, teamKey)
   const state: IssueState | 'all' = /\bclosed\b/i.test(text)
     ? 'closed'
     : /\ball\b/i.test(text)
@@ -45,16 +55,15 @@ export function parseBacklogQuery(text: string): BacklogQuery {
       : 'open'
   const labels = Array.from(new Set((text.match(PRIORITY_LABEL) ?? []).map(l => l.toUpperCase())))
   if (/\bbug\b/i.test(text)) labels.push('bug')
-  const write =
-    WRITE_INTENT.test(text) || (AMBIGUOUS_WRITE_INTENT.test(text) && ISSUE_REF.test(text))
+  const write = WRITE_INTENT.test(text) || (AMBIGUOUS_WRITE_INTENT.test(text) && ref !== undefined)
   const query: BacklogQuery = { state, labels, write }
-  if (issueMatch) query.issueNumber = Number(issueMatch[1])
+  if (ref !== undefined) query.issueNumber = ref
   return query
 }
 
 /** Dependencies for answering a backlog question from live PM-tool data. */
 export interface BacklogAnswerDeps {
-  backlog: GitHubBacklogApi
+  backlog: BacklogApi
   repo: RepoRef
   botName: string
   /**
@@ -84,13 +93,18 @@ function logUnavailable(deps: BacklogAnswerDeps, detail?: string): void {
   deps.logger?.error({ detail }, 'backlog connector unavailable')
 }
 
+/** Native identifier; a numeric one (GitHub) keeps its `#` prefix. */
+function displayId(issue: BacklogIssue): string {
+  return /^\d+$/.test(issue.identifier) ? `#${issue.identifier}` : issue.identifier
+}
+
 function formatItem(issue: BacklogIssue): string {
-  return `• #${issue.number} — ${issue.title} (${issue.state})`
+  return `• ${displayId(issue)} — ${issue.title} (${issue.state})`
 }
 
 function formatSingle(issue: BacklogIssue): string {
   const labels = issue.labels.length > 0 ? ` [${issue.labels.join(', ')}]` : ''
-  return `#${issue.number} — ${issue.title} (${issue.state})${labels}`
+  return `${displayId(issue)} — ${issue.title} (${issue.state})${labels}`
 }
 
 /** Describe the assumed filter so an ambiguous question reports what was read. */
@@ -133,7 +147,7 @@ export async function readBacklogAnswer(
     }
     if (result.value === null) {
       return {
-        text: `${prefix}No issue #${query.issueNumber} found in ${repoLabel(deps.repo)}.`,
+        text: `${prefix}No issue ${typeof query.issueNumber === 'number' ? '#' : ''}${query.issueNumber} found in ${repoLabel(deps.repo)}.`,
         answered: !query.write,
       }
     }

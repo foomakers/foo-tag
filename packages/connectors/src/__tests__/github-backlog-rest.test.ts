@@ -51,7 +51,16 @@ describe('RestGitHubBacklogApi (contract over a stubbed fetch)', () => {
     const result = await api.listIssues(repo, { state: 'open', labels: ['P0'] })
     expect(result).toEqual({
       ok: true,
-      value: [{ number: 12, title: 'Backlog answer', state: 'open', labels: ['P0'], url: 'u12' }],
+      value: [
+        {
+          number: 12,
+          identifier: '12',
+          title: 'Backlog answer',
+          state: 'open',
+          labels: ['P0'],
+          url: 'u12',
+        },
+      ],
     })
     expect(calls[0].method).toBe('GET')
     expect(calls[0].url).toContain('/repos/learnn-com/learnn-tag/issues?')
@@ -73,7 +82,14 @@ describe('RestGitHubBacklogApi (contract over a stubbed fetch)', () => {
     const result = await api.getIssue(repo, 12)
     expect(result).toEqual({
       ok: true,
-      value: { number: 12, title: 'Backlog answer', state: 'open', labels: ['P0'], url: 'u12' },
+      value: {
+        number: 12,
+        identifier: '12',
+        title: 'Backlog answer',
+        state: 'open',
+        labels: ['P0'],
+        url: 'u12',
+      },
     })
     expect(calls[0].url).toContain('/repos/learnn-com/learnn-tag/issues/12')
   })

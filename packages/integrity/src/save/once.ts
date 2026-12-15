@@ -37,10 +37,13 @@ export async function runOnce<T>(
   const settle = beginOperation(db, meta)
   try {
     const value = await fn()
-    db.prepare(
-      `UPDATE operation_keys SET status = 'done', updated_at = datetime('now') WHERE key = ?`,
-    ).run(key)
-    settle('verified')
+    // One transaction: a crash never leaves a done key without its verified row.
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE operation_keys SET status = 'done', updated_at = datetime('now') WHERE key = ?`,
+      ).run(key)
+      settle('verified')
+    })()
     return { executed: true, value }
   } catch (error) {
     // Definite rejection = the server definitively rejected (4xx, not 408); anything else may have landed.

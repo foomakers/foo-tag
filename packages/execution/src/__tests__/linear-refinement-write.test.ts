@@ -65,10 +65,11 @@ describe('writeRefinedLinearIssue', () => {
   })
 
   it('unknown outcome blocks the retry; after unblock the retry reconciles with no duplicate', async () => {
-    const { db, linear, writeApi } = setup()
+    const { db, linear, writeApi, ops } = setup()
     const create = req({ target: { kind: 'create' } })
     linear.failNextMutation = 'lost'
     await expect(writeRefinedLinearIssue({ db, writeApi }, create)).rejects.toThrow()
+    expect(ops()).toEqual([expect.objectContaining({ status: 'started' })])
     expect(await writeRefinedLinearIssue({ db, writeApi }, create)).toBeUndefined()
     const { unblockOperation } = await import('@learnn/integrity')
     const key = (db.prepare(`SELECT key FROM operation_keys`).get() as { key: string }).key

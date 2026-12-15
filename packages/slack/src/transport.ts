@@ -6,6 +6,13 @@ import { detectMention, isFromBotOrSelf, isNote } from './mention.js'
 import { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
 import { BoltProgressSink } from './publish/progress-sink.js'
 import { receiveChange, receiveEvent } from './receive.js'
+import { normalizeBlockAction, receiveBlockAction, type ReceiveActionDeps } from './interactions.js'
+import {
+  questionBlocks,
+  resolvedBlocks,
+  type QuestionPost,
+  type QuestionPublisher,
+} from './publish/question-blocks.js'
 
 export interface RawBoltEvent {
   channel?: string
@@ -197,7 +204,7 @@ function hasPreSendMarker(cause: object): boolean {
 }
 
 /** Publishes replies through the Bolt web client, keyed to the thread. */
-export class BoltSlackPublisher implements SlackPublisher {
+export class BoltSlackPublisher implements SlackPublisher, QuestionPublisher {
   private refusalClient?: webApi.WebClient
   private retryAt = 0
 
@@ -205,6 +212,44 @@ export class BoltSlackPublisher implements SlackPublisher {
 
   async addReaction(channelId: string, ts: string, name: string): Promise<void> {
     await this.app.client.reactions.add({ channel: channelId, timestamp: ts, name })
+  }
+
+  async postQuestion(post: QuestionPost): Promise<string> {
+    const res = await this.app.client.chat.postMessage({
+      channel: post.channelId,
+      thread_ts: post.threadTs,
+      text: post.prompt,
+      blocks: questionBlocks(post.questionId, post.prompt, post.options),
+    })
+    return res.ts ?? ''
+  }
+
+  async resolveQuestion(
+    channelId: string,
+    messageTs: string,
+    prompt: string,
+    chosen: string,
+  ): Promise<void> {
+    await this.app.client.chat.update({
+      channel: channelId,
+      ts: messageTs,
+      text: `${prompt} Answered: ${chosen}`,
+      blocks: resolvedBlocks(prompt, chosen),
+    })
+  }
+
+  async postEphemeral(
+    channelId: string,
+    userId: string,
+    threadTs: string,
+    text: string,
+  ): Promise<void> {
+    await this.app.client.chat.postEphemeral({
+      channel: channelId,
+      user: userId,
+      thread_ts: threadTs,
+      text,
+    })
   }
 
   private getRefusalClient(): webApi.WebClient {
@@ -272,6 +317,8 @@ export interface SlackTransportDeps {
   isActiveThread?: (event: SlackMessageEvent) => boolean
   /** Edits/deletions of earlier messages; absent ⇒ they are not subscribed. */
   processChange?: (change: SlackMessageChange) => Promise<void>
+  /** Question-button clicks; absent ⇒ interactivity is not subscribed. */
+  questionActions?: ReceiveActionDeps<unknown>
 }
 
 function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): boolean {
@@ -352,6 +399,14 @@ export function createSlackApp(deps: SlackTransportDeps) {
       const change = normalizeChange(raw, body)
       if (change === null || change.userId === incoming.botUserId) return
       await receiveChange({ rawEvents, process: processChange }, change, async () => {}, raw)
+    })
+  }
+  if (deps.questionActions) {
+    const actions = deps.questionActions
+    app.action(/^question:/, async ({ ack, body }) => {
+      const action = normalizeBlockAction(body)
+      if (action === null) return ack()
+      await receiveBlockAction(actions, action, async () => ack())
     })
   }
   return { app, publisher, progress: new BoltProgressSink(app, logger) }
