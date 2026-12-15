@@ -19,6 +19,17 @@ export const INTEGRITY_MIGRATIONS: readonly string[] = [
      type TEXT NOT NULL,
      status TEXT NOT NULL,
      detail TEXT,
+     idempotency_key TEXT,
+     input_json TEXT,
+     external_ref TEXT,
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  `CREATE TABLE IF NOT EXISTS operation_audit (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     operation_id INTEGER NOT NULL,
+     actor TEXT NOT NULL,
+     action TEXT NOT NULL,
+     detail TEXT,
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
   `CREATE TABLE IF NOT EXISTS operation_keys (
@@ -29,7 +40,15 @@ export const INTEGRITY_MIGRATIONS: readonly string[] = [
    )`,
 ]
 
-/** Apply the integrity schema to an open database. */
+/** Lifecycle columns added to a pre-existing two-state `operations` table. */
+const OPERATION_COLUMNS = ['idempotency_key', 'input_json', 'external_ref'] as const
+
+/** Apply the integrity schema to an open database; idempotent, upgrades legacy tables in place. */
 export function runIntegrityMigrations(db: Db): void {
   for (const statement of INTEGRITY_MIGRATIONS) db.exec(statement)
+  const have = new Set(
+    (db.prepare(`PRAGMA table_info(operations)`).all() as { name: string }[]).map(c => c.name),
+  )
+  for (const col of OPERATION_COLUMNS)
+    if (!have.has(col)) db.exec(`ALTER TABLE operations ADD COLUMN ${col} TEXT`)
 }

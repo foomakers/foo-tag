@@ -191,6 +191,9 @@ beforeEach(async () => {
     GITHUB_ISSUES_WRITE_TOKEN: 'write-only-fixture',
     DB_PATH: ':memory:',
     SANDBOX_PROVIDER: 'managed-agents',
+    // Host-independent: macOS `freemem` counts only free pages, so a loaded host refuses admission.
+    ADMISSION_MIN_DISK_BYTES: '1',
+    ADMISSION_MIN_MEMORY_BYTES: '1',
   }))
     vi.stubEnv(key, value)
   vi.stubGlobal('fetch', transport)

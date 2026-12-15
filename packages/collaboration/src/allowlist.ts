@@ -103,4 +103,13 @@ export class SqliteAllowlistStore implements AllowlistStore {
   isAdmin(channelId: string, slackUserId: string): boolean {
     return this.lookup(channelId, slackUserId)?.is_admin === 1
   }
+
+  /** Operator-level check for commands not scoped to a channel (e.g. `agent op`). */
+  isAdminAnywhere(slackUserId: string): boolean {
+    return (
+      this.db
+        .prepare('SELECT 1 FROM allowlist WHERE slack_user_id = ? AND is_admin = 1 LIMIT 1')
+        .get(slackUserId) !== undefined
+    )
+  }
 }

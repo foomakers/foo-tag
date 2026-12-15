@@ -26,6 +26,21 @@ export * from './queue/index.js'
 export * from './resume/index.js'
 export { refinementUpdate, githubIssueProxy, type WrittenIssue } from './github/refinement.js'
 export {
+  assertWriteOperation,
+  classifyWriteError,
+  type ReconcileResult,
+  type WriteConnector,
+  type WriteErrorClass,
+  type WriteRequest,
+} from './write.js'
+export {
+  GitHubWriteConnector,
+  GITHUB_WRITE_OPERATIONS,
+  type GitHubWriteApi,
+} from './github-write.js'
+export { SlackPostConnector, SLACK_WRITE_OPERATIONS, type SlackPostApi } from './slack-post.js'
+export { RestGitHubWriteApi, RestSlackPostApi, writeConnectorsFromEnv } from './rest-write.js'
+export {
   LINEAR_WRITE_OPERATIONS,
   assertAllowedGraphql,
   assertLinearWriteOperation,

@@ -194,6 +194,13 @@ export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
 export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'
 export { writeRefinedLinearIssue, type LinearTarget } from './refinement/write-linear-issue.js'
 export {
+  dispatchOperation,
+  executeOperation,
+  type DispatchResult,
+  type OperationDispatchDeps,
+} from './dispatch/operation-dispatch.js'
+export { reconcileUncertain } from './dispatch/reconcile-uncertain.js'
+export {
   settleWorkspace,
   type WorkspaceSettlement,
 } from './repository-workspace/settle-workspace.js'

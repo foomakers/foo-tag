@@ -281,6 +281,8 @@ describe('agent status', () => {
         'queued runs: 0',
         'blocked runs: 1',
         'uncertain operations: 1',
+        ':warning: 1 uncertain operation — outcome unknown, not repeated automatically:',
+        '• #1 `save` — `agent op 1 link <external-ref>` (no idempotency key: link only)',
         'budget consumed: $3.75',
         'last backup age: 30 min',
         'Pilot KPIs',

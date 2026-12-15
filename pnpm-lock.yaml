@@ -247,6 +247,9 @@ importers:
       '@learnn/connectors':
         specifier: workspace:*
         version: link:../../packages/connectors
+      '@learnn/execution':
+        specifier: workspace:*
+        version: link:../../packages/execution
       '@learnn/integrity':
         specifier: workspace:*
         version: link:../../packages/integrity
@@ -263,9 +266,6 @@ importers:
       '@learnn/eslint-config':
         specifier: workspace:*
         version: link:../../tools/eslint-config
-      '@learnn/execution':
-        specifier: workspace:*
-        version: link:../../packages/execution
       '@learnn/ts-config':
         specifier: workspace:*
         version: link:../../tools/ts-config

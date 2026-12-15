@@ -23,7 +23,7 @@ const identity = z.object({
     .optional(),
 })
 
-async function authenticate(userToken: string, botToken: string, fetch: Fetch) {
+export async function authenticate(userToken: string, botToken: string, fetch: Fetch) {
   const verify = async (token: string) => {
     const res = await slackAuthTest(token, fetch)
     return res.status === 200 ? identity.parse(await res.json()) : undefined

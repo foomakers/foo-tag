@@ -12,6 +12,7 @@ import {
   createS3ObjectStore,
   runIntegrityMigrations,
   type ObjectStore,
+  type SaveOutcome,
 } from '@learnn/integrity'
 import type { Db } from '@learnn/shared'
 
@@ -30,6 +31,14 @@ export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): Object
   }
   return { put: unconfigured, get: unconfigured }
 }
+
+/** Saver for a run's output: archived in `store`, read back and verified. */
+export const archiveOutput =
+  (db: Db, store: ObjectStore) =>
+  (runId: string, output: string): Promise<SaveOutcome> => {
+    runIntegrityMigrations(db)
+    return archiveRun(db, { runId, output, workspace: [] }, { store })
+  }
 
 /** Managed sessions return text. Publish their verified result into the existing thread message. "Done" requires the archive in `store` to be read back and verified. */
 export function publishCompletedRun(db: Db, store: ObjectStore) {

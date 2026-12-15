@@ -1,3 +1,4 @@
+import type { WriteConnector } from '@learnn/connectors'
 import type { ReplicaPort } from '@learnn/integrity'
 import type { AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
@@ -14,6 +15,8 @@ export interface Deps {
   readonly env: NodeJS.ProcessEnv
   readonly fetch: Fetch
   readonly now?: Date
+  /** Write connector for an operation type; absent when no external write is configured. */
+  readonly connectors?: (operationType: string) => WriteConnector | undefined
   /** Litestream replica; absent when `LITESTREAM_CONFIG` is not set. */
   readonly replica?: ReplicaPort
   /** Monotonic-enough ms clock for timing a restore. */

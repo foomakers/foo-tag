@@ -1,7 +1,11 @@
 import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
 import { readConnectorStates } from '@learnn/connectors'
-import { readQueueDepth } from '@learnn/collaboration'
-import { readLastBackupAgeMs, readUncertainOperations } from '@learnn/integrity'
+import { presentUncertainOperations, readQueueDepth } from '@learnn/collaboration'
+import {
+  readLastBackupAgeMs,
+  readUncertainOperationList,
+  readUncertainOperations,
+} from '@learnn/integrity'
 import {
   readActiveSkillRuns,
   readBudgetConsumption,
@@ -36,6 +40,11 @@ function budgetLines(db: Db, now?: Date): string[] {
   ]
 }
 
+function uncertainLines(db: Db): string[] {
+  const list = readUncertainOperationList(db)
+  return list.available && list.value.length > 0 ? [presentUncertainOperations(list.value)] : []
+}
+
 /** `agent status`: read-only metrics from the DB; a missing read-model prints "not available". */
 export function status(
   deps: Pick<Deps, 'env' | 'now'>,
@@ -67,6 +76,7 @@ export function status(
       line('queued runs', queued, String),
       line('blocked runs', runs, r => String(r.blocked)),
       line('uncertain operations', readUncertainOperations(db), String),
+      ...uncertainLines(db),
       ...budgetLines(db, deps.now),
       replicaAge
         ? replicaAge.available

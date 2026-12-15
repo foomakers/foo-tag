@@ -22,3 +22,23 @@ export function readLastBackupAgeMs(db: Db, now: Date = new Date()): Readable<nu
     return now.getTime() - Date.parse(iso)
   })
 }
+
+export interface UncertainOperation {
+  readonly id: number
+  readonly type: string
+  /** Keyed writes can be retried safely; key-less ones must be linked. */
+  readonly keyed: boolean
+}
+
+/** Uncertain operations, oldest first, for the Slack block and `agent status`. */
+export function readUncertainOperationList(db: Db): Readable<readonly UncertainOperation[]> {
+  return readIfPresent(db, 'operations', ['status', 'idempotency_key'], () =>
+    (
+      db
+        .prepare(
+          `SELECT id, type, idempotency_key IS NOT NULL AS keyed FROM operations WHERE status = 'uncertain' ORDER BY id`,
+        )
+        .all() as { id: number; type: string; keyed: number }[]
+    ).map(r => ({ id: r.id, type: r.type, keyed: r.keyed === 1 })),
+  )
+}

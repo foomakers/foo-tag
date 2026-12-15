@@ -12,16 +12,16 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*",
     "@learnn/collaboration": "workspace:*",
     "@learnn/connectors": "workspace:*",
+    "@learnn/execution": "workspace:*",
     "@learnn/integrity": "workspace:*",
     "@learnn/session": "workspace:*",
+    "@learnn/shared": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
-    "@learnn/execution": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

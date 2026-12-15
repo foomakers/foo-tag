@@ -1,0 +1,50 @@
+import type { WriteConnector } from '@learnn/connectors'
+import { executeOperation } from '@learnn/execution'
+import { appendAudit, getOperation } from '@learnn/integrity'
+import type { Db } from '@learnn/shared'
+import type { CommandResult } from '../check.js'
+
+const unsafeRetryMessage = (id: number) =>
+  `operation ${id} cannot be retried safely (no proof the write is absent); retry could duplicate it. Use: agent op ${id} link <external-ref>`
+
+function failureOf(id: number, error: unknown): [action: string, output: string] {
+  const message = error instanceof Error ? error.message : String(error)
+  // `markInFlight` lost the compare-and-set: someone else resolved it first.
+  if (message.startsWith('illegal transition'))
+    return ['retry-noop', `operation ${id} was resolved concurrently; nothing changed`]
+  return ['retry-error', `operation ${id} retry failed: ${message}; check agent status`]
+}
+
+/**
+ * `agent op <id> retry`: re-execute a `failed` or `uncertain` write on its stored idempotency
+ * key, so a write that actually landed collapses to one effect. An uncertain write with no key,
+ * or on a key-less target (Slack: lookup cannot prove absence), is refused: the operator must
+ * `link` instead.
+ */
+export async function retryOperation(
+  db: Db,
+  connector: WriteConnector | undefined,
+  req: { id: number; operatorId: string },
+): Promise<CommandResult> {
+  const { id, operatorId } = req
+  const op = getOperation(db, id)
+  if (!op) return { code: 1, output: `operation ${id} not found` }
+  const reject = (action: string, output: string): CommandResult => {
+    appendAudit(db, { operationId: id, actor: operatorId, action, detail: op.state })
+    return { code: 1, output }
+  }
+  if (op.state !== 'failed' && op.state !== 'uncertain')
+    return reject('retry-noop', `operation ${id} is ${op.state}; nothing to retry`)
+  if (!connector) return reject('retry-noconnector', `no connector configured for ${op.type}`)
+  if (op.state === 'uncertain' && (!op.idempotencyKey || connector.keyless))
+    return reject('retry-rejected', unsafeRetryMessage(id))
+  let outcome: string
+  try {
+    outcome = (await executeOperation({ db, connector }, id)).state
+  } catch (error) {
+    const [action, output] = failureOf(id, error)
+    return reject(action, output)
+  }
+  appendAudit(db, { operationId: id, actor: operatorId, action: 'retry', detail: outcome })
+  return { code: outcome === 'succeeded' ? 0 : 1, output: `operation ${id} retried: ${outcome}` }
+}
