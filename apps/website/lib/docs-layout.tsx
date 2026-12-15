@@ -12,7 +12,9 @@ export const docsLayoutOptions: Pick<DocsLayoutProps, 'nav' | 'disableThemeSwitc
     url: '/',
     children: (
       <div className='ms-auto flex items-center gap-1.5 text-sm md:gap-3'>
-        <a href={GITHUB_URL} className='text-fd-muted-foreground hover:text-fd-foreground max-sm:hidden'>
+        <a
+          href={GITHUB_URL}
+          className='text-fd-muted-foreground hover:text-fd-foreground max-sm:hidden'>
           GitHub
         </a>
         <LanguageSelector />
