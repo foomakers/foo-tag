@@ -191,3 +191,9 @@ export {
 
 export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
 export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'
+export {
+  dispatchOperation,
+  executeOperation,
+  type DispatchResult,
+  type OperationDispatchDeps,
+} from './dispatch/operation-dispatch.js'
