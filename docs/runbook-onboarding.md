@@ -78,3 +78,33 @@ surface named; fix and re-run (idempotent).
 | 4   | Smoke refinement in `#learnn-channel` (no tracker question) | Result on Linear issue with thread link    | **PENDING** |
 | 5   | Mention from a non-allowlisted user                         | Refused, no job created                    | **PENDING** |
 | 6   | Re-run seed/`agent init`                                    | No duplicate state (idempotent)            | **PENDING** |
+
+## 5. Second repo: `learnn-com/website` (#48)
+
+Same procedure as above, nothing repo-specific in code. Differences:
+
+- Binding (append to `LEARNN_TAG_CHANNELS`, keep existing ones):
+
+  ```json
+  {"channelId":"<id of #website-channel>","repo":"learnn-com/website","tracker":"linear","admins":["<admin Slack member IDs>"],"allowlist":["<pilot user Slack member IDs>"]}
+  ```
+
+- `GITHUB_TOKEN` must read both `learnn-com/learnn` and `learnn-com/website` (App installed on those repos only).
+- Tracker declaration (§ 1 "Required in `learnn-com/learnn` (adoption)") goes in **`learnn-com/website`**
+  `.pair/adoption/tech/way-of-working.md`. Undeclared → the bot asks in thread, never guesses.
+- Least-privilege checklist (§ 2) applies with repo `learnn-com/website`; GitHub App selected repos = both bound repos, nothing else.
+- Isolation: `#website-channel` resolves only to `learnn-com/website`; `#learnn-channel` is unaffected.
+  Covered by `packages/collaboration/src/__tests__/binding.test.ts` (N bindings) and `packages/shared/src/__tests__/config.test.ts`.
+- Idempotent seed / empty-allowlist-denies-all: `packages/collaboration/src/allowlist.test.ts`. Runtime edits via `agent allowlist|admin`.
+
+### Verifica live (pre-release) — `learnn-com/website`
+
+| #   | Step                                                              | Expected                                        | Status      |
+| --- | ----------------------------------------------------------------- | ----------------------------------------------- | ----------- |
+| 1   | Install GitHub App on `learnn-com/website` per § 2                | Read-only contents+issues, bound repos only     | **PENDING** |
+| 2   | Declare tracker in `learnn-com/website` adoption                  | Refinement routes to tracker, no thread question | **PENDING** |
+| 3   | Seed `#website-channel` binding, admins, allowlist                | Channel bound, isolated from `#learnn-channel`  | **PENDING** |
+| 4   | `agent init` then `agent doctor` against live services            | Exit 0, all rows OK                             | **PENDING** |
+| 5   | Smoke refinement in `#website-channel` by allowlisted user        | Issue on tracker with thread link               | **PENDING** |
+| 6   | Mention from non-allowlisted user                                 | Refused, no job created                         | **PENDING** |
+| 7   | Fold any gap found while following this runbook back into it      | Runbook updated, still reusable                 | **PENDING** |
