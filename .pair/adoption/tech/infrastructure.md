@@ -54,3 +54,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 - **Metrics**: computed from the database and shown by `agent status` — pending inputs and oldest age, active and queued sandboxes, triage rate (answered without sandbox), blocks by reason, `uncertain` operations, budget used, disk space, age of the last backup replica.
 - **Tracing**: not used; single process, correlation through job/run IDs in logs.
 - **v2**: alerts to an admin Slack channel, external heartbeat, Prometheus metrics and dashboards.
+
+## Website hosting
+
+The website (`apps/website`) is a static export hosted on **Cloudflare Pages** by direct upload (`wrangler pages deploy out`) from GitHub Actions (`deploy-website.yml`, `website-preview-deploy.yml`). Gated by the repository variable `WEBSITE_DEPLOY_ENABLED`; secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; variable `CF_PAGES_PROJECT`. It is independent of the service host. See [decision log](../decision-log/2026-12-15-website-and-brand-identity.md).
