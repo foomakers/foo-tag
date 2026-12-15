@@ -7,6 +7,7 @@ import { Button } from './Button'
 import { Card } from './Card'
 import { Callout } from './Callout'
 import { ThemeToggle } from './ThemeToggle'
+import { LanguageSelect } from './LanguageSelect'
 
 const theme = vi.hoisted(() => ({ value: 'light', resolved: 'light', set: vi.fn() }))
 vi.mock('next-themes', () => ({
@@ -109,6 +110,36 @@ describe('ThemeToggle', () => {
   it('honors reduced motion', () => {
     render(<ThemeToggle />)
     expect(screen.getByRole('button').className).toContain('motion-reduce:transition-none')
+  })
+})
+
+describe('LanguageSelect', () => {
+  const options = [
+    { code: 'en', flag: '🇬🇧', label: 'English' },
+    { code: 'it', flag: '🇮🇹', label: 'Italiano' },
+  ]
+
+  it('renders labelled select with flag and native name', () => {
+    render(<LanguageSelect options={options} value='en' onChange={() => {}} label='Language' />)
+    const select = screen.getByRole('combobox', { name: 'Language' }) as HTMLSelectElement
+    expect(select.value).toBe('en')
+    expect(screen.getByRole('option', { name: '🇮🇹 Italiano' })).toBeTruthy()
+  })
+
+  it('calls onChange with the code', () => {
+    const onChange = vi.fn()
+    render(<LanguageSelect options={options} value='en' onChange={onChange} label='Language' />)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'it' } })
+    expect(onChange).toHaveBeenCalledWith('it')
+  })
+
+  it('has chevron, visible focus ring, no a11y violations', async () => {
+    const { container } = render(
+      <LanguageSelect options={options} value='en' onChange={() => {}} label='Language' />,
+    )
+    expect(container.querySelector('[data-language-chevron]')).toBeTruthy()
+    expect(screen.getByRole('combobox').className).toContain('focus-visible:outline-tag-primary')
+    expect((await axe(container)).violations).toEqual([])
   })
 })
 

@@ -4,6 +4,7 @@ import { Button } from './Button'
 import { Card } from './Card'
 import { Callout } from './Callout'
 import { ThemeToggleDark, ThemeToggleLight } from './ThemeToggle.story'
+import { LanguageSelectDark, LanguageSelectLight } from './LanguageSelect.story'
 
 const modes: [Mode, typeof LIGHT][] = [
   ['light', LIGHT],
@@ -100,6 +101,24 @@ test('ThemeToggle switches light to dark with brand tokens, axe clean', async ({
   await expect(btn).toHaveCSS('color', rgb(DARK.text))
   await checkA11y()
 })
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`LanguageSelect ${mode}: flag option, keyboard, focus ring, axe`, async ({
+    mount,
+    page,
+    checkA11y,
+  }) => {
+    await mount(mode === 'light' ? <LanguageSelectLight /> : <LanguageSelectDark />)
+    const select = page.getByRole('combobox', { name: 'Language' })
+    await expect(select.locator('option:checked')).toHaveText('🇬🇧 English')
+    await page.keyboard.press('Tab')
+    await expect(select).toBeFocused()
+    await expect(select).not.toHaveCSS('outline-style', 'none')
+    await select.selectOption('it')
+    await expect(select.locator('option:checked')).toHaveText('🇮🇹 Italiano')
+    await checkA11y()
+  })
+}
 
 test('ThemeToggle starts in dark mode', async ({ mount, page }) => {
   await mount(<ThemeToggleDark />)

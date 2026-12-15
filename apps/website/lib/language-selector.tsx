@@ -1,5 +1,6 @@
 'use client'
 
+import { LanguageSelect, type LanguageOption } from '@learnn/brand'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   interfaceCopy,
@@ -12,6 +13,12 @@ import {
 
 const flags = { en: '🇬🇧', it: '🇮🇹', es: '🇪🇸', de: '🇩🇪', fr: '🇫🇷' }
 
+const options: readonly LanguageOption<Language>[] = languages.map(code => ({
+  code,
+  flag: flags[code],
+  label: languageNames[code],
+}))
+
 export function LanguageSelector() {
   const router = useRouter()
   const path = usePathname() ?? '/'
@@ -19,19 +26,13 @@ export function LanguageSelector() {
   const base = language === 'en' ? path : path.slice(language.length + 1) || '/'
 
   return (
-    <select
-      aria-label={language === 'en' ? 'Language' : interfaceCopy[language].chooseLanguage}
-      className='h-10 cursor-pointer rounded-xl border border-tag-border bg-tag-bg px-3 text-sm font-medium text-tag-text hover:bg-tag-border'
+    <LanguageSelect
+      options={options}
       value={language}
-      onChange={event => {
-        const target = localizedPath(event.currentTarget.value as Language, base)
-        router.push(target + window.location.search + window.location.hash)
-      }}>
-      {languages.map(option => (
-        <option key={option} value={option} lang={option} aria-label={languageNames[option]}>
-          {flags[option]} {languageNames[option]}
-        </option>
-      ))}
-    </select>
+      label={language === 'en' ? 'Language' : interfaceCopy[language].chooseLanguage}
+      onChange={code =>
+        router.push(localizedPath(code, base) + window.location.search + window.location.hash)
+      }
+    />
   )
 }
