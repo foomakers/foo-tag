@@ -47,11 +47,14 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
   async findByMarker(
     repo: string,
     marker: string,
-    scope: { issueNumber?: number | undefined },
+    scope: { issueNumber?: number | undefined; since?: string | undefined },
   ): Promise<string | undefined> {
     type Item = { body?: string | null; html_url: string; pull_request?: unknown }
-    // Optional configured creator bounds the create lookup (no GET /user: installation tokens 403).
-    const creator = this.opts.creator ? `&creator=${encodeURIComponent(this.opts.creator)}` : ''
+    // Create lookup bounds: `since` (updated_at >= planned time, zero-config) and optional creator
+    // (no GET /user: installation tokens 403).
+    const creator =
+      (this.opts.creator ? `&creator=${encodeURIComponent(this.opts.creator)}` : '') +
+      (scope.since ? `&since=${encodeURIComponent(scope.since)}` : '')
     const base =
       scope.issueNumber === undefined
         ? `/repos/${repo}/issues?state=all&sort=created&direction=desc${creator}`

@@ -60,7 +60,14 @@ describe('reconcileOperation', () => {
     const { db, id } = uncertainOp()
     const seen: unknown[] = []
     await reconcileOperation(db, id, async req => (seen.push(req), { outcome: 'unresolved' }))
-    expect(seen).toEqual([{ op: 'github.issue.create', input: {}, idempotencyKey: 'k' }])
+    expect(seen).toEqual([
+      {
+        op: 'github.issue.create',
+        input: {},
+        idempotencyKey: 'k',
+        plannedAt: expect.any(String),
+      },
+    ])
   })
 
   it('second pass is stable and does not call the connector again', async () => {

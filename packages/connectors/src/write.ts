@@ -12,6 +12,8 @@ export interface WriteRequest {
   readonly input: Readonly<Record<string, unknown>>
   /** Stable across execute / reconcile / retry; absent for key-less tools. */
   readonly idempotencyKey?: string
+  /** ISO time the operation was recorded `planned`; lower bound for any external lookup. */
+  readonly plannedAt?: string
 }
 
 /** Per-tool write seam: explicit allow-list, anti-corruption over the external API. */

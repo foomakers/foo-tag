@@ -17,10 +17,17 @@ export interface GitHubWriteApi {
   findByMarker(
     repo: string,
     marker: string,
-    scope: { issueNumber?: number | undefined },
+    scope: { issueNumber?: number | undefined; since?: string | undefined },
   ): Promise<string | undefined>
   /** True when `url` is an existing artifact in `repo`. */
   exists(repo: string, url: string): Promise<boolean>
+}
+
+/** Lookup lower bound: plannedAt minus a margin for clock skew between us and GitHub. */
+const SINCE_MARGIN_MS = 5 * 60_000
+const sinceOf = (plannedAt?: string) => {
+  const t = plannedAt ? Date.parse(plannedAt) : NaN
+  return Number.isNaN(t) ? undefined : new Date(t - SINCE_MARGIN_MS).toISOString()
 }
 
 const markerOf = (key: string) => `<!-- idempotency-key:${key} -->`
@@ -52,13 +59,14 @@ export class GitHubWriteConnector implements WriteConnector {
 
   constructor(private readonly api: GitHubWriteApi) {}
 
-  async execute({ op, input, idempotencyKey }: Parameters<WriteConnector['execute']>[0]) {
+  async execute({ op, input, idempotencyKey, plannedAt }: Parameters<WriteConnector['execute']>[0]) {
     assertWriteOperation(this, op)
     const { repo, title, body, number } = parseInput(op, input)
     // Same key already landed (retry after a lost response): return it, never write twice.
     if (idempotencyKey) {
       const landed = await this.api.findByMarker(repo, markerOf(idempotencyKey), {
         issueNumber: number,
+        since: sinceOf(plannedAt),
       })
       if (landed) return { externalRef: landed }
     }
@@ -72,13 +80,14 @@ export class GitHubWriteConnector implements WriteConnector {
 
   classifyError = classifyWriteError
 
-  async reconcile({ op, input, idempotencyKey }: Parameters<WriteConnector['reconcile']>[0]) {
+  async reconcile({ op, input, idempotencyKey, plannedAt }: Parameters<WriteConnector['reconcile']>[0]) {
     assertWriteOperation(this, op)
     if (!idempotencyKey) return { outcome: 'unresolved' as const }
     const { repo, number } = parseInput(op, input)
     try {
       const found = await this.api.findByMarker(repo, markerOf(idempotencyKey), {
         issueNumber: number,
+        since: sinceOf(plannedAt),
       })
       return found
         ? { outcome: 'succeeded' as const, externalRef: found }

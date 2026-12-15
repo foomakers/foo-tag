@@ -11,6 +11,7 @@ export type Reconciler = (req: {
   op: string
   input: Record<string, unknown>
   idempotencyKey?: string
+  plannedAt?: string
 }) => Promise<ReconcileVerdict>
 
 /**
@@ -31,6 +32,7 @@ export async function reconcileOperation(
     verdict = await reconcile({
       op: op.type,
       input: op.input,
+      plannedAt: op.plannedAt,
       ...(op.idempotencyKey ? { idempotencyKey: op.idempotencyKey } : {}),
     })
   } catch {

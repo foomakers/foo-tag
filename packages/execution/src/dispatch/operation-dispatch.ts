@@ -32,6 +32,7 @@ export async function executeOperation(
     const { externalRef } = await connector.execute({
       op: op.type,
       input: op.input,
+      plannedAt: op.plannedAt,
       ...(op.idempotencyKey ? { idempotencyKey: op.idempotencyKey } : {}),
     })
     settle(db, id, 'succeeded', { externalRef })

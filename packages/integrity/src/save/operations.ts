@@ -59,6 +59,8 @@ export interface Operation {
   readonly input: Record<string, unknown>
   readonly externalRef: string | null
   readonly detail: string | null
+  /** ISO UTC time the row was recorded. */
+  readonly plannedAt: string
 }
 
 interface RawOperation {
@@ -70,6 +72,7 @@ interface RawOperation {
   input_json: string | null
   external_ref: string | null
   detail: string | null
+  created_at: string
 }
 
 export function getOperation(db: Db, id: number): Operation | undefined {
@@ -84,6 +87,7 @@ export function getOperation(db: Db, id: number): Operation | undefined {
       input: JSON.parse(r.input_json ?? '{}') as Record<string, unknown>,
       externalRef: r.external_ref,
       detail: r.detail,
+      plannedAt: `${r.created_at.replace(' ', 'T')}Z`,
     }
   )
 }
