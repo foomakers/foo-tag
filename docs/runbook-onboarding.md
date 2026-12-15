@@ -21,13 +21,27 @@ GITHUB_TOKEN=<token with read access to learnn-com/learnn>
 COMMAND_ALLOWLIST=<IDs allowed run/stop/resume>
 ```
 
-- `allowlist` optional. `tracker: "linear"` can be replaced by `LEARNN_TAG_TRACKER=linear` (global)
-  or the repo adoption declaration (#43); the declaration wins and a conflict fails startup.
-- `LINEAR_API_TOKEN` and `LINEAR_TEAM_KEY` are required once any binding uses Linear; config fails otherwise.
+- `allowlist` optional. Binding `tracker` / `LEARNN_TAG_TRACKER` only scope connector reads and config validation
+  (`LINEAR_API_TOKEN`, `LINEAR_TEAM_KEY` required once any binding uses Linear; config fails otherwise).
+  `LINEAR_TEAM_KEY` filters backlog reads only.
+- **Refinement write (AC4) is routed by the target repo's adoption, not by binding/env.** `trackerRouting`
+  (`apps/service/src/tracker-route.ts`) order: declaration in `learnn-com/learnn` → channel's remembered answer →
+  question in thread. Team key comes from the declaration (`declaredLinearTeam`), not `LINEAR_TEAM_KEY`.
 - Tracker: Linear (#43). Results land on the Linear issue with the Slack thread link (#44, #45).
 - Empty allowlist denies everyone except admins. Re-running the seed is idempotent: the first
   nonempty seed initializes the channel once; later changes go through `agent allowlist|admin`
   (README § Channel access).
+
+### Required in `learnn-com/learnn` (adoption)
+
+`.pair/adoption/tech/way-of-working.md`, under `## Project Management`, a line:
+
+```md
+- Linear is adopted for project management, team `KEY`
+```
+
+Without it, smoke step 4 asks the tracker in thread instead of writing to Linear. Startup conflict check
+(binding vs declaration) reads the service cwd declaration, not `learnn-com/learnn`.
 
 ## 2. GitHub App (least privilege)
 
@@ -57,9 +71,10 @@ surface named; fix and re-run (idempotent).
 
 | #   | Step                                                        | Expected                                   | Status      |
 | --- | ----------------------------------------------------------- | ------------------------------------------ | ----------- |
+| 0   | Declaration above present in `learnn-com/learnn` default branch | Refinement routes to Linear, no thread question | **PENDING** |
 | 1   | Install GitHub App on `learnn-com/learnn` per § 2           | Read-only contents+issues, bound repo only | **PENDING** |
 | 2   | Seed binding, admins and allowlist in production DB/service | Channel bound, isolated from others        | **PENDING** |
 | 3   | `agent init` then `agent doctor` against live Slack/Linear  | Exit 0, all rows OK                        | **PENDING** |
-| 4   | Smoke refinement in `#learnn-channel`                       | Result on Linear issue with thread link    | **PENDING** |
+| 4   | Smoke refinement in `#learnn-channel` (no tracker question) | Result on Linear issue with thread link    | **PENDING** |
 | 5   | Mention from a non-allowlisted user                         | Refused, no job created                    | **PENDING** |
 | 6   | Re-run seed/`agent init`                                    | No duplicate state (idempotent)            | **PENDING** |
