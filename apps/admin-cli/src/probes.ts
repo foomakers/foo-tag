@@ -1,4 +1,5 @@
 import type { WriteConnector } from '@learnn/connectors'
+import type { ReplicaPort } from '@learnn/integrity'
 import type { AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
 
@@ -16,6 +17,10 @@ export interface Deps {
   readonly now?: Date
   /** Write connector for an operation type; absent when no external write is configured. */
   readonly connectors?: (operationType: string) => WriteConnector | undefined
+  /** Litestream replica; absent when `LITESTREAM_CONFIG` is not set. */
+  readonly replica?: ReplicaPort
+  /** Monotonic-enough ms clock for timing a restore. */
+  readonly clock?: () => number
 }
 
 const cause = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -48,15 +53,17 @@ export async function connectorCheck(config: AppConfig, fetch: Fetch): Promise<C
   const token = config.github.token
   if (!token) return fail('connectors', 'GITHUB_TOKEN not set')
   try {
-    const res = await fetch(`https://api.github.com/repos/${config.channel.repo}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
-    })
-    return res.status === 200
-      ? pass('connectors', `github reads ${config.channel.repo}`)
-      : fail(
+    for (const repo of new Set(config.channels.map(binding => binding.repo))) {
+      const res = await fetch(`https://api.github.com/repos/${repo}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+      })
+      if (res.status !== 200)
+        return fail(
           'connectors',
-          `github HTTP ${res.status} for ${config.channel.repo}; check GITHUB_TOKEN access`,
+          `github HTTP ${res.status} for ${repo}; check GITHUB_TOKEN access`,
         )
+    }
+    return pass('connectors', `github reads ${config.channels.map(b => b.repo).join(', ')}`)
   } catch (err) {
     return fail('connectors', `unreachable: ${cause(err)}`)
   }

@@ -162,8 +162,9 @@ interface SkillAdmissionDeps extends SkillRunner {
   readonly tracker?: RunTracker
   readonly limits: AppConfig['admission']
   readonly logger: Logger
-  readonly channel: AppConfig['channel']
-  readonly skills: SkillSet
+  readonly channels: AppConfig['channels']
+  /** The runnable set of the channel's bound repository. */
+  readonly skills: SkillSet | ((channelId: string) => SkillSet)
   /** When set, the requester is authorized again at dequeue; a store that cannot answer denies. */
   readonly allowlist?: Pick<AllowlistStore, 'isAllowed'>
 }
@@ -181,10 +182,11 @@ function queuedRefusal(
   deps: SkillAdmissionDeps & { connectorState: ConnectorStateStore },
   job: SkillJob,
 ): string | undefined {
-  const { channel, skills } = deps
+  const { channels } = deps
+  const skills = typeof deps.skills === 'function' ? deps.skills(job.channelId) : deps.skills
   if (!stillAllowed(deps, job)) return presentUnauthorized()
   const skill = resolveRun(skills.runnable, job.skill)
-  if (!skill || channel.channelId !== job.channelId || channel.repo !== job.repo) {
+  if (!skill || !channels.some(c => c.channelId === job.channelId && c.repo === job.repo)) {
     return presentSkillUnavailable(job.skill)
   }
   const { connectors, levels } = skill.frontmatter

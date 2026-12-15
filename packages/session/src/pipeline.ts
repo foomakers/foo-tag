@@ -1,11 +1,13 @@
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
-import type { ConnectorStateStore, GitHubBacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
+import type { ConnectorStateStore, BacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
 import {
   ingestThreadMessage,
   authorize,
   isBoundChannel,
+  boundRepo,
+  trackerOf,
   isModelInput,
   isThreadControl,
   parseSkillCommand,
@@ -16,7 +18,9 @@ import {
   presentMixed,
   presentClarification,
   parseThreadCommand,
+  parseLifecycleCommand,
   isCommandAuthorized,
+  type LifecycleCommand,
   presentStopConfirmed,
   presentAlreadyStopped,
   presentJobClosed,
@@ -79,6 +83,9 @@ import {
   type JobState,
   type StartingRun,
 } from './stop-resume.js'
+import { runLifecycleCommand, type LifecycleDeps } from './lifecycle.js'
+
+export type { LifecycleDeps }
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
@@ -103,7 +110,7 @@ export interface MentionPipelineDeps {
   ) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
   publisher: Pick<SlackPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
-  backlog: GitHubBacklogApi | ((query: BacklogQuery) => GitHubBacklogApi)
+  backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
   sandbox?: SandboxConversationDeps
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
@@ -126,7 +133,9 @@ export interface MentionPipelineDeps {
   /** Slack user ids allowed to run thread commands (authorization is by id). */
   commandAllowlist?: readonly string[]
   /** Sandbox provider; a `stop` stops the job's run through it after revoking. */
-  provider?: Pick<SandboxProvider, 'stop'>
+  provider?: { stop: (jobId: string, channelId: string) => ReturnType<SandboxProvider['stop']> }
+  /** Verified save + close button for `redo`/`close`/`reopen`; absent ⇒ those commands report an error. */
+  lifecycle?: LifecycleDeps
 }
 
 /** Map a `stopJob` outcome to its thread confirmation text. */
@@ -173,7 +182,7 @@ async function dispatchThreadCommand(
   if (!jobs || !execution) return publish(presentError(deps.config.slack.botName))
 
   const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, post }
+  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
   const reply = await serializeCommand(jobs, threadTs, () => {
     const job = jobs.get(threadTs)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
@@ -181,10 +190,64 @@ async function dispatchThreadCommand(
   await post(reply)
 }
 
+/** Deterministic `redo`/`close`/`reopen`; the new `redo` run starts outside the command lock. */
+async function dispatchLifecycle(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  command: LifecycleCommand,
+  threadTs: string,
+): Promise<void> {
+  const { jobs, execution, lifecycle } = deps
+  const publish = (text: string): Promise<void> =>
+    deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+  if (!jobs || !execution || !lifecycle || (command.kind === 'redo' && !deps.sandbox))
+    return publish(presentError(deps.config.slack.botName))
+  const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
+  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
+  const stop = async (job: JobState): Promise<boolean> => {
+    await applyStop(deps, ctx, job)
+    const current = jobs.get(threadTs)
+    return current !== null && current.activeRunId === null && !current.stopPending
+  }
+  const { reply, startRun } = await serializeCommand(jobs, threadTs, () =>
+    runLifecycleCommand({ jobs, lifecycle, stop }, command, {
+      teamId: event.teamId,
+      channelId: event.channelId,
+      threadTs,
+      requesterId: event.userId,
+    }),
+  )
+  if (reply !== undefined) await post(reply)
+  if (startRun && command.kind === 'redo') await startRedoRun(deps, event, command.input)
+}
+
+/** The redo run starts outside the command lock; the job stays `runPending` until it registers or fails. */
+async function startRedoRun(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  prompt: string,
+): Promise<void> {
+  const { jobs, sandbox } = deps
+  if (!jobs || !sandbox) return
+  const threadTs = replyThreadTs(event)
+  try {
+    await runSandbox(
+      { ...deps, sandbox },
+      event,
+      { prompt, proposeMemory: memoryFor(deps, event, threadTs) },
+      deps.reaction ?? Promise.resolve(),
+    )
+  } finally {
+    const current = jobs.get(threadTs)
+    if (current?.runPending) jobs.set(threadTs, { ...current, runPending: false })
+  }
+}
+
 interface CommandCtx {
   jobs: JobStore
   execution: RunCapabilityStore
   threadTs: string
+  channelId: string
   post: (text: string) => Promise<void>
 }
 
@@ -245,7 +308,7 @@ async function applyStop(
     if (!recordStop(ctx, job, true)) return presentError(botName)
     try {
       if (!deps.provider) throw new Error('Missing sandbox provider')
-      await deps.provider.stop(job.jobId)
+      await deps.provider.stop(job.jobId, ctx.channelId)
     } catch (error) {
       deps.logger.error(
         { event: 'sandbox.stop.failed', jobId: job.jobId, err: error },
@@ -277,16 +340,19 @@ export function parseRepo(repo: string): RepoRef {
   return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
 }
 
+const teamKeyOf = (deps: MentionPipelineDeps, channelId: string) =>
+  trackerOf(deps.config, channelId) === 'linear' ? deps.config.linear?.teamKey : undefined
+
 /**
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
-async function backlogReply(deps: MentionPipelineDeps, prompt: string) {
-  const query = parseBacklogQuery(prompt)
+async function backlogReply(deps: MentionPipelineDeps, channelId: string, prompt: string) {
+  const query = parseBacklogQuery(prompt, teamKeyOf(deps, channelId))
   return readBacklogAnswer(
     {
       backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
-      repo: parseRepo(deps.config.channel.repo),
+      repo: parseRepo(boundRepo(deps.config, channelId) ?? ''),
       botName: deps.config.slack.botName,
       logger: deps.logger,
     },
@@ -390,7 +456,7 @@ function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: st
   return {
     channelId,
     threadTs,
-    repo: deps.config.channel.repo,
+    repo: boundRepo(deps.config, channelId) ?? '',
     registered: true,
     ...(deps.pending && { pending: deps.pending }),
     ...(deps.jobs && { jobs: deps.jobs }),
@@ -454,11 +520,26 @@ function authorized(deps: MentionPipelineDeps, userId: string): boolean {
   return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
 }
 
+function dispatchControl(
+  deps: MentionPipelineDeps,
+  event: SlackMessageEvent,
+  control: LifecycleCommand | { kind: ThreadCommand },
+  threadTs: string,
+): Promise<void> {
+  return isStopResume(control)
+    ? dispatchThreadCommand(deps, event, control.kind, threadTs)
+    : dispatchLifecycle(deps, event, control, threadTs)
+}
+
+const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
+  c.kind === 'stop' || c.kind === 'resume'
+
 function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string) {
-  const command = parseThreadCommand(prompt)
+  const thread = parseThreadCommand(prompt)
+  const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
-  if (command || skill) {
-    return { command, requiresAuth: command !== null || skill?.kind === 'run' }
+  if (control || skill) {
+    return { control, requiresAuth: control !== null || skill?.kind === 'run' }
   }
   const { jobs } = deps
   const queue =
@@ -488,11 +569,11 @@ export async function handleMention(
     return refuseUnauthorized(deps, event, threadTs)
   }
   const prompt = stripMention(event.text, botUserId)
-  const { command, queue, requiresAuth } = inputRoute(deps, threadTs, prompt)
+  const { control, queue, requiresAuth } = inputRoute(deps, threadTs, prompt)
   if (requiresAuth && !authorized(deps, event.userId)) return refuseCommand(deps, event, threadTs)
-  if (command) {
+  if (control) {
     await onRegistered?.()
-    return dispatchThreadCommand(deps, event, command, threadTs)
+    return dispatchControl(deps, event, control, threadTs)
   }
   await registerMention(deps, { ...event, threadTs }, { prompt, queue, onRegistered })
 }
@@ -826,7 +907,7 @@ async function answerBacklog(
     { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
     'triage decision',
   )
-  const { text, answered } = await backlogReply(deps, prompt)
+  const { text, answered } = await backlogReply(deps, event.channelId, prompt)
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
   if (answered) deps.activity?.answered(event.eventId)
 }
@@ -838,7 +919,10 @@ async function processMention(
   prompt: string,
 ): Promise<void> {
   const proposeMemory = memoryFor(deps, event, threadTs)
-  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt))
+  if (
+    !isDeterministicCommand(prompt) &&
+    isBacklogQuestion(prompt, teamKeyOf(deps, event.channelId))
+  )
     return answerBacklog(deps, event, threadTs, prompt)
   const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
   if (result === SANDBOX && deps.sandbox)
@@ -913,7 +997,7 @@ async function runSandbox(
         },
         {
           channelId: event.channelId,
-          repo: config.channel.repo,
+          repo: boundRepo(config, event.channelId) ?? '',
           prompt,
           ...(proposeMemory ? { proposeMemory } : {}),
         },

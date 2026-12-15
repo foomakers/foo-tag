@@ -1,12 +1,13 @@
 import { afterEach, expect, onTestFinished, vi } from 'vitest'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
 import { openSandboxConversation, recordingLogger } from '@learnn/session/test-utils'
 import { recordingProgress } from '@learnn/slack/test-utils'
 import { configuredProvider } from '../sandbox.js'
+import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
 
 const config = makeTestConfig()
-const { channelId, repo } = config.channel
+const { channelId, repo } = boundChannel(config)
 const target = { channelId, threadTs: '1.1' }
 export const session = 'sesn_011CZkZAtmR3yMPDzynEDxu7'
 const root = 'https://api.anthropic.com/v1/sessions'
@@ -232,7 +233,7 @@ function pageResponse(
 function feedback(options: Options) {
   const db = openTestDb()
   onTestFinished(() => db.close())
-  const publish = publishCompletedRun(db)
+  const publish = publishCompletedRun(db, new InMemoryObjectStore())
   const publications: Parameters<typeof publish>[] = []
   const publishCompleted: typeof publish = (...args) => {
     publications.push(args)

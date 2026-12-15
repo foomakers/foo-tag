@@ -29,25 +29,32 @@ export interface SaveRunDeps {
   readonly persist?: (input: SaveRunInput) => void
 }
 
-interface ManifestEntry {
+export interface ManifestEntry {
   readonly name: string
   readonly sha256: string
+  readonly size: number
 }
 
-interface Manifest {
+export interface Manifest {
   readonly output: string
+  readonly outputSize: number
   readonly files: readonly ManifestEntry[]
 }
 
-function sha256(content: string): string {
+export function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex')
 }
 
-function computeManifest(input: SaveRunInput): Manifest {
+export function computeManifest(input: SaveRunInput): Manifest {
   return {
     output: sha256(input.output),
+    outputSize: Buffer.byteLength(input.output, 'utf8'),
     files: input.workspace
-      .map(file => ({ name: file.name, sha256: sha256(file.content) }))
+      .map(file => ({
+        name: file.name,
+        sha256: sha256(file.content),
+        size: Buffer.byteLength(file.content, 'utf8'),
+      }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   }
 }
@@ -91,4 +98,12 @@ export function saveRun(db: Db, input: SaveRunInput, deps: SaveRunDeps = {}): Sa
     recordOperation(db, { runId: input.runId, type: 'save', status: 'failed', detail: reason })
     return { verified: false, reason }
   }
+}
+
+/** True when a verified manifest (real output archived and read back) exists for the run. */
+export function hasVerifiedManifest(db: Db, runId: string): boolean {
+  return (
+    db.prepare(`SELECT 1 FROM manifests WHERE run_id = ? AND verified = 1 LIMIT 1`).get(runId) !==
+    undefined
+  )
 }

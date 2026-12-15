@@ -10,7 +10,7 @@ export function testAdmission(
 ) {
   return startSkillAdmission({
     db: openTestDb(),
-    channel: makeTestConfig().channel,
+    channels: makeTestConfig().channels,
     skills: { runnable: [], errors: [] },
     limits: { minDiskBytes: 0, minMemoryBytes: 0 },
     publisher,

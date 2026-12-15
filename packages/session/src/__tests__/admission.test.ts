@@ -239,7 +239,7 @@ describe('Admission', () => {
       db,
       publisher,
       executor: new SandboxSkillExecutor(provider),
-      channel: { channelId: 'C1', repo: 'o/r' },
+      channels: [{ channelId: 'C1', repo: 'o/r' }],
       skills,
       botName: 'tagbot',
       logger: recordingLogger().logger,

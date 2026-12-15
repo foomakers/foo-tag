@@ -2,6 +2,7 @@ export {
   GITHUB_READ_OPERATIONS,
   assertReadOperation,
   isReadOperation,
+  type BacklogApi,
   type BacklogIssue,
   type ConnectorRead,
   type GitHubBacklogApi,
@@ -38,3 +39,25 @@ export {
   type GitHubWriteApi,
 } from './github-write.js'
 export { SlackPostConnector, SLACK_WRITE_OPERATIONS, type SlackPostApi } from './slack-post.js'
+export {
+  parseTrackerId,
+  isTrackerId,
+  type TrackerId,
+  type TrackerResolution,
+  type UnsupportedTracker,
+} from '@learnn/shared'
+export {
+  readDeclaredTracker,
+  declaredTrackerOf,
+  parseDeclaredTracker,
+  type DeclaredTracker,
+} from './tracker-declaration.js'
+export { ChannelTrackerStore } from './state/channel-tracker.js'
+export { connectorFor, type TrackerConnector } from './tracker-connector.js'
+export {
+  LINEAR_READ_OPERATIONS,
+  assertLinearReadOperation,
+  isLinearReadOperation,
+  type LinearReadOperation,
+} from './linear.js'
+export { LinearBacklogApi, type LinearBacklogApiOptions } from './linear-backlog-graphql.js'

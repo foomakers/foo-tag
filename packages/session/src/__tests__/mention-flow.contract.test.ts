@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { openTestDb, makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { testAdmission } from '../test-utils/test-admission.js'
 import { createLogger } from '@learnn/shared'
 import {
@@ -32,7 +32,7 @@ describe('mention→reply flow contract', () => {
     const config = makeTestConfig({ commandAllowlist: ['U1', 'U_HUMAN'] })
     runAllowlistMigration(db)
     const allowlist = new SqliteAllowlistStore(db)
-    allowlist.add(config.channel.channelId, 'U_HUMAN', 'allowlist')
+    allowlist.add(boundChannel(config).channelId, 'U_HUMAN', 'allowlist')
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
     const anthropic = scriptCoordinator({

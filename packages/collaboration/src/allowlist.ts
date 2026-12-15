@@ -1,6 +1,6 @@
 import type { AppConfig, Db } from '@learnn/shared'
 
-type ChannelSeed = Pick<AppConfig['channel'], 'channelId' | 'allowlist' | 'admins'>
+type ChannelSeed = Pick<AppConfig['channels'][number], 'channelId' | 'allowlist' | 'admins'>
 
 export type AllowlistGrant = 'allowlist' | 'admin'
 

@@ -17,9 +17,13 @@ export {
   type SettledState,
   type AuditRecord,
   type TransitionExtras,
+  operationsForRun,
+  resolveOperation,
+  type RunOperations,
 } from './save/operations.js'
 export {
   saveRun,
+  hasVerifiedManifest,
   type SaveRunInput,
   type SaveRunDeps,
   type SaveOutcome,
@@ -33,3 +37,20 @@ export {
   readLastBackupAgeMs,
   type UncertainOperation,
 } from './read/status.js'
+export { archiveRun } from './save/archive-run.js'
+export { verifyManifest } from './save/verify.js'
+export {
+  InMemoryObjectStore,
+  createS3ObjectStore,
+  type ObjectStore,
+  type S3Config,
+} from './save/storage.js'
+export type { ReplicaPoint, ReplicaPort } from './restore/port.js'
+export {
+  selectReplicaPoint,
+  readReplicaAgeMs,
+  restoreFromReplica,
+  type RestoreDeps,
+  type RestoreOutcome,
+} from './restore/replica.js'
+export { FakeReplica } from './restore/fakes.js'

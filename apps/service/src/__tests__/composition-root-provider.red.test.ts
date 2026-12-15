@@ -34,12 +34,14 @@ const h = vi.hoisted(() => ({
       botName: 'learnn-tag',
     },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
-    channel: {
-      channelId: 'C_LEARNN_TAG',
-      repo: 'learnn-com/learnn-tag',
-      allowlist: ['U_ALICE', 'U_MALLORY', 'U_HUMAN'],
-      admins: [],
-    },
+    channels: [
+      {
+        channelId: 'C_LEARNN_TAG',
+        repo: 'learnn-com/learnn-tag',
+        allowlist: ['U_ALICE', 'U_MALLORY', 'U_HUMAN'],
+        admins: [],
+      },
+    ],
     github: { token: 'ghp-test' },
     dbPath: ':memory:',
     commandAllowlist: ['U_ALICE'],

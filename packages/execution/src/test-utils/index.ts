@@ -6,3 +6,4 @@ export { InMemoryCloneSkillReader, type FakeCloneLayout } from './in-memory-skil
 export * from './fake-credential-proxy.js'
 export { FakePiRpc, FakeDockerRuntime } from './fake-pi-rpc.js'
 export { fakeProviderProxies } from './fake-model-proxy.js'
+export * from './grant-invariant.js'

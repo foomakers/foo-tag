@@ -43,7 +43,7 @@ function waiting(...refs: string[]) {
   }
   return {
     db,
-    channel: { channelId: 'C1', repo: 'o/r' },
+    channels: [{ channelId: 'C1', repo: 'o/r' }],
     skills: {
       runnable: [
         {
@@ -94,7 +94,7 @@ it.each(['position', 'started', 'result'])(
     const mentions = ['A', 'B', 'C', 'D', 'E'].map(threadTs =>
       handleSkillCommand(
         { ...deps, admission, publisher, inputs: { pendingCount: () => 0 } },
-        { ...deps.channel, threadTs },
+        { ...deps.channels[0], threadTs },
         `run refine: ${threadTs}`,
       ),
     )

@@ -197,3 +197,7 @@ export {
   type DispatchResult,
   type OperationDispatchDeps,
 } from './dispatch/operation-dispatch.js'
+export {
+  settleWorkspace,
+  type WorkspaceSettlement,
+} from './repository-workspace/settle-workspace.js'

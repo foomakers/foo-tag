@@ -20,7 +20,7 @@ const TRANSITIONS: Record<OperationState, readonly OperationState[]> = {
 export interface OperationRow {
   readonly runId: string
   readonly type: string
-  readonly status: 'verified' | 'failed'
+  readonly status: 'verified' | 'failed' | 'uncertain'
   readonly detail?: string
 }
 
@@ -169,3 +169,71 @@ export function listAudit(db: Db, operationId: number) {
     createdAt: r.created_at,
   }))
 }
+
+/** Settle a previously recorded operation (e.g. an `uncertain` save) to its outcome. */
+export function resolveOperation(
+  db: Db,
+  id: number,
+  status: Exclude<OperationRow['status'], 'uncertain'>,
+  detail?: string,
+): void {
+  db.prepare(`UPDATE operations SET status = ?, detail = ? WHERE id = ?`).run(
+    status,
+    detail ?? null,
+    id,
+  )
+}
+
+/** Write state of a run, as recovery needs it. `uncertain` counts as possibly-written. */
+export interface RunOperations {
+  readonly rows: readonly OperationRow[]
+  readonly hasExternalWrite: boolean
+  readonly uncertain: boolean
+}
+
+/**
+ * Operations of a run (one indexed query on `run_id`). A claimed key still `started`
+ * (crash mid-write) is surfaced as an `uncertain` row, since the write may have landed.
+ */
+export function operationsForRun(db: Db, runId: string): RunOperations {
+  const recorded = db
+    .prepare(`SELECT run_id, type, status, detail FROM operations WHERE run_id = ? ORDER BY id`)
+    .all(runId) as {
+    run_id: string
+    type: string
+    status: OperationStatus
+    detail: string | null
+  }[]
+  const started = db
+    .prepare(`SELECT key FROM operation_keys WHERE run_id = ? AND status = 'started' ORDER BY key`)
+    .all(runId) as { key: string }[]
+  const rows: OperationRow[] = [
+    ...recorded
+      .filter(row => row.status !== 'failed' && row.status !== 'planned')
+      .map(row => ({
+        runId: row.run_id,
+        type: row.type,
+        status: toRowStatus(row.status),
+        ...(row.detail === null ? {} : { detail: row.detail }),
+      })),
+    ...started.map(row => ({
+      runId,
+      type: 'unconfirmed',
+      status: 'uncertain' as const,
+      detail: row.key,
+    })),
+  ]
+  return {
+    rows,
+    hasExternalWrite: rows.length > 0,
+    uncertain: rows.some(row => row.status === 'uncertain'),
+  }
+}
+
+/** Map a stored status to a run-recovery row status: a sent-but-unsettled write may have landed. */
+const toRowStatus = (status: OperationStatus): OperationRow['status'] =>
+  status === 'in_flight' || status === 'uncertain'
+    ? 'uncertain'
+    : status === 'failed'
+      ? 'failed'
+      : 'verified'
