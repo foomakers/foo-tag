@@ -1,0 +1,38 @@
+---
+title: 'In Slack nutzen'
+description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
+sourceRevision: 9a8f50814d11
+---
+
+## Erst erwähnen, dann Thread
+
+In einem Kanal, der mit einem Repository verbunden ist, reagiert der Bot nur, wenn er **erwähnt** wird. Er bestätigt innerhalb von Sekunden, dass er die Nachricht erhalten hat, und dann:
+
+- beantwortet er **einfache Anfragen** direkt, ohne Sandbox;
+- öffnet **Arbeit am Repository** einen **Job** und einen **Thread**. Der Job bekommt eine Sandbox mit einem Klon des Repositorys und seinen Skills.
+
+Alle, die im Kanal berechtigt sind, können im Thread weitermachen: Kontext ergänzen, Fragen des Agenten beantworten (mit Schaltflächen, wenn es Auswahlmöglichkeiten gibt) und den Entwurf prüfen. Folgenachrichten behalten den Gesprächskontext.
+
+## Befehle
+
+Schreibe sie in den Thread (oder nach einer Erwähnung):
+
+| Befehl                   | Wirkung                                             |
+| ------------------------ | --------------------------------------------------- |
+| `run <skill>: <anfrage>` | Führt eine Skill des Repositorys explizit aus       |
+| `skills`                 | Listet die Skills des Repositorys auf               |
+| `status`                 | Zeigt Status und Fortschritt des Jobs               |
+| `stop`                   | Stoppt den laufenden Job                            |
+| `resume`                 | Setzt einen gestoppten Job fort                     |
+| `redo`                   | Wiederholt den letzten Schritt                      |
+| `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
+
+`run`, `stop` und `resume` brauchen eine ausdrückliche Berechtigung durch einen Operator.
+
+## Wohin die Ergebnisse gehen
+
+Der Issue-Tracker ist der, den das Repository festlegt (Linear oder GitHub Issues). Eine Verfeinerung aktualisiert das Issue und verlinkt den Slack-Thread. Legt das Repository keinen Tracker fest, fragt der Agent im Thread nach und merkt sich die Antwort für diesen Kanal.
+
+## Zugriff
+
+Jeder Kanal hat **Admins** und eine **Allowlist**. Ein Kanal ohne Berechtigungen lehnt jede Erwähnung ab. Erwähnungen von Personen außerhalb der Allowlist werden abgelehnt, ohne einen Job anzulegen.

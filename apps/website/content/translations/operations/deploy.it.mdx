@@ -1,0 +1,55 @@
+---
+title: 'Deploy e ripristino'
+description: 'Release, deploy e rollback su un singolo host; replica e ripristino del database.'
+sourceRevision: 8ef52edc0ae2
+---
+
+La delivery del POC è manuale, da `main`, su un solo host. Gli strumenti sono in `tools/delivery`.
+
+## Preparare l'host
+
+1. Node ≥ 22.19 e pnpm 12.15.
+2. Un runtime Docker (OrbStack o Docker Desktop) per il provider `docker-pi`.
+3. Uno storage compatibile S3 (MinIO in locale) per la replica del database e l'output dei job.
+4. Litestream 0.5.8 o successivo per la replica di SQLite.
+5. Un file `.env` ignorato da git con tutte le chiavi (Slack, tracker, GitHub App, provider del modello, storage). **Mai committato, mai incluso nell'artefatto, mai montato in un container**.
+6. Scegli il provider di sandbox: `SANDBOX_PROVIDER=managed-agents` (con il tunnel del credential proxy) o `docker-pi` (con `PI_IMAGE` e il socket del model proxy).
+7. Configura gli accessi al canale (admin, allowlist) prima del primo avvio: un canale senza permessi rifiuta tutto.
+
+## Release
+
+Da un `main` pulito:
+
+```bash
+pnpm release            # patch bump; --minor / --major; --github to publish a GitHub Release
+```
+
+Rifiuta un working tree sporco o un branch diverso da `main`, crea un tag annotato `vX.Y.Z` con le note dai titoli dei commit ed è idempotente.
+
+## Deploy
+
+```bash
+git checkout vX.Y.Z
+pnpm deploy
+```
+
+Il preflight è fail-closed (tree sporco, commit senza tag, prerequisito del provider mancante), poi build sull'host, poi riavvio. Verifica che il bot risponda dalla nuova build.
+
+## Rollback
+
+```bash
+pnpm deploy:rollback
+```
+
+Fa checkout del tag precedente e lo ridistribuisce con le stesse protezioni.
+
+## Backup e ripristino
+
+Obiettivi: **RPO ≤ 15 min** (replica continua) e **RTO ≤ 4 h**.
+
+```sh
+set -a; . ./.env; set +a
+litestream replicate -config litestream.yml
+```
+
+`agent status` mostra l'età dell'ultimo backup. Per ripristinare su un host vuoto, preparalo come sopra, assicurati che non esista un database in `DB_PATH`, esegui `agent restore` (sceglie la replica più recente, la verifica e riporta il tempo impiegato rispetto all'RTO), poi fai il deploy del tag desiderato.

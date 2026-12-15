@@ -27,6 +27,47 @@
     },
     "lint:fix": {
       "cache": false
+    },
+    "@learnn/website#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [".next/**", "!.next/cache/**", "out/**"]
+    },
+    "@learnn/website#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/README.md",
+        "$TURBO_ROOT$/docs/**",
+        "$TURBO_ROOT$/.pair/adoption/tech/adr/**",
+        "$TURBO_ROOT$/.pair/adoption/tech/infrastructure.md",
+        "$TURBO_ROOT$/.pair/adoption/decision-log/2026-12-15-website-and-brand-identity.md",
+        "$TURBO_ROOT$/.github/workflows/**",
+        "$TURBO_ROOT$/scripts/workflows/deploy-website.sh",
+        "$TURBO_ROOT$/turbo.json"
+      ],
+      "outputs": []
+    },
+    "@learnn/website#ts:check": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
+    "@learnn/website#lint": {
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
+    "@learnn/brand#test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/README.md",
+        "$TURBO_ROOT$/.pair/adoption/decision-log/2026-12-15-website-and-brand-identity.md"
+      ],
+      "outputs": []
+    },
+    "@learnn/brand#ts:check": {
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
+    "@learnn/brand#lint": {
+      "inputs": ["$TURBO_DEFAULT$"]
     }
   }
 }

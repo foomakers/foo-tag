@@ -1,0 +1,31 @@
+---
+title: 'Panoramica del prodotto'
+description: 'Visione, problema, obiettivi e perimetro del POC.'
+sourceRevision: f2c59b449712
+---
+
+## Visione
+
+Ogni team può chiedere in Slack un lavoro su un repository o sugli strumenti aziendali (rifinitura, analisi, riepiloghi, in futuro modifiche al codice) e farlo eseguire in sicurezza da un agente che segue le skill del repository e dell'azienda.
+
+## Problema
+
+La rifinitura avviene in locale e da soli: una persona lancia un agente con le skill del repository e poi condivide il risultato. I colleghi non possono unirsi o guidare la sessione, il setup locale è una barriera, dare credenziali aziendali a un agente non è sicuro e le sue scritture non lasciano traccia.
+
+## Obiettivi del POC
+
+1. Consegnare in sei settimane: cinque di sviluppo, una di pilota.
+2. Rendere un canale Slack il frontend collaborativo di una sandbox collegata al suo repository.
+3. Dimostrare isolamento, integrità e ripristino: niente segreti né rete nella sandbox, ogni scrittura esterna registrata, ripristino su un host vuoto.
+
+## Misure di successo
+
+Job del pilota su più skill del repository, rifiniture con più di una persona nel thread, una quota di menzioni risolte senza sandbox, zero chiavi esposte o violazioni dell'isolamento, primo feedback rapido e un ripristino misurato.
+
+## Nel perimetro
+
+Un canale per repository, menzione e triage, sandbox per job, skill del repository, comandi nel thread, connettori Linear e GitHub, tracker per repository, il modello di sicurezza, scritture registrate e ripristino, identità del bot configurabile, budget, backup e osservabilità passiva.
+
+## Più avanti
+
+Connettori Notion, PostHog e Stripe; modifiche al codice e pull request; alerting attivo.

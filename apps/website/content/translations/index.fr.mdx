@@ -1,0 +1,21 @@
+---
+title: 'LearnnTag'
+description: 'Un agent natif de Slack qui affine le travail avec votre équipe, dans un fil.'
+sourceRevision: 971ed60af82f
+---
+
+LearnnTag fait d’un canal Slack le frontend partagé d’un agent de programmation qui travaille sur un dépôt GitHub. Mentionnez le bot et l’équipe continue dans le fil : l’agent exécute les skills du dépôt dans un sandbox isolé et écrit le résultat dans le gestionnaire de tickets.
+
+Le premier cas d’usage est l’**affinage collaboratif des stories** : plusieurs personnes pilotent la même session de l’agent, dans le même fil, au lieu qu’une seule personne lance un agent sur son ordinateur et colle le résultat ensuite.
+
+## Statut
+
+LearnnTag est une **preuve de concept** (incrément 1) conçue et utilisée en interne chez Learnn. Elle est gratuite, auto-hébergée sur un seul hôte et sans SLA. Attendez-vous à des aspérités et à des changements incompatibles.
+
+## Pour aller plus loin
+
+- [Premiers pas](/docs/getting-started) : à qui il s’adresse et les deux façons de l’utiliser.
+- [L’utiliser dans Slack](/docs/getting-started/slack) : mentions, fils et commandes.
+- [Fonctionnement](/docs/concepts/how-it-works) : un canal par dépôt, triage, jobs, skills.
+- [Modèle de sécurité](/docs/concepts/security) : sandbox, credential proxy, écritures enregistrées.
+- [Décisions d’architecture](/docs/reference/decisions) : les ADR derrière la conception.

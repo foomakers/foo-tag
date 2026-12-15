@@ -1,0 +1,38 @@
+---
+title: 'Usarlo in Slack'
+description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
+sourceRevision: 9a8f50814d11
+---
+
+## Menzione, poi thread
+
+In un canale collegato a un repository il bot agisce solo quando viene **menzionato**. Reagisce in pochi secondi per farti sapere che ha ricevuto il messaggio, poi:
+
+- alle **richieste semplici** risponde direttamente, senza sandbox;
+- il **lavoro sul repository** apre un **job** e un **thread**. Il job riceve una sandbox con un clone del repository e le sue skill.
+
+Chiunque sia autorizzato nel canale può continuare nel thread: aggiungere contesto, rispondere alle domande dell'agente (con pulsanti quando ci sono scelte), rivedere la bozza. I messaggi successivi mantengono il contesto della conversazione.
+
+## Comandi
+
+Scrivili nel thread (o dopo una menzione):
+
+| Comando                    | Effetto                                        |
+| -------------------------- | ---------------------------------------------- |
+| `run <skill>: <richiesta>` | Esegue esplicitamente una skill del repository |
+| `skills`                   | Elenca le skill fornite dal repository         |
+| `status`                   | Mostra lo stato e l'avanzamento del job        |
+| `stop`                     | Ferma il job in esecuzione                     |
+| `resume`                   | Riprende un job fermato                        |
+| `redo`                     | Ripete l'ultimo passo                          |
+| `close` / `reopen`         | Chiude il job del thread, o lo riapre          |
+
+`run`, `stop` e `resume` richiedono un permesso esplicito assegnato da un operatore.
+
+## Dove finiscono i risultati
+
+L'issue tracker è quello dichiarato dal repository (Linear o GitHub Issues). Una rifinitura aggiorna la issue e collega il thread Slack. Se il repository non dichiara un tracker, l'agente lo chiede nel thread e ricorda la risposta per quel canale.
+
+## Accessi
+
+Ogni canale ha **admin** e una **allowlist**. Un canale senza permessi rifiuta ogni menzione. Le menzioni di chi non è in allowlist vengono rifiutate senza creare un job.

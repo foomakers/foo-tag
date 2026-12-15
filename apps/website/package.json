@@ -1,0 +1,48 @@
+{
+  "name": "@learnn/website",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LearnnTag landing page and documentation website (Next.js + Fumadocs, static export)",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build && node scripts/redirects-file.mjs && tsx scripts/localize-export.ts",
+    "serve:out": "node scripts/serve-out.mjs",
+    "postinstall": "fumadocs-mdx",
+    "ct": "playwright test -c playwright-ct.config.ts",
+    "e2e": "playwright test -c playwright.e2e.config.ts",
+    "docs:staleness": "tsx lib/docs-staleness-check.ts && pnpm docs:translations",
+    "docs:translations": "tsx lib/translation-coverage.ts",
+    "test": "vitest run",
+    "ts:check": "fumadocs-mdx && tsc --noEmit",
+    "lint": "eslint . --config eslint.config.cjs",
+    "lint:fix": "eslint . --config eslint.config.cjs --fix",
+    "clean": "rm -rf .next out .source test-results playwright/.cache .turbo"
+  },
+  "dependencies": {
+    "@learnn/brand": "workspace:*",
+    "@types/mdx": "catalog:",
+    "fumadocs-core": "catalog:",
+    "fumadocs-mdx": "catalog:",
+    "fumadocs-ui": "catalog:",
+    "next": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@learnn/eslint-config": "workspace:*",
+    "@playwright/experimental-ct-react": "catalog:",
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "autoprefixer": "catalog:",
+    "postcss": "catalog:",
+    "tailwindcss": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

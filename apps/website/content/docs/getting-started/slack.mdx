@@ -1,0 +1,37 @@
+---
+title: Use it in Slack
+description: Mention the bot, keep working in the thread, steer the job with commands.
+---
+
+## Mention, then thread
+
+In a channel bound to a repository, the bot acts only when **mentioned**. It reacts within seconds so you know it heard you, then:
+
+- **simple requests** are answered directly, without a sandbox;
+- **repository work** opens a **job** and a **thread**. The job gets a sandbox with a clone of the repository and its skills.
+
+Everyone allowed in the channel can continue in the thread: add context, answer the agent's questions (buttons when there are choices), review the draft. Follow-ups keep the conversation context.
+
+## Commands
+
+Type them in the thread (or after a mention):
+
+| Command                  | Effect                                  |
+| ------------------------ | --------------------------------------- |
+| `run <skill>: <request>` | Run a repository skill explicitly       |
+| `skills`                 | List the skills the repository provides |
+| `status`                 | Show the job state and progress         |
+| `stop`                   | Stop the running job                    |
+| `resume`                 | Resume a stopped job                    |
+| `redo`                   | Run the last step again                 |
+| `close` / `reopen`       | Close the thread's job, or reopen it    |
+
+`run`, `stop` and `resume` need an explicit permission set by an operator.
+
+## Where results go
+
+The issue tracker is the one the repository declares (Linear or GitHub Issues). A refinement updates the issue and links the Slack thread. When the repository declares no tracker, the agent asks in the thread and remembers the answer for that channel.
+
+## Access
+
+Each channel has **admins** and an **allowlist**. A channel with no grants refuses every mention. Mentions from people outside the allowlist are refused without creating a job.

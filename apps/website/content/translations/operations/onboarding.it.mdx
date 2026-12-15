@@ -1,0 +1,49 @@
+---
+title: 'Collegare un repository'
+description: 'Collega un canale a un repository con il minimo privilegio, poi verifica.'
+sourceRevision: 643301e48392
+---
+
+Il collegamento è configurazione: nel codice nessun repository o canale è scritto per nome.
+
+## 1. Collega il canale
+
+Aggiungi una voce all'array JSON `LEARNN_TAG_CHANNELS` nel `.env` del servizio, mantenendo i collegamenti esistenti:
+
+```json
+{
+  "channelId": "<channel id>",
+  "repo": "<org>/<repo>",
+  "tracker": "linear",
+  "admins": ["<member id>"],
+  "allowlist": ["<member id>"]
+}
+```
+
+Imposta `LINEAR_API_TOKEN` e `LINEAR_TEAM_KEY` quando un collegamento usa Linear. Il primo seed non vuoto inizializza un canale una sola volta; le modifiche successive passano da `agent allowlist` e `agent admin`.
+
+## 2. Dichiara il tracker nel repository
+
+Le scritture della rifinitura seguono l'adozione del repository di destinazione, non il collegamento. Nel file `.pair/adoption/tech/way-of-working.md` del repository, sotto `## Project Management`:
+
+```md
+- Linear is adopted for project management, team `KEY`
+```
+
+Senza questa riga l'agente lo chiede nel thread invece di indovinare.
+
+## 3. Installa la GitHub App con il minimo privilegio
+
+- Contenuti del repository: sola lettura.
+- Issue: sola lettura.
+- Nessun altro permesso; solo i repository selezionati.
+- Le credenziali restano nel `.env`, mai nella sandbox.
+
+## 4. Verifica
+
+```bash
+agent init     # config, slack, binding, connectors, storage, sandbox
+agent doctor   # config, database, migrations, slack, connectors, storage
+```
+
+Entrambi escono con 0 quando ogni riga è OK e indicano la parte che fallisce altrimenti. Sono idempotenti.

@@ -1,0 +1,38 @@
+---
+title: 'Usarlo en Slack'
+description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
+sourceRevision: 9a8f50814d11
+---
+
+## Mención y después hilo
+
+En un canal vinculado a un repositorio, el bot solo actúa cuando se le **menciona**. Reacciona en segundos para que sepas que te ha oído y luego:
+
+- responde directamente a las **peticiones sencillas**, sin sandbox;
+- el **trabajo sobre el repositorio** abre un **job** y un **hilo**. El job recibe un sandbox con un clon del repositorio y sus skills.
+
+Cualquier persona autorizada en el canal puede continuar en el hilo: añadir contexto, responder a las preguntas del agente (con botones cuando hay opciones) y revisar el borrador. Los mensajes siguientes conservan el contexto de la conversación.
+
+## Comandos
+
+Escríbelos en el hilo (o después de una mención):
+
+| Comando                   | Efecto                                           |
+| ------------------------- | ------------------------------------------------ |
+| `run <skill>: <petición>` | Ejecuta explícitamente una skill del repositorio |
+| `skills`                  | Lista las skills del repositorio                 |
+| `status`                  | Muestra el estado y el progreso del job          |
+| `stop`                    | Detiene el job en ejecución                      |
+| `resume`                  | Reanuda un job detenido                          |
+| `redo`                    | Repite el último paso                            |
+| `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
+
+`run`, `stop` y `resume` requieren un permiso explícito asignado por un operador.
+
+## Dónde van los resultados
+
+El gestor de incidencias es el que declara el repositorio (Linear o GitHub Issues). Un refinamiento actualiza la incidencia y enlaza el hilo de Slack. Si el repositorio no declara ninguno, el agente lo pregunta en el hilo y recuerda la respuesta para ese canal.
+
+## Acceso
+
+Cada canal tiene **administradores** y una **allowlist**. Un canal sin permisos rechaza todas las menciones. Las menciones de personas fuera de la allowlist se rechazan sin crear un job.

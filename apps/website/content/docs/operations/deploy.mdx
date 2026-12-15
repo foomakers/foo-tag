@@ -1,0 +1,54 @@
+---
+title: Deploy and recovery
+description: Release, deploy and roll back on a single host; replicate and restore the database.
+---
+
+POC delivery is manual, from `main`, to one host. Tooling lives in `tools/delivery`.
+
+## Prepare the host
+
+1. Node ≥ 22.19 and pnpm 12.15.
+2. A Docker runtime (OrbStack or Docker Desktop) for the `docker-pi` provider.
+3. S3-compatible storage (MinIO locally) for database replication and job output.
+4. Litestream 0.5.8 or later for SQLite replication.
+5. A git-ignored `.env` with every key (Slack, tracker, GitHub App, model provider, storage). It is **never committed, never bundled, never mounted into a container**.
+6. Choose the sandbox provider: `SANDBOX_PROVIDER=managed-agents` (with the credential-proxy tunnel) or `docker-pi` (with `PI_IMAGE` and the model-proxy socket).
+7. Seed channel access (admins, allowlist) before the first start: a channel with no grants refuses everything.
+
+## Release
+
+From a clean `main`:
+
+```bash
+pnpm release            # patch bump; --minor / --major; --github to publish a GitHub Release
+```
+
+It refuses a dirty tree or a branch other than `main`, creates an annotated tag `vX.Y.Z` with notes from the commit subjects, and is idempotent.
+
+## Deploy
+
+```bash
+git checkout vX.Y.Z
+pnpm deploy
+```
+
+Preflight is fail-closed (dirty tree, untagged commit, missing provider prerequisite), then a host build, then a restart. Confirm the bot answers from the new build.
+
+## Roll back
+
+```bash
+pnpm deploy:rollback
+```
+
+Checks out the previous tag and redeploys it with the same guards.
+
+## Backup and restore
+
+Targets: **RPO ≤ 15 min** (continuous replication) and **RTO ≤ 4 h**.
+
+```sh
+set -a; . ./.env; set +a
+litestream replicate -config litestream.yml
+```
+
+`agent status` shows the last backup age. To restore on an empty host, prepare it as above, make sure no database exists at `DB_PATH`, run `agent restore` (it picks the newest replica, verifies it and reports the elapsed time against the RTO), then deploy the target tag.

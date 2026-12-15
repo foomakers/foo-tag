@@ -1,0 +1,30 @@
+---
+title: 'Modello di sicurezza'
+description: 'Niente rete e niente segreti nella sandbox, scritture registrate prima che avvengano.'
+sourceRevision: b64311b3bc29
+---
+
+La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
+
+## Sandbox fail-closed
+
+- Un container (o una sessione gestita) per job; solo il servizio parla con il daemon Docker.
+- **Niente rete**: il container ha solo il loopback. Le connessioni TCP dirette falliscono.
+- **Niente segreti**: le chiavi API esistono solo nel processo del servizio. Nulla viene montato dall'ambiente dell'host.
+- Se il daemon non è disponibile o i controlli di isolamento falliscono all'avvio, nessun job parte.
+
+## Credential proxy
+
+Gli strumenti aziendali si raggiungono solo tramite il credential proxy, su un socket Unix montato in sola lettura nel container. Il proxy custodisce le chiavi, applica i permessi per skill e per utente e inoltra solo le chiamate consentite. Per scrivere le issue viene concesso solo il connettore del tracker risolto per il repository.
+
+## Model proxy
+
+L'agente raggiunge il modello solo tramite un secondo socket Unix. Ogni container ha il proprio socket e una capability a scadenza legata a job, esecuzione e generazione. Il servizio gestisce la allowlist dei modelli, l'autenticazione e i budget.
+
+## Scritture registrate
+
+Ogni scrittura esterna viene registrata nella tabella `operations` **prima** della chiamata. Dopo un crash, un job che potrebbe aver già scritto viene bloccato come `uncertain` finché un admin non lo riconcilia: niente viene scritto due volte e nessun input si perde in silenzio.
+
+## Accessi e budget
+
+I canali hanno admin e una allowlist; un canale vuoto rifiuta tutti. La spesa sul modello ha un tetto per esecuzione, job e giorno tramite il model proxy. Vedi [Budget del modello](/docs/operations/budgets).
