@@ -64,6 +64,26 @@ describe('RestGitHubWriteApi', () => {
     expect(calls[0]?.url).toContain('state=all')
   })
 
+  it('paginates the marker lookup past the first 100 items', async () => {
+    const filler = Array.from({ length: 100 }, () => ({ body: 'x', html_url: 'u' }))
+    const { fetch } = fakeFetch(c =>
+      c.url.includes('page=2')
+        ? { json: [{ body: '<!-- k -->', html_url: 'https://github.com/o/r/issues/7#late' }] }
+        : { json: filler },
+    )
+    const api = new RestGitHubWriteApi({ token: 't', fetch })
+    expect(await api.findByMarker('o/r', '<!-- k -->', { issueNumber: 7 })).toBe(
+      'https://github.com/o/r/issues/7#late',
+    )
+  })
+
+  it('throws (unresolved) instead of reporting absent when the lookup is truncated', async () => {
+    const filler = Array.from({ length: 100 }, () => ({ body: 'x', html_url: 'u' }))
+    const { fetch } = fakeFetch(() => ({ json: filler }))
+    const api = new RestGitHubWriteApi({ token: 't', fetch })
+    await expect(api.findByMarker('o/r', '<!-- k -->', { issueNumber: 7 })).rejects.toThrow()
+  })
+
   it('throws with the HTTP status so the connector can classify it', async () => {
     const { fetch } = fakeFetch(() => ({ status: 422, json: {} }))
     const api = new RestGitHubWriteApi({ token: 't', fetch })
@@ -109,6 +129,17 @@ describe('RestSlackPostApi', () => {
     error = 'ratelimited'
     await expect(api.postMessage('C1', 'hi', {})).rejects.toMatchObject({ status: 429 })
   })
+
+  it.each(['internal_error', 'fatal_error', 'service_unavailable', 'request_timeout'])(
+    'maps ambiguous slack error %s to a non-definitive status',
+    async error => {
+      const { fetch } = fakeFetch(() => ({ json: { ok: false, error } }))
+      const api = new RestSlackPostApi({ token: 'x', fetch })
+      const err = await api.postMessage('C1', 'hi', {}).catch((e: unknown) => e)
+      const status = (err as { status?: number }).status
+      expect(status === undefined || status >= 500).toBe(true)
+    },
+  )
 
   it('finds by marker in history or in the thread', async () => {
     const messages = [
