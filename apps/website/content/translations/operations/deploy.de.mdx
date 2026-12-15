@@ -1,0 +1,55 @@
+---
+title: 'Deployment und Wiederherstellung'
+description: 'Release, Deployment und Rollback auf einem einzelnen Host; Replikation und Wiederherstellung der Datenbank.'
+sourceRevision: 1b8ca874b741
+---
+
+Die Auslieferung des POC erfolgt manuell, von `main`, auf einen Host. Das Tooling liegt in `tools/delivery`. Der Dienst läuft auf diesem Host als gewöhnlicher Node-Prozess; es gibt kein Service-Image. Neue Installation? Beginne mit [Setup von Grund auf](/docs/getting-started/setup); alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
+
+## Den Host vorbereiten
+
+1. Node ≥ 22.19 und pnpm 12.15.
+2. Eine Docker-Runtime (OrbStack oder Docker Desktop) für den Provider `docker-pi`.
+3. S3-kompatibler Speicher (lokal MinIO) für die Datenbankreplikation und die Job-Ausgabe.
+4. Litestream 0.5.8 oder neuer für die SQLite-Replikation.
+5. Eine von git ignorierte `.env` mit allen Schlüsseln (Slack, Tracker, GitHub App, Modellanbieter, Speicher). Sie wird **nie committet, nie gebündelt, nie in einen Container eingebunden**.
+6. Wähle den Sandbox-Provider: [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) oder [Docker](/docs/operations/sandbox-docker) (`docker-pi`, mit `PI_IMAGE` und dem Socket des Modell-Proxys).
+7. Initialisiere den Kanalzugriff (Admins, Allowlist) vor dem ersten Start: Ein Kanal ohne Berechtigungen lehnt alles ab.
+
+## Release
+
+Von einem sauberen `main`:
+
+```bash
+pnpm release            # patch bump; --minor / --major; --github to publish a GitHub Release
+```
+
+Das Skript lehnt einen unsauberen Arbeitsbaum oder einen anderen Branch als `main` ab, erstellt einen annotierten Tag `vX.Y.Z` mit Notizen aus den Commit-Titeln und ist idempotent.
+
+## Deployment
+
+```bash
+git checkout vX.Y.Z
+pnpm deploy
+```
+
+Setze zuerst `LEARNN_START_CMD` und `LEARNN_STOP_CMD` auf deinen Prozessmanager: Die Standardwerte rufen Paket-Skripte auf, die der Dienst nicht definiert. Der Preflight ist fail-closed (unsauberer Arbeitsbaum, Commit ohne Tag, fehlende Provider-Voraussetzung), dann folgen ein Build auf dem Host und ein Neustart. Prüfe, dass der Bot aus dem neuen Build antwortet.
+
+## Rollback
+
+```bash
+pnpm deploy:rollback
+```
+
+Checkt den vorherigen Tag aus und deployt ihn mit denselben Schutzmechanismen erneut.
+
+## Backup und Wiederherstellung
+
+Ziele: **RPO ≤ 15 Min.** (kontinuierliche Replikation) und **RTO ≤ 4 Std.**
+
+```sh
+set -a; . ./.env; set +a
+litestream replicate -config litestream.yml
+```
+
+`agent status` zeigt das Alter des letzten Backups. Um auf einem leeren Host wiederherzustellen, bereite ihn wie oben vor, stelle sicher, dass unter `DB_PATH` keine Datenbank existiert, führe `agent restore` aus (es wählt die neueste Replik, prüft sie und meldet die benötigte Zeit im Verhältnis zum RTO) und deploye dann den gewünschten Tag.

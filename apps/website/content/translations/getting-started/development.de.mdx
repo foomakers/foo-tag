@@ -1,0 +1,33 @@
+---
+title: 'Lokale Entwicklung'
+description: 'Führe den gesamten Dienst auf einem Laptop mit Fakes aus, ohne externe Konten.'
+sourceRevision: e9515f08d7de
+---
+
+## Voraussetzungen
+
+- Node.js ≥ 22.19 (v24 LTS empfohlen) und pnpm 12.15 (`corepack enable`).
+- Docker oder OrbStack, für den Sandbox-Provider `docker-pi`.
+
+## Installieren und prüfen
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+pnpm quality-gate   # ts:check + test + lint + format:check
+```
+
+Alles läuft in einem `dev`-Profil mit wiederverwendbaren Fakes für Slack, Linear, GitHub, den Modellanbieter, Docker und pi. Die Tests nutzen Vitest mit In-Memory-SQLite und handgeschriebenen Fakes, ohne Mocking-Bibliothek.
+
+## Repository-Struktur
+
+Ein modularer Monolith mit einem Paket pro Bounded Context:
+
+| Pfad             | Inhalt                                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `apps/service`   | Slack-Frontend und Composition Root                                                                       |
+| `apps/admin-cli` | Operator-CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`)                |
+| `apps/website`   | Diese Website                                                                                             |
+| `packages/*`     | Bounded Contexts (collaboration, session, execution, integrity, slack, connectors, proxies) und die Marke |
+| `tools/*`        | Gemeinsame TypeScript-, ESLint- und Prettier-Konfigurationen, Delivery-Tooling                            |

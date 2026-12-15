@@ -1,0 +1,55 @@
+---
+title: 'Déploiement et reprise'
+description: 'Publier, déployer et revenir en arrière sur un seul hôte ; répliquer et restaurer la base de données.'
+sourceRevision: 1b8ca874b741
+---
+
+La livraison du POC est manuelle, depuis `main`, vers un seul hôte. L’outillage se trouve dans `tools/delivery`. Le service tourne sur cet hôte comme un simple processus Node ; il n’y a pas d’image du service. Nouvelle installation ? Commencez par [Installation de zéro](/docs/getting-started/setup) ; toutes les clés sont dans la [référence de configuration](/docs/operations/configuration).
+
+## Préparer l’hôte
+
+1. Node ≥ 22.19 et pnpm 12.15.
+2. Un runtime Docker (OrbStack ou Docker Desktop) pour le fournisseur `docker-pi`.
+3. Un stockage compatible S3 (MinIO en local) pour la réplication de la base et la sortie des jobs.
+4. Litestream 0.5.8 ou supérieur pour la réplication SQLite.
+5. Un `.env` ignoré par git avec toutes les clés (Slack, gestionnaire de tickets, GitHub App, fournisseur de modèle, stockage). Il n’est **jamais commité, jamais intégré dans un paquet, jamais monté dans un conteneur**.
+6. Choisir le fournisseur de sandbox : [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) ou [Docker](/docs/operations/sandbox-docker) (`docker-pi`, avec `PI_IMAGE` et le socket du proxy de modèle).
+7. Initialiser les accès au canal (admins, allowlist) avant le premier démarrage : un canal sans autorisations refuse tout.
+
+## Publier une version
+
+Depuis un `main` propre :
+
+```bash
+pnpm release            # patch bump; --minor / --major; --github to publish a GitHub Release
+```
+
+La commande refuse un arbre sale ou une branche autre que `main`, crée un tag annoté `vX.Y.Z` avec des notes tirées des sujets des commits, et est idempotente.
+
+## Déployer
+
+```bash
+git checkout vX.Y.Z
+pnpm deploy
+```
+
+Définissez d’abord `LEARNN_START_CMD` et `LEARNN_STOP_CMD` sur votre gestionnaire de processus : les valeurs par défaut appellent des scripts de paquet que le service ne définit pas. Le preflight est fail-closed (arbre sale, commit sans tag, prérequis du fournisseur manquant), puis vient un build sur l’hôte, puis un redémarrage. Vérifiez que le bot répond depuis le nouveau build.
+
+## Revenir en arrière
+
+```bash
+pnpm deploy:rollback
+```
+
+Récupère le tag précédent et le redéploie avec les mêmes garde-fous.
+
+## Sauvegarde et restauration
+
+Objectifs : **RPO ≤ 15 min** (réplication continue) et **RTO ≤ 4 h**.
+
+```sh
+set -a; . ./.env; set +a
+litestream replicate -config litestream.yml
+```
+
+`agent status` affiche l’âge de la dernière sauvegarde. Pour restaurer sur un hôte vide, préparez-le comme ci-dessus, assurez-vous qu’aucune base n’existe à `DB_PATH`, exécutez `agent restore` (il choisit la réplique la plus récente, la vérifie et indique le temps écoulé par rapport au RTO), puis déployez le tag cible.

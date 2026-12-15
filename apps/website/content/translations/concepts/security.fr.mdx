@@ -1,0 +1,30 @@
+---
+title: 'Modèle de sécurité'
+description: 'Pas de réseau et pas de secrets dans le sandbox, écritures enregistrées avant d’avoir lieu.'
+sourceRevision: b64311b3bc29
+---
+
+Le sandbox est traité comme non fiable : le contenu des outils peut porter des instructions hostiles, donc la conception ne repose jamais sur le bon comportement de l’agent.
+
+## Sandbox fail-closed
+
+- Un conteneur (ou une session managée) par job ; seul le service parle au démon Docker.
+- **Pas de réseau** : le conteneur n’a que le loopback. Le TCP direct échoue.
+- **Pas de secrets** : les clés API n’existent que dans le processus du service. Rien n’est monté depuis l’environnement de l’hôte.
+- Si le démon est indisponible ou si les contrôles d’isolation échouent au démarrage, aucun job ne démarre.
+
+## Proxy d’identifiants
+
+Les outils de l’entreprise ne sont accessibles que via le proxy d’identifiants, par un socket Unix monté en lecture seule dans le conteneur. Le proxy détient les clés, applique les autorisations par skill et par utilisateur et ne transmet que les appels permis. Seul le connecteur du gestionnaire de tickets résolu du dépôt reçoit l’autorisation d’écrire des issues.
+
+## Proxy de modèle
+
+L’agent n’accède au modèle que par un second socket Unix. Chaque conteneur reçoit son propre socket et une capability expirante liée au job, au run et à la génération. Le service possède la liste d’autorisation des modèles, l’authentification et les budgets.
+
+## Écritures enregistrées
+
+Chaque écriture externe est enregistrée dans la table `operations` **avant** l’appel. Après un crash, un job qui a peut-être déjà écrit est bloqué comme `uncertain` jusqu’à ce qu’un admin le réconcilie : rien n’est écrit deux fois et aucune entrée n’est perdue en silence.
+
+## Accès et budgets
+
+Les canaux ont des admins et une allowlist ; un canal vide refuse tout le monde. La dépense en modèle est plafonnée par run, job et jour via le proxy de modèle. Voir [Budgets du modèle](/docs/operations/budgets).

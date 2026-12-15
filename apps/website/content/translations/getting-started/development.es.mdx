@@ -1,0 +1,33 @@
+---
+title: 'Desarrollo local'
+description: 'Ejecuta todo el servicio en un portátil con simulaciones, sin necesidad de cuentas externas.'
+sourceRevision: e9515f08d7de
+---
+
+## Requisitos
+
+- Node.js ≥ 22.19 (se recomienda v24 LTS) y pnpm 12.15 (`corepack enable`).
+- Docker u OrbStack, para el proveedor de sandbox `docker-pi`.
+
+## Instalar y comprobar
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+pnpm quality-gate   # ts:check + test + lint + format:check
+```
+
+Todo se ejecuta en un perfil `dev` con simulaciones (fakes) reutilizables de Slack, Linear, GitHub, el proveedor de modelos, Docker y pi. Los tests usan Vitest con SQLite en memoria y fakes escritos a mano, sin librería de mocking.
+
+## Estructura del repositorio
+
+Un monolito modular con un paquete por bounded context:
+
+| Ruta             | Contenido                                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `apps/service`   | Frontend de Slack y composition root                                                                              |
+| `apps/admin-cli` | CLI de operador (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`)                     |
+| `apps/website`   | Este sitio web                                                                                                    |
+| `packages/*`     | Bounded contexts (collaboration, session, execution, integrity, slack, connectors, proxies) y la marca            |
+| `tools/*`        | Configuraciones compartidas de TypeScript, ESLint y Prettier, herramientas de entrega                             |

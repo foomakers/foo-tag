@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation'
 import type { HTMLAttributes, ComponentProps } from 'react'
 import { localeAlternates } from '@/lib/locale-metadata'
 import { getTranslatedLanguages, localizedSource } from '@/lib/localized-source'
-import { interfaceCopy, isLocalizedLanguage, localizedPath } from '@/lib/locales'
+import { isLocalizedLanguage, localizedPath } from '@/lib/locales'
 
 interface PageProps {
   params: Promise<{ lang: string; slug?: string[] }>
@@ -18,23 +18,19 @@ async function resolvePage(params: PageProps['params']) {
   const page = localizedSource.getPage(slug, lang)
   const english = localizedSource.getPage(slug, 'en')
   if (!page || !english) notFound()
-  return { page, english, lang, slug, fallback: page.file.locale !== lang }
+  if (page.file.locale !== lang) notFound()
+  return { page, english, lang, slug }
 }
 
 export default async function Page({ params }: PageProps) {
-  const { page, lang, fallback } = await resolvePage(params)
+  const { page, lang } = await resolvePage(params)
   const MDX = page.data.body
-  const contentLanguage = fallback ? 'en' : lang
   const Link = defaultMdxComponents.a
 
   const link = ({ href, ...props }: ComponentProps<typeof Link>) => (
     <Link
       {...props}
-      href={
-        href && /^\/docs(?:[/#?]|$)/.test(href) && !(fallback && href.includes('#'))
-          ? localizedPath(lang, href)
-          : href
-      }
+      href={href && /^\/docs(?:[/#?]|$)/.test(href) ? localizedPath(lang, href) : href}
     />
   )
 
@@ -46,14 +42,9 @@ export default async function Page({ params }: PageProps) {
 
   return (
     <DocsPage toc={page.data.toc}>
-      {fallback && (
-        <p className='mb-4 rounded-lg border border-fd-border bg-fd-card p-3 text-sm text-fd-muted-foreground'>
-          {interfaceCopy[lang].fallback}
-        </p>
-      )}
-      <DocsTitle lang={contentLanguage}>{page.data.title}</DocsTitle>
-      <DocsDescription lang={contentLanguage}>{page.data.description}</DocsDescription>
-      <DocsBody lang={contentLanguage}>
+      <DocsTitle lang={lang}>{page.data.title}</DocsTitle>
+      <DocsDescription lang={lang}>{page.data.description}</DocsDescription>
+      <DocsBody lang={lang}>
         <MDX components={{ ...defaultMdxComponents, a: link, pre }} />
       </DocsBody>
     </DocsPage>
@@ -65,11 +56,10 @@ export function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { page, english, lang, slug, fallback } = await resolvePage(params)
+  const { page, english, lang, slug } = await resolvePage(params)
   return {
     title: page.data.title,
     description: page.data.description,
     alternates: localeAlternates(english.url, lang, getTranslatedLanguages(slug)),
-    ...(fallback ? { robots: { index: false, follow: true } } : {}),
   }
 }

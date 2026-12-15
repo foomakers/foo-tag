@@ -1,0 +1,121 @@
+---
+title: 'Référence de configuration'
+description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
+sourceRevision: fe0ee778a670
+---
+
+Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
+
+**Requise** signifie que le service ou `agent` refuse de tourner sans elle. **Fournisseur** indique le sandbox concerné (all = les deux).
+
+## Core
+
+| Clé | Requise | Défaut | Signification |
+| --- | --- | --- | --- |
+| `DB_PATH` | oui | aucun | Chemin du fichier SQLite (WAL). Également lu par `agent` et Litestream. |
+| `SANDBOX_PROVIDER` | pour les runs de skill | aucun | `managed-agents` ou `docker-pi`. Non défini : coordinateur seul, réponses en lecture seule, pas de run de skill. Invalide : échec fail-closed. `pnpm deploy` suppose `managed-agents` si non défini. |
+| `SANDBOX_CHANNEL_PROVIDERS` | non | aucun | Objet JSON `{"<channel id>":"docker-pi"}` qui remplace le fournisseur par canal. Un JSON mal formé échoue à la validation. |
+| `COMMAND_ALLOWLIST` | non | vide | Member IDs Slack séparés par des virgules autorisés à utiliser `run`, `stop`, `resume`. Vide : personne n’est autorisé. |
+| `LEARNN_TAG_TRACKER` | non | GitHub | `github` ou `linear`. Doit concorder avec la déclaration dans le répertoire de travail du service, sinon le démarrage échoue. |
+| `LOG_LEVEL` | non | `info` | Niveau de log. |
+
+## Canaux et accès
+
+| Clé | Requise | Défaut | Signification |
+| --- | --- | --- | --- |
+| `LEARNN_TAG_CHANNELS` | non | aucun | Tableau JSON de liaisons `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` est `owner/name` ; `tracker` est `github` ou `linear` ; les IDs sont des member IDs Slack (`U…`/`W…`). Un `channelId` en double est rejeté. Aucune liaison : le bot n’agit nulle part. |
+| `LEARNN_TAG_CHANNEL_ID`, `LEARNN_TAG_REPO` | non | aucun | Ancienne liaison unique, utilisée seulement si `LEARNN_TAG_CHANNELS` n’est pas défini. |
+| `LEARNN_TAG_ADMINS`, `LEARNN_TAG_ALLOWLIST` | non | aucun | Anciens seeds de cette liaison, member IDs séparés par des virgules. |
+
+Le premier seed non vide initialise un canal une seule fois ; ensuite, la base de données fait foi.
+
+## Slack
+
+| Clé | Requise | Signification |
+| --- | --- | --- |
+| `SLACK_BOT_TOKEN` | oui | Token du bot (`xoxb-…`). |
+| `SLACK_APP_TOKEN` | oui | Token d’app (`xapp-…`, scope `connections:write`) pour Socket Mode. |
+| `SLACK_SIGNING_SECRET` | oui | Signing secret de l’app. |
+| `SLACK_BOT_USER_ID` | oui | Member ID du bot ; une mention arrive sous la forme `<@ID>`. |
+| `SLACK_BOT_NAME` | oui | Nom d’affichage utilisé dans les messages. |
+| `SLACK_USER_TOKEN` | opérateur uniquement | Token utilisateur d’un admin du canal, utilisé par `agent allowlist` et `agent admin` pour vérifier qui vous êtes. À garder hors de l’environnement du service. |
+
+## GitHub
+
+| Clé | Requise | Signification |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | non (oui pour `agent init`/`doctor` et les dépôts privés) | Accès en lecture aux dépôts liés : lecture du backlog, checkout des skills, contrôles des connecteurs. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | non | Token limité au dépôt pour écrire les affinages dans GitHub Issues. Non défini : aucune écriture GitHub. Reste sur l’hôte. |
+| `GITHUB_CREATOR_LOGIN` | non | Login qui crée les issues ; restreint la recherche utilisée pour réconcilier une écriture d’issue incertaine. |
+
+## Linear et gestionnaire de tickets
+
+| Clé | Requise | Signification |
+| --- | --- | --- |
+| `LINEAR_API_TOKEN` | si un gestionnaire de tickets est `linear` | Token de lecture Linear. |
+| `LINEAR_TEAM_KEY` | si un gestionnaire de tickets est `linear` | Clé d’équipe, par exemple `ENG`. |
+| `LINEAR_ISSUES_WRITE_TOKEN` | non | Token pour écrire les affinages dans Linear. Non défini : aucune écriture Linear. |
+
+Le gestionnaire de tickets réellement utilisé vient de la déclaration du dépôt ; voir [Lier un dépôt](/docs/operations/onboarding).
+
+## Modèle et budget
+
+| Clé | Requise | Signification |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | oui | Clé du modèle. Reste dans le service ; n’entre jamais dans un sandbox. |
+| `ANTHROPIC_MODEL` | oui | ID du modèle pour le coordinateur et pour Docker pi. Utilisez un ID fixe quand des budgets sont définis. |
+
+Tarifs et limites ne sont pas des clés d’environnement : définissez-les avec `agent budget`, voir [Budgets du modèle](/docs/operations/budgets).
+
+## Stockage, S3 et Litestream
+
+| Clé | Requise | Signification |
+| --- | --- | --- |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | les quatre, pour les runs de skill | Archive des runs et réplique Litestream. Si l’une manque : chaque run échoue à la sauvegarde et est marqué `checkpoint_failed`. Créez d’abord le bucket. |
+| `STORAGE_ENDPOINT` | pour `agent init`/`doctor` | URL de base interrogée par la CLI sur `/minio/health/live` (MinIO). Généralement la même valeur que `S3_ENDPOINT`. |
+| `LITESTREAM_CONFIG` | pour `agent status`/`restore` | Chemin de `litestream.yml`. Sans elle, l’âge de la sauvegarde se rabat sur la base de données. |
+
+`litestream.yml` lit `DB_PATH`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` et `S3_SECRET_ACCESS_KEY` depuis l’environnement.
+
+## Sandbox, commun
+
+| Clé | Requise | Défaut | Signification |
+| --- | --- | --- | --- |
+| `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | voir Core | | Choisissent le fournisseur globalement, avec remplacement par canal. |
+
+Chaque job est admis selon les ressources : au plus 4 runs de skill simultanés, les autres attendent dans une file FIFO qui survit aux redémarrages.
+
+## Admission
+
+| Clé | Requise | Défaut | Signification |
+| --- | --- | --- | --- |
+| `ADMISSION_MIN_DISK_BYTES` | non | `1073741824` (1 GiB) | Un job est refusé, de façon visible, sous cet espace disque libre. |
+| `ADMISSION_MIN_MEMORY_BYTES` | non | `536870912` (512 MiB) | Idem pour la mémoire libre. |
+
+## docker-pi
+
+| Clé | Requise | Signification |
+| --- | --- | --- |
+| `PI_IMAGE` | oui | Référence d’image Docker avec `pi@1.4.0` dans son PATH. Vérifiée au démarrage. |
+| `PI_CREDENTIAL_PROXY_SOCKET` | oui | Chemin absolu d’un socket Unix existant sur l’hôte (pas `docker.sock`, pas de `:`). Monté en lecture seule sur `/run/credential-proxy.sock`. Vérifié au démarrage. Le socket de modèle est propre à chaque job, créé par le service. |
+
+Validées uniquement pour les canaux dont le fournisseur effectif est `docker-pi`. Guide : [Sandbox Docker](/docs/operations/sandbox-docker).
+
+## managed-agents
+
+| Clé | Requise | Signification |
+| --- | --- | --- |
+| `ANTHROPIC_AGENT_ID` | oui | ID de l’agent Managed Agents. Vide : l’ouverture d’une session échoue. |
+| `ANTHROPIC_ENVIRONMENT_ID` | oui | ID de l’environnement Managed Agents. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | dépôts privés | Token de lecture limité au dépôt, remis à la session pour monter le dépôt. Ignoré s’il est égal à un autre secret du service. |
+| `CREDENTIAL_PROXY_SOCKET` | `pnpm deploy` uniquement | Chemin du socket dont le preflight du déploiement vérifie l’existence. Le service lui-même ne le lit pas. |
+
+Guide : [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).
+
+## Outillage de déploiement
+
+| Clé | Défaut | Signification |
+| --- | --- | --- |
+| `LEARNN_BUILD_CMD` | `pnpm run build` | Commande de build sur l’hôte. |
+| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Arrête le service. Le paquet ne définit pas encore ce script : définissez-la. |
+| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Démarre le service. Le paquet ne définit pas encore ce script : définissez-la. |

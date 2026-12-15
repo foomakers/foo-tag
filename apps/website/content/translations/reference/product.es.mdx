@@ -1,0 +1,31 @@
+---
+title: 'Resumen del producto'
+description: 'Visión, problema, objetivos y alcance de la prueba de concepto.'
+sourceRevision: f2c59b449712
+---
+
+## Visión
+
+Que cualquier equipo pueda pedir, en Slack, trabajo sobre un repositorio o sobre herramientas de empresa (refinamiento, análisis, resúmenes y, más adelante, cambios de código) y que lo ejecute de forma segura un agente que sigue las skills del repositorio y de la propia empresa.
+
+## Problema
+
+El refinamiento ocurre en local y en solitario: una persona ejecuta un agente con las skills del repositorio y luego comparte el resultado. Los compañeros no pueden unirse a la sesión ni dirigirla, la configuración local es una barrera, dar credenciales de empresa a un agente no es seguro y las escrituras del agente no dejan rastro de auditoría.
+
+## Objetivos de la prueba de concepto
+
+1. Entregar en seis semanas: cinco de desarrollo y una de piloto.
+2. Hacer de un canal de Slack el frontend colaborativo de un sandbox vinculado a su repositorio.
+3. Demostrar aislamiento, integridad y recuperación: sin secretos ni red en el sandbox, cada escritura externa registrada y restauración en un host vacío.
+
+## Medidas de éxito
+
+Jobs piloto sobre varias skills de repositorio, refinamientos con más de una persona en el hilo, una proporción de menciones respondidas sin sandbox, cero claves expuestas o violaciones de aislamiento, primer feedback rápido y una restauración medida.
+
+## Dentro del alcance
+
+Canal por repositorio, mención y triaje, sandbox por job, skills del repositorio, comandos en el hilo, conectores de Linear y GitHub, gestor de incidencias por repositorio, el modelo de seguridad, escrituras registradas y recuperación, identidad del bot configurable, presupuestos, backup y observabilidad pasiva.
+
+## Más adelante
+
+Conectores de Notion, PostHog y Stripe; cambios de código y pull requests; alertas activas.

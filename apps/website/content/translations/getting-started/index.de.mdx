@@ -1,0 +1,25 @@
+---
+title: 'Erste Schritte'
+description: 'Für wen LearnnTag gedacht ist und die zwei Wege zum Einstieg.'
+sourceRevision: f586410055e9
+---
+
+## Für wen es gedacht ist
+
+- **Teammitglieder** (Product Manager, Engineers, Tech Leads) in einem Kanal, der mit einem Repository verbunden ist: Sie verfeinern Stories und Epics gemeinsam mit Kolleginnen und Kollegen und mit den Skills des Repositorys, ohne lokales Setup.
+- **Operatoren**: Sie verbinden Kanäle mit Repositorys und verwalten Konnektoren, Zugriff, Budgets und Backups über die `agent`-CLI.
+
+## Zwei Wege zum Einstieg
+
+1. **Nutzen** in einem Kanal, in dem LearnnTag bereits installiert ist: lies [In Slack nutzen](/docs/getting-started/slack).
+2. **Betreiben**: folge [Setup von Grund auf](/docs/getting-started/setup), dann [Deployment und Wiederherstellung](/docs/operations/deploy) und [Ein Repository anbinden](/docs/operations/onboarding). Um am Code zu arbeiten, siehe [Lokale Entwicklung](/docs/getting-started/development).
+
+Der Dienst läuft auf deinem eigenen Host als Node-Prozess (kein Dockerfile). Die Sandbox ist entweder [Docker](/docs/operations/sandbox-docker) oder [Managed Agents](/docs/operations/sandbox-managed-agents); alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
+
+## Was du zum Betreiben brauchst
+
+- Eine Slack-App (Socket Mode) und einen Workspace, in dem du sie installieren kannst.
+- Lesezugriff auf die GitHub-Repositorys, die du anbindest (eine GitHub App, die nur auf diesen Repositorys installiert ist).
+- Einen Issue-Tracker, den das Repository festlegt: Linear oder GitHub Issues.
+- Einen Schlüssel des Modellanbieters und einen Sandbox-Provider (Claude Managed Agents oder Docker mit pi).
+- Einen Host: macOS für den POC, eine Cloud-VPC ist das Ziel.

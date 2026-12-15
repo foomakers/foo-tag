@@ -1,0 +1,55 @@
+---
+title: 'Despliegue y recuperación'
+description: 'Publica, despliega y revierte en un solo host; replica y restaura la base de datos.'
+sourceRevision: 1b8ca874b741
+---
+
+La entrega de la prueba de concepto es manual, desde `main`, a un solo host. Las herramientas están en `tools/delivery`. El servicio se ejecuta en ese host como un proceso Node normal; no hay imagen del servicio. ¿Instalación nueva? Empieza por [Configuración desde cero](/docs/getting-started/setup); todas las claves están en la [referencia de configuración](/docs/operations/configuration).
+
+## Preparar el host
+
+1. Node ≥ 22.19 y pnpm 12.15.
+2. Un runtime de Docker (OrbStack o Docker Desktop) para el proveedor `docker-pi`.
+3. Almacenamiento compatible con S3 (MinIO en local) para la replicación de la base de datos y la salida de los jobs.
+4. Litestream 0.5.8 o posterior para la replicación de SQLite.
+5. Un `.env` ignorado por git con todas las claves (Slack, gestor de incidencias, GitHub App, proveedor de modelos, almacenamiento). **Nunca se sube, nunca se empaqueta, nunca se monta en un contenedor**.
+6. Elige el proveedor de sandbox: [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) o [Docker](/docs/operations/sandbox-docker) (`docker-pi`, con `PI_IMAGE` y el socket del proxy de modelos).
+7. Inicializa los accesos al canal (admins, allowlist) antes del primer arranque: un canal sin permisos lo rechaza todo.
+
+## Publicar una versión
+
+Desde un `main` limpio:
+
+```bash
+pnpm release            # patch bump; --minor / --major; --github to publish a GitHub Release
+```
+
+Rechaza un árbol sucio o una rama distinta de `main`, crea una etiqueta anotada `vX.Y.Z` con notas a partir de los asuntos de los commits, y es idempotente.
+
+## Desplegar
+
+```bash
+git checkout vX.Y.Z
+pnpm deploy
+```
+
+Antes, define `LEARNN_START_CMD` y `LEARNN_STOP_CMD` con tu gestor de procesos: los valores por defecto llaman a scripts de paquete que el servicio no define. La comprobación previa es fail-closed (árbol sucio, commit sin etiqueta, requisito del proveedor ausente); después se compila en el host y se reinicia. Confirma que el bot responde desde la nueva compilación.
+
+## Revertir
+
+```bash
+pnpm deploy:rollback
+```
+
+Hace checkout de la etiqueta anterior y la vuelve a desplegar con las mismas salvaguardas.
+
+## Copia de seguridad y restauración
+
+Objetivos: **RPO ≤ 15 min** (replicación continua) y **RTO ≤ 4 h**.
+
+```sh
+set -a; . ./.env; set +a
+litestream replicate -config litestream.yml
+```
+
+`agent status` muestra la antigüedad de la última copia. Para restaurar en un host vacío, prepáralo como se indica arriba, asegúrate de que no exista ninguna base de datos en `DB_PATH`, ejecuta `agent restore` (elige la réplica más reciente, la verifica e informa del tiempo transcurrido frente al RTO) y después despliega la etiqueta objetivo.

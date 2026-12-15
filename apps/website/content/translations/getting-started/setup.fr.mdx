@@ -1,0 +1,142 @@
+---
+title: 'Installation de zéro'
+description: 'Checklist de bout en bout pour faire tourner LearnnTag sur un hôte, avec Docker ou Claude Managed Agents.'
+sourceRevision: 7077d2f7d6cf
+---
+
+Le service est un processus Node qui tourne **sur votre hôte**. Il n’existe ni Dockerfile ni image pour le service. Docker ne sert qu’au fournisseur `docker-pi`, pour les conteneurs sandbox de chaque job. Toutes les clés sont listées dans la [référence de configuration](/docs/operations/configuration).
+
+## 1. Prérequis
+
+- Node ≥ 22.19 et pnpm 12.15 (`corepack enable`), plus `git` sur l’hôte.
+- Un workspace Slack où vous pouvez installer une app.
+- Un dépôt GitHub à lier et un moyen de le lire (étape 3).
+- Une clé API Anthropic.
+- Pour `docker-pi` : Docker ou OrbStack. Pour `managed-agents` : un compte Anthropic avec accès à Managed Agents.
+- Facultatifs mais recommandés : un stockage compatible S3 (MinIO en local) et Litestream ≥ 0.5.8. Sans les quatre clés `S3_*`, chaque exécution de skill échoue à l’étape d’archivage et n’est jamais signalée comme terminée.
+
+Choisissez dès maintenant le sandbox ([Docker](/docs/operations/sandbox-docker) ou [Managed Agents](/docs/operations/sandbox-managed-agents)) ; les étapes 2 à 8 sont identiques pour les deux.
+
+## 2. Créer l’app Slack
+
+Le dépôt ne fournit pas de manifeste. Celui-ci est déduit des appels Slack que fait le code. Créez l’app à partir de celui-ci (api.slack.com/apps, **From a manifest**) :
+
+```yaml
+display_information:
+  name: LearnnTag
+features:
+  bot_user:
+    display_name: LearnnTag
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - channels:history
+      - groups:history
+      - chat:write
+      - reactions:write
+      - files:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.channels
+      - message.groups
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
+```
+
+Ensuite :
+
+1. **Install to workspace** et copiez le **Bot User OAuth Token** (`xoxb-…`) dans `SLACK_BOT_TOKEN`.
+2. **Basic Information** : copiez le **Signing Secret** dans `SLACK_SIGNING_SECRET` ; sous **App-Level Tokens**, créez-en un avec le scope `connections:write` (`xapp-…`) pour `SLACK_APP_TOKEN`.
+3. Copiez le member ID du bot (`U…`) dans `SLACK_BOT_USER_ID` et son nom d’affichage dans `SLACK_BOT_NAME`.
+4. Dans le canal cible, exécutez `/invite @LearnnTag`. Copiez l’ID du canal (`C…`, ou `G…` pour un canal privé).
+
+## 3. Accès à GitHub
+
+Donnez au service un token qui lit le dépôt lié : contenu en lecture seule, issues en lecture seule, dépôts sélectionnés uniquement. Un token d’installation de GitHub App comme un token fine-grained conviennent. Les tokens d’installation expirent au bout d’environ une heure : sur un hôte qui tourne en continu, préférez un token fine-grained, ou faites-le tourner et redémarrez. Mettez-le dans `GITHUB_TOKEN`.
+
+Pour que les affinages soient écrits dans GitHub Issues, ajoutez `GITHUB_ISSUES_WRITE_TOKEN` : un token distinct, limité à ce dépôt. Il doit être différent de tout autre secret.
+
+## 4. Gestionnaire de tickets
+
+Le dépôt déclare où vont les résultats, dans son `.pair/adoption/tech/way-of-working.md` sous `## Project Management` :
+
+```md
+- GitHub Issues is adopted for project management
+```
+
+ou `- Linear is adopted for project management, team \`KEY\``. Sans déclaration, le bot pose la question dans le fil. Pour Linear, définissez `LINEAR_API_TOKEN` et `LINEAR_TEAM_KEY` (et `LINEAR_ISSUES_WRITE_TOKEN` pour écrire les issues). Voir [Lier un dépôt](/docs/operations/onboarding).
+
+## 5. Clé du modèle
+
+Définissez `ANTHROPIC_API_KEY` et `ANTHROPIC_MODEL` (un ID de modèle fixe). Les deux sont requises, même avec `managed-agents` : le coordinateur les utilise.
+
+## 6. Écrire le `.env`
+
+Copiez [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example) vers `.env` à la racine du dépôt et remplissez-le. Le fichier est ignoré par git et ne doit jamais être commité, intégré dans un paquet ni monté dans un conteneur.
+
+```sh
+cp .env.example .env
+```
+
+Minimum pour un premier essai :
+
+```dotenv
+SLACK_BOT_TOKEN=xoxb-<token>
+SLACK_APP_TOKEN=xapp-<token>
+SLACK_SIGNING_SECRET=replace-me
+SLACK_BOT_USER_ID=<bot member id>
+SLACK_BOT_NAME=LearnnTag
+ANTHROPIC_API_KEY=sk-ant-<key>
+ANTHROPIC_MODEL=replace-with-a-model-id
+DB_PATH=./data/learnn-tag.db
+GITHUB_TOKEN=replace-me
+SANDBOX_PROVIDER=docker-pi   # or managed-agents
+LEARNN_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
+```
+
+Ajoutez ensuite le bloc du fournisseur : `PI_IMAGE` et `PI_CREDENTIAL_PROXY_SOCKET` pour Docker, `ANTHROPIC_AGENT_ID` et `ANTHROPIC_ENVIRONMENT_ID` pour Managed Agents.
+
+## 7. Initialiser les accès au canal
+
+Les accès sont initialisés à partir de la liaison, une seule fois, au premier démarrage. Un canal sans autorisations refuse tout le monde. Mettez au moins un admin dans `admins` (member IDs Slack, via le menu du profil **Copy member ID**). Définissez `COMMAND_ALLOWLIST` avec les personnes autorisées à utiliser `run`, `stop` et `resume`. Les modifications ultérieures passent par `agent allowlist` et `agent admin`.
+
+## 8. Build et vérification
+
+```bash
+pnpm install
+pnpm build
+alias agent='node --env-file=.env apps/admin-cli/dist/bin.js'
+agent init      # config, slack, binding, connectors, storage, sandbox
+```
+
+Chaque ligne est `PASS nom: détail` ou `FAIL nom: détail` ; le code de sortie vaut 0 uniquement si tout passe. La ligne `storage` interroge `STORAGE_ENDPOINT` (une URL de health MinIO), clé distincte de `S3_ENDPOINT`. La ligne `sandbox` valide uniquement `SANDBOX_PROVIDER`.
+
+## 9. Premier démarrage
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+Attendez la ligne de log `learnn-tag service started`. Le service ouvre le fichier SQLite, le migre et se connecte à Slack en Socket Mode (aucune URL publique nécessaire). Gardez-le actif sous votre gestionnaire de processus (`launchd`, `systemd`). `pnpm deploy` redémarre le service via `LEARNN_STOP_CMD` et `LEARNN_START_CMD` : définissez-les sur votre gestionnaire de processus, voir [Déploiement et reprise](/docs/operations/deploy).
+
+Une fois le service actif :
+
+```bash
+agent doctor    # ajoute les contrôles base de données et migrations
+agent status    # file, runs, budget, âge de la sauvegarde, connecteurs
+```
+
+## 10. Premier message de test
+
+Dans le canal lié, en tant qu’admin :
+
+1. `@LearnnTag skills` : liste les skills du dépôt. Une réaction apparaît en quelques secondes, puis une réponse dans le fil.
+2. `@LearnnTag run <skill>: <demande>` : ouvre un job, démarre le sandbox et publie l’avancement dans le fil.
+3. Demandez à quelqu’un hors allowlist de mentionner le bot : il doit être refusé sans créer de job.
+
+Ensuite : [Référence de configuration](/docs/operations/configuration), [Budgets du modèle](/docs/operations/budgets), [Déploiement et reprise](/docs/operations/deploy).

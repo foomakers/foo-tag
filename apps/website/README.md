@@ -46,11 +46,11 @@ Then:
 
 ## Localizing the website
 
-English remains at `/` and `/docs`. Italian, Spanish, German and French use `/it`, `/es`, `/de` and `/fr`. The locale switcher keeps the current page. Pages awaiting translation show a notice and the English text.
+English remains at `/` and `/docs`. Italian, Spanish, German and French use `/it`, `/es`, `/de` and `/fr`. The locale switcher keeps the current page. Every page is translated in all four languages.
 
 - Edit English landing copy in `app/(landing)/constants.ts`, localized landing copy in `lib/landing-copy.ts` and navigation or search labels in `lib/locales.ts`.
 - For a source such as `content/docs/concepts/security.mdx`, add `content/translations/concepts/security.it.mdx`. Keep the same slug and preserve commands, flags, product names and file paths.
 - Set `sourceRevision` to the first 12 hexadecimal characters of the English file’s SHA-256 hash (`shasum -a 256 content/docs/concepts/security.mdx`) after checking the translation against the current source.
-- Run `pnpm --filter @learnn/website docs:translations` to see coverage and stale files. A vitest contract fails on invalid or stale translations and requires full Italian coverage.
+- Run `pnpm --filter @learnn/website docs:translations` to see coverage and stale files. A vitest contract fails on invalid or stale translations and requires full coverage for every localized language.
 
 Keep `LearnnTag`, `Slack`, command names and paths unchanged. Never put real Slack, channel or account IDs, tokens or internal URLs in the docs: `lib/contracts/docs-no-secrets.test.ts` enforces it.

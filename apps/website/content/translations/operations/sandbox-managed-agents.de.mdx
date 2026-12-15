@@ -1,0 +1,76 @@
+---
+title: 'Sandbox Managed Agents'
+description: 'Führe jeden Job in einer von Anthropic verwalteten Cloud-Sitzung aus, ohne Sandbox-Infrastruktur auf deiner Seite.'
+sourceRevision: 125bcd3fae36
+---
+
+Mit `SANDBOX_PROVIDER=managed-agents` ist jeder Job eine Claude-Managed-Agents-Sitzung (Beta, Header `managed-agents-2026-04-01`) in einer Anthropic-Cloud-Umgebung, mit dem Repository bei einem festen Commit eingebunden. Der **Dienst selbst läuft weiterhin auf deinem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür, und du brauchst kein Docker.
+
+## Voraussetzungen
+
+- Ein Anthropic-API-Schlüssel mit Zugang zu Managed Agents (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`).
+- Ein **Agent** und eine **Umgebung** von Managed Agents, die in deinem Anthropic-Konto angelegt sind. Kopiere ihre IDs.
+- Für ein privates Repository ein auf das Repository beschränktes Lese-Token für die Sitzung.
+- Ausgehender Internetzugang vom Host zu `api.anthropic.com` und `github.com`.
+
+## Schritte
+
+**1. Agent und Umgebung erstellen** in deinem Anthropic-Konto (Konsole oder API) und ihre IDs notieren.
+
+**2. Die `.env` des Hosts konfigurieren.**
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+ANTHROPIC_API_KEY=sk-ant-<key>
+ANTHROPIC_MODEL=replace-with-a-model-id
+ANTHROPIC_AGENT_ID=replace-me
+ANTHROPIC_ENVIRONMENT_ID=replace-me
+# private repositories only; repository-scoped, read-only, distinct from every other secret
+ANTHROPIC_GITHUB_READ_TOKEN=replace-me
+```
+
+Ist das Lese-Token identisch mit einem anderen Secret des Dienstes, wird es ignoriert; ein privater Klon scheitert dann, statt etwas preiszugeben.
+
+**3. Den Dienst starten.**
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+Für `pnpm deploy` erwartet der Preflight zusätzlich, dass die Datei unter `CREDENTIAL_PROXY_SOCKET` existiert (der Dienst liest sie nicht).
+
+## Prüfen, ob es funktioniert
+
+1. `agent init`: Die Zeile `sandbox` lautet `provider managed-agents` (nur Konfiguration).
+2. `agent budget show`: Es ist kein Lauf-, Job- oder Tageslimit gesetzt (siehe Grenzen).
+3. In Slack: `@LearnnTag run <skill>: <anfrage>` öffnet eine Sitzung und streamt Fortschritt und Ergebnis in den Thread.
+
+## Fehlerbehebung
+
+| Symptom | Ursache und Lösung |
+| --- | --- |
+| `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` oder `ANTHROPIC_ENVIRONMENT_ID` ist leer. |
+| Lauf blockiert: `Managed Agents cannot enforce the <scope> budget limit` | Ein Lauf-, Job- oder Tageslimit ist konfiguriert (`<scope>`). Entferne es, siehe Grenzen. |
+| Repository in der Sitzung nicht verfügbar | Privates Repo ohne gültiges `ANTHROPIC_GITHUB_READ_TOKEN`, oder das Token ist identisch mit einem anderen Secret. |
+| Provider im Thread als nicht verfügbar gemeldet | Fehlender oder falscher Schlüssel bzw. falsche IDs, oder kein Beta-Zugang. Der Dienst bleibt oben; schreibgeschützte Antworten funktionieren weiterhin. |
+| `checkpoint_failed` | `S3_*` fehlt: Das Ergebnis wird archiviert und geprüft, bevor es als abgeschlossen gemeldet wird. |
+| Ablehnung vor dem Deployment | `CREDENTIAL_PROXY_SOCKET` existiert nicht. |
+
+## Grenzen
+
+- **Keine Ausgabenkontrolle.** Die Modellschleife läuft außerhalb des Dienstes, daher können die [Budgets](/docs/operations/budgets) sie nicht messen. Jedes Lauf-, Job- oder Tageslimit blockiert jeden Managed-Agents-Lauf. Ohne Limits sind die Ausgaben auf der Gegenseite nicht gemessen.
+- Nur Claude: kein Multi-Modell.
+- Die Sandbox und ihre Netzwerkregeln gehören Anthropic, nicht dir; der Dienst sendet keinen API-Schlüssel in die Sitzung.
+- Beta-API: Der Header ist fest eingestellt, rechne mit Änderungen.
+
+## Welche Variante wählen
+
+| | Docker (`docker-pi`) | Managed Agents |
+| --- | --- | --- |
+| Infrastruktur | Docker auf deinem Host, Image, Modell-Socket | Nichts außer IDs |
+| Budgets | Durchgesetzt pro Lauf, Job, Tag | Nicht unterstützt |
+| Modelle | Alle, die der Dienst erlaubt | Claude |
+| Netzwerk | Keines im Container | Anthropic-Umgebung |
+| Speicherort der Daten | Dein Host | Anthropic-Cloud |
+
+Wähle Docker, wenn du Ausgabenobergrenzen, selbst kontrollierte Isolation oder Daten auf deinem Host brauchst. Wähle Managed Agents, um schnell und ohne Sandbox-Infrastruktur zu starten. Du kannst beide pro Kanal über `SANDBOX_CHANNEL_PROVIDERS` mischen. Siehe [Sandbox Docker](/docs/operations/sandbox-docker).

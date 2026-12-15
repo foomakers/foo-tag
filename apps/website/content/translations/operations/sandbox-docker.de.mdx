@@ -1,0 +1,85 @@
+---
+title: 'Sandbox Docker'
+description: 'Führe jeden Job in einem abgesicherten Docker-Container mit pi aus, auf deinem eigenen Host.'
+sourceRevision: 6d2edbac0ea6
+---
+
+Mit `SANDBOX_PROVIDER=docker-pi` führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
+
+## Voraussetzungen
+
+- Docker Engine (oder OrbStack, Docker Desktop), das auf demselben Host wie der Dienst läuft, und `git` für den Repository-Klon.
+- Ein Container-Image mit `pi@1.4.0` im PATH (siehe unten).
+- Ein Unix-Socket auf dem Host für den Credential Proxy, angegeben über `PI_CREDENTIAL_PROXY_SOCKET` und eingebunden unter `/run/credential-proxy.sock`. Für Docker gibt es noch keinen Credential Proxy (pi erhält keine Firmen-Tools): Jeder Unix-Socket, auch einer, der nichts beantwortet, erfüllt das Isolationsprofil.
+- `ANTHROPIC_API_KEY` und `ANTHROPIC_MODEL`: Der Schlüssel bleibt im Dienst; der Container sieht ihn nie.
+
+## Schritte
+
+**1. Das Image bauen.**
+
+```sh
+docker build -t learnn-pi:1.4.0 - <<'DOCKERFILE'
+FROM node:24.15.0-bookworm-slim AS pi
+RUN npm install -g @earendil-works/pi-coding-agent@1.4.0 --no-audit --no-fund && npm cache clean --force
+FROM scratch
+COPY --from=pi / /
+DOCKERFILE
+docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.0 pi --version
+```
+
+**2. Die `.env` des Hosts konfigurieren.**
+
+```dotenv
+SANDBOX_PROVIDER=docker-pi
+PI_IMAGE=learnn-pi:1.4.0
+PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
+```
+
+`PI_IMAGE` muss eine Image-Referenz ohne Leerzeichen sein; `PI_CREDENTIAL_PROXY_SOCKET` ein absoluter Pfad zu einem **vorhandenen** Socket, nicht `docker.sock`. Der Dienst validiert beides beim Start und verweigert andernfalls die Docker-Route. Pro Kanal nutze `SANDBOX_CHANNEL_PROVIDERS`.
+
+**3. Den Credential-Socket anlegen, dann den Dienst starten.**
+
+```bash
+python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
+node --env-file=.env apps/service/dist/main.js
+```
+
+Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, wendet die Modell-Allowlist und die [Budgets](/docs/operations/budgets) an und ruft dann Anthropic auf.
+
+## Was der Container bekommt
+
+Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-Dateisystem, alle Capabilities entfernt, `no-new-privileges`, 1 GiB Arbeitsspeicher, 256 Prozesse, den Repository-Klon und die Proxy-Sockets. Keinen API-Schlüssel, keine `.env`, keinen Docker-Socket. Das Profil wird beim Erstellen des Containers geprüft: Ein abweichender Container wird abgelehnt.
+
+## Prüfen, ob es funktioniert
+
+1. `agent init`: Die Zeile `sandbox` lautet `provider docker-pi`. Sie prüft nur die Konfiguration, nicht Docker.
+2. `docker info` antwortet, und der obige Befehl `pi --version` gibt `1.4.0` aus.
+3. Optional, mit installierten Abhängigkeiten: Der Vertragstest führt echtes pi gegen ein geskriptetes Modell über den Proxy-Socket aus.
+
+   ```sh
+   workspace=$(mktemp -d); chmod 755 "$workspace"
+   PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 PI_WORKSPACE="$workspace" PI_SOCKET_ROOT=/tmp \
+     pnpm --filter @learnn/execution test real-pi.contract.test.ts
+   ```
+
+4. In Slack: `@LearnnTag run <skill>: <anfrage>` startet einen Container (`docker ps` zeigt ihn) und streamt den Fortschritt in den Thread. `agent status` zeigt den aktiven Lauf.
+
+## Fehlerbehebung
+
+| Symptom | Ursache und Lösung |
+| --- | --- |
+| Der Dienst scheitert beim Start und nennt `PI_IMAGE` | Leer, mit Leerzeichen oder beginnt mit `-`. Nutze eine einfache Image-Referenz. |
+| Der Start scheitert und nennt `PI_CREDENTIAL_PROXY_SOCKET` | Nicht absolut, fehlt, ist kein Socket, enthält `:` oder zeigt auf `docker.sock`. Lege zuerst den Socket an. |
+| Job mit einer Ressourcenmeldung abgelehnt | Freier Speicherplatz oder Arbeitsspeicher liegt unter `ADMISSION_MIN_DISK_BYTES` oder `ADMISSION_MIN_MEMORY_BYTES`, oder 4 Läufe sind aktiv (der Job wird eingereiht). |
+| `unsafe-spec` oder Isolationsablehnung | Die Container-Spezifikation hat das Isolationsprofil nicht bestanden (Image, Socket-Pfade). Prüfe beide Schlüssel erneut. Sind beide gültig, behandle es als Bug und melde ihn. |
+| `checkpoint_failed` | `S3_*` fehlt oder der Bucket existiert nicht. Siehe [Konfiguration](/docs/operations/configuration). |
+| Generierung blockiert | Fehlender Tarif oder Budgetlimit erreicht: `agent budget show`. |
+| Ablehnung vor dem Deployment | Docker läuft nicht: `pnpm deploy` prüft es. |
+
+## Grenzen
+
+- Einzelner Host: Der Docker-Daemon und der Dienst teilen ihn sich.
+- Der Klon wird bei einem festen Commit gelesen; die Skills kommen aus dem Repository.
+- Nur der Isolations- und pi-Vertrag wird vom optionalen Vertragstest abgedeckt; führe ihn nach einer Änderung von Image oder pi-Version aus.
+
+Vergleiche mit [Managed Agents](/docs/operations/sandbox-managed-agents).
