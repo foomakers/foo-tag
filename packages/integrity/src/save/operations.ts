@@ -5,7 +5,7 @@ export type OperationState = 'planned' | 'in_flight' | 'succeeded' | 'uncertain'
 export type SettledState = Extract<OperationState, 'succeeded' | 'uncertain' | 'failed'>
 
 /** Stored in `operations.status`; legacy terminal audit rows use `verified`. */
-export type OperationStatus = OperationState | 'verified' | 'started' | 'started' | 'started'
+export type OperationStatus = OperationState | 'verified' | 'started'
 
 /** Legal moves. `succeeded` is terminal; `uncertain`/`failed` re-enter only via an explicit retry. */
 const TRANSITIONS: Record<OperationState, readonly OperationState[]> = {
@@ -246,11 +246,7 @@ export function operationsForRun(db: Db, runId: string): RunOperations {
 
 /** Map a stored status to a run-recovery row status: a sent-but-unsettled write may have landed. */
 const toRowStatus = (status: OperationStatus): OperationRow['status'] =>
-  status === 'in_flight' ||
-  status === 'uncertain' ||
-  status === 'started' ||
-  status === 'started' ||
-  status === 'started'
+  status === 'in_flight' || status === 'uncertain' || status === 'started'
     ? 'uncertain'
     : status === 'failed'
       ? 'failed'
