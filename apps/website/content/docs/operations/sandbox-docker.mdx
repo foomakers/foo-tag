@@ -1,0 +1,83 @@
+---
+title: Sandbox Docker
+description: Run each job in a locked-down Docker container with pi, on your own host.
+---
+
+With `SANDBOX_PROVIDER=docker-pi` each job runs `pi --mode rpc` in its own container, on a clone of the repository at a fixed commit. The **service itself runs on the host** as a plain Node process: there is no Dockerfile or image for it. Docker only runs the sandboxes.
+
+## Requirements
+
+- Docker Engine (or OrbStack, Docker Desktop) running on the same host as the service, and `git` for the repository clone.
+- A container image with `pi@1.4.0` on its PATH (below).
+- A Unix socket on the host for the model proxy, referenced by `PI_MODEL_PROXY_SOCKET`.
+- `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`: the key stays in the service; the container never sees it.
+
+## Steps
+
+**1. Build the image.**
+
+```sh
+docker build -t learnn-pi:1.4.0 - <<'DOCKERFILE'
+FROM node:24.15.0-bookworm-slim AS pi
+RUN npm install -g @earendil-works/pi-coding-agent@1.4.0 --no-audit --no-fund && npm cache clean --force
+FROM scratch
+COPY --from=pi / /
+DOCKERFILE
+docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.0 pi --version
+```
+
+**2. Configure the host `.env`.**
+
+```dotenv
+SANDBOX_PROVIDER=docker-pi
+PI_IMAGE=learnn-pi:1.4.0
+PI_MODEL_PROXY_SOCKET=/run/learnn/model-proxy.sock
+```
+
+`PI_IMAGE` must be an image reference without spaces; `PI_MODEL_PROXY_SOCKET` an absolute path to an **existing** socket, not `docker.sock`. The service validates both at start and refuses to start the Docker route otherwise. Per channel, use `SANDBOX_CHANNEL_PROVIDERS`.
+
+**3. Start the model proxy first, then the service.**
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+Each job also gets its own private model socket and an expiring capability bound to the job, run and generation. The service authorizes every request, applies the model allowlist and the [budgets](/docs/operations/budgets), then calls Anthropic.
+
+## What the container gets
+
+No network, a non-root user (10001), read-only root filesystem, all capabilities dropped, `no-new-privileges`, 1 GiB memory, 256 processes, the repository clone and the proxy sockets. No API key, no `.env`, no Docker socket. The profile is verified when the container is created: a drifting container is refused.
+
+## Verify it works
+
+1. `agent init`: the `sandbox` row reads `provider docker-pi`. It checks configuration only, not Docker.
+2. `docker info` answers, and the `pi --version` command above prints `1.4.0`.
+3. Optional, with dependencies installed: the contract test runs real pi against a scripted model through the proxy socket.
+
+   ```sh
+   workspace=$(mktemp -d); chmod 755 "$workspace"
+   PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 PI_WORKSPACE="$workspace" PI_SOCKET_ROOT=/tmp \
+     pnpm --filter @learnn/execution test real-pi.contract.test.ts
+   ```
+
+4. In Slack: `@LearnnTag run <skill>: <request>` starts a container (`docker ps` shows it) and streams progress in the thread. `agent status` shows the active run.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Service fails at start naming `PI_IMAGE` | Empty, with spaces or starting with `-`. Use a plain image reference. |
+| Start fails naming `PI_MODEL_PROXY_SOCKET` | Not absolute, missing, not a socket, contains `:` or points at `docker.sock`. Start the proxy first. |
+| Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
+| `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, socket paths). Re-check both keys. If both are valid, treat it as a bug and report it. |
+| `checkpoint_failed` | `S3_*` missing or the bucket does not exist. See [configuration](/docs/operations/configuration). |
+| Generation blocked | Missing tariff or a budget limit reached: `agent budget show`. |
+| Pre-deploy refusal | Docker is not running: `pnpm deploy` checks it. |
+
+## Limits
+
+- Single host: the Docker daemon and the service share it.
+- The clone is read at a fixed commit; skills come from the repository.
+- Only the isolation and pi contract are covered by the opt-in contract test; run it after changing image or pi version.
+
+Compare with [Managed Agents](/docs/operations/sandbox-managed-agents).

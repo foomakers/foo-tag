@@ -1,0 +1,121 @@
+---
+title: 'Riferimento configurazione'
+description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
+sourceRevision: b08a6bd2bcc3
+---
+
+Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
+
+**Obbligatoria** significa che servizio o `agent` non partono senza. **Provider** indica a quale sandbox si riferisce (tutti = entrambe).
+
+## Core
+
+| Chiave | Obbligatoria | Default | Significato |
+| --- | --- | --- | --- |
+| `DB_PATH` | sì | nessuno | Percorso del file SQLite (WAL). Letto anche da `agent` e Litestream. |
+| `SANDBOX_PROVIDER` | per le skill | nessuno | `managed-agents` o `docker-pi`. Non impostata: solo coordinatore, risposte in sola lettura, nessuna skill. Non valida: fallisce in modo chiuso. `pnpm deploy` assume `managed-agents` se manca. |
+| `SANDBOX_CHANNEL_PROVIDERS` | no | nessuno | Oggetto JSON `{"<channel id>":"docker-pi"}` che sostituisce il provider per canale. JSON malformato: la validazione fallisce. |
+| `COMMAND_ALLOWLIST` | no | vuota | Member ID Slack separati da virgola che possono usare `run`, `stop`, `resume`. Vuota nega tutti. |
+| `LEARNN_TAG_TRACKER` | no | GitHub | `github` o `linear`. Deve concordare con la dichiarazione nella directory di lavoro del servizio, altrimenti l'avvio fallisce. |
+| `LOG_LEVEL` | no | `info` | Livello di log. |
+
+## Canali e accessi
+
+| Chiave | Obbligatoria | Default | Significato |
+| --- | --- | --- | --- |
+| `LEARNN_TAG_CHANNELS` | no | nessuno | Array JSON di collegamenti `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` è `owner/name`; `tracker` è `github` o `linear`; gli ID sono member ID Slack (`U…`/`W…`). Un `channelId` duplicato è rifiutato. Nessun collegamento: il bot non agisce da nessuna parte. |
+| `LEARNN_TAG_CHANNEL_ID`, `LEARNN_TAG_REPO` | no | nessuno | Collegamento singolo legacy, usato solo se `LEARNN_TAG_CHANNELS` non è impostata. |
+| `LEARNN_TAG_ADMINS`, `LEARNN_TAG_ALLOWLIST` | no | nessuno | Seed legacy per quel collegamento, member ID separati da virgola. |
+
+Il primo seed non vuoto inizializza un canale una sola volta; poi vale il database.
+
+## Slack
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `SLACK_BOT_TOKEN` | sì | Token del bot (`xoxb-…`). |
+| `SLACK_APP_TOKEN` | sì | Token a livello di app (`xapp-…`, scope `connections:write`) per Socket Mode. |
+| `SLACK_SIGNING_SECRET` | sì | Signing secret dell'app. |
+| `SLACK_BOT_USER_ID` | sì | Member ID del bot; una menzione arriva come `<@ID>`. |
+| `SLACK_BOT_NAME` | sì | Nome visualizzato usato nei messaggi. |
+| `SLACK_USER_TOKEN` | solo operatore | Token utente di un admin del canale, usato da `agent allowlist` e `agent admin` per verificare chi sei. Tienilo fuori dall'ambiente del servizio. |
+
+## GitHub
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | no (sì per `agent init`/`doctor` e repository privati) | Lettura dei repository collegati: backlog, checkout delle skill, controlli dei connettori. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | no | Token limitato al repository per scrivere le rifiniture su GitHub Issues. Non impostato: nessuna scrittura su GitHub. Resta sull'host. |
+| `GITHUB_CREATOR_LOGIN` | no | Login che crea le issue; restringe la ricerca usata per riconciliare una scrittura incerta. |
+
+## Linear e tracker
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `LINEAR_API_TOKEN` | se un tracker è `linear` | Token di lettura Linear. |
+| `LINEAR_TEAM_KEY` | se un tracker è `linear` | Chiave del team, ad esempio `ENG`. |
+| `LINEAR_ISSUES_WRITE_TOKEN` | no | Token per scrivere le rifiniture su Linear. Non impostato: nessuna scrittura su Linear. |
+
+Il tracker effettivamente usato viene dalla dichiarazione del repository; vedi [Collegare un repository](/docs/operations/onboarding).
+
+## Modello e budget
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | sì | Chiave del modello. Resta nel servizio; non entra mai in una sandbox. |
+| `ANTHROPIC_MODEL` | sì | ID del modello per il coordinatore e per pi in Docker. Usa un ID fisso se imposti budget. |
+
+Tariffe e limiti non sono chiavi d'ambiente: si impostano con `agent budget`, vedi [Budget del modello](/docs/operations/budgets).
+
+## Storage, S3 e Litestream
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | tutte e quattro, per le skill | Archivio delle esecuzioni e replica Litestream. Se ne manca una: ogni esecuzione fallisce il salvataggio ed è marcata `checkpoint_failed`. Crea prima il bucket. |
+| `STORAGE_ENDPOINT` | per `agent init`/`doctor` | URL base interrogato dalla CLI su `/minio/health/live` (MinIO). Di solito uguale a `S3_ENDPOINT`. |
+| `LITESTREAM_CONFIG` | per `agent status`/`restore` | Percorso di `litestream.yml`. Senza, l'età del backup ripiega sul database. |
+
+`litestream.yml` legge dall'ambiente `DB_PATH`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`.
+
+## Sandbox, comune
+
+| Chiave | Obbligatoria | Default | Significato |
+| --- | --- | --- | --- |
+| `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | vedi Core | | Scelgono il provider globale e per canale. |
+
+Ogni job è ammesso in base alle risorse: al massimo 4 esecuzioni di skill concorrenti, le altre aspettano in una coda FIFO che sopravvive ai riavvii.
+
+## Ammissione
+
+| Chiave | Obbligatoria | Default | Significato |
+| --- | --- | --- | --- |
+| `ADMISSION_MIN_DISK_BYTES` | no | `1073741824` (1 GiB) | Sotto questo disco libero un job è rifiutato, in modo visibile. |
+| `ADMISSION_MIN_MEMORY_BYTES` | no | `536870912` (512 MiB) | Lo stesso per la memoria libera. |
+
+## docker-pi
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `PI_IMAGE` | sì | Riferimento a un'immagine Docker con `pi@1.4.0` nel PATH. Controllato all'avvio. |
+| `PI_MODEL_PROXY_SOCKET` | sì | Percorso assoluto di un socket Unix esistente sull'host (non `docker.sock`, senza `:`). Montato in sola lettura in `/run/model-proxy.sock`. Controllato all'avvio. |
+
+Validate solo per i canali il cui provider effettivo è `docker-pi`. Guida: [Sandbox Docker](/docs/operations/sandbox-docker).
+
+## managed-agents
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `ANTHROPIC_AGENT_ID` | sì | ID dell'agent Managed Agents. Vuoto: l'apertura della sessione fallisce. |
+| `ANTHROPIC_ENVIRONMENT_ID` | sì | ID dell'environment Managed Agents. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | repository privati | Token di sola lettura limitato al repository, passato alla sessione per montare il repository. Ignorato se uguale a un altro segreto del servizio. |
+| `CREDENTIAL_PROXY_SOCKET` | solo `pnpm deploy` | Percorso del socket la cui esistenza è verificata dal preflight del deploy. Il servizio non lo legge. |
+
+Guida: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).
+
+## Strumenti di deploy
+
+| Chiave | Default | Significato |
+| --- | --- | --- |
+| `LEARNN_BUILD_CMD` | `pnpm run build` | Comando di build sull'host. |
+| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Ferma il servizio. Il package non definisce ancora questo script: impostalo. |
+| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Avvia il servizio. Il package non definisce ancora questo script: impostalo. |

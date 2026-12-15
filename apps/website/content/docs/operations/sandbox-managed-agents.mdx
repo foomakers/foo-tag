@@ -1,0 +1,75 @@
+---
+title: Sandbox Managed Agents
+description: Run each job in an Anthropic-managed cloud session, with no sandbox infrastructure on your side.
+---
+
+With `SANDBOX_PROVIDER=managed-agents` each job is a Claude Managed Agents session (beta, header `managed-agents-2026-04-01`) in an Anthropic cloud environment, with the repository mounted at a fixed commit. The **service itself still runs on your host** as a plain Node process: there is no Dockerfile or image for it, and you need no Docker.
+
+## Requirements
+
+- An Anthropic API key with access to Managed Agents (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`).
+- A Managed Agents **agent** and **environment** created in your Anthropic account. Copy their IDs.
+- For a private repository, a repository-scoped read token for the session.
+- Outbound internet from the host to `api.anthropic.com` and `github.com`.
+
+## Steps
+
+**1. Create the agent and environment** in your Anthropic account (console or API) and note their IDs.
+
+**2. Configure the host `.env`.**
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+ANTHROPIC_API_KEY=sk-ant-<key>
+ANTHROPIC_MODEL=replace-with-a-model-id
+ANTHROPIC_AGENT_ID=replace-me
+ANTHROPIC_ENVIRONMENT_ID=replace-me
+# private repositories only; repository-scoped, read-only, distinct from every other secret
+ANTHROPIC_GITHUB_READ_TOKEN=replace-me
+```
+
+If the read token equals another service secret it is ignored, so a private clone fails rather than leak.
+
+**3. Start the service.**
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCKET` to exist (the service does not read it).
+
+## Verify it works
+
+1. `agent init`: the `sandbox` row reads `provider managed-agents` (configuration only).
+2. `agent budget show`: no run, job or day limit is set (see Limits).
+3. In Slack: `@LearnnTag run <skill>: <request>` opens a session and streams its progress and result into the thread.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` or `ANTHROPIC_ENVIRONMENT_ID` is empty. |
+| Run blocked: `Managed Agents cannot enforce the <scope> budget limit` | A run, job or day limit is configured (`<scope>`). Remove it, see Limits. |
+| Repository not available in the session | Private repo without a valid `ANTHROPIC_GITHUB_READ_TOKEN`, or the token equals another secret. |
+| Provider reported unavailable in the thread | Missing or wrong key or IDs, or no beta access. The service stays up; read-only replies still work. |
+| `checkpoint_failed` | `S3_*` missing: the result is archived and verified before it is reported done. |
+| Pre-deploy refusal | `CREDENTIAL_PROXY_SOCKET` does not exist. |
+
+## Limits
+
+- **No spend control.** The model loop runs outside the service, so the [budgets](/docs/operations/budgets) cannot meter it. Any run, job or day limit blocks every Managed Agents run. Without limits, remote spend is unmetered.
+- Claude only: no multi-model.
+- The sandbox and its network rules are Anthropic's, not yours; the service sends no API key into the session.
+- Beta API: the header is pinned, expect changes.
+
+## Which one to choose
+
+| | Docker (`docker-pi`) | Managed Agents |
+| --- | --- | --- |
+| Infrastructure | Docker on your host, image, model socket | Nothing besides IDs |
+| Budgets | Enforced per run, job, day | Not supported |
+| Models | Any the service allows | Claude |
+| Network | None inside the container | Anthropic's environment |
+| Data location | Your host | Anthropic cloud |
+
+Pick Docker when you need spend caps, isolation you control or data on your host. Pick Managed Agents to start fast with no sandbox infrastructure. You can mix them per channel with `SANDBOX_CHANNEL_PROVIDERS`. See [Sandbox Docker](/docs/operations/sandbox-docker).
