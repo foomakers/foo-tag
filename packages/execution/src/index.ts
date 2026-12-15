@@ -91,6 +91,7 @@ export {
   type RawSkill,
 } from './repository-workspace/skill-loader.js'
 export {
+  declaredLinearTeam,
   loadSkills,
   validateSkills,
   type Skill,
@@ -191,6 +192,7 @@ export {
 
 export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
 export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'
+export { writeRefinedLinearIssue, type LinearTarget } from './refinement/write-linear-issue.js'
 export {
   dispatchOperation,
   executeOperation,

@@ -40,6 +40,19 @@ export {
 } from './github-write.js'
 export { SlackPostConnector, SLACK_WRITE_OPERATIONS, type SlackPostApi } from './slack-post.js'
 export {
+  LINEAR_WRITE_OPERATIONS,
+  assertAllowedGraphql,
+  assertLinearWriteOperation,
+  isLinearWriteOperation,
+  type LinearWriteOperation,
+} from './linear/operation-list.js'
+export {
+  clientIssueId,
+  linearIssueProxy,
+  linearWriteKey,
+  type WrittenLinearIssue,
+} from './linear/write.js'
+export {
   parseTrackerId,
   isTrackerId,
   type TrackerId,

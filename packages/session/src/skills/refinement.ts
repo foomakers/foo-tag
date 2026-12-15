@@ -1,5 +1,5 @@
 import type { WriteRecord } from '@learnn/collaboration'
-import type { writeRefinedIssue } from '@learnn/execution'
+import type { LinearTarget } from '@learnn/execution'
 import type { SkillRunInvocation } from './dispatch.js'
 
 export function refinementTarget({ skill, grants, input }: SkillRunInvocation) {
@@ -7,6 +7,41 @@ export function refinementTarget({ skill, grants, input }: SkillRunInvocation) {
   if (!grants.connectors.includes('github') || !grants.levels.includes('write')) return
   const number = Number(/^(?:#|issue\s+)([1-9]\d*)$/i.exec(input)?.[1])
   return Number.isSafeInteger(number) ? number : undefined
+}
+
+const REFINE_SKILLS = ['refine', 'pair-process-refine-story']
+
+/** Linear target: `ENG-12` updates that issue, `new` creates one. Nothing else selects a destination. */
+export function linearRefinementTarget({
+  skill,
+  grants,
+  input,
+}: SkillRunInvocation): LinearTarget | undefined {
+  if (!REFINE_SKILLS.includes(skill)) return
+  if (!grants.connectors.includes('linear') || !grants.levels.includes('write')) return
+  const text = input.trim()
+  if (/^[A-Z][A-Z0-9]*-[1-9]\d*$/.test(text)) return { kind: 'update', identifier: text }
+  return text.toLowerCase() === 'new' ? { kind: 'create' } : undefined
+}
+
+function parseProposal(output: string) {
+  try {
+    const { summary, refinedBody } = JSON.parse(output) as {
+      summary: unknown
+      refinedBody: unknown
+    }
+    if (typeof summary !== 'string' || typeof refinedBody !== 'string' || !refinedBody.trim())
+      return
+    return { summary, refinedBody }
+  } catch {
+    return
+  }
+}
+
+export function linearRefinementProposal(invocation: SkillRunInvocation, output: string) {
+  const target = linearRefinementTarget(invocation)
+  const parsed = target && parseProposal(output)
+  return parsed ? { target, ...parsed } : undefined
 }
 
 export function refinementProposal(invocation: SkillRunInvocation, output: string) {
@@ -27,7 +62,7 @@ export function refinementProposal(invocation: SkillRunInvocation, output: strin
 
 export function confirmedWrites(
   runId: string,
-  receipt: Awaited<ReturnType<typeof writeRefinedIssue>>,
+  receipt: { runId: string; target: string; result: { url: string } } | undefined,
 ): WriteRecord[] {
   if (!receipt || receipt.runId !== runId) return []
   return [

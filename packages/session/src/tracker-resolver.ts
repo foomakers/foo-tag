@@ -39,15 +39,12 @@ export function rememberTracker(
 }
 
 export type RefinementRoute =
-  | { kind: 'write'; tracker: 'github' }
+  | { kind: 'write'; tracker: TrackerId; team?: string }
   | { kind: 'hold' }
   | { kind: 'unavailable'; tracker: TrackerId; reason: string }
 
-/** Where the refinement write goes; GitHub writes, Linear is a clear unavailable, ask holds. */
+/** Where the refinement write goes; a declared tracker writes, ask holds. */
 export function routeRefinement(resolution: TrackerResolution): RefinementRoute {
   if (resolution.kind === 'ask') return { kind: 'hold' }
-  const c = connectorFor(resolution.tracker)
-  return c.kind === 'available'
-    ? { kind: 'write', tracker: c.tracker }
-    : { kind: 'unavailable', tracker: c.tracker, reason: c.reason }
+  return { kind: 'write', tracker: connectorFor(resolution.tracker).tracker }
 }

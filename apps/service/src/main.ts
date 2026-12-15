@@ -66,7 +66,9 @@ import {
   ThreadRuns,
   threadBudgetStatus,
   type BacklogQuery,
+  linearRefinementProposal,
   refinementProposal,
+  type RefinementRoute,
 } from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
@@ -390,6 +392,9 @@ function checkedProvider(
   return provider
 }
 
+const withTeam = (route: RefinementRoute, team?: string): RefinementRoute =>
+  route.kind === 'write' && team ? { ...route, team } : route
+
 /** A completed refinement writes through the tracker resolved from the repo declaration, the channel's answer or a thread question. */
 function publishSkillVia(
   load: () => ReturnType<typeof checkoutSkills>,
@@ -406,23 +411,18 @@ function publishSkillVia(
     const thread = { teamId: ctx.teamId ?? '', channelId: ctx.channelId, threadTs: ctx.threadTs }
     // Only a refinement write needs a tracker; any other skill result publishes as is.
     const t = { ...thread, jobId, userId: ctx.userId }
-    const route = refinementProposal(invocation, output)
-      ? await trackers
-          .route(
-            t,
-            await load().then(
-              c => c.adoption,
-              () => '',
-            ),
-          )
-          .catch(() => undefined)
-      : undefined
+    const checked = await load().catch(() => undefined)
+    const linearTeam = checked?.linearTeam
+    const route =
+      refinementProposal(invocation, output) || linearRefinementProposal(invocation, output)
+        ? await trackers.route(t, checked?.adoption ?? '').catch(() => undefined)
+        : undefined
     const publishWith = () => publish(thread, publisher())
     // Hold: publish and save the run now ("held"); only the write waits for the answer.
     if (route?.kind === 'hold') {
       trackers.hold(t, r =>
         publishWith()
-          .late(invocation, jobId, output, r)
+          .late(invocation, jobId, output, withTeam(r, linearTeam))
           .catch(e =>
             publisher().publishInThread({
               ...thread,
@@ -431,7 +431,7 @@ function publishSkillVia(
           ),
       )
     }
-    return publishWith().publish(invocation, jobId, output, route)
+    return publishWith().publish(invocation, jobId, output, route && withTeam(route, linearTeam))
   }
 }
 

@@ -5,7 +5,7 @@ export type OperationState = 'planned' | 'in_flight' | 'succeeded' | 'uncertain'
 export type SettledState = Extract<OperationState, 'succeeded' | 'uncertain' | 'failed'>
 
 /** Stored in `operations.status`; legacy terminal audit rows use `verified`. */
-export type OperationStatus = OperationState | 'verified'
+export type OperationStatus = OperationState | 'verified' | 'started' | 'started' | 'started'
 
 /** Legal moves. `succeeded` is terminal; `uncertain`/`failed` re-enter only via an explicit retry. */
 const TRANSITIONS: Record<OperationState, readonly OperationState[]> = {
@@ -20,7 +20,7 @@ const TRANSITIONS: Record<OperationState, readonly OperationState[]> = {
 export interface OperationRow {
   readonly runId: string
   readonly type: string
-  readonly status: 'verified' | 'failed' | 'uncertain'
+  readonly status: 'verified' | 'failed' | 'uncertain' | 'started'
   readonly detail?: string
 }
 
@@ -170,6 +170,20 @@ export function listAudit(db: Db, operationId: number) {
   }))
 }
 
+/**
+ * Start an operation: with `detail`, a `started` row exists now and is settled in place later;
+ * without it, one row is recorded at settlement. Returns the settle function.
+ */
+export function beginOperation(
+  db: Db,
+  meta: { runId: string; type: string; detail?: string },
+): (status: 'verified' | 'failed') => void {
+  const { runId, type, detail } = meta
+  if (detail === undefined) return status => void recordOperation(db, { runId, type, status })
+  const id = recordOperation(db, { runId, type, status: 'started', detail })
+  return status => void db.prepare(`UPDATE operations SET status = ? WHERE id = ?`).run(status, id)
+}
+
 /** Settle a previously recorded operation (e.g. an `uncertain` save) to its outcome. */
 export function resolveOperation(
   db: Db,
@@ -232,7 +246,11 @@ export function operationsForRun(db: Db, runId: string): RunOperations {
 
 /** Map a stored status to a run-recovery row status: a sent-but-unsettled write may have landed. */
 const toRowStatus = (status: OperationStatus): OperationRow['status'] =>
-  status === 'in_flight' || status === 'uncertain'
+  status === 'in_flight' ||
+  status === 'uncertain' ||
+  status === 'started' ||
+  status === 'started' ||
+  status === 'started'
     ? 'uncertain'
     : status === 'failed'
       ? 'failed'

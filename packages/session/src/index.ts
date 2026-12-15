@@ -103,7 +103,12 @@ export {
 export { PilotActivity, readPilotActivity } from './metrics/activity.js'
 export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
-export { confirmedWrites, refinementProposal } from './skills/refinement.js'
+export {
+  confirmedWrites,
+  linearRefinementProposal,
+  linearRefinementTarget,
+  refinementProposal,
+} from './skills/refinement.js'
 export { QuestionBroker, type QuestionBrokerDeps } from './question-broker.js'
 export {
   archiveJob,

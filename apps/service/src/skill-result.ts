@@ -5,17 +5,19 @@ import {
   SqlitePublishLedger,
   type ConversationKey,
 } from '@learnn/collaboration'
-import { githubIssueProxy } from '@learnn/connectors'
-import { writeRefinedIssue } from '@learnn/execution'
 import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
 import {
   confirmedWrites,
+  linearRefinementProposal,
   refinementProposal,
   type RefinementRoute,
   type SkillRunInvocation,
 } from '@learnn/session'
+import { refinementWriter, type SkillTrackers } from './refinement-write.js'
 import type { Db } from '@learnn/shared'
 import type { SlackPublisher } from '@learnn/slack'
+
+export type { SkillTrackers } from './refinement-write.js'
 
 function noWrite(route?: RefinementRoute): string {
   if (route?.kind === 'unavailable') return `Issue not updated: ${route.reason}.`
@@ -24,55 +26,38 @@ function noWrite(route?: RefinementRoute): string {
   return 'No new issue update confirmed.'
 }
 
-interface SettleInput {
-  invocation: SkillRunInvocation
-  runId: string
-  output: string
-  route?: RefinementRoute | undefined
-}
-
-interface SettleDeps {
-  db: Db
-  writeApi: ReturnType<typeof githubIssueProxy>
-  repo: string
-  token: string | undefined
+/** Tracker writers to enable: only the one the route selected. */
+function trackersFor(route: RefinementRoute | undefined): SkillTrackers {
+  if (route?.kind !== 'write') return {}
+  return route.tracker === 'github' ? { github: true } : { linear: route.team }
 }
 
 async function settleRefinement(
-  { db, writeApi, repo, token }: SettleDeps,
-  { invocation, runId, output, route }: SettleInput,
+  write: ReturnType<typeof refinementWriter>,
+  { inv, runId, output }: { inv: SkillRunInvocation; runId: string; output: string },
+  route?: RefinementRoute,
 ) {
-  const proposal = refinementProposal(invocation, output)
-  const receipt =
-    proposal && route?.kind === 'write' && proposal.repo === repo && token
-      ? await writeRefinedIssue({ db, writeApi }, { ...proposal, runId }).catch(() => undefined)
-      : undefined
+  const { summary: proposed, receipt } = await write(inv, runId, output, trackersFor(route))
   const writes = confirmedWrites(runId, receipt)
-  const summary = proposal && !writes.length ? noWrite(route) : (proposal?.summary ?? output)
+  const proposal = refinementProposal(inv, output) ?? linearRefinementProposal(inv, output)
+  const summary = proposal && !writes.length ? noWrite(route) : (proposed ?? output)
   return { summary, writes }
 }
 
 /** Bind the writer's confirmation and verified save to the original Slack workspace and thread. */
 export function skillPublication(db: Db, repo: string) {
-  const token = process.env['GITHUB_ISSUES_WRITE_TOKEN']?.trim()
-  const writeApi = githubIssueProxy(repo, token)
+  const write = refinementWriter(db, repo)
   runIntegrityMigrations(db)
   runPublishLedgerMigration(db)
   const ledger = new SqlitePublishLedger(db)
-  const settle = (
-    invocation: SkillRunInvocation,
-    runId: string,
-    output: string,
-    route?: RefinementRoute,
-  ) => settleRefinement({ db, writeApi, repo, token }, { invocation, runId, output, route })
   return (thread: ConversationKey, publisher: SlackPublisher) => ({
     publish: async (
-      invocation: SkillRunInvocation,
+      inv: SkillRunInvocation,
       runId: string,
       output: string,
       route?: RefinementRoute,
     ) => {
-      const { summary, writes } = await settle(invocation, runId, output, route)
+      const { summary, writes } = await settleRefinement(write, { inv, runId, output }, route)
       const result = buildFinalResult({ summary, toolsRead: [], writes })
       await publishFinalResult(
         { ...thread, runId, result, files: [] },
@@ -85,12 +70,12 @@ export function skillPublication(db: Db, repo: string) {
     },
     /** The run was already published as held: write and report the outcome in the thread. */
     late: async (
-      invocation: SkillRunInvocation,
+      inv: SkillRunInvocation,
       runId: string,
       output: string,
       route: RefinementRoute,
     ) => {
-      const { summary } = await settle(invocation, runId, output, route)
+      const { summary } = await settleRefinement(write, { inv, runId, output }, route)
       await publisher.publishInThread({
         channelId: thread.channelId,
         threadTs: thread.threadTs,
