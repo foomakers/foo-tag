@@ -13,7 +13,7 @@ const MAX_PAGES = 20
 /** GitHub REST adapter of the write port. Lookups list recent items (no search-index lag). */
 export class RestGitHubWriteApi implements GitHubWriteApi {
   private readonly base: string
-  constructor(private readonly opts: { token: string; fetch: Fetch; baseUrl?: string }) {
+  constructor(private readonly opts: { token: string; fetch: Fetch; baseUrl?: string; creator?: string }) {
     this.base = (opts.baseUrl ?? 'https://api.github.com').replace(/\/+$/, '')
   }
 
@@ -48,12 +48,11 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
     scope: { issueNumber?: number | undefined },
   ): Promise<string | undefined> {
     type Item = { body?: string | null; html_url: string; pull_request?: unknown }
-    // Create lookup is bounded to issues authored by the token user (who wrote the marker).
+    // Optional configured creator bounds the create lookup (no GET /user: installation tokens 403).
+    const creator = this.opts.creator ? `&creator=${encodeURIComponent(this.opts.creator)}` : ''
     const base =
       scope.issueNumber === undefined
-        ? `/repos/${repo}/issues?state=all&sort=created&direction=desc&creator=${encodeURIComponent(
-            (await this.call<{ login: string }>('GET', '/user')).login,
-          )}`
+        ? `/repos/${repo}/issues?state=all&sort=created&direction=desc${creator}`
         : `/repos/${repo}/issues/${scope.issueNumber}/comments`
     for (let page = 1; page <= MAX_PAGES; page++) {
       const items = await this.call<Item[]>(
@@ -173,7 +172,13 @@ export function writeConnectorsFromEnv(
   const slackToken = env['SLACK_BOT_TOKEN']?.trim()
   const connectors: WriteConnector[] = []
   if (githubToken)
-    connectors.push(new GitHubWriteConnector(new RestGitHubWriteApi({ token: githubToken, fetch })))
+    connectors.push(new GitHubWriteConnector(new RestGitHubWriteApi({
+          token: githubToken,
+          fetch,
+          ...(env['GITHUB_CREATOR_LOGIN']?.trim()
+            ? { creator: env['GITHUB_CREATOR_LOGIN'].trim() }
+            : {}),
+        })))
   if (slackToken)
     connectors.push(new SlackPostConnector(new RestSlackPostApi({ token: slackToken, fetch })))
   return type => connectors.find(c => c.operations.includes(type))
