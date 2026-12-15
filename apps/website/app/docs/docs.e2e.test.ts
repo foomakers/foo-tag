@@ -44,7 +44,8 @@ for (const width of [375, 768, 1280]) {
     expect(boxes.overflow).toBe(false)
     for (const c of boxes.controls)
       for (const t of boxes.content) {
-        const apart = c.right <= t.left || t.right <= c.left || c.bottom <= t.top || t.bottom <= c.top
+        const apart =
+          c.right <= t.left || t.right <= c.left || c.bottom <= t.top || t.bottom <= c.top
         expect(apart, `${JSON.stringify(c)} overlaps ${JSON.stringify(t)}`).toBe(true)
       }
     await page.screenshot({ path: `test-results/docs-header-${width}.png` })

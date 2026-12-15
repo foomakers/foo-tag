@@ -9,7 +9,9 @@ export const GITHUB_URL = 'https://github.com/learnn-com/learnn-tag'
 // Same controls twice: mobile navbar (nav.children, md:hidden) and desktop sidebar banner under the logo (max-md:hidden).
 const controls = (className: string) => (
   <div className={`flex items-center gap-1.5 text-sm md:gap-3 ${className}`}>
-    <a href={GITHUB_URL} className='text-fd-muted-foreground hover:text-fd-foreground max-sm:hidden'>
+    <a
+      href={GITHUB_URL}
+      className='text-fd-muted-foreground hover:text-fd-foreground max-sm:hidden'>
       GitHub
     </a>
     <LanguageSelector />
