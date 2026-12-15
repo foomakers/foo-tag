@@ -32,9 +32,10 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
      `CREDENTIAL_PROXY_SOCKET` at its socket.
    - For `docker-pi`, set `PI_IMAGE` to an image available to Docker with `pi@1.4.0`
      on its PATH. The service runs `pi --mode rpc` inside that image.
-   - Start the model proxy before the Docker-backed service. Set `PI_MODEL_PROXY_SOCKET`
-     to the absolute path of its Unix socket on the host. Docker mounts the socket at
-     `/run/model-proxy.sock`. The service checks both Docker settings at startup.
+   - Set `PI_CREDENTIAL_PROXY_SOCKET` to the absolute path of an existing Unix socket on
+     the host. Docker mounts it at `/run/credential-proxy.sock`; no Docker credential
+     proxy ships yet, so any socket works. The service itself is the model proxy and
+     mounts a per-job socket at `/run/model-proxy.sock`. Both settings are checked at startup.
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /
    `LEARNN_BUILD_CMD` let you wire the host process manager (e.g. `launchctl`). Defaults target the
    `@learnn/service` package scripts.

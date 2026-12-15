@@ -96,7 +96,7 @@ Every job is admitted against resources: at most 4 concurrent skill runs, the re
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `PI_IMAGE` | yes | Docker image reference with `pi@1.4.0` on its PATH. Checked at start. |
-| `PI_MODEL_PROXY_SOCKET` | yes | Absolute path of an existing Unix socket on the host (not `docker.sock`, no `:`). Mounted read-only at `/run/model-proxy.sock`. Checked at start. |
+| `PI_CREDENTIAL_PROXY_SOCKET` | yes | Absolute path of an existing Unix socket on the host (not `docker.sock`, no `:`). Mounted read-only at `/run/credential-proxy.sock`. Checked at start. The model socket is per job, created by the service. |
 
 Only validated for channels whose effective provider is `docker-pi`. Guide: [Sandbox Docker](/docs/operations/sandbox-docker).
 
