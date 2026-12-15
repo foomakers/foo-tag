@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <title>LearnnTag</title>
+  <rect width="1200" height="630" fill="#FAFAFC"/>
+  <rect x="0" y="606" width="1200" height="24" fill="#6D28D9"/>
+  <g transform="translate(96 140) scale(3.5)"><path d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" fill="#6D28D9" fill-rule="evenodd"/></g>
+  <text x="352" y="296" font-size="120" font-weight="800" letter-spacing="-4" fill="#16131F" font-family="'Manrope',system-ui,-apple-system,sans-serif">Learnn<tspan fill="#6D28D9">Tag</tspan></text>
+  <text x="356" y="370" font-size="34" fill="#5B5670" font-family="'Manrope',system-ui,-apple-system,sans-serif">Refine work together, in a Slack thread</text>
+</svg>

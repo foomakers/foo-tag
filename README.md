@@ -1,4 +1,9 @@
-# LearnnTag
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packages/brand/public/logo-full-dark.svg">
+    <img src="packages/brand/public/logo-full-light.svg" alt="LearnnTag" height="64">
+  </picture>
+</h1>
 
 > Slack as the collaborative frontend of a sandboxed coding agent.
 
@@ -136,6 +141,10 @@ agent allowlist remove C0123456789 U2345678901
 ```
 
 Changes apply to the next message. Removing admin rights keeps an explicit allowlist entry. Removing the allowlist entry leaves any admin rights intact. Keep at least one admin so you can continue managing access.
+
+## Website
+
+Landing page and docs (en, it, es, de, fr) live in [`apps/website`](apps/website/README.md) (Next.js + Fumadocs, static export to Cloudflare Pages); brand identity in [`packages/brand`](packages/brand/BRAND.md).
 
 ## Built with pair
 
