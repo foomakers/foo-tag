@@ -1,0 +1,55 @@
+{
+  "name": "@learnn/brand",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LearnnTag brand system: design tokens, React components, Tailwind preset (pattern from @gilberto/brand and @pair/brand)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./colors": "./src/tokens/colors.ts",
+    "./tokens.css": "./src/tokens/tokens.css",
+    "./tailwind-preset": "./src/tailwind-preset.ts"
+  },
+  "files": [
+    "src",
+    "public"
+  ],
+  "scripts": {
+    "dev": "vite dev",
+    "ct": "playwright test -c playwright-ct.config.ts",
+    "ts:check": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --config ./eslint.config.cjs",
+    "lint:fix": "eslint . --config ./eslint.config.cjs --fix",
+    "test": "vitest run",
+    "clean": "rm -rf playwright/.cache test-results .turbo"
+  },
+  "peerDependencies": {
+    "next-themes": "^0.4",
+    "react": "^19",
+    "tailwindcss": "^3.4.17"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@learnn/eslint-config": "workspace:*",
+    "@playwright/experimental-ct-react": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "autoprefixer": "catalog:",
+    "jsdom": "catalog:",
+    "next-themes": "catalog:",
+    "postcss": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vitest-axe": "catalog:"
+  }
+}

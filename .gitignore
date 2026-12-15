@@ -3,6 +3,14 @@ node_modules/
 .pnpm-store/
 
 # Build output and caches
+.next/
+out/
+.source/
+apps/website/source.generated.ts
+apps/website/next-env.d.ts
+test-results/
+playwright/.cache/
+playwright-report/
 dist/
 build/
 coverage/

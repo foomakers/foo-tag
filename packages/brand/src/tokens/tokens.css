@@ -1,0 +1,81 @@
+/* LearnnTag brand design tokens - CSS custom properties. Values mirror colors.ts. */
+
+:root {
+  /* Light mode (default) */
+  --tag-primary: #6d28d9;
+  --tag-primary-fg: #ffffff;
+  --tag-secondary: #047857;
+  --tag-secondary-fg: #ffffff;
+  --tag-bg: #fafafc;
+  --tag-text: #16131f;
+  --tag-muted: #5b5670;
+  --tag-border: #e4e1ee;
+
+  /* Typography */
+  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+
+  /* Transitions */
+  --ease-elastic: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Spacing */
+  --tag-gap: 1rem;
+  --tag-radius: 1rem;
+}
+
+/* Dark mode */
+.dark {
+  --tag-primary: #c4b5fd;
+  --tag-primary-fg: #16131f;
+  --tag-secondary: #6ee7b7;
+  --tag-secondary-fg: #022c22;
+  --tag-bg: #121019;
+  --tag-text: #f4f2fa;
+  --tag-muted: #a9a3bc;
+  --tag-border: #2f2a3d;
+}
+
+/* Card glass: translucent token bg (higher specificity than bg utility) */
+.tag-card.tag-glass {
+  background-color: color-mix(in srgb, var(--tag-bg) 70%, transparent);
+}
+
+/* Card hover glow (no motion when reduced motion is requested) */
+.tag-glow {
+  border-color: var(--tag-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tag-glow {
+    transition:
+      box-shadow 0.3s ease,
+      transform 0.3s ease;
+  }
+
+  .tag-glow:hover {
+    box-shadow: 0 0 30px color-mix(in srgb, var(--tag-primary) 25%, transparent);
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tag-glow:hover {
+    box-shadow: 0 0 30px color-mix(in srgb, var(--tag-primary) 25%, transparent);
+  }
+}
+
+/* Logo: the tag swings on hover only when motion is welcome */
+.tag-logo-mark {
+  transform-box: fill-box;
+  transform-origin: 20% 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tag-logo-mark {
+    transition: transform 0.3s var(--ease-elastic);
+  }
+
+  .tag-logo:hover .tag-logo-mark {
+    transform: rotate(-10deg);
+  }
+}

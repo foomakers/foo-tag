@@ -10,7 +10,7 @@
   },
   "scripts": {
     "prepare": "husky",
-    "build": "turbo run build",
+    "build": "turbo run build --filter=!@learnn/website",
     "dev": "turbo run dev",
     "test": "turbo run test",
     "ts:check": "turbo run ts:check",

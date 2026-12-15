@@ -1,0 +1,10 @@
+@import '@learnn/brand/tokens.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* shiki github themes' comment colour (6A737D) fails WCAG AA on the brand code backgrounds */
+.shiki code span[style*='6A737D'],
+.dark .shiki code span[style*='6A737D'] {
+  color: var(--tag-muted);
+}

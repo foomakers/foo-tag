@@ -1,0 +1,29 @@
+---
+title: Security model
+description: No network and no secrets in the sandbox, writes recorded before they happen.
+---
+
+The sandbox is treated as untrusted: tool content can carry hostile instructions, so the design never relies on the agent behaving well.
+
+## Fail-closed sandbox
+
+- One container (or managed session) per job; only the service talks to the Docker daemon.
+- **No network**: the container has loopback only. Direct TCP fails.
+- **No secrets**: API keys exist only in the service process. Nothing is mounted from the host environment.
+- If the daemon is unavailable or the isolation checks fail at startup, no job starts.
+
+## Credential proxy
+
+Company tools are reached only through the credential proxy, over a Unix socket mounted read-only into the container. The proxy holds the keys, applies the per-skill and per-user grants and forwards only allowed calls. Only the connector of the repository's resolved tracker is granted for issue writes.
+
+## Model proxy
+
+The agent reaches the model only through a second Unix socket. Each container gets its own socket and an expiring capability bound to the job, run and generation. The service owns the model allowlist, authentication and budgets.
+
+## Recorded writes
+
+Every external write is recorded in the `operations` table **before** the call. After a crash, a job that may already have written is blocked as `uncertain` until an admin reconciles it, so nothing is written twice and no input is lost silently.
+
+## Access and budgets
+
+Channels have admins and an allowlist; an empty channel denies everyone. Model spend is capped per run, job and day through the model proxy. See [Model budgets](/docs/operations/budgets).

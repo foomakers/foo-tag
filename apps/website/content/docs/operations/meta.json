@@ -1,0 +1,5 @@
+{
+  "title": "Operations",
+  "pages": ["deploy", "onboarding", "budgets"],
+  "defaultOpen": true
+}

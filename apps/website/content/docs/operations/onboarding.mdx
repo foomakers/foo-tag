@@ -1,0 +1,48 @@
+---
+title: Onboard a repository
+description: Bind a channel to a repository with least privilege, then verify.
+---
+
+Binding is configuration: nothing in the code names a repository or a channel.
+
+## 1. Bind the channel
+
+Append one entry to the `LEARNN_TAG_CHANNELS` JSON array in the service `.env`, keeping the existing bindings:
+
+```json
+{
+  "channelId": "<channel id>",
+  "repo": "<org>/<repo>",
+  "tracker": "linear",
+  "admins": ["<member id>"],
+  "allowlist": ["<member id>"]
+}
+```
+
+Set `LINEAR_API_TOKEN` and `LINEAR_TEAM_KEY` when any binding uses Linear. The first non-empty seed initializes a channel once; later changes go through `agent allowlist` and `agent admin`.
+
+## 2. Declare the tracker in the repository
+
+Refinement writes follow the target repository's own adoption, not the binding. In the repository's `.pair/adoption/tech/way-of-working.md`, under `## Project Management`:
+
+```md
+- Linear is adopted for project management, team `KEY`
+```
+
+Without it, the agent asks in the thread instead of guessing.
+
+## 3. Install the GitHub App with least privilege
+
+- Repository contents: read-only.
+- Issues: read-only.
+- No other permission; selected repositories only.
+- Credentials stay in `.env`, never in the sandbox.
+
+## 4. Verify
+
+```bash
+agent init     # config, slack, binding, connectors, storage, sandbox
+agent doctor   # config, database, migrations, slack, connectors, storage
+```
+
+Both exit 0 when every row is OK, and name the failing surface otherwise. Both are idempotent.

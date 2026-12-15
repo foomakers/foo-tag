@@ -1,0 +1,30 @@
+---
+title: Product overview
+description: Vision, problem, goals and scope of the POC.
+---
+
+## Vision
+
+Every team can ask, in Slack, for work on a repository or on company tools (refinement, analysis, recaps, later code changes) and have it executed safely by an agent that follows the repository's and the company's own skills.
+
+## Problem
+
+Refinement happens locally and alone: one person runs an agent with the repository's skills, then shares the result. Colleagues cannot join or steer the session, local setup is a barrier, giving an agent company credentials is unsafe, and agent writes leave no audit trail.
+
+## POC goals
+
+1. Deliver in six weeks: five of development, one of pilot.
+2. Make a Slack channel the collaborative frontend of a sandbox bound to its repository.
+3. Prove isolation, integrity and recovery: no secrets or network in the sandbox, every external write recorded, restore on an empty host.
+
+## Success measures
+
+Pilot jobs across several repository skills, refinements with more than one person in the thread, a share of mentions answered without a sandbox, zero exposed keys or isolation violations, fast first feedback, and a measured restore.
+
+## In scope
+
+Channel per repository, mention and triage, sandbox per job, repository skills, thread commands, Linear and GitHub connectors, per-repository tracker, the security model, recorded writes and recovery, configurable bot identity, budgets, backup and passive observability.
+
+## Later
+
+Notion, PostHog and Stripe connectors; code changes and pull requests; active alerting.

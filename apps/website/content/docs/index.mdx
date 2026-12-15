@@ -1,0 +1,21 @@
+---
+title: LearnnTag
+description: A Slack-native agent that refines work with your team, in a thread.
+---
+
+LearnnTag turns a Slack channel into the shared frontend of a coding agent working on one GitHub repository. Mention the bot, and the team continues in the thread: the agent runs the repository's own skills in an isolated sandbox and writes the result back to the issue tracker.
+
+The first use case is **collaborative story refinement**: several people steer the same agent session, in the same thread, instead of one person running an agent on a laptop and pasting the result afterwards.
+
+## Status
+
+LearnnTag is a **proof of concept** (increment 1) built and dogfooded at Learnn. It is free, self-hosted on a single host and has no SLA. Expect rough edges and breaking changes.
+
+## Where to go next
+
+- [Getting started](/docs/getting-started): who it is for and the two ways to use it.
+- [Use it in Slack](/docs/getting-started/slack): mentions, threads and commands.
+- [How it works](/docs/concepts/how-it-works): channel per repository, triage, jobs, skills.
+- [Security model](/docs/concepts/security): sandbox, credential proxy, recorded writes.
+- [Deploy and recovery](/docs/operations/deploy): release, deploy, rollback, backup.
+- [Architecture decisions](/docs/reference/decisions): the ADRs behind the design.

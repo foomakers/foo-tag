@@ -1,0 +1,86 @@
+# Production website deploy to Cloudflare Pages (wrangler direct upload). On site changes merged to main, or manual.
+# (No release workflow in this repo: releases are local `pnpm release` tags, so main is the trigger.)
+# Gated: runs only when repo variable WEBSITE_DEPLOY_ENABLED == 'true'.
+# Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID. Variable: CF_PAGES_PROJECT.
+name: Deploy Website (production)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/website/**'
+      - 'packages/brand/**'
+      - 'scripts/workflows/deploy-website.sh'
+      - '.github/workflows/deploy-website.yml'
+
+concurrency:
+  group: deploy-website-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.WEBSITE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Refuse non-main ref
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "::error::Production website deploy only runs from main (got ${{ github.ref }})"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create GitHub deployment
+        id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DEPLOY_ID=$(jq -n --arg ref "${{ github.sha }}" \
+            '{ref: $ref, environment: "Website Production", auto_merge: false, required_contexts: []}' \
+            | gh api -X POST repos/${{ github.repository }}/deployments --input - | jq -r '.id')
+          echo "id=$DEPLOY_ID" >> $GITHUB_OUTPUT
+          gh api repos/${{ github.repository }}/deployments/${DEPLOY_ID}/statuses -f state=in_progress
+
+      - name: Deploy to Cloudflare Pages (production)
+        id: deploy
+        run: |
+          set +e
+          OUTPUT=$(./scripts/workflows/deploy-website.sh --prod 2>&1)
+          EXIT_CODE=$?
+          set -e
+          echo "$OUTPUT"
+          [ $EXIT_CODE -eq 0 ] || exit $EXIT_CODE
+          echo "url=$(echo "$OUTPUT" | grep '^URL:' | sed 's/^URL: //')" >> $GITHUB_OUTPUT
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
+
+      - name: Deployment status
+        if: always() && steps.deployment.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "${{ steps.deploy.outputs.url }}" ]; then
+            gh api repos/${{ github.repository }}/deployments/${{ steps.deployment.outputs.id }}/statuses \
+              -f state=success -f environment_url="${{ steps.deploy.outputs.url }}"
+          else
+            gh api repos/${{ github.repository }}/deployments/${{ steps.deployment.outputs.id }}/statuses \
+              -f state=failure
+          fi

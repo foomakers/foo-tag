@@ -1,0 +1,38 @@
+---
+title: 'L’utiliser dans Slack'
+description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
+sourceRevision: 9a8f50814d11
+---
+
+## D’abord la mention, puis le fil
+
+Dans un canal lié à un dépôt, le bot n’agit que lorsqu’il est **mentionné**. Il réagit en quelques secondes pour indiquer qu’il a reçu le message, puis :
+
+- il répond directement aux **demandes simples**, sans sandbox ;
+- le **travail sur le dépôt** ouvre un **job** et un **fil**. Le job reçoit un sandbox avec un clone du dépôt et ses skills.
+
+Toute personne autorisée dans le canal peut continuer dans le fil : ajouter du contexte, répondre aux questions de l’agent (avec des boutons quand il y a des choix) et relire le brouillon. Les messages suivants conservent le contexte de la conversation.
+
+## Commandes
+
+Tapez-les dans le fil (ou après une mention) :
+
+| Commande                 | Effet                                    |
+| ------------------------ | ---------------------------------------- |
+| `run <skill>: <demande>` | Exécute explicitement une skill du dépôt |
+| `skills`                 | Liste les skills du dépôt                |
+| `status`                 | Affiche l’état et l’avancement du job    |
+| `stop`                   | Arrête le job en cours                   |
+| `resume`                 | Reprend un job arrêté                    |
+| `redo`                   | Relance la dernière étape                |
+| `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
+
+`run`, `stop` et `resume` exigent une autorisation explicite donnée par un opérateur.
+
+## Où vont les résultats
+
+Le gestionnaire de tickets est celui que déclare le dépôt (Linear ou GitHub Issues). Un affinage met à jour le ticket et ajoute le lien du fil Slack. Si le dépôt n’en déclare aucun, l’agent pose la question dans le fil et retient la réponse pour ce canal.
+
+## Accès
+
+Chaque canal a des **admins** et une **allowlist**. Un canal sans autorisations refuse toute mention. Les mentions de personnes hors allowlist sont refusées sans créer de job.

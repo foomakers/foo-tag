@@ -1,0 +1,32 @@
+---
+title: 'Come funziona'
+description: 'Un canale per repository, triage, una sandbox per job, skill del repository.'
+sourceRevision: b427fb66662b
+---
+
+## Un canale per repository
+
+Un operatore collega ogni canale Slack a un solo repository GitHub. Un bot e un servizio servono molti canali; ogni collegamento è isolato dagli altri. Nome e handle del bot sono configurazione.
+
+## Triage
+
+Un coordinatore legge ogni menzione. Le domande semplici ricevono risposta senza sandbox; il lavoro sul repository apre un job. Un `run <skill>:` esplicito apre sempre un job.
+
+## Una sandbox per job
+
+Ogni job ha la propria sandbox con un clone del repository collegato a un commit fisso. L'agente può leggere e modificare i file nel suo workspace, come farebbe in locale. Dietro un'unica interfaccia esistono due provider di sandbox:
+
+- **Claude Managed Agents** (il primo): una sessione cloud Anthropic con il repository montato.
+- **Docker + pi** (il secondo): un container per job che esegue `pi --mode rpc`, per l'uso multi-modello.
+
+## Skill del repository
+
+Le skill vengono caricate solo dal repository clonato (per esempio `.claude/skills` o `.agents/skills`) e validate. I connettori e i livelli dichiarati da una skill limitano ciò che può fare.
+
+## Connettori
+
+Linear (issue, commenti, label) e GitHub (issue, commenti) si raggiungono tramite il credential proxy. L'accesso al codice è in sola lettura: nel POC niente push e niente pull request.
+
+## Stato persistente
+
+Un database SQLite (WAL) contiene collegamenti, job, esecuzioni, budget e il registro delle operazioni. Viene replicato in continuo su uno storage compatibile S3, dove vengono archiviati anche output e manifest dei job.

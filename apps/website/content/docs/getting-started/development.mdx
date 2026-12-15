@@ -1,0 +1,32 @@
+---
+title: Local development
+description: Run the whole service on a laptop with fakes, no external account needed.
+---
+
+## Requirements
+
+- Node.js ≥ 22.19 (v24 LTS recommended) and pnpm 12.15 (`corepack enable`).
+- Docker or OrbStack, for the `docker-pi` sandbox provider.
+
+## Install and check
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+pnpm quality-gate   # ts:check + test + lint + format:check
+```
+
+Everything runs in a `dev` profile with reusable fakes for Slack, Linear, GitHub, the model provider, Docker and pi. Tests use Vitest with in-memory SQLite and hand-written fakes, no mocking library.
+
+## Repository layout
+
+A modular monolith with one package per bounded context:
+
+| Path             | Contents                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `apps/service`   | Slack frontend and composition root                                                                       |
+| `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`)                |
+| `apps/website`   | This website                                                                                              |
+| `packages/*`     | Bounded contexts (collaboration, session, execution, integrity, slack, connectors, proxies) and the brand |
+| `tools/*`        | Shared TypeScript, ESLint and Prettier configs, delivery tooling                                          |

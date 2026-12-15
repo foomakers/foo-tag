@@ -1,0 +1,90 @@
+# Preview website deploy to Cloudflare Pages on same-repo PRs touching the site (wrangler --branch).
+# Gated: runs only when repo variable WEBSITE_DEPLOY_ENABLED == 'true'.
+# Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID. Variable: CF_PAGES_PROJECT. Fork PRs never get secrets: skipped.
+name: Website Preview Deploy
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+    paths:
+      - 'apps/website/**'
+      - 'packages/brand/**'
+      - 'scripts/workflows/deploy-website.sh'
+      - '.github/workflows/website-preview-deploy.yml'
+
+jobs:
+  preview:
+    if: vars.WEBSITE_DEPLOY_ENABLED == 'true' && (github.head_ref || github.ref_name) != 'main' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create GitHub deployment
+        id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DEPLOY_ID=$(jq -n --arg ref "${{ github.event.pull_request.head.sha || github.sha }}" \
+            '{ref: $ref, environment: "Website Preview", auto_merge: false, required_contexts: []}' \
+            | gh api -X POST repos/${{ github.repository }}/deployments --input - | jq -r '.id')
+          echo "id=$DEPLOY_ID" >> $GITHUB_OUTPUT
+          gh api repos/${{ github.repository }}/deployments/${DEPLOY_ID}/statuses -f state=in_progress
+
+      - name: Deploy preview to Cloudflare Pages
+        id: deploy
+        run: |
+          set +e
+          OUTPUT=$(./scripts/workflows/deploy-website.sh --branch "$PR_BRANCH" 2>&1)
+          EXIT_CODE=$?
+          set -e
+          echo "$OUTPUT"
+          [ $EXIT_CODE -eq 0 ] || exit $EXIT_CODE
+          URL=$(echo "$OUTPUT" | grep '^URL:' | sed 's/^URL: //')
+          echo "url=$URL" >> $GITHUB_OUTPUT
+          printf '### Website Preview\n\n%s\n' "$URL" >> $GITHUB_STEP_SUMMARY
+          PR="${{ github.event.pull_request.number }}"
+          if [ -n "$PR" ]; then
+            BODY=$(printf '<!-- website-preview -->\nWebsite preview: %s' "$URL")
+            ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate \
+              --jq '[.[] | select(.body | startswith("<!-- website-preview -->"))][0].id // empty')
+            if [ -n "$ID" ]; then
+              gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$ID" -f body="$BODY"
+            else
+              gh api -X POST "repos/${{ github.repository }}/issues/$PR/comments" -f body="$BODY"
+            fi
+          fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
+          PR_BRANCH: ${{ github.head_ref || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Deployment status
+        if: always() && steps.deployment.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "${{ steps.deploy.outputs.url }}" ]; then
+            gh api repos/${{ github.repository }}/deployments/${{ steps.deployment.outputs.id }}/statuses \
+              -f state=success -f environment_url="${{ steps.deploy.outputs.url }}"
+          else
+            gh api repos/${{ github.repository }}/deployments/${{ steps.deployment.outputs.id }}/statuses \
+              -f state=failure
+          fi
