@@ -1,3 +1,4 @@
+import { readUncertainOperationList } from '@learnn/integrity'
 import {
   createLogger,
   loadConfig,
@@ -337,7 +338,16 @@ function mentionBase(
   logger: Logger,
   extras: { connectors: Connectors } & ReturnType<typeof pilotState>,
 ) {
-  return { config, ...openThreadInputs(db), logger, ...extras }
+  return {
+    config,
+    ...openThreadInputs(db),
+    logger,
+    ...extras,
+    uncertainOperations: () => {
+      const list = readUncertainOperationList(db)
+      return list.available ? list.value : []
+    },
+  }
 }
 
 /** One backlog connector per mention; a replay credits and answers in the original thread. */

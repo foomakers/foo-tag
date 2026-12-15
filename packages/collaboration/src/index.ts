@@ -57,6 +57,8 @@ export {
   presentSkillUnavailable,
   presentSkillList,
   presentStatus,
+  presentUncertainOperations,
+  type UncertainOperationView,
   presentBudgetBlock,
   presentConnectorNotice,
   type ConnectorStatusView,

@@ -27,4 +27,9 @@ export {
 } from './save/save-run.js'
 export { reconcileOperation, type Reconciler, type ReconcileVerdict } from './save/reconcile.js'
 export { runOnce, unblockOperation, type OnceOutcome } from './save/once.js'
-export { readUncertainOperations, readLastBackupAgeMs } from './read/status.js'
+export {
+  readUncertainOperations,
+  readUncertainOperationList,
+  readLastBackupAgeMs,
+  type UncertainOperation,
+} from './read/status.js'

@@ -72,6 +72,25 @@ export function presentSkillList(
   return `Runnable skills:\n${skills.map(line).join('\n')}`
 }
 
+/** An external write whose outcome is unknown, awaiting reconcile or operator action. */
+export interface UncertainOperationView {
+  readonly id: number
+  readonly type: string
+  readonly keyed: boolean
+}
+
+/** Operator-readable uncertain-operations block, shared by the Slack message and `agent status`. */
+export function presentUncertainOperations(ops: readonly UncertainOperationView[]): string {
+  if (ops.length === 0) return 'No uncertain operations.'
+  return [
+    `:warning: ${ops.length} uncertain operation${ops.length === 1 ? '' : 's'} — outcome unknown, not repeated automatically:`,
+    ...ops.map(
+      o =>
+        `• #${o.id} \`${escapeMrkdwn(o.type)}\` — ${o.keyed ? `\`agent op ${o.id} retry\` or ` : ''}\`agent op ${o.id} link <external-ref>\`${o.keyed ? '' : ' (no idempotency key: link only)'}`,
+    ),
+  ].join('\n')
+}
+
 /** The conversation state shown by `status`. Cost is not tracked until sandboxes land (epic #6). */
 export interface StatusView {
   readonly repo: string
@@ -81,6 +100,8 @@ export interface StatusView {
   readonly connectors?: readonly ConnectorStatusView[]
   /** Budget used/limits and active budget blocks, in micro-dollars; absent ⇒ not tracked. */
   readonly budget?: BudgetView
+  /** Uncertain external writes; omitted or empty ⇒ nothing shown. */
+  readonly uncertain?: readonly UncertainOperationView[]
 }
 
 export interface BudgetView {
@@ -146,6 +167,7 @@ export function presentStatus(view: StatusView): string {
           : `unavailable (${REASON_TEXT[c.reason ?? 'transient-timeout']})`
       return `• Connector \`${escapeMrkdwn(c.name)}\`: ${state}, queued: ${c.queued}${c.status === 'unavailable' && c.reason === 'revoked' ? ', skills blocked' : ''}`
     }),
+    ...(view.uncertain?.length ? [presentUncertainOperations(view.uncertain)] : []),
   ].join('\n')
 }
 

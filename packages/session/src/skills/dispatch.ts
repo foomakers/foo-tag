@@ -38,6 +38,7 @@ import {
   presentError,
   presentSkillList,
   presentStatus,
+  type UncertainOperationView,
   type BudgetView,
   type InputStore,
   presentSkillUnavailable,
@@ -140,6 +141,8 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
   readonly logger: Logger
   /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
   readonly budget?: () => BudgetView
+  /** Uncertain external writes shown by `status`; absent ⇒ not listed. */
+  readonly uncertainOperations?: () => readonly UncertainOperationView[]
   /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
   /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
@@ -493,12 +496,24 @@ function connectorBlock(
   return undefined
 }
 
+function connectorViews(deps: Pick<SkillCommandDeps, 'connectors'>) {
+  return deps.connectors?.state.list().map(c => ({
+    name: c.connector,
+    status: c.status,
+    ...(c.reason ? { reason: c.reason } : {}),
+    queued: deps.connectors?.queue.depth(c.connector) ?? 0,
+  }))
+}
+
 /**
  * Reply with the thread status. The status mention is already registered, so it
  * is excluded from the pending count (it is not a pending input of its own).
  */
 export async function postStatus(
-  deps: Pick<SkillCommandDeps, 'inputs' | 'publisher' | 'budget' | 'connectors'>,
+  deps: Pick<
+    SkillCommandDeps,
+    'inputs' | 'publisher' | 'budget' | 'connectors' | 'uncertainOperations'
+  >,
   ctx: SkillCommandContext,
 ): Promise<void> {
   const mentions = Math.max(
@@ -508,12 +523,7 @@ export async function postStatus(
   const job = ctx.jobs?.get(ctx.threadTs)
   const queued =
     ctx.pending?.countPending(queueKey(ctx.channelId, ctx.threadTs), previousQueueId(job)) ?? 0
-  const connectors = deps.connectors?.state.list().map(c => ({
-    name: c.connector,
-    status: c.status,
-    ...(c.reason ? { reason: c.reason } : {}),
-    queued: deps.connectors?.queue.depth(c.connector) ?? 0,
-  }))
+  const connectors = connectorViews(deps)
   await post(
     deps,
     ctx,
@@ -523,6 +533,7 @@ export async function postStatus(
       pending: mentions + queued + (job?.queuedInputs.length ?? 0),
       ...(deps.budget && { budget: deps.budget() }),
       ...(connectors ? { connectors } : {}),
+      ...(deps.uncertainOperations ? { uncertain: deps.uncertainOperations() } : {}),
     }),
   )
 }
