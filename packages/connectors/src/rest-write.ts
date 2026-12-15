@@ -53,7 +53,10 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
         ? `/repos/${repo}/issues?state=all&sort=created&direction=desc`
         : `/repos/${repo}/issues/${scope.issueNumber}/comments`
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const items = await this.call<Item[]>('GET', `${base}${base.includes('?') ? '&' : '?'}per_page=100&page=${page}`)
+      const items = await this.call<Item[]>(
+        'GET',
+        `${base}${base.includes('?') ? '&' : '?'}per_page=100&page=${page}`,
+      )
       const hit = items.find(i => i.pull_request === undefined && i.body?.includes(marker))
       if (hit) return hit.html_url
       if (items.length < 100) return undefined
@@ -107,7 +110,8 @@ export class RestSlackPostApi implements SlackPostApi {
     })
     if (!res.ok) throw httpError(res.status, `slack ${method}: HTTP ${res.status}`)
     const json = (await res.json()) as T & { ok: boolean; error?: string }
-    if (!json.ok) throw httpError(slackErrorStatus(json.error ?? ''), `slack ${method}: ${json.error}`)
+    if (!json.ok)
+      throw httpError(slackErrorStatus(json.error ?? ''), `slack ${method}: ${json.error}`)
     return json
   }
 
