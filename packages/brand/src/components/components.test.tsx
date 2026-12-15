@@ -113,32 +113,64 @@ describe('ThemeToggle', () => {
   })
 })
 
+const langOptions = [
+  { code: 'en', label: 'English', flag: 'en' },
+  { code: 'it', label: 'Italiano', flag: 'it' },
+] as const
+
+function setup(value = 'en') {
+  const onChange = vi.fn()
+  const view = render(
+    <LanguageSelect options={langOptions} value={value} onChange={onChange} label='Language' />,
+  )
+  const details = view.container.querySelector('details') as HTMLDetailsElement
+  const summary = view.container.querySelector('summary') as HTMLElement
+  return { ...view, onChange, details, summary }
+}
+
 describe('LanguageSelect', () => {
-  const options = [
-    { code: 'en', flag: '🇬🇧', label: 'English' },
-    { code: 'it', flag: '🇮🇹', label: 'Italiano' },
-  ]
-
-  it('renders labelled select with flag and native name', () => {
-    render(<LanguageSelect options={options} value='en' onChange={() => {}} label='Language' />)
-    const select = screen.getByRole('combobox', { name: 'Language' }) as HTMLSelectElement
-    expect(select.value).toBe('en')
-    expect(screen.getByRole('option', { name: '🇮🇹 Italiano' })).toBeTruthy()
+  it('names the trigger after the selected language', () => {
+    expect(setup('it').summary.getAttribute('aria-label')).toBe('Language: Italiano')
   })
 
-  it('calls onChange with the code', () => {
-    const onChange = vi.fn()
-    render(<LanguageSelect options={options} value='en' onChange={onChange} label='Language' />)
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'it' } })
+  it('renders nothing for an unknown value', () => {
+    expect(setup('xx').container.querySelector('details')).toBeNull()
+  })
+
+  it('reports another language and closes', () => {
+    const { details, getByText, onChange } = setup()
+    details.open = true
+    fireEvent.click(getByText('Italiano'))
     expect(onChange).toHaveBeenCalledWith('it')
+    expect(details.open).toBe(false)
   })
 
-  it('has chevron, visible focus ring, no a11y violations', async () => {
-    const { container } = render(
-      <LanguageSelect options={options} value='en' onChange={() => {}} label='Language' />,
-    )
-    expect(container.querySelector('[data-language-chevron]')).toBeTruthy()
-    expect(screen.getByRole('combobox').className).toContain('focus-visible:outline-tag-primary')
+  it('does not report the current language', () => {
+    const { details, getByText, onChange } = setup()
+    details.open = true
+    fireEvent.click(getByText('English'))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(details.open).toBe(false)
+  })
+
+  it('closes on Escape and on a click outside', () => {
+    const { details } = setup()
+    details.open = true
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(details.open).toBe(false)
+    details.open = true
+    fireEvent.pointerDown(document.body)
+    expect(details.open).toBe(false)
+  })
+})
+
+describe('LanguageSelect markup', () => {
+  it('shows flag and native name for each option, active one current, no axe violations', async () => {
+    const { container, details, getByText } = setup()
+    details.open = true
+    expect(container.querySelectorAll('[data-language-flag]').length).toBe(2)
+    expect(getByText('English').closest('button')?.getAttribute('aria-current')).toBe('true')
+    expect(getByText('Italiano').closest('button')?.getAttribute('aria-current')).toBeNull()
     expect((await axe(container)).violations).toEqual([])
   })
 })

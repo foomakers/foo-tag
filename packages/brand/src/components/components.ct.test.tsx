@@ -103,20 +103,27 @@ test('ThemeToggle switches light to dark with brand tokens, axe clean', async ({
 })
 
 for (const mode of ['light', 'dark'] as const) {
-  test(`LanguageSelect ${mode}: flag option, keyboard, focus ring, axe`, async ({
-    mount,
-    page,
-    checkA11y,
-  }) => {
+  test(`LanguageSelect ${mode}: menu, flags, keyboard, axe`, async ({ mount, page, checkA11y }) => {
     await mount(mode === 'light' ? <LanguageSelectLight /> : <LanguageSelectDark />)
-    const select = page.getByRole('combobox', { name: 'Language' })
-    await expect(select.locator('option:checked')).toHaveText('🇬🇧 English')
+    const trigger = page.getByLabel('Language: English')
     await page.keyboard.press('Tab')
-    await expect(select).toBeFocused()
-    await expect(select).not.toHaveCSS('outline-style', 'none')
-    await select.selectOption('it')
-    await expect(select.locator('option:checked')).toHaveText('🇮🇹 Italiano')
+    await expect(trigger).toBeFocused()
+    await expect(trigger).not.toHaveCSS('outline-style', 'none')
+    await page.keyboard.press('Enter')
+    const items = page.getByRole('button').filter({ hasText: /\w/ })
+    await expect(items).toHaveText(['English', 'Italiano', 'Deutsch', 'Español', 'Français'])
+    await expect(page.locator('[data-language-flag]')).toHaveCount(5)
+    await expect(page.getByRole('button', { name: 'English', exact: true })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
     await checkA11y()
+    await page.keyboard.press('Escape')
+    await expect(items.first()).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await trigger.click()
+    await page.getByRole('button', { name: 'Italiano' }).click()
+    await expect(page.getByLabel('Language: Italiano')).toBeVisible()
   })
 }
 
