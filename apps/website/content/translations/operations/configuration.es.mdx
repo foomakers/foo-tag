@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: fe0ee778a670
+sourceRevision: 94cc443884b4
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -117,5 +117,5 @@ Guía: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).
 | Clave | Por defecto | Significado |
 | --- | --- | --- |
 | `LEARNN_BUILD_CMD` | `pnpm run build` | Comando de compilación en el host. |
-| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Detiene el servicio. El paquete aún no define ese script: defínelo tú. |
-| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Arranca el servicio. El paquete aún no define ese script: defínelo tú. |
+| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Detiene el servicio (SIGTERM, tras 15 s SIGKILL). Sobrescríbelo para otro gestor de procesos. |
+| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Arranca el servicio desacoplado con `--env-file=.env`; pidfile y log en `var/`. Sobrescríbelo para otro gestor de procesos. |

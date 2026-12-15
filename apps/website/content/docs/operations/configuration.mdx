@@ -116,5 +116,5 @@ Guide: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `LEARNN_BUILD_CMD` | `pnpm run build` | Host build command. |
-| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Stops the service. The package defines no such script yet: set it. |
-| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Starts the service. The package defines no such script yet: set it. |
+| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Stops the service (SIGTERM, then SIGKILL after 15 s). Override for another process manager. |
+| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Starts the service detached with `--env-file=.env`; pidfile and log in `var/`. Override for another process manager. |

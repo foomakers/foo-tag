@@ -37,8 +37,8 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
      proxy ships yet, so any socket works. The service itself is the model proxy and
      mounts a per-job socket at `/run/model-proxy.sock`. Both settings are checked at startup.
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /
-   `LEARNN_BUILD_CMD` let you wire the host process manager (e.g. `launchctl`). Defaults target the
-   `@learnn/service` package scripts.
+   `LEARNN_BUILD_CMD` only to use another host process manager (e.g. `launchctl`). Defaults run the
+   `@learnn/service` `start`/`stop` scripts (pidfile and log in `var/`; also `status`).
 8. **Channel access**. Set [the initial channel admin IDs](../README.md#channel-access) before
    starting the service with this release. A channel with no grants refuses every mention and command.
 

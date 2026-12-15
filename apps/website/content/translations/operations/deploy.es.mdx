@@ -1,7 +1,7 @@
 ---
 title: 'Despliegue y recuperación'
 description: 'Publica, despliega y revierte en un solo host; replica y restaura la base de datos.'
-sourceRevision: 1b8ca874b741
+sourceRevision: 926099327bd5
 ---
 
 La entrega de la prueba de concepto es manual, desde `main`, a un solo host. Las herramientas están en `tools/delivery`. El servicio se ejecuta en ese host como un proceso Node normal; no hay imagen del servicio. ¿Instalación nueva? Empieza por [Configuración desde cero](/docs/getting-started/setup); todas las claves están en la [referencia de configuración](/docs/operations/configuration).
@@ -33,7 +33,7 @@ git checkout vX.Y.Z
 pnpm deploy
 ```
 
-Antes, define `LEARNN_START_CMD` y `LEARNN_STOP_CMD` con tu gestor de procesos: los valores por defecto llaman a scripts de paquete que el servicio no define. La comprobación previa es fail-closed (árbol sucio, commit sin etiqueta, requisito del proveedor ausente); después se compila en el host y se reinicia. Confirma que el bot responde desde la nueva compilación.
+El reinicio usa los scripts `start` y `stop` de `@learnn/service` (pidfile y log en `var/`); define `LEARNN_START_CMD` y `LEARNN_STOP_CMD` solo para usar otro gestor de procesos. La comprobación previa es fail-closed (árbol sucio, commit sin etiqueta, requisito del proveedor ausente); después se compila en el host y se reinicia. Confirma que el bot responde desde la nueva compilación.
 
 ## Revertir
 

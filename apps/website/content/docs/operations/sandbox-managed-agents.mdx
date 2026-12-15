@@ -33,7 +33,7 @@ If the read token equals another service secret it is ignored, so a private clon
 **3. Start the service.**
 
 ```bash
-node --env-file=.env apps/service/dist/main.js
+pnpm --filter @learnn/service start
 ```
 
 For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCKET` to exist (the service does not read it).

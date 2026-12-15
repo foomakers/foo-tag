@@ -1,7 +1,7 @@
 ---
 title: 'Deploy e ripristino'
 description: 'Release, deploy e rollback su un singolo host; replica e ripristino del database.'
-sourceRevision: 1b8ca874b741
+sourceRevision: 926099327bd5
 ---
 
 La delivery del POC è manuale, da `main`, su un solo host. Gli strumenti sono in `tools/delivery`. Il servizio gira su quell'host come normale processo Node: non esiste un'immagine del servizio. Nuova installazione? Parti da [Setup da zero](/docs/getting-started/setup); tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -33,7 +33,7 @@ git checkout vX.Y.Z
 pnpm deploy
 ```
 
-Imposta prima `LEARNN_START_CMD` e `LEARNN_STOP_CMD` sul tuo process manager: i default chiamano script di package che il servizio non definisce. Il preflight è fail-closed (tree sporco, commit senza tag, prerequisito del provider mancante), poi build sull'host, poi riavvio. Verifica che il bot risponda dalla nuova build.
+Il riavvio usa gli script `start` e `stop` di `@learnn/service` (pidfile e log in `var/`); imposta `LEARNN_START_CMD` e `LEARNN_STOP_CMD` solo per usare un altro process manager. Il preflight è fail-closed (tree sporco, commit senza tag, prerequisito del provider mancante), poi build sull'host, poi riavvio. Verifica che il bot risponda dalla nuova build.
 
 ## Rollback
 

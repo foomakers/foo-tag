@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Ejecuta cada job en una sesión en la nube gestionada por Anthropic, sin infraestructura de sandbox por tu parte.'
-sourceRevision: 125bcd3fae36
+sourceRevision: b56e05997a97
 ---
 
 Con `SANDBOX_PROVIDER=managed-agents` cada job es una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
@@ -34,7 +34,7 @@ Si el token de lectura es igual a otro secreto del servicio, se ignora, de modo 
 **3. Arranca el servicio.**
 
 ```bash
-node --env-file=.env apps/service/dist/main.js
+pnpm --filter @learnn/service start
 ```
 
 Para `pnpm deploy`, la verificación previa también espera que exista el archivo en `CREDENTIAL_PROXY_SOCKET` (el servicio no lo lee).

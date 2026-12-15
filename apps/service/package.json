@@ -7,6 +7,9 @@
     "build": "tsc -p tsconfig.json",
     "ts:check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
+    "start": "node dist/daemon-cli.js start",
+    "stop": "node dist/daemon-cli.js stop",
+    "status": "node dist/daemon-cli.js status",
     "clean": "rm -rf dist coverage .turbo",
     "lint": "lint",
     "lint:fix": "lint-fix"
