@@ -59,7 +59,12 @@ export class GitHubWriteConnector implements WriteConnector {
 
   constructor(private readonly api: GitHubWriteApi) {}
 
-  async execute({ op, input, idempotencyKey, plannedAt }: Parameters<WriteConnector['execute']>[0]) {
+  async execute({
+    op,
+    input,
+    idempotencyKey,
+    plannedAt,
+  }: Parameters<WriteConnector['execute']>[0]) {
     assertWriteOperation(this, op)
     const { repo, title, body, number } = parseInput(op, input)
     // Same key already landed (retry after a lost response): return it, never write twice.
@@ -80,7 +85,12 @@ export class GitHubWriteConnector implements WriteConnector {
 
   classifyError = classifyWriteError
 
-  async reconcile({ op, input, idempotencyKey, plannedAt }: Parameters<WriteConnector['reconcile']>[0]) {
+  async reconcile({
+    op,
+    input,
+    idempotencyKey,
+    plannedAt,
+  }: Parameters<WriteConnector['reconcile']>[0]) {
     assertWriteOperation(this, op)
     if (!idempotencyKey) return { outcome: 'unresolved' as const }
     const { repo, number } = parseInput(op, input)
