@@ -18,7 +18,7 @@
   "workflows": {
     "default": {
       "configuration": {
-        "codex": "astra",
+        "codex": "codex-insane",
         "claude": "economico-claude"
       }
     }

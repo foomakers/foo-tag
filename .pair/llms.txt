@@ -61,7 +61,9 @@
 - [Decision: Slack delivery semantics — persist-before-ack enforced at the handler, dedup by idempotency key](.pair/adoption/decision-log/2026-10-28-slack-delivery-semantics.md)
 - [Decision: Repository Workspace — git-backed local copy and a local-first grounding path, separate from the source-choice selection](.pair/adoption/decision-log/2026-10-29-local-copy-read-path.md)
 - [Decision: `run <skill>` — clone-scoped loader/validator in Execution, a deterministic command in Collaboration, and a model-free executor seam in Session](.pair/adoption/decision-log/2026-11-01-run-repository-skill.md)
+- [Decision: `agent init|status|doctor` — read-only CLI over per-context read helpers](.pair/adoption/decision-log/2026-11-02-admin-cli-read-only-surface.md)
 - [Decision on autonomous epic delivery with Astra](.pair/adoption/decision-log/2026-12-11-astra-epic-delivery.md)
+- [Decision on the Pair workflow migration](.pair/adoption/decision-log/2026-12-12-pair-pre3-workflows.md)
 
 ## How-To Guides
 

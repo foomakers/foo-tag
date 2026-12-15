@@ -1,0 +1,7 @@
+version: 1
+name: codex-insane
+defaults:
+  engine: codex
+  model: gpt-6.3-astra
+  effort: max
+telemetry: true

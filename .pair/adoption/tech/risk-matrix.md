@@ -28,3 +28,5 @@ Rows are keyed by the deployable that owns the touched files. Values follow §6 
 ## Overrides
 
 - tier.yellow.reviewers: 0 — single developer; the pair review is the reviewer and yellow auto-merges once gates are green
+- tier.red.reviewers: 0 — Pair performs the extended review
+- tier.red.explicit-approval: false — a passing Pair review and green checks authorize merge

@@ -3,3 +3,4 @@ name: economico-codex
 defaults: { engine: codex, model: gpt-6.1-terra, effort: medium }
 aliases:
   judge: { model: gpt-6.1-sol, effort: high }
+telemetry: true

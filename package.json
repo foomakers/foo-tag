@@ -31,8 +31,8 @@
     "pair-run:full:codex": "pair-cli run full --engine codex --config economico-codex --autonomous --parallel 2",
     "pair-run:card:claude": "pair-cli run full --engine claude --config economico-claude --autonomous --card",
     "pair-run:card:codex": "pair-cli run full --engine codex --config economico-codex --autonomous --card",
-    "pair-run:full:astra": "pair-cli run full --engine codex --config astra --autonomous --parallel 2",
-    "pair-run:card:astra": "pair-cli run full --engine codex --config astra --autonomous --card"
+    "pair-run:full:astra": "pair-cli run full --engine codex --config codex-insane --autonomous --parallel 2",
+    "pair-run:card:astra": "pair-cli run full --engine codex --config codex-insane --autonomous --card"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "catalog:",

@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Superseded by the 2026-12-12 decision on autonomous merges.
 
 ## Category
 

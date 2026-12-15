@@ -7,9 +7,67 @@ aliases:
   build: {}
   judge: {}
 steps:
-  refinement:
+  refine:
+    kind: refine-story
+    when: { status: [Draft] }
+    escalate: { needs-decision: stop }
+    alias: judge
+    # A standalone refinement moves to Ready. The shipped workflow waits for tasks.
+    state: none
+    with: { mode: autonomous, classify: false }
+  classify:
+    kind: classify
+    when: { status: [Draft] }
+    alias: judge
+    escalate: { blocked: stop }
+  tasks:
+    kind: plan-tasks
+    when: { status: [Draft] }
+    escalate: { needs-decision: stop }
+    alias: build
+  dependencies:
+    kind: gate
+    with: { checks: [prerequisites-done] }
+  implement:
+    kind: implement
+    alias: build
+    gates: [target:pr]
+    escalate: { failed: stop, blocked: stop, needs-decision: stop }
+  rounds:
+    kind: loop
+    until: review
+    max: 3
+    escalate: { exhausted: stop }
+    steps:
+      review:
+        kind: review
+        alias: judge
+        escalate: { failed: continue, blocked: stop, needs-decision: stop }
+      fix:
+        kind: fix
+        alias: build
+        gates: [target:pr]
+        escalate: { failed: stop, blocked: stop, needs-decision: stop }
+  final-review:
+    kind: review
+    alias: judge
+    when: { output: rounds.status, is: [exhausted] }
+    escalate: { failed: stop, blocked: stop, needs-decision: stop }
+  reviewed-head:
+    kind: gate
+    with: { checks: [review-approved, head-unchanged] }
+  checks:
+    kind: gate
+    with: { gates: [target:pr], checks: [review-approved, ci-green, head-unchanged, base-current] }
+  align:
     kind: generic
-    uses: refinement
-  delivery:
-    kind: generic
-    uses: delivery
+    skill: pair-capability-align-pr
+    when: { output: checks.result, is: [update-required] }
+    return: { step: rounds, max: 3, on-max: fail, unchanged: checks }
+    escalate: { failed: stop, blocked: stop, needs-decision: stop }
+  authorize:
+    kind: approval
+    escalate: { failed: stop, needs-decision: stop }
+    with: { question: Authorize merge of the verified PR head? }
+  merge:
+    kind: merge

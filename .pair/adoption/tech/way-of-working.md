@@ -19,16 +19,26 @@ This document defines the **validated development practices and team workflows**
 
 - GitHub Projects is adopted for project management. Project: **LearnnTag** (`learnn-com`, project number 3, https://github.com/orgs/learnn-com/projects/3), linked to repository `learnn-com/learnn-tag`. Access: `gh` CLI (no MCP); the token needs the `project` scope. See `.pair/knowledge/guidelines/collaboration/project-management-tool/github-implementation.md` for usage.
 - Workflow: Kanban (see Methodology).
-- Board: a single `Status` field with the canonical macrostates `Draft`, `Ready`, `In Progress`, `Review`, `Done` — no `## State Mapping` needed. No other custom fields.
+- Board: a single `Status` field with the canonical macrostates `Draft`, `Ready`, `In Progress`, `Review`, `Done`.
 - Item types are labels: `initiative`, `epic`, `user story`, `bug`, `tech-debt`. Priority is a label: `P0`, `P1`, `P2`.
 - **Tasks are not issues**: they live inside the user story as a checklist (`/pair-process-plan-tasks` default).
 - **Issue references**: commits and PR titles use `[#<issue>]` so GitHub links them (template overrides in `.pair/adoption/tech/templates/`, [decision](../decision-log/2026-10-28-commit-issue-reference.md)).
 - GitHub is also the code host (no `code-host` override); `base-branch`: `main`.
 - Manual follow-up: enable the board workflows "Pull request merged → Done" and "Pull request opened → Review" in the project settings (not exposed by the CLI).
 
+## State Mapping
+
+| Board State | Macrostate |
+| --- | --- |
+| Draft | Draft |
+| Ready | Ready |
+| In Progress | In Progress |
+| Review | Review |
+| Done | Done |
+
 ## Quality Gates
 
-- **Explicit approval (red)**: comment `/approve <head-sha>` on the PR (`pair-explicit-approval` workflow, solo-maintainer token; [decision](../decision-log/2026-10-28-explicit-approval-gate.md)). No branch protection (owner decision 2026-11-01: single maintainer, the cycle is the merge authority).
+- **Explicit approval**: disabled for every tier. The delivery workflow requires a passing Pair review, quality checks and CI on the PR head. Branch protection is disabled (owner decision 2026-11-01).
 - `pnpm quality-gate` is the adopted project-level quality gate command (`turbo run ts:check test lint && pnpm format:check`). Standard pipeline only, no custom gates (decided at bootstrap); secret scanning is added by `/pair-capability-setup-gates`.
 - Quality gate includes: type checking (`ts:check`), testing (`test`), linting (`lint`), formatting **checked, never written** (`format:check`). The reason is worth keeping when you adapt this file, **and so is its condition**: where the gate runs at **pre-push** — as it does with the hook layout below — the commits already exist, so a write-mode formatter rewrites the working tree without touching what is being pushed and only pollutes the next diff. If instead you fix staged files at **pre-commit** (lint-staged and friends), the write lands in the commit being created and that objection does not apply; adjust this line to what your hooks actually do. Either way **no step reachable from the gate writes files**, and formatting is applied deliberately as a commit (`pnpm format`, or your project's equivalent). `format:check` and `format` are **your** scripts to provide — no install step creates them, and a missing one fails as a missing script, not as a formatting violation. Record the decision in your own decision log.
 - **Hook manager**: `husky` (KB default, decision D21/Q11) — pre-commit runs fast local checks, pre-push runs lint. Override here if the project uses a different hook manager (e.g. `lefthook`, `simple-git-hooks`); `/pair-capability-setup-gates` reads this override before provisioning.
@@ -43,13 +53,13 @@ This document defines the **validated development practices and team workflows**
 
 The per-tier requirements (reviewer count, SLA, checklist depth, whether 🔴 needs explicit approval) are **KB defaults**, resolved through the `Argument > Adoption > KB default` cascade. The defaults live in `quality-model.md` § *Per-Tier Requirements`; this file is where a project changes them.
 
-**Override in force** (`tech/risk-matrix.md` → `tier.yellow.reviewers: 0`). Single developer: the pair review is the only reviewer below red; the delivery workflow requests maintainer approval for red cards. Effective matrix:
+**Overrides in force** (`tech/risk-matrix.md`). Pair reviews every tier. Effective matrix:
 
 | Tier | Merge | Reviewers | SLA | Checklist | Approval |
 | --- | --- | --- | --- | --- | --- |
 | 🟢 Green | Auto-merge once gates are green | 0 (pair review) | — | standard | none |
 | 🟡 Yellow | Auto-merge once gates are green and the pair review approves | **0** (pair review) | — | standard | pair review verdict |
-| 🔴 Red | Held for the developer | 1 (the developer) | 2 working days | extended | explicit approval required |
+| 🔴 Red | Auto-merge once gates are green and Pair approves | 0 (Pair review) | — | extended | Pair review verdict |
 
 The "Merge" column only bites when `Review enforcement` is `enabled` (above). Disabled — the default — the review runs and reports, and none of these requirements block a merge.
 
@@ -67,7 +77,7 @@ Named workflows resolve their gate targets through this registry.
 - **Method**: `squash` — all feature branch commits are squashed into a single commit on merge.
 - **Commit format**: follows the [commit template](../../knowledge/guidelines/collaboration/templates/commit-template.md).
 - **Branch cleanup**: feature branches are deleted after merge.
-- **Merge confirmation**: `prompt` — `/pair-process-review` asks developer before merging. Set to `silent` to skip confirmation after recording preference via `/pair-capability-record-decision`.
+- **Merge confirmation**: `silent` — merge proceeds after the required checks pass.
 
 ## Git Workflow
 

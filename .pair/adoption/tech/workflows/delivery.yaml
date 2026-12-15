@@ -1,6 +1,6 @@
 version: 1
 name: delivery
-description: Implement a card, review and fix until clean, check, approve, merge.
+description: Implement a card, review and fix until clean, check, and merge.
 select:
   filter: { status: [Ready, In Progress, Review] }
   order: [priority, number]
@@ -36,6 +36,9 @@ steps:
     alias: judge
     when: { output: rounds.status, is: [exhausted] }
     escalate: { failed: stop, blocked: stop, needs-decision: stop }
+  reviewed-head:
+    kind: gate
+    with: { checks: [review-approved, head-unchanged] }
   checks:
     kind: gate
     with: { gates: [target:pr], checks: [review-approved, ci-green, head-unchanged, base-current] }
@@ -45,10 +48,9 @@ steps:
     when: { output: checks.result, is: [update-required] }
     return: { step: rounds, max: 3, on-max: fail, unchanged: checks }
     escalate: { failed: stop, blocked: stop, needs-decision: stop }
-  approve:
+  authorize:
     kind: approval
-    when: { has: [risk:red, needs-review] }
     escalate: { failed: stop, needs-decision: stop }
-    with: { question: Merge this PR? }
+    with: { question: Authorize merge of the verified PR head? }
   merge:
     kind: merge
