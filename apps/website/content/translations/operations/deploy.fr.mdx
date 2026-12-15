@@ -1,7 +1,7 @@
 ---
 title: 'Déploiement et reprise'
 description: 'Publier, déployer et revenir en arrière sur un seul hôte ; répliquer et restaurer la base de données.'
-sourceRevision: 1b8ca874b741
+sourceRevision: 926099327bd5
 ---
 
 La livraison du POC est manuelle, depuis `main`, vers un seul hôte. L’outillage se trouve dans `tools/delivery`. Le service tourne sur cet hôte comme un simple processus Node ; il n’y a pas d’image du service. Nouvelle installation ? Commencez par [Installation de zéro](/docs/getting-started/setup) ; toutes les clés sont dans la [référence de configuration](/docs/operations/configuration).
@@ -33,7 +33,7 @@ git checkout vX.Y.Z
 pnpm deploy
 ```
 
-Définissez d’abord `LEARNN_START_CMD` et `LEARNN_STOP_CMD` sur votre gestionnaire de processus : les valeurs par défaut appellent des scripts de paquet que le service ne définit pas. Le preflight est fail-closed (arbre sale, commit sans tag, prérequis du fournisseur manquant), puis vient un build sur l’hôte, puis un redémarrage. Vérifiez que le bot répond depuis le nouveau build.
+Le redémarrage utilise les scripts `start` et `stop` de `@learnn/service` (pidfile et log dans `var/`) ; définissez `LEARNN_START_CMD` et `LEARNN_STOP_CMD` seulement pour un autre gestionnaire de processus. Le preflight est fail-closed (arbre sale, commit sans tag, prérequis du fournisseur manquant), puis vient un build sur l’hôte, puis un redémarrage. Vérifiez que le bot répond depuis le nouveau build.
 
 ## Revenir en arrière
 

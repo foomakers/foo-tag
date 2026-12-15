@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: fe0ee778a670
+sourceRevision: 94cc443884b4
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -117,5 +117,5 @@ Anleitung: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).
 | Schlüssel | Standard | Bedeutung |
 | --- | --- | --- |
 | `LEARNN_BUILD_CMD` | `pnpm run build` | Build-Befehl auf dem Host. |
-| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Stoppt den Dienst. Das Paket definiert dieses Skript noch nicht: Setze es. |
-| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Startet den Dienst. Das Paket definiert dieses Skript noch nicht: Setze es. |
+| `LEARNN_STOP_CMD` | `pnpm --filter @learnn/service run stop` | Stoppt den Dienst (SIGTERM, nach 15 s SIGKILL). Für einen anderen Prozessmanager überschreiben. |
+| `LEARNN_START_CMD` | `pnpm --filter @learnn/service run start` | Startet den Dienst losgelöst mit `--env-file=.env`; Pidfile und Log in `var/`. Für einen anderen Prozessmanager überschreiben. |

@@ -118,10 +118,10 @@ Each line reads `PASS name: detail` or `FAIL name: detail`; the exit code is 0 o
 ## 9. First start
 
 ```bash
-node --env-file=.env apps/service/dist/main.js
+pnpm --filter @learnn/service start
 ```
 
-Expect the log line `learnn-tag service started`. The service opens the SQLite file, migrates it and connects to Slack over Socket Mode (no public URL needed). Keep it running under your process manager (`launchd`, `systemd`). `pnpm deploy` restarts the service through `LEARNN_STOP_CMD` and `LEARNN_START_CMD`: set both to your process manager, see [Deploy and recovery](/docs/operations/deploy).
+Expect the log line `learnn-tag service started`. The service opens the SQLite file, migrates it and connects to Slack over Socket Mode (no public URL needed). It runs detached; the log is `var/service.log`. Check or stop it with `pnpm --filter @learnn/service status` / `stop`. `pnpm deploy` restarts it with these scripts; to use `launchd` or `systemd` instead, set `LEARNN_STOP_CMD` and `LEARNN_START_CMD`, see [Deploy and recovery](/docs/operations/deploy).
 
 Once it runs:
 

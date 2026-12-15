@@ -1,7 +1,7 @@
 ---
 title: 'Installation de zéro'
 description: 'Checklist de bout en bout pour faire tourner LearnnTag sur un hôte, avec Docker ou Claude Managed Agents.'
-sourceRevision: 7077d2f7d6cf
+sourceRevision: 404a2784ede7
 ---
 
 Le service est un processus Node qui tourne **sur votre hôte**. Il n’existe ni Dockerfile ni image pour le service. Docker ne sert qu’au fournisseur `docker-pi`, pour les conteneurs sandbox de chaque job. Toutes les clés sont listées dans la [référence de configuration](/docs/operations/configuration).
@@ -119,10 +119,10 @@ Chaque ligne est `PASS nom: détail` ou `FAIL nom: détail` ; le code de sortie 
 ## 9. Premier démarrage
 
 ```bash
-node --env-file=.env apps/service/dist/main.js
+pnpm --filter @learnn/service start
 ```
 
-Attendez la ligne de log `learnn-tag service started`. Le service ouvre le fichier SQLite, le migre et se connecte à Slack en Socket Mode (aucune URL publique nécessaire). Gardez-le actif sous votre gestionnaire de processus (`launchd`, `systemd`). `pnpm deploy` redémarre le service via `LEARNN_STOP_CMD` et `LEARNN_START_CMD` : définissez-les sur votre gestionnaire de processus, voir [Déploiement et reprise](/docs/operations/deploy).
+Attendez la ligne de log `learnn-tag service started`. Le service ouvre le fichier SQLite, le migre et se connecte à Slack en Socket Mode (aucune URL publique nécessaire). Il tourne détaché ; le log est `var/service.log`. Vérifiez-le ou arrêtez-le avec `pnpm --filter @learnn/service status` / `stop`. `pnpm deploy` le redémarre avec ces scripts ; pour `launchd` ou `systemd`, définissez `LEARNN_STOP_CMD` et `LEARNN_START_CMD`, voir [Déploiement et reprise](/docs/operations/deploy).
 
 Une fois le service actif :
 

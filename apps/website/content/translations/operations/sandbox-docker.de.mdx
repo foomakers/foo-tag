@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Führe jeden Job in einem abgesicherten Docker-Container mit pi aus, auf deinem eigenen Host.'
-sourceRevision: 6d2edbac0ea6
+sourceRevision: cf033de368d9
 ---
 
 Mit `SANDBOX_PROVIDER=docker-pi` führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
@@ -41,7 +41,7 @@ PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 
 ```bash
 python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
-node --env-file=.env apps/service/dist/main.js
+pnpm --filter @learnn/service start
 ```
 
 Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, wendet die Modell-Allowlist und die [Budgets](/docs/operations/budgets) an und ruft dann Anthropic auf.

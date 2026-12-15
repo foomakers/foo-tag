@@ -32,7 +32,7 @@ git checkout vX.Y.Z
 pnpm deploy
 ```
 
-Set `LEARNN_START_CMD` and `LEARNN_STOP_CMD` to your process manager first: the defaults call package scripts the service does not define. Preflight is fail-closed (dirty tree, untagged commit, missing provider prerequisite), then a host build, then a restart. Confirm the bot answers from the new build.
+The restart uses the `start` and `stop` scripts of `@learnn/service` (pidfile and log in `var/`); set `LEARNN_START_CMD` and `LEARNN_STOP_CMD` only to use another process manager. Preflight is fail-closed (dirty tree, untagged commit, missing provider prerequisite), then a host build, then a restart. Confirm the bot answers from the new build.
 
 ## Roll back
 

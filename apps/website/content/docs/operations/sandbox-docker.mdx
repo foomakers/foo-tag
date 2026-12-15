@@ -40,7 +40,7 @@ PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 
 ```bash
 python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
-node --env-file=.env apps/service/dist/main.js
+pnpm --filter @learnn/service start
 ```
 
 The service is the model proxy: each job gets its own private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, applies the model allowlist and the [budgets](/docs/operations/budgets), then calls Anthropic.
