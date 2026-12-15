@@ -1,4 +1,10 @@
-import { assertWriteOperation, classifyWriteError, type WriteConnector } from './write.js'
+import {
+  assertWriteOperation,
+  classifyWriteError,
+  invalidInput,
+  isNonEmptyString,
+  type WriteConnector,
+} from './write.js'
 
 export const GITHUB_WRITE_OPERATIONS = ['issue.create', 'issue.comment'] as const
 
@@ -22,9 +28,22 @@ const withMarker = (body: string, key?: string) => (key ? `${body}\n\n${markerOf
 
 interface GitHubInput {
   repo: string
-  title?: string
+  title?: string | undefined
   body: string
-  number?: number
+  number?: number | undefined
+}
+
+const isOptional = (v: unknown, ok: (x: unknown) => boolean) => v === undefined || ok(v)
+
+function parseInput(op: string, input: unknown): GitHubInput {
+  const { repo, title, body, number } = (input ?? {}) as Record<string, unknown>
+  if (!isNonEmptyString(repo) || typeof body !== 'string')
+    throw invalidInput(`${op} needs repo and body`)
+  if (!isOptional(title, x => typeof x === 'string')) throw invalidInput('title must be a string')
+  if (!isOptional(number, Number.isSafeInteger)) throw invalidInput('number must be an integer')
+  if (op === 'issue.comment' && number === undefined)
+    throw invalidInput('issue.comment needs number')
+  return { repo, body, title: title as string | undefined, number: number as number | undefined }
 }
 
 /** GitHub has no native idempotency key: a body marker carries it and `reconcile` looks it up. */
@@ -35,7 +54,7 @@ export class GitHubWriteConnector implements WriteConnector {
 
   async execute({ op, input, idempotencyKey }: Parameters<WriteConnector['execute']>[0]) {
     assertWriteOperation(this, op)
-    const { repo, title, body, number } = input as unknown as GitHubInput
+    const { repo, title, body, number } = parseInput(op, input)
     // Same key already landed (retry after a lost response): return it, never write twice.
     if (idempotencyKey) {
       const landed = await this.api.findByMarker(repo, markerOf(idempotencyKey), {
@@ -56,7 +75,7 @@ export class GitHubWriteConnector implements WriteConnector {
   async reconcile({ op, input, idempotencyKey }: Parameters<WriteConnector['reconcile']>[0]) {
     assertWriteOperation(this, op)
     if (!idempotencyKey) return { outcome: 'unresolved' as const }
-    const { repo, number } = input as unknown as GitHubInput
+    const { repo, number } = parseInput(op, input)
     try {
       const found = await this.api.findByMarker(repo, markerOf(idempotencyKey), {
         issueNumber: number,

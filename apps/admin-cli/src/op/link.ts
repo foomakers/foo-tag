@@ -26,7 +26,7 @@ export async function linkOperation(
   }
   if (op.state !== 'uncertain')
     return reject('link-noop', `operation ${id} is ${op.state}, not uncertain; nothing changed`)
-  if (!connector) return { code: 1, output: `no connector configured for ${op.type}` }
+  if (!connector) return reject('link-noconnector', `no connector configured for ${op.type}`)
   if (!(await connector.verifyRef(op.type, ref).catch(() => false)))
     return reject('link-rejected', `ref ${ref} not found for ${op.type}; operation stays uncertain`)
   if (!transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: ref }))

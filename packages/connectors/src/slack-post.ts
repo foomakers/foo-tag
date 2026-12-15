@@ -1,4 +1,10 @@
-import { assertWriteOperation, classifyWriteError, type WriteConnector } from './write.js'
+import {
+  assertWriteOperation,
+  classifyWriteError,
+  invalidInput,
+  isNonEmptyString,
+  type WriteConnector,
+} from './write.js'
 
 export const SLACK_WRITE_OPERATIONS = ['slack.post'] as const
 
@@ -21,6 +27,15 @@ interface SlackInput {
   threadTs?: string
 }
 
+function parseInput(input: unknown): SlackInput {
+  const { channel, text, threadTs } = (input ?? {}) as Record<string, unknown>
+  if (!isNonEmptyString(channel) || !isNonEmptyString(text))
+    throw invalidInput('slack.post needs channel and text')
+  if (threadTs !== undefined && typeof threadTs !== 'string')
+    throw invalidInput('threadTs must be a string')
+  return { channel, text, ...(threadTs ? { threadTs } : {}) }
+}
+
 const refOf = (channel: string, ts: string) => `${channel}:${ts}`
 
 /**
@@ -30,12 +45,13 @@ const refOf = (channel: string, ts: string) => `${channel}:${ts}`
  */
 export class SlackPostConnector implements WriteConnector {
   readonly operations: readonly string[] = SLACK_WRITE_OPERATIONS
+  readonly keyless = true
 
   constructor(private readonly api: SlackPostApi) {}
 
   async execute({ op, input, idempotencyKey }: Parameters<WriteConnector['execute']>[0]) {
     assertWriteOperation(this, op)
-    const { channel, text, threadTs } = input as unknown as SlackInput
+    const { channel, text, threadTs } = parseInput(input)
     if (idempotencyKey) {
       const landed = await this.api.findByMarker(channel, idempotencyKey, threadTs)
       if (landed) return { externalRef: refOf(channel, landed) }
@@ -49,7 +65,7 @@ export class SlackPostConnector implements WriteConnector {
   async reconcile({ op, input, idempotencyKey }: Parameters<WriteConnector['reconcile']>[0]) {
     assertWriteOperation(this, op)
     if (!idempotencyKey) return { outcome: 'unresolved' as const }
-    const { channel, threadTs } = input as unknown as SlackInput
+    const { channel, threadTs } = parseInput(input)
     try {
       const ts = await this.api.findByMarker(channel, idempotencyKey, threadTs)
       return ts

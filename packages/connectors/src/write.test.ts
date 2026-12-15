@@ -33,13 +33,20 @@ describe('classifyWriteError', () => {
 
 describe('connector input validation', () => {
   const bad = [
-    [new GitHubWriteConnector(new FakeGitHubWriteApi()), 'issue.comment', { repo: 'o/r', body: 'b' }],
+    [
+      new GitHubWriteConnector(new FakeGitHubWriteApi()),
+      'issue.comment',
+      { repo: 'o/r', body: 'b' },
+    ],
     [new GitHubWriteConnector(new FakeGitHubWriteApi()), 'issue.create', { body: 'b' }],
     [new SlackPostConnector(new FakeSlackPostApi()), 'slack.post', { channel: 'C1' }],
   ] as const
-  it.each(bad)('%# malformed input is rejected before any call, as `failed`', async (c, op, input) => {
-    const err = await c.execute({ op, input }).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(Error)
-    expect(c.classifyError(err)).toBe('failed')
-  })
+  it.each(bad)(
+    '%# malformed input is rejected before any call, as `failed`',
+    async (c, op, input) => {
+      const err = await c.execute({ op, input }).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(Error)
+      expect(c.classifyError(err)).toBe('failed')
+    },
+  )
 })

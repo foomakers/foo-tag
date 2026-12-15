@@ -17,6 +17,11 @@ export interface WriteRequest {
 /** Per-tool write seam: explicit allow-list, anti-corruption over the external API. */
 export interface WriteConnector {
   readonly operations: readonly string[]
+  /**
+   * True when the target has no native idempotency: the key is only a best-effort lookup
+   * handle, so an `uncertain` write can never be retried safely (use `link`).
+   */
+  readonly keyless?: boolean
   execute(req: WriteRequest): Promise<{ readonly externalRef: string }>
   classifyError(error: unknown): WriteErrorClass
   reconcile(req: WriteRequest): Promise<ReconcileResult>
@@ -45,3 +50,10 @@ export function classifyWriteError(error: unknown): WriteErrorClass {
     return 'failed'
   return 'uncertain'
 }
+
+/** Input rejected before any external call: provably nothing was written, hence `failed`. */
+export function invalidInput(message: string): Error {
+  return Object.assign(new Error(`invalid input: ${message}`), { status: 400 })
+}
+
+export const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v !== ''
