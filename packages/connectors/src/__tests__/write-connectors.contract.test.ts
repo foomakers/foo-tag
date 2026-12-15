@@ -65,6 +65,17 @@ describe.each([
     expect(r.landedCount()).toBe(1)
   })
 
+  it('re-executing the same key after a landed write does not duplicate', async () => {
+    const r = make()
+    r.behave('landed-then-timeout')
+    await r.connector.execute(r.req).catch(() => undefined)
+    r.behave('ok')
+    const again = await r.connector.execute(r.req)
+    expect((await r.connector.reconcile(r.req)).outcome).toBe('succeeded')
+    expect(again.externalRef).toBeTruthy()
+    expect(r.landedCount()).toBe(1)
+  })
+
   it('timeout with nothing landed → absent', async () => {
     const r = make()
     r.behave('timeout')

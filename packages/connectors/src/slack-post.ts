@@ -36,6 +36,10 @@ export class SlackPostConnector implements WriteConnector {
   async execute({ op, input, idempotencyKey }: Parameters<WriteConnector['execute']>[0]) {
     assertWriteOperation(this, op)
     const { channel, text, threadTs } = input as unknown as SlackInput
+    if (idempotencyKey) {
+      const landed = await this.api.findByMarker(channel, idempotencyKey, threadTs)
+      if (landed) return { externalRef: refOf(channel, landed) }
+    }
     const ts = await this.api.postMessage(channel, text, { threadTs, marker: idempotencyKey })
     return { externalRef: refOf(channel, ts) }
   }

@@ -36,6 +36,13 @@ export class GitHubWriteConnector implements WriteConnector {
   async execute({ op, input, idempotencyKey }: Parameters<WriteConnector['execute']>[0]) {
     assertWriteOperation(this, op)
     const { repo, title, body, number } = input as unknown as GitHubInput
+    // Same key already landed (retry after a lost response): return it, never write twice.
+    if (idempotencyKey) {
+      const landed = await this.api.findByMarker(repo, markerOf(idempotencyKey), {
+        issueNumber: number,
+      })
+      if (landed) return { externalRef: landed }
+    }
     const text = withMarker(body, idempotencyKey)
     const externalRef =
       op === 'issue.create'

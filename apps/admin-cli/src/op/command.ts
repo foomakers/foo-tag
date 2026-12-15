@@ -5,6 +5,7 @@ import type { CommandResult } from '../check.js'
 import { authenticate } from '../commands/manage-grant.js'
 import type { Deps } from '../probes.js'
 import { linkOperation } from './link.js'
+import { retryOperation } from './retry.js'
 
 export const OP_USAGE = 'op <id> link <external-ref> | op <id> retry'
 
@@ -30,7 +31,9 @@ async function operatorOf({ env, fetch }: Deps): Promise<string | CommandResult>
 function handle(db: Db, deps: Deps, req: OpRequest, operatorId: string): Promise<CommandResult> {
   const type = getOperation(db, req.id)?.type
   const connector = type ? deps.connectors?.(type) : undefined
-  return linkOperation(db, connector, { id: req.id, ref: (req as { ref: string }).ref, operatorId })
+  return req.action === 'link'
+    ? linkOperation(db, connector, { id: req.id, ref: req.ref, operatorId })
+    : retryOperation(db, connector, { id: req.id, operatorId })
 }
 
 /** Parse `op <id> link <ref>` / `op <id> retry`, authorize the Slack user as admin, run the handler. */
