@@ -116,7 +116,7 @@ export function linearIssueProxy(
       if (!token || !/^[A-Z][A-Z0-9]*-[1-9]\d*$/.test(identifier) || !body.trim()) return
       const current = await readIssue(identifier)
       if (!current || current.archivedAt || current.team.key !== teamKey) return
-      if (current.description === body) return
+      if (current.description === body) return confirmedIssue(teamKey, current, body)
       const data = await gql(
         `mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success issue { ${ISSUE_FIELDS} } } }`,
         { id: current.id, input: { description: body } },
