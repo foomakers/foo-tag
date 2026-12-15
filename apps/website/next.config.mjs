@@ -6,6 +6,7 @@ const withMDX = createMDX()
 const nextConfig = {
   transpilePackages: ['@learnn/brand'],
   output: 'export',
+  trailingSlash: true,
   images: { unoptimized: true },
 }
 

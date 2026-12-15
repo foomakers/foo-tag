@@ -10,7 +10,6 @@ function localizeHtml(file: string, language: LocalizedLanguage) {
 }
 
 for (const language of localizedLanguages) {
-  localizeHtml(join('out', `${language}.html`), language)
   const directory = join('out', language)
   if (!existsSync(directory)) continue
   for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
