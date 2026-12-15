@@ -56,7 +56,7 @@ it('r4-1 a freed conversation slot starts the oldest queued skill', async () => 
   startSkillAdmission({
     db,
     tracker,
-    channel: { channelId: 'C1', repo: 'o/r' },
+    channels: [{ channelId: 'C1', repo: 'o/r' }],
     skills: {
       runnable: [
         {
@@ -104,7 +104,7 @@ it.each([
   startSkillAdmission({
     db,
     allowlist: { isAllowed: () => allowed },
-    channel: { channelId: 'C1', repo: 'o/r' },
+    channels: [{ channelId: 'C1', repo: 'o/r' }],
     skills: {
       runnable: [
         {

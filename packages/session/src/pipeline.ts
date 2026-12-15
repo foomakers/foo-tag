@@ -6,6 +6,8 @@ import {
   ingestThreadMessage,
   authorize,
   isBoundChannel,
+  boundRepo,
+  trackerOf,
   isModelInput,
   isThreadControl,
   parseSkillCommand,
@@ -131,7 +133,7 @@ export interface MentionPipelineDeps {
   /** Slack user ids allowed to run thread commands (authorization is by id). */
   commandAllowlist?: readonly string[]
   /** Sandbox provider; a `stop` stops the job's run through it after revoking. */
-  provider?: Pick<SandboxProvider, 'stop'>
+  provider?: { stop: (jobId: string, channelId: string) => ReturnType<SandboxProvider['stop']> }
   /** Verified save + close button for `redo`/`close`/`reopen`; absent ⇒ those commands report an error. */
   lifecycle?: LifecycleDeps
 }
@@ -180,7 +182,7 @@ async function dispatchThreadCommand(
   if (!jobs || !execution) return publish(presentError(deps.config.slack.botName))
 
   const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, post }
+  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
   const reply = await serializeCommand(jobs, threadTs, () => {
     const job = jobs.get(threadTs)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
@@ -201,7 +203,7 @@ async function dispatchLifecycle(
   if (!jobs || !execution || !lifecycle || (command.kind === 'redo' && !deps.sandbox))
     return publish(presentError(deps.config.slack.botName))
   const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, post }
+  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
   const stop = async (job: JobState): Promise<boolean> => {
     await applyStop(deps, ctx, job)
     const current = jobs.get(threadTs)
@@ -245,6 +247,7 @@ interface CommandCtx {
   jobs: JobStore
   execution: RunCapabilityStore
   threadTs: string
+  channelId: string
   post: (text: string) => Promise<void>
 }
 
@@ -305,7 +308,7 @@ async function applyStop(
     if (!recordStop(ctx, job, true)) return presentError(botName)
     try {
       if (!deps.provider) throw new Error('Missing sandbox provider')
-      await deps.provider.stop(job.jobId)
+      await deps.provider.stop(job.jobId, ctx.channelId)
     } catch (error) {
       deps.logger.error(
         { event: 'sandbox.stop.failed', jobId: job.jobId, err: error },
@@ -337,19 +340,19 @@ export function parseRepo(repo: string): RepoRef {
   return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
 }
 
-const teamKeyOf = (deps: MentionPipelineDeps) =>
-  deps.config.tracker === 'linear' ? deps.config.linear?.teamKey : undefined
+const teamKeyOf = (deps: MentionPipelineDeps, channelId: string) =>
+  trackerOf(deps.config, channelId) === 'linear' ? deps.config.linear?.teamKey : undefined
 
 /**
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
-async function backlogReply(deps: MentionPipelineDeps, prompt: string) {
-  const query = parseBacklogQuery(prompt, teamKeyOf(deps))
+async function backlogReply(deps: MentionPipelineDeps, channelId: string, prompt: string) {
+  const query = parseBacklogQuery(prompt, teamKeyOf(deps, channelId))
   return readBacklogAnswer(
     {
       backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
-      repo: parseRepo(deps.config.channel.repo),
+      repo: parseRepo(boundRepo(deps.config, channelId) ?? ''),
       botName: deps.config.slack.botName,
       logger: deps.logger,
     },
@@ -453,7 +456,7 @@ function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: st
   return {
     channelId,
     threadTs,
-    repo: deps.config.channel.repo,
+    repo: boundRepo(deps.config, channelId) ?? '',
     registered: true,
     ...(deps.pending && { pending: deps.pending }),
     ...(deps.jobs && { jobs: deps.jobs }),
@@ -904,7 +907,7 @@ async function answerBacklog(
     { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
     'triage decision',
   )
-  const { text, answered } = await backlogReply(deps, prompt)
+  const { text, answered } = await backlogReply(deps, event.channelId, prompt)
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
   if (answered) deps.activity?.answered(event.eventId)
 }
@@ -916,7 +919,10 @@ async function processMention(
   prompt: string,
 ): Promise<void> {
   const proposeMemory = memoryFor(deps, event, threadTs)
-  if (!isDeterministicCommand(prompt) && isBacklogQuestion(prompt, teamKeyOf(deps)))
+  if (
+    !isDeterministicCommand(prompt) &&
+    isBacklogQuestion(prompt, teamKeyOf(deps, event.channelId))
+  )
     return answerBacklog(deps, event, threadTs, prompt)
   const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
   if (result === SANDBOX && deps.sandbox)
@@ -991,7 +997,7 @@ async function runSandbox(
         },
         {
           channelId: event.channelId,
-          repo: config.channel.repo,
+          repo: boundRepo(config, event.channelId) ?? '',
           prompt,
           ...(proposeMemory ? { proposeMemory } : {}),
         },

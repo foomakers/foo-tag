@@ -17,6 +17,21 @@ const admissionBytes = z
   .union([z.number(), z.string().trim().min(1)])
   .pipe(z.coerce.number<string | number>().int().nonnegative())
 
+const channelBindingSchema = z.object({
+  channelId: z.string().min(1),
+  repo: z.string().min(1),
+  allowlist: seedIds,
+  admins: seedIds,
+  /** Issue tracker of this binding's repository; unset falls back to the global `tracker`. */
+  tracker: z.enum(['github', 'linear']).optional(),
+})
+export type ChannelBinding = z.infer<typeof channelBindingSchema>
+
+const usesLinear = (c: {
+  tracker?: string | undefined
+  channels: ReadonlyArray<{ tracker?: string | undefined }>
+}) => c.tracker === 'linear' || c.channels.some(b => b.tracker === 'linear')
+
 export const configSchema = z
   .object({
     slack: z.object({
@@ -32,26 +47,26 @@ export const configSchema = z
       apiKey: z.string().min(1),
       model: z.string().min(1),
     }),
-    /** The single channel bound to its repository for this story. */
-    channel: z.object({
-      channelId: z.string().min(1),
-      repo: z.string().min(1),
-      allowlist: seedIds,
-      admins: seedIds,
-    }),
+    /** Channel↔repository bindings: each channel serves exactly one repository. Zero ⇒ acts nowhere. */
+    channels: z
+      .array(channelBindingSchema)
+      .default([])
+      .superRefine((bindings, ctx) => {
+        const seen = new Set<string>()
+        bindings.forEach(({ channelId }, index) => {
+          if (seen.has(channelId))
+            ctx.addIssue({
+              code: 'custom',
+              path: [index, 'channelId'],
+              message: `duplicate binding for channel ${channelId}`,
+            })
+          seen.add(channelId)
+        })
+      }),
     /** GitHub PM-tool access; the token stays in the service environment. */
     github: z.object({
       token: z.string().min(1).optional(),
     }),
-    /** Issue tracker of the bound repository; unset means GitHub. */
-    tracker: z.enum(['github', 'linear']).optional(),
-    /** Linear read access; the token stays in the service environment. */
-    linear: z
-      .object({
-        token: z.string().min(1).optional(),
-        teamKey: z.string().min(1).optional(),
-      })
-      .optional(),
     dbPath: z.string().min(1),
     /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
     admission: z
@@ -62,12 +77,21 @@ export const configSchema = z
       .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
     /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
     commandAllowlist: z.array(z.string()).default([]),
+    /** Issue tracker of the bound repositories; unset means GitHub. */
+    tracker: z.enum(['github', 'linear']).optional(),
+    /** Linear read access; the token stays in the service environment. */
+    linear: z
+      .object({
+        token: z.string().min(1).optional(),
+        teamKey: z.string().min(1).optional(),
+      })
+      .optional(),
   })
-  .refine(config => config.tracker !== 'linear' || config.linear?.teamKey !== undefined, {
+  .refine(config => !usesLinear(config) || config.linear?.teamKey !== undefined, {
     message: 'LINEAR_TEAM_KEY is required when the tracker is linear',
     path: ['linear', 'teamKey'],
   })
-  .refine(config => config.tracker !== 'linear' || config.linear?.token !== undefined, {
+  .refine(config => !usesLinear(config) || config.linear?.token !== undefined, {
     message: 'LINEAR_API_TOKEN is required when the tracker is linear',
     path: ['linear', 'token'],
   })
@@ -97,6 +121,7 @@ const ENV_KEYS = {
   botName: 'SLACK_BOT_NAME',
   anthropicApiKey: 'ANTHROPIC_API_KEY',
   anthropicModel: 'ANTHROPIC_MODEL',
+  channels: 'LEARNN_TAG_CHANNELS',
   channelId: 'LEARNN_TAG_CHANNEL_ID',
   repo: 'LEARNN_TAG_REPO',
   allowlist: 'LEARNN_TAG_ALLOWLIST',
@@ -125,6 +150,35 @@ function splitIds(value: string | undefined): string[] | undefined {
 }
 
 /**
+ * Bindings come from `LEARNN_TAG_CHANNELS` (a JSON array of bindings); without it the
+ * legacy single-binding variables define at most one. Bad JSON fails with a clear message.
+ */
+function loadBindings(env: NodeJS.ProcessEnv): unknown[] {
+  const raw = env[ENV_KEYS.channels]?.trim()
+  if (raw) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw new Error(`${ENV_KEYS.channels} must be a JSON array of channel bindings`)
+    }
+    if (!Array.isArray(parsed))
+      throw new Error(`${ENV_KEYS.channels} must be a JSON array of channel bindings`)
+    return parsed
+  }
+  const legacy = [ENV_KEYS.channelId, ENV_KEYS.repo].some(key => env[key] !== undefined)
+  if (!legacy) return []
+  return [
+    {
+      channelId: env[ENV_KEYS.channelId],
+      repo: env[ENV_KEYS.repo],
+      allowlist: splitIds(env[ENV_KEYS.allowlist]),
+      admins: splitIds(env[ENV_KEYS.admins]),
+    },
+  ]
+}
+
+/**
  * Build the config object from an environment map, then validate it with the
  * schema. Invalid or missing values raise a ZodError with a clear path.
  */
@@ -144,12 +198,7 @@ export function loadConfig(
       apiKey: env[ENV_KEYS.anthropicApiKey],
       model: env[ENV_KEYS.anthropicModel],
     },
-    channel: {
-      channelId: env[ENV_KEYS.channelId],
-      repo: env[ENV_KEYS.repo],
-      allowlist: splitIds(env[ENV_KEYS.allowlist]),
-      admins: splitIds(env[ENV_KEYS.admins]),
-    },
+    channels: loadBindings(env),
     github: {
       token: env[ENV_KEYS.githubToken],
     },

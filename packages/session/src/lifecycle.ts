@@ -147,7 +147,9 @@ export async function archiveThread(
 }
 
 /** The seams `redo`/`close`/`reopen` need beyond the job store: a verified save and the close button. */
-export interface LifecycleDeps extends SaveDeps {
+export interface LifecycleDeps {
+  /** Verified save of the job's output, read from the provider of the channel that owns it. */
+  save(job: JobState, channelId: string): Promise<SaveResult>
   /** Posts the `close` confirmation button, bound to the job and the requester. */
   confirmClose(input: {
     teamId: string
@@ -214,7 +216,11 @@ async function redoResult(
   text: string,
 ): Promise<LifecycleResult> {
   const result = await redoJob(
-    { save: run.lifecycle.save, stop: () => run.stop(job), start: async () => {} },
+    {
+      save: j => run.lifecycle.save(j, ctx.channelId),
+      stop: () => run.stop(job),
+      start: async () => {},
+    },
     job,
     text,
   )

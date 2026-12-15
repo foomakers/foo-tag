@@ -19,23 +19,30 @@ const logger = createLogger('silent')
  * next one (boundary). Real schema, fakes for Slack publish and Anthropic.
  */
 describe('channel guard contract', () => {
-  function wire(): {
+  function wire(channels?: { channelId: string; repo: string }[]): {
     deliver: (event: SlackMessageEvent) => Promise<void>
     publisher: FakeSlackPublisher
     rawEventCount: () => number
     inputCount: () => number
     authorizationCount: () => number
+    authorized: () => string[]
   } {
     const db = openTestDb()
-    const config = makeTestConfig()
+    const config = makeTestConfig(
+      channels && {
+        channels: channels.map(binding => ({ ...binding, allowlist: [], admins: [] })),
+      },
+    )
     const rawEvents = new SqliteRawEventStore(db)
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
     const backlog = new FakeGitHubBacklogApi()
     let checks = 0
+    const authorized: string[] = []
     const allowlist = {
-      isAllowed: () => {
+      isAllowed: (channelId: string) => {
         checks++
+        authorized.push(channelId)
         return true
       },
     }
@@ -54,6 +61,7 @@ describe('channel guard contract', () => {
         (db.prepare('SELECT COUNT(*) AS n FROM raw_events').get() as { n: number }).n,
       inputCount: () => inputs.count(),
       authorizationCount: () => checks,
+      authorized: () => authorized,
     }
   }
 
@@ -95,5 +103,29 @@ describe('channel guard contract', () => {
       { channelId: 'C_LEARNN_TAG', threadTs: '9.2', text: 'the answer' },
     ])
     expect(rawEventCount()).toBe(2)
+  })
+
+  it('serves two bound channels independently and ignores a third (N bindings)', async () => {
+    const { deliver, publisher, inputCount, rawEventCount, authorized } = wire([
+      { channelId: 'C1', repo: 'o/a' },
+      { channelId: 'C2', repo: 'o/b' },
+    ])
+    await deliver(makeMentionEvent({ channelId: 'C1', eventId: 'E1', ts: '1.1' }))
+    await deliver(makeMentionEvent({ channelId: 'C2', eventId: 'E2', ts: '2.1' }))
+    await deliver(makeMentionEvent({ channelId: 'C3', eventId: 'E3', ts: '3.1' }))
+    expect(publisher.replies).toEqual([
+      { channelId: 'C1', threadTs: '1.1', text: 'the answer' },
+      { channelId: 'C2', threadTs: '2.1', text: 'the answer' },
+    ])
+    expect(inputCount()).toBe(2)
+    // AC-3: the unbound mention is persisted raw; AC-4: authorization never crosses channels.
+    expect(rawEventCount()).toBe(3)
+    expect(authorized()).toEqual(['C1', 'C2'])
+  })
+
+  it('zero bindings acts in no channel', async () => {
+    const { deliver, publisher } = wire([])
+    await deliver(makeMentionEvent({ ts: '5.1' }))
+    expect(publisher.replies).toEqual([])
   })
 })
