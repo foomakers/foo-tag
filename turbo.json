@@ -29,6 +29,7 @@
       "cache": false
     },
     "@learnn/website#build": {
+      "env": ["NEXT_PUBLIC_SITE_URL"],
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$"],
       "outputs": [".next/**", "!.next/cache/**", "out/**"]

@@ -75,8 +75,11 @@ fi
 if [ "$DRY_RUN" = true ]; then
   echo "[DRY RUN] Would build and deploy apps/website/out"
   echo "[DRY RUN] Command: wrangler pages deploy out --project-name $CF_PAGES_PROJECT --branch $BRANCH"
-  echo "[DRY RUN] Production URL: https://learnn-tag.pages.dev (placeholder)"
   exit 0
+fi
+
+if [ "$PROD" = false ]; then
+  export NEXT_PUBLIC_SITE_URL="${NEXT_PUBLIC_SITE_URL:-https://${CF_PAGES_PROJECT}.pages.dev}"
 fi
 
 echo "Building..."

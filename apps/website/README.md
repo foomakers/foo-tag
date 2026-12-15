@@ -32,8 +32,9 @@ Deploy workflows are gated: until step 4 they skip and CI stays green.
    - `CLOUDFLARE_ACCOUNT_ID`: the account id
 4. Add repository variables (same page → Variables): `CF_PAGES_PROJECT` = the project name, then
    `WEBSITE_DEPLOY_ENABLED` = `true`.
-5. Optional: attach a custom domain. The canonical URL defaults to `https://learnn-tag.pages.dev`;
-   set `NEXT_PUBLIC_SITE_URL` at build time for another one.
+5. Attach `tag.foomakers.com` to the Pages project. The canonical URL defaults to
+   `https://tag.foomakers.com`. Preview builds use the Pages domain. Set `NEXT_PUBLIC_SITE_URL`
+   at build time to override either URL.
 
 Then:
 
