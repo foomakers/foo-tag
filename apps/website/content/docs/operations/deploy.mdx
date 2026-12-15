@@ -3,7 +3,7 @@ title: Deploy and recovery
 description: Release, deploy and roll back on a single host; replicate and restore the database.
 ---
 
-POC delivery is manual, from `main`, to one host. Tooling lives in `tools/delivery`.
+POC delivery is manual, from `main`, to one host. Tooling lives in `tools/delivery`. The service runs on that host as a plain Node process; there is no service image. New install? Start with [Setup from scratch](/docs/getting-started/setup); every key is in the [configuration reference](/docs/operations/configuration).
 
 ## Prepare the host
 
@@ -12,7 +12,7 @@ POC delivery is manual, from `main`, to one host. Tooling lives in `tools/delive
 3. S3-compatible storage (MinIO locally) for database replication and job output.
 4. Litestream 0.5.8 or later for SQLite replication.
 5. A git-ignored `.env` with every key (Slack, tracker, GitHub App, model provider, storage). It is **never committed, never bundled, never mounted into a container**.
-6. Choose the sandbox provider: `SANDBOX_PROVIDER=managed-agents` (with the credential-proxy tunnel) or `docker-pi` (with `PI_IMAGE` and the model-proxy socket).
+6. Choose the sandbox provider: [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) or [Docker](/docs/operations/sandbox-docker) (`docker-pi`, with `PI_IMAGE` and the model-proxy socket).
 7. Seed channel access (admins, allowlist) before the first start: a channel with no grants refuses everything.
 
 ## Release
@@ -32,7 +32,7 @@ git checkout vX.Y.Z
 pnpm deploy
 ```
 
-Preflight is fail-closed (dirty tree, untagged commit, missing provider prerequisite), then a host build, then a restart. Confirm the bot answers from the new build.
+Set `LEARNN_START_CMD` and `LEARNN_STOP_CMD` to your process manager first: the defaults call package scripts the service does not define. Preflight is fail-closed (dirty tree, untagged commit, missing provider prerequisite), then a host build, then a restart. Confirm the bot answers from the new build.
 
 ## Roll back
 

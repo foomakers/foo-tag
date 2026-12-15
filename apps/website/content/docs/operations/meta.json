@@ -1,5 +1,12 @@
 {
   "title": "Operations",
-  "pages": ["deploy", "onboarding", "budgets"],
+  "pages": [
+    "deploy",
+    "onboarding",
+    "configuration",
+    "sandbox-docker",
+    "sandbox-managed-agents",
+    "budgets"
+  ],
   "defaultOpen": true
 }

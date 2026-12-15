@@ -1,0 +1,84 @@
+---
+title: 'Sandbox Docker'
+description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo host.'
+sourceRevision: 09d19b5333b7
+---
+
+Con `SANDBOX_PROVIDER=docker-pi` ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
+
+## Requisiti
+
+- Docker Engine (o OrbStack, Docker Desktop) attivo sullo stesso host del servizio, e `git` per il clone del repository.
+- Un'immagine con `pi@1.4.0` nel PATH (sotto).
+- Un socket Unix sull'host per il model proxy, indicato da `PI_MODEL_PROXY_SOCKET`.
+- `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL`: la chiave resta nel servizio; il container non la vede mai.
+
+## Passi
+
+**1. Costruisci l'immagine.**
+
+```sh
+docker build -t learnn-pi:1.4.0 - <<'DOCKERFILE'
+FROM node:24.15.0-bookworm-slim AS pi
+RUN npm install -g @earendil-works/pi-coding-agent@1.4.0 --no-audit --no-fund && npm cache clean --force
+FROM scratch
+COPY --from=pi / /
+DOCKERFILE
+docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.0 pi --version
+```
+
+**2. Configura il `.env` dell'host.**
+
+```dotenv
+SANDBOX_PROVIDER=docker-pi
+PI_IMAGE=learnn-pi:1.4.0
+PI_MODEL_PROXY_SOCKET=/run/learnn/model-proxy.sock
+```
+
+`PI_IMAGE` deve essere un riferimento a immagine senza spazi; `PI_MODEL_PROXY_SOCKET` un percorso assoluto a un socket **esistente**, non `docker.sock`. Il servizio valida entrambi all'avvio e rifiuta la rotta Docker altrimenti. Per canale usa `SANDBOX_CHANNEL_PROVIDERS`.
+
+**3. Avvia prima il model proxy, poi il servizio.**
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+Ogni job riceve anche un proprio socket privato del modello e una capability a scadenza legata a job, run e generazione. Il servizio autorizza ogni richiesta, applica la allowlist dei modelli e i [budget](/docs/operations/budgets), poi chiama Anthropic.
+
+## Cosa riceve il container
+
+Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le capability rimosse, `no-new-privileges`, 1 GiB di memoria, 256 processi, il clone del repository e i socket dei proxy. Nessuna chiave API, nessun `.env`, nessun socket Docker. Il profilo è verificato alla creazione del container: un container che si discosta è rifiutato.
+
+## Verifica che funzioni
+
+1. `agent init`: la riga `sandbox` dice `provider docker-pi`. Controlla solo la configurazione, non Docker.
+2. `docker info` risponde e il comando `pi --version` sopra stampa `1.4.0`.
+3. Facoltativo, con le dipendenze installate: il test di contratto esegue pi reale contro un modello simulato tramite il socket del proxy.
+
+   ```sh
+   workspace=$(mktemp -d); chmod 755 "$workspace"
+   PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 PI_WORKSPACE="$workspace" PI_SOCKET_ROOT=/tmp \
+     pnpm --filter @learnn/execution test real-pi.contract.test.ts
+   ```
+
+4. In Slack: `@LearnnTag run <skill>: <richiesta>` avvia un container (lo vedi con `docker ps`) e pubblica l'avanzamento nel thread. `agent status` mostra l'esecuzione attiva.
+
+## Problemi comuni
+
+| Sintomo | Causa e rimedio |
+| --- | --- |
+| Il servizio non parte e cita `PI_IMAGE` | Vuota, con spazi o che inizia con `-`. Usa un riferimento a immagine semplice. |
+| L'avvio fallisce citando `PI_MODEL_PROXY_SOCKET` | Non assoluto, mancante, non è un socket, contiene `:` o punta a `docker.sock`. Avvia prima il proxy. |
+| Job rifiutato con messaggio sulle risorse | Disco o memoria liberi sotto `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, oppure 4 esecuzioni attive (il job si accoda). |
+| `unsafe-spec` o rifiuto dell'isolamento | La specifica del container non ha superato il profilo di isolamento (immagine, percorsi dei socket). Ricontrolla le due chiavi. Se entrambe sono valide, trattalo come bug e segnalalo. |
+| `checkpoint_failed` | `S3_*` mancanti o bucket inesistente. Vedi [configurazione](/docs/operations/configuration). |
+| Generazione bloccata | Tariffa mancante o limite di budget raggiunto: `agent budget show`. |
+| Rifiuto pre-deploy | Docker non è attivo: lo controlla `pnpm deploy`. |
+
+## Limiti
+
+- Singolo host: il demone Docker e il servizio lo condividono.
+- Il clone è letto a un commit fisso; le skill vengono dal repository.
+- Solo il contratto di isolamento e di pi è coperto dal test di contratto opzionale; rieseguilo quando cambi immagine o versione di pi.
+
+Confronta con [Managed Agents](/docs/operations/sandbox-managed-agents).

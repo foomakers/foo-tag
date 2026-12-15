@@ -1,0 +1,141 @@
+---
+title: Setup from scratch
+description: End-to-end checklist to run LearnnTag on one host, with Docker or Claude Managed Agents.
+---
+
+The service is a Node process that runs **on your host**. There is no Dockerfile or image for the service. Docker is only used by the `docker-pi` provider, for the per-job sandbox containers. Every key is listed in the [configuration reference](/docs/operations/configuration).
+
+## 1. Prerequisites
+
+- Node ≥ 22.19 and pnpm 12.15 (`corepack enable`), and `git` on the host.
+- A Slack workspace where you can install an app.
+- A GitHub repository to bind, and a way to read it (see step 3).
+- An Anthropic API key.
+- For `docker-pi`: Docker or OrbStack. For `managed-agents`: an Anthropic account with Managed Agents access.
+- Optional but recommended: S3-compatible storage (MinIO locally) and Litestream ≥ 0.5.8. Without the four `S3_*` keys every skill run fails its archive step and is never reported done.
+
+Pick the sandbox now ([Docker](/docs/operations/sandbox-docker) or [Managed Agents](/docs/operations/sandbox-managed-agents)); steps 2 to 8 are the same for both.
+
+## 2. Create the Slack app
+
+The repository ships no manifest. This one is derived from the Slack calls the code makes. Create the app from it (api.slack.com/apps, **From a manifest**):
+
+```yaml
+display_information:
+  name: LearnnTag
+features:
+  bot_user:
+    display_name: LearnnTag
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - channels:history
+      - groups:history
+      - chat:write
+      - reactions:write
+      - files:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.channels
+      - message.groups
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
+```
+
+Then:
+
+1. **Install to workspace** and copy the **Bot User OAuth Token** (`xoxb-…`) into `SLACK_BOT_TOKEN`.
+2. **Basic Information**: copy the **Signing Secret** into `SLACK_SIGNING_SECRET`; under **App-Level Tokens** create one with scope `connections:write` (`xapp-…`) for `SLACK_APP_TOKEN`.
+3. Copy the bot's member ID (`U…`) into `SLACK_BOT_USER_ID` and its display name into `SLACK_BOT_NAME`.
+4. In the target channel run `/invite @LearnnTag`. Copy the channel ID (`C…`, or `G…` for a private channel).
+
+## 3. GitHub access
+
+Give the service a token that reads the bound repository: contents read-only, issues read-only, selected repositories only. A GitHub App installation token or a fine-grained token both work. Installation tokens expire after about an hour, so on a long-running host prefer a fine-grained token or rotate and restart. Put it in `GITHUB_TOKEN`.
+
+To let refinements write back to GitHub Issues, add `GITHUB_ISSUES_WRITE_TOKEN`: a separate token scoped to that repository. It must differ from every other secret.
+
+## 4. Tracker
+
+The repository declares where results go, in its `.pair/adoption/tech/way-of-working.md` under `## Project Management`:
+
+```md
+- GitHub Issues is adopted for project management
+```
+
+or `- Linear is adopted for project management, team \`KEY\``. Without a declaration the bot asks in the thread. For Linear set `LINEAR_API_TOKEN` and `LINEAR_TEAM_KEY` (and `LINEAR_ISSUES_WRITE_TOKEN` to write issues). See [Onboard a repository](/docs/operations/onboarding).
+
+## 5. Model key
+
+Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` (a fixed model ID). Both are required, even with `managed-agents`: the coordinator uses them.
+
+## 6. Write the `.env`
+
+Copy [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example) to `.env` at the repo root and fill it in. The file is git-ignored and must never be committed, bundled or mounted into a container.
+
+```sh
+cp .env.example .env
+```
+
+Minimum for a first run:
+
+```dotenv
+SLACK_BOT_TOKEN=xoxb-<token>
+SLACK_APP_TOKEN=xapp-<token>
+SLACK_SIGNING_SECRET=replace-me
+SLACK_BOT_USER_ID=<bot member id>
+SLACK_BOT_NAME=LearnnTag
+ANTHROPIC_API_KEY=sk-ant-<key>
+ANTHROPIC_MODEL=replace-with-a-model-id
+DB_PATH=./data/learnn-tag.db
+GITHUB_TOKEN=replace-me
+SANDBOX_PROVIDER=docker-pi   # or managed-agents
+LEARNN_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
+```
+
+Then add the provider block: `PI_IMAGE` and `PI_MODEL_PROXY_SOCKET` for Docker, `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID` for Managed Agents.
+
+## 7. Seed channel access
+
+Access is seeded from the binding, once, at the first start. A channel with no grants refuses everyone. Put at least one admin in `admins` (Slack member IDs, from the profile menu **Copy member ID**). Set `COMMAND_ALLOWLIST` to the people who may use `run`, `stop` and `resume`. Later changes go through `agent allowlist` and `agent admin`.
+
+## 8. Build and check
+
+```bash
+pnpm install
+pnpm build
+alias agent='node --env-file=.env apps/admin-cli/dist/bin.js'
+agent init      # config, slack, binding, connectors, storage, sandbox
+```
+
+Each line reads `PASS name: detail` or `FAIL name: detail`; the exit code is 0 only when all pass. The `storage` row probes `STORAGE_ENDPOINT` (a MinIO health URL), a key separate from `S3_ENDPOINT`. The `sandbox` row only validates `SANDBOX_PROVIDER`.
+
+## 9. First start
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+Expect the log line `learnn-tag service started`. The service opens the SQLite file, migrates it and connects to Slack over Socket Mode (no public URL needed). Keep it running under your process manager (`launchd`, `systemd`). `pnpm deploy` restarts the service through `LEARNN_STOP_CMD` and `LEARNN_START_CMD`: set both to your process manager, see [Deploy and recovery](/docs/operations/deploy).
+
+Once it runs:
+
+```bash
+agent doctor    # adds database and migrations checks
+agent status    # queue, runs, budget, backup age, connectors
+```
+
+## 10. First test message
+
+In the bound channel, as an admin:
+
+1. `@LearnnTag skills`: lists the repository's skills. A reaction appears within seconds, then a thread reply.
+2. `@LearnnTag run <skill>: <request>`: opens a job, starts the sandbox and posts progress in the thread.
+3. Ask someone outside the allowlist to mention the bot: it must be refused with no job created.
+
+Next: [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).
