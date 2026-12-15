@@ -24,3 +24,11 @@ export * from './state/index.js'
 export * from './queue/index.js'
 export * from './resume/index.js'
 export { refinementUpdate, githubIssueProxy, type WrittenIssue } from './github/refinement.js'
+export {
+  assertWriteOperation,
+  classifyWriteError,
+  type ReconcileResult,
+  type WriteConnector,
+  type WriteErrorClass,
+  type WriteRequest,
+} from './write.js'

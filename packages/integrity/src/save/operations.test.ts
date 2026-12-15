@@ -81,8 +81,12 @@ describe('operation lifecycle', () => {
     const id = recordPlanned(db, planned)
     markInFlight(db, id)
     settle(db, id, 'uncertain')
-    expect(transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: 'r' })).toBe(true)
-    expect(transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: 'r2' })).toBe(false)
+    expect(
+      transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: 'r' }),
+    ).toBe(true)
+    expect(
+      transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: 'r2' }),
+    ).toBe(false)
     expect(getOperation(db, id)?.externalRef).toBe('r')
   })
 
