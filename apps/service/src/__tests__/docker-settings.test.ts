@@ -6,9 +6,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { buildCreateArgs, type DockerPiProviderDeps } from '@learnn/execution'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
 import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
 import { startCommands } from '../skills.js'
+
+const dockerDeps = vi.hoisted(() => [] as DockerPiProviderDeps[])
+vi.mock('@learnn/execution', async importOriginal => {
+  const actual = await importOriginal<typeof import('@learnn/execution')>()
+  return {
+    ...actual,
+    createDockerPiFactory: (deps: DockerPiProviderDeps) => {
+      dockerDeps.push(deps)
+      return actual.createDockerPiFactory(deps)
+    },
+  }
+})
 
 const config = makeTestConfig({ github: {} })
 let dir: string
@@ -96,4 +109,28 @@ it('r2-7 requires no Docker settings for a managed channel', async () => {
   vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent_test')
   vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env_test')
   await expect(start()).resolves.toBe(true)
+})
+
+it('builds a Docker spec with one credential and one leased model socket', async () => {
+  const socket = join(dir, 'proxy.sock')
+  const server = createServer().listen(socket)
+  try {
+    await once(server, 'listening')
+    vi.stubEnv('PI_MODEL_PROXY_SOCKET', socket)
+    dockerDeps.length = 0
+    await expect(start()).resolves.toBe(true)
+    const deps = dockerDeps.at(-1)!
+    const lease = { hostPath: join(dir, 'lease.sock'), containerPath: '/run/model-proxy.sock' }
+    // Same composition as DockerPiSandboxProvider.startJob.
+    const spec = {
+      image: deps.image,
+      workspaceDir: dir,
+      sockets: [...deps.sockets, lease],
+      command: ['pi'],
+    }
+    expect(() => buildCreateArgs(spec)).not.toThrow()
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
 })
