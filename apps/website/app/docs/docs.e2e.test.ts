@@ -21,6 +21,37 @@ test('the sidebar button fits on narrow screens', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Security model', exact: true })).toBeVisible()
 })
 
+// Header controls never overlap the page content (breadcrumb/title) nor overflow, at any width.
+for (const width of [375, 768, 1280]) {
+  test(`header controls do not overlap content at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/it/docs/operations/deploy')
+    await page.evaluate(() => document.fonts.ready)
+    const boxes = await page.evaluate(() => {
+      const shown = (sel: string) =>
+        [...document.querySelectorAll(sel)]
+          .map(el => el.getBoundingClientRect())
+          .filter(r => r.width > 0 && r.height > 0)
+          .map(r => r.toJSON())
+      return {
+        controls: shown('button[aria-label="Toggle theme"], details:has([data-language-flag])'),
+        content: shown('article h1, article nav, article nav a'),
+        overflow: document.documentElement.scrollWidth > innerWidth,
+      }
+    })
+    expect(boxes.controls).toHaveLength(2)
+    expect(boxes.content.length).toBeGreaterThan(0)
+    expect(boxes.overflow).toBe(false)
+    for (const c of boxes.controls)
+      for (const t of boxes.content) {
+        const apart =
+          c.right <= t.left || t.right <= c.left || c.bottom <= t.top || t.bottom <= c.top
+        expect(apart, `${JSON.stringify(c)} overlaps ${JSON.stringify(t)}`).toBe(true)
+      }
+    await page.screenshot({ path: `test-results/docs-header-${width}.png` })
+  })
+}
+
 test('sidebar navigates between pages', async ({ page }) => {
   await page.goto('/docs')
   const sidebar = page.getByRole('complementary')
