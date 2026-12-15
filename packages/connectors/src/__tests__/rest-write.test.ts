@@ -45,21 +45,19 @@ describe('RestGitHubWriteApi', () => {
   })
 
   it('finds an issue or a comment by marker, skipping pull requests', async () => {
-    const { fetch, calls } = fakeFetch(c =>
-      c.url.endsWith('/user')
-        ? { json: { login: 'bot' } }
-        : c.url.includes('/comments')
-          ? { json: [{ body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/7#c' }] }
-          : {
-              json: [
-                {
-                  body: 'x <!-- k -->',
-                  html_url: 'https://github.com/o/r/pull/9',
-                  pull_request: {},
-                },
-                { body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/8' },
-              ],
-            },
+    const { fetch } = fakeFetch(c =>
+      c.url.includes('/comments')
+        ? { json: [{ body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/7#c' }] }
+        : {
+            json: [
+              {
+                body: 'x <!-- k -->',
+                html_url: 'https://github.com/o/r/pull/9',
+                pull_request: {},
+              },
+              { body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/8' },
+            ],
+          },
     )
     const api = new RestGitHubWriteApi({ token: 't', fetch })
     expect(await api.findByMarker('o/r', '<!-- k -->', {})).toBe('https://github.com/o/r/issues/8')
@@ -67,7 +65,6 @@ describe('RestGitHubWriteApi', () => {
       'https://github.com/o/r/issues/7#c',
     )
     expect(await api.findByMarker('o/r', '<!-- other -->', {})).toBeUndefined()
-    expect(calls[1]?.url).toContain('creator=bot')
   })
 
   it('paginates the marker lookup past the first 100 items', async () => {
@@ -90,16 +87,21 @@ describe('RestGitHubWriteApi', () => {
     await expect(api.findByMarker('o/r', '<!-- k -->', { issueNumber: 7 })).rejects.toThrow()
   })
 
-  it('create lookup is bounded to the token user so a big repo never truncates', async () => {
-    const filler = Array.from({ length: 100 }, () => ({ body: 'x', html_url: 'u' }))
+  it('create lookup never calls GET /user (installation tokens get 403)', async () => {
     const { fetch, calls } = fakeFetch(c =>
-      c.url.endsWith('/user')
-        ? { json: { login: 'bot' } }
-        : { json: c.url.includes('creator=bot') ? [] : filler },
+      c.url.endsWith('/user') ? { status: 403, json: {} } : { json: [] },
     )
     const api = new RestGitHubWriteApi({ token: 't', fetch })
     expect(await api.findByMarker('o/r', '<!-- k -->', {})).toBeUndefined()
-    expect(calls.length).toBeLessThanOrEqual(2)
+    expect(calls.some(c => c.url.endsWith('/user'))).toBe(false)
+    expect(calls[0]?.url).not.toContain('creator=')
+  })
+
+  it('create lookup is bounded to the configured creator login', async () => {
+    const { fetch, calls } = fakeFetch(() => ({ json: [] }))
+    const api = new RestGitHubWriteApi({ token: 't', fetch, creator: 'my-app[bot]' })
+    expect(await api.findByMarker('o/r', '<!-- k -->', {})).toBeUndefined()
+    expect(calls[0]?.url).toContain('creator=my-app%5Bbot%5D')
   })
 
   it('throws with the HTTP status so the connector can classify it', async () => {
