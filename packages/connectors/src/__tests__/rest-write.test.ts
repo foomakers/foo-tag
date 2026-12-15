@@ -84,6 +84,18 @@ describe('RestGitHubWriteApi', () => {
     await expect(api.findByMarker('o/r', '<!-- k -->', { issueNumber: 7 })).rejects.toThrow()
   })
 
+  it('create lookup is bounded to the token user so a big repo never truncates', async () => {
+    const filler = Array.from({ length: 100 }, () => ({ body: 'x', html_url: 'u' }))
+    const { fetch, calls } = fakeFetch(c =>
+      c.url.endsWith('/user')
+        ? { json: { login: 'bot' } }
+        : { json: c.url.includes('creator=bot') ? [] : filler },
+    )
+    const api = new RestGitHubWriteApi({ token: 't', fetch })
+    expect(await api.findByMarker('o/r', '<!-- k -->', {})).toBeUndefined()
+    expect(calls.length).toBeLessThanOrEqual(2)
+  })
+
   it('throws with the HTTP status so the connector can classify it', async () => {
     const { fetch } = fakeFetch(() => ({ status: 422, json: {} }))
     const api = new RestGitHubWriteApi({ token: 't', fetch })
