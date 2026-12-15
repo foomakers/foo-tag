@@ -113,7 +113,7 @@ for (const mode of ['light', 'dark'] as const) {
     const items = page.getByRole('button').filter({ hasText: /\w/ })
     await expect(items).toHaveText(['English', 'Italiano', 'Deutsch', 'Español', 'Français'])
     await expect(page.locator('[data-language-flag]')).toHaveCount(5)
-    await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: 'English', exact: true })).toHaveAttribute(
       'aria-current',
       'true',
     )
