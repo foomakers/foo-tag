@@ -1,6 +1,7 @@
 import { Logo } from '@learnn/brand'
 import { ThemeToggle } from 'fumadocs-ui/components/layout/theme-toggle'
 import type { DocsLayoutProps } from 'fumadocs-ui/layouts/docs'
+import { LanguageSelector } from './language-selector'
 
 export const GITHUB_URL = 'https://github.com/learnn-com/learnn-tag'
 
@@ -14,6 +15,7 @@ export const docsLayoutOptions: Pick<DocsLayoutProps, 'nav' | 'disableThemeSwitc
         <a href={GITHUB_URL} className='text-fd-muted-foreground hover:text-fd-foreground'>
           GitHub
         </a>
+        <LanguageSelector />
         <ThemeToggle aria-label='Toggle theme' />
       </div>
     ),

@@ -11,11 +11,9 @@ import {
   type Language,
 } from './locales'
 
-const flags = { en: '🇬🇧', it: '🇮🇹', es: '🇪🇸', de: '🇩🇪', fr: '🇫🇷' }
-
 const options: readonly LanguageOption<Language>[] = languages.map(code => ({
   code,
-  flag: flags[code],
+  flag: code,
   label: languageNames[code],
 }))
 
@@ -27,6 +25,7 @@ export function LanguageSelector() {
 
   return (
     <LanguageSelect
+      className='ms-auto'
       options={options}
       value={language}
       label={language === 'en' ? 'Language' : interfaceCopy[language].chooseLanguage}

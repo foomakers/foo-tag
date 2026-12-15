@@ -30,29 +30,30 @@ test('mobile landing controls support keyboard focus and language switching', as
   const github = header.getByRole('link', { name: 'GitHub' })
   await expect(github).toHaveAttribute('href', 'https://github.com/learnn-com/learnn-tag')
   await expect(github.locator('svg')).toBeInViewport({ ratio: 1 })
-  const select = header.getByRole('combobox', { name: 'Langue' })
-  await expect(select).toBeInViewport({ ratio: 1 })
-  await expect(select.getByRole('option')).toHaveText([
-    '🇬🇧 English',
-    '🇮🇹 Italiano',
-    '🇪🇸 Español',
-    '🇩🇪 Deutsch',
-    '🇫🇷 Français',
-  ])
-  await expect(select.locator('option:checked')).toHaveText('🇫🇷 Français')
-  await page.keyboard.press('Tab')
-  await expect(select).toBeFocused()
+  const trigger = header.getByRole('button', { name: 'Langue: Français' })
+  await expect(trigger).toBeInViewport({ ratio: 1 })
   await page.keyboard.press('Tab')
   await expect(github).toBeFocused()
-  await select.selectOption('en')
+  await page.keyboard.press('Tab')
+  await expect(trigger).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(header.getByRole('button').filter({ hasText: /\w/ })).toHaveText([
+    'English',
+    'Italiano',
+    'Español',
+    'Deutsch',
+    'Français',
+  ])
+  await header.getByRole('button', { name: 'English' }).click()
   await expect(page).toHaveURL('/')
-  await expect(header.getByRole('combobox', { name: 'Language' })).toHaveValue('en')
+  await expect(header.getByRole('button', { name: 'Language: English' })).toBeVisible()
 })
 
 test('keeps the docs route when switching languages', async ({ page }) => {
   const path = '/docs/getting-started/slack?from=home'
   await page.goto(path)
-  await page.getByRole('combobox', { name: 'Language' }).selectOption('it')
+  await page.getByRole('button', { name: 'Language: English' }).click()
+  await page.getByRole('button', { name: 'Italiano' }).click()
   await expect(page).toHaveURL('/it/docs/getting-started/slack/?from=home')
   await expect(page.locator('h1')).toHaveText('Usarlo in Slack')
   await expect(page.locator('html')).toHaveAttribute('lang', 'it')
