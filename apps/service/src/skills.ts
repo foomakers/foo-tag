@@ -69,7 +69,10 @@ function dockerFactory(
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
       }),
-    sockets: [{ hostPath: docker.modelProxySocket, containerPath: '/run/model-proxy.sock' }],
+    // The model socket is the per-job lease above; this fills the credential role.
+    sockets: [
+      { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
+    ],
     settle: archiveOutput(db, objectStoreFromEnv()),
   })
 }

@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo host.'
-sourceRevision: 09d19b5333b7
+sourceRevision: 6d2edbac0ea6
 ---
 
 Con `SANDBOX_PROVIDER=docker-pi` ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
@@ -10,7 +10,7 @@ Con `SANDBOX_PROVIDER=docker-pi` ogni job esegue `pi --mode rpc` nel suo contain
 
 - Docker Engine (o OrbStack, Docker Desktop) attivo sullo stesso host del servizio, e `git` per il clone del repository.
 - Un'immagine con `pi@1.4.0` nel PATH (sotto).
-- Un socket Unix sull'host per il model proxy, indicato da `PI_MODEL_PROXY_SOCKET`.
+- Un socket Unix sull'host per il credential proxy, indicato da `PI_CREDENTIAL_PROXY_SOCKET` e montato in `/run/credential-proxy.sock`. Per Docker non esiste ancora un credential proxy (pi non riceve strumenti aziendali): qualsiasi socket Unix, anche uno che non risponde, soddisfa il profilo di isolamento.
 - `ANTHROPIC_API_KEY` e `ANTHROPIC_MODEL`: la chiave resta nel servizio; il container non la vede mai.
 
 ## Passi
@@ -32,18 +32,19 @@ docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
 PI_IMAGE=learnn-pi:1.4.0
-PI_MODEL_PROXY_SOCKET=/run/learnn/model-proxy.sock
+PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` deve essere un riferimento a immagine senza spazi; `PI_MODEL_PROXY_SOCKET` un percorso assoluto a un socket **esistente**, non `docker.sock`. Il servizio valida entrambi all'avvio e rifiuta la rotta Docker altrimenti. Per canale usa `SANDBOX_CHANNEL_PROVIDERS`.
+`PI_IMAGE` deve essere un riferimento a immagine senza spazi; `PI_CREDENTIAL_PROXY_SOCKET` un percorso assoluto a un socket **esistente**, non `docker.sock`. Il servizio valida entrambi all'avvio e rifiuta la rotta Docker altrimenti. Per canale usa `SANDBOX_CHANNEL_PROVIDERS`.
 
-**3. Avvia prima il model proxy, poi il servizio.**
+**3. Crea il socket delle credenziali, poi avvia il servizio.**
 
 ```bash
+python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
 node --env-file=.env apps/service/dist/main.js
 ```
 
-Ogni job riceve anche un proprio socket privato del modello e una capability a scadenza legata a job, run e generazione. Il servizio autorizza ogni richiesta, applica la allowlist dei modelli e i [budget](/docs/operations/budgets), poi chiama Anthropic.
+Il model proxy è il servizio stesso: ogni job riceve un proprio socket privato del modello in `/run/model-proxy.sock` e una capability a scadenza legata a job, run e generazione. Il servizio autorizza ogni richiesta, applica la allowlist dei modelli e i [budget](/docs/operations/budgets), poi chiama Anthropic.
 
 ## Cosa riceve il container
 
@@ -68,7 +69,7 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
 | Sintomo | Causa e rimedio |
 | --- | --- |
 | Il servizio non parte e cita `PI_IMAGE` | Vuota, con spazi o che inizia con `-`. Usa un riferimento a immagine semplice. |
-| L'avvio fallisce citando `PI_MODEL_PROXY_SOCKET` | Non assoluto, mancante, non è un socket, contiene `:` o punta a `docker.sock`. Avvia prima il proxy. |
+| L'avvio fallisce citando `PI_CREDENTIAL_PROXY_SOCKET` | Non assoluto, mancante, non è un socket, contiene `:` o punta a `docker.sock`. Crea prima il socket. |
 | Job rifiutato con messaggio sulle risorse | Disco o memoria liberi sotto `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, oppure 4 esecuzioni attive (il job si accoda). |
 | `unsafe-spec` o rifiuto dell'isolamento | La specifica del container non ha superato il profilo di isolamento (immagine, percorsi dei socket). Ricontrolla le due chiavi. Se entrambe sono valide, trattalo come bug e segnalalo. |
 | `checkpoint_failed` | `S3_*` mancanti o bucket inesistente. Vedi [configurazione](/docs/operations/configuration). |

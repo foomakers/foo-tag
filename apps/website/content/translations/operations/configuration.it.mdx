@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: b08a6bd2bcc3
+sourceRevision: fe0ee778a670
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -97,7 +97,7 @@ Ogni job è ammesso in base alle risorse: al massimo 4 esecuzioni di skill conco
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |
 | `PI_IMAGE` | sì | Riferimento a un'immagine Docker con `pi@1.4.0` nel PATH. Controllato all'avvio. |
-| `PI_MODEL_PROXY_SOCKET` | sì | Percorso assoluto di un socket Unix esistente sull'host (non `docker.sock`, senza `:`). Montato in sola lettura in `/run/model-proxy.sock`. Controllato all'avvio. |
+| `PI_CREDENTIAL_PROXY_SOCKET` | sì | Percorso assoluto di un socket Unix esistente sull'host (non `docker.sock`, senza `:`). Montato in sola lettura in `/run/credential-proxy.sock`. Controllato all'avvio. Il socket del modello è per job, creato dal servizio. |
 
 Validate solo per i canali il cui provider effettivo è `docker-pi`. Guida: [Sandbox Docker](/docs/operations/sandbox-docker).
 

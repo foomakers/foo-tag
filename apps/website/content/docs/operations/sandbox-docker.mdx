@@ -9,7 +9,7 @@ With `SANDBOX_PROVIDER=docker-pi` each job runs `pi --mode rpc` in its own conta
 
 - Docker Engine (or OrbStack, Docker Desktop) running on the same host as the service, and `git` for the repository clone.
 - A container image with `pi@1.4.0` on its PATH (below).
-- A Unix socket on the host for the model proxy, referenced by `PI_MODEL_PROXY_SOCKET`.
+- A Unix socket on the host for the credential proxy, referenced by `PI_CREDENTIAL_PROXY_SOCKET` and mounted at `/run/credential-proxy.sock`. No Docker credential proxy ships yet (pi gets no company tools): any Unix socket, even one that answers nothing, satisfies the isolation profile.
 - `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`: the key stays in the service; the container never sees it.
 
 ## Steps
@@ -31,18 +31,19 @@ docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
 PI_IMAGE=learnn-pi:1.4.0
-PI_MODEL_PROXY_SOCKET=/run/learnn/model-proxy.sock
+PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` must be an image reference without spaces; `PI_MODEL_PROXY_SOCKET` an absolute path to an **existing** socket, not `docker.sock`. The service validates both at start and refuses to start the Docker route otherwise. Per channel, use `SANDBOX_CHANNEL_PROVIDERS`.
+`PI_IMAGE` must be an image reference without spaces; `PI_CREDENTIAL_PROXY_SOCKET` an absolute path to an **existing** socket, not `docker.sock`. The service validates both at start and refuses to start the Docker route otherwise. Per channel, use `SANDBOX_CHANNEL_PROVIDERS`.
 
-**3. Start the model proxy first, then the service.**
+**3. Create the credential socket, then start the service.**
 
 ```bash
+python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
 node --env-file=.env apps/service/dist/main.js
 ```
 
-Each job also gets its own private model socket and an expiring capability bound to the job, run and generation. The service authorizes every request, applies the model allowlist and the [budgets](/docs/operations/budgets), then calls Anthropic.
+The service is the model proxy: each job gets its own private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, applies the model allowlist and the [budgets](/docs/operations/budgets), then calls Anthropic.
 
 ## What the container gets
 
@@ -67,7 +68,7 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 | Symptom | Cause and fix |
 | --- | --- |
 | Service fails at start naming `PI_IMAGE` | Empty, with spaces or starting with `-`. Use a plain image reference. |
-| Start fails naming `PI_MODEL_PROXY_SOCKET` | Not absolute, missing, not a socket, contains `:` or points at `docker.sock`. Start the proxy first. |
+| Start fails naming `PI_CREDENTIAL_PROXY_SOCKET` | Not absolute, missing, not a socket, contains `:` or points at `docker.sock`. Create the socket first. |
 | Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
 | `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, socket paths). Re-check both keys. If both are valid, treat it as a bug and report it. |
 | `checkpoint_failed` | `S3_*` missing or the bucket does not exist. See [configuration](/docs/operations/configuration). |

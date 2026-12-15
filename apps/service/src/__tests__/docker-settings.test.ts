@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', undefined)
   vi.stubEnv('PI_IMAGE', 'learnn/pi:1.4.0')
-  vi.stubEnv('PI_MODEL_PROXY_SOCKET', undefined)
+  vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', undefined)
 })
 
 afterEach(() => {
@@ -75,15 +75,15 @@ it.each([undefined, ' ', '--bad'])('r2-7 rejects PI_IMAGE %s for Docker', async 
 })
 
 it.each([undefined, ' ', 'relative.sock', '/'])(
-  'r2-7 rejects PI_MODEL_PROXY_SOCKET %s for a Docker override',
+  'r2-7 rejects PI_CREDENTIAL_PROXY_SOCKET %s for a Docker override',
   async value => {
     vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
     vi.stubEnv(
       'SANDBOX_CHANNEL_PROVIDERS',
       JSON.stringify({ [boundChannel(config).channelId]: 'docker-pi' }),
     )
-    vi.stubEnv('PI_MODEL_PROXY_SOCKET', value)
-    await expect(start()).rejects.toThrow('PI_MODEL_PROXY_SOCKET')
+    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', value)
+    await expect(start()).rejects.toThrow('PI_CREDENTIAL_PROXY_SOCKET')
   },
 )
 
@@ -92,7 +92,7 @@ it('r2-7 accepts a host Unix socket and image', async () => {
   const server = createServer().listen(socket)
   try {
     await once(server, 'listening')
-    vi.stubEnv('PI_MODEL_PROXY_SOCKET', socket)
+    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', socket)
     await expect(start()).resolves.toBe(true)
   } finally {
     server.close()
@@ -116,7 +116,7 @@ it('builds a Docker spec with one credential and one leased model socket', async
   const server = createServer().listen(socket)
   try {
     await once(server, 'listening')
-    vi.stubEnv('PI_MODEL_PROXY_SOCKET', socket)
+    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', socket)
     dockerDeps.length = 0
     await expect(start()).resolves.toBe(true)
     const deps = dockerDeps.at(-1)!

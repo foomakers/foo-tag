@@ -1,7 +1,7 @@
 ---
 title: 'Setup da zero'
 description: 'Checklist end to end per far girare LearnnTag su un host, con Docker o Claude Managed Agents.'
-sourceRevision: c0dbb0eb6747
+sourceRevision: 7077d2f7d6cf
 ---
 
 Il servizio è un processo Node che gira **sul tuo host**. Non esiste un Dockerfile né un'immagine del servizio. Docker serve solo al provider `docker-pi`, per i container sandbox dei singoli job. Tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -99,7 +99,7 @@ SANDBOX_PROVIDER=docker-pi   # or managed-agents
 LEARNN_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Poi aggiungi il blocco del provider: `PI_IMAGE` e `PI_MODEL_PROXY_SOCKET` per Docker, `ANTHROPIC_AGENT_ID` e `ANTHROPIC_ENVIRONMENT_ID` per Managed Agents.
+Poi aggiungi il blocco del provider: `PI_IMAGE` e `PI_CREDENTIAL_PROXY_SOCKET` per Docker, `ANTHROPIC_AGENT_ID` e `ANTHROPIC_ENVIRONMENT_ID` per Managed Agents.
 
 ## 7. Inizializza gli accessi al canale
 
