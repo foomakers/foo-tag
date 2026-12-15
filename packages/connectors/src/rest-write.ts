@@ -8,6 +8,8 @@ type Fetch = typeof globalThis.fetch
 const httpError = (status: number | undefined, detail: string): Error =>
   Object.assign(new Error(detail), status === undefined ? {} : { status })
 
+const MAX_PAGES = 20
+
 /** GitHub REST adapter of the write port. Lookups list recent items (no search-index lag). */
 export class RestGitHubWriteApi implements GitHubWriteApi {
   private readonly base: string
@@ -46,12 +48,18 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
     scope: { issueNumber?: number | undefined },
   ): Promise<string | undefined> {
     type Item = { body?: string | null; html_url: string; pull_request?: unknown }
-    const path =
+    const base =
       scope.issueNumber === undefined
-        ? `/repos/${repo}/issues?state=all&sort=created&direction=desc&per_page=100`
-        : `/repos/${repo}/issues/${scope.issueNumber}/comments?per_page=100`
-    const items = await this.call<Item[]>('GET', path)
-    return items.find(i => i.pull_request === undefined && i.body?.includes(marker))?.html_url
+        ? `/repos/${repo}/issues?state=all&sort=created&direction=desc`
+        : `/repos/${repo}/issues/${scope.issueNumber}/comments`
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const items = await this.call<Item[]>('GET', `${base}${base.includes('?') ? '&' : '?'}per_page=100&page=${page}`)
+      const hit = items.find(i => i.pull_request === undefined && i.body?.includes(marker))
+      if (hit) return hit.html_url
+      if (items.length < 100) return undefined
+    }
+    // Never report absence from a truncated lookup: callers treat it as unresolved.
+    throw new Error(`github findByMarker ${repo}: more than ${MAX_PAGES * 100} items`)
   }
 
   async exists(repo: string, url: string): Promise<boolean> {
@@ -70,6 +78,16 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
   }
 }
 
+const SLACK_SERVER_ERRORS = new Set([
+  '',
+  'internal_error',
+  'fatal_error',
+  'service_unavailable',
+  'request_timeout',
+])
+/** Only definitive rejections are 4xx (failed); server-side errors may have landed → uncertain. */
+const slackErrorStatus = (error: string): number =>
+  error === 'ratelimited' ? 429 : SLACK_SERVER_ERRORS.has(error) ? 502 : 400
 const MARKER_EVENT = 'learnn_operation'
 type SlackMessage = { ts: string; metadata?: { event_payload?: { key?: string } } }
 
@@ -89,8 +107,7 @@ export class RestSlackPostApi implements SlackPostApi {
     })
     if (!res.ok) throw httpError(res.status, `slack ${method}: HTTP ${res.status}`)
     const json = (await res.json()) as T & { ok: boolean; error?: string }
-    if (!json.ok)
-      throw httpError(json.error === 'ratelimited' ? 429 : 400, `slack ${method}: ${json.error}`)
+    if (!json.ok) throw httpError(slackErrorStatus(json.error ?? ''), `slack ${method}: ${json.error}`)
     return json
   }
 
