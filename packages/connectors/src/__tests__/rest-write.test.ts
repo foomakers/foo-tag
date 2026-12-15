@@ -104,6 +104,16 @@ describe('RestGitHubWriteApi', () => {
     expect(calls[0]?.url).toContain('creator=my-app%5Bbot%5D')
   })
 
+  it('create lookup with no creator is bounded by since: 21 full pages never reached', async () => {
+    const filler = Array.from({ length: 100 }, () => ({ body: 'x', html_url: 'u' }))
+    const { fetch, calls } = fakeFetch(c => ({ json: c.url.includes('since=') ? [] : filler }))
+    const api = new RestGitHubWriteApi({ token: 't', fetch })
+    const since = '2026-01-01T00:00:00.000Z'
+    expect(await api.findByMarker('o/r', '<!-- k -->', { since })).toBeUndefined()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.url).toContain(`since=${encodeURIComponent(since)}`)
+  })
+
   it('throws with the HTTP status so the connector can classify it', async () => {
     const { fetch } = fakeFetch(() => ({ status: 422, json: {} }))
     const api = new RestGitHubWriteApi({ token: 't', fetch })

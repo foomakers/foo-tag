@@ -50,3 +50,32 @@ describe('connector input validation', () => {
     },
   )
 })
+
+describe('github create lookup bound', () => {
+  it('passes plannedAt (minus skew margin) as since to the marker lookup', async () => {
+    const api = new FakeGitHubWriteApi()
+    const scopes: unknown[] = []
+    const find = api.findByMarker.bind(api)
+    api.findByMarker = async (repo, marker, scope) => {
+      scopes.push(scope)
+      return find(repo, marker)
+    }
+    const input = { repo: 'o/r', title: 't', body: 'b' }
+    const plannedAt = '2026-01-01T00:10:00.000Z'
+    await new GitHubWriteConnector(api).execute({
+      op: 'issue.create',
+      input,
+      idempotencyKey: 'k',
+      plannedAt,
+    })
+    await new GitHubWriteConnector(api).reconcile({
+      op: 'issue.create',
+      input,
+      idempotencyKey: 'k',
+      plannedAt,
+    })
+    const since = '2026-01-01T00:05:00.000Z'
+    expect(scopes).toEqual([{ since }, { since }])
+    expect(api.landed).toHaveLength(1)
+  })
+})

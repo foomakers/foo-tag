@@ -45,6 +45,18 @@ describe('dispatchOperation', () => {
     expect(api.landed[0]?.body).toContain(key)
   })
 
+  it('passes the recorded plannedAt (ISO) to the connector', async () => {
+    const { deps } = rig()
+    let plannedAt: string | undefined
+    const execute = deps.connector.execute.bind(deps.connector)
+    deps.connector.execute = async r => {
+      plannedAt = r.plannedAt
+      return execute(r)
+    }
+    await dispatchOperation(deps, req)
+    expect(plannedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/)
+  })
+
   it('ambiguous error settles uncertain', async () => {
     const { db, api, deps } = rig()
     api.behavior = 'landed-then-timeout'

@@ -20,6 +20,16 @@ function uncertainOp() {
 }
 
 describe('reconcileOperation', () => {
+  it('hands the reconciler the operation plannedAt', async () => {
+    const { db, id } = uncertainOp()
+    let plannedAt: string | undefined
+    await reconcileOperation(db, id, async r => {
+      plannedAt = r.plannedAt
+      return { outcome: 'unresolved' }
+    })
+    expect(plannedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/)
+  })
+
   it('found → succeeded with the external ref', async () => {
     const { db, id } = uncertainOp()
     const r: Reconciler = async () => ({ outcome: 'succeeded', externalRef: 'ref1' })
