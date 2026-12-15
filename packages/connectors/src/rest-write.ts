@@ -13,7 +13,9 @@ const MAX_PAGES = 20
 /** GitHub REST adapter of the write port. Lookups list recent items (no search-index lag). */
 export class RestGitHubWriteApi implements GitHubWriteApi {
   private readonly base: string
-  constructor(private readonly opts: { token: string; fetch: Fetch; baseUrl?: string; creator?: string }) {
+  constructor(
+    private readonly opts: { token: string; fetch: Fetch; baseUrl?: string; creator?: string },
+  ) {
     this.base = (opts.baseUrl ?? 'https://api.github.com').replace(/\/+$/, '')
   }
 
@@ -172,13 +174,17 @@ export function writeConnectorsFromEnv(
   const slackToken = env['SLACK_BOT_TOKEN']?.trim()
   const connectors: WriteConnector[] = []
   if (githubToken)
-    connectors.push(new GitHubWriteConnector(new RestGitHubWriteApi({
+    connectors.push(
+      new GitHubWriteConnector(
+        new RestGitHubWriteApi({
           token: githubToken,
           fetch,
           ...(env['GITHUB_CREATOR_LOGIN']?.trim()
             ? { creator: env['GITHUB_CREATOR_LOGIN'].trim() }
             : {}),
-        })))
+        }),
+      ),
+    )
   if (slackToken)
     connectors.push(new SlackPostConnector(new RestSlackPostApi({ token: slackToken, fetch })))
   return type => connectors.find(c => c.operations.includes(type))
