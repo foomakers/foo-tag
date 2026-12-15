@@ -199,6 +199,7 @@ export {
   type DispatchResult,
   type OperationDispatchDeps,
 } from './dispatch/operation-dispatch.js'
+export { reconcileUncertain } from './dispatch/reconcile-uncertain.js'
 export {
   settleWorkspace,
   type WorkspaceSettlement,

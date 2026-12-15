@@ -19,6 +19,8 @@ export {
   type TransitionExtras,
   operationsForRun,
   resolveOperation,
+  uncertainAfterRestart,
+  uncertainRunIds,
   type RunOperations,
 } from './save/operations.js'
 export {

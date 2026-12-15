@@ -17,6 +17,7 @@ import type {
 } from '../sandbox-provider.js'
 import { UnknownJobError } from '../sandbox-provider.js'
 import type { DockerLifecycle, SocketMount } from './docker-lifecycle.js'
+import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
 
 /** Checks the repository out at the service-recorded commit; returns a per-job host dir the provider removes when the job ends. */
@@ -36,6 +37,8 @@ export interface DockerPiProviderDeps {
   readonly sockets: readonly SocketMount[]
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
   readonly stopTimeoutMs?: number
+  /** Saves the job output; the workspace is removed only after a verified save (`settleWorkspace`). */
+  readonly settle?: (jobId: string, output: string) => Promise<{ readonly verified: boolean }>
 }
 
 interface JobState {
@@ -170,7 +173,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
   /** A forced stop and the stream share teardown. Completion releases a scheduler slot. */
   private finish(jobId: string, state: JobState, status: SandboxJobStatus): Promise<SandboxResult> {
-    state.result ??= this.reap(state).then(() => {
+    state.result ??= this.reap(state, () => this.release(jobId, state)).then(() => {
       if (status === 'stopped' || status === 'completed') state.events.push({ type: status, jobId })
       state.events.end()
       return { jobId, status, output: state.outputs.join('') }
@@ -178,7 +181,15 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     return state.result
   }
 
-  private async reap(state: JobState): Promise<void> {
+  /** Without a saver the workspace goes; with one it stays unless the save is verified. */
+  private async release(jobId: string, state: JobState): Promise<void> {
+    const { settle } = this.deps
+    if (!settle) return state.dispose()
+    const save = await settle(jobId, state.outputs.join('')).catch(() => ({ verified: false }))
+    await settleWorkspace(save, state.dispose)
+  }
+
+  private async reap(state: JobState, release = state.dispose): Promise<void> {
     try {
       state.adapter.close()
     } catch {
@@ -187,7 +198,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     try {
       await this.deps.lifecycle.stop(state.containerId)
     } finally {
-      await Promise.all([state.closeLease(), state.dispose()])
+      await Promise.all([state.closeLease(), release()])
     }
   }
 

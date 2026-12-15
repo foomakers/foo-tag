@@ -251,3 +251,29 @@ const toRowStatus = (status: OperationStatus): OperationRow['status'] =>
     : status === 'failed'
       ? 'failed'
       : 'verified'
+
+/** After a restart no write is still running: an `in_flight` row may have landed → `uncertain`. */
+export function uncertainAfterRestart(db: Db): number {
+  const rows = db.prepare(`SELECT id FROM operations WHERE status = 'in_flight'`).all() as {
+    id: number
+  }[]
+  const moved = rows.filter(({ id }) =>
+    transitionOperation(
+      db,
+      id,
+      { from: 'in_flight', to: 'uncertain' },
+      { detail: 'in flight at restart' },
+    ),
+  )
+  return moved.length
+}
+
+/** Runs with a write still `uncertain`, oldest first. */
+export function uncertainRunIds(db: Db): string[] {
+  const rows = db
+    .prepare(
+      `SELECT run_id FROM operations WHERE status = 'uncertain' GROUP BY run_id ORDER BY MIN(id)`,
+    )
+    .all() as { run_id: string }[]
+  return rows.map(r => r.run_id)
+}

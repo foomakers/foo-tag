@@ -30,6 +30,7 @@ import {
   WorkQueue,
   type RepoRef,
   type ConnectorNotice,
+  writeConnectorsFromEnv,
 } from '@learnn/connectors'
 import {
   createSlackApp,
@@ -74,6 +75,7 @@ import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
+import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
@@ -612,6 +614,7 @@ export async function main(
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   const commands = { config, db, publisher: slack.publisher, logger, ...pilot }
+  await bootOperations({ db, connectorFor: writeConnectorsFromEnv(process.env, fetch), logger })
   resolveReady(await startCommands(commands, runtime ?? runtimeFor))
   refs.publisher = slack.publisher
   recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })

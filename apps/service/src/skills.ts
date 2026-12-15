@@ -32,6 +32,7 @@ import {
   type Logger,
 } from '@learnn/shared'
 import type { SlackPublisher } from '@learnn/slack'
+import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 
 export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
@@ -69,6 +70,7 @@ function dockerFactory(
         throw new Error('Cannot prepare the skill workspace')
       }),
     sockets: [{ hostPath: docker.modelProxySocket, containerPath: '/run/model-proxy.sock' }],
+    settle: archiveOutput(db, objectStoreFromEnv()),
   })
 }
 
