@@ -46,14 +46,20 @@ describe('RestGitHubWriteApi', () => {
 
   it('finds an issue or a comment by marker, skipping pull requests', async () => {
     const { fetch, calls } = fakeFetch(c =>
-      c.url.includes('/comments')
-        ? { json: [{ body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/7#c' }] }
-        : {
-            json: [
-              { body: 'x <!-- k -->', html_url: 'https://github.com/o/r/pull/9', pull_request: {} },
-              { body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/8' },
-            ],
-          },
+      c.url.endsWith('/user')
+        ? { json: { login: 'bot' } }
+        : c.url.includes('/comments')
+          ? { json: [{ body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/7#c' }] }
+          : {
+              json: [
+                {
+                  body: 'x <!-- k -->',
+                  html_url: 'https://github.com/o/r/pull/9',
+                  pull_request: {},
+                },
+                { body: 'x <!-- k -->', html_url: 'https://github.com/o/r/issues/8' },
+              ],
+            },
     )
     const api = new RestGitHubWriteApi({ token: 't', fetch })
     expect(await api.findByMarker('o/r', '<!-- k -->', {})).toBe('https://github.com/o/r/issues/8')
@@ -61,7 +67,7 @@ describe('RestGitHubWriteApi', () => {
       'https://github.com/o/r/issues/7#c',
     )
     expect(await api.findByMarker('o/r', '<!-- other -->', {})).toBeUndefined()
-    expect(calls[0]?.url).toContain('state=all')
+    expect(calls[1]?.url).toContain('creator=bot')
   })
 
   it('paginates the marker lookup past the first 100 items', async () => {
