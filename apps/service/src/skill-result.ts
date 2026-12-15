@@ -27,9 +27,21 @@ function noWrite(route?: RefinementRoute): string {
 }
 
 /** Tracker writers to enable: only the one the route selected. */
-function trackersFor(route: RefinementRoute | undefined, linearTeam?: string): SkillTrackers {
+function trackersFor(route: RefinementRoute | undefined): SkillTrackers {
   if (route?.kind !== 'write') return {}
-  return route.tracker === 'github' ? { github: true } : { linear: linearTeam }
+  return route.tracker === 'github' ? { github: true } : { linear: route.team }
+}
+
+async function settleRefinement(
+  write: ReturnType<typeof refinementWriter>,
+  { inv, runId, output }: { inv: SkillRunInvocation; runId: string; output: string },
+  route?: RefinementRoute,
+) {
+  const { summary: proposed, receipt } = await write(inv, runId, output, trackersFor(route))
+  const writes = confirmedWrites(runId, receipt)
+  const proposal = refinementProposal(inv, output) ?? linearRefinementProposal(inv, output)
+  const summary = proposal && !writes.length ? noWrite(route) : (proposed ?? output)
+  return { summary, writes }
 }
 
 /** Bind the writer's confirmation and verified save to the original Slack workspace and thread. */
@@ -38,33 +50,14 @@ export function skillPublication(db: Db, repo: string) {
   runIntegrityMigrations(db)
   runPublishLedgerMigration(db)
   const ledger = new SqlitePublishLedger(db)
-  const settle = async (
-    inv: SkillRunInvocation,
-    runId: string,
-    output: string,
-    route?: RefinementRoute,
-    linearTeam?: string,
-  ) => {
-    const { summary: proposed, receipt } = await write(
-      inv,
-      runId,
-      output,
-      trackersFor(route, linearTeam),
-    )
-    const writes = confirmedWrites(runId, receipt)
-    const proposal = refinementProposal(inv, output) ?? linearRefinementProposal(inv, output)
-    const summary = proposal && !writes.length ? noWrite(route) : (proposed ?? output)
-    return { summary, writes }
-  }
   return (thread: ConversationKey, publisher: SlackPublisher) => ({
     publish: async (
       inv: SkillRunInvocation,
       runId: string,
       output: string,
       route?: RefinementRoute,
-      linearTeam?: string,
     ) => {
-      const { summary, writes } = await settle(inv, runId, output, route, linearTeam)
+      const { summary, writes } = await settleRefinement(write, { inv, runId, output }, route)
       const result = buildFinalResult({ summary, toolsRead: [], writes })
       await publishFinalResult(
         { ...thread, runId, result, files: [] },
@@ -81,9 +74,8 @@ export function skillPublication(db: Db, repo: string) {
       runId: string,
       output: string,
       route: RefinementRoute,
-      linearTeam?: string,
     ) => {
-      const { summary } = await settle(inv, runId, output, route, linearTeam)
+      const { summary } = await settleRefinement(write, { inv, runId, output }, route)
       await publisher.publishInThread({
         channelId: thread.channelId,
         threadTs: thread.threadTs,

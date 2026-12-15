@@ -67,6 +67,7 @@ import {
   type BacklogQuery,
   linearRefinementProposal,
   refinementProposal,
+  type RefinementRoute,
 } from '@learnn/session'
 import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
@@ -414,6 +415,9 @@ function checkedProvider(
   return provider
 }
 
+const withTeam = (route: RefinementRoute, team?: string): RefinementRoute =>
+  route.kind === 'write' && team ? { ...route, team } : route
+
 /** A completed refinement writes through the tracker resolved from the repo declaration, the channel's answer or a thread question. */
 function publishSkillVia(
   load: () => ReturnType<typeof checkoutSkills>,
@@ -441,7 +445,7 @@ function publishSkillVia(
     if (route?.kind === 'hold') {
       trackers.hold(t, r =>
         publishWith()
-          .late(invocation, jobId, output, r, linearTeam)
+          .late(invocation, jobId, output, withTeam(r, linearTeam))
           .catch(e =>
             publisher().publishInThread({
               ...thread,
@@ -450,7 +454,7 @@ function publishSkillVia(
           ),
       )
     }
-    return publishWith().publish(invocation, jobId, output, route, linearTeam)
+    return publishWith().publish(invocation, jobId, output, route && withTeam(route, linearTeam))
   }
 }
 
@@ -582,12 +586,11 @@ export async function main(
   const lifecycle = lifecycleDeps(db, () => hooks.questionActions, jobControl.provider)
   const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
-  resolveReady(
-    await startCommands(
-      { config, db, publisher: slack.publisher, logger, ...pilot },
-      runtime ?? shared,
-    ),
+  const commands = await startCommands(
+    { config, db, publisher: slack.publisher, logger, ...pilot },
+    runtime ?? shared,
   )
+  resolveReady(commands)
   refs.publisher = slack.publisher
   recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   await slack.app.start()

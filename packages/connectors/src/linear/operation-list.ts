@@ -12,6 +12,18 @@ export function assertLinearWriteOperation(op: string): asserts op is LinearWrit
   if (!isLinearWriteOperation(op)) throw new Error(`linear operation not allowed: ${op}`)
 }
 
+/** Top-level field names of a selection-set body. */
+function rootFields(body: string): string[] {
+  const roots: string[] = []
+  let depth = 0
+  for (const m of body.matchAll(/[{}()]|(\w+)\s*(?=[({])/g)) {
+    if (m[0] === '{' || m[0] === '(') depth++
+    else if (m[0] === '}' || m[0] === ')') depth--
+    else if (depth === 0 && m[1]) roots.push(m[1])
+  }
+  return roots
+}
+
 /**
  * Allow-list check on a GraphQL document, before any forward: a document without `mutation` is a
  * query (POST-for-read is still a read); a mutation must select only listed root fields.
@@ -23,13 +35,7 @@ export function assertAllowedGraphql(document: string): void {
     return
   }
   const body = document.slice(document.indexOf('{') + 1)
-  const roots: string[] = []
-  let depth = 0
-  for (const m of body.matchAll(/[{}()]|(\w+)\s*(?=[({])/g)) {
-    if (m[0] === '{' || m[0] === '(') depth++
-    else if (m[0] === '}' || m[0] === ')') depth--
-    else if (depth === 0 && m[1]) roots.push(m[1])
-  }
+  const roots = rootFields(body)
   if (!roots.length) throw new Error('linear operation not allowed: empty mutation')
   for (const root of roots) assertLinearWriteOperation(root)
   if (/\b(?:issueDelete|issueArchive|\w+Delete|\w+Archive)\b/.test(body))

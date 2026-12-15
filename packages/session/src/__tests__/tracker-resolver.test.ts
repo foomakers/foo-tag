@@ -57,13 +57,13 @@ describe('resolveTracker', () => {
 })
 
 describe('routeRefinement', () => {
-  it('github writes, linear unavailable, ask holds', () => {
+  it('declared trackers write, ask holds', () => {
     expect(routeRefinement({ kind: 'declared', tracker: 'github' })).toEqual({
       kind: 'write',
       tracker: 'github',
     })
-    expect(routeRefinement({ kind: 'remembered', tracker: 'linear' })).toMatchObject({
-      kind: 'unavailable',
+    expect(routeRefinement({ kind: 'remembered', tracker: 'linear' })).toEqual({
+      kind: 'write',
       tracker: 'linear',
     })
     expect(routeRefinement({ kind: 'ask' })).toEqual({ kind: 'hold' })

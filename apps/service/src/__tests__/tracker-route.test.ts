@@ -28,10 +28,10 @@ describe('trackerRouting', () => {
     expect(posts).toHaveLength(0)
   })
 
-  it('declared Linear → unavailable', async () => {
+  it('declared Linear → write', async () => {
     const { trackers } = setup()
-    expect(await trackers.route(thread, KB('Linear'))).toMatchObject({
-      kind: 'unavailable',
+    expect(await trackers.route(thread, KB('Linear'))).toEqual({
+      kind: 'write',
       tracker: 'linear',
     })
   })

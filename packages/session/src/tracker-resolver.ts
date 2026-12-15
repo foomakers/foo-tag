@@ -39,7 +39,7 @@ export function rememberTracker(
 }
 
 export type RefinementRoute =
-  | { kind: 'write'; tracker: TrackerId }
+  | { kind: 'write'; tracker: TrackerId; team?: string }
   | { kind: 'hold' }
   | { kind: 'unavailable'; tracker: TrackerId; reason: string }
 
