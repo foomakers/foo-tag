@@ -23,9 +23,15 @@ export function assertAllowedGraphql(document: string): void {
     return
   }
   const body = document.slice(document.indexOf('{') + 1)
-  const roots = [...body.matchAll(/(?:^|[\s{}])(\w+)\s*\(/g)].map(m => m[1]!)
+  const roots: string[] = []
+  let depth = 0
+  for (const m of body.matchAll(/[{}()]|(\w+)\s*(?=[({])/g)) {
+    if (m[0] === '{' || m[0] === '(') depth++
+    else if (m[0] === '}' || m[0] === ')') depth--
+    else if (depth === 0 && m[1]) roots.push(m[1])
+  }
   if (!roots.length) throw new Error('linear operation not allowed: empty mutation')
-  assertLinearWriteOperation(roots[0]!)
+  for (const root of roots) assertLinearWriteOperation(root)
   if (/\b(?:issueDelete|issueArchive|\w+Delete|\w+Archive)\b/.test(body))
     throw new Error('linear operation not allowed: destructive field')
 }
