@@ -46,4 +46,39 @@ describe('runOnce', () => {
     unblockOperation(db, 'k')
     expect(await runOnce(db, 'k', meta, write)).toEqual({ executed: true, value: 1 })
   })
+
+  it('with detail, an operations row exists before the write and is settled after', async () => {
+    const db = freshDb()
+    const rows = () => db.prepare(`SELECT status, detail FROM operations`).all()
+    let during: unknown
+    await runOnce(db, 'k', { ...meta, detail: 'id=abc' }, async () => {
+      during = rows()
+      return 1
+    })
+    expect(during).toEqual([{ status: 'started', detail: 'id=abc' }])
+    expect(rows()).toEqual([{ status: 'verified', detail: 'id=abc' }])
+  })
+
+  it('with detail, a definitely rejected write settles the same row as failed', async () => {
+    const db = freshDb()
+    await expect(
+      runOnce(db, 'k', { ...meta, detail: 'id=abc' }, async () =>
+        Promise.reject(Object.assign(new Error('x'), { status: 422 })),
+      ),
+    ).rejects.toThrow('x')
+    expect(db.prepare(`SELECT status, detail FROM operations`).all()).toEqual([
+      { status: 'failed', detail: 'id=abc' },
+    ])
+  })
+
+  it('with detail, an unknown outcome leaves the row started like its key', async () => {
+    const db = freshDb()
+    await expect(
+      runOnce(db, 'k', { ...meta, detail: 'id=abc' }, async () => Promise.reject(new Error('x'))),
+    ).rejects.toThrow('x')
+    expect(db.prepare(`SELECT status, detail FROM operations`).all()).toEqual([
+      { status: 'started', detail: 'id=abc' },
+    ])
+    expect(db.prepare(`SELECT status FROM operation_keys`).all()).toEqual([{ status: 'started' }])
+  })
 })

@@ -1,15 +1,8 @@
 import type { TrackerId } from '@learnn/shared'
 
-export type TrackerConnector =
-  | { readonly kind: 'available'; readonly tracker: 'github' }
-  | { readonly kind: 'unavailable'; readonly tracker: 'linear'; readonly reason: string }
+export type TrackerConnector = { readonly kind: 'available'; readonly tracker: TrackerId }
 
-/** Linear read/write belongs to epic #8: selected, but reported unavailable. */
+/** Both supported trackers have a write connector. */
 export function connectorFor(tracker: TrackerId): TrackerConnector {
-  switch (tracker) {
-    case 'github':
-      return { kind: 'available', tracker }
-    case 'linear':
-      return { kind: 'unavailable', tracker, reason: 'Linear is not available yet' }
-  }
+  return { kind: 'available', tracker }
 }
