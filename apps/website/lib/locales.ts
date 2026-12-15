@@ -26,7 +26,7 @@ export function localizedPath(language: Language, path: string): string {
   return language === 'en' ? path : '/' + language + (path === '/' ? '' : path)
 }
 
-export const interfaceCopy: Record<LocalizedLanguage, Translations & { fallback: string }> = {
+export const interfaceCopy: Record<LocalizedLanguage, Translations> = {
   it: {
     search: 'Cerca',
     searchNoResult: 'Nessun risultato',
@@ -38,7 +38,6 @@ export const interfaceCopy: Record<LocalizedLanguage, Translations & { fallback:
     previousPage: 'Pagina precedente',
     chooseTheme: 'Tema',
     editOnGithub: 'Modifica su GitHub',
-    fallback: 'Questa pagina è attualmente disponibile in inglese.',
   },
   es: {
     search: 'Buscar',
@@ -51,7 +50,6 @@ export const interfaceCopy: Record<LocalizedLanguage, Translations & { fallback:
     previousPage: 'Página anterior',
     chooseTheme: 'Tema',
     editOnGithub: 'Editar en GitHub',
-    fallback: 'Esta página está disponible actualmente en inglés.',
   },
   de: {
     search: 'Suchen',
@@ -64,7 +62,6 @@ export const interfaceCopy: Record<LocalizedLanguage, Translations & { fallback:
     previousPage: 'Vorherige Seite',
     chooseTheme: 'Design',
     editOnGithub: 'Auf GitHub bearbeiten',
-    fallback: 'Diese Seite ist derzeit auf Englisch verfügbar.',
   },
   fr: {
     search: 'Rechercher',
@@ -77,6 +74,5 @@ export const interfaceCopy: Record<LocalizedLanguage, Translations & { fallback:
     previousPage: 'Page précédente',
     chooseTheme: 'Thème',
     editOnGithub: 'Modifier sur GitHub',
-    fallback: 'Cette page est actuellement disponible en anglais.',
   },
 }

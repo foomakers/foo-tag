@@ -1,0 +1,19 @@
+---
+title: 'Budgets du modèle'
+description: 'Plafonnez la dépense en modèle par run, job et jour via le proxy de modèle.'
+sourceRevision: 7a3c19d95a01
+---
+
+Le service mesure les requêtes du coordinateur et celles de Docker pi qui passent par son proxy de modèle. Un événement Slack est un run du coordinateur ; son fil est le job. Managed Agents exécute sa propre boucle de modèle hors du proxy : le service refuse donc de le démarrer dès qu’une limite est configurée.
+
+Définissez un tarif pour chaque modèle avant de l’utiliser : sans prix, la génération est bloquée. Les montants sont en micro-dollars entiers (un dollar vaut 1 000 000).
+
+```sh
+agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
+agent budget set-limit run 4000000
+agent budget set-limit job 8000000
+agent budget set-limit day 20000000
+agent budget show
+```
+
+Les valeurs sont des exemples. Les limites omises n’ont pas de plafond. Un refus laisse le solde disponible pour une requête plus petite. Le total du jour repart de zéro à minuit Europe/Rome ; les totaux par run et par job persistent.

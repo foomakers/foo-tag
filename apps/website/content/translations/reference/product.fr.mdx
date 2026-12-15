@@ -1,0 +1,31 @@
+---
+title: 'Présentation du produit'
+description: 'Vision, problème, objectifs et périmètre du POC.'
+sourceRevision: f2c59b449712
+---
+
+## Vision
+
+Chaque équipe peut demander, dans Slack, du travail sur un dépôt ou sur les outils de l’entreprise (affinage, analyse, récapitulatifs, plus tard modifications de code) et le voir exécuté en toute sécurité par un agent qui suit les skills du dépôt et de l’entreprise.
+
+## Problème
+
+L’affinage se fait en local et seul : une personne lance un agent avec les skills du dépôt, puis partage le résultat. Les collègues ne peuvent ni rejoindre ni orienter la session, l’installation locale est un frein, donner à un agent les identifiants de l’entreprise n’est pas sûr, et les écritures de l’agent ne laissent aucune piste d’audit.
+
+## Objectifs du POC
+
+1. Livrer en six semaines : cinq de développement, une de pilote.
+2. Faire d’un canal Slack le frontend collaboratif d’un sandbox lié à son dépôt.
+3. Prouver l’isolation, l’intégrité et la reprise : ni secrets ni réseau dans le sandbox, chaque écriture externe enregistrée, restauration sur un hôte vide.
+
+## Mesures de succès
+
+Des jobs pilotes sur plusieurs skills de dépôt, des affinages avec plus d’une personne dans le fil, une part des mentions traitée sans sandbox, zéro clé exposée ou violation d’isolation, un premier retour rapide et une restauration mesurée.
+
+## Dans le périmètre
+
+Un canal par dépôt, mention et triage, un sandbox par job, skills du dépôt, commandes dans le fil, connecteurs Linear et GitHub, gestionnaire de tickets par dépôt, modèle de sécurité, écritures enregistrées et reprise, identité du bot configurable, budgets, sauvegarde et observabilité passive.
+
+## Plus tard
+
+Connecteurs Notion, PostHog et Stripe ; modifications de code et pull requests ; alerting actif.

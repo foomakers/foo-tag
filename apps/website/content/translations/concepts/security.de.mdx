@@ -1,0 +1,30 @@
+---
+title: 'Sicherheitsmodell'
+description: 'Kein Netzwerk und keine Secrets in der Sandbox, Schreibzugriffe werden protokolliert, bevor sie passieren.'
+sourceRevision: b64311b3bc29
+---
+
+Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindliche Anweisungen enthalten, daher verlässt sich das Design nie darauf, dass sich der Agent gut verhält.
+
+## Fail-closed-Sandbox
+
+- Ein Container (oder eine verwaltete Sitzung) pro Job; nur der Dienst spricht mit dem Docker-Daemon.
+- **Kein Netzwerk**: Der Container hat nur Loopback. Direktes TCP schlägt fehl.
+- **Keine Secrets**: API-Schlüssel existieren nur im Dienstprozess. Nichts wird aus der Umgebung des Hosts eingebunden.
+- Ist der Daemon nicht verfügbar oder schlagen die Isolationsprüfungen beim Start fehl, startet kein Job.
+
+## Credential Proxy
+
+Firmen-Tools werden nur über den Credential Proxy erreicht, über einen Unix-Socket, der schreibgeschützt in den Container eingebunden ist. Der Proxy hält die Schlüssel, wendet die Freigaben pro Skill und pro Person an und leitet nur erlaubte Aufrufe weiter. Für Issue-Schreibzugriffe wird nur der Konnektor des aufgelösten Trackers des Repositorys freigegeben.
+
+## Modell-Proxy
+
+Der Agent erreicht das Modell nur über einen zweiten Unix-Socket. Jeder Container bekommt einen eigenen Socket und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst besitzt die Modell-Allowlist, die Authentifizierung und die Budgets.
+
+## Protokollierte Schreibzugriffe
+
+Jeder externe Schreibzugriff wird **vor** dem Aufruf in der Tabelle `operations` protokolliert. Nach einem Absturz wird ein Job, der möglicherweise schon geschrieben hat, als `uncertain` blockiert, bis ein Admin ihn abgleicht; so wird nichts doppelt geschrieben, und keine Eingabe geht unbemerkt verloren.
+
+## Zugriff und Budgets
+
+Kanäle haben Admins und eine Allowlist; ein leerer Kanal lehnt alle ab. Die Modellausgaben sind pro Lauf, Job und Tag über den Modell-Proxy begrenzt. Siehe [Modellbudgets](/docs/operations/budgets).

@@ -1,0 +1,76 @@
+---
+title: 'Sandbox Managed Agents'
+description: 'Ejecuta cada job en una sesión en la nube gestionada por Anthropic, sin infraestructura de sandbox por tu parte.'
+sourceRevision: 125bcd3fae36
+---
+
+Con `SANDBOX_PROVIDER=managed-agents` cada job es una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
+
+## Requisitos
+
+- Una clave de API de Anthropic con acceso a Managed Agents (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`).
+- Un **agente** y un **entorno** de Managed Agents creados en tu cuenta de Anthropic. Copia sus IDs.
+- Para un repositorio privado, un token de lectura limitado al repositorio para la sesión.
+- Internet de salida desde el host hacia `api.anthropic.com` y `github.com`.
+
+## Pasos
+
+**1. Crea el agente y el entorno** en tu cuenta de Anthropic (consola o API) y anota sus IDs.
+
+**2. Configura el `.env` del host.**
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+ANTHROPIC_API_KEY=sk-ant-<key>
+ANTHROPIC_MODEL=replace-with-a-model-id
+ANTHROPIC_AGENT_ID=replace-me
+ANTHROPIC_ENVIRONMENT_ID=replace-me
+# private repositories only; repository-scoped, read-only, distinct from every other secret
+ANTHROPIC_GITHUB_READ_TOKEN=replace-me
+```
+
+Si el token de lectura es igual a otro secreto del servicio, se ignora, de modo que un clon privado falla en lugar de filtrarse.
+
+**3. Arranca el servicio.**
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+Para `pnpm deploy`, la verificación previa también espera que exista el archivo en `CREDENTIAL_PROXY_SOCKET` (el servicio no lo lee).
+
+## Comprueba que funciona
+
+1. `agent init`: la fila `sandbox` dice `provider managed-agents` (solo configuración).
+2. `agent budget show`: no hay ningún límite por ejecución, job ni día (ver Límites).
+3. En Slack: `@LearnnTag run <skill>: <petición>` abre una sesión y muestra su progreso y resultado en el hilo.
+
+## Resolución de problemas
+
+| Síntoma | Causa y solución |
+| --- | --- |
+| `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` o `ANTHROPIC_ENVIRONMENT_ID` está vacío. |
+| Ejecución bloqueada: `Managed Agents cannot enforce the <scope> budget limit` | Hay configurado un límite por ejecución, job o día (`<scope>`). Elimínalo, ver Límites. |
+| El repositorio no está disponible en la sesión | Repositorio privado sin un `ANTHROPIC_GITHUB_READ_TOKEN` válido, o el token es igual a otro secreto. |
+| Proveedor indicado como no disponible en el hilo | Clave o IDs ausentes o incorrectos, o sin acceso a la beta. El servicio sigue activo; las respuestas de solo lectura siguen funcionando. |
+| `checkpoint_failed` | Faltan `S3_*`: el resultado se archiva y se verifica antes de darlo por terminado. |
+| Rechazo previo al despliegue | `CREDENTIAL_PROXY_SOCKET` no existe. |
+
+## Límites
+
+- **Sin control de gasto.** El bucle del modelo se ejecuta fuera del servicio, por lo que los [presupuestos](/docs/operations/budgets) no pueden medirlo. Cualquier límite por ejecución, job o día bloquea todas las ejecuciones de Managed Agents. Sin límites, el gasto remoto no se mide.
+- Solo Claude: sin multimodelo.
+- El sandbox y sus reglas de red son de Anthropic, no tuyos; el servicio no envía ninguna clave de API a la sesión.
+- API beta: la cabecera está fijada, espera cambios.
+
+## Cuál elegir
+
+| | Docker (`docker-pi`) | Managed Agents |
+| --- | --- | --- |
+| Infraestructura | Docker en tu host, imagen, socket del modelo | Nada aparte de los IDs |
+| Presupuestos | Aplicados por ejecución, job y día | No admitidos |
+| Modelos | Cualquiera que el servicio permita | Claude |
+| Red | Ninguna dentro del contenedor | Entorno de Anthropic |
+| Ubicación de los datos | Tu host | Nube de Anthropic |
+
+Elige Docker cuando necesites topes de gasto, un aislamiento que controlas tú o los datos en tu host. Elige Managed Agents para empezar rápido sin infraestructura de sandbox. Puedes combinarlos por canal con `SANDBOX_CHANNEL_PROVIDERS`. Consulta [Sandbox Docker](/docs/operations/sandbox-docker).

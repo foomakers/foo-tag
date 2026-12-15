@@ -1,0 +1,49 @@
+---
+title: 'Lier un dépôt'
+description: 'Liez un canal à un dépôt avec le moindre privilège, puis vérifiez.'
+sourceRevision: ef862be126b8
+---
+
+La liaison est de la configuration : rien dans le code ne nomme un dépôt ou un canal. Première installation ? Faites d’abord [Installation de zéro](/docs/getting-started/setup). Clés : [référence de configuration](/docs/operations/configuration).
+
+## 1. Lier le canal
+
+Ajoutez une entrée au tableau JSON `LEARNN_TAG_CHANNELS` dans le `.env` du service, en conservant les liaisons existantes :
+
+```json
+{
+  "channelId": "<channel id>",
+  "repo": "<org>/<repo>",
+  "tracker": "linear",
+  "admins": ["<member id>"],
+  "allowlist": ["<member id>"]
+}
+```
+
+Définissez `LINEAR_API_TOKEN` et `LINEAR_TEAM_KEY` dès qu’une liaison utilise Linear. Le premier seed non vide initialise un canal une seule fois ; les modifications ultérieures passent par `agent allowlist` et `agent admin`.
+
+## 2. Déclarer le gestionnaire de tickets dans le dépôt
+
+Les écritures d’affinage suivent l’adoption propre au dépôt cible, pas la liaison. Dans le `.pair/adoption/tech/way-of-working.md` du dépôt, sous `## Project Management` :
+
+```md
+- Linear is adopted for project management, team `KEY`
+```
+
+Sans cela, l’agent pose la question dans le fil au lieu de deviner.
+
+## 3. Installer la GitHub App avec le moindre privilège
+
+- Contenu du dépôt : lecture seule.
+- Issues : lecture seule.
+- Aucune autre permission ; dépôts sélectionnés uniquement.
+- Les identifiants restent dans `.env`, jamais dans le sandbox.
+
+## 4. Vérifier
+
+```bash
+agent init     # config, slack, binding, connectors, storage, sandbox
+agent doctor   # config, database, migrations, slack, connectors, storage
+```
+
+Les deux se terminent avec le code 0 quand toutes les lignes sont OK, et nomment sinon la surface en échec. Les deux sont idempotentes.

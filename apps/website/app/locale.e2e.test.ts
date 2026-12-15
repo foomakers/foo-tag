@@ -2,14 +2,12 @@ import { expect, test } from '../playwright/e2e-fixture'
 
 const languages = [
   ['it', 'Usarlo in Slack', 'Modello di sicurezza'],
-  ['es', 'Usarlo en Slack', 'Security model'],
-  ['de', 'In Slack nutzen', 'Security model'],
-  ['fr', 'L’utiliser dans Slack', 'Security model'],
+  ['es', 'Usarlo en Slack', 'Modelo de seguridad'],
+  ['de', 'In Slack nutzen', 'Sicherheitsmodell'],
+  ['fr', 'L’utiliser dans Slack', 'Modèle de sécurité'],
 ] as const
 
-test('all localized routes are exported with translated (or fallback) page titles', async ({
-  request,
-}) => {
+test('all localized routes are exported with translated page titles', async ({ request }) => {
   for (const [locale, slack, security] of languages) {
     for (const [path, title] of [
       ['', 'LearnnTag'],
@@ -51,9 +49,7 @@ test('mobile landing controls support keyboard focus and language switching', as
   await expect(header.getByRole('combobox', { name: 'Language' })).toHaveValue('en')
 })
 
-test('keeps the docs route when switching languages; untranslated pages fall back', async ({
-  page,
-}) => {
+test('keeps the docs route when switching languages', async ({ page }) => {
   const path = '/docs/getting-started/slack?from=home'
   await page.goto(path)
   await page.getByRole('combobox', { name: 'Language' }).selectOption('it')
@@ -61,8 +57,8 @@ test('keeps the docs route when switching languages; untranslated pages fall bac
   await expect(page.locator('h1')).toHaveText('Usarlo in Slack')
   await expect(page.locator('html')).toHaveAttribute('lang', 'it')
   await page.goto('/de/docs/concepts/security')
-  await expect(page.locator('h1')).toHaveText('Security model')
-  await expect(page.getByText('Diese Seite ist derzeit auf Englisch verfügbar.')).toBeVisible()
+  await expect(page.locator('h1')).toHaveText('Sicherheitsmodell')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de')
 })
 
 test('localized search stays in the selected language', async ({ page }) => {

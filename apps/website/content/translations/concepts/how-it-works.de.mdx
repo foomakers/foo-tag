@@ -1,0 +1,32 @@
+---
+title: 'So funktioniert es'
+description: 'Ein Kanal pro Repository, Triage, eine Sandbox pro Job, Skills aus dem Repository.'
+sourceRevision: b427fb66662b
+---
+
+## Ein Kanal pro Repository
+
+Ein Operator bindet jeden Slack-Kanal an genau ein GitHub-Repository. Ein Bot und ein Dienst bedienen viele Kanäle; jede Anbindung ist von den anderen isoliert. Name und Handle des Bots sind Konfiguration.
+
+## Triage
+
+Ein Koordinator liest jede Erwähnung. Einfache Fragen werden ohne Sandbox beantwortet; Arbeit am Repository öffnet einen Job. Ein explizites `run <skill>:` öffnet immer einen Job.
+
+## Eine Sandbox pro Job
+
+Jeder Job bekommt eine eigene Sandbox mit einem Klon des angebundenen Repositorys bei einem festen Commit. Der Agent kann Dateien in seinem Workspace lesen und ändern, wie er es lokal tun würde. Hinter einer Schnittstelle gibt es zwei Sandbox-Provider:
+
+- **Claude Managed Agents** (zuerst): eine Anthropic-Cloud-Sitzung mit eingebundenem Repository.
+- **Docker + pi** (danach): ein Container pro Job, der `pi --mode rpc` ausführt, für die Nutzung mehrerer Modelle.
+
+## Skills aus dem Repository
+
+Skills werden ausschließlich aus dem geklonten Repository geladen (zum Beispiel `.claude/skills` oder `.agents/skills`) und validiert. Die deklarierten Konnektoren und Stufen einer Skill begrenzen, was sie tun kann.
+
+## Konnektoren
+
+Linear (Issues, Kommentare, Labels) und GitHub (Issues, Kommentare) werden über den Credential Proxy angesprochen. Der Code-Zugriff ist nur lesend: kein Push und keine Pull Requests im POC.
+
+## Dauerhafter Zustand
+
+Eine SQLite-Datenbank (WAL) hält Anbindungen, Jobs, Läufe, Budgets und das Operations-Log. Sie wird kontinuierlich auf S3-kompatiblen Speicher repliziert; auch Job-Ausgaben und Manifeste werden dort archiviert.

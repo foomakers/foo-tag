@@ -1,0 +1,19 @@
+---
+title: 'Presupuestos del modelo'
+description: 'Limita el gasto del modelo por ejecución, job y día mediante el proxy de modelos.'
+sourceRevision: 7a3c19d95a01
+---
+
+El servicio mide las peticiones del coordinador y las de Docker pi que pasan por su proxy de modelos. Un evento de Slack es una ejecución del coordinador; su hilo es el job. Managed Agents ejecuta su propio bucle de modelo fuera del proxy, por lo que el servicio se niega a iniciarlo siempre que haya un límite configurado.
+
+Define una tarifa para cada modelo antes de usarlo: la falta de precios bloquea la generación. Los importes son microdólares enteros (un dólar son 1.000.000).
+
+```sh
+agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
+agent budget set-limit run 4000000
+agent budget set-limit job 8000000
+agent budget set-limit day 20000000
+agent budget show
+```
+
+Los valores son ejemplos. Los límites omitidos no tienen tope. Un rechazo deja el saldo disponible para una petición menor. El total diario se reinicia a medianoche de Europe/Rome; los totales por ejecución y por job se conservan.

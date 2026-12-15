@@ -1,0 +1,49 @@
+---
+title: 'Ein Repository anbinden'
+description: 'Einen Kanal mit minimalen Rechten an ein Repository binden und dann prüfen.'
+sourceRevision: ef862be126b8
+---
+
+Die Anbindung ist Konfiguration: Nichts im Code nennt ein Repository oder einen Kanal. Erste Installation? Mach zuerst [Setup von Grund auf](/docs/getting-started/setup). Schlüssel: [Konfigurationsreferenz](/docs/operations/configuration).
+
+## 1. Den Kanal anbinden
+
+Hänge einen Eintrag an das JSON-Array `LEARNN_TAG_CHANNELS` in der `.env` des Dienstes an und behalte die bestehenden Anbindungen bei:
+
+```json
+{
+  "channelId": "<channel id>",
+  "repo": "<org>/<repo>",
+  "tracker": "linear",
+  "admins": ["<member id>"],
+  "allowlist": ["<member id>"]
+}
+```
+
+Setze `LINEAR_API_TOKEN` und `LINEAR_TEAM_KEY`, wenn eine Anbindung Linear nutzt. Der erste nicht leere Seed initialisiert einen Kanal einmalig; spätere Änderungen laufen über `agent allowlist` und `agent admin`.
+
+## 2. Den Tracker im Repository festlegen
+
+Schreibzugriffe bei Verfeinerungen folgen der eigenen Adoption des Ziel-Repositorys, nicht der Anbindung. In der Datei `.pair/adoption/tech/way-of-working.md` des Repositorys, unter `## Project Management`:
+
+```md
+- Linear is adopted for project management, team `KEY`
+```
+
+Ohne diese Festlegung fragt der Agent im Thread nach, statt zu raten.
+
+## 3. Die GitHub App mit minimalen Rechten installieren
+
+- Repository-Inhalte: nur lesend.
+- Issues: nur lesend.
+- Keine weiteren Berechtigungen; nur ausgewählte Repositorys.
+- Die Zugangsdaten bleiben in der `.env`, nie in der Sandbox.
+
+## 4. Prüfen
+
+```bash
+agent init     # config, slack, binding, connectors, storage, sandbox
+agent doctor   # config, database, migrations, slack, connectors, storage
+```
+
+Beide enden mit Exit 0, wenn jede Zeile OK ist, und nennen sonst die fehlerhafte Stelle. Beide sind idempotent.

@@ -1,0 +1,76 @@
+---
+title: 'Sandbox Managed Agents'
+description: 'Exécutez chaque job dans une session cloud gérée par Anthropic, sans infrastructure de sandbox de votre côté.'
+sourceRevision: 125bcd3fae36
+---
+
+Avec `SANDBOX_PROVIDER=managed-agents`, chaque job est une session Claude Managed Agents (bêta, header `managed-agents-2026-04-01`) dans un environnement cloud Anthropic, avec le dépôt monté à un commit fixe. Le **service lui-même tourne toujours sur votre hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui, et vous n’avez pas besoin de Docker.
+
+## Prérequis
+
+- Une clé API Anthropic avec accès à Managed Agents (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`).
+- Un **agent** et un **environnement** Managed Agents créés dans votre compte Anthropic. Copiez leurs IDs.
+- Pour un dépôt privé, un token de lecture limité au dépôt pour la session.
+- Un accès internet sortant de l’hôte vers `api.anthropic.com` et `github.com`.
+
+## Étapes
+
+**1. Créer l’agent et l’environnement** dans votre compte Anthropic (console ou API) et noter leurs IDs.
+
+**2. Configurer le `.env` de l’hôte.**
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+ANTHROPIC_API_KEY=sk-ant-<key>
+ANTHROPIC_MODEL=replace-with-a-model-id
+ANTHROPIC_AGENT_ID=replace-me
+ANTHROPIC_ENVIRONMENT_ID=replace-me
+# private repositories only; repository-scoped, read-only, distinct from every other secret
+ANTHROPIC_GITHUB_READ_TOKEN=replace-me
+```
+
+Si le token de lecture est égal à un autre secret du service, il est ignoré : un clone privé échoue plutôt que de fuiter.
+
+**3. Démarrer le service.**
+
+```bash
+node --env-file=.env apps/service/dist/main.js
+```
+
+Pour `pnpm deploy`, le preflight attend aussi que le fichier à `CREDENTIAL_PROXY_SOCKET` existe (le service ne le lit pas).
+
+## Vérifier que ça marche
+
+1. `agent init` : la ligne `sandbox` indique `provider managed-agents` (configuration uniquement).
+2. `agent budget show` : aucune limite de run, de job ou de jour n’est définie (voir Limites).
+3. Dans Slack : `@LearnnTag run <skill>: <demande>` ouvre une session et diffuse son avancement et son résultat dans le fil.
+
+## Dépannage
+
+| Symptôme | Cause et correction |
+| --- | --- |
+| `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` ou `ANTHROPIC_ENVIRONMENT_ID` est vide. |
+| Run bloqué : `Managed Agents cannot enforce the <scope> budget limit` | Une limite de run, de job ou de jour est configurée (`<scope>`). Supprimez-la, voir Limites. |
+| Dépôt indisponible dans la session | Dépôt privé sans `ANTHROPIC_GITHUB_READ_TOKEN` valide, ou token égal à un autre secret. |
+| Fournisseur signalé indisponible dans le fil | Clé ou IDs manquants ou erronés, ou pas d’accès à la bêta. Le service reste actif ; les réponses en lecture seule fonctionnent toujours. |
+| `checkpoint_failed` | `S3_*` manquantes : le résultat est archivé et vérifié avant d’être signalé comme terminé. |
+| Refus avant déploiement | `CREDENTIAL_PROXY_SOCKET` n’existe pas. |
+
+## Limites
+
+- **Pas de contrôle de la dépense.** La boucle de modèle tourne hors du service, donc les [budgets](/docs/operations/budgets) ne peuvent pas la mesurer. Toute limite de run, de job ou de jour bloque chaque run Managed Agents. Sans limites, la dépense distante n’est pas mesurée.
+- Claude uniquement : pas de multi-modèle.
+- Le sandbox et ses règles réseau sont ceux d’Anthropic, pas les vôtres ; le service n’envoie aucune clé API dans la session.
+- API bêta : le header est figé, attendez-vous à des changements.
+
+## Lequel choisir
+
+| | Docker (`docker-pi`) | Managed Agents |
+| --- | --- | --- |
+| Infrastructure | Docker sur votre hôte, image, socket de modèle | Rien d’autre que des IDs |
+| Budgets | Appliqués par run, job, jour | Non pris en charge |
+| Modèles | Tous ceux que le service autorise | Claude |
+| Réseau | Aucun dans le conteneur | Environnement d’Anthropic |
+| Emplacement des données | Votre hôte | Cloud Anthropic |
+
+Choisissez Docker quand vous avez besoin de plafonds de dépense, d’une isolation que vous contrôlez ou de données sur votre hôte. Choisissez Managed Agents pour démarrer vite sans infrastructure de sandbox. Vous pouvez les mélanger par canal avec `SANDBOX_CHANNEL_PROVIDERS`. Voir [Sandbox Docker](/docs/operations/sandbox-docker).

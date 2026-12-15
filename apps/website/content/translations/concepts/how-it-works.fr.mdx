@@ -1,0 +1,32 @@
+---
+title: 'Fonctionnement'
+description: 'Un canal par dépôt, triage, un sandbox par job, skills du dépôt.'
+sourceRevision: b427fb66662b
+---
+
+## Un canal par dépôt
+
+Un opérateur lie chaque canal Slack à exactement un dépôt GitHub. Un bot et un service servent de nombreux canaux ; chaque liaison est isolée des autres. Le nom et le handle du bot sont de la configuration.
+
+## Triage
+
+Un coordinateur lit chaque mention. Les questions simples reçoivent une réponse sans sandbox ; le travail sur le dépôt ouvre un job. Un `run <skill>:` explicite ouvre toujours un job.
+
+## Un sandbox par job
+
+Chaque job reçoit son propre sandbox avec un clone du dépôt lié à un commit fixe. L’agent peut lire et modifier les fichiers de son espace de travail, comme il le ferait en local. Deux fournisseurs de sandbox existent derrière une même interface :
+
+- **Claude Managed Agents** (premier) : une session cloud Anthropic avec le dépôt monté.
+- **Docker + pi** (second) : un conteneur par job exécutant `pi --mode rpc`, pour un usage multi-modèle.
+
+## Skills du dépôt
+
+Les skills sont chargées uniquement depuis le dépôt cloné (par exemple `.claude/skills` ou `.agents/skills`) et validées. Les connecteurs et niveaux déclarés par une skill bornent ce qu’elle peut faire.
+
+## Connecteurs
+
+Linear (issues, commentaires, labels) et GitHub (issues, commentaires) sont accessibles via le proxy d’identifiants. L’accès au code est en lecture seule : ni push ni pull request dans le POC.
+
+## État durable
+
+Une base SQLite (WAL) contient les liaisons, jobs, runs, budgets et le journal des opérations. Elle est répliquée en continu vers un stockage compatible S3 ; la sortie des jobs et les manifestes y sont aussi archivés.

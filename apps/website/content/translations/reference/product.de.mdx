@@ -1,0 +1,31 @@
+---
+title: 'Produktübersicht'
+description: 'Vision, Problem, Ziele und Umfang des POC.'
+sourceRevision: f2c59b449712
+---
+
+## Vision
+
+Jedes Team kann in Slack Arbeit an einem Repository oder an Firmen-Tools anfordern (Verfeinerung, Analyse, Zusammenfassungen, später Codeänderungen) und sie von einem Agenten sicher ausführen lassen, der den eigenen Skills des Repositorys und des Unternehmens folgt.
+
+## Problem
+
+Die Verfeinerung findet lokal und allein statt: Eine Person führt einen Agenten mit den Skills des Repositorys aus und teilt dann das Ergebnis. Kolleginnen und Kollegen können der Sitzung weder beitreten noch sie steuern, das lokale Setup ist eine Hürde, einem Agenten Firmenzugangsdaten zu geben ist unsicher, und Schreibzugriffe des Agenten hinterlassen keine Audit-Spur.
+
+## Ziele des POC
+
+1. In sechs Wochen liefern: fünf für die Entwicklung, eine für den Pilot.
+2. Einen Slack-Kanal zum kollaborativen Frontend einer an sein Repository gebundenen Sandbox machen.
+3. Isolation, Integrität und Wiederherstellung belegen: keine Secrets und kein Netzwerk in der Sandbox, jeder externe Schreibzugriff protokolliert, Wiederherstellung auf einem leeren Host.
+
+## Erfolgsmessung
+
+Pilot-Jobs über mehrere Skills des Repositorys, Verfeinerungen mit mehr als einer Person im Thread, ein Anteil der Erwähnungen, der ohne Sandbox beantwortet wird, null offengelegte Schlüssel oder Isolationsverletzungen, schnelles erstes Feedback und eine gemessene Wiederherstellung.
+
+## Im Umfang
+
+Ein Kanal pro Repository, Erwähnung und Triage, Sandbox pro Job, Skills aus dem Repository, Thread-Befehle, Linear- und GitHub-Konnektoren, Tracker pro Repository, das Sicherheitsmodell, protokollierte Schreibzugriffe und Wiederherstellung, konfigurierbare Bot-Identität, Budgets, Backup und passive Beobachtbarkeit.
+
+## Später
+
+Konnektoren für Notion, PostHog und Stripe; Codeänderungen und Pull Requests; aktives Alerting.

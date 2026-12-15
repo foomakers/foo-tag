@@ -1,0 +1,16 @@
+---
+title: 'Architekturentscheidungen'
+description: 'Zusammenfassung der akzeptierten ADRs hinter LearnnTag.'
+sourceRevision: e2336438eeb3
+---
+
+| ADR     | Entscheidung                                                                                                                                                                  |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ADR-001 | **Modularer Monolith**, ein Paket pro Bounded Context, ein Prozess, eine SQLite-Datenbank.                                                                                    |
+| ADR-002 | **Lokaler POC, Ziel VPC**: ein Host, kein Staging, manuelles Deployment, CI führt das Quality Gate aus, Secrets in einer von git ignorierten Env-Datei, die nie in einen Container eingebunden wird. |
+| ADR-003 | **Ein Docker-Container pro Job**: nur der Dienst spricht mit Docker, fail-closed-Isolation, beim Start geprüft.                                                              |
+| ADR-004 | **Abstraktion des Sandbox-Providers**: zuerst Claude Managed Agents, danach Docker + pi; Schreibzugriffe immer über den Credential Proxy und zuvor protokolliert.             |
+| ADR-005 | **Pi-Modelltransport**: ein container-lokaler Listener, der an einen Unix-Socket pro Container mit ablaufender Capability weiterleitet; der Dienst besitzt die Modell-Allowlist. |
+| ADR-006 | **Trackerunabhängiger Backlog-Port**: Issues tragen einen String-Identifier, GitHub `#123` oder Linear `TEAM-123`.                                                              |
+
+Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.

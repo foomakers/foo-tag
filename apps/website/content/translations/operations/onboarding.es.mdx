@@ -1,0 +1,49 @@
+---
+title: 'Vincular un repositorio'
+description: 'Vincula un canal a un repositorio con mínimo privilegio y verifica.'
+sourceRevision: ef862be126b8
+---
+
+Vincular es configuración: nada en el código nombra un repositorio ni un canal. ¿Primera instalación? Haz antes [Configuración desde cero](/docs/getting-started/setup). Claves: [referencia de configuración](/docs/operations/configuration).
+
+## 1. Vincula el canal
+
+Añade una entrada al array JSON `LEARNN_TAG_CHANNELS` del `.env` del servicio, conservando las vinculaciones existentes:
+
+```json
+{
+  "channelId": "<channel id>",
+  "repo": "<org>/<repo>",
+  "tracker": "linear",
+  "admins": ["<member id>"],
+  "allowlist": ["<member id>"]
+}
+```
+
+Define `LINEAR_API_TOKEN` y `LINEAR_TEAM_KEY` cuando alguna vinculación use Linear. La primera semilla no vacía inicializa un canal una sola vez; los cambios posteriores pasan por `agent allowlist` y `agent admin`.
+
+## 2. Declara el gestor de incidencias en el repositorio
+
+Las escrituras de refinamiento siguen la adopción del propio repositorio de destino, no la vinculación. En el `.pair/adoption/tech/way-of-working.md` del repositorio, bajo `## Project Management`:
+
+```md
+- Linear is adopted for project management, team `KEY`
+```
+
+Sin ella, el agente pregunta en el hilo en lugar de adivinar.
+
+## 3. Instala la GitHub App con mínimo privilegio
+
+- Contenido del repositorio: solo lectura.
+- Incidencias: solo lectura.
+- Ningún otro permiso; solo repositorios seleccionados.
+- Las credenciales se quedan en `.env`, nunca en el sandbox.
+
+## 4. Verifica
+
+```bash
+agent init     # config, slack, binding, connectors, storage, sandbox
+agent doctor   # config, database, migrations, slack, connectors, storage
+```
+
+Ambos terminan con código 0 cuando todas las filas están OK, y si no, nombran la superficie que falla. Ambos son idempotentes.
