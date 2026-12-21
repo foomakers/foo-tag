@@ -92,6 +92,30 @@ describe('provider differences', () => {
     expect(data).toContain('v1.2.3')
   })
 
+  it('writes the secret env file under umask 077 (F4)', () => {
+    const data = userData(synth('docker-pi'))
+    expect(data).toContain('umask 077')
+    expect(data.indexOf('umask 077')).toBeLessThan(data.indexOf('/opt/learnn-tag/app/.env'))
+  })
+
+  it('fails fast on any bootstrap error (F5)', () => {
+    expect(userData(synth('docker-pi'))).toContain('set -euo pipefail')
+  })
+
+  it('clones a private repo with a token from SSM, never in the URL (F2)', () => {
+    const template = synth('docker-pi')
+    const data = userData(template)
+    expect(data).toContain('/learnn-tag/docker-pi/clone-token')
+    expect(data).toContain('http.extraheader')
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Resource: Match.arrayWith([Match.anyValue(), Match.anyValue()]) }),
+        ]),
+      },
+    })
+  })
+
   it('rejects a volume size that is not a positive integer', () => {
     expect(() => synth('docker-pi', { volumeGib: 'abc' })).toThrow('volumeGib')
   })
