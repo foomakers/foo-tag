@@ -1,0 +1,51 @@
+---
+title: 'Infrastruktur'
+description: 'Die CDK-App in apps/infra, ein Host-Stack je Provider.'
+sourceRevision: 7c83e27716cf
+---
+
+LearnnTag spricht im Socket Mode mit Slack, speichert Daten in SQLite und läuft dauerhaft. Es braucht daher einen **ständig laufenden Host**, keine Lambda-Funktion. `apps/infra` ist eine AWS-CDK-App, die diesen Host erstellt.
+
+## Stacks
+
+| Stack | Instanz | Beim Start installierte Software |
+| --- | --- | --- |
+| `LearnnTag-docker-pi` | `t4g.medium` | git, Node 22, Docker |
+| `LearnnTag-managed-agents` | `t4g.small` | git, Node 22 |
+
+Jeder Stack hat ein VPC mit einem öffentlichen Subnetz, kein NAT-Gateway, keinen eingehenden Port, ein verschlüsseltes EBS-Volume, nur IMDSv2 und Shell-Zugriff über AWS Systems Manager.
+
+## Konfiguration
+
+| Kontextschlüssel | Default | Bedeutung |
+| --- | --- | --- |
+| `instanceType` | je Stack, siehe oben | EC2-Instanztyp (ARM) |
+| `volumeGib` | `30` | Größe des Root-Volumes in GiB |
+
+Ein Kontextwert gilt für beide Stacks:
+
+```bash
+pnpm --filter @learnn/infra synth -c volumeGib=50
+```
+
+## Deployment auf AWS
+
+Dies erzeugt kostenpflichtige Ressourcen. Richten Sie zuerst einen AWS-Budgets-Alarm ein.
+
+```bash
+pnpm install
+pnpm --filter @learnn/infra build
+cd apps/infra
+pnpm exec cdk bootstrap
+pnpm exec cdk deploy LearnnTag-docker-pi
+```
+
+Entfernen mit `pnpm exec cdk destroy LearnnTag-docker-pi`.
+
+## Noch nicht abgedeckt
+
+- Der Stack bereitet nur den Host vor. Er kopiert keinen Code, schreibt keine `.env` und startet den Dienst nicht: folgen Sie auf dem Host [Einrichtung von Grund auf](/docs/getting-started/setup).
+- Die Paketinstallation beim Start wurde nicht auf einer echten EC2-Instanz geprüft.
+- Es werden kein S3-Bucket, Backup oder Budgetalarm erstellt.
+
+Firmenspezifische Infrastruktur gehört in ein eigenes Repository.
