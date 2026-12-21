@@ -1,0 +1,149 @@
+---
+title: 'Tester en local, pas à pas'
+description: 'D’un Mac vierge à un bot testé, sans connaissances préalables.'
+sourceRevision: eb111cecf4c7
+---
+
+Suivez les niveaux dans l’ordre. Chacun fonctionne seul et se termine par une vérification. Lancez chaque commande dans l’application **Terminal**, depuis le dossier du projet.
+
+Termes utilisés :
+
+- **Docker**: exécute des programmes dans des boîtes isolées appelées conteneurs.
+- **Colima**: la petite machine virtuelle qui fait tourner Docker sur Mac.
+- **Émulateur AWS** (Floci): imite le cloud d’Amazon sur votre ordinateur. Gratuit.
+- **CDK**: du code qui décrit les ressources cloud à créer.
+
+## Niveau 0 : installer les outils
+
+Il faut [Homebrew](https://brew.sh), `git` et Node 22.19 ou plus récent.
+
+```bash
+git clone https://github.com/learnn-com/learnn-tag.git
+cd learnn-tag
+corepack enable
+brew install colima docker awscli
+pnpm install
+```
+
+## Niveau 1 : tests automatiques (sans compte)
+
+```bash
+pnpm quality-gate
+```
+
+**Réussi :** la commande se termine sans erreur. Les services externes sont remplacés par des fakes.
+
+## Niveau 2 : essayer l’infrastructure sur l’émulateur AWS
+
+Démarrez Docker puis l’émulateur :
+
+```bash
+colima start --cpu 4 --memory 6
+docker run -d --name floci -p 127.0.0.1:4566:4566 \
+  -v /var/run/docker.sock:/var/run/docker.sock floci/floci:latest
+```
+
+La deuxième commande donne à l’émulateur le contrôle de votre Docker, et Colima voit par défaut votre dossier personnel. Ne le laissez tourner que pendant les tests puis supprimez-le (voir Nettoyage).
+
+Dirigez les outils AWS vers l’émulateur. Les identifiants sont fictifs. Utilisez la même fenêtre de Terminal pour la suite.
+
+```bash
+export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_REGION=us-east-1
+export CDK_DEFAULT_ACCOUNT=000000000000 CDK_DEFAULT_REGION=us-east-1
+```
+
+Déployez :
+
+```bash
+pnpm --filter @learnn/infra build
+cd apps/infra
+pnpm exec cdk bootstrap aws://000000000000/us-east-1
+pnpm exec cdk deploy --all --require-approval never
+cd ../..
+```
+
+**Réussi :** `LearnnTag-docker-pi` et `LearnnTag-managed-agents` affichent une coche verte.
+
+**Ce que cela ne prouve pas :** le serveur émulé est un conteneur. Docker et les services système n’y démarrent pas et les réglages du disque sont ignorés. On vérifie que l’infrastructure peut être créée, pas que le bot y fonctionne.
+
+## Niveau 3 : construire l’image de la sandbox (docker-pi)
+
+Suivez l’étape 1 de [Sandbox Docker](/docs/operations/sandbox-docker).
+
+**Réussi :** la dernière commande affiche `1.4.0`.
+
+## Niveau 4 : lancer le bot avec Docker
+
+Utilisez un espace Slack et un dépôt **de test**.
+
+1. Créez l’application Slack et les jetons : étapes 2 à 5 de [Installation depuis zéro](/docs/getting-started/setup).
+2. Créez le fichier de réglages : `cp .env.example .env`, ouvrez-le avec `open -e .env` et remplacez chaque `<...>`. Ne le committez et ne le partagez jamais.
+3. Utilisez l’émulateur comme stockage de fichiers. Avec les variables du niveau 2 :
+
+   ```bash
+   aws s3 mb s3://learnn-tag-local
+   ```
+
+   Dans `.env` :
+
+   ```dotenv
+   S3_ENDPOINT=http://127.0.0.1:4566
+   S3_BUCKET=learnn-tag-local
+   S3_ACCESS_KEY_ID=test
+   S3_SECRET_ACCESS_KEY=test
+   STORAGE_ENDPOINT=http://127.0.0.1:4566/_floci/health
+   PI_CREDENTIAL_PROXY_SOCKET=/tmp/learnn-credential-proxy.sock
+   ```
+
+4. Créez le fichier socket exigé par la sandbox :
+
+   ```bash
+   python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/tmp/learnn-credential-proxy.sock')"
+   ```
+
+5. Compilez, vérifiez et démarrez :
+
+   ```bash
+   pnpm build
+   node --env-file=.env apps/admin-cli/dist/bin.js init
+   pnpm --filter @learnn/service start
+   ```
+
+   Chaque ligne de `init` doit commencer par `PASS`. Le journal est dans `var/service.log`.
+
+6. Dans le canal Slack, écrivez `@LearnnTag skills`, puis `@LearnnTag run <skill>: <demande>`.
+
+**Réussi :** le bot répond dans un fil et `docker ps` montre un conteneur sandbox pendant son travail.
+
+Ce niveau n’a pas encore été exécuté de bout en bout. Le partage de sockets entre macOS et la machine virtuelle Colima peut échouer : dans ce cas, utilisez [OrbStack](https://orbstack.dev) ou Docker Desktop.
+
+## Niveau 5 : lancer le bot avec Claude Managed Agents
+
+Comme le niveau 4, avec ces changements dans `.env`, puis redémarrez le service :
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+ANTHROPIC_AGENT_ID=<agent id>
+ANTHROPIC_ENVIRONMENT_ID=<environment id>
+```
+
+Comment obtenir les deux ID : [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents). Retirez toute limite de budget, sinon le service ne démarre pas. **La dépense n’est pas plafonnée** : surveillez-la dans la console Anthropic.
+
+## Nettoyage
+
+```bash
+pnpm --filter @learnn/service stop
+docker rm -f $(docker ps -aq --filter name=floci)
+colima stop
+```
+
+## En cas de problème
+
+| Ce que vous voyez | Que faire |
+| --- | --- |
+| `Cannot connect to the Docker daemon` | Lancez `colima start` |
+| `port is already allocated` | Un émulateur tourne déjà : `docker rm -f floci` |
+| `FAIL storage` | Relancez l’émulateur et refaites l’étape 3 |
+| Le bot ne répond pas | Lisez `var/service.log` ; vérifiez que le bot est invité dans le canal |
