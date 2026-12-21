@@ -15,12 +15,17 @@ const hostCommands = (config: TagConfig, region: string): string[] => [
 
 const serviceCommands = ({ provider, repoUrl, ref }: TagConfig, region: string): string[] => {
   const envParam = `/learnn-tag/${provider}/env`
+  const tokenParam = `/learnn-tag/${provider}/clone-token`
   return [
     'corepack enable',
     'install -d -o ec2-user -g ec2-user /opt/learnn-tag',
-    `sudo -u ec2-user git clone ${repoUrl} /opt/learnn-tag/app`,
+    // Clone token (private repo) read from SSM, passed via git env config: never in argv, URL or remote config.
+    `TOKEN=$(aws ssm get-parameter --name ${tokenParam} --with-decryption --region ${region} --query Parameter.Value --output text)`,
+    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" git clone ${repoUrl} /opt/learnn-tag/app`,
+    'unset TOKEN',
+    'chown -R ec2-user:ec2-user /opt/learnn-tag/app',
     `sudo -u ec2-user git -C /opt/learnn-tag/app checkout ${ref}`,
-    // Secrets live in an operator-created SecureString, fetched at boot (never in the template).
+    // Secrets live in operator-created SecureStrings, fetched at boot (never in the template).
     `(umask 077; aws ssm get-parameter --name ${envParam} --with-decryption --region ${region} --query Parameter.Value --output text > /opt/learnn-tag/app/.env; echo SANDBOX_PROVIDER=${provider} >> /opt/learnn-tag/app/.env)`,
     'chown ec2-user:ec2-user /opt/learnn-tag/app/.env',
     'cd /opt/learnn-tag/app && sudo -u ec2-user bash -c "pnpm install --frozen-lockfile && pnpm turbo run build --filter=@learnn/service..."',
@@ -82,13 +87,13 @@ export class TagStack extends Stack {
     host.role.addToPrincipalPolicy(
       new iam.PolicyStatement({
         actions: ['ssm:GetParameter'],
-        resources: [
+        resources: ['env', 'clone-token'].map(name =>
           this.formatArn({
             service: 'ssm',
             resource: 'parameter',
-            resourceName: `learnn-tag/${provider}/env`,
+            resourceName: `learnn-tag/${provider}/${name}`,
           }),
-        ],
+        ),
       }),
     )
   }
