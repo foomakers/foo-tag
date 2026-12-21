@@ -6,7 +6,7 @@ import type { TagConfig } from './config.js'
 
 const hostCommands = (config: TagConfig, region: string): string[] => [
   'set -euo pipefail',
-  'dnf install -y git nodejs22',
+  'dnf install -y git nodejs22 nodejs22-npm',
   ...(config.provider === 'docker-pi'
     ? ['dnf install -y docker', 'systemctl enable --now docker', 'usermod -aG docker ec2-user']
     : []),
@@ -17,7 +17,7 @@ const serviceCommands = ({ provider, repoUrl, ref }: TagConfig, region: string):
   const envParam = `/learnn-tag/${provider}/env`
   const tokenParam = `/learnn-tag/${provider}/clone-token`
   return [
-    'corepack enable',
+    'npm install -g pnpm@12.15.0',
     'install -d -o ec2-user -g ec2-user /opt/learnn-tag',
     // Clone token (private repo) read from SSM, passed via git env config: never in argv, URL or remote config.
     `TOKEN=$(aws ssm get-parameter --name ${tokenParam} --with-decryption --region ${region} --query Parameter.Value --output text)`,
