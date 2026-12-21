@@ -53,6 +53,10 @@ This document defines the **validated technology stack decisions** for the proje
 - **Deploy**: manual from `main` to the local macOS host via `pnpm deploy` (host build of the checkout + clean service restart, fail-closed preflight); `pnpm deploy:rollback` redeploys the previous tag. Self-hosted-runner CD and a GHCR image are deferred to the VPC move.
 - **Tooling**: `tools/delivery` (`@learnn/delivery`); see [ADR-002 "Release, deploy and continuous delivery"](./adr/adr-002-infrastructure-strategy.md) and [docs/runbook-deploy.md](../../../docs/runbook-deploy.md).
 
+## Infrastructure as Code
+
+- AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the `catalog:`) is adopted in `apps/infra` to provision the EC2 host per sandbox provider ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)).
+
 ## Testing
 
 - **Framework**: Vitest v5.0 is adopted for unit, integration and contract tests (ESM/TypeScript-native, same runner as pair).

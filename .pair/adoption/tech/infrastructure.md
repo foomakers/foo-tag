@@ -13,7 +13,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 - **Development (macOS)**: each package can be developed and tested **in isolation** in a `dev` profile where external dependencies (Slack, GitHub, Linear, Anthropic, Docker runtime, pi) are replaced by the fakes from the owning package's `test-utils`, selected by configuration — no full integration needed locally. Each increment is then **released on the real services**, dogfooding on `learnn-com/learnn-tag` first ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
 
 - **POC**: one local machine (macOS) running the service, Docker and MinIO ([ADR-002](./adr/adr-002-infrastructure-strategy.md)). No staging.
-- **Target after the POC**: a cloud VPC; provider, network and storage are a follow-up decision.
+- **Target after the POC**: a cloud VPC; storage is a follow-up decision. An AWS EC2 host per sandbox provider, provisioned by CDK, is available ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)).
 
 ## Execution and Isolation
 
@@ -36,10 +36,11 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Infrastructure as Code
 
-- None for the POC. The [deploy runbook](../../../docs/runbook-deploy.md) documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
+- AWS CDK (`apps/infra`, [ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)): one stack per provider (`LearnnTag-docker-pi`, `LearnnTag-managed-agents`); verified on a local AWS emulator. The macOS POC host has no IaC: the [deploy runbook](../../../docs/runbook-deploy.md) documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
 
 ## Secrets
 
+- On the EC2 host, the env file and the git clone token are SSM SecureStrings (`/learnn-tag/<provider>/env`, `/learnn-tag/<provider>/clone-token`), read at boot with a least-privilege instance role.
 - Service keys (Slack, Linear, GitHub App, Anthropic, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
 - For [channel access changes](../decision-log/2026-12-12-channel-access.md), supply the operator CLI with the workspace bot token and the operator's own `SLACK_USER_TOKEN`. Keep the user token in the operator shell only. Never pass tokens as command arguments.
 
