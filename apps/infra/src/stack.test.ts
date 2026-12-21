@@ -107,13 +107,9 @@ describe('provider differences', () => {
     const data = userData(template)
     expect(data).toContain('/learnn-tag/docker-pi/clone-token')
     expect(data).toContain('http.extraheader')
-    template.hasResourceProperties('AWS::IAM::Policy', {
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({ Resource: Match.arrayWith([Match.anyValue(), Match.anyValue()]) }),
-        ]),
-      },
-    })
+    expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).toContain(
+      'parameter/learnn-tag/docker-pi/clone-token',
+    )
   })
 
   it('rejects a volume size that is not a positive integer', () => {
