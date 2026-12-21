@@ -21,9 +21,8 @@ const serviceCommands = ({ provider, repoUrl, ref }: TagConfig, region: string):
     `sudo -u ec2-user git clone ${repoUrl} /opt/learnn-tag/app`,
     `sudo -u ec2-user git -C /opt/learnn-tag/app checkout ${ref}`,
     // Secrets live in an operator-created SecureString, fetched at boot (never in the template).
-    `aws ssm get-parameter --name ${envParam} --with-decryption --region ${region} --query Parameter.Value --output text > /opt/learnn-tag/app/.env`,
-    `echo SANDBOX_PROVIDER=${provider} >> /opt/learnn-tag/app/.env`,
-    'chown ec2-user:ec2-user /opt/learnn-tag/app/.env && chmod 600 /opt/learnn-tag/app/.env',
+    `(umask 077; aws ssm get-parameter --name ${envParam} --with-decryption --region ${region} --query Parameter.Value --output text > /opt/learnn-tag/app/.env; echo SANDBOX_PROVIDER=${provider} >> /opt/learnn-tag/app/.env)`,
+    'chown ec2-user:ec2-user /opt/learnn-tag/app/.env',
     'cd /opt/learnn-tag/app && sudo -u ec2-user bash -c "pnpm install --frozen-lockfile && pnpm turbo run build --filter=@learnn/service..."',
     `cat > /etc/systemd/system/learnn-tag.service <<'UNIT'
 [Unit]
