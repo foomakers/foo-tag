@@ -5,6 +5,7 @@ import type { Construct } from 'constructs'
 import type { TagConfig } from './config.js'
 
 const hostCommands = (config: TagConfig, region: string): string[] => [
+  'set -euo pipefail',
   'dnf install -y git nodejs22',
   ...(config.provider === 'docker-pi'
     ? ['dnf install -y docker', 'systemctl enable --now docker', 'usermod -aG docker ec2-user']
