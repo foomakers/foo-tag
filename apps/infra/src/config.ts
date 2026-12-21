@@ -8,6 +8,8 @@ export interface TagConfig {
   provider: Provider
   instanceType: string
   volumeGib: number
+  repoUrl: string
+  ref: string
 }
 
 const DEFAULT_INSTANCE_TYPE: Record<Provider, string> = {
@@ -24,5 +26,7 @@ export function readConfig(node: Node, provider: Provider): TagConfig {
     provider,
     instanceType: node.tryGetContext('instanceType') ?? DEFAULT_INSTANCE_TYPE[provider],
     volumeGib,
+    repoUrl: node.tryGetContext('repoUrl') ?? 'https://github.com/learnn-com/learnn-tag.git',
+    ref: node.tryGetContext('ref') ?? 'main',
   }
 }

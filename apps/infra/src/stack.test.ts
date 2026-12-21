@@ -62,6 +62,36 @@ describe('provider differences', () => {
     type(synth('docker-pi', { instanceType: 't4g.large' }), 't4g.large')
   })
 
+  it('bootstraps the service as a systemd unit with the provider set', () => {
+    for (const provider of PROVIDERS) {
+      const data = userData(synth(provider))
+      expect(data).toContain('learnn-tag.service')
+      expect(data).toContain(`SANDBOX_PROVIDER=${provider}`)
+      expect(data).toContain('apps/service/dist/main.js')
+    }
+  })
+
+  it('reads the env file from SSM, never embeds secrets', () => {
+    const template = synth('docker-pi')
+    expect(userData(template)).toContain('ssm get-parameter')
+    expect(userData(template)).toContain('/learnn-tag/docker-pi/env')
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Action: 'ssm:GetParameter', Effect: 'Allow' }),
+        ]),
+      },
+    })
+  })
+
+  it('clones the repo and ref given by context', () => {
+    const data = userData(
+      synth('docker-pi', { repoUrl: 'https://example.test/r.git', ref: 'v1.2.3' }),
+    )
+    expect(data).toContain('https://example.test/r.git')
+    expect(data).toContain('v1.2.3')
+  })
+
   it('rejects a volume size that is not a positive integer', () => {
     expect(() => synth('docker-pi', { volumeGib: 'abc' })).toThrow('volumeGib')
   })
