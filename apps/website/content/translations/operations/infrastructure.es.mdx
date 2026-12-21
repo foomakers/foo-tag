@@ -1,7 +1,7 @@
 ---
 title: 'Infraestructura'
 description: 'La app CDK de apps/infra, un stack de host por proveedor.'
-sourceRevision: 7c83e27716cf
+sourceRevision: 8a526a9f5a5c
 ---
 
 LearnnTag habla con Slack en Socket Mode, guarda los datos en SQLite y es un proceso permanente. Necesita un **host siempre encendido**, no una función Lambda. `apps/infra` es una aplicación AWS CDK que crea ese host.
@@ -21,6 +21,8 @@ Cada stack tiene una VPC con una subred pública, sin NAT gateway ni puertos de 
 | --- | --- | --- |
 | `instanceType` | según el stack, ver arriba | Tipo de instancia EC2 (ARM) |
 | `volumeGib` | `30` | Tamaño del volumen raíz en GiB |
+| `repoUrl` | `https://github.com/learnn-com/learnn-tag.git` | Repositorio git que clona el host |
+| `ref` | `main` | Rama o etiqueta a usar |
 
 Un valor de contexto se aplica a ambos stacks:
 
@@ -31,6 +33,8 @@ pnpm --filter @learnn/infra synth -c volumeGib=50
 ## Desplegar en AWS
 
 Esto crea recursos de pago. Configura antes una alerta en AWS Budgets.
+
+Antes de desplegar, crea en AWS Systems Manager dos parámetros `SecureString` por proveedor: `/learnn-tag/<provider>/env` (el contenido completo de `.env`) y `/learnn-tag/<provider>/clone-token` (un token de GitHub de solo lectura).
 
 ```bash
 pnpm install
@@ -44,8 +48,8 @@ Elimínalo con `pnpm exec cdk destroy LearnnTag-docker-pi`.
 
 ## Aún no cubierto
 
-- El stack solo prepara el host. No copia el código, no escribe `.env` ni arranca el servicio: en el host sigue [Instalación desde cero](/docs/getting-started/setup).
-- La instalación de paquetes al arrancar no se ha verificado en una instancia EC2 real.
+- Al arrancar, el host clona el repositorio, compila el servicio y lo ejecuta como `learnn-tag.service`. Docker y systemd no funcionan en el emulador.
+- Este arranque no se ha verificado en una instancia EC2 real.
 - No se crean bucket S3, copias de seguridad ni alertas de presupuesto.
 
 La infraestructura propia de una empresa va en un repositorio aparte.

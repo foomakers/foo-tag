@@ -20,6 +20,8 @@ Each stack has its own VPC with one public subnet, no NAT gateway, no inbound po
 | --- | --- | --- |
 | `instanceType` | per stack, see above | EC2 instance type (ARM) |
 | `volumeGib` | `30` | Root volume size in GiB |
+| `repoUrl` | `https://github.com/learnn-com/learnn-tag.git` | Git repository the host clones |
+| `ref` | `main` | Branch or tag to check out |
 
 A context value applies to both stacks:
 
@@ -30,6 +32,8 @@ pnpm --filter @learnn/infra synth -c volumeGib=50
 ## Deploy to AWS
 
 This creates billable resources. Set an AWS Budgets alert first.
+
+Before deploying, create two `SecureString` parameters in AWS Systems Manager for each provider: `/learnn-tag/<provider>/env` (the full `.env` content) and `/learnn-tag/<provider>/clone-token` (a read-only GitHub token).
 
 ```bash
 pnpm install
@@ -43,8 +47,8 @@ Remove it with `pnpm exec cdk destroy LearnnTag-docker-pi`.
 
 ## Not covered yet
 
-- The stack prepares the host only. It does not copy the code, write `.env` or start the service: follow [Setup from scratch](/docs/getting-started/setup) on the host.
-- Package installation at boot has not been verified on a real EC2 instance.
+- At boot the host clones the repository, builds the service and runs it as `learnn-tag.service`. Docker and systemd do not run in the emulator.
+- This bootstrap has not been verified on a real EC2 instance.
 - No S3 bucket, backup or budget alert is created.
 
 Infrastructure specific to one company belongs in a separate repository.

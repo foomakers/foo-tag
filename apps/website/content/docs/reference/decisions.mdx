@@ -11,5 +11,6 @@ description: Summary of the accepted ADRs behind LearnnTag.
 | ADR-004 | **Sandbox provider abstraction**: Claude Managed Agents first, Docker + pi second; writes always through the credential proxy and recorded first.                 |
 | ADR-005 | **Pi model transport**: a container-local listener forwarding to one per-container Unix socket with an expiring capability; the service owns the model allowlist. |
 | ADR-006 | **Tracker-agnostic backlog port**: issues carry a string identifier, GitHub `#123` or Linear `TEAM-123`.                                                          |
+| ADR-007 | **AWS host with CDK**: `apps/infra`, one EC2 stack per sandbox provider, secrets read from SSM at boot. |
 
 The website itself is a static export on Cloudflare Pages, recorded as a decision-log entry.

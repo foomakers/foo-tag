@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter LearnnTag.'
-sourceRevision: e2336438eeb3
+sourceRevision: 33307793c73a
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                  |
@@ -12,5 +12,6 @@ sourceRevision: e2336438eeb3
 | ADR-004 | **Abstraktion des Sandbox-Providers**: zuerst Claude Managed Agents, danach Docker + pi; Schreibzugriffe immer über den Credential Proxy und zuvor protokolliert.             |
 | ADR-005 | **Pi-Modelltransport**: ein container-lokaler Listener, der an einen Unix-Socket pro Container mit ablaufender Capability weiterleitet; der Dienst besitzt die Modell-Allowlist. |
 | ADR-006 | **Trackerunabhängiger Backlog-Port**: Issues tragen einen String-Identifier, GitHub `#123` oder Linear `TEAM-123`.                                                              |
+| ADR-007 | **AWS-Host mit CDK**: `apps/infra`, ein EC2-Stack je Sandbox-Provider, Secrets werden beim Start aus SSM gelesen. |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.
