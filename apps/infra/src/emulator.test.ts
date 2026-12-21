@@ -12,6 +12,6 @@ describe.skipIf(!process.env.AWS_ENDPOINT_URL)('emulator deploy', () => {
       )
         .toString()
         .trim()
-    expect(PROVIDERS.map(status)).toEqual(PROVIDERS.map(() => expect.stringMatching(/COMPLETE$/)))
+    expect(PROVIDERS.map(status)).toEqual(PROVIDERS.map(() => 'CREATE_COMPLETE'))
   }, 300_000)
 })
