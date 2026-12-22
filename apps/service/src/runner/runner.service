@@ -6,8 +6,9 @@ Requires=docker.service
 OnFailure=runner-poweroff.service
 
 [Service]
+WorkingDirectory=/opt/learnn-tag/app
 EnvironmentFile=/etc/learnn-tag/runner.env
-ExecStart=/usr/bin/node /opt/learnn-tag/apps/service/dist/runner/main.js
+ExecStart=/usr/bin/node /opt/learnn-tag/app/apps/service/dist/runner/main.js
 Restart=no
 
 [Install]
