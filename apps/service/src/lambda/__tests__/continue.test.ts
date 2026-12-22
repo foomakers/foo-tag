@@ -88,6 +88,32 @@ describe('continueRun', () => {
     expect(t.updates[0]).toBe('hi')
   })
 
+  it('keeps earlier invocations\' text when a later one streams (F5)', async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1', progressText: 'earlier ' }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.updates[0]).toBe('earlier hi')
+  })
+
+  it('saves the streamed text on yield so the next invocation continues it (F5)', async () => {
+    const t = setup({ status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] }, 1000, checkpoint({ progressTs: 'p1', progressText: 'earlier ' }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.checkpoints.items.get(`${group}#run-s`)).toMatchObject({ progressText: 'earlier hi' })
+  })
+
+  it('stops editing the progress message once it is gone (F5)', async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1' }))
+    let calls = 0
+    t.deps.resume.resume = async (_, r) => {
+      await r.onOutput?.('a')
+      await r.onOutput?.('b')
+      return done
+    }
+    t.deps.chat.progress.update = async () => (++calls, false) as never
+    await continueRun(t.deps, q(1), 5000)
+    expect(calls).toBe(2) // 'a' fails; 'b' skipped; final reply tries update once, then posts
+    expect(t.publisher.replies.map(r => r.text)).toEqual([expect.stringContaining('answer')])
+  })
+
   it('yields again: saves a checkpoint and enqueues one continuation', async () => {
     const t = setup({ status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] })
     await continueRun(t.deps, q(1), 5000)
