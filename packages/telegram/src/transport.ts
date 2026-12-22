@@ -10,7 +10,7 @@ interface PollLogger {
 export interface PollerDeps {
   api: TelegramApi
   log: TelegramEventLog
-  /** Handles one persisted update; a throw leaves it pending for the next start. */
+  /** Handles one persisted update; a throw is retried, then left pending for the next start. */
   handle: (update: TgUpdate) => Promise<void>
   logger: PollLogger
   /** Long-poll timeout in seconds. */
@@ -25,6 +25,7 @@ export interface Poller {
 }
 
 const ALLOWED = ['message', 'edited_message', 'callback_query']
+const MAX_ATTEMPTS = 3
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 /**
@@ -35,6 +36,7 @@ class LongPoller implements Poller {
   private stopped = true
   private abort: AbortController | undefined
   private running: Promise<void> = Promise.resolve()
+  private readonly chats = new Map<number, Promise<void>>()
   private readonly backoff: { minMs: number; maxMs: number }
 
   constructor(private readonly deps: PollerDeps) {
@@ -53,6 +55,7 @@ class LongPoller implements Poller {
     await this.running
   }
 
+  /** Handles one update, retrying in-process (bounded); a final failure stays pending for the next start. */
   private async handleOne(update: TgUpdate): Promise<void> {
     const { logger, log } = this.deps
     const migrated = update.message?.migrate_to_chat_id
@@ -61,22 +64,44 @@ class LongPoller implements Poller {
         { from: update.message?.chat.id, to: migrated },
         'telegram group migrated to a supergroup: update the channel binding',
       )
-    try {
-      await this.deps.handle(update)
-      log.markProcessed(update.update_id)
-    } catch (error) {
-      logger.error(
-        { err: error, updateId: update.update_id },
-        'telegram update failed; kept pending',
-      )
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.deps.handle(update)
+        log.markProcessed(update.update_id)
+        return
+      } catch (error) {
+        const last = attempt >= MAX_ATTEMPTS || this.stopped
+        logger.error(
+          { err: error, updateId: update.update_id, attempt },
+          last ? 'telegram update failed; kept pending' : 'telegram update failed; retrying',
+        )
+        if (last) return
+        await sleep(this.backoff.minMs * 2 ** (attempt - 1))
+      }
     }
   }
 
-  private async handleAll(updates: TgUpdate[]): Promise<void> {
-    for (const update of updates) {
-      if (this.stopped) return
-      await this.handleOne(update)
+  /**
+   * Never awaited by the fetch loop: `process()` resolves only when a skill run ends, and
+   * the callback answering that run's question must be read meanwhile. Messages of one chat
+   * run in order; callbacks and edits run at once.
+   */
+  private dispatch(update: TgUpdate): void {
+    const chat = update.message?.chat.id
+    const run =
+      chat === undefined
+        ? this.handleOne(update)
+        : (this.chats.get(chat) ?? Promise.resolve()).then(() => this.handleOne(update))
+    if (chat !== undefined) {
+      const tail = run.finally(() => {
+        if (this.chats.get(chat) === tail) this.chats.delete(chat)
+      })
+      this.chats.set(chat, tail)
     }
+  }
+
+  private handleAll(updates: TgUpdate[]): void {
+    for (const update of updates) if (!this.stopped) this.dispatch(update)
   }
 
   private fetchBatch(): Promise<TgUpdate[]> {
@@ -89,20 +114,20 @@ class LongPoller implements Poller {
     )
   }
 
-  private async ingest(batch: TgUpdate[]): Promise<void> {
+  private ingest(batch: TgUpdate[]): void {
     const { log } = this.deps
     const fresh = batch.filter(u => log.persist(u).isNew || !log.isProcessed(u.update_id))
     const last = batch.at(-1)
     if (last) log.setOffset(Math.max(log.offset(), last.update_id + 1))
-    await this.handleAll(fresh)
+    this.handleAll(fresh)
   }
 
   private async loop(): Promise<void> {
     let delay = this.backoff.minMs
-    await this.handleAll(this.deps.log.pending())
+    this.handleAll(this.deps.log.pending())
     while (!this.stopped) {
       try {
-        await this.ingest(await this.fetchBatch())
+        this.ingest(await this.fetchBatch())
         delay = this.backoff.minMs
         await sleep(0)
       } catch (error) {
