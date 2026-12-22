@@ -1,7 +1,7 @@
 ---
 title: 'Probar en local, paso a paso'
 description: 'De un Mac vacío a un bot probado, sin conocimientos previos.'
-sourceRevision: eb111cecf4c7
+sourceRevision: 8c59d7ca01c1
 ---
 
 Sigue los niveles en orden. Cada uno funciona por sí solo y termina con una comprobación. Ejecuta los comandos en la aplicación **Terminal**, desde la carpeta del proyecto.
@@ -108,6 +108,7 @@ Usa un espacio de Slack y un repositorio **de prueba**.
    ```bash
    pnpm build
    node --env-file=.env apps/admin-cli/dist/bin.js init
+   node --env-file=.env apps/admin-cli/dist/bin.js budget set-tariff claude-sonnet-5-5 2 10
    pnpm --filter @learnn/service start
    ```
 

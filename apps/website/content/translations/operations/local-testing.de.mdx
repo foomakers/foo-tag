@@ -1,7 +1,7 @@
 ---
 title: 'Lokal testen, Schritt für Schritt'
 description: 'Vom leeren Mac zum getesteten Bot, ohne Vorwissen.'
-sourceRevision: eb111cecf4c7
+sourceRevision: 8c59d7ca01c1
 ---
 
 Gehen Sie die Stufen der Reihe nach durch. Jede funktioniert für sich und endet mit einer Prüfung. Führen Sie alle Befehle in der App **Terminal** im Projektordner aus.
@@ -108,6 +108,7 @@ Verwenden Sie einen **Test**-Workspace in Slack und ein Test-Repository.
    ```bash
    pnpm build
    node --env-file=.env apps/admin-cli/dist/bin.js init
+   node --env-file=.env apps/admin-cli/dist/bin.js budget set-tariff claude-sonnet-5-5 2 10
    pnpm --filter @learnn/service start
    ```
 

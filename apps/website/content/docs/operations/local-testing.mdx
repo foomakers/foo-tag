@@ -107,6 +107,7 @@ Use a **test** Slack workspace and a test repository.
    ```bash
    pnpm build
    node --env-file=.env apps/admin-cli/dist/bin.js init
+   node --env-file=.env apps/admin-cli/dist/bin.js budget set-tariff claude-sonnet-5-5 2 10
    pnpm --filter @learnn/service start
    ```
 

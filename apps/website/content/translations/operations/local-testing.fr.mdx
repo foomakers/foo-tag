@@ -1,7 +1,7 @@
 ---
 title: 'Tester en local, pas à pas'
 description: 'D’un Mac vierge à un bot testé, sans connaissances préalables.'
-sourceRevision: eb111cecf4c7
+sourceRevision: 8c59d7ca01c1
 ---
 
 Suivez les niveaux dans l’ordre. Chacun fonctionne seul et se termine par une vérification. Lancez chaque commande dans l’application **Terminal**, depuis le dossier du projet.
@@ -108,6 +108,7 @@ Utilisez un espace Slack et un dépôt **de test**.
    ```bash
    pnpm build
    node --env-file=.env apps/admin-cli/dist/bin.js init
+   node --env-file=.env apps/admin-cli/dist/bin.js budget set-tariff claude-sonnet-5-5 2 10
    pnpm --filter @learnn/service start
    ```
 
