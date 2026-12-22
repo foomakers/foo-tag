@@ -208,6 +208,15 @@ it('tells Slack which workspace, channel and thread have an active run', async (
   expect(slack.isActiveThread?.(reply)).toBe(false)
 })
 
+it('keeps following a thread for the author who addressed the bot, after the run ends', async () => {
+  const { release, run } = await startRun()
+  release()
+  await run
+  const plain = { ...reply, userId: root.userId, threadTs: root.ts }
+  expect(slack.isActiveThread?.(plain)).toBe(true)
+  expect(slack.isActiveThread?.({ ...plain, userId: 'UTHREE' })).toBe(false)
+})
+
 it.each([
   { kind: 'edited', expected: [1, 3] },
   { kind: 'deleted', expected: [1] },
