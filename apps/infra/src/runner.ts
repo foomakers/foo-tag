@@ -85,7 +85,10 @@ function createRunnerNetwork(scope: Construct) {
     subnetConfiguration: [{ name: 'public', subnetType: ec2.SubnetType.PUBLIC }],
   })
   // No ingress rules: outbound only (Slack, SQS, SSM, DynamoDB, image pulls).
-  return { vpc, securityGroup: new ec2.SecurityGroup(scope, 'RunnerSg', { vpc, allowAllOutbound: true }) }
+  return {
+    vpc,
+    securityGroup: new ec2.SecurityGroup(scope, 'RunnerSg', { vpc, allowAllOutbound: true }),
+  }
 }
 
 function createRunnerRole(

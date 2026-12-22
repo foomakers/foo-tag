@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière LearnnTag.'
-sourceRevision: 45ec6e4ecf61
+sourceRevision: fbd10622030b
 ---
 
 | ADR     | Décision                                                                                                                                                                              |
@@ -17,5 +17,6 @@ sourceRevision: 45ec6e4ecf61
 | ADR-009 | **Ports de stockage dans `shared`** : dépôts asynchrones, une méthode de port par opération atomique, adaptateur SQLite dans `storage-sqlite`. |
 | ADR-010 | **Adaptateur de stockage DynamoDB** : table unique `pk`/`sk`, lectures cohérentes, sans GSI, AWS SDK v3 uniquement dans `storage-dynamodb` ; `STORAGE=dynamodb` le sélectionne. |
 | ADR-011 | **Transport serverless** : entrée Lambda Function URL, SQS FIFO (groupe = conversation, DLQ), Lambda worker sur DynamoDB ; secrets dans un paramètre SSM. |
+| ADR-012 | **Runner docker-pi** : une instance EC2 à la demande (arrêtée au repos) alimentée par une file SQS ; le worker se contente de mettre en file et de la démarrer. |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.
