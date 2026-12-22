@@ -15,6 +15,13 @@ One developer and one process: fine-grained contexts would add packages without 
 - **Description:** Owns the collaborative conversation on Slack: channel↔repository binding, per-channel allowlist, multi-user thread inputs, commands, questions with buttons, progress and result presentation.
 - See details: [collaboration.md](./collaboration.md)
 
+### Telegram (`packages/telegram`)
+
+- **Type:** Infrastructure
+- **Subdomains:** Telegram Messaging
+- **Description:** Second chat adapter on the channel ports: long polling of the Bot API, mapping of updates, HTML rendering, inline-keyboard questions, files.
+- See details: [telegram.md](./telegram.md)
+
 ### Session (`packages/session`)
 
 - **Type:** Core
