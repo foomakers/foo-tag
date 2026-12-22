@@ -638,8 +638,8 @@ export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
 
 export interface ComposeOptions {
-  /** A runtime override, as for {@link startCommands}. */
-  runtime?: SkillRuntime | ((channelId: string) => SkillRuntime)
+  /** A runtime override, as for {@link startCommands}; a function also gets the default runtime. */
+  runtime?: SkillRuntime | ((channelId: string, base: SkillRuntime) => SkillRuntime)
   /**
    * The storage to compose over. A function, so SQLite stays synchronous on the host's boot path and
    * the serverless bundle never imports the SQLite adapter.
@@ -687,10 +687,13 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
   const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }
-  resolveReady(await bootCommands(commands, o.runtime ?? runtimeFor))
+  const { runtime } = o
+  const resolved =
+    typeof runtime === 'function' ? (id: string) => runtime(id, runtimeFor(id)) : (runtime ?? runtimeFor)
+  resolveReady(await bootCommands(commands, resolved))
   refs.publisher = chat.publisher
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   const stop = stopThread(parts)
-  return { ports, dispatch, hooks, stop }
+  return { ports, dispatch, hooks, stop, runtimeFor, jobControl }
 }
