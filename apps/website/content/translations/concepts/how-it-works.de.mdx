@@ -1,7 +1,7 @@
 ---
 title: 'So funktioniert es'
 description: 'Kanal-Adapter, Triage, eine Sandbox pro Job, Repository-Skills, austauschbarer Storage.'
-sourceRevision: 57df917771d6
+sourceRevision: eb92922a6943
 ---
 
 ## Systemüberblick
@@ -63,7 +63,7 @@ Eine Konversation wird durch Workspace, Kanal und Thread identifiziert, sodass d
   C-->>U: message`}
 />
 
-Auf AWS teilt sich der erste Schritt: Die Ingress-Lambda prüft die Slack-Signatur und stellt das Event in SQS FIFO ein, und eine Worker-Lambda führt den Kern aus. Siehe [Infrastruktur](/docs/operations/infrastructure).
+Auf AWS teilt sich der erste Schritt: Die Ingress-Lambda prüft die Slack-Signatur und stellt das Event in SQS FIFO ein, und eine Worker-Lambda führt den Kern aus. Ein langer Managed-Agents-Lauf speichert einen Checkpoint in DynamoDB und läuft über die Queue weiter, begrenzt durch `maxRunMinutes`. Siehe [Infrastruktur](/docs/operations/infrastructure).
 
 ## Triage
 

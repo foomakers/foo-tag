@@ -1,7 +1,7 @@
 ---
 title: 'Come funziona'
 description: 'Adapter di canale, triage, una sandbox per job, skill del repository, storage sostituibile.'
-sourceRevision: 57df917771d6
+sourceRevision: eb92922a6943
 ---
 
 ## Panoramica del sistema
@@ -63,7 +63,7 @@ Una conversazione è identificata da workspace, canale e thread, così la stessa
   C-->>U: message`}
 />
 
-Su AWS il primo passaggio si divide: la Lambda di ingresso verifica la firma di Slack e accoda l'evento su SQS FIFO, e una Lambda worker esegue il core. Vedi [Infrastruttura](/docs/operations/infrastructure).
+Su AWS il primo passaggio si divide: la Lambda di ingresso verifica la firma di Slack e accoda l'evento su SQS FIFO, e una Lambda worker esegue il core. Un'esecuzione managed-agents lunga salva un checkpoint in DynamoDB e prosegue tramite la coda, entro `maxRunMinutes`. Vedi [Infrastruttura](/docs/operations/infrastructure).
 
 ## Triage
 

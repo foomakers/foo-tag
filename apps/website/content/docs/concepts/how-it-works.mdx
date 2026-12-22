@@ -62,7 +62,7 @@ A conversation is identified by workspace, channel and thread, so the same core 
   C-->>U: message`}
 />
 
-On AWS the first hop is split: the ingress Lambda verifies the Slack signature and queues the event on SQS FIFO, and a worker Lambda runs the core. See [Infrastructure](/docs/operations/infrastructure).
+On AWS the first hop is split: the ingress Lambda verifies the Slack signature and queues the event on SQS FIFO, and a worker Lambda runs the core. A long managed-agents run checkpoints in DynamoDB and continues through the queue, capped by `maxRunMinutes`. See [Infrastructure](/docs/operations/infrastructure).
 
 ## Triage
 

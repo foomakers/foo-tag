@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 1c11e93b2e85
+sourceRevision: a139122e6f91
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -87,7 +87,7 @@ Telegram gira accanto a Slack o al suo posto; una configurazione solo Telegram n
 | `DYNAMODB_TABLE` | con `STORAGE=dynamodb` | Tabella unica con chiavi stringa `pk` e `sk`, creata fuori dal servizio. Se manca, il servizio rifiuta di partire indicando la tabella. |
 | `DYNAMODB_ENDPOINT` | no | Endpoint alternativo, per DynamoDB Local in sviluppo e CI. Regione e credenziali arrivano dalla catena standard dell'SDK AWS (`AWS_REGION`). |
 
-`DB_PATH`, Litestream e le chiavi seguenti valgono per SQLite. Nello stack serverless `STORAGE` e la tabella sono impostati dal template CDK e le altre chiavi arrivano da un unico parametro SSM, vedi [Infrastruttura](/docs/operations/infrastructure).
+`DB_PATH`, Litestream e le chiavi seguenti valgono per SQLite. Nello stack serverless `STORAGE` e la tabella sono impostati dal template CDK e le altre chiavi arrivano da un unico parametro SSM, vedi [Infrastruttura](/docs/operations/infrastructure). Due chiavi contano qui: `GITHUB_TOKEN` (sola lettura; le skill si leggono con la API contents di GitHub) e `MAX_RUN_MINUTES` (tetto di una esecuzione managed-agents tra invocazioni, default 60, contesto CDK `maxRunMinutes`).
 
 ## Storage, S3 e Litestream
 

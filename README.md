@@ -88,7 +88,7 @@ flowchart LR
   runner --> ddb
 ```
 
-Message flow: the adapter turns a chat event into a `ChannelMessage`; the core persists it, triages it, and either answers or runs the job in a sandbox; results and progress go back to the same thread. On Lambda the ingress queues the event and the worker runs this flow ([ADR-011](.pair/adoption/tech/adr/adr-011-lambda-sqs-fifo-transport.md), [ADR-012](.pair/adoption/tech/adr/adr-012-ec2-runner-docker-pi.md)).
+Message flow: the adapter turns a chat event into a `ChannelMessage`; the core persists it, triages it, and either answers or runs the job in a sandbox; results and progress go back to the same thread. On Lambda the ingress queues the event and the worker runs this flow; a long managed-agents run checkpoints in DynamoDB and continues through the queue, capped by `maxRunMinutes` ([ADR-011](.pair/adoption/tech/adr/adr-011-lambda-sqs-fifo-transport.md), [ADR-012](.pair/adoption/tech/adr/adr-012-ec2-runner-docker-pi.md), [ADR-013](.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)).
 
 A docker-pi container reaches nothing but the two proxies through mounted Unix sockets; API keys exist only in the service. Bounded contexts and their relationships: [boundedcontext/](.pair/adoption/tech/boundedcontext/README.md).
 

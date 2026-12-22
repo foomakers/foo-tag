@@ -1,7 +1,7 @@
 ---
 title: 'Infrastruktur'
 description: 'Die CDK-App in apps/infra: zwei Host-Stacks und ein Serverless-Stack auf Lambda.'
-sourceRevision: ef7469eb194f
+sourceRevision: c165c4b69ecb
 ---
 
 `apps/infra` ist eine AWS-CDK-App mit zwei Deployment-Modi. Nur die CDK-Synthese und ein lokaler Emulator wurden erprobt; nichts davon wurde in einem echten AWS-Konto deployt, und jeder solche Schritt ist als **nicht verifiziert** gekennzeichnet.
@@ -75,7 +75,7 @@ Entfernen mit `pnpm exec cdk destroy LearnnTag-docker-pi`.
 
 `LearnnTag-serverless` legt eine DynamoDB-Tabelle an (beim Löschen behalten), die SQS-FIFO-Queue mit ihrer Dead-Letter-Queue, eine Ingress-Lambda hinter einer Function URL und eine Worker-Lambda (arm64, Node 22). Entscheidungen: ADR-011 und ADR-012.
 
-- Der Ingress prüft zuerst die Slack-Signatur und stellt dann das Event in die Queue. Der Worker führt den Kern jeweils für eine Konversation aus, bis zu 15 Minuten, und beendet einen Lauf kurz vor dem Zeitlimit.
+- Der Ingress prüft zuerst die Slack-Signatur und stellt dann das Event in die Queue. Der Worker führt den Kern jeweils für eine Konversation aus, bis zu 15 Minuten, und, wenn ein Managed-Agents-Lauf eine Invocation überschreitet, speichert er einen Checkpoint in DynamoDB und setzt ihn über die Queue fort, bis `maxRunMinutes` (Standard 60, `-c maxRunMinutes=<n>`); danach bricht er ihn ab (ADR-013).
 - Die Konfiguration ist ein einziger SSM-SecureString, `/learnn-tag/serverless/env`: ein JSON-Objekt aus Strings mit den Slack-, Modell- und GitHub-Schlüsseln. Er wird beim Kaltstart gelesen und gelangt nie ins Template.
 - Lambda kann eine Skill nicht selbst ausführen. Für `docker-pi`-Kanäle stellt der Worker eine Anfrage in die Queue und startet die gestoppte Runner-Instanz, die einen Container pro Job ausführt (höchstens vier gleichzeitig) und sich nach `idleStopMinutes` Leerlauf ausschaltet (Standard 5).
 

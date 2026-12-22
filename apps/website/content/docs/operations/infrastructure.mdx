@@ -73,7 +73,7 @@ Remove it with `pnpm exec cdk destroy LearnnTag-docker-pi`.
 
 `LearnnTag-serverless` creates a DynamoDB table (kept on destroy), the SQS FIFO queue with its dead-letter queue, an ingress Lambda behind a Function URL and a worker Lambda (arm64, Node 22). Decisions: ADR-011 and ADR-012.
 
-- The ingress verifies the Slack signature before anything else, then queues the event. The worker runs the core for one conversation at a time, up to 15 minutes, and stops a run shortly before the deadline.
+- The ingress verifies the Slack signature before anything else, then queues the event. The worker runs the core for one conversation at a time, up to 15 minutes, and, when a managed-agents run outlasts one invocation, saves a checkpoint in DynamoDB and continues it through the queue, up to `maxRunMinutes` (default 60, `-c maxRunMinutes=<n>`); past that it interrupts the run (ADR-013).
 - Configuration is one SSM SecureString, `/learnn-tag/serverless/env`: a JSON object of strings with the Slack, model and GitHub keys. It is read at cold start and never enters the template.
 - Lambda cannot run a skill itself. For `docker-pi` channels the worker queues a request and starts the stopped runner instance, which runs one container per job (at most four at once), then powers itself off after `idleStopMinutes` idle (default 5).
 

@@ -86,7 +86,7 @@ Telegram runs next to Slack or instead of it; a Telegram-only configuration need
 | `DYNAMODB_TABLE` | with `STORAGE=dynamodb` | Single table with string keys `pk` and `sk`, created outside the service. The service refuses to start, naming the table, if it is missing. |
 | `DYNAMODB_ENDPOINT` | no | Alternative endpoint, for DynamoDB Local in dev and CI. Region and credentials come from the standard AWS SDK chain (`AWS_REGION`). |
 
-`DB_PATH`, Litestream and the keys below apply to SQLite. On the serverless stack `STORAGE` and the table are set by the CDK template and the remaining keys come from one SSM parameter, see [Infrastructure](/docs/operations/infrastructure).
+`DB_PATH`, Litestream and the keys below apply to SQLite. On the serverless stack `STORAGE` and the table are set by the CDK template and the remaining keys come from one SSM parameter, see [Infrastructure](/docs/operations/infrastructure). Two keys matter there: `GITHUB_TOKEN` (read-only; skills are read through the GitHub contents API) and `MAX_RUN_MINUTES` (cap on one managed-agents run across invocations, default 60, CDK context `maxRunMinutes`).
 
 ## Storage, S3 and Litestream
 
