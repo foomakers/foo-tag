@@ -21,6 +21,10 @@ catalog:
   zod: ^4.6.7
   '@aws-sdk/client-dynamodb': ^3.700.0
   '@aws-sdk/lib-dynamodb': ^3.700.0
+  '@aws-sdk/client-sqs': ^3.700.0
+  '@aws-sdk/client-ssm': ^3.700.0
+  '@types/aws-lambda': ^8.10.150
+  esbuild: ^0.28.2
   aws-cdk: ^2.1000.0
   aws-cdk-lib: ^2.200.0
   constructs: ^10.4.0
