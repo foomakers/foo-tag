@@ -4,6 +4,8 @@ import type {
   ProxyAuditRecord,
   ProxyAuditSink,
   ProxyCallMetadata,
+  RunCheckpoint,
+  RunCheckpointRepository,
 } from '@learnn/shared'
 import type { Table } from './client.js'
 import { P, pad } from './keys.js'
@@ -67,7 +69,29 @@ class DynamoModelAudit implements ModelProxyAudit {
   }
 }
 
+class DynamoRunCheckpoints implements RunCheckpointRepository {
+  constructor(private readonly t: Table) {}
+
+  async get(conversation: string, runId: string): Promise<RunCheckpoint | undefined> {
+    const item = await this.t.get(P.runCheckpoints, `${conversation}#${runId}`)
+    return item && (JSON.parse(item['body'] as string) as RunCheckpoint)
+  }
+
+  async put(c: RunCheckpoint): Promise<void> {
+    await this.t.put({
+      pk: P.runCheckpoints,
+      sk: `${c.conversation}#${c.runId}`,
+      body: JSON.stringify(c),
+    })
+  }
+
+  async delete(conversation: string, runId: string): Promise<void> {
+    await this.t.delete(P.runCheckpoints, `${conversation}#${runId}`)
+  }
+}
+
 export const executionStore = (t: Table): ExecutionStore => ({
   proxyAudit: new DynamoAuditSink(t),
   modelAudit: new DynamoModelAudit(t),
+  runCheckpoints: new DynamoRunCheckpoints(t),
 })

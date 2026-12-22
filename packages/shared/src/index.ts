@@ -105,6 +105,8 @@ export {
   type ProxyCallMetadata,
   type ModelProxyAudit,
   type ExecutionStore,
+  type RunCheckpoint,
+  type RunCheckpointRepository,
   type UnavailableReason,
   type ConnectorState,
   type ConnectorStateStore,

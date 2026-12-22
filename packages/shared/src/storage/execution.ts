@@ -43,8 +43,40 @@ export interface ModelProxyAudit {
   rows(): Promise<ProxyCallMetadata[]>
 }
 
-/** Execution ports: the proxies' audit logs. */
+/**
+ * A managed-agents run that outlives one invocation: where to resume it (session + history
+ * cursor), what was already shown (progress message) and done (answered tools, posted result).
+ */
+export interface RunCheckpoint {
+  /** Conversation key: the FIFO group of the thread the run serves. */
+  readonly conversation: string
+  readonly runId: string
+  readonly sessionId: string
+  /** History cursor of the last event consumed; absent before the first event. */
+  readonly cursor?: string
+  /** Timestamp of the progress message updated in place across invocations. */
+  readonly progressTs?: string
+  readonly startedAt: number
+  /** Number of continuations enqueued so far (dedup id `continue:<runId>:<n>`). */
+  readonly continuation: number
+  /** `custom_tool_use_id`s already answered; never answered twice. */
+  readonly answeredToolIds: readonly string[]
+  /** The final result was posted; a redelivery must not post it again. */
+  readonly posted: boolean
+}
+
+/** Run checkpoints, one per conversation and run. */
+export interface RunCheckpointRepository {
+  get(conversation: string, runId: string): Promise<RunCheckpoint | undefined>
+  /** Overwrites the checkpoint of the same conversation and run. */
+  put(checkpoint: RunCheckpoint): Promise<void>
+  /** Idempotent: deleting an absent checkpoint is not an error. */
+  delete(conversation: string, runId: string): Promise<void>
+}
+
+/** Execution ports: the proxies' audit logs and the run checkpoints. */
 export interface ExecutionStore {
   readonly proxyAudit: ProxyAuditSink
   readonly modelAudit: ModelProxyAudit
+  readonly runCheckpoints: RunCheckpointRepository
 }
