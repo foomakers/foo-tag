@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { claimRun } from '../claim.js'
-import { InMemoryRunQueue } from '../queue.js'
+import { InMemoryRunQueue, sqsRunQueue } from '../queue.js'
 import { decodeRequest, encodeRequest, type RunRequest } from '../request.js'
 
 const request = (id = 'req-1'): RunRequest => ({
@@ -48,5 +48,29 @@ describe('InMemoryRunQueue', () => {
     await queue.delete(first?.receipt ?? '')
     queue.redeliver()
     expect(await queue.receive(10, 0)).toEqual([])
+  })
+})
+
+describe('sqsRunQueue', () => {
+  it('skips and deletes an undecodable body, keeps the valid ones', async () => {
+    const sent: unknown[] = []
+    const client = {
+      send: async (cmd: { constructor: { name: string }; input: unknown }) => {
+        sent.push(cmd)
+        if (cmd.constructor.name === 'ReceiveMessageCommand')
+          return {
+            Messages: [
+              { Body: 'not json', ReceiptHandle: 'bad' },
+              { Body: encodeRequest(request('ok')), ReceiptHandle: 'good' },
+            ],
+          }
+        return {}
+      },
+    }
+    const got = await sqsRunQueue('u', client as never).receive(10, 0)
+    expect(got.map(g => g.receipt)).toEqual(['good'])
+    expect(
+      sent.some(c => (c as { input: { ReceiptHandle?: string } }).input.ReceiptHandle === 'bad'),
+    ).toBe(true)
   })
 })

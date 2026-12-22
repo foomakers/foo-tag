@@ -35,10 +35,17 @@ export function sqsRunQueue(url: string, client: SQSClient = new SQSClient({})):
           WaitTimeSeconds: waitSeconds,
         }),
       )
-      return (out.Messages ?? []).map(m => ({
-        request: decodeRequest(m.Body ?? ''),
-        receipt: m.ReceiptHandle ?? '',
-      }))
+      const received: Received[] = []
+      for (const m of out.Messages ?? []) {
+        const receipt = m.ReceiptHandle ?? ''
+        try {
+          received.push({ request: decodeRequest(m.Body ?? ''), receipt })
+        } catch {
+          // Poison message: drop it so it neither blocks the batch nor cycles to the DLQ.
+          await client.send(new DeleteMessageCommand({ QueueUrl: url, ReceiptHandle: receipt }))
+        }
+      }
+      return received
     },
     delete: async receipt => {
       await client.send(new DeleteMessageCommand({ QueueUrl: url, ReceiptHandle: receipt }))
