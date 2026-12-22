@@ -32,6 +32,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Data Ownership
 
+- Persisted through `CollaborationStore` (`packages/shared/src/storage/collaboration.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - Channel bindings and configuration, channel allowlists, thread inputs, questions and button bindings.
 - [Queued replies](../../decision-log/2026-12-12-slack-input-delivery.md) reference the registered input. Its author can edit or remove it until delivery. A later deletion revokes the retained row.
 

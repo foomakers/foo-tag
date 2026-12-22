@@ -30,6 +30,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Data Ownership
 
+- Persisted through `ConnectorsStore` (`packages/shared/src/storage/connectors.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - connector registry, operation lists (keys stay in the service environment).
 
 ## Team Alignment

@@ -27,11 +27,12 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Integration Patterns
 
-- Synchronous public API used by session and execution.
+- Async public API used by session and execution.
 - Litestream replication is an external process.
 
 ## Data Ownership
 
+- Persisted through `IntegrityStore` (`packages/shared/src/storage/integrity.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - operations, manifests, replication state.
 
 ## Team Alignment

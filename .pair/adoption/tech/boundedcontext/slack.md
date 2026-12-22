@@ -29,6 +29,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Data Ownership
 
+- Persisted through `SlackStore` (`packages/shared/src/storage/slack.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - The raw event log preserves [edits and deletions](../../decision-log/2026-12-12-slack-input-delivery.md) before handler acknowledgement and tracks completion separately for retries.
 
 ## Team Alignment

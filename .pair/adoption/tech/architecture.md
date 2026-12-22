@@ -25,6 +25,7 @@ New frontends reuse the same packages; no business logic lives in an app.
 - Each package exposes a public API from its entry point; importing another package's internals is forbidden.
 - Dependencies point from apps to packages, never the reverse; no cycles between packages.
 - Channel ports: the core (`session`, `collaboration`, `execution`) depends only on the channel-neutral ports in `packages/shared` (`channel.ts`); `packages/slack` is the adapter and `apps/service` wires it ([ADR-008](./adr/adr-008-channel-ports.md)). A boundary test enforces it.
+- Storage ports: core packages depend only on the `Promise`-returning ports in `packages/shared/src/storage` (one `<Context>Store` per context, grouped in `StoragePorts`). `packages/storage-sqlite` is the only package importing `better-sqlite3`; it owns schema and migrations. `apps/service` and `apps/admin-cli` construct and inject it ([ADR-009](./adr/adr-009-storage-ports.md)). No unit-of-work port: each atomic operation is one port method (conditional write, idempotent claim, or all-or-nothing write of at most 100 items). A boundary test keeps the driver out of the core; `describeStorageContract` runs against every adapter.
 - No mandatory ports-and-adapters layer: external SDKs are wrapped only where a test needs a fake (Slack, pi, model provider, connectors) or where the PRD requires a boundary (credential proxy, model proxy).
 - The package list follows the bounded-context catalog in [boundedcontext/](./boundedcontext/README.md).
 
@@ -38,7 +39,8 @@ New frontends reuse the same packages; no business logic lives in an app.
 | `packages/integrity` | Integrity | Supporting |
 | `packages/slack` | Slack | Infrastructure |
 | `packages/connectors` | Connectors | Infrastructure |
-| `packages/shared` | Shared kernel (config, logging, SQLite connection) | — |
+| `packages/shared` | Shared kernel (config, logging, channel and storage ports) | — |
+| `packages/storage-sqlite` | SQLite adapter for the storage ports | Infrastructure |
 
 See [boundedcontext/](./boundedcontext/README.md). The scaffold packages created before this decision (`hub`, `runner`, `db`, `credential-proxy`, `model-proxy`, `skills-catalog`) are to be reshaped into this list.
 
@@ -51,6 +53,6 @@ The `execution` context exposes one sandbox-provider interface (start job, send 
 
 Docker pi model traffic crosses the sandbox boundary on a per-generation Unix socket. A container-local HTTP listener connects pi to the socket, and the service authenticates to Anthropic. [ADR-005](./adr/adr-005-pi-model-transport.md)
 
-The execution proxy and coordinator check each model request against the [session budget](../decision-log/2026-11-02-budget-control.md) and report actual usage. Session owns the SQLite ledger and block lifecycle. Execution receives the budget contract through dependency injection.
+The execution proxy and coordinator check each model request against the [session budget](../decision-log/2026-11-02-budget-control.md) and report actual usage. Session owns the budget ledger (`SessionStore`) and block lifecycle. Execution receives the budget contract through dependency injection.
 
 Invariants for both: company-tool writes only through our credential proxy (no keys in any sandbox), an `operations` row before every external write, job state and budget in our service.
