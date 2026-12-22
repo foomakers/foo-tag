@@ -48,7 +48,7 @@ Option 2.
 
 ### Trade-offs and Limitations
 
-- Untrusted text in `collaboration/present.ts` is still escaped there (`& < >`); moving all rendering into the adapter is left to a later step to avoid output drift.
+- Outgoing text carries channel-neutral markers (`packages/shared/src/markup.ts`): invisible format characters (U+2060–U+2064) wrap untrusted text, mentions and links; marker characters are stripped from every marked value so input cannot forge or close a marker. Core only emits markers; the adapter renders them (`toMrkdwn` escapes `& < >` in untrusted text). Unmarked text passes through unchanged (rows stored before markers). Surfaces outside the chat client use `plainText`.
 - Queued inputs stored before this change may still contain the bot mention markup; they are delivered as stored.
 - `config.slack` (bot token, bot user id, bot name) remains in `shared` config: it is the composition-root schema (env keys, admin-cli probes); renaming it touches every consumer. Core reads only bot name and id from it. Rename to a neutral `channel` key is deferred to the second-adapter step (#129).
 
