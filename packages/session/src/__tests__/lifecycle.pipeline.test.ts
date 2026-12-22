@@ -114,7 +114,7 @@ function setup(
   let seq = 0
   const say = (text: string, ts: string, userId = 'U_ALICE') =>
     handleMention(deps, makeChannelMessage({ userId, ts, eventId: `El-${++seq}`, text: `${text}` }))
-  return { provider, jobs, publisher, anthropic, confirms, log, say, execution }
+  return { provider, jobs, publisher, anthropic, confirms, log, say, execution, deps }
 }
 
 const last = (p: FakeConversationPublisher) => p.replies.at(-1)?.text
@@ -230,5 +230,15 @@ describe('lifecycle commands through handleMention', () => {
     expect(t.jobs.get('7.1')).toEqual(closed)
     expect(t.log).toEqual([])
     expect(t.confirms).toEqual([])
+  })
+
+  it('unaddressed thread replies from unauthorized users are dropped silently (F1)', async () => {
+    const t = setup()
+    t.jobs.set('9.1', job())
+    await handleMention(
+      t.deps,
+      makeChannelMessage({ userId: 'U_MALLORY', ts: '9.1', eventId: 'E-9', text: 'close', addressed: false }),
+    )
+    expect(t.publisher.replies).toEqual([])
   })
 })
