@@ -34,6 +34,7 @@ export function slackAuthTest(token: string, fetch: Fetch) {
 
 /** Slack bot token accepted by `auth.test` (read-only call). */
 export async function slackCheck(config: AppConfig, fetch: Fetch): Promise<Check> {
+  if (!config.slack) return pass('slack', 'not configured')
   try {
     const res = await slackAuthTest(config.slack.botToken, fetch)
     const body = (await res.json()) as { ok?: boolean; error?: string }

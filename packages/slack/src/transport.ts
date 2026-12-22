@@ -316,7 +316,7 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
 }
 
 export interface SlackTransportDeps {
-  config: AppConfig
+  config: AppConfig & { slack: NonNullable<AppConfig['slack']> }
   rawEvents: RawEventStore
   logger?: Logger
   process: (message: ChannelMessage, acknowledge: () => Promise<void>) => Promise<void>

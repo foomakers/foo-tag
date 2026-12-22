@@ -64,6 +64,7 @@ async function startRun(dbPath = ':memory:') {
     return Response.json({ number, title: 'Bug', state: 'open', html_url: url, labels: [] })
   })
   await import('../main.js')
+  await vi.advanceTimersByTimeAsync(0)
   const run = slack.process(root)
   await started.promise
   return { requests, release: release.resolve, run }

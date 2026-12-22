@@ -5,6 +5,7 @@ export const REDACT_PATHS: readonly string[] = [
   'slack.botToken',
   'slack.appToken',
   'slack.signingSecret',
+  'telegram.botToken',
   'anthropic.apiKey',
   'botToken',
   'appToken',

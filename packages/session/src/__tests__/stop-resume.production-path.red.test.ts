@@ -203,7 +203,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
 
     expect(provider.stopped).toEqual([])
     expect(jobs.get('303.1')?.blocks).not.toContain('manual_stop')
-    expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.slack.botName))
+    expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.channel.botName))
   })
 
   it('reports an error without stopping or blocking when capability verification rejects', async () => {
@@ -217,7 +217,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
 
     expect(provider.stopped).toEqual([])
     expect(jobs.get('309.1')?.blocks).not.toContain('manual_stop')
-    expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.slack.botName))
+    expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.channel.botName))
   })
 
   it('r0-1-w5: stopping one thread leaves another started thread running', async () => {

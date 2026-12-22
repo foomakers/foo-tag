@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const CORE = ['session', 'collaboration', 'execution']
-const ADAPTER = '@learnn/slack'
+const ADAPTERS = ['@learnn/slack', '@learnn/telegram']
 const IS_TEST = /(\.test\.ts|\/__tests__\/)/
 
 /** Client markup in core source: entity escaping, mentions, links, client URLs (render via shared markers). */
@@ -16,7 +16,8 @@ const MODEL_TAG = ['packages/session/src/pipeline.ts', '`<@${authorId}>: ${text}
 /** Violations in one source file: adapter import, Slack naming (identifiers; any word outside tests), client markup. */
 export function violations(path: string, source: string): string[] {
   const found: string[] = []
-  if (source.includes(ADAPTER)) found.push(`${path}: imports ${ADAPTER}`)
+  for (const adapter of ADAPTERS)
+    if (source.includes(adapter)) found.push(`${path}: imports ${adapter}`)
   const pattern = IS_TEST.test(path)
     ? /\w+Slack\w*|Slack[A-Z]\w*/
     : /\bSlack\b|\w+Slack\w*|Slack\w+/
@@ -43,7 +44,8 @@ describe('core is channel-neutral (AC1)', () => {
       dependencies?: Record<string, string>
       devDependencies?: Record<string, string>
     }
-    expect({ ...manifest.dependencies, ...manifest.devDependencies }).not.toHaveProperty(ADAPTER)
+    const declared = { ...manifest.dependencies, ...manifest.devDependencies }
+    for (const adapter of ADAPTERS) expect(declared).not.toHaveProperty(adapter)
     const found = sources(join(base, 'src')).flatMap(file =>
       violations(relative(ROOT, file), readFileSync(file, 'utf8')),
     )
@@ -53,6 +55,9 @@ describe('core is channel-neutral (AC1)', () => {
   it('catches a planted import and a planted Slack type', () => {
     expect(
       violations('packages/session/src/x.ts', "import { a } from '@learnn/slack'"),
+    ).not.toEqual([])
+    expect(
+      violations('packages/session/src/x.ts', "import { a } from '@learnn/telegram'"),
     ).not.toEqual([])
     expect(violations('packages/session/src/x.ts', 'let p: SlackPublisher')).not.toEqual([])
     expect(violations('packages/session/src/x.test.ts', 'new FakeSlackPublisher()')).not.toEqual([])

@@ -16,7 +16,7 @@ import { composeNextRunInput, ThreadRuns } from '../next-run-input.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { scriptCoordinator } from '../test-utils/index.js'
 
-const botUserId = makeTestConfig().slack.botUserId
+const botUserId = makeTestConfig().channel.botUserId
 
 const change = (o: Partial<ChannelChange>): ChannelChange => ({
   kind: 'edited',

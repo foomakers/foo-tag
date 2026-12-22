@@ -211,7 +211,7 @@ it('offers propose_memory to the managed agent started from a mention', async ()
 
 it('rejects unbound, bot, note, anonymous and already registered mentions before feedback', async () => {
   await deliver({ ...mention, channel: 'C_OTHER' })
-  await deliver({ ...mention, user: config.slack.botUserId }, 'bot')
+  await deliver({ ...mention, user: config.channel.botUserId }, 'bot')
   await deliver({ ...mention, text: '<@U_BOT> // note' }, 'note')
   await deliver({ ...mention, user: '' }, 'anonymous')
   await new SqliteInputStore(db).register({

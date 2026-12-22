@@ -67,6 +67,8 @@ import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
 import { type SlackTransportDeps, createSlackApp } from '@learnn/slack'
+import { createTelegramClient } from '@learnn/telegram'
+import { routeChat, type Chat, type ChatClients } from './chat.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -559,12 +561,55 @@ function recover(deps: {
     strictApi,
     channels: config.channels,
     trackerOf: trackerFor(config),
-    botName: config.slack.botName,
+    botName: config.channel.botName,
     activity,
     logger,
     refs,
     notify: notifier(refs),
   })
+}
+
+type ClientHooks = ReturnType<typeof slackHooks>
+
+/** The chat clients the config enables, built over one pipeline; `start` begins receiving. */
+function createClients(
+  config: AppConfig,
+  o: {
+    ports: StoragePorts
+    db: Db
+    logger: Logger
+    process: SlackTransportDeps['process']
+    hooks: ClientHooks
+  },
+) {
+  const { ports, db, logger, process, hooks } = o
+  const { slack: slackConfig, telegram: telegramConfig } = config
+  const slack =
+    slackConfig &&
+    createSlackApp({
+      config: { ...config, slack: slackConfig },
+      ...ports.slack,
+      logger,
+      process,
+      ...hooks,
+    })
+  const telegram =
+    telegramConfig &&
+    createTelegramClient({
+      config: telegramConfig,
+      db,
+      logger,
+      process,
+      processChange: hooks.processChange,
+      questionActions: hooks.questionActions,
+    })
+  return {
+    clients: { ...(slack && { slack }), ...(telegram && { telegram }) } as ChatClients,
+    start: async () => {
+      await slack?.app.start()
+      telegram?.start()
+    },
+  }
 }
 
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
@@ -589,6 +634,35 @@ async function bootCommands(
   return startCommands(commands, runtime)
 }
 
+/** The pipeline's stores and wiring, over whichever chat clients are running. */
+async function pipelineParts(config: AppConfig, db: Db, logger: Logger, chat: Chat) {
+  const ports = sqlitePorts(db)
+  const coordinator = coordinatorFor(ports.session, config.anthropic)
+  const connectors = await openConnectors(ports.connectors)
+  const refs: Refs = {}
+  const trackers = trackerRouting(ports, () => chat.publisher)
+  const stores = { ports, trackers, dataDir: dirname(db.name) }
+  const wiring = jobWiring(config, logger, stores, () => chat.publisher)
+  const { runtimeFor, ...jobControl } = wiring.jobControl
+  const strictApi = strictBacklog(config)
+  const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
+  const pilot = await pilotState(ports, config, logger)
+  const mentionDeps = await mentionBase(ports, config, logger, { connectors, ...pilot })
+  return {
+    coordinator,
+    connectors,
+    refs,
+    stores,
+    wiring,
+    jobControl,
+    runtimeFor,
+    strictApi,
+    backlogDeps,
+    pilot,
+    mentionDeps,
+  }
+}
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
@@ -599,21 +673,14 @@ export async function main(
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ): Promise<void> {
   const logger = createLogger()
-  const ports = sqlitePorts(db)
-  const coordinator = coordinatorFor(ports.session, config.anthropic)
-  const connectors = await openConnectors(ports.connectors)
-  const refs: Refs = {}
-  const trackers = trackerRouting(ports, () => slack.publisher)
-  const stores = { ports, trackers, dataDir: dirname(db.name) }
-  const wiring = jobWiring(config, logger, stores, () => slack.publisher)
-  const { runtimeFor, ...jobControl } = wiring.jobControl
-  const strictApi = strictBacklog(config)
-  const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
-  const pilot = await pilotState(ports, config, logger)
-  const mentionDeps = await mentionBase(ports, config, logger, { connectors, ...pilot })
+  const clients: ChatClients = {}
+  const chat = routeChat(clients)
+  const parts = await pipelineParts(config, db, logger, chat)
+  const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
+  const { strictApi, backlogDeps, pilot, mentionDeps } = parts
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
   const dispatch: SlackTransportDeps['process'] = async (event, acknowledge) => {
-    const scope = runScope(coordinator, wiring.sandbox, () => slack.progress)
+    const scope = runScope(coordinator, wiring.sandbox, () => chat.progress)
     const started = await ready
     return handleMention(
       {
@@ -621,8 +688,8 @@ export async function main(
         ...scope(event),
         scope,
         memory,
-        backlog: backlogFor(backlogDeps, event, slack.publisher),
-        publisher: slack.publisher,
+        backlog: backlogFor(backlogDeps, event, chat.publisher),
+        publisher: chat.publisher,
         lifecycle,
         ...jobControl,
         ...started,
@@ -632,15 +699,17 @@ export async function main(
       acknowledge,
     )
   }
-  const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
+  const hooks = slackHooks(stores, mentionDeps, jobControl, () => chat.publisher)
+  const { ports } = stores
   const lifecycle = lifecycleDeps(ports.integrity, () => hooks.questionActions, jobControl.provider)
-  const slack = createSlackApp({ config, ...ports.slack, logger, process: dispatch, ...hooks })
-  const memory = memoryProposals(ports, slack.publisher)
-  const commands = { config, ...stores, publisher: slack.publisher, logger, ...pilot }
+  const created = createClients(config, { ports, db, logger, process: dispatch, hooks })
+  Object.assign(clients, created.clients)
+  const memory = memoryProposals(ports, chat.publisher)
+  const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }
   resolveReady(await bootCommands(commands, runtime ?? runtimeFor))
-  refs.publisher = slack.publisher
+  refs.publisher = chat.publisher
   recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
-  await slack.app.start()
+  await created.start()
   logger.info({ channels: config.channels.map(b => b.channelId) }, 'learnn-tag service started')
 }
 

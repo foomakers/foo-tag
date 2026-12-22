@@ -174,7 +174,7 @@ async function dispatchThreadCommand(
   const publish = (text: string): Promise<void> =>
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
 
-  if (!jobs || !execution) return publish(presentError(deps.config.slack.botName))
+  if (!jobs || !execution) return publish(presentError(deps.config.channel.botName))
 
   const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
   const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
@@ -196,7 +196,7 @@ async function dispatchLifecycle(
   const publish = (text: string): Promise<void> =>
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
   if (!jobs || !execution || !lifecycle || (command.kind === 'redo' && !deps.sandbox))
-    return publish(presentError(deps.config.slack.botName))
+    return publish(presentError(deps.config.channel.botName))
   const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
   const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
   const stop = async (job: JobState): Promise<boolean> => {
@@ -296,7 +296,7 @@ async function applyStop(
   const starting = startingRun(jobs, threadTs)
   if (starting) return stopDuringStart(deps, ctx, starting)
   if (job === null) return presentJobClosed()
-  const botName = deps.config.slack.botName
+  const botName = deps.config.channel.botName
   const result = await stopJob(job, { revoke: runId => revokeRun(runId, execution) })
   if (result.outcome !== 'stopped') return stopReply(result.outcome, botName)
   if (job.activeRunId !== null && job.jobId !== undefined) {
@@ -348,7 +348,7 @@ async function backlogReply(deps: MentionPipelineDeps, channelId: string, prompt
     {
       backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
       repo: parseRepo(boundRepo(deps.config, channelId) ?? ''),
-      botName: deps.config.slack.botName,
+      botName: deps.config.channel.botName,
       logger: deps.logger,
     },
     query,
@@ -433,7 +433,7 @@ async function replyFor(
   conv: Conversation,
   prompt: string,
 ): Promise<string | null> {
-  const botName = deps.config.slack.botName
+  const botName = deps.config.channel.botName
   switch (outcome.kind) {
     case 'bypass':
       return null // deterministic command: handled elsewhere, triage does not reply
@@ -486,7 +486,7 @@ async function routeCommand(
         inputs: deps.inputs,
         publisher,
         ...(deps.budget && { budget: deps.budget }),
-        botName: deps.config.slack.botName,
+        botName: deps.config.channel.botName,
         logger: deps.logger,
       },
       ctx,
@@ -658,7 +658,7 @@ async function routeInput(
     if (await deps.inputs.lease(event)) await deliver(deps, event)
     return
   }
-  const { botUserId } = deps.config.slack
+  const { botUserId } = deps.config.channel
   const threadTs = replyThreadTs(event)
   const jobId = runs.activeJobId(event.channelId, threadTs, event.teamId)
   if (!jobId) {
@@ -860,7 +860,7 @@ async function queueMention(
   if (!(await deps.inputs.lease(event))) return
   if (event.hasAttachments) await notifyAttachments(deps, event)
   const job = deps.jobs?.get(event.threadTs)
-  const { botUserId } = deps.config.slack
+  const { botUserId } = deps.config.channel
   // Idle inputs join the same FIFO without a queued-during-run notice.
   if (!job?.activeRunId) {
     await pending.append(
@@ -973,7 +973,7 @@ async function coordinateMention(
 
 async function postAnswer(deps: MentionPipelineDeps, conv: Conversation, prompt: string) {
   const answer = await answerText(deps, conv, prompt)
-  const botName = deps.config.slack.botName
+  const botName = deps.config.channel.botName
   const text = answer === null ? presentError(botName) : presentAnswer(answer)
   await deps.publisher.publishInThread({ channelId: conv.channelId, threadTs: conv.threadTs, text })
   if (answer !== null) void deps.activity?.answered(conv.eventId)
@@ -1048,7 +1048,7 @@ type ChangeDeps = Pick<
 
 async function applyEdit(deps: ChangeDeps, change: ChannelChange) {
   const { channelId, messageTs, text = '' } = change
-  const key = { ...change, botUserId: deps.config.slack.botUserId }
+  const key = { ...change, botUserId: deps.config.channel.botUserId }
   const prompt = text
   // A command or note may be edited back into a question before dispatch.
   if ((await deps.pending?.edit(channelId, messageTs, prompt, key)) === 'replaced') {

@@ -14,9 +14,10 @@ function githubReadToken(config: AppConfig) {
     config.github.token,
     process.env['GITHUB_ISSUES_WRITE_TOKEN'],
     config.anthropic.apiKey,
-    config.slack.botToken,
-    config.slack.appToken,
-    config.slack.signingSecret,
+    config.slack?.botToken,
+    config.slack?.appToken,
+    config.slack?.signingSecret,
+    config.telegram?.botToken,
   ]
   return token && !serviceSecrets.some(secret => secret?.trim() === token) ? token : undefined
 }

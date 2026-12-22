@@ -224,7 +224,7 @@ export async function startCommands(
     executor,
     ...(publishSkill && { publishSkill }),
     limits: config.admission,
-    botName: config.slack.botName,
+    botName: config.channel.botName,
   })
   const commandsFor = (channelId: string) => ({
     skills: entryFor(channelId).load,

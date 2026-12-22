@@ -10,6 +10,7 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       botUserId: 'U_BOT',
       botName: 'learnn-tag',
     },
+    channel: { botUserId: 'U_BOT', botName: 'learnn-tag' },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
     channels: [
       {

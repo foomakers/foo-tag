@@ -22,7 +22,8 @@
     "@learnn/session": "workspace:*",
     "@learnn/shared": "workspace:*",
     "@learnn/slack": "workspace:*",
-    "@learnn/storage-sqlite": "workspace:*"
+    "@learnn/storage-sqlite": "workspace:*",
+    "@learnn/telegram": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",

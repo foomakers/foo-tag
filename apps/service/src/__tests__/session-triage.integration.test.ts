@@ -31,7 +31,7 @@ function wire(anthropic: FakeAnthropicClient): {
   const process = (event: SlackMessageEvent): Promise<void> =>
     handleMention({ config, allowlist, inputs, anthropic, publisher, backlog, logger }, event)
   const deliver = (event: SlackMessageEvent): Promise<void> =>
-    receiveEvent({ rawEvents, botUserId: config.slack.botUserId, process }, event, async () => {})
+    receiveEvent({ rawEvents, botUserId: config.channel.botUserId, process }, event, async () => {})
   return { deliver, publisher }
 }
 
