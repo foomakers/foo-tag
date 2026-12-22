@@ -79,4 +79,20 @@ describe('ManagedAgentsSandboxProvider in continuation mode', () => {
     expect(outcome.status).toBe('stopped')
     expect(sdk).toBeDefined()
   })
+
+  it('relays each output once across polls', async () => {
+    const { sdk, provider } = setup()
+    const { jobId } = await provider.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
+    sdk.emitOutput(jobId, 'a')
+    const seen: string[] = []
+    let polls = 0
+    await provider.resumeJob({
+      sessionId: jobId,
+      answeredToolIds: [],
+      onOutput: async t => void seen.push(t),
+      shouldYield: () => ++polls > 2,
+      sleep: async () => {},
+    })
+    expect(seen.filter(t => t === 'a')).toEqual(['a'])
+  })
 })
