@@ -30,8 +30,8 @@ import {
   type ContinueDeps,
 } from './continue.js'
 import { dynamoDrainMarkerFromEnv } from '../runner/drain.js'
-import { ec2Starter, handoffExecutor } from '../runner/handoff.js'
-import { sqsRunQueue } from '../runner/queue.js'
+import { handoffExecutor } from '../runner/handoff.js'
+import { ec2Starter, sqsRunQueue } from './runner-aws.js'
 import { handoffRuntime } from '../runner/runtime.js'
 import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
 

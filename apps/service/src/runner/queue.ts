@@ -1,10 +1,4 @@
-import {
-  DeleteMessageCommand,
-  ReceiveMessageCommand,
-  SendMessageCommand,
-  SQSClient,
-} from '@aws-sdk/client-sqs'
-import { decodeRequest, encodeRequest, type RunRequest } from './request.js'
+import type { RunRequest } from './request.js'
 
 export interface Received {
   request: RunRequest
@@ -18,39 +12,6 @@ export interface RunQueue {
   /** Long poll: resolves with up to `max` requests, or none after `waitSeconds`. */
   receive(max: number, waitSeconds: number): Promise<Received[]>
   delete(receipt: string): Promise<void>
-}
-
-export function sqsRunQueue(url: string, client: SQSClient = new SQSClient({})): RunQueue {
-  return {
-    send: async request => {
-      await client.send(
-        new SendMessageCommand({ QueueUrl: url, MessageBody: encodeRequest(request) }),
-      )
-    },
-    receive: async (max, waitSeconds) => {
-      const out = await client.send(
-        new ReceiveMessageCommand({
-          QueueUrl: url,
-          MaxNumberOfMessages: Math.min(max, 10),
-          WaitTimeSeconds: waitSeconds,
-        }),
-      )
-      const received: Received[] = []
-      for (const m of out.Messages ?? []) {
-        const receipt = m.ReceiptHandle ?? ''
-        try {
-          received.push({ request: decodeRequest(m.Body ?? ''), receipt })
-        } catch {
-          // Poison message: drop it so it neither blocks the batch nor cycles to the DLQ.
-          await client.send(new DeleteMessageCommand({ QueueUrl: url, ReceiptHandle: receipt }))
-        }
-      }
-      return received
-    },
-    delete: async receipt => {
-      await client.send(new DeleteMessageCommand({ QueueUrl: url, ReceiptHandle: receipt }))
-    },
-  }
 }
 
 /** In-memory double: a received message stays queued until deleted (like SQS visibility). */
