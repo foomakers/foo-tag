@@ -25,7 +25,7 @@ New frontends reuse the same packages; no business logic lives in an app.
 - Each package exposes a public API from its entry point; importing another package's internals is forbidden.
 - Dependencies point from apps to packages, never the reverse; no cycles between packages.
 - Channel ports: the core (`session`, `collaboration`, `execution`) depends only on the channel-neutral ports in `packages/shared` (`channel.ts`); `packages/slack` and `packages/telegram` are the adapters and `apps/service` wires the ones the config enables (`routeChat` sends each outgoing call to the client that owns the channel) ([ADR-008](./adr/adr-008-channel-ports.md)). A boundary test enforces it.
-- Storage ports: core packages depend only on the `Promise`-returning ports in `packages/shared/src/storage` (one `<Context>Store` per context, grouped in `StoragePorts`). `packages/storage-sqlite` is the only package importing `better-sqlite3`; it owns schema and migrations. `apps/service` and `apps/admin-cli` construct and inject it ([ADR-009](./adr/adr-009-storage-ports.md)). No unit-of-work port: each atomic operation is one port method (conditional write, idempotent claim, or all-or-nothing write of at most 100 items). A boundary test keeps the driver out of the core; `describeStorageContract` runs against every adapter.
+- Storage ports: core packages depend only on the `Promise`-returning ports in `packages/shared/src/storage` (one `<Context>Store` per context, grouped in `StoragePorts`). `packages/storage-sqlite` is the only package importing `better-sqlite3`; it owns schema and migrations. `apps/service` and `apps/admin-cli` construct and inject it ([ADR-009](./adr/adr-009-storage-ports.md)). No unit-of-work port: each atomic operation is one port method (conditional write, idempotent claim, or all-or-nothing write of at most 100 items). A boundary test keeps the driver out of the core; `describeStorageContract` runs against every adapter. `packages/storage-dynamodb` is the second adapter and the only package importing the AWS SDK: single table, `ConsistentRead`, no GSI ([ADR-010](./adr/adr-010-dynamodb-storage-adapter.md)); `STORAGE=dynamodb` selects it in `apps/service`.
 - No mandatory ports-and-adapters layer: external SDKs are wrapped only where a test needs a fake (Slack, pi, model provider, connectors) or where the PRD requires a boundary (credential proxy, model proxy).
 - The package list follows the bounded-context catalog in [boundedcontext/](./boundedcontext/README.md).
 
@@ -42,6 +42,7 @@ New frontends reuse the same packages; no business logic lives in an app.
 | `packages/connectors` | Connectors | Infrastructure |
 | `packages/shared` | Shared kernel (config, logging, channel and storage ports) | — |
 | `packages/storage-sqlite` | SQLite adapter for the storage ports | Infrastructure |
+| `packages/storage-dynamodb` | DynamoDB adapter for the storage ports | Infrastructure |
 
 See [boundedcontext/](./boundedcontext/README.md). The scaffold packages created before this decision (`hub`, `runner`, `db`, `credential-proxy`, `model-proxy`, `skills-catalog`) are to be reshaped into this list.
 

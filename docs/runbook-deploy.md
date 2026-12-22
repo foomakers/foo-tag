@@ -146,6 +146,10 @@ Record each drill (epic #7 AC / gate B). A restore is done only when the service
 - Secrets never leave the host; the artifact is a source build with no bundled env file.
 
 
+### Storage selection
+
+SQLite is the default. To run on DynamoDB set `STORAGE=dynamodb` and `DYNAMODB_TABLE=<table>` (single table, `pk`/`sk` strings, provisioned outside the service); `DYNAMODB_ENDPOINT` points at DynamoDB Local for dev and CI, and AWS credentials/region come from the standard SDK chain (`AWS_REGION`). The service refuses to start, naming the table, if it does not exist. Litestream backup applies to SQLite only; on DynamoDB `lastBackupAt`, run counts and budget consumption read as "not available". Design: [ADR-010](../.pair/adoption/tech/adr/adr-010-dynamodb-storage-adapter.md).
+
 ## 6. EC2 host via CDK (`apps/infra`)
 
 One stack per provider: `LearnnTag-docker-pi`, `LearnnTag-managed-agents`. No inbound ports, no NAT.
