@@ -1,17 +1,5 @@
 import { parseQuestionAction } from './publish/question-blocks.js'
-import type { AckFn } from './receive.js'
-
-/** A question-button click, normalized across the transport boundary. */
-export interface SlackBlockAction {
-  teamId: string
-  channelId: string
-  userId: string
-  questionId: number
-  option: string
-  /** Same for every Slack redelivery of one click. */
-  actionKey: string
-  messageTs: string
-}
+import type { AckFn, AnswerHandler, ChannelAnswer } from '@learnn/shared'
 
 interface RawBlockActionBody {
   team?: { id?: string }
@@ -30,7 +18,7 @@ function clickOf(b: RawBlockActionBody) {
 }
 
 /** Null for anything that is not one of our question buttons. */
-export function normalizeBlockAction(body: unknown): SlackBlockAction | null {
+export function normalizeBlockAction(body: unknown): ChannelAnswer | null {
   const b = body as RawBlockActionBody
   const click = clickOf(b)
   const questionId = parseQuestionAction(click?.actionId ?? '')
@@ -46,17 +34,12 @@ export function normalizeBlockAction(body: unknown): SlackBlockAction | null {
   }
 }
 
-export interface ReceiveActionDeps<Outcome> {
-  /** Synchronous and durable: runs before the ack. */
-  resolve(action: SlackBlockAction): Outcome
-  /** Visible effects (message update, ephemeral refusal) after the ack. */
-  respond(action: SlackBlockAction, outcome: Outcome): Promise<void>
-}
+export type ReceiveActionDeps<Outcome> = AnswerHandler<Outcome>
 
 /** Same persist-before-ack invariant as {@link receiveEvent}, for interactive clicks. */
 export async function receiveBlockAction<Outcome>(
   deps: ReceiveActionDeps<Outcome>,
-  action: SlackBlockAction,
+  action: ChannelAnswer,
   ack: AckFn,
 ): Promise<void> {
   const outcome = deps.resolve(action)

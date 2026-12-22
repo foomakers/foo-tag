@@ -34,9 +34,11 @@ describe('channel ports', () => {
         throw Object.assign(new Error('x'), { posted: false, retryAt: 5 })
       },
     }
-    const error = await publishRefusal(publisher, { channelId: 'C', threadTs: '1', text: 't' }).catch(
-      (e: unknown) => e,
-    )
+    const error = await publishRefusal(publisher, {
+      channelId: 'C',
+      threadTs: '1',
+      text: 't',
+    }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(UnsentRefusal)
     expect((error as UnsentRefusal).retryAt).toBe(5)
   })
