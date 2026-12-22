@@ -52,7 +52,7 @@ function withAttachments(base: SlackMessageEvent, raw: RawBoltEvent): SlackMessa
 }
 
 /** Build the normalized event from the Bolt payload, honouring optional fields. */
-function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent {
+export function normalizeEvent(raw: RawBoltEvent, body: RawBoltBody): SlackMessageEvent {
   const base: SlackMessageEvent = {
     teamId: body.team_id ?? '',
     channelId: raw.channel ?? '',
