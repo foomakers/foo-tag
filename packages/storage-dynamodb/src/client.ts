@@ -204,6 +204,16 @@ export class Table {
     }
   }
 
+  /** Delete and return the old item (`undefined` when absent): one of N concurrent callers gets it. */
+  async take(pk: string, sk: string): Promise<Item | undefined> {
+    const out = await this.run(() =>
+      this.doc.send(
+        new DeleteCommand({ TableName: this.name, Key: { pk, sk }, ReturnValues: 'ALL_OLD' }),
+      ),
+    )
+    return out.Attributes as Item | undefined
+  }
+
   /** All items of a partition (optionally `sk` prefix), consistent, in `sk` order. */
   async query<T extends Item = Item>(pk: string, prefix = ''): Promise<T[]> {
     const items: T[] = []

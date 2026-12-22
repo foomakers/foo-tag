@@ -14,5 +14,6 @@ export const P = {
   keys: 'OPKEYS',
   manifests: 'MANIFESTS',
   rawEvents: 'RAWEVENTS',
+  refusals: 'REFUSALS',
   config: 'CONFIG',
 } as const

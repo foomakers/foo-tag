@@ -1,4 +1,6 @@
 import type { StorageHandle, StoragePorts } from '@learnn/shared'
+import { integrityStore } from './integrity.js'
+import { slackStore } from './slack.js'
 import { configStore } from './config.js'
 import { createDocClient, Table, type DynamoConfig } from './client.js'
 import { tableExists } from './test-utils.js'
@@ -9,7 +11,11 @@ export { configStore, seedFromConfig } from './config.js'
 
 /** Ports over an existing table. Grows per bounded context (T-3..T-6). */
 export function createStoragePorts(table: Table): Partial<StoragePorts> {
-  return { config: configStore(table) }
+  return {
+    config: configStore(table),
+    integrity: integrityStore(table),
+    slack: slackStore(table),
+  }
 }
 
 /** Fails fast naming the table when it does not exist. */
