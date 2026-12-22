@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
       botUserId: 'U_BOT',
       botName: 'learnn-tag',
     },
+    channel: { botUserId: 'U_BOT', botName: 'learnn-tag' },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
     channels: [
       {

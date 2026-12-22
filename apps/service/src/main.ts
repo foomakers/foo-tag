@@ -558,12 +558,17 @@ function recover(deps: {
     strictApi,
     channels: config.channels,
     trackerOf: trackerFor(config),
-    botName: config.slack.botName,
+    botName: config.channel.botName,
     activity,
     logger,
     refs,
     notify: notifier(refs),
   })
+}
+
+function slackApp(config: AppConfig, deps: Omit<SlackTransportDeps, 'config'>) {
+  if (!config.slack) throw new Error('Slack is not configured (Telegram wiring lands with T-7)')
+  return createSlackApp({ ...deps, config: { ...config, slack: config.slack } })
 }
 
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
@@ -613,7 +618,7 @@ export async function main(
   }
   const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
   const lifecycle = lifecycleDeps(db, () => hooks.questionActions, jobControl.provider)
-  const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
+  const slack = slackApp(config, { rawEvents, logger, process: dispatch, ...hooks })
   const memory = memoryProposals(db, slack.publisher)
   const commands = { config, db, publisher: slack.publisher, logger, ...pilot }
   await bootOperations({ db, connectorFor: writeConnectorsFromEnv(process.env, fetch), logger })
