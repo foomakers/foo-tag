@@ -2,7 +2,7 @@
 Description=learnn-tag docker-pi runner
 After=docker.service network-online.target
 Requires=docker.service
-# A crash powers the instance off (stopped, not terminated): the queue redelivers on next start.
+# A crash powers the instance off (stopped, not terminated): the redelivery is deduplicated by its claim, not replayed.
 OnFailure=runner-poweroff.service
 
 [Service]
