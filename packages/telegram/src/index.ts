@@ -1,2 +1,5 @@
 export { TelegramApi, TelegramApiError, type FetchLike, type TelegramApiOptions } from './api.js'
 export { redactToken } from './redact.js'
+export { TelegramEventLog } from './event-log.js'
+export { createPoller, type Poller, type PollerDeps } from './transport.js'
+export type * from './types.js'
