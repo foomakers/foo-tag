@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
+    "@learnn/service": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",
     "aws-cdk": "catalog:",

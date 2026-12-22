@@ -387,6 +387,9 @@ importers:
       '@learnn/eslint-config':
         specifier: workspace:*
         version: link:../../tools/eslint-config
+      '@learnn/service':
+        specifier: workspace:*
+        version: link:../service
       '@learnn/ts-config':
         specifier: workspace:*
         version: link:../../tools/ts-config

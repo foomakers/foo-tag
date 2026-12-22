@@ -1,0 +1,122 @@
+import { fileURLToPath } from 'node:url'
+import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib'
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb'
+import * as iam from 'aws-cdk-lib/aws-iam'
+import * as lambda from 'aws-cdk-lib/aws-lambda'
+import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs'
+import * as sources from 'aws-cdk-lib/aws-lambda-event-sources'
+import * as sqs from 'aws-cdk-lib/aws-sqs'
+import type { Construct } from 'constructs'
+
+/** SSM SecureString holding the service env as a JSON object; created by the operator (ADR-007). */
+export const ENV_PARAMETER = '/learnn-tag/serverless/env'
+
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
+const handlerEntry = (name: string) => `${ROOT}apps/service/src/lambda/${name}.ts`
+
+const WORKER_TIMEOUT = Duration.minutes(15)
+
+/** The ingress only claims raw events; the worker runs the core. */
+const INGRESS_TABLE_ACTIONS = [
+  'dynamodb:DescribeTable',
+  'dynamodb:GetItem',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+]
+const WORKER_TABLE_ACTIONS = [
+  ...INGRESS_TABLE_ACTIONS,
+  'dynamodb:DeleteItem',
+  'dynamodb:Query',
+  'dynamodb:ConditionCheckItem',
+]
+
+function createQueues(scope: Construct): sqs.Queue {
+  const dlq = new sqs.Queue(scope, 'Dlq', { fifo: true, retentionPeriod: Duration.days(14) })
+  return new sqs.Queue(scope, 'Queue', {
+    fifo: true,
+    // A message stays invisible for a few full runs before a redelivery.
+    visibilityTimeout: Duration.seconds(WORKER_TIMEOUT.toSeconds() * 6),
+    deadLetterQueue: { queue: dlq, maxReceiveCount: 3 },
+  })
+}
+
+function createFunction(
+  scope: Construct,
+  id: string,
+  props: Pick<nodejs.NodejsFunctionProps, 'memorySize' | 'timeout' | 'environment'> & {
+    entry: string
+  },
+): nodejs.NodejsFunction {
+  return new nodejs.NodejsFunction(scope, id, {
+    ...props,
+    runtime: lambda.Runtime.NODEJS_22_X,
+    architecture: lambda.Architecture.ARM_64,
+    handler: 'handler',
+    projectRoot: ROOT,
+    depsLockFilePath: `${ROOT}pnpm-lock.yaml`,
+    bundling: {
+      format: nodejs.OutputFormat.ESM,
+      target: 'node22',
+      minify: true,
+      mainFields: ['module', 'main'],
+      // CJS dependencies call `require` from an ES module bundle.
+      banner: "import{createRequire}from'module';const require=createRequire(import.meta.url);",
+    },
+  })
+}
+
+/** Roles scoped to the one table and the one parameter: no wildcard action or resource. */
+function grantAccess(
+  fn: nodejs.NodejsFunction,
+  actions: string[],
+  table: dynamodb.Table,
+  parameter: string,
+) {
+  fn.addToRolePolicy(new iam.PolicyStatement({ actions, resources: [table.tableArn] }))
+  fn.addToRolePolicy(
+    new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [parameter] }),
+  )
+}
+
+/**
+ * Slack on Lambda: a Function URL ingress acks and enqueues on SQS FIFO; a worker runs the core
+ * on DynamoDB. Idle cost is storage only. Separate from the EC2 stacks, which stay unchanged.
+ */
+export class ServerlessStack extends Stack {
+  constructor(scope: Construct, id: string, props: StackProps = {}) {
+    super(scope, id, props)
+    const table = new dynamodb.Table(this, 'Table', {
+      partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: RemovalPolicy.RETAIN,
+    })
+    const queue = createQueues(this)
+    const parameter = this.formatArn({
+      service: 'ssm',
+      resource: 'parameter',
+      resourceName: ENV_PARAMETER.slice(1),
+    })
+    const environment = { DYNAMODB_TABLE: table.tableName, ENV_PARAMETER }
+
+    const ingress = createFunction(this, 'Ingress', {
+      entry: handlerEntry('ingress'),
+      memorySize: 512,
+      timeout: Duration.seconds(10),
+      environment: { ...environment, QUEUE_URL: queue.queueUrl },
+    })
+    const worker = createFunction(this, 'Worker', {
+      entry: handlerEntry('worker'),
+      memorySize: 1024,
+      timeout: WORKER_TIMEOUT,
+      environment,
+    })
+    grantAccess(ingress, INGRESS_TABLE_ACTIONS, table, parameter)
+    grantAccess(worker, WORKER_TABLE_ACTIONS, table, parameter)
+    queue.grantSendMessages(ingress)
+    worker.addEventSource(new sources.SqsEventSource(queue, { batchSize: 1 }))
+
+    const url = ingress.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE })
+    new CfnOutput(this, 'IngressUrl', { value: url.url })
+  }
+}
