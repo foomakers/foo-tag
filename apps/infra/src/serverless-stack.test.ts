@@ -1,0 +1,137 @@
+import { App } from 'aws-cdk-lib'
+import { Match, Template } from 'aws-cdk-lib/assertions'
+import { describe, expect, it } from 'vitest'
+import { readConfig } from './config.js'
+import { ServerlessStack } from './serverless-stack.js'
+import { TagStack } from './stack.js'
+
+/** Bundling is skipped: these assertions are about the template, the bundle test builds for real. */
+const synth = (context: Record<string, unknown> = {}) => {
+  const app = new App({ context: { 'aws:cdk:bundling-stacks': [], ...context } })
+  return Template.fromStack(new ServerlessStack(app, 'Serverless'))
+}
+
+const statements = (template: Template) =>
+  Object.values(template.findResources('AWS::IAM::Policy')).flatMap(p => {
+    const s = p.Properties.PolicyDocument.Statement
+    return Array.isArray(s) ? s : [s]
+  })
+const flat = (v: unknown) => JSON.stringify(v)
+
+describe('ServerlessStack', () => {
+  const template = synth()
+
+  it('stores everything in one on-demand table that survives stack deletion', () => {
+    template.resourceCountIs('AWS::DynamoDB::Table', 1)
+    template.hasResource('AWS::DynamoDB::Table', {
+      DeletionPolicy: 'Retain',
+      UpdateReplacePolicy: 'Retain',
+      Properties: {
+        BillingMode: 'PAY_PER_REQUEST',
+        KeySchema: [
+          { AttributeName: 'pk', KeyType: 'HASH' },
+          { AttributeName: 'sk', KeyType: 'RANGE' },
+        ],
+      },
+    })
+  })
+
+  it('queues on a FIFO queue with a FIFO DLQ after 3 receives', () => {
+    template.resourceCountIs('AWS::SQS::Queue', 2)
+    template.hasResourceProperties('AWS::SQS::Queue', {
+      FifoQueue: true,
+      RedrivePolicy: { maxReceiveCount: 3, deadLetterTargetArn: Match.anyValue() },
+    })
+    template.hasResourceProperties('AWS::SQS::Queue', {
+      FifoQueue: true,
+      RedrivePolicy: Match.absent(),
+    })
+  })
+
+  it('feeds the worker one message at a time and gives the queue room for a full run', () => {
+    template.hasResourceProperties('AWS::Lambda::EventSourceMapping', { BatchSize: 1 })
+    const [fn] = Object.values(template.findResources('AWS::Lambda::Function')).filter(
+      f => f.Properties.Handler === 'index.handler' && f.Properties.Timeout > 60,
+    )
+    const [queue] = Object.values(template.findResources('AWS::SQS::Queue')).filter(
+      q => q.Properties.RedrivePolicy,
+    )
+    expect(queue?.Properties.VisibilityTimeout).toBeGreaterThanOrEqual(fn?.Properties.Timeout)
+  })
+
+  it('runs two arm64 Node 22 functions', () => {
+    const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(f =>
+      f.Properties.Handler?.endsWith('handler'),
+    )
+    expect(fns).toHaveLength(2)
+    for (const f of fns) {
+      expect(f.Properties.Architectures).toEqual(['arm64'])
+      expect(f.Properties.Runtime).toBe('nodejs22.x')
+    }
+  })
+
+  it('exposes the ingress through a Function URL, signature checked in code', () => {
+    template.resourceCountIs('AWS::Lambda::Url', 1)
+    template.hasResourceProperties('AWS::Lambda::Url', { AuthType: 'NONE' })
+    template.hasOutput('IngressUrl', {})
+  })
+
+  it('keeps every secret out of the template and the function environment', () => {
+    const text = flat(template.toJSON())
+    for (const word of [
+      'xoxb-',
+      'xapp-',
+      'sk-ant',
+      'SLACK_BOT_TOKEN',
+      'SLACK_SIGNING_SECRET',
+      'ANTHROPIC_API_KEY',
+    ])
+      expect(text).not.toContain(word)
+    const envs = Object.values(template.findResources('AWS::Lambda::Function')).map(
+      f => f.Properties.Environment?.Variables ?? {},
+    )
+    for (const env of envs) expect(env.ENV_PARAMETER).toBe('/learnn-tag/serverless/env')
+  })
+
+  it('scopes every role to its own table, queue and parameter: no wildcard action or resource', () => {
+    const all = statements(template)
+    expect(all.length).toBeGreaterThan(0)
+    for (const s of all) {
+      const actions = [s.Action].flat() as string[]
+      expect(actions.some(a => a === '*' || a.endsWith(':*'))).toBe(false)
+      expect(flat(s.Resource)).not.toMatch(/"\*"|:\*"/)
+      expect(flat(s.Resource)).not.toContain('/index/*')
+    }
+  })
+
+  it('grants the table only to the worker and the ingress, never the queue receive to the ingress', () => {
+    const text = flat(statements(template))
+    expect(text).toContain('dynamodb:GetItem')
+    expect(text).toContain('sqs:SendMessage')
+    expect(text).toContain('ssm:GetParameter')
+    expect(text).toContain('parameter/learnn-tag/serverless/env')
+    const ingress = Object.entries(template.findResources('AWS::IAM::Policy')).find(([id]) =>
+      /Ingress/.test(id),
+    )
+    expect(flat(ingress?.[1])).not.toContain('sqs:ReceiveMessage')
+  })
+
+  it('gives the ingress no write access to anything but its queue and table items', () => {
+    const ingress = Object.entries(template.findResources('AWS::IAM::Policy')).find(([id]) =>
+      /Ingress/.test(id),
+    )
+    expect(flat(ingress?.[1])).not.toContain('dynamodb:DeleteItem')
+  })
+})
+
+describe('EC2 stacks stay as they are', () => {
+  it('synthesizes TagStack without any serverless resource', () => {
+    const app = new App()
+    const t = Template.fromStack(
+      new TagStack(app, 'Host', { config: readConfig(app.node, 'docker-pi') }),
+    )
+    t.resourceCountIs('AWS::Lambda::Function', 0)
+    t.resourceCountIs('AWS::DynamoDB::Table', 0)
+    t.resourceCountIs('AWS::SQS::Queue', 0)
+  })
+})
