@@ -58,4 +58,27 @@ describe('ThreadRuns drain (F-2)', () => {
     await second
     expect(runs.activeJobId('C', '1.0', 'T')).toBeUndefined()
   })
+
+  it('releases an input leased by the re-check when another run claimed the thread (F-7)', async () => {
+    let calls = 0
+    const released: unknown[] = []
+    const delivered: string[] = []
+    const leased = { eventId: 'E5', text: 'late' }
+    const pending = {
+      async takeNext() {
+        calls++
+        if (calls === 2) {
+          runs.run({ ...event, eventId: 'E9', inputId: 9 }, async () => {})
+          return leased
+        }
+        return undefined
+      },
+      append: () => new Promise<void>(() => {}),
+      release: async (i: unknown) => (released.push(i), false),
+    } as unknown as PendingInputs
+    const runs: ThreadRuns = new ThreadRuns(pending)
+    await runs.drain(event, 'J1', async e => void delivered.push(e.text))
+    expect(delivered).toEqual([])
+    expect(released).toEqual([leased])
+  })
 })
