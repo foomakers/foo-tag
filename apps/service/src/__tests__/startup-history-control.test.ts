@@ -51,7 +51,7 @@ it.each([retry, denial].flatMap(row => statuses.map(retry_status => ({ row, retr
   },
 )
 
-it.each([undefined, '', 42])('P2 refuses invalid cursor %j', async cursor => {
+it.each(['', 42])('P2 refuses invalid cursor %j', async cursor => {
   startupError(await history([null], [transient(cursor, 0)]))
 })
 

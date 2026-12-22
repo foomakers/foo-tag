@@ -8,6 +8,8 @@ import type {
 } from '../sandbox-provider.js'
 import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
+
+const builtinToolset = { type: 'agent_toolset_20260401' } as const
 import {
   InputDeliveryUnknownError,
   PromptDeliveryUnknownError,
@@ -79,7 +81,9 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       agent: {
         prompt: request.prompt,
         skills: mount.skills,
-        ...(request.proposeMemory ? { tools: [{ type: 'custom', ...memoryTool }] } : {}),
+        ...(request.proposeMemory
+          ? { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }
+          : {}),
       },
       environment: { repo: request.repo, commit: mount.commit },
       ...(proxy === undefined ? {} : { mcp: proxy.mcp }),

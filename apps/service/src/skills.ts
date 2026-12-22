@@ -1,7 +1,6 @@
 import type { AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
-  AnthropicManagedAgentsSdk,
   createDockerPiFactory,
   createModelProxy,
   createProviderResolver,
@@ -31,6 +30,7 @@ import {
   type Db,
   type Logger,
 } from '@learnn/shared'
+import { managedAgentsSdk } from './sandbox.js'
 import type { SlackPublisher } from '@learnn/slack'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 
@@ -102,11 +102,7 @@ async function repositoryRuntime(
   const providers = createProviderResolver(sandbox, {
     'managed-agents': () =>
       new ManagedAgentsSandboxProvider({
-        sdk: new AnthropicManagedAgentsSdk({
-          apiKey: config.anthropic.apiKey,
-          agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
-          environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
-        }),
+        sdk: managedAgentsSdk(config),
         resolveMount,
       }),
     ...(docker && { 'docker-pi': dockerFactory(config, db, docker, { resolveMount, workspace }) }),

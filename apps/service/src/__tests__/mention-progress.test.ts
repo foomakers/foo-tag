@@ -196,7 +196,10 @@ it('offers propose_memory to the managed agent started from a mention', async ()
   expect(open).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       agent: expect.objectContaining({
-        tools: [expect.objectContaining({ type: 'custom', name: 'propose_memory' })],
+        tools: [
+          { type: 'agent_toolset_20260401' },
+          expect.objectContaining({ type: 'custom', name: 'propose_memory' }),
+        ],
       }),
     }),
   )
