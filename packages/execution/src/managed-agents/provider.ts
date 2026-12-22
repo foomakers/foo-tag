@@ -8,8 +8,6 @@ import type {
 } from '../sandbox-provider.js'
 import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
-
-const builtinToolset = { type: 'agent_toolset_20260401' } as const
 import {
   InputDeliveryUnknownError,
   PromptDeliveryUnknownError,
@@ -18,6 +16,8 @@ import {
 import { ManagedAgentsSessionError } from './sdk.js'
 import { AsyncQueue } from './async-queue.js'
 import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
+
+const builtinToolset = { type: 'agent_toolset_20260401' } as const
 
 /** The mount spec for a repository: the recorded commit and the skills to load (AC-1). */
 export interface SessionMount {
