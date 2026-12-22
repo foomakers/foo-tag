@@ -27,3 +27,23 @@ export {
   type TrackerResolution,
   type UnsupportedTracker,
 } from './tracker.js'
+export {
+  replyThreadTs,
+  conversationKey,
+  isNote,
+  UnsentRefusal,
+  publishRefusal,
+  type ConversationKey,
+  type ChannelMessage,
+  type ChannelChange,
+  type ChannelAnswer,
+  type ThreadReply,
+  type ConversationPublisher,
+  type QuestionPost,
+  type QuestionPublisher,
+  type AttachedFile,
+  type ResultMessage,
+  type ResultPublisher,
+  type AckFn,
+  type AnswerHandler,
+} from './channel.js'
