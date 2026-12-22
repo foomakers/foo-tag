@@ -13,6 +13,7 @@ import {
 import {
   openDb,
   type Db,
+  connectorsStore,
   integrityStore,
   sessionStore,
   SqliteAllowlistStore,
@@ -27,12 +28,10 @@ import { MemoryProposals, RunTracker } from '@learnn/execution'
 import { CLOSE_ACTION, renderMemoryProposal, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
-  ConnectorStateStore,
   declaredTrackerOf,
   probeAndResume,
   type ConnectorRead,
   type BacklogApi,
-  WorkQueue,
   type RepoRef,
   type ConnectorNotice,
   writeConnectorsFromEnv,
@@ -143,11 +142,18 @@ function scheduleRecovery(o: {
       await strictApi.listIssues(repo, { state: 'open' })
   }
   setInterval(() => {
-    for (const c of connectors.state.list()) {
-      if (c.status === 'unavailable') {
-        void probeAndResume(c.connector, () => probe(c.connector), recovery).catch(() => undefined)
-      }
-    }
+    void connectors.state
+      .list()
+      .then(list => {
+        for (const c of list) {
+          if (c.status === 'unavailable') {
+            void probeAndResume(c.connector, () => probe(c.connector), recovery).catch(
+              () => undefined,
+            )
+          }
+        }
+      })
+      .catch(() => undefined)
   }, RECOVERY_INTERVAL_MS).unref()
 }
 
@@ -567,6 +573,13 @@ function recover(deps: {
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
 const strictBacklog = (config: AppConfig) => strict(routedBacklogApi(config))
 
+/** Process start: a `running` queue item has no live owner, so it is requeued (in place). */
+async function openConnectors(db: Db): Promise<Connectors> {
+  const { state, queue } = connectorsStore(db)
+  await queue.recoverRunning()
+  return { state, queue }
+}
+
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
  * runs the Slack → collaboration → session → Slack mention→reply path.
@@ -579,7 +592,7 @@ export async function main(
   const logger = createLogger()
   const rawEvents = new SqliteRawEventStore(db)
   const coordinator = coordinatorFor(db, config.anthropic)
-  const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
+  const connectors = await openConnectors(db)
   const refs: Refs = {}
   const stores = { db, trackers: trackerRouting(db, () => slack.publisher) }
   const wiring = jobWiring(config, logger, stores, () => slack.publisher)

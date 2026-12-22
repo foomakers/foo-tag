@@ -7,10 +7,10 @@ import {
   settle,
   type OperationState,
 } from '@learnn/integrity'
-import { integrityStore, type Db } from '@learnn/storage-sqlite'
+import type { IntegrityStore } from '@learnn/shared'
 
 export interface OperationDispatchDeps {
-  db: Db
+  integrity: IntegrityStore
   connector: WriteConnector
 }
 
@@ -22,10 +22,9 @@ export interface DispatchResult {
 
 /** Drive an already-recorded operation: `→ in_flight` → connector `execute` → settle. */
 export async function executeOperation(
-  { db, connector }: OperationDispatchDeps,
+  { integrity: store, connector }: OperationDispatchDeps,
   id: number,
 ): Promise<DispatchResult> {
-  const store = integrityStore(db)
   const op = await getOperation(store, id)
   if (!op) throw new Error(`operation ${id} not found`)
   await markInFlight(store, id)
@@ -62,7 +61,7 @@ export async function dispatchOperation(
   },
 ): Promise<DispatchResult> {
   assertWriteOperation(deps.connector, req.op)
-  const id = await recordPlanned(integrityStore(deps.db), {
+  const id = await recordPlanned(deps.integrity, {
     runId: req.runId,
     type: req.op,
     input: req.input,

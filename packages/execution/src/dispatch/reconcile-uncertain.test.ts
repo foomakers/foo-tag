@@ -42,7 +42,7 @@ describe('reconcileUncertain', () => {
       'issue.comment': connector('failed'),
       'slack.post': connector('unresolved'),
     }
-    const result = await reconcileUncertain(db, type => byType[type])
+    const result = await reconcileUncertain(integrityStore(db), type => byType[type])
     expect((await getOperation(integrityStore(db), found))?.state).toBe('succeeded')
     expect((await getOperation(integrityStore(db), found))?.externalRef).toBe(
       'https://github.com/o/r/issues/1',
@@ -54,7 +54,7 @@ describe('reconcileUncertain', () => {
   })
 
   it('is a no-op without an operations table', async () => {
-    expect(await reconcileUncertain(openTestDb(), () => undefined)).toEqual({
+    expect(await reconcileUncertain(integrityStore(openTestDb()), () => undefined)).toEqual({
       settled: 0,
       remaining: 0,
     })

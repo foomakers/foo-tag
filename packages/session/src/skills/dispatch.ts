@@ -26,7 +26,7 @@ import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
 import {
   probeAndResume,
   type ConnectorNotice,
-  ConnectorStateStore,
+  type ConnectorStateStore,
   type WorkQueue,
 } from '@learnn/connectors'
 import {
@@ -195,7 +195,7 @@ async function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): Promise<s
   if (!isDeepStrictEqual(job.grants, { connectors, levels })) {
     return 'This skill is blocked because its permissions changed. Please submit it again.'
   }
-  return connectorBlock(deps, skill)
+  return await connectorBlock(deps, skill)
 }
 
 type RefusalDeps = Pick<SkillAdmissionDeps, 'store' | 'publisher' | 'logger'>
@@ -385,7 +385,7 @@ async function postIfBlocked(
   ctx: SkillCommandContext,
   skill: { name: string; frontmatter: { connectors: readonly string[] } },
 ): Promise<boolean> {
-  const refusal = connectorBlock(deps, skill)
+  const refusal = await connectorBlock(deps, skill)
   if (refusal) await post(deps, ctx, refusal)
   return refusal !== undefined
 }
@@ -481,12 +481,12 @@ async function postResult(
   await post(deps, ctx, output.trim() === '' ? presentError(deps.botName) : presentAnswer(output))
 }
 /** Check the live connector state for fresh and queued commands. */
-function connectorBlock(
+async function connectorBlock(
   deps: Pick<SkillCommandDeps, 'connectorState' | 'logger'>,
   skill: { name: string; frontmatter: { connectors: readonly string[] } },
-): string | undefined {
+): Promise<string | undefined> {
   for (const connector of skill.frontmatter.connectors) {
-    const state = deps.connectorState?.get(connector)
+    const state = await deps.connectorState?.get(connector)
     if (state?.status !== 'unavailable') continue
     deps.logger.info({ event: 'skill.blocked', skill: skill.name, connector }, 'skill blocked')
     return `Skill \`${skill.name}\` is blocked: connector \`${connector}\` is unavailable (${state.reason ?? 'unavailable'}).`
@@ -494,13 +494,17 @@ function connectorBlock(
   return undefined
 }
 
-function connectorViews(deps: Pick<SkillCommandDeps, 'connectors'>) {
-  return deps.connectors?.state.list().map(c => ({
-    name: c.connector,
-    status: c.status,
-    ...(c.reason ? { reason: c.reason } : {}),
-    queued: deps.connectors?.queue.depth(c.connector) ?? 0,
-  }))
+async function connectorViews(deps: Pick<SkillCommandDeps, 'connectors'>) {
+  const { connectors } = deps
+  if (!connectors) return undefined
+  return Promise.all(
+    (await connectors.state.list()).map(async c => ({
+      name: c.connector,
+      status: c.status,
+      ...(c.reason ? { reason: c.reason } : {}),
+      queued: await connectors.queue.depth(c.connector),
+    })),
+  )
 }
 
 /**
@@ -524,7 +528,7 @@ export async function postStatus(
       queueKey(ctx.channelId, ctx.threadTs),
       previousQueueId(job),
     )) ?? 0
-  const connectors = connectorViews(deps)
+  const connectors = await connectorViews(deps)
   await post(
     deps,
     ctx,
@@ -566,7 +570,7 @@ export function startConnectorRecovery(deps: ConnectorRecoveryDeps): { stop(): v
     if (running) return
     running = true
     void (async () => {
-      for (const c of deps.state.list()) {
+      for (const c of await deps.state.list()) {
         if (c.status !== 'unavailable') continue
         await probeAndResume(c.connector, deps.probe, deps).catch(() => undefined)
       }

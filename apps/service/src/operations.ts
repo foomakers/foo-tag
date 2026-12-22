@@ -29,7 +29,7 @@ export async function bootOperations(deps: OperationsBootDeps): Promise<Recovery
   runIntegrityMigrations(db)
   const integrity = integrityStore(db)
   const reconcile = async (): Promise<void> => {
-    const { settled, remaining } = await reconcileUncertain(db, connectorFor)
+    const { settled, remaining } = await reconcileUncertain(integrity, connectorFor)
     if (settled > 0)
       logger.info({ event: 'operations.reconciled', settled, remaining }, 'reconciled')
   }

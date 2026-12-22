@@ -120,8 +120,8 @@ export const MIGRATIONS: readonly string[] = [
      created_at TEXT NOT NULL DEFAULT (datetime('now')),
      UNIQUE (question_id, action_key)
    )`,
-  // Connector availability + durable queue. Same DDL as @learnn/connectors' CONNECTOR_MIGRATIONS
-  // (shared cannot import connectors); idempotent, so both may run.
+  // Connector availability + durable queue. Same DDL as CONNECTOR_MIGRATIONS (./connectors.ts);
+  // idempotent, so both may run.
   `CREATE TABLE IF NOT EXISTS connector_state (
      connector TEXT PRIMARY KEY,
      status TEXT NOT NULL,

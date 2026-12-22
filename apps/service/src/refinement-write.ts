@@ -5,7 +5,7 @@ import {
   refinementProposal,
   type SkillRunInvocation,
 } from '@learnn/session'
-import { type Db } from '@learnn/storage-sqlite'
+import { integrityStore, type Db } from '@learnn/storage-sqlite'
 
 export interface SkillTrackers {
   github?: boolean | undefined
@@ -17,13 +17,16 @@ export function refinementWriter(db: Db, repo: string) {
   const token = process.env['GITHUB_ISSUES_WRITE_TOKEN']?.trim()
   const linearToken = process.env['LINEAR_ISSUES_WRITE_TOKEN']?.trim()
   const writeApi = githubIssueProxy(repo, token)
+  const integrity = integrityStore(db)
 
   async function viaGithub(inv: SkillRunInvocation, runId: string, output: string) {
     const proposal = refinementProposal(inv, output)
     if (!proposal) return {}
     const receipt =
       proposal.repo === repo && token
-        ? await writeRefinedIssue({ db, writeApi }, { ...proposal, runId }).catch(() => undefined)
+        ? await writeRefinedIssue({ integrity, writeApi }, { ...proposal, runId }).catch(
+            () => undefined,
+          )
         : undefined
     return { summary: proposal.summary, receipt }
   }
@@ -34,7 +37,7 @@ export function refinementWriter(db: Db, repo: string) {
     const receipt =
       inv.repo === repo && linearToken
         ? await writeRefinedLinearIssue(
-            { db, writeApi: linearIssueProxy(team, linearToken) },
+            { integrity, writeApi: linearIssueProxy(team, linearToken) },
             {
               runId,
               team,

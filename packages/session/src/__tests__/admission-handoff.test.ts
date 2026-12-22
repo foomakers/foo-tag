@@ -1,4 +1,3 @@
-import { ConnectorStateStore } from '@learnn/connectors'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +14,7 @@ import {
   InMemoryFakeSandboxProvider,
 } from '@learnn/execution/test-utils'
 import { type ConversationPublisher } from '@learnn/shared'
-import { openDb, openTestDb, sessionStore } from '@learnn/storage-sqlite'
+import { openDb, openTestDb, sessionStore, SqliteConnectorState } from '@learnn/storage-sqlite'
 import {
   handleSkillCommand,
   SandboxSkillExecutor,
@@ -27,7 +26,7 @@ import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-
 
 const over = (db: ReturnType<typeof openDb>) => ({
   store: sessionStore(db),
-  connectorState: new ConnectorStateStore(db),
+  connectorState: new SqliteConnectorState(db),
   dataDir: tmpdir(),
 })
 
@@ -50,7 +49,7 @@ function waiting(...refs: string[]) {
   return {
     db,
     store: sessionStore(db),
-    connectorState: new ConnectorStateStore(db),
+    connectorState: new SqliteConnectorState(db),
     dataDir: tmpdir(),
     channels: [{ channelId: 'C1', repo: 'o/r' }],
     skills: {

@@ -41,7 +41,7 @@ export async function retryOperation(
     return reject('retry-rejected', unsafeRetryMessage(id))
   let outcome: string
   try {
-    outcome = (await executeOperation({ db, connector }, id)).state
+    outcome = (await executeOperation({ integrity: store, connector }, id)).state
   } catch (error) {
     const [action, output] = failureOf(id, error)
     return reject(action, output)

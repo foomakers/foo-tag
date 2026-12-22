@@ -69,7 +69,7 @@ async function toolCall(
   const name = typeof params.name === 'string' ? params.name : ''
   const path = `${PATH}:tools/call:${name}`.slice(0, MAX_PATH)
   if (tool === undefined) {
-    if (!pipeline.rejectGrant(token, 'POST', path)) return UNAUTHORIZED
+    if (!(await pipeline.rejectGrant(token, 'POST', path))) return UNAUTHORIZED
     return rpcError(rpc.id, -32602, 'unknown tool')
   }
   const result = await pipeline.call({
@@ -104,7 +104,7 @@ export function createMcpHandler(
     const method = typeof rpc.method === 'string' ? rpc.method : ''
     if (method === 'tools/call') return toolCall(pipeline, tools, rpc, token)
     const path = `${PATH}:${method}`.slice(0, MAX_PATH)
-    if (!pipeline.authenticate(token, 'POST', path)) return UNAUTHORIZED
+    if (!(await pipeline.authenticate(token, 'POST', path))) return UNAUTHORIZED
     if (rpc.id === undefined && method !== '') return ACCEPTED
     return simpleMethod(method, rpc.id, tools)
   }

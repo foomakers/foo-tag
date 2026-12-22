@@ -1,8 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type Database from 'better-sqlite3'
-import { ProxyAuditStore } from './audit-store.js'
+import type { ModelProxyAudit } from '@learnn/shared'
 import { anthropicForwarder } from './anthropic-forwarder.js'
 import { issueCapability } from './capability.js'
 import { modelGate, type BudgetContract } from './gate.js'
@@ -15,7 +14,7 @@ export interface RunGeneration {
 }
 
 interface ModelProxyOptions {
-  db: Database.Database
+  audit: ModelProxyAudit
   budget: BudgetContract
   socketRoot: string
   model: string
@@ -25,7 +24,7 @@ interface ModelProxyOptions {
 }
 
 export function createModelProxy({
-  db,
+  audit,
   budget,
   socketRoot,
   model,
@@ -36,7 +35,6 @@ export function createModelProxy({
   if (!budget) throw new Error('model proxy requires a budget')
   if (!model.trim() || !Number.isSafeInteger(ttlMs) || ttlMs <= 0)
     throw new Error('invalid model proxy configuration')
-  const store = new ProxyAuditStore(db)
   const forward = anthropicForwarder(apiKey, transport)
   return {
     open: () =>
@@ -50,7 +48,7 @@ export function createModelProxy({
           budget,
           countTokens: forward.countTokens,
           inputBound: forward.inputBound,
-          audit: row => store.append(row),
+          audit: row => audit.append(row),
           forward,
           now: Date.now,
         })

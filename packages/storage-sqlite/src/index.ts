@@ -27,3 +27,13 @@ export {
   applyBudgetSchema,
   runSessionMigrations,
 } from './session-schema.js'
+export { ProxyAuditStore, SqliteAuditSink, executionStore } from './execution.js'
+export {
+  CONNECTOR_MIGRATIONS,
+  SqliteChannelTrackers,
+  SqliteConnectorState,
+  SqliteWorkQueue,
+  connectorReads,
+  connectorsStore,
+  runConnectorMigrations,
+} from './connectors.js'

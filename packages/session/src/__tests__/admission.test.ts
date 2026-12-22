@@ -1,5 +1,4 @@
 import { tmpdir } from 'node:os'
-import { ConnectorStateStore } from '@learnn/connectors'
 import { describe, it, expect } from 'vitest'
 import { RunTracker } from '@learnn/execution'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
@@ -14,7 +13,7 @@ import {
 } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
-import { openTestDb, type Db, sessionStore } from '@learnn/storage-sqlite'
+import { openTestDb, type Db, sessionStore, SqliteConnectorState } from '@learnn/storage-sqlite'
 
 const ROOMY: Resources = { freeDiskBytes: 1e12, freeMemoryBytes: 1e12 }
 
@@ -241,7 +240,7 @@ describe('Admission', () => {
     const provider = new InMemoryFakeSandboxProvider()
     const deps = {
       store: sessionStore(db),
-      connectorState: new ConnectorStateStore(db),
+      connectorState: new SqliteConnectorState(db),
       dataDir: tmpdir(),
       publisher,
       executor: new SandboxSkillExecutor(provider),

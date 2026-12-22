@@ -4,7 +4,7 @@ import { text } from 'node:stream/consumers'
 import { createModelProxy } from '@learnn/execution'
 import { expect, it, onTestFinished } from 'vitest'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
-import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
+import { ProxyAuditStore, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 const config = { socketRoot: tmpdir(), apiKey: 'service-fixture', model: 'claude', ttlMs: 10000 }
 const context = { runId: 'run1', jobId: 'job1', now: new Date('2026-03-10T10:00:00Z') }
@@ -32,7 +32,7 @@ async function setup(
   const counts: Request[] = []
   const proxy = createModelProxy({
     ...config,
-    db,
+    audit: new ProxyAuditStore(db),
     budget,
     transport: async (input, init) => {
       const req = new Request(input, init)
@@ -73,7 +73,7 @@ it('requires a budget even when a caller omits it at runtime', async () => {
     db.close()
   })
   // @ts-expect-error Exercise a misconfigured JavaScript caller.
-  expect(() => createModelProxy({ ...config, db })).toThrow(/budget/i)
+  expect(() => createModelProxy({ ...config, audit: new ProxyAuditStore(db) })).toThrow(/budget/i)
 })
 
 it('blocks an estimated 20 µ$ call that can spend 21 on the configured model', async () => {

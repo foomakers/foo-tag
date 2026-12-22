@@ -3,8 +3,7 @@ import { startSkillAdmission, type SkillExecutor } from '../skills/dispatch.js'
 import { FakeSkillExecutor } from './fake-skill-executor.js'
 import { recordingLogger } from './recording-logger.js'
 import { type ConversationPublisher } from '@learnn/shared'
-import { ConnectorStateStore } from '@learnn/connectors'
-import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore, SqliteConnectorState } from '@learnn/storage-sqlite'
 import { tmpdir } from 'node:os'
 
 export async function testAdmission(
@@ -14,7 +13,7 @@ export async function testAdmission(
   const db = openTestDb()
   return startSkillAdmission({
     store: sessionStore(db),
-    connectorState: new ConnectorStateStore(db),
+    connectorState: new SqliteConnectorState(db),
     dataDir: tmpdir(),
     channels: makeTestConfig().channels,
     skills: { runnable: [], errors: [] },

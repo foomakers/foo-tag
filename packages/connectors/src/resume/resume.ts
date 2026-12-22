@@ -6,8 +6,7 @@ import {
   DEFAULT_RETRY_POLICY,
 } from '../retry/policy.js'
 import type { ClassOverrides } from '../retry/classify.js'
-import type { WorkQueue } from '../queue/work-queue.js'
-import type { ConnectorStateStore, UnavailableReason } from '../state/connector-state.js'
+import type { ConnectorStateStore, UnavailableReason, WorkQueue } from '@learnn/shared'
 
 /** A state change worth telling the thread about (rendered by the caller). */
 export type ConnectorNotice =
@@ -45,27 +44,31 @@ const runItem = (payload: string, deps: ResumeDeps) =>
  * everything behind it stay queued.
  */
 export async function drainQueue(connector: string, deps: ResumeDeps): Promise<DrainResult> {
-  if (deps.state.isBlocked(connector)) return { done: 0, stoppedBy: 'blocked-connector' }
+  if (await deps.state.isBlocked(connector)) return { done: 0, stoppedBy: 'blocked-connector' }
   let done = 0
-  for (let item = deps.queue.claim(connector); item; item = deps.queue.claim(connector)) {
+  for (
+    let item = await deps.queue.claim(connector);
+    item;
+    item = await deps.queue.claim(connector)
+  ) {
     let result: Awaited<ReturnType<typeof runItem>>
     try {
       result = await runItem(item.payload, deps)
     } catch (e) {
-      deps.queue.release(item.id)
+      await deps.queue.release(item.id)
       throw e
     }
     if (!result.ok) {
-      deps.queue.release(item.id)
+      await deps.queue.release(item.id)
       const reason: UnavailableReason =
         result.reason === 'revoked' ? 'revoked' : 'transient-timeout'
-      deps.state.markUnavailable(connector, reason)
+      await deps.state.markUnavailable(connector, reason)
       deps.notify({ connector, event: 'unavailable', reason })
       return { done, stoppedBy: reason }
     }
-    if (result.value === 'blocked') deps.queue.markBlocked(item.id)
+    if (result.value === 'blocked') await deps.queue.markBlocked(item.id)
     else {
-      deps.queue.markDone(item.id)
+      await deps.queue.markDone(item.id)
       done++
     }
   }
@@ -78,7 +81,7 @@ export async function submitWork(
   payload: string,
   deps: ResumeDeps,
 ): Promise<DrainResult> {
-  deps.queue.enqueue(connector, payload)
+  await deps.queue.enqueue(connector, payload)
   return drainQueue(connector, deps)
 }
 
@@ -92,7 +95,7 @@ export async function probeAndResume(
   probe: () => Promise<unknown>,
   deps: ResumeDeps,
 ): Promise<DrainResult> {
-  const state = deps.state.get(connector)
+  const state = await deps.state.get(connector)
   if (state.status === 'available') return drainQueue(connector, deps)
   if (state.reason === 'revoked') return { done: 0, stoppedBy: 'revoked' }
   try {
@@ -100,7 +103,7 @@ export async function probeAndResume(
   } catch {
     return { done: 0, stoppedBy: 'transient-timeout' }
   }
-  deps.state.markAvailable(connector)
+  await deps.state.markAvailable(connector)
   deps.notify({ connector, event: 'recovered' })
   return drainQueue(connector, deps)
 }

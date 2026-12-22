@@ -26,7 +26,7 @@ function slack() {
 describe('operation lifecycle boundary (fakes, no live calls)', () => {
   it('success: planned → in_flight → succeeded, one write', async () => {
     const { db, api, connector } = github()
-    const res = await dispatchOperation({ db, connector }, issue)
+    const res = await dispatchOperation({ integrity: integrityStore(db), connector }, issue)
     expect(await getOperation(integrityStore(db), res.id)).toMatchObject({
       state: 'succeeded',
       externalRef: res.externalRef,
@@ -37,7 +37,7 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
   it('uncertain then reconciled (found): lost response, write landed → succeeded, no re-execute', async () => {
     const { db, api, connector } = github()
     api.behavior = 'landed-then-timeout'
-    const { id } = await dispatchOperation({ db, connector }, issue)
+    const { id } = await dispatchOperation({ integrity: integrityStore(db), connector }, issue)
     expect((await getOperation(integrityStore(db), id))?.state).toBe('uncertain')
     expect(await reconcileOperation(integrityStore(db), id, r => connector.reconcile(r))).toBe(
       'succeeded',
@@ -48,7 +48,7 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
   it('uncertain then reconciled (absent): nothing landed → failed', async () => {
     const { db, api, connector } = github()
     api.behavior = 'timeout'
-    const { id } = await dispatchOperation({ db, connector }, issue)
+    const { id } = await dispatchOperation({ integrity: integrityStore(db), connector }, issue)
     expect(await reconcileOperation(integrityStore(db), id, r => connector.reconcile(r))).toBe(
       'failed',
     )
@@ -58,7 +58,7 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
   it('uncertain unresolved, then operator link → succeeded + audit', async () => {
     const { db, api, connector } = slack()
     api.behavior = 'landed-then-timeout'
-    const { id } = await dispatchOperation({ db, connector }, post)
+    const { id } = await dispatchOperation({ integrity: integrityStore(db), connector }, post)
     api.lookupUnavailable = true
     expect(await reconcileOperation(integrityStore(db), id, r => connector.reconcile(r))).toBe(
       'uncertain',
@@ -75,7 +75,10 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
   it('uncertain unresolved, then operator retry → re-executed on the same key + audit', async () => {
     const { db, api, connector } = github()
     api.behavior = 'timeout'
-    const { id } = await dispatchOperation({ db, connector }, { ...issue, idempotencyKey: 'k7' })
+    const { id } = await dispatchOperation(
+      { integrity: integrityStore(db), connector },
+      { ...issue, idempotencyKey: 'k7' },
+    )
     api.lookupUnavailable = true
     expect(await reconcileOperation(integrityStore(db), id, r => connector.reconcile(r))).toBe(
       'uncertain',
@@ -96,7 +99,7 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
   it('retry idempotency: a write that landed is not duplicated by retry', async () => {
     const { db, api, connector } = github()
     api.behavior = 'landed-then-timeout'
-    const { id } = await dispatchOperation({ db, connector }, issue)
+    const { id } = await dispatchOperation({ integrity: integrityStore(db), connector }, issue)
     api.behavior = 'ok'
     await retryOperation(db, connector, { id, operatorId: 'U1' })
     expect(api.landed).toHaveLength(1)

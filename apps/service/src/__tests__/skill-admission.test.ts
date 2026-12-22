@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest'
-import { ConnectorStateStore } from '@learnn/connectors'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { makeTestConfig, boundChannel, makeChannelMessage } from '@learnn/shared/test-utils'
-import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore, SqliteConnectorState } from '@learnn/storage-sqlite'
 import { handleMention, handleSkillCommand, type SkillJob } from '@learnn/session'
 import {
   FakeSkillExecutor,
@@ -29,7 +28,7 @@ function setup() {
     config,
     logger: recordingLogger().logger,
     publisher: new RecordingPublisher(),
-    connectorState: new ConnectorStateStore(db),
+    connectorState: new SqliteConnectorState(db),
   }
 }
 
@@ -190,7 +189,7 @@ it('r2-3 blocks both queued and fresh jobs after connector revocation', async ()
   try {
     await submit('E')
     expect(deps.publisher.replies[0]?.text).toContain('Queued, position 1')
-    deps.connectorState.markUnavailable('github', 'revoked')
+    await deps.connectorState.markUnavailable('github', 'revoked')
     await submit('F')
     release.resolve()
     await Promise.all(running)

@@ -1,4 +1,4 @@
-import { ChannelTrackerStore, parseDeclaredTracker } from '@learnn/connectors'
+import { parseDeclaredTracker } from '@learnn/connectors'
 import {
   openTrackerQuestion,
   raiseTrackerQuestion,
@@ -8,7 +8,7 @@ import {
 } from '@learnn/collaboration'
 import { resolveTracker, routeRefinement, type RefinementRoute } from '@learnn/session'
 import { type QuestionPublisher, type QuestionStore } from '@learnn/shared'
-import { SqliteQuestions, type Db } from '@learnn/storage-sqlite'
+import { SqliteChannelTrackers, SqliteQuestions, type Db } from '@learnn/storage-sqlite'
 
 const TTL_MS = 24 * 60 * 60 * 1000
 
@@ -65,10 +65,10 @@ function postTrackerQuestion(
 export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
   const questions = new SqliteQuestions(db)
   const held = heldWrites()
-  const store = new ChannelTrackerStore(db)
+  const store = new SqliteChannelTrackers(db)
   const route = async (thread: TrackerThread, adoption: string): Promise<RefinementRoute> => {
     let posted: Promise<unknown> | undefined
-    const resolution = resolveTracker(
+    const resolution = await resolveTracker(
       {
         readDeclared: () => parseDeclaredTracker(adoption),
         remembered: store,
@@ -98,7 +98,7 @@ export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
     if (q.action !== TRACKER_ACTION) return false
     const a = await trackerAnswer(questions, q, { ...q, requesterId: q.allowedAnswerers[0] ?? '' })
     if (a.kind === 'chosen') {
-      store.set(q.teamId, q.channelId, a.tracker)
+      await store.set(q.teamId, q.channelId, a.tracker)
       // Terminal: a failed late write (and its fallback post) must not become an unhandled rejection.
       for (const resume of held.take(q))
         resume(routeRefinement({ kind: 'remembered', tracker: a.tracker })).catch(() => undefined)

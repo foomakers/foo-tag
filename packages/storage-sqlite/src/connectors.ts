@@ -1,0 +1,233 @@
+import {
+  UNAVAILABLE,
+  isTrackerId,
+  parseTrackerId,
+  type ChannelTrackerStore,
+  type ConnectorReads,
+  type ConnectorState,
+  type ConnectorStateStore,
+  type ConnectorSummary,
+  type ConnectorsStore,
+  type QueueItem,
+  type Readable,
+  type TrackerId,
+  type UnavailableReason,
+  type WorkQueue,
+} from '@learnn/shared'
+import type { Db } from './open.js'
+import { readIfPresent, tableColumns } from './read.js'
+
+/** The connectors context owns its tables; applied idempotently. */
+export const CONNECTOR_MIGRATIONS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS connector_state (
+     connector TEXT PRIMARY KEY,
+     status TEXT NOT NULL,
+     reason TEXT,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  `CREATE TABLE IF NOT EXISTS connector_queue (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     connector TEXT NOT NULL,
+     payload TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'queued',
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+]
+
+export function runConnectorMigrations(db: Db): void {
+  for (const statement of CONNECTOR_MIGRATIONS) db.exec(statement)
+}
+
+interface Row {
+  connector: string
+  status: 'available' | 'unavailable'
+  reason: UnavailableReason | null
+  updated_at: string
+}
+
+const toState = (r: Row): ConnectorState => ({
+  connector: r.connector,
+  status: r.status,
+  ...(r.reason ? { reason: r.reason } : {}),
+  updatedAt: r.updated_at,
+})
+
+export class SqliteConnectorState implements ConnectorStateStore {
+  constructor(private readonly db: Db) {}
+
+  async markUnavailable(connector: string, reason: UnavailableReason): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'unavailable', ?)
+         ON CONFLICT(connector) DO UPDATE SET status = 'unavailable', reason = excluded.reason, updated_at = datetime('now')`,
+      )
+      .run(connector, reason)
+  }
+
+  async markAvailable(connector: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'available', NULL)
+         ON CONFLICT(connector) DO UPDATE SET status = 'available', reason = NULL, updated_at = datetime('now')`,
+      )
+      .run(connector)
+  }
+
+  async get(connector: string): Promise<ConnectorState> {
+    const row = this.db
+      .prepare(`SELECT * FROM connector_state WHERE connector = ?`)
+      .get(connector) as Row | undefined
+    return row ? toState(row) : { connector, status: 'available', updatedAt: '' }
+  }
+
+  async isBlocked(connector: string): Promise<boolean> {
+    return (await this.get(connector)).status === 'unavailable'
+  }
+
+  async list(): Promise<ConnectorState[]> {
+    return (this.db.prepare(`SELECT * FROM connector_state ORDER BY connector`).all() as Row[]).map(
+      toState,
+    )
+  }
+}
+
+export class SqliteWorkQueue implements WorkQueue {
+  constructor(private readonly db: Db) {}
+
+  async recoverRunning(): Promise<number> {
+    return this.db
+      .prepare(`UPDATE connector_queue SET status = 'queued' WHERE status = 'running'`)
+      .run().changes
+  }
+
+  async enqueue(connector: string, payload: string): Promise<number> {
+    const r = this.db
+      .prepare(`INSERT INTO connector_queue (connector, payload) VALUES (?, ?)`)
+      .run(connector, payload)
+    return Number(r.lastInsertRowid)
+  }
+
+  async peek(connector: string): Promise<QueueItem | undefined> {
+    return this.db
+      .prepare(
+        `SELECT id, connector, payload, status FROM connector_queue
+         WHERE connector = ? AND status = 'queued' ORDER BY id LIMIT 1`,
+      )
+      .get(connector) as QueueItem | undefined
+  }
+
+  /** Single UPDATE, so concurrent callers cannot both win. */
+  async claim(connector: string): Promise<QueueItem | undefined> {
+    return this.db
+      .prepare(
+        `UPDATE connector_queue SET status = 'running'
+         WHERE id = (SELECT id FROM connector_queue
+                     WHERE connector = @c AND status = 'queued' ORDER BY id LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM connector_queue WHERE connector = @c AND status = 'running')
+         RETURNING id, connector, payload, status`,
+      )
+      .get({ c: connector }) as QueueItem | undefined
+  }
+
+  async release(id: number): Promise<void> {
+    this.db
+      .prepare(`UPDATE connector_queue SET status = 'queued' WHERE id = ? AND status = 'running'`)
+      .run(id)
+  }
+
+  async markDone(id: number): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE connector_queue SET status = 'done' WHERE id = ? AND status IN ('queued', 'running')`,
+      )
+      .run(id)
+  }
+
+  async markBlocked(id: number): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE connector_queue SET status = 'blocked' WHERE id = ? AND status IN ('queued', 'running')`,
+      )
+      .run(id)
+  }
+
+  async depth(connector: string): Promise<number> {
+    const r = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM connector_queue WHERE connector = ? AND status = 'queued'`,
+      )
+      .get(connector) as { n: number }
+    return r.n
+  }
+
+  async blocked(connector: string): Promise<number> {
+    const r = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM connector_queue WHERE connector = ? AND status = 'blocked'`,
+      )
+      .get(connector) as { n: number }
+    return r.n
+  }
+}
+
+export class SqliteChannelTrackers implements ChannelTrackerStore {
+  constructor(private readonly db: Db) {}
+
+  async get(teamId: string, channelId: string): Promise<TrackerId | undefined> {
+    const row = this.db
+      .prepare('SELECT tracker FROM channel_trackers WHERE team_id = ? AND channel_id = ?')
+      .get(teamId, channelId) as { tracker: string } | undefined
+    const id = row && parseTrackerId(row.tracker)
+    return id && isTrackerId(id) ? id : undefined
+  }
+
+  async set(teamId: string, channelId: string, tracker: TrackerId): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO channel_trackers (team_id, channel_id, tracker) VALUES (?, ?, ?)
+         ON CONFLICT(team_id, channel_id) DO UPDATE SET tracker = excluded.tracker, updated_at = datetime('now')`,
+      )
+      .run(teamId, channelId, tracker)
+  }
+}
+
+/** Read-only per-connector state + queue counts; "not available" when the tables are absent. */
+function readConnectorStates(db: Db): Readable<ConnectorSummary[]> {
+  if (!tableColumns(db, 'connector_queue').includes('status')) return UNAVAILABLE
+  return readIfPresent(db, 'connector_state', ['connector', 'status', 'reason'], () => {
+    const rows = db
+      .prepare(
+        `SELECT c.connector AS connector,
+                COALESCE(s.status, 'available') AS status, s.reason AS reason,
+                (SELECT COUNT(*) FROM connector_queue q WHERE q.connector = c.connector AND q.status = 'queued') AS queued,
+                (SELECT COUNT(*) FROM connector_queue q WHERE q.connector = c.connector AND q.status = 'blocked') AS blocked
+         FROM (SELECT connector FROM connector_state UNION SELECT connector FROM connector_queue) c
+         LEFT JOIN connector_state s ON s.connector = c.connector
+         ORDER BY c.connector`,
+      )
+      .all() as Array<{
+      connector: string
+      status: 'available' | 'unavailable'
+      reason: UnavailableReason | null
+      queued: number
+      blocked: number
+    }>
+    return rows.map(({ reason, ...r }) => ({ ...r, ...(reason ? { reason } : {}) }))
+  })
+}
+
+/** Read-only connector reads; never migrates (safe on a read-only handle). */
+export function connectorReads(db: Db): ConnectorReads {
+  return { states: async () => readConnectorStates(db) }
+}
+
+/** The connector ports over one database, with their tables applied. */
+export function connectorsStore(db: Db): ConnectorsStore {
+  runConnectorMigrations(db)
+  return {
+    state: new SqliteConnectorState(db),
+    queue: new SqliteWorkQueue(db),
+    channelTrackers: new SqliteChannelTrackers(db),
+    reads: connectorReads(db),
+  }
+}

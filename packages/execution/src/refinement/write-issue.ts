@@ -1,9 +1,9 @@
 import { refinementUpdate, type WrittenIssue } from '@learnn/connectors'
 import { runOnce } from '@learnn/integrity'
-import { integrityStore, type Db } from '@learnn/storage-sqlite'
+import type { IntegrityStore } from '@learnn/shared'
 
 interface RefinementWriteDeps {
-  db: Db
+  integrity: IntegrityStore
   writeApi: { updateIssue(number: number, body: string): Promise<WrittenIssue | undefined> }
 }
 
@@ -16,7 +16,7 @@ export async function writeRefinedIssue(
   const { key, target, url } = refinementUpdate(repo, issueNumber, refinedBody)
   // Shared `operation_keys` ledger: an unknown outcome stays `started` and blocks a byte-identical re-run; a new body yields a new key.
   const outcome = await runOnce(
-    integrityStore(deps.db),
+    deps.integrity,
     key,
     { runId: req.runId, type: 'github.updateIssue' },
     async () => {

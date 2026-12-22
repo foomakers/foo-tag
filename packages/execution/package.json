@@ -27,15 +27,15 @@
     "@anthropic-ai/sdk": "catalog:",
     "@learnn/connectors": "workspace:*",
     "@learnn/integrity": "workspace:*",
-    "@learnn/shared": "workspace:*",
-    "@learnn/storage-sqlite": "workspace:*",
-    "better-sqlite3": "catalog:"
+    "@learnn/shared": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
+    "better-sqlite3": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

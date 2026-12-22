@@ -11,7 +11,11 @@ function rig() {
   const db = openTestDb()
   runIntegrityMigrations(db)
   const api = new FakeGitHubWriteApi()
-  return { db, api, deps: { db, connector: new GitHubWriteConnector(api) } }
+  return {
+    db,
+    api,
+    deps: { integrity: integrityStore(db), connector: new GitHubWriteConnector(api) },
+  }
 }
 
 describe('dispatchOperation', () => {

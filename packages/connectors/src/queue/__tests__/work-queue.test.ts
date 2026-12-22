@@ -2,46 +2,47 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runConnectorMigrations } from '../../state/connector-state.js'
-import { WorkQueue } from '../work-queue.js'
-import { openDb, openTestDb } from '@learnn/storage-sqlite'
+import { openDb, openTestDb, SqliteWorkQueue, runConnectorMigrations } from '@learnn/storage-sqlite'
 
 describe('WorkQueue', () => {
-  it('is FIFO per connector; an item stays queued until marked done', () => {
+  it('is FIFO per connector; an item stays queued until marked done', async () => {
     const db = openTestDb()
     runConnectorMigrations(db)
-    const q = new WorkQueue(db)
-    const a = q.enqueue('github', 'a')
-    q.enqueue('github', 'b')
-    q.enqueue('linear', 'x')
-    expect(q.peek('github')?.payload).toBe('a')
-    expect(q.peek('github')?.payload).toBe('a') // peek keeps it: a failure never drops work
-    expect(q.depth('github')).toBe(2)
-    q.markDone(a)
-    q.markDone(a) // idempotent
-    expect(q.peek('github')?.payload).toBe('b')
-    expect(q.depth('github')).toBe(1)
-    expect(q.depth('linear')).toBe(1)
+    const q = new SqliteWorkQueue(db)
+    const a = await q.enqueue('github', 'a')
+    await q.enqueue('github', 'b')
+    await q.enqueue('linear', 'x')
+    expect((await q.peek('github'))?.payload).toBe('a')
+    expect((await q.peek('github'))?.payload).toBe('a') // peek keeps it: a failure never drops work
+    expect(await q.depth('github')).toBe(2)
+    await q.markDone(a)
+    await q.markDone(a) // idempotent
+    expect((await q.peek('github'))?.payload).toBe('b')
+    expect(await q.depth('github')).toBe(1)
+    expect(await q.depth('linear')).toBe(1)
   })
 
-  it('blocked items leave the queue but are counted', () => {
+  it('blocked items leave the queue but are counted', async () => {
     const db = openTestDb()
     runConnectorMigrations(db)
-    const q = new WorkQueue(db)
-    q.markBlocked(q.enqueue('github', 'a'))
-    expect(q.depth('github')).toBe(0)
-    expect(q.blocked('github')).toBe(1)
+    const q = new SqliteWorkQueue(db)
+    await q.markBlocked(await q.enqueue('github', 'a'))
+    expect(await q.depth('github')).toBe(0)
+    expect(await q.blocked('github')).toBe(1)
   })
 
-  it('queued work survives reopening the database (AC-5)', () => {
+  it('queued work survives reopening the database (AC-5)', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'wq-')), 'a.db')
     const first = openDb(path)
     runConnectorMigrations(first)
-    new WorkQueue(first).enqueue('github', 'job')
+    await new SqliteWorkQueue(first).enqueue('github', 'job')
     first.close()
     const second = openDb(path)
     runConnectorMigrations(second)
-    expect(new WorkQueue(second).peek('github')).toMatchObject({ payload: 'job', status: 'queued' })
+    expect(await new SqliteWorkQueue(second).peek('github')).toMatchObject({
+      payload: 'job',
+      status: 'queued',
+    })
     second.close()
   })
 })

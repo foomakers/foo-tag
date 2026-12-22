@@ -47,8 +47,8 @@ export function resilient(o: {
     run: () => Promise<ConnectorRead<T>>,
   ): Promise<ConnectorRead<T>> => {
     const tracker = trackerOf(repo)
-    const queue = (): void => {
-      connectors.queue.enqueue(
+    const queue = async (): Promise<void> => {
+      await connectors.queue.enqueue(
         tracker,
         JSON.stringify({ ...q, repo, thread: refs.thread, ...source } satisfies Queued),
       )
@@ -58,16 +58,16 @@ export function resilient(o: {
       reason: 'unavailable',
       detail: 'connector unavailable',
     }
-    if (connectors.state.isBlocked(tracker)) {
-      queue()
+    if (await connectors.state.isBlocked(tracker)) {
+      await queue()
       return down
     }
     const r = await withRetry(run)
     if (r.ok) return r.value
     const reason = r.reason === 'revoked' ? 'revoked' : 'transient-timeout'
-    connectors.state.markUnavailable(tracker, reason)
+    await connectors.state.markUnavailable(tracker, reason)
     notify({ connector: tracker, event: 'unavailable', reason })
-    queue()
+    await queue()
     return down
   }
   return {

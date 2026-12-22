@@ -1,5 +1,4 @@
 import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
-import { readConnectorStates } from '@learnn/connectors'
 import { presentUncertainOperations } from '@learnn/collaboration'
 import { plainText } from '@learnn/shared'
 import {
@@ -19,7 +18,13 @@ import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
 import type { Deps } from '../probes.js'
-import { collaborationReads, integrityStore, sessionStore, type Db } from '@learnn/storage-sqlite'
+import {
+  collaborationReads,
+  connectorReads,
+  integrityStore,
+  sessionStore,
+  type Db,
+} from '@learnn/storage-sqlite'
 
 const NA = 'not available'
 const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =>
@@ -73,7 +78,7 @@ export async function status(
     const runs = await readRunCounts(reads)
     const active = await readActiveSkillRuns(reads)
     const queued = await readQueuedJobs(reads)
-    const conns = readConnectorStates(db)
+    const conns = await connectorReads(db).states()
     const connLines = !conns.available
       ? [`connector: ${NA}`]
       : conns.value.map(

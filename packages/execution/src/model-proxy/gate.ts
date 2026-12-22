@@ -1,4 +1,4 @@
-import type { ProxyCallMetadata } from './audit-store.js'
+import type { ProxyCallMetadata } from '@learnn/shared'
 import { trackUsage } from './anthropic-forwarder.js'
 import type { Generation, issueCapability } from './capability.js'
 import type { ModelRequest } from './server.js'
@@ -20,7 +20,7 @@ interface GateOptions {
   budget: BudgetContract
   countTokens(body: object, beta: string | undefined, signal: AbortSignal): Promise<number>
   inputBound(model: string, estimate: number, signal: AbortSignal): Promise<number | null>
-  audit(row: ProxyCallMetadata): void
+  audit(row: ProxyCallMetadata): Promise<void>
   forward(body: object, beta: string | undefined, signal: AbortSignal): Promise<Response>
   now(): number
 }
@@ -59,8 +59,8 @@ function refuser(
       timestamp,
       outcome,
     })
-  const refuse = (outcome: ProxyCallMetadata['outcome'], status: number) => {
-    audit(outcome)
+  const refuse = async (outcome: ProxyCallMetadata['outcome'], status: number) => {
+    await audit(outcome)
     return new Response(null, { status })
   }
   return Object.assign(refuse, { audit })
@@ -99,7 +99,7 @@ export function modelGate(options: GateOptions) {
         maxOutputTokens: body.max_tokens,
       })
       if (!decision.allowed) return refuse('refused-budget', 403)
-      refuse.audit('forward')
+      await refuse.audit('forward')
       try {
         return await options.forward(body, beta, signal)
       } catch {

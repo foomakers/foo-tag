@@ -1,16 +1,15 @@
 import type { WriteConnector } from '@learnn/connectors'
 import { readUncertainOperationList, reconcileOperation } from '@learnn/integrity'
-import { integrityStore, type Db } from '@learnn/storage-sqlite'
+import type { IntegrityStore } from '@learnn/shared'
 
 /**
  * One reconcile pass: each `uncertain` op is queried (never re-executed) through its
  * connector; found → `succeeded`, absent → `failed`, unresolved or no connector → stays.
  */
 export async function reconcileUncertain(
-  db: Db,
+  store: IntegrityStore,
   connectorFor: (operationType: string) => WriteConnector | undefined,
 ): Promise<{ settled: number; remaining: number }> {
-  const store = integrityStore(db)
   const list = await readUncertainOperationList(store)
   let settled = 0
   for (const op of list.available ? list.value : []) {

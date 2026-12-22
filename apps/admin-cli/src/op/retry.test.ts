@@ -13,7 +13,7 @@ async function setup(behavior: 'landed-then-timeout' | 'reject-422' | 'timeout')
   const connector = new GitHubWriteConnector(api)
   api.behavior = behavior
   const { id } = await dispatchOperation(
-    { db, connector },
+    { integrity: integrityStore(db), connector },
     {
       runId: 'r',
       op: 'issue.create',
@@ -88,7 +88,7 @@ describe('retryOperation', () => {
     const connector = new SlackPostConnector(api)
     api.behavior = 'landed-then-timeout'
     const { id } = await dispatchOperation(
-      { db, connector },
+      { integrity: integrityStore(db), connector },
       { runId: 'r', op: 'slack.post', input: { channel: 'C1', text: 'hi' } },
     )
     api.behavior = 'ok'

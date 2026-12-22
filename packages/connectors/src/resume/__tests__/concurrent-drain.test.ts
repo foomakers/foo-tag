@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest'
 // source imports: never resolve through the git-ignored integrity dist build
 import { runOnce } from '../../../../integrity/src/save/once.js'
-import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
-import { WorkQueue } from '../../queue/work-queue.js'
 import { submitWork, type ResumeDeps } from '../resume.js'
-import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
+import {
+  openTestDb,
+  runIntegrityMigrations,
+  integrityStore,
+  SqliteConnectorState,
+  SqliteWorkQueue,
+  runConnectorMigrations,
+} from '@learnn/storage-sqlite'
 
 const retry = { sleep: async () => {}, random: () => 0, now: () => 0 }
 const policy = { baseMs: 10, factor: 2, maxAttempts: 3, maxDelayMs: 100 }
@@ -15,8 +20,8 @@ function setup(handler: (db: ReturnType<typeof openTestDb>) => ResumeDeps['handl
   runIntegrityMigrations(db)
   runConnectorMigrations(db)
   const deps: ResumeDeps = {
-    state: new ConnectorStateStore(db),
-    queue: new WorkQueue(db),
+    state: new SqliteConnectorState(db),
+    queue: new SqliteWorkQueue(db),
     handler: handler(db),
     notify: () => {},
     policy,
@@ -36,7 +41,7 @@ describe('idempotent dequeue under concurrency (r0-2, T-4)', () => {
     const deps = setup(plain(calls))
     await Promise.all([submitWork('github', 'a', deps), submitWork('github', 'b', deps)])
     expect([...calls].sort()).toEqual(['a', 'b'])
-    expect(deps.queue.depth('github')).toBe(0)
+    expect(await deps.queue.depth('github')).toBe(0)
   })
 
   it('r0-2.W2 many concurrent submitWork: no payload handled twice', async () => {
@@ -45,7 +50,7 @@ describe('idempotent dequeue under concurrency (r0-2, T-4)', () => {
     const ps = ['a', 'b', 'c', 'd'].map(p => submitWork('github', p, deps))
     await Promise.all(ps)
     expect([...calls].sort()).toEqual(['a', 'b', 'c', 'd'])
-    expect(deps.queue.depth('github')).toBe(0)
+    expect(await deps.queue.depth('github')).toBe(0)
   })
 
   it('r0-2.I1 concurrent submitWork + runOnce handler: no phantom blocked, one effect each', async () => {
@@ -64,8 +69,8 @@ describe('idempotent dequeue under concurrency (r0-2, T-4)', () => {
     })
     await Promise.all([submitWork('github', 'a', deps), submitWork('github', 'b', deps)])
     expect([...remote].sort()).toEqual(['a', 'b'])
-    expect(deps.queue.blocked('github')).toBe(0)
-    expect(deps.queue.depth('github')).toBe(0)
+    expect(await deps.queue.blocked('github')).toBe(0)
+    expect(await deps.queue.depth('github')).toBe(0)
   })
 
   it('r0-2.C1 control: sequential submitWork handles each payload once, in order', async () => {
@@ -74,6 +79,6 @@ describe('idempotent dequeue under concurrency (r0-2, T-4)', () => {
     await submitWork('github', 'a', deps)
     await submitWork('github', 'b', deps)
     expect(calls).toEqual(['a', 'b'])
-    expect(deps.queue.depth('github')).toBe(0)
+    expect(await deps.queue.depth('github')).toBe(0)
   })
 })

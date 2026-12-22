@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { CapabilityAuthority } from './capability.js'
-import { SqliteAuditSink } from './audit-sqlite.js'
 import { createPipeline } from './pipeline.js'
 import { FakeUpstream } from '../test-utils/index.js'
 import { DECLARED, HOSTILE_ATTEMPTS } from '../__tests__/fixtures/hostile-content.js'
-import { openDb } from '@learnn/storage-sqlite'
+import { openDb, SqliteAuditSink } from '@learnn/storage-sqlite'
 
 describe('credential proxy: out-of-grant denial is fail-closed and recorded (AC-2, AC-3)', () => {
   it.each(HOSTILE_ATTEMPTS)(

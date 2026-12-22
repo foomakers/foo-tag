@@ -1,7 +1,6 @@
 import type { AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import { dirname } from 'node:path'
-import { ConnectorStateStore } from '@learnn/connectors'
 import {
   createDockerPiFactory,
   createModelProxy,
@@ -32,7 +31,12 @@ import {
   type Logger,
   type ConversationPublisher,
 } from '@learnn/shared'
-import { type Db, sessionStore } from '@learnn/storage-sqlite'
+import {
+  type Db,
+  ProxyAuditStore,
+  SqliteConnectorState,
+  sessionStore,
+} from '@learnn/storage-sqlite'
 import { managedAgentsSdk } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 
@@ -59,7 +63,7 @@ function dockerFactory(
     lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
     image: docker.image,
     modelProxy: createModelProxy({
-      db,
+      audit: new ProxyAuditStore(db),
       budget: createBudget({ store: sessionStore(db) }),
       socketRoot: tmpdir(),
       model: config.anthropic.model,
@@ -215,7 +219,7 @@ export async function startCommands(
   const admission = await startSkillAdmission({
     ...deps,
     store,
-    connectorState: new ConnectorStateStore(db),
+    connectorState: new SqliteConnectorState(db),
     dataDir: dirname(db.name),
     channels: config.channels,
     tracker,
