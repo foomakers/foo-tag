@@ -37,6 +37,26 @@ export interface SessionMount {
  */
 export type MountResolver = (repo: string) => Promise<SessionMount>
 
+/**
+ * Continuation mode (serverless): no live stream and no credential proxy. A run is read from the
+ * session's recorded history and may outlive the invocation: at the deadline it yields, saving
+ * where it stands, and a later invocation resumes it (`resumeJob`).
+ */
+export interface Continuation {
+  /** True once this invocation must hand the run over. */
+  shouldYield(): boolean
+  /** Tool calls already answered for the session, from the run's checkpoint. */
+  answered?(sessionId: string): readonly string[]
+  /** Persist where the run stands: on each answered tool call and when it yields. */
+  save(state: {
+    sessionId: string
+    cursor?: string
+    answeredToolIds: readonly string[]
+  }): Promise<void>
+  readonly pollMs?: number
+  readonly sleep?: (ms: number) => Promise<void>
+}
+
 export interface ManagedAgentsProviderDeps {
   readonly sdk: ManagedAgentsSdk & {
     /** For transports that deliver the prompt separately from session creation. */
@@ -47,6 +67,7 @@ export interface ManagedAgentsProviderDeps {
     ): Promise<AsyncIterable<ManagedAgentsEvent>>
   }
   readonly resolveMount: MountResolver
+  readonly continuation?: Continuation
   /** Per-job credential-proxy access (#55): endpoint + capability token only. */
   readonly provisionProxy?: () => ProxyAccess | Promise<ProxyAccess>
 }
@@ -94,6 +115,8 @@ interface JobState {
   terminal: boolean
   stopping: boolean
   revoked: boolean
+  /** Continuation mode: the events are produced from history on first read. */
+  history?: { propose: ProposeMemory | undefined; started: boolean }
 }
 
 /**
@@ -112,6 +135,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   constructor(private readonly deps: ManagedAgentsProviderDeps) {}
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
+    if (this.deps.continuation) return this.startHistoryJob(request)
     const mount = await this.deps.resolveMount(request.repo)
     const proxy = await this.deps.provisionProxy?.()
     const definition: SessionDefinition = {
@@ -147,6 +171,97 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     return {
       jobId: session.sessionId,
       ...(sdk.startTurn && request.initialInput && { initialInputSent: true }),
+    }
+  }
+
+  /** Opens the session and delivers the prompt; the run itself is read later, from history. */
+  private async startHistoryJob(request: StartJobRequest): Promise<SandboxJob> {
+    const { sdk } = this.deps
+    const mount = await this.deps.resolveMount(request.repo)
+    const session = await this.openSession(
+      {
+        agent: {
+          prompt: request.prompt,
+          skills: mount.skills,
+          ...(request.proposeMemory
+            ? { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }
+            : {}),
+        },
+        environment: { repo: request.repo, commit: mount.commit },
+      },
+      undefined,
+    )
+    const prompt = request.initialInput
+      ? [request.prompt, request.initialInput].join('\n\n')
+      : request.prompt
+    try {
+      await sdk.sendEvent(session.sessionId, prompt)
+    } catch (error) {
+      // An interrupt request cannot confirm the turn stopped, even if accepted.
+      await sdk.closeSession(session.sessionId).catch(() => {})
+      throw error instanceof ManagedAgentsSessionError
+        ? error
+        : new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
+    }
+    this.jobs.set(session.sessionId, {
+      stream: new AbortController(),
+      sessionId: session.sessionId,
+      events: new AsyncQueue<SandboxEvent>(),
+      outputs: [],
+      proxy: undefined,
+      status: undefined,
+      close: undefined,
+      terminal: false,
+      stopping: false,
+      revoked: false,
+      history: { propose: request.proposeMemory, started: false },
+    })
+    return { jobId: session.sessionId, ...(request.initialInput && { initialInputSent: true }) }
+  }
+
+  /** Reads the run from history on behalf of `events`, translating the outcome. */
+  private async driveHistory(jobId: string, state: JobState): Promise<void> {
+    const c = this.deps.continuation
+    if (!c || !state.history) return
+    try {
+      const outcome = await this.resumeJob({
+        sessionId: state.sessionId,
+        answeredToolIds: c.answered?.(state.sessionId) ?? [],
+        ...(state.history.propose && { proposeMemory: state.history.propose }),
+        onOutput: async text => void state.events.push({ type: 'output', jobId, text }),
+        onCheckpoint: s => c.save({ sessionId: state.sessionId, ...s }),
+        shouldYield: () => c.shouldYield(),
+        ...(c.pollMs !== undefined && { pollMs: c.pollMs }),
+        ...(c.sleep && { sleep: c.sleep }),
+      })
+      state.outputs.push(outcome.output)
+      await this.settleHistory(jobId, state, outcome)
+    } catch {
+      // History unreadable: the remote session is uncertain, so the result stays disconnected.
+      state.terminal = true
+    }
+    state.events.end()
+  }
+
+  private async settleHistory(
+    jobId: string,
+    state: JobState,
+    outcome: ResumeOutcome,
+  ): Promise<void> {
+    const { status } = outcome
+    if (status === 'yielded') {
+      await this.deps.continuation?.save({
+        sessionId: state.sessionId,
+        answeredToolIds: outcome.answeredToolIds,
+        ...(outcome.cursor !== undefined && { cursor: outcome.cursor }),
+      })
+      this.markTerminal(state, 'stopped')
+    } else {
+      this.translate(
+        jobId,
+        state,
+        status === 'failed' ? { type: 'failed', reason: 'session failed' } : { type: status },
+      )
     }
   }
 
@@ -197,7 +312,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   events(jobId: string): AsyncIterable<SandboxEvent> {
-    return this.require(jobId).events
+    const state = this.require(jobId)
+    if (state.history && !state.history.started) {
+      state.history.started = true
+      void this.driveHistory(jobId, state)
+    }
+    return state.events
+  }
+
+  /** Interrupts a session by id, for a run this process holds no job for (a continuation). */
+  async interruptSession(sessionId: string): Promise<void> {
+    await this.deps.sdk.closeSession(sessionId)
   }
 
   async stop(jobId: string): Promise<void> {

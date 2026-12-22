@@ -65,6 +65,7 @@ export {
 } from './managed-agents/sdk.js'
 export {
   ManagedAgentsSandboxProvider,
+  type Continuation,
   type ManagedAgentsProviderDeps,
   type ResumeOutcome,
   type ResumeRequest,
