@@ -1,15 +1,17 @@
-import type { SlackMessageChange, SlackMessageEvent } from './events.js'
+import { UnsentRefusal, type AckFn, type ChannelChange, type ChannelMessage } from '@learnn/shared'
+import {
+  toChannelChange,
+  toChannelMessage,
+  type SlackMessageChange,
+  type SlackMessageEvent,
+} from './events.js'
 import type { ChangeEventStore, RawEventStore } from './event-log.js'
 import { isActionableMention } from './mention.js'
-import { UnsentRefusal } from './publish.js'
-
-export type AckFn = () => Promise<void>
-
 export interface ReceiveDeps {
   rawEvents: RawEventStore
   botUserId: string
   /** Actionable mention, active thread reply, or a refusal-only retry on the original thread. */
-  process: (event: SlackMessageEvent) => Promise<void>
+  process: (message: ChannelMessage) => Promise<void>
 }
 
 /**
@@ -43,7 +45,7 @@ async function deliverWithRefusalRetry(
       event = { ...event, threadTs, retryRefusal: true }
     }
     try {
-      return await deps.process(event)
+      return await deps.process(toChannelMessage(event, deps.botUserId))
     } catch (error) {
       if (!(error instanceof UnsentRefusal)) throw error
       deps.rawEvents.deferRefusal(event)
@@ -56,8 +58,9 @@ async function deliverWithRefusalRetry(
 
 export interface ReceiveChangeDeps {
   rawEvents: ChangeEventStore
+  botUserId: string
   /** Failed changes remain pending until the next delivery. */
-  process: (change: SlackMessageChange) => Promise<void>
+  process: (change: ChannelChange) => Promise<void>
 }
 
 /** Same persist-before-ack + retry-collapse invariant as {@link receiveEvent}, for edits and deletions. */
@@ -69,5 +72,7 @@ export async function receiveChange(
 ): Promise<void> {
   deps.rawEvents.persist(change, payload)
   await ack()
-  await deps.rawEvents.processPendingChange(change, deps.process)
+  await deps.rawEvents.processPendingChange(change, c =>
+    deps.process(toChannelChange(c, deps.botUserId)),
+  )
 }

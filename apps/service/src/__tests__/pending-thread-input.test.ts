@@ -9,11 +9,12 @@ import {
   SqliteInputStore,
   SqlitePendingInputs,
 } from '@learnn/collaboration'
-import type { SlackTransportDeps, ThreadReply } from '@learnn/slack'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+import { type ThreadReply } from '@learnn/shared'
+import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
+import { type SlackTransportDeps } from '@learnn/slack'
 import { openDb } from '@learnn/storage-sqlite'
 
-let publisher = new FakeSlackPublisher()
+let publisher = new FakeConversationPublisher()
 let slack: SlackTransportDeps
 
 // main starts Socket Mode on import. Replace Slack boot to drive its real callbacks offline.
@@ -25,15 +26,15 @@ vi.mock('@learnn/slack', async importOriginal => ({
   },
 }))
 
-const root = makeMentionEvent({ text: '<@U_BOT> issue #1', userId: 'UHUMAN' })
-const reply = makeMentionEvent({
+const root = makeChannelMessage({ text: 'issue #1', userId: 'UHUMAN' })
+const reply = makeChannelMessage({
   eventId: 'Ev2',
   userId: 'UTWO',
   threadTs: root.ts,
   ts: '1700000000.000200',
   text: 'issue #2',
 })
-const later = { ...reply, eventId: 'Ev3', ts: '1700000000.000300', text: '<@U_BOT> issue #3' }
+const later = { ...reply, eventId: 'Ev3', ts: '1700000000.000300', text: 'issue #3' }
 
 async function startRun(dbPath = ':memory:') {
   vi.useFakeTimers()
@@ -71,7 +72,7 @@ async function startRun(dbPath = ':memory:') {
 }
 
 afterEach(() => {
-  publisher = new FakeSlackPublisher()
+  publisher = new FakeConversationPublisher()
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -81,7 +82,7 @@ async function commandDuringRun() {
   const posting = Promise.withResolvers<void>()
   const notice = Promise.withResolvers<void>()
   let held = false
-  class Publisher extends FakeSlackPublisher {
+  class Publisher extends FakeConversationPublisher {
     override async publishInThread(post: ThreadReply) {
       await super.publishInThread(post)
       if (post.text === presentAttachmentsIgnored() && !held) {
@@ -93,7 +94,7 @@ async function commandDuringRun() {
   }
   publisher = new Publisher()
   const active = await startRun()
-  const command = slack.process({ ...reply, text: '<@U_BOT> status', hasAttachments: true })
+  const command = slack.process({ ...reply, text: 'status', hasAttachments: true })
   await posting.promise
   return { ...active, command, notice }
 }
@@ -295,13 +296,13 @@ it('ignores notes and unbound channels during the run', async () => {
 
 it('sends no attachment notice for a pending notice whose message was edited into a note', async () => {
   const { requests, release, run } = await startRunWithFailingNotice()
-  await slack.process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true }).catch(() => {})
+  await slack.process({ ...reply, text: 'issue #2', hasAttachments: true }).catch(() => {})
   await slack.processChange!({
     ...reply,
     kind: 'edited',
     eventId: 'edit',
     messageTs: reply.ts,
-    text: '<@U_BOT> // team only',
+    text: '// team only',
   })
   release()
   await run
@@ -311,7 +312,7 @@ it('sends no attachment notice for a pending notice whose message was edited int
 
 async function startRunWithFailingNotice() {
   let fail = true
-  class Publisher extends FakeSlackPublisher {
+  class Publisher extends FakeConversationPublisher {
     override async publishInThread(post: ThreadReply) {
       if (post.text === presentAttachmentsIgnored() && fail) {
         fail = false
@@ -326,7 +327,7 @@ async function startRunWithFailingNotice() {
 
 it('keeps a rejected attachment notice for the retry', async () => {
   const { release, run } = await startRunWithFailingNotice()
-  await slack.process({ ...reply, text: '<@U_BOT> issue #2', hasAttachments: true }).catch(() => {})
+  await slack.process({ ...reply, text: 'issue #2', hasAttachments: true }).catch(() => {})
   release()
   await run.catch(() => {})
   await slack.process(later)
@@ -337,7 +338,7 @@ it.each([{ teamId: 'T2' }, { threadTs: '1700000000.000010' }])(
   'allows another conversation to run independently (%o)',
   async other => {
     const { requests, release, run } = await startRun()
-    await slack.process({ ...reply, ...other, text: '<@U_BOT> issue #2' })
+    await slack.process({ ...reply, ...other, text: 'issue #2' })
     const active = [...requests]
     release()
     await run

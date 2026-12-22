@@ -1,6 +1,11 @@
 import { describe, it, expect, onTestFinished } from 'vitest'
 import { createLogger } from '@learnn/shared'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { openTestDb } from '@learnn/storage-sqlite'
 import {
   SqliteInputStore,
   presentStopConfirmed,
@@ -11,11 +16,9 @@ import {
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { InMemoryRunCapabilityStore } from '@learnn/execution/test-utils'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import type { JobState } from '../stop-resume.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
 
 const threadTs = '123.1'
 
@@ -29,7 +32,7 @@ function setup(blocks: JobState['blocks'] = []) {
     db.close()
   })
   const jobs = new Map([[threadTs, openJob(blocks)]])
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const execution = new InMemoryRunCapabilityStore()
   execution.issue({ runId: 'run-1', jobId: 'job-1', generation: 1, token: 't', expiresAt: 0 }, [
     'github:write',
@@ -51,11 +54,11 @@ function setup(blocks: JobState['blocks'] = []) {
   }
   let seq = 0
   async function send(command: string, userId = 'U_ALICE') {
-    const event = makeMentionEvent({
+    const event = makeChannelMessage({
       eventId: `Ev-${++seq}`,
       threadTs,
       userId,
-      text: `<@U_BOT> ${command}`,
+      text: `${command}`,
     })
     await handleMention(deps, event)
     return { job: jobs.get(threadTs), reply: publisher.replies.at(-1) }

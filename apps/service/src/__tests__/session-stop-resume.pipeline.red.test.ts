@@ -12,9 +12,9 @@ import { InMemoryRunCapabilityStore } from '@learnn/execution/test-utils'
 import type { RunCapabilityStore } from '@learnn/execution'
 import { receiveEvent, SqliteRawEventStore } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
-import type { JobState } from '../stop-resume.js'
-import { scriptCoordinator } from '../test-utils/index.js'
+import { handleMention, type MentionPipelineDeps } from '@learnn/session'
+import type { JobState } from '@learnn/session'
+import { scriptCoordinator } from '@learnn/session/test-utils'
 import { openTestDb } from '@learnn/storage-sqlite'
 
 /**
@@ -95,10 +95,7 @@ describe('handleMention wires stop/resume into the production pipeline (finding 
     jobs.seed('111.1', openJob())
     const { deps, publisher, execution } = makeDeps(jobs)
 
-    await handleMention(
-      deps,
-      makeMentionEvent({ userId: 'U_ALICE', ts: '111.1', text: '<@U_BOT> stop' }),
-    )
+    await handleMention(deps, makeMentionEvent({ userId: 'U_ALICE', ts: '111.1', text: 'stop' }))
 
     expect(await execution.isCapabilityValid('run-1')).toBe(false)
     expect(execution.grantsFor('run-1')).toEqual([])
@@ -112,10 +109,7 @@ describe('handleMention wires stop/resume into the production pipeline (finding 
     jobs.seed('112.1', openJob(['manual_stop']))
     const { deps, publisher } = makeDeps(jobs)
 
-    await handleMention(
-      deps,
-      makeMentionEvent({ userId: 'U_ALICE', ts: '112.1', text: '<@U_BOT> resume' }),
-    )
+    await handleMention(deps, makeMentionEvent({ userId: 'U_ALICE', ts: '112.1', text: 'resume' }))
 
     expect(jobs.get('112.1')?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
@@ -127,10 +121,7 @@ describe('handleMention wires stop/resume into the production pipeline (finding 
     jobs.seed('113.1', job)
     const { deps, publisher, execution } = makeDeps(jobs)
 
-    await handleMention(
-      deps,
-      makeMentionEvent({ userId: 'U_MALLORY', ts: '113.1', text: '<@U_BOT> stop' }),
-    )
+    await handleMention(deps, makeMentionEvent({ userId: 'U_MALLORY', ts: '113.1', text: 'stop' }))
 
     expect(await execution.isCapabilityValid('run-1')).toBe(true)
     expect(jobs.get('113.1')).toEqual(job)
@@ -180,11 +171,11 @@ it('r8-12 also excludes commands stored by earlier versions', async () => {
   const { deps } = makeDeps(new FakeJobStore())
   const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
   deps.anthropic = anthropic
-  const old = makeMentionEvent({ userId: 'U_DENIED', text: '<@U_BOT> stop', ts: '115.1' })
+  const old = makeMentionEvent({ userId: 'U_DENIED', text: 'stop', ts: '115.1' })
   deps.inputs.register({ ...old, threadTs: old.ts, authorId: old.userId, eventTs: old.ts })
   await handleMention(
     deps,
-    makeMentionEvent({ eventId: 'later', text: '<@U_BOT> help', ts: '115.2', threadTs: old.ts }),
+    makeMentionEvent({ eventId: 'later', text: 'help', ts: '115.2', threadTs: old.ts }),
   )
   expect(anthropic.prompts.at(-1)).toBe('help')
 })

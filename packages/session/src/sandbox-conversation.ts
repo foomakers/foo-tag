@@ -75,7 +75,7 @@ export type OpenOutcome =
 /** The session opened, but startup could not deliver its queued inputs. */
 class StartupFailed extends Error {}
 
-/** Slack feedback failed: not a sandbox failure, so it is rethrown unchanged. */
+/** Channel feedback failed: not a sandbox failure, so it is rethrown unchanged. */
 class FeedbackFailed {
   constructor(readonly reason: unknown) {}
 }
@@ -115,7 +115,7 @@ async function streamToProgress(
   const result = await watchSandboxRun(deps.provider, ctx, jobId, async text => {
     if (text === '') return
     output += text
-    // Both Slack fields keep the tail when they truncate long previews.
+    // Both channel fields keep the tail when they truncate long previews.
     await progress.replace(`${output}\n\nProvisional output.`)
   })
   if (result.status === 'failed') {

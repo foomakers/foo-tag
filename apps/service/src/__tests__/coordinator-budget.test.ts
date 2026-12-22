@@ -2,9 +2,14 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { presentBudgetBlock } from '@learnn/collaboration'
 import { setLimit, setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
-import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
-import type { SlackTransportDeps } from '@learnn/slack'
-import { FakeSlackPublisher, makeMentionEvent, recordingProgress } from '@learnn/slack/test-utils'
+import {
+  makeTestConfig,
+  boundChannel,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { toMrkdwn, type SlackTransportDeps } from '@learnn/slack'
+import { recordingProgress } from '@learnn/slack/test-utils'
 import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 const base = makeTestConfig()
@@ -26,7 +31,7 @@ async function setup(
   const store = sessionStore(db)
   if (mode !== 'unpriced')
     await setTariff(store, model, { inputMicroPerToken: 10_000, outputMicroPerToken: 20_000 })
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const { progress, posts } = recordingProgress()
   let dispatch: SlackTransportDeps['process']
   const paths: string[] = []
@@ -106,7 +111,7 @@ async function setup(
 
   await import('../main.js')
   const send = (eventId: string, threadTs = '1.1', text = 'hello', ack = async () => {}) =>
-    dispatch(makeMentionEvent({ eventId, threadTs, text: '<@U_BOT> ' + text }), ack)
+    dispatch(makeChannelMessage({ eventId, threadTs, text: '' + text }), ack)
   const spent = (scope: string) =>
     db.prepare('SELECT spent_micro FROM budget_ledger WHERE scope = ?').pluck().all(scope)
   return { db, send, paths, bodies, spent, replies: publisher.replies, posts }
@@ -234,7 +239,7 @@ it.each(['day', 'run', 'job'] as const)(
       reason,
     ])
     expect(posts).toMatchObject([
-      { channel: channelId, thread_ts: '1.1', text: presentBudgetBlock({ reason }) },
+      { channel: channelId, thread_ts: '1.1', text: toMrkdwn(presentBudgetBlock({ reason })) },
     ])
     expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
   },

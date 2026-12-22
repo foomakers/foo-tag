@@ -1,17 +1,19 @@
 import { describe, it, expect } from 'vitest'
-import { makeTestConfig } from '@learnn/shared/test-utils'
-import { createLogger } from '@learnn/shared'
+import {
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { createLogger, type ChannelChange } from '@learnn/shared'
+import { openTestDb } from '@learnn/storage-sqlite'
 import { SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { receiveChange, SqliteRawEventStore, type SlackMessageChange } from '@learnn/slack'
 import { handleMention, handleMessageChange, type MentionPipelineDeps } from '../pipeline.js'
 import { ThreadRuns } from '../next-run-input.js'
 import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
 
 const TS = '10.000002'
-const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
+const change = (o: Partial<ChannelChange>): ChannelChange => ({
   kind: 'edited',
   teamId: 'T1',
   channelId: 'C_LEARNN_TAG',
@@ -26,7 +28,7 @@ const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
 function setup() {
   const db = openTestDb()
   const inputs = new SqliteInputStore(db)
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
     allowlist: { isAllowed: () => true },
@@ -82,7 +84,7 @@ describe.each(['edited', 'deleted'] as const)('in-flight message %s', kind => {
       }
       const row = () =>
         db.prepare('SELECT text, consumed_at, revoked_at, processed FROM inputs').get()
-      const run = handleMention(deps, makeMentionEvent({ ts: TS, threadTs: '10.000001', text }))
+      const run = handleMention(deps, makeChannelMessage({ ts: TS, threadTs: '10.000001', text }))
       await posting.promise
       const before = row()
       await handleMessageChange(deps, change({ kind }))
@@ -108,7 +110,7 @@ describe('edits and deletions in the pipeline', () => {
     const { deps, publisher, texts } = setup()
     const run = handleMention(
       deps,
-      makeMentionEvent({ ts: TS, threadTs: '10.000001', text: 'one' }),
+      makeChannelMessage({ ts: TS, threadTs: '10.000001', text: 'one' }),
     )
     await handleMessageChange(deps, change({ text: 'two' }))
     await run
@@ -130,11 +132,11 @@ describe('edits and deletions in the pipeline', () => {
     const { deps, publisher, texts } = setup()
     await handleMention(
       deps,
-      makeMentionEvent({ ts: TS, threadTs: '10.000001', text: '<@U_BOT> hello', eventId: 'E1' }),
+      makeChannelMessage({ ts: TS, threadTs: '10.000001', text: 'hello', eventId: 'E1' }),
     )
     const before = publisher.replies.length
     await handleMessageChange(deps, change({}))
-    expect(texts()).toEqual(['<@U_BOT> hello'])
+    expect(texts()).toEqual(['hello'])
     const notice = publisher.replies.slice(before)
     expect(notice).toHaveLength(1)
     expect(notice[0]).toMatchObject({ threadTs: '10.000001' })
@@ -144,21 +146,18 @@ describe('edits and deletions in the pipeline', () => {
 
   it('retries a failed consumed-edit notice and posts it just once', async () => {
     const { deps, publisher, db } = setup()
-    await handleMention(deps, makeMentionEvent({ ts: TS, threadTs: '10.000001' }))
+    await handleMention(deps, makeChannelMessage({ ts: TS, threadTs: '10.000001' }))
     const before = publisher.replies.length
     let attempts = 0
     deps.publisher = {
       async publishInThread(reply) {
-        if (++attempts === 1) throw new Error('Slack unavailable')
+        if (++attempts === 1) throw new Error('Channel unavailable')
         await publisher.publishInThread(reply)
       },
     }
-    const process = (event: SlackMessageChange) => handleMessageChange(deps, event)
-    const deliver = () =>
-      receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change({}), async () => {})
+    const deliver = () => handleMessageChange(deps, change({}))
 
-    await expect(deliver()).rejects.toThrow('Slack unavailable')
-    await deliver()
+    await expect(deliver()).rejects.toThrow('Channel unavailable')
     await deliver()
     expect(attempts).toBe(2)
     expect(publisher.replies.slice(before)).toEqual([
@@ -169,7 +168,7 @@ describe('edits and deletions in the pipeline', () => {
 
   it('does not post a consumed-edit notice for another user', async () => {
     const { deps, publisher } = setup()
-    await handleMention(deps, makeMentionEvent({ ts: TS, threadTs: '10.000001' }))
+    await handleMention(deps, makeChannelMessage({ ts: TS, threadTs: '10.000001' }))
     const before = publisher.replies.length
     await handleMessageChange(deps, change({ userId: 'U_OTHER' }))
     expect(publisher.replies).toHaveLength(before)
@@ -179,7 +178,7 @@ describe('edits and deletions in the pipeline', () => {
     const { deps, publisher, db } = setup()
     await handleMention(
       deps,
-      makeMentionEvent({ ts: TS, threadTs: '10.000001', text: '<@U_BOT> hello', eventId: 'E1' }),
+      makeChannelMessage({ ts: TS, threadTs: '10.000001', text: 'hello', eventId: 'E1' }),
     )
     const before = publisher.replies.length
     await handleMessageChange(deps, change({ kind: 'deleted' }))

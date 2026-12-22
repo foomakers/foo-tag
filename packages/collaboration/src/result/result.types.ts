@@ -1,7 +1,7 @@
 /**
  * The typed final-result model (AC-1). Pure presentation: it lists the tools a
  * run read, the writes it made, and links to the issues those writes touched.
- * No Slack call, no persistence, no secret material enters this model.
+ * No channel call, no persistence, no secret material enters this model.
  */
 
 /** A link to an issue the run created or updated (supplied by refinement, #29). */

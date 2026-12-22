@@ -7,7 +7,7 @@ const delivery: InputCandidate = {
   channelId: 'C_LEARNN_TAG',
   eventId: 'Ev1',
   threadTs: '1700000000.0001',
-  text: 'hey <@U_BOT> help',
+  text: 'hey help',
 }
 
 /**

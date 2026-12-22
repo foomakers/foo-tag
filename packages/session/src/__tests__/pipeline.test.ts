@@ -1,14 +1,17 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { openTestDb } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { CONTEXT_LIMIT, handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, scriptCoordinator } from '../test-utils/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
 
 const logger = createLogger('silent')
 
@@ -17,10 +20,10 @@ function makeDeps(
   issues: BacklogIssue[] = [],
 ): {
   deps: MentionPipelineDeps
-  publisher: FakeSlackPublisher
+  publisher: FakeConversationPublisher
   backlog: FakeGitHubBacklogApi
 } {
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const backlog = new FakeGitHubBacklogApi({ issues })
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
@@ -41,18 +44,18 @@ describe('handleMention pipeline', () => {
       answer: 'hi there',
     })
     const { deps, publisher } = makeDeps(anthropic)
-    await handleMention(deps, makeMentionEvent({ ts: '111.1', text: 'hey <@U_BOT> hi' }))
+    await handleMention(deps, makeChannelMessage({ ts: '111.1', text: 'hey hi' }))
     expect(publisher.replies).toEqual([
       { channelId: 'C_LEARNN_TAG', threadTs: '111.1', text: 'hi there' },
     ])
   })
 
-  it.each(['<@U_BOT> // between us', '// <@U_BOT>', '<@U_BOT> //', '<@U_BOT>   //   '])(
+  it.each(['// between us', '//', '//', '//'])(
     'ignores a note %j: no input, no model call, no reply (AC-1, AC-2, AC-4)',
     async text => {
       const anthropic = new FakeAnthropicClient({ reply: 'unused' })
       const { deps, publisher } = makeDeps(anthropic)
-      const event = makeMentionEvent({ text })
+      const event = makeChannelMessage({ text })
       await handleMention(deps, event)
       expect(publisher.replies).toEqual([])
       expect(anthropic.prompts).toEqual([])
@@ -66,7 +69,7 @@ describe('handleMention pipeline', () => {
       answer: 'ok',
     })
     const { deps, publisher } = makeDeps(anthropic)
-    await handleMention(deps, makeMentionEvent({ ts: '113.1', text: '<@U_BOT> a // b' }))
+    await handleMention(deps, makeChannelMessage({ ts: '113.1', text: 'a // b' }))
     expect(publisher.replies).toHaveLength(1)
   })
 
@@ -75,7 +78,7 @@ describe('handleMention pipeline', () => {
       verdict: { verdict: 'needs-sandbox', confidence: 'high', deferred: 'change the code' },
     })
     const { deps, publisher } = makeDeps(anthropic)
-    await handleMention(deps, makeMentionEvent({ ts: '112.1', text: 'hey <@U_BOT> fix the bug' }))
+    await handleMention(deps, makeChannelMessage({ ts: '112.1', text: 'hey fix the bug' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('change the code')
     expect(publisher.replies[0]?.text).toContain("haven't created one")
@@ -84,7 +87,7 @@ describe('handleMention pipeline', () => {
   it('bypasses triage for an unwired deterministic command with one notice (AC-3)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'unused' })
     const { deps, publisher } = makeDeps(anthropic)
-    await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> run refine: #13' }))
+    await handleMention(deps, makeChannelMessage({ text: 'run refine: #13' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text.length).toBeGreaterThan(0)
     expect(anthropic.prompts).toEqual([])
@@ -97,7 +100,7 @@ describe('handleMention pipeline', () => {
       skills: { runnable: [], errors: [] },
       admission: await testAdmission(publisher),
     }
-    await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> status' }))
+    await handleMention(deps, makeChannelMessage({ text: 'status' }))
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
     expect(anthropic.prompts).toEqual([])
   })
@@ -114,10 +117,7 @@ describe('handleMention pipeline', () => {
         url: 'u12',
       },
     ])
-    await handleMention(
-      deps,
-      makeMentionEvent({ ts: '112.1', text: 'hey <@U_BOT> open P0 issues' }),
-    )
+    await handleMention(deps, makeChannelMessage({ ts: '112.1', text: 'hey open P0 issues' }))
     expect(publisher.replies[0]?.text).toContain('#12 — Backlog answer (open)')
     expect(anthropic.prompts).toEqual([])
     expect(backlog.listCalls[0].repo).toEqual({ owner: 'learnn-com', name: 'learnn-tag' })
@@ -136,7 +136,10 @@ describe('handleMention pipeline', () => {
     ])
     await handleMention(
       deps,
-      makeMentionEvent({ ts: '113.1', text: 'hey <@U_BOT> create an issue and show open issues' }),
+      makeChannelMessage({
+        ts: '113.1',
+        text: 'hey create an issue and show open issues',
+      }),
     )
     expect(publisher.replies[0]?.text).toContain("writes and sandbox actions aren't available yet")
     expect(publisher.replies[0]?.text).toContain('#12 — Backlog answer (open)')
@@ -145,13 +148,13 @@ describe('handleMention pipeline', () => {
   it('replies under an existing thread root', async () => {
     const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
     const { deps, publisher } = makeDeps(anthropic)
-    await handleMention(deps, makeMentionEvent({ ts: '222.2', threadTs: '200.0' }))
+    await handleMention(deps, makeChannelMessage({ ts: '222.2', threadTs: '200.0' }))
     expect(publisher.replies[0]?.threadTs).toBe('200.0')
   })
 
   it('posts a graceful notice on coordinator failure (edge case)', async () => {
     const { deps, publisher } = makeDeps(new FakeAnthropicClient({ fail: true }))
-    await handleMention(deps, makeMentionEvent())
+    await handleMention(deps, makeChannelMessage())
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('learnn-tag')
   })
@@ -162,7 +165,7 @@ describe('handleMention pipeline', () => {
       answer: 'The README explains setup.',
     })
     const { deps, publisher } = makeDeps(anthropic)
-    await handleMention(deps, makeMentionEvent({ text: 'hey <@U_BOT> show README and open a PR' }))
+    await handleMention(deps, makeChannelMessage({ text: 'hey show README and open a PR' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('The README explains setup.')
     expect(publisher.replies[0]?.text).toContain('open a PR')
@@ -171,14 +174,14 @@ describe('handleMention pipeline', () => {
   it('ignores a mention outside the bound channel', async () => {
     const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
     const { deps, publisher } = makeDeps(anthropic)
-    await handleMention(deps, makeMentionEvent({ channelId: 'C_OTHER' }))
+    await handleMention(deps, makeChannelMessage({ channelId: 'C_OTHER' }))
     expect(publisher.replies).toEqual([])
   })
 
   it('collapses a re-delivered mention to exactly one reply', async () => {
     const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
     const { deps, publisher } = makeDeps(anthropic)
-    const event = makeMentionEvent()
+    const event = makeChannelMessage()
     await handleMention(deps, event)
     await handleMention(deps, event)
     expect(publisher.replies).toHaveLength(1)
@@ -190,7 +193,7 @@ describe('handleMention pipeline', () => {
     const script = (): FakeAnthropicClient =>
       scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' }, answer: 'ok' })
     const mention = (ts: string, threadTs: string | undefined, text: string, id: string) =>
-      makeMentionEvent({ ts, threadTs, text: `<@U_BOT> ${text}`, eventId: id })
+      makeChannelMessage({ ts, threadTs, text: `${text}`, eventId: id })
 
     it('includes earlier inputs of the thread on a follow-up (AC-1)', async () => {
       const anthropic = script()

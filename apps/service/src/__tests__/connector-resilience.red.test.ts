@@ -1,9 +1,10 @@
+import { plainText } from '@learnn/shared'
+import { type Db, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 import { readPilotActivity } from '@learnn/session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { readActiveSkillRuns, readQueuedJobs, type SkillJob } from '@learnn/session'
 import { FakeSkillExecutor } from '@learnn/session/test-utils'
-import { type Db, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 // Mock exception: main opens a private in-memory database on import. Capture
 // its real connection to check replay credits and close it after each test.
@@ -75,7 +76,7 @@ async function say(text: string, advanceMs: number, userId = 'U1'): Promise<void
     channelId: 'C1',
     eventId: `Ev${n}`,
     userId,
-    text: `<@U_BOT> ${text}`,
+    text: `${text}`,
     ts: `1700000000.00${n}00`,
   })
   await vi.advanceTimersByTimeAsync(advanceMs)
@@ -83,7 +84,7 @@ async function say(text: string, advanceMs: number, userId = 'U1'): Promise<void
   await vi.advanceTimersByTimeAsync(0)
 }
 
-const texts = (): string[] => slack.replies.map(r => r.text)
+const texts = (): string[] => slack.replies.map(r => plainText(r.text))
 const unavailableNotices = (): string[] =>
   texts().filter(t => t.includes('`github` is unavailable'))
 
@@ -163,7 +164,7 @@ it('r1-1 restores before new mentions and shares all four slots with them', asyn
       channelId: 'C1',
       userId: 'U1',
       eventId: input,
-      text: `<@U_BOT> run refine: ${input}`,
+      text: `run refine: ${input}`,
       ts: input,
     }),
   )
@@ -271,7 +272,7 @@ it('credits a replay once in its original thread, excluding a queued mixed reque
     teamId: 'T1',
     channelId: 'C1',
     userId: 'U1',
-    text: '<@U_BOT> list open issues',
+    text: 'list open issues',
     ts: '1700000000.1',
     threadTs: 'root',
   })

@@ -147,7 +147,7 @@ function threadQueue() {
   return { pending, enqueue }
 }
 
-// Keep replies in command order without making revocation wait for Slack.
+// Keep replies in command order without making revocation wait for the channel.
 const commands = threadQueue()
 export const serializeCommand = commands.enqueue
 export const serializeReply = threadQueue().enqueue

@@ -1,14 +1,14 @@
 import { makeTestConfig } from '@learnn/shared/test-utils'
-import type { SlackPublisher } from '@learnn/slack'
 import { startSkillAdmission, type SkillExecutor } from '../skills/dispatch.js'
 import { FakeSkillExecutor } from './fake-skill-executor.js'
 import { recordingLogger } from './recording-logger.js'
+import { type ConversationPublisher } from '@learnn/shared'
 import { ConnectorStateStore } from '@learnn/connectors'
 import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 import { tmpdir } from 'node:os'
 
 export async function testAdmission(
-  publisher: SlackPublisher,
+  publisher: ConversationPublisher,
   executor: SkillExecutor = new FakeSkillExecutor(),
 ) {
   const db = openTestDb()

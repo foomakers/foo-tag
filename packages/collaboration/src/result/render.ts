@@ -1,3 +1,4 @@
+import { link } from '@learnn/shared'
 import type { FinalResult } from './result.types.js'
 
 /** A file withheld from the attachments, with the surfaced reason (AC-2). */
@@ -25,14 +26,14 @@ export function renderFinalResult(
     for (const write of result.writes) {
       lines.push(
         write.issue
-          ? `• ${write.summary} — <${write.issue.url}|${write.issue.title}>`
+          ? `• ${write.summary} — ${link(write.issue.title, write.issue.url)}`
           : `• ${write.summary}`,
       )
     }
   }
   if (result.issueLinks.length > 0) {
     lines.push('', '*Issues:*')
-    for (const link of result.issueLinks) lines.push(`• <${link.url}|${link.title}>`)
+    for (const issue of result.issueLinks) lines.push(`• ${link(issue.title, issue.url)}`)
   }
   if (withheld.length > 0) {
     lines.push('', '*Withheld (not attached):*')

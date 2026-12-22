@@ -1,4 +1,5 @@
 import { testAdmission } from '../test-utils/test-admission.js'
+import { plainText } from '@learnn/shared'
 import { describe, it, expect } from 'vitest'
 import type { SkillSet } from '@learnn/execution'
 import { handleSkillCommand, SandboxSkillExecutor } from '../skills/dispatch.js'
@@ -127,7 +128,7 @@ describe('handleSkillCommand status / skills connectors (AC-1..4)', () => {
   it('lists declared connectors, and none for a skill without them (AC-3)', async () => {
     const { deps: d, publisher } = await deps(set([skill('refine', ['github']), skill('deploy')]))
     await handleSkillCommand(d, ctx, 'skills')
-    expect(publisher.replies[0].text).toContain('`refine` — connectors: github')
+    expect(plainText(publisher.replies[0].text)).toContain('`refine` — connectors: github')
     expect(publisher.replies[0].text).not.toContain('`deploy` —')
   })
 })

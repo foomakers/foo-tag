@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { SqlitePendingInputs } from '../pending-input.js'
 import { ingestThreadMessage } from '../queue-input.js'
 import { SqliteInputStore } from '../input.js'
-import { FakeResultPublisher } from '../test-utils/fake-slack-publisher.js'
+import { FakeResultPublisher } from '@learnn/shared/test-utils'
 import { buildFinalResult } from './result-builder.js'
 import { publishFinalResult } from './publish-coordinator.js'
 import {

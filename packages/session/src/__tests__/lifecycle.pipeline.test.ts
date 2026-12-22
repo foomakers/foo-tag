@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { openTestDb } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -16,7 +21,6 @@ import {
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
 import type { StartJobRequest } from '@learnn/execution'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import {
   handleMention,
   type JobStore,
@@ -26,7 +30,6 @@ import {
 import type { SaveResult } from '../lifecycle.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
 
 class NullSink implements ProgressSink {
   async open(): Promise<string> {
@@ -74,7 +77,7 @@ function setup(
 ) {
   const provider = new Provider()
   const jobs = new Jobs()
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const execution = new InMemoryRunCapabilityStore()
   const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
   const log = provider.log
@@ -110,14 +113,11 @@ function setup(
   if (opts.sandbox === false) delete deps.sandbox
   let seq = 0
   const say = (text: string, ts: string, userId = 'U_ALICE') =>
-    handleMention(
-      deps,
-      makeMentionEvent({ userId, ts, eventId: `El-${++seq}`, text: `<@U_BOT> ${text}` }),
-    )
-  return { provider, jobs, publisher, anthropic, confirms, log, say, execution }
+    handleMention(deps, makeChannelMessage({ userId, ts, eventId: `El-${++seq}`, text: `${text}` }))
+  return { provider, jobs, publisher, anthropic, confirms, log, say, execution, deps }
 }
 
-const last = (p: FakeSlackPublisher) => p.replies.at(-1)?.text
+const last = (p: FakeConversationPublisher) => p.replies.at(-1)?.text
 
 describe('lifecycle commands through handleMention', () => {
   it('redo: stop, then verified save, then a new run with the text; triage is bypassed', async () => {
@@ -230,5 +230,21 @@ describe('lifecycle commands through handleMention', () => {
     expect(t.jobs.get('7.1')).toEqual(closed)
     expect(t.log).toEqual([])
     expect(t.confirms).toEqual([])
+  })
+
+  it('unaddressed thread replies from unauthorized users are dropped silently (F1)', async () => {
+    const t = setup()
+    t.jobs.set('9.1', job())
+    await handleMention(
+      t.deps,
+      makeChannelMessage({
+        userId: 'U_MALLORY',
+        ts: '9.1',
+        eventId: 'E-9',
+        text: 'close',
+        addressed: false,
+      }),
+    )
+    expect(t.publisher.replies).toEqual([])
   })
 })

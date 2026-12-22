@@ -1,18 +1,24 @@
 import { App, LogLevel, webApi } from '@slack/bolt'
-import { createLogger, type AppConfig, type Logger } from '@learnn/shared'
-import type { SlackMessageChange, SlackMessageEvent } from './events.js'
+import {
+  createLogger,
+  plainText,
+  type AppConfig,
+  type ChannelChange,
+  type ChannelMessage,
+  type ConversationPublisher,
+  type Logger,
+  type QuestionPost,
+  type QuestionPublisher,
+  type ThreadReply,
+} from '@learnn/shared'
+import { toChannelMessage, type SlackMessageChange, type SlackMessageEvent } from './events.js'
 import type { ChangeEventStore } from './event-log.js'
 import { detectMention, isFromBotOrSelf, isNote } from './mention.js'
-import { type SlackPublisher, type ThreadReply, toBlocks } from './publish.js'
+import { toBlocks, toMrkdwn } from './publish.js'
 import { BoltProgressSink } from './publish/progress-sink.js'
 import { receiveChange, receiveEvent } from './receive.js'
 import { normalizeBlockAction, receiveBlockAction, type ReceiveActionDeps } from './interactions.js'
-import {
-  questionBlocks,
-  resolvedBlocks,
-  type QuestionPost,
-  type QuestionPublisher,
-} from './publish/question-blocks.js'
+import { questionBlocks, resolvedBlocks } from './publish/question-blocks.js'
 
 export interface RawBoltEvent {
   channel?: string
@@ -204,7 +210,7 @@ function hasPreSendMarker(cause: object): boolean {
 }
 
 /** Publishes replies through the Bolt web client, keyed to the thread. */
-export class BoltSlackPublisher implements SlackPublisher, QuestionPublisher {
+export class BoltSlackPublisher implements ConversationPublisher, QuestionPublisher {
   private refusalClient?: webApi.WebClient
   private retryAt = 0
 
@@ -218,8 +224,8 @@ export class BoltSlackPublisher implements SlackPublisher, QuestionPublisher {
     const res = await this.app.client.chat.postMessage({
       channel: post.channelId,
       thread_ts: post.threadTs,
-      text: post.prompt,
-      blocks: questionBlocks(post.questionId, post.prompt, post.options),
+      text: toMrkdwn(post.prompt),
+      blocks: questionBlocks(post.questionId, toMrkdwn(post.prompt), post.options.map(plainText)),
     })
     return res.ts ?? ''
   }
@@ -233,8 +239,8 @@ export class BoltSlackPublisher implements SlackPublisher, QuestionPublisher {
     await this.app.client.chat.update({
       channel: channelId,
       ts: messageTs,
-      text: `${prompt} Answered: ${chosen}`,
-      blocks: resolvedBlocks(prompt, chosen),
+      text: toMrkdwn(`${prompt} Answered: ${chosen}`),
+      blocks: resolvedBlocks(toMrkdwn(prompt), toMrkdwn(chosen)),
     })
   }
 
@@ -248,7 +254,7 @@ export class BoltSlackPublisher implements SlackPublisher, QuestionPublisher {
       channel: channelId,
       user: userId,
       thread_ts: threadTs,
-      text,
+      text: toMrkdwn(text),
     })
   }
 
@@ -268,15 +274,16 @@ export class BoltSlackPublisher implements SlackPublisher, QuestionPublisher {
     while (this.retryAt > Date.now()) {
       await new Promise(resolve => setTimeout(resolve, this.retryAt - Date.now()))
     }
+    const text = toMrkdwn(reply.text)
     try {
       await client.chat.postMessage({
         channel: reply.channelId,
         thread_ts: reply.threadTs,
         reply_broadcast: reply.broadcast ?? false,
-        text: reply.text,
+        text,
         ...(reply.broadcast
           ? { unfurl_links: false, unfurl_media: false }
-          : { blocks: toBlocks(reply.text) }),
+          : { blocks: toBlocks(text) }),
       })
     } catch (error) {
       this.recordRejection(error)
@@ -312,11 +319,11 @@ export interface SlackTransportDeps {
   config: AppConfig
   rawEvents: ChangeEventStore
   logger?: Logger
-  process: (event: SlackMessageEvent, acknowledge: () => Promise<void>) => Promise<void>
+  process: (message: ChannelMessage, acknowledge: () => Promise<void>) => Promise<void>
   /** Accept plain replies only in a conversation with an active run, or from an author who already addressed the bot in it. */
-  isActiveThread?: (event: SlackMessageEvent) => boolean
+  isActiveThread?: (message: ChannelMessage) => boolean
   /** Edits/deletions of earlier messages; absent ⇒ they are not subscribed. */
-  processChange?: (change: SlackMessageChange) => Promise<void>
+  processChange?: (change: ChannelChange) => Promise<void>
   /** Question-button clicks; absent ⇒ interactivity is not subscribed. */
   questionActions?: ReceiveActionDeps<unknown>
 }
@@ -332,12 +339,16 @@ function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): bool
     !isFromBotOrSelf(event, botUserId) &&
     !detectMention(event.text, botUserId) &&
     !isNote(event.text, botUserId) &&
-    deps.isActiveThread?.(event) === true
+    deps.isActiveThread?.(toChannelMessage(event, botUserId)) === true
   )
 }
 
 /** Give the reaction the first visible slot, bounded by its 3 s feedback budget. */
-async function acknowledge(publisher: SlackPublisher, event: SlackMessageEvent, logger: Logger) {
+async function acknowledge(
+  publisher: ConversationPublisher,
+  event: ChannelMessage,
+  logger: Logger,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
@@ -351,6 +362,37 @@ async function acknowledge(publisher: SlackPublisher, event: SlackMessageEvent, 
   } finally {
     clearTimeout(timer)
   }
+}
+
+type Incoming = {
+  rawEvents: ChangeEventStore
+  botUserId: string
+  process: (message: ChannelMessage) => Promise<void>
+}
+
+/** Plain thread replies and edits/deletions arrive through the `message` listener. */
+function onMessage(app: App, deps: SlackTransportDeps, incoming: Incoming): void {
+  const { rawEvents, processChange } = deps
+  app.event('message', async (args: BoltArgs): Promise<void> => {
+    const raw = args.event as RawBoltEvent
+    const body = args.body as RawBoltBody
+    if (raw.subtype === undefined) {
+      const event = normalizeEvent(raw, body)
+      if (isThreadReply(deps, event)) {
+        await receiveEvent(incoming, event, async () => {}, 'thread_reply')
+      }
+      return
+    }
+    if (!processChange) return
+    const change = normalizeChange(raw, body)
+    if (change === null || change.userId === incoming.botUserId) return
+    await receiveChange(
+      { rawEvents, botUserId: incoming.botUserId, process: processChange },
+      change,
+      async () => {},
+      raw,
+    )
+  })
 }
 
 /**
@@ -378,29 +420,13 @@ export function createSlackApp(deps: SlackTransportDeps) {
   const incoming = {
     rawEvents,
     botUserId: deps.config.slack.botUserId,
-    process: (e: SlackMessageEvent) => deps.process(e, () => acknowledge(publisher, e, logger)),
+    process: (m: ChannelMessage) => deps.process(m, () => acknowledge(publisher, m, logger)),
   }
   app.event('app_mention', async (args: BoltArgs): Promise<void> => {
     const event = normalizeEvent(args.event as RawBoltEvent, args.body as RawBoltBody)
     await receiveEvent(incoming, event, async () => {})
   })
-  if (processChange || isActiveThread) {
-    app.event('message', async (args: BoltArgs): Promise<void> => {
-      const raw = args.event as RawBoltEvent
-      const body = args.body as RawBoltBody
-      if (raw.subtype === undefined) {
-        const event = normalizeEvent(raw, body)
-        if (isThreadReply(deps, event)) {
-          await receiveEvent(incoming, event, async () => {}, 'thread_reply')
-        }
-        return
-      }
-      if (!processChange) return
-      const change = normalizeChange(raw, body)
-      if (change === null || change.userId === incoming.botUserId) return
-      await receiveChange({ rawEvents, process: processChange }, change, async () => {}, raw)
-    })
-  }
+  if (processChange || isActiveThread) onMessage(app, deps, incoming)
   if (deps.questionActions) {
     const actions = deps.questionActions
     app.action(/^question:/, async ({ ack, body }) => {

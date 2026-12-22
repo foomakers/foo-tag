@@ -237,6 +237,7 @@ describe('createSlackApp thread and change delivery', () => {
         text: reply.text,
         ts: reply.ts,
         threadTs: reply.thread_ts,
+        addressed: false,
       },
     ])
   })

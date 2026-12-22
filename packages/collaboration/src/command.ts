@@ -1,6 +1,6 @@
 /**
  * Thread command parsing and authorization for `stop`/`resume` (collaboration.md:
- * command grammar; "commands authorized by Slack user ID, never by name or
+ * command grammar; "commands authorized by user ID, never by name or
  * text"). Parsing and authorization are pure and side-effect-free — an
  * unauthorized command changes nothing (AC6).
  */
@@ -17,7 +17,7 @@ export function parseThreadCommand(text: string): ThreadCommand | null {
 }
 
 /**
- * Authorize a command by Slack user ID against the channel allowlist — never by
+ * Authorize a command by user ID against the channel allowlist — never by
  * name or message text (collaboration.md Security).
  */
 export function isCommandAuthorized(userId: string, allowlist: readonly string[]): boolean {

@@ -1,6 +1,7 @@
 import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
 import { readConnectorStates } from '@learnn/connectors'
 import { presentUncertainOperations, readQueueDepth } from '@learnn/collaboration'
+import { plainText } from '@learnn/shared'
 import {
   readLastBackupAgeMs,
   readUncertainOperationList,
@@ -49,7 +50,9 @@ async function readIntegrity(db: Db, now: Date | undefined, readBackupAge: boole
   return {
     count: await readUncertainOperations(store),
     listLines:
-      list.available && list.value.length > 0 ? [presentUncertainOperations(list.value)] : [],
+      list.available && list.value.length > 0
+        ? [plainText(presentUncertainOperations(list.value))]
+        : [],
     lastBackupAge: readBackupAge ? await readLastBackupAgeMs(store, now) : UNAVAILABLE,
   }
 }

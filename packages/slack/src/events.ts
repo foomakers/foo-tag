@@ -1,3 +1,6 @@
+import type { ChannelChange, ChannelMessage } from '@learnn/shared'
+import { isActionableMention, stripMention } from './mention.js'
+
 /** A Slack message/mention event normalized to the fields this service needs. */
 export interface SlackMessageEvent {
   /** Slack workspace id. */
@@ -44,7 +47,27 @@ export interface SlackMessageChange {
   previousText?: string
 }
 
-/** The ts a reply must be posted under: the thread root, or the message itself. */
-export function replyThreadTs(event: SlackMessageEvent): string {
-  return event.threadTs ?? event.ts
+/** Map to the neutral event: mention markup removed, bot/subtype details stay in the adapter. */
+export function toChannelMessage(event: SlackMessageEvent, botUserId: string): ChannelMessage {
+  return {
+    teamId: event.teamId,
+    channelId: event.channelId,
+    eventId: event.eventId,
+    userId: event.userId,
+    text: stripMention(event.text, botUserId),
+    ts: event.ts,
+    ...(event.threadTs !== undefined ? { threadTs: event.threadTs } : {}),
+    ...(event.hasAttachments !== undefined ? { hasAttachments: event.hasAttachments } : {}),
+    addressed: isActionableMention(event, botUserId),
+    ...(event.retryRefusal !== undefined ? { retryRefusal: event.retryRefusal } : {}),
+  }
+}
+
+export function toChannelChange(change: SlackMessageChange, botUserId: string): ChannelChange {
+  const { text, previousText, ...rest } = change
+  return {
+    ...rest,
+    ...(text !== undefined ? { text: stripMention(text, botUserId) } : {}),
+    ...(previousText !== undefined ? { previousText: stripMention(previousText, botUserId) } : {}),
+  }
 }

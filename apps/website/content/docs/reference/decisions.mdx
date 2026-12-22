@@ -12,6 +12,7 @@ description: Summary of the accepted ADRs behind LearnnTag.
 | ADR-005 | **Pi model transport**: a container-local listener forwarding to one per-container Unix socket with an expiring capability; the service owns the model allowlist. |
 | ADR-006 | **Tracker-agnostic backlog port**: issues carry a string identifier, GitHub `#123` or Linear `TEAM-123`.                                                          |
 | ADR-007 | **AWS host with CDK**: `apps/infra`, one EC2 stack per sandbox provider, secrets read from SSM at boot. |
+| ADR-008 | **Channel ports**: the core talks to channel-neutral ports in `packages/shared`; Slack is an adapter wired in `apps/service`. |
 | ADR-009 | **Storage ports in `shared`**: async repositories, one port method per atomic operation, SQLite adapter in `storage-sqlite`. |
 
 The website itself is a static export on Cloudflare Pages, recorded as a decision-log entry.

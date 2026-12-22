@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { openTestDb } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -16,12 +21,10 @@ import {
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
 import type { StartJobRequest } from '@learnn/execution'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type JobStore, type MentionPipelineDeps } from '../pipeline.js'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
 
 /**
  * Round 3 findings (real producer + real pipeline):
@@ -83,7 +86,7 @@ function setup() {
   const provider = new GatedProvider()
   const jobs = new MapJobStore()
   const execution = new InMemoryRunCapabilityStore()
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const producer: SandboxConversationDeps = {
     provider,
     progress: new NullSink(),
@@ -111,7 +114,7 @@ let seq = 0
 const say = (pipeline: MentionPipelineDeps, threadTs: string, text: string) =>
   handleMention(
     pipeline,
-    makeMentionEvent({ userId: 'U_ALICE', ts: threadTs, eventId: `Esu-${++seq}`, text }),
+    makeChannelMessage({ userId: 'U_ALICE', ts: threadTs, eventId: `Esu-${++seq}`, text }),
   )
 
 describe('resume during startup honours the starting run (finding r2-4)', () => {
@@ -120,8 +123,8 @@ describe('resume during startup honours the starting run (finding r2-4)', () => 
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('900.1'))
     await tick()
-    await say(pipeline, '900.1', '<@U_BOT> stop')
-    await say(pipeline, '900.1', '<@U_BOT> resume')
+    await say(pipeline, '900.1', 'stop')
+    await say(pipeline, '900.1', 'resume')
     const resumeReply = publisher.replies.at(-1)?.text
     provider.release()
     await opening
@@ -138,7 +141,7 @@ describe('resume during startup honours the starting run (finding r2-4)', () => 
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('901.1'))
     await tick()
-    await say(pipeline, '901.1', '<@U_BOT> stop')
+    await say(pipeline, '901.1', 'stop')
     provider.release()
     const outcome = await opening
     if (!outcome.ok) throw new Error('expected an open conversation')
@@ -153,7 +156,7 @@ describe('resume during startup honours the starting run (finding r2-4)', () => 
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('902.1'))
     await tick()
-    await say(pipeline, '902.1', '<@U_BOT> resume')
+    await say(pipeline, '902.1', 'resume')
     provider.release()
     await opening
 
@@ -169,7 +172,7 @@ describe('a failing provider.stop during startup keeps the started job tracked (
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('910.1'))
     await tick()
-    await say(pipeline, '910.1', '<@U_BOT> stop')
+    await say(pipeline, '910.1', 'stop')
     expect(publisher.replies.map(r => r.text)).not.toContain(presentStopConfirmed())
     provider.release()
     const outcome = await opening
@@ -181,22 +184,22 @@ describe('a failing provider.stop during startup keeps the started job tracked (
     expect(tracked.activeRunId).toBeTruthy()
     if (!outcome.ok) throw new Error('lost the live session')
     expect((await outcome.conversation.send('blocked')).ok).toBe(false)
-    await say(pipeline, '910.1', '<@U_BOT> resume')
+    await say(pipeline, '910.1', 'resume')
     expect(jobs.get('910.1')).toEqual(tracked)
     expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
 
-    await say(pipeline, '910.1', '<@U_BOT> stop')
+    await say(pipeline, '910.1', 'stop')
     expect(publisher.replies.map(r => r.text)).not.toContain(presentStopConfirmed())
     expect(publisher.replies.at(-1)?.text).not.toBe(presentAlreadyStopped())
     expect(provider.stopped).toEqual([tracked.jobId, tracked.jobId])
 
     provider.failStop = false
-    await say(pipeline, '910.1', '<@U_BOT> stop')
+    await say(pipeline, '910.1', 'stop')
     expect(provider.stopped).toHaveLength(3)
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
     expect(jobs.get('910.1')).toMatchObject({ activeRunId: null })
     await outcome.conversation.done
-    await say(pipeline, '910.1', '<@U_BOT> stop')
+    await say(pipeline, '910.1', 'stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
   })
 

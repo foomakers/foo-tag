@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { FakeSlackPublisher } from '@learnn/slack/test-utils'
+import { FakeConversationPublisher } from '@learnn/shared/test-utils'
+import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 import { createBudget, setLimit, setTariff } from './index.js'
 import { budgetBlockNotifier } from './notify.js'
-import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 describe('budget block thread message (AC1)', () => {
   it('a refused request posts one budget block message in the thread', async () => {
     const db = openTestDb()
-    const publisher = new FakeSlackPublisher()
+    const publisher = new FakeConversationPublisher()
     const budget = createBudget({
       store: sessionStore(db),
       onBlock: budgetBlockNotifier(publisher, { channelId: 'C1', threadTs: '1.1' }),

@@ -7,7 +7,7 @@ const candidate: InputCandidate = {
   channelId: 'C1',
   eventId: 'E1',
   threadTs: '1700000000.0001',
-  text: 'hey <@U_BOT>',
+  text: 'hey',
 }
 
 describe('SqliteInputStore', () => {

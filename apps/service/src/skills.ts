@@ -25,11 +25,16 @@ import {
   type SkillCommandDeps,
   type SkillExecutor,
 } from '@learnn/session'
-import { loadDockerPiConfig, loadSandboxConfig, type AppConfig, type Logger } from '@learnn/shared'
+import {
+  loadDockerPiConfig,
+  loadSandboxConfig,
+  type AppConfig,
+  type Logger,
+  type ConversationPublisher,
+} from '@learnn/shared'
+import { type Db, sessionStore } from '@learnn/storage-sqlite'
 import { managedAgentsSdk } from './sandbox.js'
-import type { SlackPublisher } from '@learnn/slack'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
-import { sessionStore, type Db } from '@learnn/storage-sqlite'
 
 export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
@@ -183,7 +188,7 @@ export async function startCommands(
   deps: {
     config: AppConfig
     db: Db
-    publisher: SlackPublisher
+    publisher: ConversationPublisher
     logger: Logger
     tracker?: RunTracker
     allowlist?: Pick<AllowlistStore, 'isAllowed'>

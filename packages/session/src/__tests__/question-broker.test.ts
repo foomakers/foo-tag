@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { SqliteQuestions, type Question } from '@learnn/collaboration'
-import { FakeQuestionPublisher } from '@learnn/slack/test-utils'
-import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
 import { QuestionBroker } from '../question-broker.js'
+import { FakeQuestionPublisher } from '@learnn/shared/test-utils'
+import { type ChannelAnswer } from '@learnn/shared'
 import { openDb } from '@learnn/storage-sqlite'
 
 const raise = {
@@ -14,16 +14,6 @@ const raise = {
   prompt: 'Which?',
   options: ['A', 'B'],
   requesterId: 'U_REQ',
-}
-
-function body(user: string, ts: string, questionId: number, option: string) {
-  return {
-    team: { id: 'T1' },
-    user: { id: user },
-    channel: { id: 'C1' },
-    container: { message_ts: 'q-1' },
-    actions: [{ action_id: `question:${questionId}:0`, value: option, action_ts: ts }],
-  }
 }
 
 describe('QuestionBroker', () => {
@@ -46,8 +36,16 @@ describe('QuestionBroker', () => {
     ts: string,
     [id, option = 'A']: [number, string?],
   ) => {
-    const action = normalizeBlockAction(body(user, ts, id, option))!
-    await receiveBlockAction(broker, action, async () => {})
+    const answer: ChannelAnswer = {
+      teamId: 'T1',
+      channelId: 'C1',
+      userId: user,
+      questionId: id,
+      option,
+      actionKey: `${user}:${ts}`,
+      messageTs: 'q-1',
+    }
+    await broker.respond(answer, broker.resolve(answer))
   }
 
   beforeEach(() => {

@@ -41,17 +41,6 @@ import {
   type BudgetView,
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
-import {
-  isFromBotOrSelf,
-  isNote,
-  isActionableMention,
-  publishRefusal,
-  replyThreadTs,
-  stripMention,
-  type SlackMessageChange,
-  type SlackMessageEvent,
-  type SlackPublisher,
-} from '@learnn/slack'
 import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import {
@@ -84,6 +73,14 @@ import {
   type StartingRun,
 } from './stop-resume.js'
 import { runLifecycleCommand, type LifecycleDeps } from './lifecycle.js'
+import {
+  isNote,
+  type ChannelChange,
+  type ChannelMessage,
+  type ConversationPublisher,
+  publishRefusal,
+  replyThreadTs,
+} from '@learnn/shared'
 
 export type { LifecycleDeps }
 
@@ -105,10 +102,8 @@ export interface MentionPipelineDeps {
   anthropic: AnthropicClient
   tracker?: RunTracker
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
-  scope?: (
-    event: SlackMessageEvent,
-  ) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
-  publisher: Pick<SlackPublisher, 'publishInThread'>
+  scope?: (event: ChannelMessage) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
+  publisher: Pick<ConversationPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
   sandbox?: SandboxConversationDeps
@@ -130,7 +125,7 @@ export interface MentionPipelineDeps {
   execution?: RunIssuer
   /** Per-thread job state the `stop`/`resume` dispatch reads and writes. */
   jobs?: JobStore
-  /** Slack user ids allowed to run thread commands (authorization is by id). */
+  /** user ids allowed to run thread commands (authorization is by id). */
   commandAllowlist?: readonly string[]
   /** Sandbox provider; a `stop` stops the job's run through it after revoking. */
   provider?: { stop: (jobId: string, channelId: string) => ReturnType<SandboxProvider['stop']> }
@@ -168,10 +163,10 @@ function resumeReply(outcome: ReturnType<typeof resumeJob>['outcome']): string {
   }
 }
 
-/** Slack has already deduplicated the raw command. Never add it to model history. */
+/** The channel has already deduplicated the raw command. Never add it to model history. */
 async function dispatchThreadCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   command: ThreadCommand,
   threadTs: string,
 ): Promise<void> {
@@ -193,7 +188,7 @@ async function dispatchThreadCommand(
 /** Deterministic `redo`/`close`/`reopen`; the new `redo` run starts outside the command lock. */
 async function dispatchLifecycle(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   command: LifecycleCommand,
   threadTs: string,
 ): Promise<void> {
@@ -224,7 +219,7 @@ async function dispatchLifecycle(
 /** The redo run starts outside the command lock; the job stays `runPending` until it registers or fails. */
 async function startRedoRun(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   prompt: string,
 ): Promise<void> {
   const { jobs, sandbox } = deps
@@ -372,11 +367,11 @@ interface Conversation {
   proposeMemory?: ProposeMemory | undefined
   /** Author of the live event. */
   authorId: string
-  /** Slack ts of the live event: context only lists inputs sent before it. */
+  /** message ts of the live event: context only lists inputs sent before it. */
   eventTs: string
 }
 
-/** Slack ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
+/** message ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
 const tsKey = (ts: string): [number, number] => {
   const [s = '0', u = '0'] = ts.split('.')
   return [Number(s), Number(u.padEnd(6, '0'))]
@@ -391,8 +386,8 @@ const sentBefore = (a: { eventTs?: string; eventId: string }, conv: Conversation
 const tagged = (authorId: string | undefined, text: string): string =>
   authorId === undefined || authorId === '' ? text : `<@${authorId}>: ${text}`
 
-function ignoredText(text: string, botUserId: string): boolean {
-  return isNote(text, botUserId) || isThreadControl(stripMention(text, botUserId))
+function ignoredText(text: string): boolean {
+  return isNote(text) || isThreadControl(text)
 }
 
 /** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
@@ -405,11 +400,9 @@ function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: stri
       excludeRevoked: true,
       deliveredOnly: true,
     })
-    .filter(
-      i => sentBefore(i, conv) && isModelInput(stripMention(i.text, deps.config.slack.botUserId)),
-    )
+    .filter(i => sentBefore(i, conv) && isModelInput(i.text))
     .slice(-CONTEXT_LIMIT)
-    .map(i => tagged(i.authorId, stripMention(i.text, deps.config.slack.botUserId)))
+    .map(i => tagged(i.authorId, i.text))
   if (prior.length === 0) return prompt
   return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
 }
@@ -522,7 +515,7 @@ function authorized(deps: MentionPipelineDeps, userId: string): boolean {
 
 function dispatchControl(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   control: LifecycleCommand | { kind: ThreadCommand },
   threadTs: string,
 ): Promise<void> {
@@ -558,17 +551,16 @@ function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string)
  */
 export async function handleMention(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
-  const { botUserId } = deps.config.slack
-  if (isFromBotOrSelf(event, botUserId) || isNote(event.text, botUserId)) return
+  if (isNote(event.text)) return
   const threadTs = replyThreadTs(event)
   if (event.retryRefusal || !allowed(deps, event)) {
     return refuseUnauthorized(deps, event, threadTs)
   }
-  const prompt = stripMention(event.text, botUserId)
+  const prompt = event.text
   const { control, queue, requiresAuth } = inputRoute(deps, threadTs, prompt)
   if (requiresAuth && !authorized(deps, event.userId)) return refuseCommand(deps, event, threadTs)
   if (control) {
@@ -586,7 +578,7 @@ interface Registration {
 
 async function registerMention(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent & { threadTs: string },
+  event: ChannelMessage & { threadTs: string },
   { prompt, queue, onRegistered }: Registration,
 ): Promise<void> {
   const { threadTs } = event
@@ -623,13 +615,13 @@ async function registerMention(
   return route(gated)
 }
 
-/** An unauthorized control or queued reply is refused only when it mentions the bot. */
+/** An unauthorized control or queued reply is refused only when addressed to the bot. */
 function refuseCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   threadTs: string,
 ): Promise<void> | undefined {
-  if (!isActionableMention(event, deps.config.slack.botUserId)) return
+  if (event.addressed === false) return
   return publishRefusal(deps.publisher, {
     channelId: event.channelId,
     threadTs,
@@ -640,10 +632,10 @@ function refuseCommand(
 /** Unauthorized: refuse a mention (or its retry); other thread replies are dropped silently. */
 async function refuseUnauthorized(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   threadTs: string,
 ): Promise<void> {
-  if (!event.retryRefusal && !isActionableMention(event, deps.config.slack.botUserId)) return
+  if (!event.retryRefusal && event.addressed === false) return
   await publishRefusal(deps.publisher, {
     channelId: event.channelId,
     threadTs,
@@ -653,7 +645,7 @@ async function refuseUnauthorized(
 
 async function routeInput(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   inputId: number,
 ): Promise<void> {
   const { runs } = deps
@@ -667,7 +659,7 @@ async function routeInput(
   if (!jobId) {
     return runs.run({ ...event, inputId, botUserId }, next => deliver(deps, next))
   }
-  if (isDeterministicCommand(stripMention(event.text, botUserId))) {
+  if (isDeterministicCommand(event.text)) {
     // Reserve the position before a notice or sandbox startup can yield to another reply.
     runs.pending.append(jobId, event.text, { inputId }, botUserId)
     return deliverCommand(deps, runs, event, jobId)
@@ -688,7 +680,7 @@ async function routeInput(
 async function deliverCommand(
   deps: MentionPipelineDeps,
   runs: ThreadRuns,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   jobId: string,
 ): Promise<void> {
   if (!deps.inputs.lease(event)) return
@@ -712,16 +704,13 @@ async function deliverCommand(
   }
 }
 
-async function notifyAttachments(
-  deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
-): Promise<void> {
+async function notifyAttachments(deps: MentionPipelineDeps, event: ChannelMessage): Promise<void> {
   const current = deps.inputs.findByMessageTs({
     ...event,
     threadTs: replyThreadTs(event),
     messageTs: event.ts,
   })
-  if (!current || ignoredText(current.text, deps.config.slack.botUserId)) return
+  if (!current || ignoredText(current.text)) return
   if (!deps.inputs.takeAttachmentNotice(event)) return
   try {
     await deps.publisher.publishInThread({
@@ -744,7 +733,7 @@ function skillArgument(prompt: string, skill: string): string | false {
 
 type Command = NonNullable<ReturnType<typeof parseSkillCommand>>
 
-function memoryFor(deps: MentionPipelineDeps, event: SlackMessageEvent, threadTs: string) {
+function memoryFor(deps: MentionPipelineDeps, event: ChannelMessage, threadTs: string) {
   const source = { channelId: event.channelId, threadTs, authorId: event.userId }
   return event.userId ? deps.memory?.propose.bind(deps.memory, source) : undefined
 }
@@ -752,7 +741,7 @@ function memoryFor(deps: MentionPipelineDeps, event: SlackMessageEvent, threadTs
 /** A budget refusal replaces the reply with its block notice. */
 async function processOrRefuse(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   threadTs: string,
   prompt: string,
 ): Promise<void> {
@@ -770,11 +759,10 @@ async function processOrRefuse(
 
 function commandContext(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   command: Command,
   { latest, claim }: { latest: () => { text: string } | undefined; claim: () => boolean },
 ) {
-  const { botUserId } = deps.config.slack
   const threadTs = replyThreadTs(event)
   const proposeMemory = memoryFor(deps, event, threadTs)
   let reroute = false
@@ -788,7 +776,7 @@ function commandContext(
     consumeInput: () => {
       const current = latest()
       if (!current || command.kind !== 'run') return false
-      const argument = skillArgument(stripMention(current.text, botUserId), command.skill)
+      const argument = skillArgument(current.text, command.skill)
       if (argument === false) {
         reroute = true
         return false
@@ -799,12 +787,12 @@ function commandContext(
   return { ctx, rerouted: () => reroute }
 }
 
-const scoped = (deps: MentionPipelineDeps, event: SlackMessageEvent): MentionPipelineDeps =>
+const scoped = (deps: MentionPipelineDeps, event: ChannelMessage): MentionPipelineDeps =>
   deps.scope ? { ...deps, ...deps.scope(event) } : deps
 
 async function deliver(
   base: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   mode?: 'command-only',
 ): Promise<void> {
   const deps = scoped(base, event)
@@ -813,15 +801,14 @@ async function deliver(
   const latest = () => deps.inputs.findByMessageTs(key)
   let consumed = false
   const claim = () => (consumed ||= deps.inputs.consume(event))
-  const { botUserId } = deps.config.slack
   if (event.hasAttachments) await notifyAttachments(deps, event)
   let live: { text: string } | undefined = event.hasAttachments ? latest() : event
   while (live) {
-    if (ignoredText(live.text, botUserId)) {
+    if (ignoredText(live.text)) {
       deps.inputs.remove(key)
       return
     }
-    const prompt = stripMention(live.text, botUserId)
+    const prompt = live.text
     const command = parseSkillCommand(prompt)
     if (!command) {
       if (mode === 'command-only') return
@@ -842,7 +829,7 @@ async function deliver(
 /** Skill runs take their slot from Admission's shared budget; a status reply counts as answered. */
 async function runCommand(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   kind: string,
   route: () => Promise<void>,
 ): Promise<void> {
@@ -850,7 +837,7 @@ async function runCommand(
   if (kind === 'status') void deps.activity?.answered(event.eventId)
 }
 
-function completeMention(inputs: InputStore, event: SlackMessageEvent): void {
+function completeMention(inputs: InputStore, event: ChannelMessage): void {
   inputs.consume(event)
   inputs.complete(event)
 }
@@ -858,7 +845,7 @@ function completeMention(inputs: InputStore, event: SlackMessageEvent): void {
 /** A reply while a sandbox job is open joins the next run's FIFO. */
 async function queueMention(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent & { threadTs: string },
+  event: ChannelMessage & { threadTs: string },
   prompt: string,
   pending: PendingInputs,
 ): Promise<void> {
@@ -894,12 +881,12 @@ function standalone({
   threadTs,
   userId,
   ts,
-}: SlackMessageEvent & { threadTs: string }) {
+}: ChannelMessage & { threadTs: string }) {
   return { ...(teamId && { teamId }), channelId, threadTs, userId, messageTs: ts }
 }
 async function answerBacklog(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   threadTs: string,
   prompt: string,
 ): Promise<void> {
@@ -914,7 +901,7 @@ async function answerBacklog(
 
 async function processMention(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   threadTs: string,
   prompt: string,
 ): Promise<void> {
@@ -941,7 +928,7 @@ const SANDBOX = Symbol('sandbox')
 /** Triage and reply under the coordinator slot; a sandbox run starts outside it. */
 async function coordinateMention(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   threadTs: string,
   { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
 ): Promise<string | null | typeof SANDBOX> {
@@ -981,7 +968,7 @@ async function postAnswer(deps: MentionPipelineDeps, conv: Conversation, prompt:
 
 async function runSandbox(
   deps: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
   reaction: Promise<void>,
 ): Promise<void> {
@@ -1015,7 +1002,7 @@ async function runSandbox(
 }
 
 /** A policy store that cannot answer denies: access is never granted by default. */
-function allowed(deps: MentionPipelineDeps, event: SlackMessageEvent): boolean {
+function allowed(deps: MentionPipelineDeps, event: ChannelMessage): boolean {
   try {
     return authorize(deps.allowlist, event.channelId, event.userId)
   } catch {
@@ -1027,7 +1014,7 @@ function allowed(deps: MentionPipelineDeps, event: SlackMessageEvent): boolean {
 /** At most four sandbox runs at once; a grant revoked while waiting is checked again. */
 async function inSandboxSlot(
   deps: MentionPipelineDeps,
-  event: SlackMessageEvent,
+  event: ChannelMessage,
   run: () => Promise<void>,
 ): Promise<void> {
   if (!deps.sandboxQueue) return run()
@@ -1046,10 +1033,10 @@ type ChangeDeps = Pick<
   'config' | 'allowlist' | 'inputs' | 'pending' | 'publisher'
 >
 
-function applyEdit(deps: ChangeDeps, change: SlackMessageChange) {
+function applyEdit(deps: ChangeDeps, change: ChannelChange) {
   const { channelId, messageTs, text = '' } = change
   const key = { ...change, botUserId: deps.config.slack.botUserId }
-  const prompt = stripMention(text, key.botUserId)
+  const prompt = text
   // A command or note may be edited back into a question before dispatch.
   if (deps.pending?.edit(channelId, messageTs, prompt, key) === 'replaced') {
     return 'replaced'
@@ -1062,10 +1049,7 @@ function applyEdit(deps: ChangeDeps, change: SlackMessageChange) {
  * pending inputs change or vanish, acted-on ones stay immutable (edit → notice,
  * delete → revoked). Messages that were never inputs are no-ops.
  */
-export async function handleMessageChange(
-  deps: ChangeDeps,
-  change: SlackMessageChange,
-): Promise<void> {
+export async function handleMessageChange(deps: ChangeDeps, change: ChannelChange): Promise<void> {
   if (!isBoundChannel(deps.config, change.channelId)) return
   const { channelId, messageTs } = change
   if (change.kind === 'deleted') {

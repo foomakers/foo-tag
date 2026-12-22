@@ -27,24 +27,3 @@ export function parseQuestionAction(actionId: string): number | undefined {
   const m = /^question:(\d+):\d+$/.exec(actionId)
   return m ? Number(m[1]) : undefined
 }
-
-export interface QuestionPost {
-  channelId: string
-  threadTs: string
-  questionId: number
-  prompt: string
-  options: string[]
-}
-
-/** Posts and updates question messages; kept apart from SlackPublisher so existing fakes stay valid. */
-export interface QuestionPublisher {
-  /** Returns the posted message ts. */
-  postQuestion(post: QuestionPost): Promise<string>
-  resolveQuestion(
-    channelId: string,
-    messageTs: string,
-    prompt: string,
-    chosen: string,
-  ): Promise<void>
-  postEphemeral(channelId: string, userId: string, threadTs: string, text: string): Promise<void>
-}

@@ -5,8 +5,8 @@ import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { handleMention } from '../pipeline.js'
-import { scriptCoordinator } from '../test-utils/index.js'
+import { handleMention } from '@learnn/session'
+import { scriptCoordinator } from '@learnn/session/test-utils'
 import { openTestDb } from '@learnn/storage-sqlite'
 
 const logger = createLogger('silent')

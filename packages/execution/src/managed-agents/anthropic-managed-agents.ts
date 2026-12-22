@@ -316,7 +316,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       const response = await this.request(path, { method: 'GET', headers: this.headers })
       return await response.json()
     } catch {
-      // Startup errors reach Slack. Keep the request URL and response body private.
+      // Startup errors reach the channel. Keep the request URL and response body private.
       throw new ManagedAgentsSessionError('could not read session history')
     }
   }

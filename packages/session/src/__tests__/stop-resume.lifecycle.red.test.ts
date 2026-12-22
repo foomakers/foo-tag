@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { openTestDb } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -17,12 +22,10 @@ import {
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
 import type { RunCapability, StartJobRequest } from '@learnn/execution'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type JobStore, type MentionPipelineDeps } from '../pipeline.js'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
 
 /**
  * Round 2 findings (real producer + real pipeline, no hand-seeded state):
@@ -97,7 +100,7 @@ const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20)
 function setupWith<P extends InMemoryFakeSandboxProvider>(provider: P) {
   const jobs = new MapJobStore()
   const execution = new SpyStore()
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const producer: SandboxConversationDeps = {
     provider,
     progress: new NullSink(),
@@ -127,7 +130,7 @@ let seq = 0
 const say = (pipeline: MentionPipelineDeps, threadTs: string, text: string) =>
   handleMention(
     pipeline,
-    makeMentionEvent({ userId: 'U_ALICE', ts: threadTs, eventId: `Evl-${++seq}`, text }),
+    makeChannelMessage({ userId: 'U_ALICE', ts: threadTs, eventId: `Evl-${++seq}`, text }),
   )
 
 describe('stopped job stays stopped after its stream ends (finding r1-2)', () => {
@@ -135,11 +138,11 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     const { jobs, publisher, producer, pipeline } = setup()
     const outcome = await openSandboxConversation(producer, request, targetFor('600.1'))
     if (!outcome.ok) throw new Error('expected an open conversation')
-    await say(pipeline, '600.1', '<@U_BOT> stop')
+    await say(pipeline, '600.1', 'stop')
     await outcome.conversation.done
 
     expect(jobs.get('600.1')?.blocks).toContain('manual_stop')
-    await say(pipeline, '600.1', '<@U_BOT> stop')
+    await say(pipeline, '600.1', 'stop')
 
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
   })
@@ -148,9 +151,9 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     const { jobs, publisher, producer, pipeline } = setup()
     const outcome = await openSandboxConversation(producer, request, targetFor('601.1'))
     if (!outcome.ok) throw new Error('expected an open conversation')
-    await say(pipeline, '601.1', '<@U_BOT> stop')
+    await say(pipeline, '601.1', 'stop')
     await outcome.conversation.done
-    await say(pipeline, '601.1', '<@U_BOT> resume')
+    await say(pipeline, '601.1', 'resume')
 
     const status = jobs.get('601.1')?.status
     if (status !== 'open') {
@@ -162,7 +165,7 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     const { jobs, producer, pipeline } = setup()
     const outcome = await openSandboxConversation(producer, request, targetFor('602.1'))
     if (!outcome.ok) throw new Error('expected an open conversation')
-    await say(pipeline, '602.1', '<@U_BOT> stop')
+    await say(pipeline, '602.1', 'stop')
     await outcome.conversation.done
 
     expect(jobs.get('602.1')?.blocks).toContain('manual_stop')
@@ -175,7 +178,7 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     if (!outcome.ok) throw new Error('expected an open conversation')
     await provider.complete(outcome.conversation.jobId)
     await outcome.conversation.done
-    await say(pipeline, '603.1', '<@U_BOT> stop')
+    await say(pipeline, '603.1', 'stop')
 
     expect(jobs.get('603.1')?.status).toBe('done')
     expect(publisher.replies.at(-1)?.text).toBe(presentJobClosed())
@@ -196,12 +199,12 @@ describe('stop during startup is honoured (finding r1-3)', () => {
         blocks: ['budget'],
         queuedInputs: ['later'],
       })
-      if (control !== 'no stop') await say(pipeline, thread, '<@U_BOT> stop')
-      if (control === 'stop and resume') await say(pipeline, thread, '<@U_BOT> resume')
+      if (control !== 'no stop') await say(pipeline, thread, 'stop')
+      if (control === 'stop and resume') await say(pipeline, thread, 'resume')
       await tick()
       provider.release()
       const opened = await opening
-      if (control === 'stop') await say(pipeline, thread, '<@U_BOT> resume')
+      if (control === 'stop') await say(pipeline, thread, 'resume')
 
       expect(execution.issued).toEqual([])
       expect(provider.stopped).toHaveLength(1)
@@ -224,7 +227,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('700.1'))
     await tick()
-    const stopping = say(pipeline, '700.1', '<@U_BOT> stop')
+    const stopping = say(pipeline, '700.1', 'stop')
     await tick()
     provider.release()
     const outcome = await opening
@@ -246,7 +249,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('702.1'))
     await tick()
-    const stopping = say(pipeline, '702.1', '<@U_BOT> stop')
+    const stopping = say(pipeline, '702.1', 'stop')
     await tick()
     provider.release()
     const outcome = await opening
@@ -256,11 +259,11 @@ describe('stop during startup is honoured (finding r1-3)', () => {
     await outcome.conversation.done
 
     expect(jobs.get('702.1')?.blocks).toContain('manual_stop')
-    await say(pipeline, '702.1', '<@U_BOT> stop')
+    await say(pipeline, '702.1', 'stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
     expect(jobs.get('702.1')?.blocks).toContain('manual_stop')
 
-    await say(pipeline, '702.1', '<@U_BOT> resume')
+    await say(pipeline, '702.1', 'resume')
     if (jobs.get('702.1')?.status !== 'open') {
       expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
     }
@@ -271,7 +274,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('701.1'))
     await tick()
-    await say(pipeline, '701.2', '<@U_BOT> stop')
+    await say(pipeline, '701.2', 'stop')
     provider.release()
     const outcome = await opening
     if (!outcome.ok) throw new Error('expected an open conversation')
@@ -290,14 +293,14 @@ describe('a resume before the stopped run stream ends keeps the job open (findin
     const { jobs, publisher, producer, pipeline } = setupWith(provider)
     const outcome = await openSandboxConversation(producer, request, targetFor('800.1'))
     if (!outcome.ok) throw new Error('expected an open conversation')
-    await say(pipeline, '800.1', '<@U_BOT> stop')
-    await say(pipeline, '800.1', '<@U_BOT> resume')
+    await say(pipeline, '800.1', 'stop')
+    await say(pipeline, '800.1', 'resume')
     expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
     await provider.endStream(outcome.conversation.jobId)
     await outcome.conversation.done
 
     expect(jobs.get('800.1')?.status).toBe('open')
-    await say(pipeline, '800.1', '<@U_BOT> stop')
+    await say(pipeline, '800.1', 'stop')
     expect(publisher.replies.at(-1)?.text).not.toBe(presentJobClosed())
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
   })
@@ -307,13 +310,13 @@ describe('a resume before the stopped run stream ends keeps the job open (findin
     const { jobs, publisher, producer, pipeline } = setupWith(provider)
     const outcome = await openSandboxConversation(producer, request, targetFor('801.1'))
     if (!outcome.ok) throw new Error('expected an open conversation')
-    await say(pipeline, '801.1', '<@U_BOT> stop')
+    await say(pipeline, '801.1', 'stop')
     await provider.endStream(outcome.conversation.jobId)
     await outcome.conversation.done
 
     expect(jobs.get('801.1')?.status).toBe('open')
     expect(jobs.get('801.1')?.blocks).toContain('manual_stop')
-    await say(pipeline, '801.1', '<@U_BOT> stop')
+    await say(pipeline, '801.1', 'stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
   })
 })

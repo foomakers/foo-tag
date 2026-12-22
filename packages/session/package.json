@@ -29,7 +29,7 @@
     "@learnn/connectors": "workspace:*",
     "@learnn/execution": "workspace:*",
     "@learnn/shared": "workspace:*",
-    "@learnn/slack": "workspace:*"
+    "@anthropic-ai/sdk": "catalog:"
   },
   "devDependencies": {
     "@learnn/storage-sqlite": "workspace:*",

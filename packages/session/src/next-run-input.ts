@@ -1,8 +1,8 @@
 import { isModelInput, type ActiveRuns, type PendingInputs } from '@learnn/collaboration'
 import { InputDeliveryUnknownError } from '@learnn/execution'
-import { replyThreadTs, stripMention, type SlackMessageEvent } from '@learnn/slack'
 import type { RunContext } from './sandbox-run.js'
 import type { JobState } from './stop-resume.js'
+import { type ChannelMessage, replyThreadTs } from '@learnn/shared'
 
 /** One in-flight request per conversation, including its queued follow-ups. */
 export class ThreadRuns implements ActiveRuns {
@@ -15,8 +15,8 @@ export class ThreadRuns implements ActiveRuns {
   }
 
   run(
-    event: SlackMessageEvent & { inputId: number; botUserId?: string },
-    deliver: (e: SlackMessageEvent) => Promise<void>,
+    event: ChannelMessage & { inputId: number; botUserId?: string },
+    deliver: (e: ChannelMessage) => Promise<void>,
   ): Promise<void> {
     const jobId = JSON.stringify([event.teamId, event.channelId, event.eventId])
     // Older queued replies precede the mention that restarted the conversation.
@@ -25,9 +25,9 @@ export class ThreadRuns implements ActiveRuns {
   }
 
   async drain(
-    event: SlackMessageEvent,
+    event: ChannelMessage,
     jobId: string,
-    deliver: (e: SlackMessageEvent) => Promise<void>,
+    deliver: (e: ChannelMessage) => Promise<void>,
   ): Promise<void> {
     const { teamId, channelId } = event
     const threadTs = replyThreadTs(event)
@@ -66,7 +66,7 @@ function throwDeliveryFailures(failures: unknown[]): void {
   if (failures.length > 1) throw new AggregateError(failures, 'Thread deliveries failed')
 }
 
-/** A Slack thread outlives every provider session opened for it. */
+/** A thread outlives every provider session opened for it. */
 export const queueKey = (channelId: string, threadTs: string) => `${channelId}:${threadTs}`
 
 export const previousQueueId = (job: JobState | null | undefined) =>
@@ -187,16 +187,6 @@ export function composeNextRunInput(
   jobId: string,
   idleInputs: readonly string[] = [],
 ): string[] {
-  // Registered edits retain the original Slack markup, including after a restart.
-  const queued = deps.pending.takePending(jobId, (text, storedBotUserId) => {
-    const botUserId = deps.botUserId ?? storedBotUserId
-    if (!botUserId) {
-      // Only legacy rows without a known bot need the conservative command check.
-      const candidate = text.replace(/<@[^>\s]+>/g, '')
-      return isModelInput(text) && isModelInput(candidate) ? text : undefined
-    }
-    const prompt = stripMention(text, botUserId)
-    return isModelInput(prompt) ? prompt : undefined
-  })
+  const queued = deps.pending.takePending(jobId, text => (isModelInput(text) ? text : undefined))
   return [...queued, ...idleInputs]
 }

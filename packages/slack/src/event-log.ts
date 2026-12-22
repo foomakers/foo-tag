@@ -1,4 +1,5 @@
-import { replyThreadTs, type SlackMessageChange, type SlackMessageEvent } from './events.js'
+import { replyThreadTs } from '@learnn/shared'
+import { type SlackMessageChange, type SlackMessageEvent } from './events.js'
 import { type Db } from '@learnn/storage-sqlite'
 
 export interface PersistResult {

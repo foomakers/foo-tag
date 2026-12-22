@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest'
 import { ConnectorStateStore } from '@learnn/connectors'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { makeMentionEvent } from '@learnn/slack/test-utils'
-import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel, makeChannelMessage } from '@learnn/shared/test-utils'
+import { openTestDb } from '@learnn/storage-sqlite'
 import { handleMention, handleSkillCommand, type SkillJob } from '@learnn/session'
 import {
   FakeSkillExecutor,
@@ -12,7 +12,6 @@ import {
   RecordingPublisher,
 } from '@learnn/session/test-utils'
 import { startCommands } from '../skills.js'
-import { openTestDb } from '@learnn/storage-sqlite'
 
 const config = makeTestConfig({ commandAllowlist: ['U_HUMAN'] })
 const grants = { connectors: ['github'], levels: ['read'] }
@@ -67,7 +66,7 @@ it.each([false, true])(
       },
     }
     const mention = (eventId: string, text: string) =>
-      handleMention(pipeline, makeMentionEvent({ eventId, ts: eventId, text: `<@U_BOT> ${text}` }))
+      handleMention(pipeline, makeChannelMessage({ eventId, ts: eventId, text: `${text}` }))
     const running = ['A', 'B', 'C', 'D'].map(id => mention(id, 'run refine: work'))
     await tick()
     const mentions = [mention('1', 'What is this?'), mention('2', 'How does it work?')]
@@ -110,10 +109,7 @@ it('r3-2 aborts timed-out triage and waits for settlement before the next mentio
   const release = Array.from({ length: 4 }, () => pipeline.tracker.begin('skill'))
   vi.useFakeTimers({ toFake: ['setTimeout'] })
   const mentions = ['1', '2'].map(eventId =>
-    handleMention(
-      pipeline,
-      makeMentionEvent({ eventId, ts: eventId, text: '<@U_BOT> What is this?' }),
-    ),
+    handleMention(pipeline, makeChannelMessage({ eventId, ts: eventId, text: 'What is this?' })),
   )
   try {
     await tick()

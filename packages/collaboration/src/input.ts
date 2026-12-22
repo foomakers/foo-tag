@@ -7,11 +7,11 @@ export interface InputCandidate {
   eventId: string
   threadTs: string
   text: string
-  /** Slack user id of the author (authorization is #21). */
+  /** user id of the author (authorization is #21). */
   authorId?: string
-  /** Slack event ts: send order within the conversation. */
+  /** event ts: send order within the conversation. */
   eventTs?: string
-  /** Slack message ts: the target of an edit or deletion. */
+  /** message ts: the target of an edit or deletion. */
   messageTs?: string
   /** The attachment notice is still due, even if another event resumes delivery. */
   attachmentNoticePending?: boolean
@@ -41,12 +41,12 @@ export interface ConversationQuery {
   deliveredOnly?: boolean
 }
 
-/** Identifies a registered input by its Slack message ts (what edit/delete events carry). */
+/** Identifies a registered input by its message ts (what edit/delete events carry). */
 export interface MessageKey {
   teamId: string
   channelId: string
   messageTs: string
-  /** Some Slack deletions omit the root. */
+  /** Some deletions omit the root. */
   threadTs?: string
   userId?: string
   editedTs?: string
@@ -54,7 +54,7 @@ export interface MessageKey {
   botUserId?: string
 }
 
-/** Compare Slack seconds and fractional digits separately, preserving all precision. */
+/** Compare timestamp seconds and fractional digits separately, preserving all precision. */
 export function newerEdit(previous: string | null, incoming?: string): boolean {
   if (incoming === undefined) return previous === null
   if (!/^\d+(?:\.\d+)?$/.test(incoming)) return false
@@ -69,7 +69,7 @@ export function newerEdit(previous: string | null, incoming?: string): boolean {
 export type EditOutcome = 'replaced' | 'acted-on' | 'unknown'
 export type RemoveOutcome = 'removed' | 'revoked' | 'unknown'
 
-/** Registers mention inputs, collapsing Slack retries via the idempotency key. */
+/** Registers mention inputs, collapsing delivery retries via the idempotency key. */
 export interface InputStore {
   /** Pending or leased → replace text and keep the prior text until delivery. */
   edit(key: MessageKey, text: string): EditOutcome
@@ -127,7 +127,7 @@ export const toCandidate = (r: Row): InputCandidate => ({
   ...(r.attachment_notice_pending && { attachmentNoticePending: true }),
 })
 
-/** Registers mention inputs, collapsing Slack retries via the idempotency key. */
+/** Registers mention inputs, collapsing delivery retries via the idempotency key. */
 export class SqliteInputStore implements InputStore {
   constructor(private readonly db: Db) {
     const cols = db.prepare('PRAGMA table_info(inputs)').all() as { name: string }[]
@@ -153,7 +153,7 @@ export class SqliteInputStore implements InputStore {
         if (name === 'state') db.exec("UPDATE inputs SET state = 'completed' WHERE processed = 1")
       }
     }
-    // Older releases stored the Slack message ts in event_ts alone.
+    // Older releases stored the message ts in event_ts alone.
     db.exec("UPDATE inputs SET message_ts = event_ts WHERE message_ts IS NULL AND event_ts != ''")
   }
 

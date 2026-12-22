@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { checkOutFiles, type OutFile } from '@learnn/execution'
 import { saveRun } from '@learnn/integrity'
-import type { ResultMessage, SlackResultPublisher } from '@learnn/slack'
-import { FakeResultPublisher } from '../test-utils/fake-slack-publisher.js'
+import { FakeResultPublisher } from '@learnn/shared/test-utils'
+import { runIntegrityMigrations, openTestDb, integrityStore } from '@learnn/storage-sqlite'
 import { renderFinalResult } from './render.js'
 import { buildFinalResult } from './result-builder.js'
 import { publishFinalResult, type PublishInput, type ResultSaver } from './publish-coordinator.js'
 import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
-import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
+import { type ResultMessage, type ResultPublisher } from '@learnn/shared'
 
 const result = buildFinalResult({
   summary: 'Refined #29',
@@ -94,7 +94,7 @@ describe('publishFinalResult — save verified before post (AC-3)', () => {
       },
     }
     const published: ResultMessage[] = []
-    const publisher: SlackResultPublisher = {
+    const publisher: ResultPublisher = {
       publishResult: async (message: ResultMessage) => {
         order.push('publish')
         published.push(message)

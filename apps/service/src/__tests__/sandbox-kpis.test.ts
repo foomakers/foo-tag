@@ -1,8 +1,8 @@
 import { readCollaborativeRefinements, type ProgressTarget } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { SlackMessageEvent, ThreadReply } from '@learnn/slack'
 import { readPilotActivity, readTimings } from '@learnn/session'
 import { FakeAnthropicClient } from '@learnn/session/test-utils'
+import { type ChannelMessage, type ThreadReply } from '@learnn/shared'
 import { type Db, sessionStore } from '@learnn/storage-sqlite'
 
 // Mock exception: importing main constructs its own coordinator. Substitute only
@@ -17,7 +17,7 @@ vi.mock('@learnn/session', async importOriginal => ({
 }))
 
 let db: Db
-let dispatch: (event: SlackMessageEvent) => Promise<void>
+let dispatch: (event: ChannelMessage) => Promise<void>
 const replies: ThreadReply[] = []
 const progress: ThreadReply[] = []
 const sessions: unknown[] = []
@@ -220,7 +220,7 @@ function say(text: string, eventId = 'E1', userId = 'U1', threadTs = '1700000000
     teamId: 'T1',
     channelId: 'C1',
     userId,
-    text: '<@UB> ' + text,
+    text: '' + text,
     // One Slack message per event: the same timestamp would be a retry of the same message.
     ts: '1700000000.' + (100 + [...eventId].reduce((sum, char) => sum + char.charCodeAt(0), 0)),
     threadTs,
