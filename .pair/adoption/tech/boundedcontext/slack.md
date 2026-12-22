@@ -25,7 +25,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Integration Patterns
 
-- Anti-corruption: Slack payloads are translated at the boundary; no Slack types leave the package.
+- Anti-corruption: Slack payloads are translated at the boundary; no Slack types leave the package. The adapter implements the channel ports in `packages/shared` ([ADR-008](../adr/adr-008-channel-ports.md)): it maps raw events to `ChannelMessage`/`ChannelChange`/`ChannelAnswer` (bot/self, notes and non-actionable mentions filtered, mention removed) and renders `ConversationPublisher`, `QuestionPublisher` and `ResultPublisher` output (Block Kit, limits, uploads).
 
 ## Data Ownership
 
