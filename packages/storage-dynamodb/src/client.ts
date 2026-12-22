@@ -84,8 +84,18 @@ export interface Update {
 export type TxOp =
   | { put: Item; cond?: string; names?: Record<string, string>; values?: Record<string, unknown> }
   | ({ update: { pk: string; sk: string } } & Update)
-  | { del: { pk: string; sk: string }; cond?: string; values?: Record<string, unknown> }
-  | { check: { pk: string; sk: string }; cond: string; names?: Record<string, string> }
+  | {
+      del: { pk: string; sk: string }
+      cond?: string
+      names?: Record<string, string>
+      values?: Record<string, unknown>
+    }
+  | {
+      check: { pk: string; sk: string }
+      cond: string
+      names?: Record<string, string>
+      values?: Record<string, unknown>
+    }
 
 function txItem(TableName: string, op: TxOp) {
   if ('put' in op) {
@@ -117,6 +127,7 @@ function txItem(TableName: string, op: TxOp) {
         TableName,
         Key: op.del,
         ConditionExpression: op.cond,
+        ExpressionAttributeNames: op.names,
         ExpressionAttributeValues: op.values,
       },
     }
@@ -126,6 +137,7 @@ function txItem(TableName: string, op: TxOp) {
       Key: op.check,
       ConditionExpression: op.cond,
       ExpressionAttributeNames: op.names,
+      ExpressionAttributeValues: op.values,
     },
   }
 }

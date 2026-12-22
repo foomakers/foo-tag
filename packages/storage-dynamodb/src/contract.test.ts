@@ -1,4 +1,5 @@
 import {
+  describeCollaborationContract,
   describeConfigContract,
   describeIntegrityContract,
   describeSessionContract,
@@ -16,6 +17,7 @@ export async function dynamoHandle(): Promise<StorageHandle> {
 }
 
 describe.skipIf(!testEndpoint())('dynamodb contract', () => {
+  describeCollaborationContract(dynamoHandle)
   describeConfigContract(dynamoHandle)
   describeIntegrityContract(dynamoHandle)
   describeSessionContract(dynamoHandle)

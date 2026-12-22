@@ -1,0 +1,310 @@
+import type {
+  ConversationQuery,
+  EditOutcome,
+  InputCandidate,
+  InputKey,
+  InputStore,
+  MessageKey,
+  RegisterResult,
+  RemoveOutcome,
+  ThreadKey,
+} from '@learnn/shared'
+import type { Item, Table, TxOp } from './client.js'
+import { newerEdit } from './edits.js'
+import { P, pad } from './keys.js'
+
+export const inputSk = (k: InputKey): string => `${k.teamId}#${k.channelId}#${k.eventId}`
+
+const S = { '#s': 'state' }
+const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
+
+export const toCandidate = (i: Item): InputCandidate => ({
+  teamId: i['teamId'] as string,
+  channelId: i['channelId'] as string,
+  eventId: i['eventId'] as string,
+  threadTs: i['threadTs'] as string,
+  text: i['text'] as string,
+  ...(i['authorId'] === undefined ? {} : { authorId: i['authorId'] as string }),
+  ...(i['eventTs'] === '' ? {} : { eventTs: i['eventTs'] as string }),
+  ...(i['messageTs'] === undefined ? {} : { messageTs: i['messageTs'] as string }),
+  ...(i['attachmentNoticePending'] === true ? { attachmentNoticePending: true } : {}),
+})
+
+const byEvent = (a: Item, b: Item): number =>
+  (a['eventTs'] as string).localeCompare(b['eventTs'] as string, 'en') ||
+  (a['eventId'] as string).localeCompare(b['eventId'] as string, 'en')
+
+const inThread = (i: Item, c: ThreadKey): boolean =>
+  i['teamId'] === c.teamId && i['channelId'] === c.channelId && i['threadTs'] === c.threadTs
+
+export async function pendingLinks(t: Table, inputId: number): Promise<Item[]> {
+  return (await t.query(P.pending)).filter(p => p['inputId'] === inputId)
+}
+
+export class DynamoInputStore implements InputStore {
+  constructor(private readonly t: Table) {}
+
+  private all = (): Promise<Item[]> => this.t.query(P.inputs)
+
+  private async find(key: MessageKey): Promise<Item | undefined> {
+    if (key.messageTs === '') return undefined
+    return (await this.all()).find(
+      i =>
+        i['teamId'] === key.teamId &&
+        i['channelId'] === key.channelId &&
+        i['messageTs'] === key.messageTs &&
+        i['revokedAt'] === undefined &&
+        (key.threadTs === undefined || i['threadTs'] === key.threadTs),
+    )
+  }
+
+  private async findForChange(key: MessageKey) {
+    const row = await this.find(key)
+    if (!row || (row['authorId'] && row['authorId'] !== key.userId)) return undefined
+    const delivered =
+      row['consumedAt'] !== undefined || (row['state'] !== 'pending' && row['state'] !== 'leased')
+    return { row, delivered }
+  }
+
+  async findByMessageTs(key: MessageKey): Promise<InputCandidate | undefined> {
+    const row = await this.find(key)
+    return row && toCandidate(row)
+  }
+
+  async edit(key: MessageKey, text: string): Promise<EditOutcome> {
+    const found = await this.findForChange(key)
+    if (!found) return 'unknown'
+    if (found.delivered) return 'acted-on'
+    const { row } = found
+    const prev = row['editedTs'] as string | undefined
+    if (!newerEdit(prev, key.editedTs)) return 'unknown'
+    const ops: TxOp[] = [
+      {
+        update: { pk: row.pk, sk: row.sk },
+        expr: 'SET priorText = #t, #t = :t, editedTs = :e',
+        cond: `(#s = :p OR #s = :l) AND attribute_not_exists(consumedAt) AND ${prev === undefined ? 'attribute_not_exists(editedTs)' : 'editedTs = :prev'}`,
+        names: { ...S, '#t': 'text' },
+        values: {
+          ':t': text,
+          ':e': key.editedTs ?? null,
+          ':p': 'pending',
+          ':l': 'leased',
+          ...(prev === undefined ? {} : { ':prev': prev }),
+        },
+      },
+    ]
+    if (key.botUserId)
+      for (const link of await pendingLinks(this.t, row['id'] as number))
+        ops.push({
+          update: { pk: link.pk, sk: link.sk },
+          expr: 'SET botUserId = :b',
+          values: { ':b': key.botUserId },
+        })
+    return (await this.t.transact(ops)) ? 'replaced' : 'unknown'
+  }
+
+  async remove(key: MessageKey): Promise<RemoveOutcome> {
+    const found = await this.findForChange(key)
+    if (!found) return 'unknown'
+    const { row } = found
+    if (found.delivered) {
+      await this.t.update(row.pk, row.sk, {
+        expr: 'SET revokedAt = :now',
+        cond: 'attribute_not_exists(revokedAt)',
+        values: { ':now': new Date().toISOString() },
+      })
+      return 'revoked'
+    }
+    const links = await pendingLinks(this.t, row['id'] as number)
+    await this.t.transact([
+      { del: { pk: row.pk, sk: row.sk } },
+      { del: { pk: P.inputIndex, sk: pad(row['id'] as number) } },
+      ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
+    ])
+    return 'removed'
+  }
+
+  async hasAddressed(key: ThreadKey & { authorId: string }): Promise<boolean> {
+    return (await this.all()).some(
+      i => inThread(i, key) && i['authorId'] === key.authorId && i['revokedAt'] === undefined,
+    )
+  }
+
+  async markProcessed(input: InputKey): Promise<void> {
+    await this.t.update(P.inputs, inputSk(input), {
+      expr: 'SET handled = :t, #s = :c',
+      cond: 'attribute_exists(pk)',
+      names: S,
+      values: { ':t': true, ':c': 'completed' },
+    })
+  }
+
+  private move(
+    input: InputKey,
+    spec: { from: string; set: string; values: Record<string, unknown>; live?: boolean },
+  ): Promise<Item | undefined> {
+    return this.t.update(P.inputs, inputSk(input), {
+      expr: `SET ${spec.set}`,
+      cond: `#s = :from${spec.live === false ? '' : ` AND ${LIVE}`}`,
+      names: S,
+      values: { ':from': spec.from, ...spec.values },
+    })
+  }
+
+  lease = async (input: InputKey): Promise<boolean> =>
+    (await this.move(input, { from: 'pending', set: '#s = :l', values: { ':l': 'leased' } })) !==
+    undefined
+
+  consume = async (input: InputKey): Promise<boolean> =>
+    (await this.consumeText(input)) !== undefined
+
+  async consumeText(
+    input: InputKey,
+    accept?: (text: string) => boolean,
+  ): Promise<string | undefined> {
+    const row = await this.t.get(P.inputs, inputSk(input))
+    if (!row) return undefined
+    if (accept && !accept(row['text'] as string)) return undefined
+    const links = await pendingLinks(this.t, row['id'] as number)
+    const ok = await this.t.transact([
+      {
+        update: { pk: row.pk, sk: row.sk },
+        expr: 'SET #s = :k, consumedAt = :now',
+        cond: `#s = :l AND ${LIVE}`,
+        names: S,
+        values: { ':k': 'consumed', ':l': 'leased', ':now': new Date().toISOString() },
+      },
+      ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
+    ])
+    return ok ? (row['text'] as string) : undefined
+  }
+
+  complete = async (input: InputKey): Promise<boolean> =>
+    (await this.move(input, {
+      from: 'consumed',
+      set: '#s = :c, handled = :t',
+      values: { ':c': 'completed', ':t': true },
+      live: false,
+    })) !== undefined
+
+  async leaseConversation(conv: ThreadKey): Promise<InputCandidate[]> {
+    const pending = (await this.all())
+      .filter(
+        i =>
+          inThread(i, conv) &&
+          i['state'] === 'pending' &&
+          i['revokedAt'] === undefined &&
+          i['consumedAt'] === undefined,
+      )
+      .sort(byEvent)
+    const won: InputCandidate[] = []
+    for (const i of pending) {
+      const c = toCandidate(i)
+      if (await this.lease(c)) won.push(c)
+    }
+    return won
+  }
+
+  async recoverLeased(): Promise<number> {
+    let n = 0
+    for (const i of await this.all()) {
+      if (i['state'] !== 'leased' || i['revokedAt'] !== undefined || i['consumedAt'] !== undefined)
+        continue
+      if (
+        await this.t.update(i.pk, i.sk, {
+          expr: 'SET #s = :p',
+          cond: `#s = :l AND ${LIVE}`,
+          names: S,
+          values: { ':p': 'pending', ':l': 'leased' },
+        })
+      )
+        n += 1
+    }
+    return n
+  }
+
+  async pendingCount(channelId: string, threadTs: string): Promise<number> {
+    return (await this.all()).filter(
+      i =>
+        i['channelId'] === channelId &&
+        i['threadTs'] === threadTs &&
+        i['handled'] === false &&
+        i['revokedAt'] === undefined,
+    ).length
+  }
+
+  async register(input: InputCandidate): Promise<RegisterResult> {
+    const id = await this.t.nextSeq('inputs')
+    const sk = inputSk(input)
+    const ok = await this.t.transact([
+      {
+        put: {
+          pk: P.inputs,
+          sk,
+          id,
+          teamId: input.teamId,
+          channelId: input.channelId,
+          eventId: input.eventId,
+          threadTs: input.threadTs,
+          text: input.text,
+          authorId: input.authorId,
+          eventTs: input.eventTs ?? '',
+          messageTs: input.messageTs ?? input.eventTs,
+          attachmentNoticePending: input.attachmentNoticePending ?? false,
+          state: 'pending',
+          handled: false,
+        },
+        cond: 'attribute_not_exists(pk)',
+      },
+      { put: { pk: P.inputIndex, sk: pad(id), inputSk: sk } },
+    ])
+    return ok ? { isNew: true, inputId: id } : { isNew: false }
+  }
+
+  async takeAttachmentNotice(input: InputKey): Promise<boolean> {
+    const done = await this.t.update(P.inputs, inputSk(input), {
+      expr: 'SET attachmentNoticePending = :f',
+      cond: 'attachmentNoticePending = :t',
+      values: { ':f': false, ':t': true },
+    })
+    return done !== undefined
+  }
+
+  async restoreAttachmentNotice(input: InputKey): Promise<void> {
+    await this.t.update(P.inputs, inputSk(input), {
+      expr: 'SET attachmentNoticePending = :t',
+      cond: 'attribute_exists(pk)',
+      values: { ':t': true },
+    })
+  }
+
+  async readConversation(q: ConversationQuery): Promise<InputCandidate[]> {
+    const all = await this.all()
+    const before = q.beforeEventId
+      ? ((all.find(
+          i =>
+            i['teamId'] === q.teamId &&
+            i['channelId'] === q.channelId &&
+            i['eventId'] === q.beforeEventId,
+        )?.['id'] as number | undefined) ?? Infinity)
+      : Infinity
+    return all
+      .filter(
+        i =>
+          i['teamId'] === q.teamId &&
+          i['channelId'] === q.channelId &&
+          i['threadTs'] === q.threadTs &&
+          (!q.excludeRevoked || i['revokedAt'] === undefined) &&
+          (!q.deliveredOnly || i['state'] === 'consumed' || i['state'] === 'completed') &&
+          (i['id'] as number) < before,
+      )
+      .sort((a, b) => byEvent(b, a))
+      .slice(0, Math.max(0, q.limit))
+      .sort(byEvent)
+      .map(toCandidate)
+  }
+
+  async count(): Promise<number> {
+    return (await this.all()).length
+  }
+}
