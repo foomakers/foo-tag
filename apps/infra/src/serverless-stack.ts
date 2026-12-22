@@ -40,10 +40,16 @@ function createQueues(scope: Construct): sqs.Queue {
   })
 }
 
+/** Caps a flood of unsigned requests to the public URL (cost + availability). */
+const INGRESS_CONCURRENCY = 10
+
 function createFunction(
   scope: Construct,
   id: string,
-  props: Pick<nodejs.NodejsFunctionProps, 'memorySize' | 'timeout' | 'environment'> & {
+  props: Pick<
+    nodejs.NodejsFunctionProps,
+    'memorySize' | 'timeout' | 'environment' | 'reservedConcurrentExecutions'
+  > & {
     entry: string
   },
 ): nodejs.NodejsFunction {
@@ -103,6 +109,7 @@ export class ServerlessStack extends Stack {
       entry: handlerEntry('ingress'),
       memorySize: 512,
       timeout: Duration.seconds(10),
+      reservedConcurrentExecutions: INGRESS_CONCURRENCY,
       environment: { ...environment, QUEUE_URL: queue.queueUrl },
     })
     const worker = createFunction(this, 'Worker', {

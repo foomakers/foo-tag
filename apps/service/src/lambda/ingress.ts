@@ -214,7 +214,7 @@ let boot: (() => Promise<Bootstrapped>) | undefined
 /** Lambda Function URL entry: cold-start init is memoized across invocations. */
 export async function handler(req: IngressRequest): Promise<IngressResponse> {
   if (!memo) {
-    boot ??= createBootstrap({ env: process.env, secrets: ssmSecrets() })
+    boot ??= createBootstrap({ env: process.env, secrets: ssmSecrets(), seed: false })
     const { config, ports } = await boot()
     const slack = config.slack
     const queueUrl = process.env['QUEUE_URL']

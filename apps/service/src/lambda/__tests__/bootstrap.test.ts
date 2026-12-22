@@ -16,7 +16,7 @@ const secrets = {
   LEARNN_TAG_ADMINS: 'U1',
 }
 
-function fixture(value: string | null = JSON.stringify(secrets)) {
+function fixture(value: string | null = JSON.stringify(secrets), seed?: boolean) {
   const reads: string[] = []
   const puts: string[] = []
   const config = {
@@ -26,6 +26,7 @@ function fixture(value: string | null = JSON.stringify(secrets)) {
   const opened: Record<string, string | undefined>[] = []
   const bootstrap = createBootstrap({
     env: { [PARAMETER_ENV]: '/p/env', DYNAMODB_TABLE: 't' },
+    seed,
     secrets: {
       read: async name => {
         reads.push(name)
@@ -48,6 +49,12 @@ describe('lambda bootstrap', () => {
     expect(f.reads).toEqual(['/p/env'])
     expect(f.puts).toEqual(['ws:slack', 'ch:C1'])
     expect(first.config.slack?.signingSecret).toBe('sign')
+  })
+
+  it('does not write when seed is false', async () => {
+    const f = fixture(undefined, false)
+    await f.bootstrap()
+    expect(f.puts).toEqual([])
   })
 
   it('shares one in-flight init between concurrent callers', async () => {

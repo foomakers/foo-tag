@@ -76,6 +76,12 @@ describe('ServerlessStack', () => {
     template.hasOutput('IngressUrl', {})
   })
 
+  it('caps the public ingress concurrency', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      ReservedConcurrentExecutions: 10,
+    })
+  })
+
   it('keeps every secret out of the template and the function environment', () => {
     const text = flat(template.toJSON())
     for (const word of [

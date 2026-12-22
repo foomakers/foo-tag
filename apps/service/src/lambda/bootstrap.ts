@@ -18,6 +18,8 @@ export interface BootstrapDeps {
   env: Record<string, string | undefined>
   secrets: SecretReader
   openPorts?: (env: Record<string, string | undefined>) => Promise<StoragePorts>
+  /** Default true. The ingress passes false: unsigned traffic must never reach a write (ADR-011). */
+  seed?: boolean
 }
 
 /** SecureString read with decryption; an absent parameter reads as `undefined`. */
@@ -65,7 +67,7 @@ export function createBootstrap(deps: BootstrapDeps): () => Promise<Bootstrapped
     const env = { DB_PATH: '/tmp/learnn-tag.db', ...deps.env, ...parseSecrets(raw, name) }
     const config = loadConfig(env)
     const ports = await (deps.openPorts ?? openDynamoPorts)(env)
-    await seedFromConfig(ports.config, config)
+    if (deps.seed !== false) await seedFromConfig(ports.config, config)
     return { config, ports }
   }
   return () => {
