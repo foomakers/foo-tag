@@ -11,8 +11,7 @@ import {
   type InputStore,
   type StoragePorts,
 } from '@learnn/shared'
-import type { Db } from '@learnn/storage-sqlite'
-import { selectStorage, type Selected } from './storage-select.js'
+import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
@@ -592,9 +591,9 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: Pick<ComposeOptions, 'db' | 'storage'>,
+  o: Pick<ComposeOptions, 'storage'>,
 ) {
-  const picked = o.storage ?? selectStorage(process.env, config.dbPath, o.db)
+  const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
   const coordinator = coordinatorFor(ports.session, config.anthropic)
   const connectors = await openConnectors(ports.connectors)
@@ -639,11 +638,13 @@ export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
 
 export interface ComposeOptions {
-  db?: Db
   /** A runtime override, as for {@link startCommands}. */
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime)
-  /** Pre-opened storage (the serverless worker); otherwise selected from the environment. */
-  storage?: Selected
+  /**
+   * The storage to compose over. A function, so SQLite stays synchronous on the host's boot path and
+   * the serverless bundle never imports the SQLite adapter.
+   */
+  storage: () => Selected | Promise<Selected>
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
@@ -654,12 +655,7 @@ export interface ComposeOptions {
  * The shared wiring of host and worker: the pipeline over whichever chat clients `chat` routes to,
  * booted (recovery of external writes, skill commands) before it returns.
  */
-export async function compose(
-  config: AppConfig,
-  logger: Logger,
-  chat: Chat,
-  o: ComposeOptions = {},
-) {
+export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
   const parts = await pipelineParts(config, logger, chat, o)
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
   const { strictApi, backlogDeps, pilot, mentionDeps } = parts

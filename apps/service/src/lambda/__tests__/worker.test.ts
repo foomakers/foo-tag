@@ -70,7 +70,7 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
     publisher = new FakeConversationPublisher()
     const chat = { publisher, progress: recordingProgress().progress }
     const core = await compose(config, recordingLogger().logger, routeChat({ slack: chat }), {
-      storage: { ports, dataDir: '/tmp' },
+      storage: () => ({ ports, dataDir: '/tmp' }),
       runtime: () => unavailableSkills,
       recovery: false,
     })

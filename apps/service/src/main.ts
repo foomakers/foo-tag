@@ -9,6 +9,7 @@ import type { Db } from '@learnn/storage-sqlite'
 import { declaredTrackerOf } from '@learnn/connectors'
 import { createSlackApp } from '@learnn/slack'
 import { createTelegramClient } from '@learnn/telegram'
+import { selectStorage } from './storage-select.js'
 import { compose, type ClientHooks, type Dispatch } from './compose.js'
 import { routeChat, type ChatClients } from './chat.js'
 import type { SkillRuntime } from './skills.js'
@@ -67,7 +68,7 @@ export async function main(
   const chat = routeChat(clients)
   let created: ReturnType<typeof createClients> | undefined
   await compose(config, logger, chat, {
-    ...(db && { db }),
+    storage: () => selectStorage(process.env, config.dbPath, db),
     ...(runtime && { runtime }),
     attach: core => {
       created = createClients(config, { ...core, logger, process: core.dispatch })

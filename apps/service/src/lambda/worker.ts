@@ -91,7 +91,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   if (!slack) throw new Error('Slack config is required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
   const core = await compose(config, logger, routeChat({ slack: chat }), {
-    storage: { ports, dataDir: '/tmp' },
+    storage: () => ({ ports, dataDir: '/tmp' }),
     runtime: () => unavailableSkills,
     recovery: false,
   })
