@@ -45,7 +45,10 @@ describe('verifySlackRequest', () => {
       const h = { 'x-slack-request-timestamp': `${ts}`, 'x-slack-signature': sign(ts) }
       expect(check(h)).toEqual({ ok: false, reason: 'stale-timestamp' })
     }
-    const edge = { 'x-slack-request-timestamp': `${now - 300}`, 'x-slack-signature': sign(now - 300) }
+    const edge = {
+      'x-slack-request-timestamp': `${now - 300}`,
+      'x-slack-signature': sign(now - 300),
+    }
     expect(check(edge)).toEqual({ ok: true })
   })
 

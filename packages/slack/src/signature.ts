@@ -16,7 +16,9 @@ export interface SignedRequest {
 
 /** Slack v0 request signature: HMAC-SHA256 over `v0:<timestamp>:<body>`, 5-minute window. */
 export function verifySlackRequest(req: SignedRequest): SignatureResult {
-  const lower = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), v]))
+  const lower = Object.fromEntries(
+    Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), v]),
+  )
   const timestamp = lower['x-slack-request-timestamp']
   const signature = lower['x-slack-signature']
   if (!timestamp || !signature) return { ok: false, reason: 'missing-header' }
