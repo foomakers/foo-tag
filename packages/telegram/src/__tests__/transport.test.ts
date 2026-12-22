@@ -117,4 +117,57 @@ describe('long-polling transport', () => {
     await new Promise(r => setTimeout(r, 20))
     expect(t.fake.callsOf('getUpdates').length).toBe(calls)
   })
+
+  it('handles a callback_query while an earlier message is still being processed (F1)', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => (release = resolve))
+    const t = setup(async u => {
+      if (u.message) await gate // a skill run: process() resolves only when it ends
+    })
+    t.fake.enqueue(msg(1))
+    t.fake.enqueue({
+      update_id: 2,
+      callback_query: { id: 'cb', from: { id: 7 }, data: 'q:1:0', message: msg(1).message! },
+    })
+    void t.poller.start()
+    await vi.waitFor(() => expect(t.handled).toEqual([2]))
+    expect(t.handled).not.toContain(1)
+    release()
+    await vi.waitFor(() => expect(t.handled).toEqual([2, 1]))
+    await t.poller.stop()
+  })
+
+  it('serializes messages of one chat and runs other chats concurrently (F1)', async () => {
+    const order: string[] = []
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => (release = resolve))
+    const t = setup(async u => {
+      order.push(`start:${u.update_id}`)
+      if (u.update_id === 1) await gate
+    })
+    const other = (id: number): TgUpdate => ({
+      update_id: id,
+      message: { message_id: id, chat: { id: -200 }, text: 'x' },
+    })
+    for (const u of [msg(1), msg(2), other(3)]) t.fake.enqueue(u)
+    void t.poller.start()
+    await vi.waitFor(() => expect(t.handled).toEqual([3]))
+    expect(order).toEqual(['start:1', 'start:3'])
+    release()
+    await vi.waitFor(() => expect(t.handled).toEqual([3, 1, 2]))
+    await t.poller.stop()
+  })
+
+  it('retries a failed update in-process (F3)', async () => {
+    let calls = 0
+    const t = setup(async () => {
+      if (++calls < 3) throw new Error('transient')
+    })
+    t.fake.enqueue(msg(8))
+    void t.poller.start()
+    await vi.waitFor(() => expect(t.handled).toEqual([8]))
+    await t.poller.stop()
+    expect(calls).toBe(3)
+    expect(t.log.pending()).toEqual([])
+  })
 })
