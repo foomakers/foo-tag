@@ -1,0 +1,19 @@
+import type { StorageHandle, StoragePorts } from '@learnn/shared'
+import { createDocClient, Table, type DynamoConfig } from './client.js'
+import { tableExists } from './test-utils.js'
+
+export * from './client.js'
+export * from './keys.js'
+
+/** Ports over an existing table. Grows per bounded context (T-3..T-6). */
+export function createStoragePorts(_table: Table): Partial<StoragePorts> {
+  return {}
+}
+
+/** Fails fast naming the table when it does not exist. */
+export async function assertTable(config: DynamoConfig): Promise<void> {
+  if (!(await tableExists(createDocClient(config), config.table)))
+    throw new Error(`DynamoDB table "${config.table}" does not exist`)
+}
+
+export type { StorageHandle }

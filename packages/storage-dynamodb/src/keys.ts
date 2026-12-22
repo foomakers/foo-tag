@@ -1,0 +1,18 @@
+/**
+ * Single-table key scheme (ADR-010). One partition per collection (`pk`), one item per
+ * entity (`sk`). Integer ids/`seq` are zero-padded so `sk` order is numeric order.
+ * No GSI: every read is a consistent `Get` or a consistent `Query` on one partition.
+ */
+export const pad = (n: number): string => String(n).padStart(12, '0')
+
+export const unpad = (s: string): number => Number(s)
+
+/** Collection partitions. */
+export const P = {
+  ops: 'OPS',
+  audit: (id: number): string => `AUDIT#${pad(id)}`,
+  keys: 'OPKEYS',
+  manifests: 'MANIFESTS',
+  rawEvents: 'RAWEVENTS',
+  config: 'CONFIG',
+} as const

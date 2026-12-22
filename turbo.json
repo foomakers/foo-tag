@@ -12,6 +12,7 @@
     },
     "test": {
       "dependsOn": ["^build"],
+      "env": ["DYNAMODB_ENDPOINT"],
       "inputs": ["src/**", "test/**", "vitest.config.*"],
       "outputs": []
     },

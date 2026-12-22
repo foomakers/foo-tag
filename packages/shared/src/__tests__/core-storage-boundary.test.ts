@@ -19,7 +19,7 @@ const ADAPTER = '@learnn/storage-sqlite'
 /** Tests and test support (`test-utils`, consumed only by tests) may open the SQLite adapter. */
 const IS_TEST = /(\.test\.ts|\/__tests__\/|\/test-utils\/)/
 const IMPORT =
-  /from\s+['"](better-sqlite3|@learnn\/storage-sqlite)(?:\/[^'"]*)?['"]|import\(\s*['"](better-sqlite3|@learnn\/storage-sqlite)/
+  /from\s+['"](better-sqlite3|@learnn\/storage-sqlite|@learnn\/storage-dynamodb|@aws-sdk\/[^'"]+)(?:\/[^'"]*)?['"]|import\(\s*['"](better-sqlite3|@learnn\/storage-sqlite|@learnn\/storage-dynamodb|@aws-sdk\/[^'"]+)/
 
 /** Violation in one source file: a driver or adapter import outside tests (ADR-009). */
 export function storageViolation(path: string, source: string): string | null {
@@ -61,6 +61,31 @@ describe('core is storage-neutral (ADR-009, AC-1)', () => {
         .map(name => `${group}/${name}`),
     )
     expect(owners).toEqual(['packages/storage-sqlite'])
+  })
+
+  it('only storage-dynamodb depends on the AWS SDK', () => {
+    const owners = ['packages', 'apps'].flatMap(group =>
+      readdirSync(join(ROOT, group))
+        .filter(name =>
+          Object.keys(manifest(join(group, name)).dependencies ?? {}).some(d =>
+            d.startsWith('@aws-sdk/'),
+          ),
+        )
+        .map(name => `${group}/${name}`),
+    )
+    expect(owners).toEqual(['packages/storage-dynamodb'])
+  })
+
+  it('catches a planted AWS SDK import', () => {
+    expect(
+      storageViolation(
+        'packages/session/src/x.ts',
+        "import { DynamoDBClient } from '@aws-sdk/client-dynamodb'",
+      ),
+    ).not.toBeNull()
+    expect(
+      storageViolation('packages/slack/src/x.ts', "import('@aws-sdk/lib-dynamodb')"),
+    ).not.toBeNull()
   })
 
   it('catches a planted import', () => {

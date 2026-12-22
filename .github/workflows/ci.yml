@@ -14,6 +14,14 @@ jobs:
   quality-gate:
     name: Quality gate
     runs-on: ubuntu-latest
+    # DynamoDB Local for the storage contract (ADR-009/010); the suite skips only when unset locally.
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports:
+          - 8000:8000
+    env:
+      DYNAMODB_ENDPOINT: http://localhost:8000
     steps:
       - uses: actions/checkout@v4
 
