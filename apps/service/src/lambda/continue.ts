@@ -101,7 +101,8 @@ function resumeRequest(
       if (live && cp.progressTs !== undefined)
         live = (await d.chat.progress.update(target, cp.progressTs, stream.text)) !== false
     },
-    onCheckpoint: s => d.control.save({ sessionId: cp.sessionId, ...s, yielded: false }),
+    onCheckpoint: s =>
+      d.control.save({ sessionId: cp.sessionId, ...s, progressText: stream.text, yielded: false }),
     shouldYield: () => d.control.shouldYield(),
     ...(d.control.pollMs !== undefined && { pollMs: d.control.pollMs }),
     ...(d.control.sleep && { sleep: d.control.sleep }),
