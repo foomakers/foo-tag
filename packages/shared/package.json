@@ -24,7 +24,7 @@
     "ts:check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "clean": "rm -rf dist coverage .turbo",
-    "lint": "lint",
+    "lint": "eslint .",
     "lint:fix": "lint-fix"
   },
   "dependencies": {

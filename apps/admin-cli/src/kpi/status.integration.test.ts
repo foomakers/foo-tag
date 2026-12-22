@@ -24,14 +24,14 @@ it('renders a closed multi-author refinement and switches sample labels at five 
     runPublishLedgerMigration(db)
     await new SqlitePublishLedger(db).record('closed', thread)
     const timing = new SessionTimings(sessionStore(db), () => 6000)
-    for (const id of ['1', '2', '3', '4']) timing.capture(id, 'progress', 4000)
+    for (const id of ['1', '2', '3', '4']) await timing.capture(id, 'progress', 4000)
     expect(await renderPilotKpis(readPorts(db))).toContain(
       'Collaborative refinements: 1 (target >=5)',
     )
     expect(await renderPilotKpis(readPorts(db))).toContain(
       'First progress p95: 2 s, n=4, low sample',
     )
-    timing.capture('5', 'progress', 3000)
+    await timing.capture('5', 'progress', 3000)
     expect(await renderPilotKpis(readPorts(db))).toContain(
       'First progress p95: 3 s, n=5 (target <=15 s)',
     )
@@ -71,7 +71,7 @@ it('reads persisted pilot measurements and isolates a broken metric from the ope
     await activity.mention('event1')
     await activity.mention('event2')
     await activity.answered('event2')
-    new SessionTimings(sessionStore(db), () => 5500).capture('event2', 'reaction', 4250)
+    await new SessionTimings(sessionStore(db), () => 5500).capture('event2', 'reaction', 4250)
     const result = await status()
     expect(result.code).toBe(0)
     for (const line of [
