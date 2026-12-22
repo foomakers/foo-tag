@@ -37,7 +37,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 ## Infrastructure as Code
 
 - AWS CDK (`apps/infra`, [ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)): one stack per provider (`LearnnTag-docker-pi`, `LearnnTag-managed-agents`); verified on a local AWS emulator. The macOS POC host has no IaC: the [deploy runbook](../../../docs/runbook-deploy.md) documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
-- Serverless stack `LearnnTag-serverless` ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): DynamoDB table, SQS FIFO + DLQ, ingress and worker Lambdas, Function URL; secrets in SSM parameter `/learnn-tag/serverless/env`. Runbook: [deploy runbook §7](../../../docs/runbook-deploy.md).
+- Serverless stack `LearnnTag-serverless` ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): DynamoDB table, SQS FIFO + DLQ, ingress and worker Lambdas, Function URL; worker may `sqs:SendMessage` to its own queue (continuations, [ADR-012](./adr/adr-012-managed-agents-runs-across-invocations.md)), `MAX_RUN_MINUTES` via CDK context `maxRunMinutes` (default 60); secrets in SSM parameter `/learnn-tag/serverless/env`. Runbook: [deploy runbook §7](../../../docs/runbook-deploy.md).
 
 ## Secrets
 
