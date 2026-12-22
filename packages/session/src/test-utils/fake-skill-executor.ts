@@ -21,7 +21,7 @@ export class FakeSkillExecutor implements SkillExecutor {
   }
 }
 
-/** A recording `SlackPublisher` for thread-reply assertions. */
+/** A recording `ConversationPublisher` for thread-reply assertions. */
 export class RecordingPublisher {
   readonly replies: Array<{ channelId: string; threadTs: string; text: string }> = []
 
