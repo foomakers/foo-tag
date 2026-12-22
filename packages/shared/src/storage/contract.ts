@@ -9,6 +9,17 @@ import { describeSlackContract } from './contract-slack.js'
 import { describeTelegramContract } from './contract-telegram.js'
 import type { StorageFactory } from './index.js'
 
+export {
+  describeCollaborationContract,
+  describeConfigContract,
+  describeConnectorsContract,
+  describeExecutionContract,
+  describeIntegrityContract,
+  describeSessionContract,
+  describeSlackContract,
+  describeTelegramContract,
+}
+
 /**
  * Port contract suite. Any adapter reuses it unchanged: pass a factory that
  * returns a fresh, empty adapter. Suites assert outcomes, never SQL.
