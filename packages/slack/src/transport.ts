@@ -9,10 +9,10 @@ import {
   type Logger,
   type QuestionPost,
   type QuestionPublisher,
+  type RawEventStore,
   type ThreadReply,
 } from '@learnn/shared'
 import { toChannelMessage, type SlackMessageChange, type SlackMessageEvent } from './events.js'
-import type { ChangeEventStore } from './event-log.js'
 import { detectMention, isFromBotOrSelf, isNote } from './mention.js'
 import { toBlocks, toMrkdwn } from './publish.js'
 import { BoltProgressSink } from './publish/progress-sink.js'
@@ -317,7 +317,7 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
 
 export interface SlackTransportDeps {
   config: AppConfig
-  rawEvents: ChangeEventStore
+  rawEvents: RawEventStore
   logger?: Logger
   process: (message: ChannelMessage, acknowledge: () => Promise<void>) => Promise<void>
   /** Accept plain replies only in a conversation with an active run, or from an author who already addressed the bot in it. */
@@ -365,7 +365,7 @@ async function acknowledge(
 }
 
 type Incoming = {
-  rawEvents: ChangeEventStore
+  rawEvents: RawEventStore
   botUserId: string
   process: (message: ChannelMessage) => Promise<void>
 }

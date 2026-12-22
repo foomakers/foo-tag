@@ -16,6 +16,7 @@ import {
   connectorsStore,
   integrityStore,
   sessionStore,
+  slackStore,
   SqliteAllowlistStore,
   SqliteInputStore,
   SqlitePendingInputs,
@@ -73,7 +74,7 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
-import { type SlackTransportDeps, SqliteRawEventStore, createSlackApp } from '@learnn/slack'
+import { type SlackTransportDeps, createSlackApp } from '@learnn/slack'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -590,7 +591,7 @@ export async function main(
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ): Promise<void> {
   const logger = createLogger()
-  const rawEvents = new SqliteRawEventStore(db)
+  const { rawEvents } = slackStore(db)
   const coordinator = coordinatorFor(db, config.anthropic)
   const connectors = await openConnectors(db)
   const refs: Refs = {}

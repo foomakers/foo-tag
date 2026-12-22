@@ -755,9 +755,6 @@ importers:
       '@learnn/shared':
         specifier: workspace:*
         version: link:../shared
-      '@learnn/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@slack/bolt':
         specifier: 'catalog:'
         version: 5.1.0(@types/express@5.0.6)(supports-color@7.2.0)(undici@8.10.2)
@@ -765,6 +762,9 @@ importers:
       '@learnn/eslint-config':
         specifier: workspace:*
         version: link:../../tools/eslint-config
+      '@learnn/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
       '@learnn/ts-config':
         specifier: workspace:*
         version: link:../../tools/ts-config

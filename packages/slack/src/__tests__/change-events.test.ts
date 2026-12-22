@@ -1,10 +1,9 @@
 import { describe, it, expect, onTestFinished, vi } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createSlackApp, normalizeChange } from '../transport.js'
-import { SqliteRawEventStore } from '../event-log.js'
 import { receiveChange } from '../receive.js'
 import type { SlackMessageChange, SlackMessageEvent } from '../events.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteRawEventStore } from '@learnn/storage-sqlite'
 
 type Handler = (args: { event: unknown; body: unknown }) => Promise<void>
 // Intercept Bolt registration to exercise the real listeners without a Slack connection.
@@ -96,6 +95,7 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
 
   it('persists before every ack and retries a failed handler until one success', async () => {
     const db = openTestDb()
+    const rawEvents = new SqliteRawEventStore(db)
     onTestFinished(() => db.close())
     const order: string[] = []
     const ack = async () => {
@@ -110,8 +110,7 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
       attempts += 1
       if (attempts === 1) throw new Error('interrupted')
     }
-    const deliver = () =>
-      receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change, ack, event)
+    const deliver = () => receiveChange({ rawEvents, process }, change, ack, event)
 
     await expect(deliver()).rejects.toThrow('interrupted')
     await deliver()
@@ -121,23 +120,20 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
 
   it('recovers a raw event left before processing began', async () => {
     const db = openTestDb()
+    const rawEvents = new SqliteRawEventStore(db)
     onTestFinished(() => db.close())
-    new SqliteRawEventStore(db).persist(change, event)
+    await rawEvents.persist(change, event, true)
     const seen: SlackMessageChange[] = []
     const process = async (input: SlackMessageChange) => {
       seen.push(input)
     }
-    await receiveChange(
-      { rawEvents: new SqliteRawEventStore(db), process },
-      change,
-      async () => {},
-      event,
-    )
+    await receiveChange({ rawEvents, process }, change, async () => {}, event)
     expect(seen).toEqual([change])
   })
 
   it('uses an overlapping retry when the first handler fails after both acks', async () => {
     const db = openTestDb()
+    const rawEvents = new SqliteRawEventStore(db)
     onTestFinished(() => db.close())
     const started = Promise.withResolvers<void>()
     const firstPost = Promise.withResolvers<void>()
@@ -152,8 +148,7 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
     const ack = async () => {
       acks++
     }
-    const deliver = () =>
-      receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change, ack, event)
+    const deliver = () => receiveChange({ rawEvents, process }, change, ack, event)
     const first = expect(deliver()).rejects.toThrow('Slack unavailable')
     await started.promise
     const duplicate = deliver()
@@ -169,6 +164,7 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
 
   it('acks concurrent duplicates while processing only once', async () => {
     const db = openTestDb()
+    const rawEvents = new SqliteRawEventStore(db)
     onTestFinished(() => db.close())
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -182,8 +178,7 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
     const ack = async () => {
       acks++
     }
-    const deliver = () =>
-      receiveChange({ rawEvents: new SqliteRawEventStore(db), process }, change, ack, event)
+    const deliver = () => receiveChange({ rawEvents, process }, change, ack, event)
     const first = deliver()
     await started.promise
     const duplicate = deliver()
@@ -197,6 +192,7 @@ describe.each([EDIT, DELETE])('receiveChange $subtype', event => {
 describe('createSlackApp thread and change delivery', () => {
   function setup() {
     const db = openTestDb()
+    const rawEvents = new SqliteRawEventStore(db)
     onTestFinished(() => db.close())
     const seen: SlackMessageChange[] = []
     const inputs: SlackMessageEvent[] = []
@@ -204,7 +200,7 @@ describe('createSlackApp thread and change delivery', () => {
       config: makeTestConfig({
         channels: [{ channelId: reply.channel, repo: 'o/r', allowlist: [], admins: [] }],
       }),
-      rawEvents: new SqliteRawEventStore(db),
+      rawEvents,
       isActiveThread: (event: SlackMessageEvent) =>
         event.channelId === reply.channel && event.threadTs === reply.thread_ts,
       process: async event => {

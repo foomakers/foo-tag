@@ -3,18 +3,14 @@ import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { testAdmission } from '@learnn/session/test-utils'
 import {
   openTestDb,
+  SqliteRawEventStore,
   SqliteInputStore,
   SqliteAllowlistStore,
   runAllowlistMigration,
 } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import {
-  createSlackApp,
-  SqliteRawEventStore,
-  receiveEvent,
-  type SlackMessageEvent,
-} from '@learnn/slack'
+import { createSlackApp, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '@learnn/session'
 import { FakeSkillExecutor, scriptCoordinator } from '@learnn/session/test-utils'

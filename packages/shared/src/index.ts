@@ -115,6 +115,10 @@ export {
   type ConnectorSummary,
   type ConnectorReads,
   type ConnectorsStore,
+  type RawEventKey,
+  type PersistResult,
+  type RawEventStore,
+  type SlackStore,
 } from './storage/index.js'
 export {
   replyThreadTs,

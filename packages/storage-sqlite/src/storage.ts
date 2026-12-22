@@ -6,6 +6,7 @@ import { integrityStore } from './integrity.js'
 import { runIntegrityMigrations } from './integrity-schema.js'
 import { openDb, type Db } from './open.js'
 import { sessionStore } from './session.js'
+import { slackStore } from './slack.js'
 
 /** SQLite adapter instance: the ports plus the underlying handle for composition roots. */
 export interface SqliteStorage extends StorageHandle {
@@ -24,6 +25,7 @@ export function openSqliteStorage(path = ':memory:'): SqliteStorage {
       collaboration: collaborationStore(db),
       execution: executionStore(db),
       connectors: connectorsStore(db),
+      slack: slackStore(db),
     },
     close: async () => {
       if (db.open) db.close()

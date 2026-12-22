@@ -9,12 +9,12 @@ import {
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { InMemoryRunCapabilityStore } from '@learnn/execution/test-utils'
 import type { RunCapabilityStore } from '@learnn/execution'
-import { receiveEvent, SqliteRawEventStore } from '@learnn/slack'
+import { receiveEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '@learnn/session'
 import type { JobState } from '@learnn/session'
 import { scriptCoordinator } from '@learnn/session/test-utils'
-import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore, SqliteRawEventStore } from '@learnn/storage-sqlite'
 
 /**
  * Finding r0-1 (Critical): the stop/resume kill-switch must be reachable through

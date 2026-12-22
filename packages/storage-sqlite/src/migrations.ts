@@ -1,6 +1,7 @@
+import { CHANGE_PENDING, SLACK_MIGRATIONS } from './slack.js'
+
+export { CHANGE_PENDING }
 export const INPUT_REFERENCE = 'input_id INTEGER REFERENCES inputs(id) ON DELETE CASCADE'
-// Receipts from earlier releases stay deduplicated.
-export const CHANGE_PENDING = 'change_pending INTEGER NOT NULL DEFAULT 0'
 
 /**
  * Schema and migrations for the raw event log and the registered inputs.
@@ -8,23 +9,7 @@ export const CHANGE_PENDING = 'change_pending INTEGER NOT NULL DEFAULT 0'
  * as production.
  */
 export const MIGRATIONS: readonly string[] = [
-  `CREATE TABLE IF NOT EXISTS raw_events (
-     id INTEGER PRIMARY KEY AUTOINCREMENT,
-     team_id TEXT NOT NULL,
-     channel_id TEXT NOT NULL,
-     event_id TEXT NOT NULL,
-     payload TEXT NOT NULL,
-     received_at TEXT NOT NULL DEFAULT (datetime('now')),
-     ${CHANGE_PENDING},
-     UNIQUE (team_id, channel_id, event_id)
-   )`,
-  `CREATE TABLE IF NOT EXISTS pending_refusals (
-     team_id TEXT NOT NULL,
-     channel_id TEXT NOT NULL,
-     event_id TEXT NOT NULL,
-     thread_ts TEXT NOT NULL,
-     PRIMARY KEY (team_id, channel_id, event_id)
-   )`,
+  ...SLACK_MIGRATIONS,
   `CREATE TABLE IF NOT EXISTS inputs (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      team_id TEXT NOT NULL,

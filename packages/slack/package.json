@@ -25,11 +25,11 @@
   },
   "dependencies": {
     "@learnn/shared": "workspace:*",
-    "@learnn/storage-sqlite": "workspace:*",
     "@slack/bolt": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

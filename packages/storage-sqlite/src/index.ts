@@ -37,3 +37,4 @@ export {
   connectorsStore,
   runConnectorMigrations,
 } from './connectors.js'
+export { SLACK_MIGRATIONS, SqliteRawEventStore, slackStore } from './slack.js'
