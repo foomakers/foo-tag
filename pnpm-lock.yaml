@@ -414,6 +414,9 @@ importers:
       '@learnn/slack':
         specifier: workspace:*
         version: link:../../packages/slack
+      '@learnn/storage-dynamodb':
+        specifier: workspace:*
+        version: link:../../packages/storage-dynamodb
       '@learnn/storage-sqlite':
         specifier: workspace:*
         version: link:../../packages/storage-sqlite

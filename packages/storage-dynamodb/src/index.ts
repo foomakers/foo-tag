@@ -7,7 +7,7 @@ import { integrityStore } from './integrity.js'
 import { sessionStore } from './session.js'
 import { slackStore } from './slack.js'
 import { configStore } from './config.js'
-import { createDocClient, Table, type DynamoConfig } from './client.js'
+import { configFromEnv, createDocClient, Table, type DynamoConfig } from './client.js'
 import { tableExists } from './test-utils.js'
 
 export * from './client.js'
@@ -35,3 +35,12 @@ export async function assertTable(config: DynamoConfig): Promise<void> {
 }
 
 export type { StorageHandle }
+
+/** `STORAGE=dynamodb` composition: env config, fail-fast on a missing table, every port. */
+export async function openDynamoPorts(
+  env: Record<string, string | undefined>,
+): Promise<StoragePorts> {
+  const config = configFromEnv(env)
+  await assertTable(config)
+  return createStoragePorts(new Table(createDocClient(config), config.table))
+}
