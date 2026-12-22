@@ -1,5 +1,5 @@
 import { getOperation, transitionOperation, type OperationStatus } from './operations.js'
-import { type Db } from '@learnn/storage-sqlite'
+import type { IntegrityStore } from '@learnn/shared'
 
 export type ReconcileVerdict =
   | { readonly outcome: 'succeeded'; readonly externalRef: string }
@@ -20,11 +20,11 @@ export type Reconciler = (req: {
  * crash mid-reconcile) reaches the same state. `unresolved`/error leaves it `uncertain`.
  */
 export async function reconcileOperation(
-  db: Db,
+  store: IntegrityStore,
   id: number,
   reconcile: Reconciler,
 ): Promise<OperationStatus> {
-  const op = getOperation(db, id)
+  const op = await getOperation(store, id)
   if (!op) throw new Error(`operation ${id} not found`)
   if (op.state !== 'uncertain') return op.state
   let verdict: ReconcileVerdict
@@ -40,11 +40,11 @@ export async function reconcileOperation(
   }
   if (verdict.outcome === 'unresolved') return 'uncertain'
   const to = verdict.outcome
-  transitionOperation(
-    db,
+  await transitionOperation(
+    store,
     id,
     { from: 'uncertain', to },
     verdict.outcome === 'succeeded' ? { externalRef: verdict.externalRef } : {},
   )
-  return getOperation(db, id)?.state ?? to
+  return (await getOperation(store, id))?.state ?? to
 }

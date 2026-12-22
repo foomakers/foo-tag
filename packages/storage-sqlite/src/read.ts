@@ -32,3 +32,15 @@ export function readIfPresent<T>(
 export function openDbReadOnly(path: string): Db {
   return new Database(path, { readonly: true, fileMustExist: true })
 }
+
+/** Throws unless the file at `path` is a SQLite database passing `integrity_check`. */
+export function verifySqliteDatabase(path: string): void {
+  const db = openDbReadOnly(path)
+  try {
+    const rows = db.pragma('integrity_check') as { integrity_check: string }[]
+    if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok')
+      throw new Error('integrity_check failed')
+  } finally {
+    db.close()
+  }
+}

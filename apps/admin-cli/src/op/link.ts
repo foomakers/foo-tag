@@ -1,7 +1,7 @@
 import type { WriteConnector } from '@learnn/connectors'
 import { appendAudit, getOperation, transitionOperation } from '@learnn/integrity'
 import type { CommandResult } from '../check.js'
-import { type Db } from '@learnn/storage-sqlite'
+import { integrityStore, type Db } from '@learnn/storage-sqlite'
 
 /**
  * `agent op <id> link <ref>`: bind an `uncertain` write to the external artifact the operator
@@ -13,10 +13,11 @@ export async function linkOperation(
   req: { id: number; ref: string; operatorId: string },
 ): Promise<CommandResult> {
   const { id, ref, operatorId } = req
-  const op = getOperation(db, id)
+  const store = integrityStore(db)
+  const op = await getOperation(store, id)
   if (!op) return { code: 1, output: `operation ${id} not found` }
-  const reject = (action: string, output: string): CommandResult => {
-    appendAudit(db, {
+  const reject = async (action: string, output: string): Promise<CommandResult> => {
+    await appendAudit(store, {
       operationId: id,
       actor: operatorId,
       action,
@@ -29,8 +30,15 @@ export async function linkOperation(
   if (!connector) return reject('link-noconnector', `no connector configured for ${op.type}`)
   if (!(await connector.verifyRef(op.type, ref).catch(() => false)))
     return reject('link-rejected', `ref ${ref} not found for ${op.type}; operation stays uncertain`)
-  if (!transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: ref }))
+  if (
+    !(await transitionOperation(
+      store,
+      id,
+      { from: 'uncertain', to: 'succeeded' },
+      { externalRef: ref },
+    ))
+  )
     return reject('link-noop', `operation ${id} was resolved concurrently; nothing changed`)
-  appendAudit(db, { operationId: id, actor: operatorId, action: 'link', detail: ref })
+  await appendAudit(store, { operationId: id, actor: operatorId, action: 'link', detail: ref })
   return { code: 0, output: `operation ${id} linked to ${ref}: succeeded` }
 }

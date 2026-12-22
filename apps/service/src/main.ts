@@ -72,7 +72,7 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
-import { openDb, type Db } from '@learnn/storage-sqlite'
+import { integrityStore, openDb, type Db } from '@learnn/storage-sqlite'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -332,8 +332,8 @@ function mentionBase(
     ...openThreadInputs(db),
     logger,
     ...extras,
-    uncertainOperations: () => {
-      const list = readUncertainOperationList(db)
+    uncertainOperations: async () => {
+      const list = await readUncertainOperationList(integrityStore(db))
       return list.available ? list.value : []
     },
   }

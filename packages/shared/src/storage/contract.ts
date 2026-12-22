@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { describeIntegrityContract } from './contract-integrity.js'
 import type { StorageFactory } from './index.js'
 
 /**
@@ -18,4 +19,5 @@ export function describeStorageContract(factory: StorageFactory): void {
       await b.close()
     })
   })
+  describeIntegrityContract(factory)
 }

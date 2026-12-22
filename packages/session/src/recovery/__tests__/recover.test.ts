@@ -49,14 +49,15 @@ describe('classifyRun', () => {
       hasExternalWrite: rows.length > 0,
     }),
   })
-  it('no rows → replay', () => expect(classifyRun(deps([]), 'r').decision).toBe('replay'))
-  it('committed write → block with writes', () => {
-    const c = classifyRun(deps([{ status: 'verified' }]), 'r')
+  it('no rows → replay', async () =>
+    expect((await classifyRun(deps([]), 'r')).decision).toBe('replay'))
+  it('committed write → block with writes', async () => {
+    const c = await classifyRun(deps([{ status: 'verified' }]), 'r')
     expect(c.decision).toBe('block')
     expect(c.writes).toHaveLength(1)
   })
-  it('uncertain write → block', () =>
-    expect(classifyRun(deps([{ status: 'uncertain' }]), 'r').decision).toBe('block'))
+  it('uncertain write → block', async () =>
+    expect((await classifyRun(deps([{ status: 'uncertain' }]), 'r')).decision).toBe('block'))
 })
 
 describe('recoverOnStartup crash-boundary matrix', () => {

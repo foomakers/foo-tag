@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest'
 // source imports: never resolve through the git-ignored integrity dist build
-import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
 import { runOnce } from '../../../../integrity/src/save/once.js'
 import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
 import { WorkQueue } from '../work-queue.js'
 import { drainQueue, submitWork, type ResumeDeps } from '../../resume/resume.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 const retry = { sleep: async () => {}, random: () => 0, now: () => 0 }
 const policy = { baseMs: 10, factor: 2, maxAttempts: 3, maxDelayMs: 100 }
@@ -58,14 +57,19 @@ describe('restart recovery of an interrupted queue item (r1-5, AC-5)', () => {
     before.enqueue('github', 'a')
     before.enqueue('github', 'b')
     before.claim('github')
-    await runOnce(db, 'a', { runId: 'r1', type: 'write' }, async () => {
+    await runOnce(integrityStore(db), 'a', { runId: 'r1', type: 'write' }, async () => {
       throw Object.assign(new Error('connection lost mid-write'), { status: 503 })
     }).catch(() => undefined) // write may have landed: key stays 'started'
     const remote: string[] = []
     const deps = restarted(db, async payload => {
-      const out = await runOnce(db, payload, { runId: 'r2', type: 'write' }, async () => {
-        remote.push(payload)
-      })
+      const out = await runOnce(
+        integrityStore(db),
+        payload,
+        { runId: 'r2', type: 'write' },
+        async () => {
+          remote.push(payload)
+        },
+      )
       return out.executed ? undefined : out.reason === 'blocked' ? 'blocked' : undefined
     })
     await submitWork('github', 'c', deps)
@@ -90,7 +94,7 @@ describe('restart recovery of an interrupted queue item (r1-5, AC-5)', () => {
     expect(deps.queue.depth('github')).toBe(0)
   })
 
-  it('r1-5.C2 control: a live drainer is still exclusive (second claim refused while one runs)', () => {
+  it('r1-5.C2 control: a live drainer is still exclusive (second claim refused while one runs)', async () => {
     const db = freshDb()
     const q = new WorkQueue(db)
     q.enqueue('github', 'a')

@@ -9,15 +9,10 @@ import {
   type Question,
 } from '@learnn/collaboration'
 import type { SandboxProvider } from '@learnn/execution'
-import {
-  archiveRun,
-  hasVerifiedManifest,
-  runIntegrityMigrations,
-  type ObjectStore,
-} from '@learnn/integrity'
+import { archiveRun, hasVerifiedManifest, type ObjectStore } from '@learnn/integrity'
 import { archiveThread, type LifecycleDeps, type QuestionBroker } from '@learnn/session'
 import { objectStoreFromEnv } from './sandbox-result.js'
-import { type Db } from '@learnn/storage-sqlite'
+import { type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 type Jobs = Parameters<typeof archiveThread>[0]['jobs']
 
@@ -25,7 +20,7 @@ type Jobs = Parameters<typeof archiveThread>[0]['jobs']
 const verifiedSave =
   (db: Db): ((job: Parameters<LifecycleDeps['save']>[0]) => ReturnType<LifecycleDeps['save']>) =>
   async job =>
-    job.jobId !== undefined && hasVerifiedManifest(db, job.jobId)
+    job.jobId !== undefined && (await hasVerifiedManifest(integrityStore(db), job.jobId))
       ? { verified: true }
       : { verified: false, reason: 'no verified save of the job output' }
 
@@ -41,7 +36,7 @@ export const archivingSave =
     const saved = await verifiedSave(db)(job)
     if (saved.verified || job.jobId === undefined) return saved
     const { output } = await provider.result(job.jobId, channelId)
-    return archiveRun(db, { runId: job.jobId, output, workspace: [] }, { store })
+    return archiveRun(integrityStore(db), { runId: job.jobId, output, workspace: [] }, { store })
   }
 
 /** Verified save for `redo`/`close`, and the `close` confirmation button (a bound, expiring question). */

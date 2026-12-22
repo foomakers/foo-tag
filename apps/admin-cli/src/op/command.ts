@@ -5,7 +5,7 @@ import { authenticate } from '../commands/manage-grant.js'
 import type { Deps } from '../probes.js'
 import { linkOperation } from './link.js'
 import { retryOperation } from './retry.js'
-import { openExistingDb, type Db } from '@learnn/storage-sqlite'
+import { integrityStore, openExistingDb, type Db } from '@learnn/storage-sqlite'
 
 export const OP_USAGE = 'op <id> link <external-ref> | op <id> retry'
 
@@ -28,8 +28,13 @@ async function operatorOf({ env, fetch }: Deps): Promise<string | CommandResult>
   return operatorId ?? { code: 1, output: 'Cannot verify a Slack user in the bot workspace.' }
 }
 
-function handle(db: Db, deps: Deps, req: OpRequest, operatorId: string): Promise<CommandResult> {
-  const type = getOperation(db, req.id)?.type
+async function handle(
+  db: Db,
+  deps: Deps,
+  req: OpRequest,
+  operatorId: string,
+): Promise<CommandResult> {
+  const type = (await getOperation(integrityStore(db), req.id))?.type
   const connector = type ? deps.connectors?.(type) : undefined
   return req.action === 'link'
     ? linkOperation(db, connector, { id: req.id, ref: req.ref, operatorId })

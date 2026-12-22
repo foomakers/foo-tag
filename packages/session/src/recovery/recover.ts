@@ -45,7 +45,7 @@ export async function recoverOnStartup(deps: RecoverOnStartupDeps): Promise<Reco
     const skip = handledJobs.has(run.jobId)
     handledJobs.add(run.jobId)
     if (skip) skipped.push(run.runId)
-    active.push({ run, skip, ...classifyRun(deps, run.runId) })
+    active.push({ run, skip, ...(await classifyRun(deps, run.runId)) })
   }
   for (const { run } of active) await deps.preserveInputs(run.jobId, run.inputIds)
   for (const { run, skip, decision, writes } of active) {

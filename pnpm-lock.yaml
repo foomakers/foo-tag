@@ -674,13 +674,13 @@ importers:
       '@learnn/shared':
         specifier: workspace:*
         version: link:../shared
-      '@learnn/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
     devDependencies:
       '@learnn/eslint-config':
         specifier: workspace:*
         version: link:../../tools/eslint-config
+      '@learnn/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
       '@learnn/ts-config':
         specifier: workspace:*
         version: link:../../tools/ts-config

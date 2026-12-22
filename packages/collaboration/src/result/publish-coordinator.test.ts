@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { checkOutFiles, type OutFile } from '@learnn/execution'
-import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
+import { saveRun } from '@learnn/integrity'
 import type { ResultMessage, SlackResultPublisher } from '@learnn/slack'
 import { FakeResultPublisher } from '../test-utils/fake-slack-publisher.js'
 import { renderFinalResult } from './render.js'
 import { buildFinalResult } from './result-builder.js'
 import { publishFinalResult, type PublishInput, type ResultSaver } from './publish-coordinator.js'
 import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 const result = buildFinalResult({
   summary: 'Refined #29',
@@ -84,7 +84,7 @@ describe('publishFinalResult — save verified before post (AC-3)', () => {
     const order: string[] = []
     const saver: ResultSaver = {
       save: async () => {
-        const outcome = saveRun(db, {
+        const outcome = await saveRun(integrityStore(db), {
           runId: 'run-1',
           output: 'the answer',
           workspace: [{ name: 'out/a.txt', content: 'alpha' }],

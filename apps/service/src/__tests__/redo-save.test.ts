@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { hasVerifiedManifest, InMemoryObjectStore } from '@learnn/integrity'
 import type { JobState } from '@learnn/session'
 import { lifecycleDeps } from '../lifecycle.js'
-import { openDb } from '@learnn/storage-sqlite'
+import { openDb, integrityStore } from '@learnn/storage-sqlite'
 
 const job: JobState = {
   status: 'open',
@@ -22,9 +22,9 @@ describe('redo save of a stopped run (F7)', () => {
       result: async () => ({ jobId: 'job-1', status: 'stopped' as const, output: 'partial' }),
     }
     const deps = lifecycleDeps(db, broker, provider, new InMemoryObjectStore())
-    expect(hasVerifiedManifest(db, 'job-1')).toBe(false)
+    expect(await hasVerifiedManifest(integrityStore(db), 'job-1')).toBe(false)
     expect(await deps.save(job)).toMatchObject({ verified: true })
-    expect(hasVerifiedManifest(db, 'job-1')).toBe(true)
+    expect(await hasVerifiedManifest(integrityStore(db), 'job-1')).toBe(true)
   })
 
   it('is unverified when the archive write fails', async () => {

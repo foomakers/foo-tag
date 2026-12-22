@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { hasVerifiedManifest, InMemoryObjectStore, runIntegrityMigrations } from '@learnn/integrity'
+import { hasVerifiedManifest, InMemoryObjectStore } from '@learnn/integrity'
 import { archiveOutput, objectStoreFromEnv } from '../sandbox-result.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 /** docker-pi `settle` (#34 → #33): the workspace goes only after this save verifies. */
 describe('archiveOutput (docker-pi settleWorkspace saver)', () => {
@@ -11,7 +11,7 @@ describe('archiveOutput (docker-pi settleWorkspace saver)', () => {
     expect(await archiveOutput(db, new InMemoryObjectStore())('job-1', 'out')).toMatchObject({
       verified: true,
     })
-    expect(hasVerifiedManifest(db, 'job-1')).toBe(true)
+    expect(await hasVerifiedManifest(integrityStore(db), 'job-1')).toBe(true)
   })
 
   it('is unverified without object storage, so the workspace is kept', async () => {

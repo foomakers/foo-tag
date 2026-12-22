@@ -4,7 +4,6 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // source imports: never resolve through the git-ignored integrity dist build
-import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
 import { runOnce } from '../../../../integrity/src/save/once.js'
 import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
 import { WorkQueue } from '../../queue/work-queue.js'
@@ -15,7 +14,13 @@ import {
   type ConnectorNotice,
   type ResumeDeps,
 } from '../resume.js'
-import { openDb, type Db, openTestDb } from '@learnn/storage-sqlite'
+import {
+  openDb,
+  type Db,
+  openTestDb,
+  runIntegrityMigrations,
+  integrityStore,
+} from '@learnn/storage-sqlite'
 
 const retry = { sleep: async () => {}, random: () => 0, now: () => 0 }
 const policy = { baseMs: 10, factor: 2, maxAttempts: 3, maxDelayMs: 100 }
@@ -133,13 +138,18 @@ describe('at-most-once under retry (contract with integrity)', () => {
     let failures = 0
     let failStatus = 429
     const handler: ResumeDeps['handler'] = async key => {
-      const out = await runOnce(db, key, { runId: 'r', type: 'write' }, async () => {
-        if (failures > 0) {
-          failures--
-          throw new ConnectorError(failStatus)
-        }
-        applied.push(key)
-      })
+      const out = await runOnce(
+        integrityStore(db),
+        key,
+        { runId: 'r', type: 'write' },
+        async () => {
+          if (failures > 0) {
+            failures--
+            throw new ConnectorError(failStatus)
+          }
+          applied.push(key)
+        },
+      )
       return out.executed || out.reason === 'already-done' ? undefined : 'blocked'
     }
     return {

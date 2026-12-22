@@ -10,11 +10,10 @@ import type { SandboxResult } from '@learnn/execution'
 import {
   archiveRun,
   createS3ObjectStore,
-  runIntegrityMigrations,
   type ObjectStore,
   type SaveOutcome,
 } from '@learnn/integrity'
-import { type Db } from '@learnn/storage-sqlite'
+import { type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 /** Always an `ObjectStore`: without full `S3_*` env, every write fails so a run is never reported done unarchived. */
 export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore {
@@ -37,7 +36,7 @@ export const archiveOutput =
   (db: Db, store: ObjectStore) =>
   (runId: string, output: string): Promise<SaveOutcome> => {
     runIntegrityMigrations(db)
-    return archiveRun(db, { runId, output, workspace: [] }, { store })
+    return archiveRun(integrityStore(db), { runId, output, workspace: [] }, { store })
   }
 
 /** Managed sessions return text. Publish their verified result into the existing thread message. "Done" requires the archive in `store` to be read back and verified. */
@@ -62,7 +61,7 @@ export function publishCompletedRun(db: Db, store: ObjectStore) {
         saver: {
           save: async () => {
             const input = { runId, output: result.output, workspace: [] }
-            return archiveRun(db, input, { store })
+            return archiveRun(integrityStore(db), input, { store })
           },
         },
         publisher: { publishResult: message => progress.replace(message.text) },

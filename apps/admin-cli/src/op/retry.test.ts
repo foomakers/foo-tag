@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { GitHubWriteConnector, SlackPostConnector } from '@learnn/connectors'
 import { FakeGitHubWriteApi, FakeSlackPostApi } from '@learnn/connectors/test-utils'
 import { dispatchOperation } from '@learnn/execution'
-import { getOperation, listAudit, runIntegrityMigrations } from '@learnn/integrity'
+import { getOperation, listAudit } from '@learnn/integrity'
 import { retryOperation } from './retry.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 async function setup(behavior: 'landed-then-timeout' | 'reject-422' | 'timeout') {
   const db = openTestDb()
@@ -30,9 +30,14 @@ describe('retryOperation', () => {
     const { db, id, api, connector } = await setup('reject-422')
     const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
     expect(res.code).toBe(0)
-    expect(getOperation(db, id)).toMatchObject({ state: 'succeeded', idempotencyKey: 'k1' })
+    expect(await getOperation(integrityStore(db), id)).toMatchObject({
+      state: 'succeeded',
+      idempotencyKey: 'k1',
+    })
     expect(api.landed[0]?.body).toContain('k1')
-    expect(listAudit(db, id)).toMatchObject([{ actor: 'U1', action: 'retry', detail: 'succeeded' }])
+    expect(await listAudit(integrityStore(db), id)).toMatchObject([
+      { actor: 'U1', action: 'retry', detail: 'succeeded' },
+    ])
   })
 
   it('retry of a write that already landed is not duplicated (key collapses to one effect)', async () => {
@@ -40,7 +45,7 @@ describe('retryOperation', () => {
     expect(api.landed).toHaveLength(1)
     await retryOperation(db, connector, { id, operatorId: 'U1' })
     expect(api.landed).toHaveLength(1)
-    expect(getOperation(db, id)?.state).toBe('succeeded')
+    expect((await getOperation(integrityStore(db), id))?.state).toBe('succeeded')
   })
 
   it('still-ambiguous retry settles uncertain and is audited with the outcome', async () => {
@@ -48,8 +53,11 @@ describe('retryOperation', () => {
     api.behavior = 'timeout'
     const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
     expect(res.code).toBe(1)
-    expect(getOperation(db, id)?.state).toBe('uncertain')
-    expect(listAudit(db, id)[0]).toMatchObject({ action: 'retry', detail: 'uncertain' })
+    expect((await getOperation(integrityStore(db), id))?.state).toBe('uncertain')
+    expect((await listAudit(integrityStore(db), id))[0]).toMatchObject({
+      action: 'retry',
+      detail: 'uncertain',
+    })
   })
 
   it('resolved op rejects a second retry as an audited no-op', async () => {
@@ -57,7 +65,10 @@ describe('retryOperation', () => {
     await retryOperation(db, connector, { id, operatorId: 'U1' })
     const res = await retryOperation(db, connector, { id, operatorId: 'U2' })
     expect(res.code).toBe(1)
-    expect(listAudit(db, id).map(a => a.action)).toEqual(['retry', 'retry-noop'])
+    expect((await listAudit(integrityStore(db), id)).map(a => a.action)).toEqual([
+      'retry',
+      'retry-noop',
+    ])
     expect(api.landed).toHaveLength(1)
   })
 
@@ -66,8 +77,8 @@ describe('retryOperation', () => {
     db.prepare('UPDATE operations SET idempotency_key = NULL WHERE id = ?').run(id)
     const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
     expect(res.output).toMatch(/link/)
-    expect(getOperation(db, id)?.state).toBe('uncertain')
-    expect(listAudit(db, id)[0]?.action).toBe('retry-rejected')
+    expect((await getOperation(integrityStore(db), id))?.state).toBe('uncertain')
+    expect((await listAudit(integrityStore(db), id))[0]?.action).toBe('retry-rejected')
   })
 
   it('uncertain Slack post (lookup cannot prove absence) is refused: retry could post twice', async () => {
@@ -86,15 +97,18 @@ describe('retryOperation', () => {
     expect(res.code).toBe(1)
     expect(res.output).toMatch(/link/)
     expect(api.landed).toHaveLength(1)
-    expect(getOperation(db, id)?.state).toBe('uncertain')
-    expect(listAudit(db, id)[0]?.action).toBe('retry-rejected')
+    expect((await getOperation(integrityStore(db), id))?.state).toBe('uncertain')
+    expect((await listAudit(integrityStore(db), id))[0]?.action).toBe('retry-rejected')
   })
 
   it('no connector: exit is audited', async () => {
     const { db, id } = await setup('timeout')
     const res = await retryOperation(db, undefined, { id, operatorId: 'U1' })
     expect(res.output).toMatch(/no connector/)
-    expect(listAudit(db, id)[0]).toMatchObject({ actor: 'U1', action: 'retry-noconnector' })
+    expect((await listAudit(integrityStore(db), id))[0]).toMatchObject({
+      actor: 'U1',
+      action: 'retry-noconnector',
+    })
   })
 
   it('unexpected error is reported as such, not as a concurrent resolution', async () => {
@@ -111,6 +125,6 @@ describe('retryOperation', () => {
     expect(res.code).toBe(1)
     expect(res.output).toMatch(/db down/)
     expect(res.output).not.toMatch(/concurrently/)
-    expect(listAudit(db, id)[0]?.action).toBe('retry-error')
+    expect((await listAudit(integrityStore(db), id))[0]?.action).toBe('retry-error')
   })
 })

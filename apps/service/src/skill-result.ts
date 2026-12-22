@@ -5,7 +5,7 @@ import {
   SqlitePublishLedger,
   type ConversationKey,
 } from '@learnn/collaboration'
-import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
+import { saveRun } from '@learnn/integrity'
 import {
   confirmedWrites,
   linearRefinementProposal,
@@ -15,7 +15,7 @@ import {
 } from '@learnn/session'
 import { refinementWriter, type SkillTrackers } from './refinement-write.js'
 import type { SlackPublisher } from '@learnn/slack'
-import { type Db } from '@learnn/storage-sqlite'
+import { type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 export type { SkillTrackers } from './refinement-write.js'
 
@@ -63,7 +63,9 @@ export function skillPublication(db: Db, repo: string) {
         { ...thread, runId, result, files: [] },
         {
           ledger,
-          saver: { save: async () => saveRun(db, { runId, output, workspace: [] }) },
+          saver: {
+            save: async () => saveRun(integrityStore(db), { runId, output, workspace: [] }),
+          },
           publisher: { publishResult: reply => publisher.publishInThread(reply) },
         },
       )

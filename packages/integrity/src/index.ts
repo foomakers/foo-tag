@@ -1,5 +1,4 @@
 export const packageName = '@learnn/integrity'
-export { INTEGRITY_MIGRATIONS, runIntegrityMigrations } from './save/schema.js'
 export {
   recordOperation,
   recordPlanned,
@@ -55,4 +54,3 @@ export {
   type RestoreDeps,
   type RestoreOutcome,
 } from './restore/replica.js'
-export { FakeReplica } from './restore/fakes.js'

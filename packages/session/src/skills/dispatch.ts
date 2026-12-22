@@ -143,7 +143,9 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
   /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
   readonly budget?: () => BudgetView
   /** Uncertain external writes shown by `status`; absent ⇒ not listed. */
-  readonly uncertainOperations?: () => readonly UncertainOperationView[]
+  readonly uncertainOperations?: () =>
+    | readonly UncertainOperationView[]
+    | Promise<readonly UncertainOperationView[]>
   /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
   /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
@@ -536,7 +538,7 @@ export async function postStatus(
       pending: mentions + queued + (job?.queuedInputs.length ?? 0),
       ...(deps.budget && { budget: deps.budget() }),
       ...(connectors ? { connectors } : {}),
-      ...(deps.uncertainOperations ? { uncertain: deps.uncertainOperations() } : {}),
+      ...(deps.uncertainOperations ? { uncertain: await deps.uncertainOperations() } : {}),
     }),
   )
 }

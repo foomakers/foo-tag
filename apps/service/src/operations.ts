@@ -1,15 +1,10 @@
 import { presentRecoveryBlocks } from '@learnn/collaboration'
 import type { WriteConnector } from '@learnn/connectors'
 import { reconcileUncertain } from '@learnn/execution'
-import {
-  operationsForRun,
-  runIntegrityMigrations,
-  uncertainAfterRestart,
-  uncertainRunIds,
-} from '@learnn/integrity'
+import { operationsForRun, uncertainAfterRestart, uncertainRunIds } from '@learnn/integrity'
 import { recoverOnStartup, type RecoveryResult } from '@learnn/session'
 import { type Logger } from '@learnn/shared'
-import { type Db } from '@learnn/storage-sqlite'
+import { type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 export const RECONCILE_INTERVAL_MS = 5 * 60_000
 
@@ -32,6 +27,7 @@ const unrefInterval = (fn: () => void, ms: number): void => void setInterval(fn,
 export async function bootOperations(deps: OperationsBootDeps): Promise<RecoveryResult> {
   const { db, connectorFor, logger, every = unrefInterval } = deps
   runIntegrityMigrations(db)
+  const integrity = integrityStore(db)
   const reconcile = async (): Promise<void> => {
     const { settled, remaining } = await reconcileUncertain(db, connectorFor)
     if (settled > 0)
@@ -40,11 +36,12 @@ export async function bootOperations(deps: OperationsBootDeps): Promise<Recovery
   return recoverOnStartup({
     restoreProcesses: async () => {
       // Provider processes do not survive a restart: their unsettled writes may have landed.
-      uncertainAfterRestart(db)
+      await uncertainAfterRestart(integrity)
       await reconcile()
     },
-    loadRuns: () => uncertainRunIds(db).map(runId => ({ runId, jobId: runId, inputIds: [] })),
-    operationsForRun: runId => operationsForRun(db, runId),
+    loadRuns: async () =>
+      (await uncertainRunIds(integrity)).map(runId => ({ runId, jobId: runId, inputIds: [] })),
+    operationsForRun: runId => operationsForRun(integrity, runId),
     // The uncertain rows are the persisted block; `agent op` resolves them.
     persistBlock: () => undefined,
     preserveInputs: () => undefined,

@@ -2,7 +2,7 @@ import type { WriteConnector } from '@learnn/connectors'
 import { executeOperation } from '@learnn/execution'
 import { appendAudit, getOperation } from '@learnn/integrity'
 import type { CommandResult } from '../check.js'
-import { type Db } from '@learnn/storage-sqlite'
+import { integrityStore, type Db } from '@learnn/storage-sqlite'
 
 const unsafeRetryMessage = (id: number) =>
   `operation ${id} cannot be retried safely (no proof the write is absent); retry could duplicate it. Use: agent op ${id} link <external-ref>`
@@ -27,10 +27,11 @@ export async function retryOperation(
   req: { id: number; operatorId: string },
 ): Promise<CommandResult> {
   const { id, operatorId } = req
-  const op = getOperation(db, id)
+  const store = integrityStore(db)
+  const op = await getOperation(store, id)
   if (!op) return { code: 1, output: `operation ${id} not found` }
-  const reject = (action: string, output: string): CommandResult => {
-    appendAudit(db, { operationId: id, actor: operatorId, action, detail: op.state })
+  const reject = async (action: string, output: string): Promise<CommandResult> => {
+    await appendAudit(store, { operationId: id, actor: operatorId, action, detail: op.state })
     return { code: 1, output }
   }
   if (op.state !== 'failed' && op.state !== 'uncertain')
@@ -45,6 +46,6 @@ export async function retryOperation(
     const [action, output] = failureOf(id, error)
     return reject(action, output)
   }
-  appendAudit(db, { operationId: id, actor: operatorId, action: 'retry', detail: outcome })
+  await appendAudit(store, { operationId: id, actor: operatorId, action: 'retry', detail: outcome })
   return { code: outcome === 'succeeded' ? 0 : 1, output: `operation ${id} retried: ${outcome}` }
 }

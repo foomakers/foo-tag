@@ -1,3 +1,7 @@
+import type { IntegrityStore } from './integrity.js'
+
+export * from './integrity.js'
+
 /**
  * Storage ports (ADR-009). Ports are `Promise`-returning and owned by `shared`;
  * adapters (`packages/storage-sqlite`, later DynamoDB) live outside the core.
@@ -28,7 +32,9 @@ export type WriteOutcome<T = void> =
   | { applied: false; reason: string }
 
 /** The ports an adapter provides. Grows per bounded context. */
-export type StoragePorts = object
+export interface StoragePorts {
+  readonly integrity: IntegrityStore
+}
 
 /** A live adapter instance: its ports and a way to release it. */
 export interface StorageHandle {

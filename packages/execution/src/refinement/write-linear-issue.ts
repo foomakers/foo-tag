@@ -1,6 +1,6 @@
 import { clientIssueId, linearWriteKey, type WrittenLinearIssue } from '@learnn/connectors'
 import { runOnce } from '@learnn/integrity'
-import { type Db } from '@learnn/storage-sqlite'
+import { integrityStore, type Db } from '@learnn/storage-sqlite'
 
 interface LinearWriteDeps {
   db: Db
@@ -27,7 +27,7 @@ export async function writeRefinedLinearIssue(
   const type = target.kind === 'update' ? 'linear.issueUpdate' : 'linear.issueCreate'
   const key = linearWriteKey(type, name, refinedBody)
   const outcome = await runOnce(
-    deps.db,
+    integrityStore(deps.db),
     key,
     { runId, type, detail: target.kind === 'update' ? target.identifier : `id=${clientId}` },
     async () => {

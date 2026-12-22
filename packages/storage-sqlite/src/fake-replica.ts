@@ -1,9 +1,13 @@
 import { writeFileSync } from 'node:fs'
-import type { ReplicaPoint, ReplicaPort } from './port.js'
-import { openDb } from '@learnn/storage-sqlite'
+import { openDb } from './open.js'
 
-/** In-memory replica: `fetch` writes a real SQLite file seeded with `rows`. */
-export class FakeReplica implements ReplicaPort {
+interface ReplicaPoint {
+  readonly id: string
+  readonly at: Date
+}
+
+/** In-memory replica: `fetch` writes a real SQLite file seeded with `rows`. Satisfies integrity's `ReplicaPort`. */
+export class FakeReplica {
   readonly fetched: string[] = []
   constructor(
     private readonly state: {

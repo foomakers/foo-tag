@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { InMemoryObjectStore, runIntegrityMigrations, saveRun } from '@learnn/integrity'
+import { InMemoryObjectStore, saveRun } from '@learnn/integrity'
 import { SqliteQuestions, type Question } from '@learnn/collaboration'
 import { QuestionBroker, type JobState } from '@learnn/session'
 import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
 import { FakeQuestionPublisher } from '@learnn/slack/test-utils'
 import type { SandboxProvider } from '@learnn/execution'
 import { archivingSave, closeClick, lifecycleDeps } from '../lifecycle.js'
-import { openDb } from '@learnn/storage-sqlite'
+import { openDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 const unused = async (): Promise<never> => {
   throw new Error('unused')
@@ -99,7 +99,7 @@ describe('close confirmation button', () => {
   })
 
   it('an authorized click archives after a verified save', async () => {
-    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
+    await saveRun(integrityStore(db), { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     await click('U_REQ', id, 'Close job')
     expect(jobs.get('1.0')?.status).toBe('closed')
@@ -142,7 +142,7 @@ describe('close confirmation button', () => {
   })
 
   it('save failure keeps the job and never says closed', async () => {
-    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
+    await saveRun(integrityStore(db), { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     db.exec('DROP TABLE manifests')
     await click('U_REQ', id, 'Close job')
@@ -152,7 +152,7 @@ describe('close confirmation button', () => {
   })
 
   it('an error after the click is logged and the thread is told (F5)', async () => {
-    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
+    await saveRun(integrityStore(db), { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     jobs.set = () => {
       throw new Error('store down')

@@ -1,4 +1,4 @@
-import { type Db } from '@learnn/storage-sqlite'
+import type { Db } from './open.js'
 
 /**
  * Integrity owns its own tables (bounded-context rule): the run manifests and

@@ -6,11 +6,10 @@ import {
   markInFlight,
   recordOperation,
   recordPlanned,
-  runIntegrityMigrations,
   settle,
   transitionOperation,
 } from '../index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 function freshDb() {
   const db = openTestDb()
@@ -20,10 +19,11 @@ function freshDb() {
 const planned = { runId: 'r1', type: 'github.createIssue', input: { title: 't' } }
 
 describe('operation lifecycle', () => {
-  it('records planned with idempotency key and input', () => {
+  it('records planned with idempotency key and input', async () => {
     const db = freshDb()
-    const id = recordPlanned(db, { ...planned, idempotencyKey: 'k1' })
-    expect(getOperation(db, id)).toMatchObject({
+    const store = integrityStore(db)
+    const id = await recordPlanned(store, { ...planned, idempotencyKey: 'k1' })
+    expect(await getOperation(store, id)).toMatchObject({
       id,
       state: 'planned',
       idempotencyKey: 'k1',
@@ -32,102 +32,132 @@ describe('operation lifecycle', () => {
     })
   })
 
-  it('idempotency key is optional', () => {
+  it('idempotency key is optional', async () => {
     const db = freshDb()
-    const id = recordPlanned(db, planned)
-    expect(getOperation(db, id)?.idempotencyKey).toBeNull()
+    const store = integrityStore(db)
+    const id = await recordPlanned(store, planned)
+    expect((await getOperation(store, id))?.idempotencyKey).toBeNull()
   })
 
-  it.each(['succeeded', 'uncertain', 'failed'] as const)('planned → in_flight → %s', state => {
+  it.each(['succeeded', 'uncertain', 'failed'] as const)(
+    'planned → in_flight → %s',
+    async state => {
+      const db = freshDb()
+      const store = integrityStore(db)
+      const id = await recordPlanned(store, planned)
+      await markInFlight(store, id)
+      expect((await getOperation(store, id))?.state).toBe('in_flight')
+      await settle(store, id, state, {
+        detail: 'd',
+        externalRef: state === 'succeeded' ? 'ref' : undefined,
+      })
+      expect(await getOperation(store, id)).toMatchObject({
+        state,
+        detail: 'd',
+        externalRef: state === 'succeeded' ? 'ref' : null,
+      })
+    },
+  )
+
+  it('rejects illegal transitions', async () => {
     const db = freshDb()
-    const id = recordPlanned(db, planned)
-    markInFlight(db, id)
-    expect(getOperation(db, id)?.state).toBe('in_flight')
-    settle(db, id, state, { detail: 'd', externalRef: state === 'succeeded' ? 'ref' : undefined })
-    expect(getOperation(db, id)).toMatchObject({
-      state,
-      detail: 'd',
-      externalRef: state === 'succeeded' ? 'ref' : null,
-    })
+    const store = integrityStore(db)
+    const id = await recordPlanned(store, planned)
+    await expect(settle(store, id, 'succeeded')).rejects.toThrow(
+      /illegal transition planned → succeeded/,
+    )
+    await markInFlight(store, id)
+    await settle(store, id, 'succeeded')
+    await expect(markInFlight(store, id)).rejects.toThrow(
+      /illegal transition succeeded → in_flight/,
+    )
+    await expect(settle(store, id, 'failed')).rejects.toThrow(/illegal transition/)
   })
 
-  it('rejects illegal transitions', () => {
+  it('allows uncertain/failed → in_flight (retry) and uncertain → succeeded/failed (reconcile)', async () => {
     const db = freshDb()
-    const id = recordPlanned(db, planned)
-    expect(() => settle(db, id, 'succeeded')).toThrow(/illegal transition planned → succeeded/)
-    markInFlight(db, id)
-    settle(db, id, 'succeeded')
-    expect(() => markInFlight(db, id)).toThrow(/illegal transition succeeded → in_flight/)
-    expect(() => settle(db, id, 'failed')).toThrow(/illegal transition/)
+    const store = integrityStore(db)
+    const a = await recordPlanned(store, planned)
+    await markInFlight(store, a)
+    await settle(store, a, 'uncertain')
+    await settle(store, a, 'failed')
+    await markInFlight(store, a)
+    expect((await getOperation(store, a))?.state).toBe('in_flight')
+    const b = await recordPlanned(store, planned)
+    await markInFlight(store, b)
+    await settle(store, b, 'uncertain')
+    await settle(store, b, 'succeeded', { externalRef: 'x' })
+    expect((await getOperation(store, b))?.externalRef).toBe('x')
   })
 
-  it('allows uncertain/failed → in_flight (retry) and uncertain → succeeded/failed (reconcile)', () => {
+  it('transitionOperation guards on the expected current state (concurrent resolution)', async () => {
     const db = freshDb()
-    const a = recordPlanned(db, planned)
-    markInFlight(db, a)
-    settle(db, a, 'uncertain')
-    settle(db, a, 'failed')
-    markInFlight(db, a)
-    expect(getOperation(db, a)?.state).toBe('in_flight')
-    const b = recordPlanned(db, planned)
-    markInFlight(db, b)
-    settle(db, b, 'uncertain')
-    settle(db, b, 'succeeded', { externalRef: 'x' })
-    expect(getOperation(db, b)?.externalRef).toBe('x')
-  })
-
-  it('transitionOperation guards on the expected current state (concurrent resolution)', () => {
-    const db = freshDb()
-    const id = recordPlanned(db, planned)
-    markInFlight(db, id)
-    settle(db, id, 'uncertain')
+    const store = integrityStore(db)
+    const id = await recordPlanned(store, planned)
+    await markInFlight(store, id)
+    await settle(store, id, 'uncertain')
     expect(
-      transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: 'r' }),
+      await transitionOperation(
+        store,
+        id,
+        { from: 'uncertain', to: 'succeeded' },
+        { externalRef: 'r' },
+      ),
     ).toBe(true)
     expect(
-      transitionOperation(db, id, { from: 'uncertain', to: 'succeeded' }, { externalRef: 'r2' }),
+      await transitionOperation(
+        store,
+        id,
+        { from: 'uncertain', to: 'succeeded' },
+        { externalRef: 'r2' },
+      ),
     ).toBe(false)
-    expect(getOperation(db, id)?.externalRef).toBe('r')
+    expect((await getOperation(store, id))?.externalRef).toBe('r')
   })
 
-  it('unknown id: getOperation undefined, transition throws', () => {
+  it('unknown id: getOperation undefined, transition throws', async () => {
     const db = freshDb()
-    expect(getOperation(db, 99)).toBeUndefined()
-    expect(() => markInFlight(db, 99)).toThrow(/not found/)
+    const store = integrityStore(db)
+    expect(await getOperation(store, 99)).toBeUndefined()
+    await expect(markInFlight(store, 99)).rejects.toThrow(/not found/)
   })
 
-  it('migration is idempotent and upgrades a legacy operations table', () => {
+  it('migration is idempotent and upgrades a legacy operations table', async () => {
     const db = openTestDb()
+    const store = integrityStore(db)
     db.exec(
       `CREATE TABLE operations (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, detail TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
     )
     runIntegrityMigrations(db)
     runIntegrityMigrations(db)
-    const id = recordPlanned(db, { ...planned, idempotencyKey: 'k' })
-    expect(getOperation(db, id)?.idempotencyKey).toBe('k')
+    const id = await recordPlanned(store, { ...planned, idempotencyKey: 'k' })
+    expect((await getOperation(store, id))?.idempotencyKey).toBe('k')
   })
 
-  it('legacy recordOperation still writes terminal rows', () => {
+  it('legacy recordOperation still writes terminal rows', async () => {
     const db = freshDb()
-    const id = recordOperation(db, { runId: 'r', type: 't', status: 'verified' })
-    expect(getOperation(db, id)?.state).toBe('verified')
+    const store = integrityStore(db)
+    const id = await recordOperation(store, { runId: 'r', type: 't', status: 'verified' })
+    expect((await getOperation(store, id))?.state).toBe('verified')
   })
 
-  it('audit records are appended and listed per operation', () => {
+  it('audit records are appended and listed per operation', async () => {
     const db = freshDb()
-    const id = recordPlanned(db, planned)
-    appendAudit(db, { operationId: id, actor: 'U1', action: 'link', detail: 'ref' })
-    expect(listAudit(db, id)).toEqual([
+    const store = integrityStore(db)
+    const id = await recordPlanned(store, planned)
+    await appendAudit(store, { operationId: id, actor: 'U1', action: 'link', detail: 'ref' })
+    expect(await listAudit(store, id)).toEqual([
       expect.objectContaining({ operationId: id, actor: 'U1', action: 'link', detail: 'ref' }),
     ])
   })
 })
 
 describe('recordOperation — denied out-of-grant attempt (SEC-06)', () => {
-  it('persists a failed row with the denial detail', () => {
+  it('persists a failed row with the denial detail', async () => {
     const db = openTestDb()
+    const store = integrityStore(db)
     runIntegrityMigrations(db)
-    const id = recordOperation(db, {
+    const id = await recordOperation(store, {
       runId: 'r1',
       type: 'proxy:linear.deleteIssue',
       status: 'failed',

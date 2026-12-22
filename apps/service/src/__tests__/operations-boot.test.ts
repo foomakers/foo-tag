@@ -1,21 +1,25 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { WriteConnector } from '@learnn/connectors'
-import {
-  getOperation,
-  markInFlight,
-  recordPlanned,
-  runIntegrityMigrations,
-  settle,
-} from '@learnn/integrity'
+import { getOperation, markInFlight, recordPlanned, settle } from '@learnn/integrity'
 import { bootOperations, RECONCILE_INTERVAL_MS } from '../operations.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 type Db = ReturnType<typeof openTestDb>
 
-function op(db: Db, runId: string, type: string, to?: 'uncertain' | 'succeeded'): number {
-  const id = recordPlanned(db, { runId, type, input: {}, idempotencyKey: `k-${runId}` })
-  markInFlight(db, id)
-  if (to) settle(db, id, to, to === 'succeeded' ? { externalRef: 'ref' } : {})
+async function op(
+  db: Db,
+  runId: string,
+  type: string,
+  to?: 'uncertain' | 'succeeded',
+): Promise<number> {
+  const id = await recordPlanned(integrityStore(db), {
+    runId,
+    type,
+    input: {},
+    idempotencyKey: `k-${runId}`,
+  })
+  await markInFlight(integrityStore(db), id)
+  if (to) await settle(integrityStore(db), id, to, to === 'succeeded' ? { externalRef: 'ref' } : {})
   return id
 }
 
@@ -52,15 +56,15 @@ function rig() {
 describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', () => {
   it('a write left in_flight by the previous process becomes uncertain, then reconciles', async () => {
     const { db, deps } = rig()
-    const crashed = op(db, 'r1', 'issue.create')
+    const crashed = await op(db, 'r1', 'issue.create')
     await bootOperations(deps)
-    expect(getOperation(db, crashed)?.state).toBe('succeeded')
+    expect((await getOperation(integrityStore(db), crashed))?.state).toBe('succeeded')
   })
 
   it('blocks runs whose writes stay uncertain and tells the operator', async () => {
     const { db, deps, logger } = rig()
-    op(db, 'r2', 'slack.post', 'uncertain')
-    op(db, 'r3', 'issue.create', 'succeeded')
+    await op(db, 'r2', 'slack.post', 'uncertain')
+    await op(db, 'r3', 'issue.create', 'succeeded')
     const result = await bootOperations(deps)
     expect(result.blocked.map(b => b.runId)).toEqual(['r2'])
     expect(result.replayed).toEqual([])
@@ -74,8 +78,10 @@ describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', ()
     const { db, deps, scheduled } = rig()
     await bootOperations(deps)
     expect(scheduled.map(s => s.ms)).toEqual([RECONCILE_INTERVAL_MS])
-    const later = op(db, 'r4', 'issue.create', 'uncertain')
+    const later = await op(db, 'r4', 'issue.create', 'uncertain')
     scheduled[0]!.fn()
-    await vi.waitFor(() => expect(getOperation(db, later)?.state).toBe('succeeded'))
+    await vi.waitFor(async () =>
+      expect((await getOperation(integrityStore(db), later))?.state).toBe('succeeded'),
+    )
   })
 })

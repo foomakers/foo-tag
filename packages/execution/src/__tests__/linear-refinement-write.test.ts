@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { linearIssueProxy } from '@learnn/connectors'
 import { FakeLinear } from '@learnn/connectors/test-utils'
-import { runIntegrityMigrations } from '@learnn/integrity'
+
 import { writeRefinedLinearIssue } from '../refinement/write-linear-issue.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 function setup() {
   const db = openTestDb()
@@ -73,7 +73,7 @@ describe('writeRefinedLinearIssue', () => {
     expect(await writeRefinedLinearIssue({ db, writeApi }, create)).toBeUndefined()
     const { unblockOperation } = await import('@learnn/integrity')
     const key = (db.prepare(`SELECT key FROM operation_keys`).get() as { key: string }).key
-    unblockOperation(db, key)
+    await unblockOperation(integrityStore(db), key)
     expect(await writeRefinedLinearIssue({ db, writeApi }, create)).toBeDefined()
     expect(linear.issues.size).toBe(1)
   })
