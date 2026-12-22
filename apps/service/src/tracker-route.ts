@@ -1,6 +1,5 @@
 import { parseDeclaredTracker } from '@learnn/connectors'
 import {
-  openTrackerQuestion,
   raiseTrackerQuestion,
   trackerAnswer,
   TRACKER_ACTION,
@@ -84,9 +83,9 @@ export function trackerRouting(
             expiresAt: Date.now() + TTL_MS,
           }
           posted = (async () => {
-            if (await openTrackerQuestion(questions, ask)) return // already waiting for an answer
-            const q = await raiseTrackerQuestion(questions, ask)
-            await postTrackerQuestion(questions, publisher(), q)
+            const { question, created } = await raiseTrackerQuestion(questions, ask)
+            if (!created) return // already waiting for an answer
+            await postTrackerQuestion(questions, publisher(), question)
           })()
         },
       },

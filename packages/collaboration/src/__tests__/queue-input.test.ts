@@ -26,6 +26,32 @@ describe('ingestThreadMessage', () => {
     expect(await pending.listPending('J1')).toEqual(['also do X'])
   })
 
+  it('F-2: appends in the same tick the run is seen active', async () => {
+    let active = true
+    let appendedWhileActive = false
+    const { deps, pending } = setup({
+      runs: {
+        activeJobId: () => {
+          queueMicrotask(() => (active = false))
+          return 'J1'
+        },
+      },
+    })
+    const append = pending.append.bind(pending)
+    pending.append = (...args) => {
+      appendedWhileActive = active
+      return append(...args)
+    }
+    await ingestThreadMessage(deps, msg)
+    expect(appendedWhileActive).toBe(true)
+  })
+
+  it('F-2: concurrent replies are announced once', async () => {
+    const { deps, notices } = setup()
+    await Promise.all([ingestThreadMessage(deps, msg), ingestThreadMessage(deps, msg)])
+    expect(notices).toHaveLength(1)
+  })
+
   it('AC-2: tells the user it is queued for the next run', async () => {
     const { deps, notices } = setup()
     await ingestThreadMessage(deps, msg)

@@ -65,8 +65,9 @@ export async function ingestThreadMessage(
   if (!isModelInput(prompt)) return 'ignored'
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs, message.teamId)
   if (jobId === undefined) return 'direct'
-  const first = deps.firstInRun ?? (await deps.pending.listPending(jobId)).length === 0
-  await deps.pending.append(jobId, prompt, origin(message), deps.botUserId)
+  // Appended in the tick the run was seen active: the drain cannot close the run in between.
+  const emptyBefore = await deps.pending.append(jobId, prompt, origin(message), deps.botUserId)
+  const first = deps.firstInRun ?? emptyBefore
   await deps.onQueued?.()
   // One coalesced notice per run: only the first follow-up queued during this run is announced.
   if (first)

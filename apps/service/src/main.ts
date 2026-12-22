@@ -261,7 +261,7 @@ function questionBroker(
     handBack: async q => {
       if (q.action === CLOSE_ACTION) void close.handBack(q)
       else if (!(await trackers.answered(q)))
-        return pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
+        await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
     ttlMs: QUESTION_TTL_MS,
   })

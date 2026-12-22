@@ -205,8 +205,20 @@ export class SqliteInputStore implements InputStore {
     return (await this.consumeText(input)) !== undefined
   }
 
-  async consumeText(input: InputKey): Promise<string | undefined> {
+  async consumeText(
+    input: InputKey,
+    accept?: (text: string) => boolean,
+  ): Promise<string | undefined> {
     return this.db.transaction(() => {
+      if (accept) {
+        const latest = this.db
+          .prepare<
+            [string, string, string],
+            { text: string }
+          >('SELECT text FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?')
+          .get(input.teamId, input.channelId, input.eventId)
+        if (latest && !accept(latest.text)) return undefined
+      }
       const row = this.move(input, 'leased', "state = 'consumed', consumed_at = datetime('now')")
       if (row) this.db.prepare('DELETE FROM pending_inputs WHERE input_id = ?').run(row.id)
       return row?.text
@@ -351,7 +363,15 @@ export class SqlitePendingInputs implements PendingInputs {
     db.exec(QUEUED_PARTICIPANTS_SCHEMA)
   }
 
-  async append(jobId: string, text: string, origin?: Origin, botUserId?: string): Promise<void> {
+  async append(jobId: string, text: string, origin?: Origin, botUserId?: string): Promise<boolean> {
+    return this.db.transaction(() => {
+      const first = this.pendingRows(jobId).length === 0
+      this.enqueue(jobId, text, origin, botUserId)
+      return first
+    })()
+  }
+
+  private enqueue(jobId: string, text: string, origin?: Origin, botUserId?: string): void {
     const botId = botUserId ?? null
     if (origin && 'inputId' in origin) {
       this.db
@@ -729,6 +749,21 @@ export class SqliteQuestions implements QuestionStore {
   ) {}
 
   async raise(input: RaiseQuestion): Promise<Question> {
+    return this.insert(input)
+  }
+
+  async raiseIfNoneOpen(input: RaiseQuestion): Promise<{ question: Question; created: boolean }> {
+    return this.db
+      .transaction(() => {
+        const open = this.openRow(input.teamId, input.channelId, input.threadTs, input.action)
+        return open
+          ? { question: open, created: false }
+          : { question: this.insert(input), created: true }
+      })
+      .immediate()
+  }
+
+  private insert(input: RaiseQuestion): Question {
     const { lastInsertRowid } = this.db
       .prepare(
         `INSERT INTO questions (team_id, channel_id, thread_ts, job_id, action, prompt, options,
@@ -767,6 +802,15 @@ export class SqliteQuestions implements QuestionStore {
     threadTs: string,
     action: string,
   ): Promise<Question | undefined> {
+    return this.openRow(teamId, channelId, threadTs, action)
+  }
+
+  private openRow(
+    teamId: string,
+    channelId: string,
+    threadTs: string,
+    action: string,
+  ): Question | undefined {
     const row = this.db
       .prepare(
         `SELECT * FROM questions WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND action = ?

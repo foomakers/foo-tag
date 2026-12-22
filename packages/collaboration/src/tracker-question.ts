@@ -14,19 +14,16 @@ export function openTrackerQuestion(
 }
 
 /** Ask which tracker to use, reusing the thread's open question; buttons are the supported trackers. */
-export async function raiseTrackerQuestion(
+export function raiseTrackerQuestion(
   questions: QuestionStore,
   ask: TrackerAsk,
-): Promise<Question> {
-  return (
-    (await openTrackerQuestion(questions, ask)) ??
-    questions.raise({
-      ...ask,
-      action: TRACKER_ACTION,
-      prompt: 'Which issue tracker should refinements for this repository use?',
-      options: [...TRACKER_IDS],
-    })
-  )
+): Promise<{ question: Question; created: boolean }> {
+  return questions.raiseIfNoneOpen({
+    ...ask,
+    action: TRACKER_ACTION,
+    prompt: 'Which issue tracker should refinements for this repository use?',
+    options: [...TRACKER_IDS],
+  })
 }
 
 export type TrackerAnswer =

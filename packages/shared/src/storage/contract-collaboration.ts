@@ -37,6 +37,14 @@ function inputTests(factory: StorageFactory): void {
     expect(texts.filter(t => t !== undefined)).toEqual(['t1'])
   })
 
+  it('consumeText: a rejected latest text writes nothing', async () => {
+    const { inputs } = await fresh(factory)
+    await inputs.register(input(1))
+    await inputs.lease(key(1))
+    expect(await inputs.consumeText(key(1), () => false)).toBeUndefined()
+    expect(await inputs.consumeText(key(1), text => text === 't1')).toBe('t1')
+  })
+
   it('leaseConversation: each pending input is won by exactly one caller, oldest first', async () => {
     const { inputs } = await fresh(factory)
     for (const n of [3, 1, 2]) await inputs.register(input(n))
@@ -77,6 +85,12 @@ function pendingTests(factory: StorageFactory): void {
     expect(await pendingInputs.listPending('J1')).toEqual(['t1', 't2', 't3'])
     expect((await pendingInputs.forDelivery('J2')).map(r => r.text)).toEqual(['a', 'b'])
     expect((await pendingInputs.takeNext(conv))?.eventId).toBe('E1')
+  })
+
+  it('append: of N parallel appends exactly one finds the queue empty', async () => {
+    const { pendingInputs } = await fresh(factory)
+    const first = await many(5, () => pendingInputs.append('J1', 'a'))
+    expect(first.filter(Boolean)).toHaveLength(1)
   })
 
   it('takePending is an idempotent claim per input: parallel takers never share one', async () => {
@@ -133,6 +147,14 @@ function questionTests(factory: StorageFactory): void {
     options: ['a', 'b'],
     requesterId: 'U1',
     expiresAt,
+  })
+
+  it('raiseIfNoneOpen: of N parallel calls exactly one raises', async () => {
+    const { questions } = await fresh(factory)
+    const question = ask(Date.now() + 60_000)
+    const results = await many(5, () => questions.raiseIfNoneOpen(question))
+    expect(results.filter(r => r.created)).toHaveLength(1)
+    expect(new Set(results.map(r => r.question.id)).size).toBe(1)
   })
 
   it('answer: of N parallel clicks exactly one closes, the rest contribute', async () => {

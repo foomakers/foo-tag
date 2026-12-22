@@ -98,9 +98,17 @@ function setup() {
 async function runCommand(
   duringStart?: ChannelChange['kind'],
   replacement = 'run refine: story 14',
+  editBeforeClaim?: string,
 ) {
   const { deps, delivery, publisher } = setup()
   const text = 'run refine: story 13'
+  if (editBeforeClaim) {
+    const claim = deps.inputs.consumeText.bind(deps.inputs)
+    deps.inputs.consumeText = async (input, accept) => {
+      await deps.inputs.edit(change({}), editBeforeClaim)
+      return claim(input, accept)
+    }
+  }
   let atDelivery: ReturnType<typeof delivery>
   const sent: string[] = []
   const starts: string[] = []
@@ -167,6 +175,31 @@ it('sends the argument edited during sandbox startup and only warns after sendIn
       { text: expect.stringContaining('echo: story 14') },
     ])
   expect(atDelivery).toMatchObject({ text: 'run refine: story 14', prior_text: text })
+})
+
+it('F-3: an edit landing just before the claim delivers the edited argument', async () => {
+  const { sent } = await runCommand(undefined, undefined, 'run refine: story 14')
+  expect(sent).toEqual(['story 14'])
+})
+
+it('F-3: an attachment mention edited just before the claim is not answered with old text', async () => {
+  const { deps, publisher, texts } = setup()
+  const claim = deps.inputs.consumeText.bind(deps.inputs)
+  deps.inputs.consumeText = async (input, accept) => {
+    await deps.inputs.edit(change({}), '// never mind')
+    return claim(input, accept)
+  }
+  await handleMention(deps, {
+    ...makeChannelMessage({
+      ts: '10.000002',
+      threadTs: '10.000001',
+      userId: 'U1',
+      text: 'what is up',
+    }),
+    hasAttachments: true,
+  })
+  expect(publisher.replies.map(r => r.text)).not.toContain('ok')
+  expect(await texts()).toEqual([])
 })
 
 it('stops the old sandbox and resolves a changed skill before consuming its new argument', async () => {

@@ -83,9 +83,10 @@ export interface InputStore {
   consume(input: InputKey): Promise<boolean>
   /**
    * All-or-nothing write: claim leased → consumed (idempotent claim, one winner) and drop its
-   * queue link; returns the latest text, or undefined if withdrawn or already claimed.
+   * queue link; returns the latest text, or undefined if withdrawn, already claimed or rejected.
+   * `accept` is synchronous and judges the latest text inside the write; rejecting writes nothing.
    */
-  consumeText(input: InputKey): Promise<string | undefined>
+  consumeText(input: InputKey, accept?: (text: string) => boolean): Promise<string | undefined>
   /** Conditional write consumed → completed. */
   complete(input: InputKey): Promise<boolean>
   /** Idempotent claim per input: lease a conversation's pending inputs, oldest→newest by event ts; returns the ones won (each input won by exactly one caller). */
@@ -117,8 +118,11 @@ export type Origin =
  * owns the queue; Session reads and clears it only through this contract.
  */
 export interface PendingInputs {
-  /** Registered inputs reference their live row. Standalone inputs keep their text here. */
-  append(jobId: string, text: string, origin?: Origin, botUserId?: string): Promise<void>
+  /**
+   * All-or-nothing write: queue the input; true when no input was listed as pending before it.
+   * Registered inputs reference their live row. Standalone inputs keep their text here.
+   */
+  append(jobId: string, text: string, origin?: Origin, botUserId?: string): Promise<boolean>
   /** Idempotent claim: lease the oldest registered input (FIFO by `seq`), retaining its queue position until consumption. */
   takeNext(conversation: ThreadKey): Promise<InputCandidate | undefined>
   /** Conditional write: return an undispatched lease to its original position for the next run. */
@@ -259,6 +263,11 @@ export function isAllowedAnswerer(
 /** Persistent questions: every resolution reads the store, never in-memory state. */
 export interface QuestionStore {
   raise(input: RaiseQuestion): Promise<Question>
+  /**
+   * Conditional write: raise unless the thread already has an answerable question for the action;
+   * of N concurrent calls exactly one creates it, the rest get that question.
+   */
+  raiseIfNoneOpen(input: RaiseQuestion): Promise<{ question: Question; created: boolean }>
   find(id: number): Promise<Question | undefined>
   /** The thread's still-answerable question for an action, if any. */
   findOpen(

@@ -762,14 +762,28 @@ async function processOrRefuse(
   }
 }
 
+/** Claim the input once; `accept` judges the latest text in the same write. */
+type Claim = (accept?: (text: string) => boolean) => Promise<boolean>
+
+/** Claim and answer plain text; true when a store-read prompt was edited first: read it again. */
+async function answerPrompt(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  claim: Claim,
+  { prompt, stored }: { prompt: string; stored: boolean },
+): Promise<boolean> {
+  let edited = false
+  const unchanged = (text: string) => !(edited = text !== prompt)
+  if (!(await claim(stored ? unchanged : undefined))) return edited
+  await processOrRefuse(deps, event, replyThreadTs(event), prompt)
+  return false
+}
+
 function commandContext(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
   command: Command,
-  {
-    latest,
-    claim,
-  }: { latest: () => Promise<{ text: string } | undefined>; claim: () => Promise<boolean> },
+  claim: Claim,
 ) {
   const threadTs = replyThreadTs(event)
   const proposeMemory = memoryFor(deps, event, threadTs)
@@ -782,14 +796,14 @@ function commandContext(
     ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
     consumeInput: async () => {
-      const current = await latest()
-      if (!current || command.kind !== 'run') return false
-      const argument = skillArgument(current.text, command.skill)
-      if (argument === false) {
-        reroute = true
-        return false
-      }
-      return (await claim()) ? argument : false
+      if (command.kind !== 'run') return false
+      let argument = false as string | false
+      const claimed = await claim(text => {
+        argument = skillArgument(text, command.skill)
+        reroute = argument === false
+        return !reroute
+      })
+      return claimed ? argument : false
     },
   }
   return { ctx, rerouted: () => reroute }
@@ -808,9 +822,16 @@ async function deliver(
   const key = { ...event, threadTs, messageTs: event.ts }
   const latest = () => deps.inputs.findByMessageTs(key)
   let consumed = false
-  const claim = async () => (consumed ||= await deps.inputs.consume(event))
+  const claim: Claim = async accept => {
+    if (!consumed) return (consumed = (await deps.inputs.consumeText(event, accept)) !== undefined)
+    if (!accept) return true
+    const current = await latest()
+    return !!current && accept(current.text)
+  }
   if (event.hasAttachments) await notifyAttachments(deps, event)
   let live: { text: string } | undefined = event.hasAttachments ? await latest() : event
+  // Text read from the store can be edited before the claim; a mention's own text cannot.
+  let stored = !!event.hasAttachments
   while (live) {
     if (ignoredText(live.text)) {
       await deps.inputs.remove(key)
@@ -820,16 +841,17 @@ async function deliver(
     const command = parseSkillCommand(prompt)
     if (!command) {
       if (mode === 'command-only') return
-      if (!(await claim())) return
-      await processOrRefuse(deps, event, threadTs, prompt)
-      break
+      if (!(await answerPrompt(deps, event, claim, { prompt, stored }))) break
+      live = await latest()
+      continue
     }
-    const { ctx, rerouted } = commandContext(deps, event, command, { latest, claim })
+    const { ctx, rerouted } = commandContext(deps, event, command, claim)
     const route = async () => void (await routeCommand(deps, ctx, prompt, claim))
     await runCommand(deps, event, command.kind, route)
     if (!rerouted()) break
     // The old sandbox has stopped. Resolve the latest intent with fresh grants.
     live = await latest()
+    stored = true
   }
   if (consumed) await deps.inputs.complete(event)
 }
