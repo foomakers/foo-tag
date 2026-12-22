@@ -9,7 +9,7 @@ export class IdleStop {
 
   constructor(
     private readonly idleMs: number,
-    private readonly shutdown: () => void,
+    private readonly shutdown: () => void | Promise<void>,
     private readonly now: () => number = Date.now,
   ) {
     this.idleSince = now()
@@ -34,7 +34,7 @@ export class IdleStop {
     if (this.active > 0 || queued) this.idleSince = this.now()
     else if (!this.fired && this.now() - this.idleSince >= this.idleMs) {
       this.fired = true
-      this.shutdown()
+      void this.shutdown()
     }
   }
 }

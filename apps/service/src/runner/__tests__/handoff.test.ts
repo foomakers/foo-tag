@@ -89,28 +89,30 @@ describe('ec2Starter', () => {
     await expect(ec2Starter('i-1', client as never, async () => {}).start()).rejects.toThrow()
   })
 
-  it('waits for stopped, then starts, when running but draining', async () => {
+  it('repeats a no-op start while draining until the instance was stopped', async () => {
     const marker = new InMemoryDrainMarker()
     await marker.set()
-    const states = ['running', 'stopping', 'stopped']
-    const sent: string[] = []
+    const before = ['running', 'running', 'stopped']
+    let calls = 0
     const client = {
-      send: async (cmd: { constructor: { name: string } }) => {
-        sent.push(cmd.constructor.name)
-        if (cmd.constructor.name === 'DescribeInstancesCommand')
-          return { Reservations: [{ Instances: [{ State: { Name: states.shift() } }] }] }
+      send: async () => {
+        calls++
+        return { StartingInstances: [{ PreviousState: { Name: before.shift() } }] }
       },
     }
     await ec2Starter('i-1', client as never, async () => {}, marker).start()
-    expect(sent.at(-1)).toBe('StartInstancesCommand')
-    expect(sent.filter(n => n === 'StartInstancesCommand')).toHaveLength(1)
-    expect(states).toEqual([])
+    expect(calls).toBe(3)
   })
 
-  it('starts at once when not draining', async () => {
-    const sent: string[] = []
-    const client = { send: async (cmd: object) => void sent.push(cmd.constructor.name) }
+  it('a no-op start on a running instance is final when not draining', async () => {
+    let calls = 0
+    const client = {
+      send: async () => {
+        calls++
+        return { StartingInstances: [{ PreviousState: { Name: 'running' } }] }
+      },
+    }
     await ec2Starter('i-1', client as never, async () => {}, new InMemoryDrainMarker()).start()
-    expect(sent).toEqual(['StartInstancesCommand'])
+    expect(calls).toBe(1)
   })
 })

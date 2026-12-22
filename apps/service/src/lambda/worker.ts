@@ -20,6 +20,7 @@ import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
 import type { QueueMessage } from './queue.js'
 import { unavailableSkills } from './runtime.js'
+import { dynamoDrainMarkerFromEnv } from '../runner/drain.js'
 import { ec2Starter, handoffExecutor } from '../runner/handoff.js'
 import { sqsRunQueue } from '../runner/queue.js'
 import { handoffRuntime } from '../runner/runtime.js'
@@ -124,7 +125,15 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const instanceId = process.env['RUNNER_INSTANCE_ID']
   const handoff =
     queueUrl && instanceId
-      ? handoffExecutor({ queue: sqsRunQueue(queueUrl), starter: ec2Starter(instanceId) })
+      ? handoffExecutor({
+          queue: sqsRunQueue(queueUrl),
+          starter: ec2Starter(
+            instanceId,
+            undefined,
+            undefined,
+            dynamoDrainMarkerFromEnv(process.env),
+          ),
+        })
       : undefined
   const core = await compose(config, logger, routeChat({ slack: chat }), {
     storage: () => ({ ports, dataDir: '/tmp' }),

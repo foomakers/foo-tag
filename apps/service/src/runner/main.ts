@@ -5,6 +5,7 @@ import { routeChat, type Chat } from '../chat.js'
 import { compose } from '../compose.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
 import { claimRun } from './claim.js'
+import { dynamoDrainMarkerFromEnv } from './drain.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
@@ -39,6 +40,13 @@ export async function main(env: Record<string, string | undefined> = process.env
     botName: config.channel.botName,
     logger,
   }
+  const drain = dynamoDrainMarkerFromEnv(env)
+  await drain.clear()
+  /** Marker first so a worker sees the drain while EC2 still reports `running`; poweroff regardless. */
+  const shutdown = async () => {
+    await drain.set().catch(error => logger.error({ err: error }, 'drain marker failed'))
+    powerOff()
+  }
   const abort = new AbortController()
   for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => abort.abort())
   await runLoop({
@@ -47,7 +55,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     execute: request => executeRequest(deps, request),
     stops: dynamoStopStoreFromEnv(env),
     stopRun: target => stopRun(deps, target),
-    idle: new IdleStop(idleStopMs(env), powerOff),
+    idle: new IdleStop(idleStopMs(env), shutdown),
     signal: abort.signal,
     logger,
   })

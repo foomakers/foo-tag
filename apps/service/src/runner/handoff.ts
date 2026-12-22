@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { EC2Client, StartInstancesCommand } from '@aws-sdk/client-ec2'
+import {
+  EC2Client,
+  StartInstancesCommand,
+  type StartInstancesCommandOutput,
+} from '@aws-sdk/client-ec2'
 import type { SkillExecutor } from '@learnn/session'
+import type { DrainMarker } from './drain.js'
 import type { RunQueue } from './queue.js'
 
 /** Starts the runner instance; resolves when it is running or already starting. */
@@ -13,24 +18,36 @@ const START_RETRY_MS = 5_000
 
 /**
  * `StartInstances` succeeds on a running/pending instance; `IncorrectInstanceState` means it is
- * stopping (idle power-off in flight): wait for `stopped`, then start again.
+ * stopping (idle power-off in flight): wait for `stopped`, then start again. EC2 still reports
+ * `running` while the guest halts, so a start that was a no-op on `running` is repeated while the
+ * runner's draining marker is set, until it really starts (`stopped` before) or a boot clears it.
  */
+/** A start that found the instance `running` while the runner is draining did nothing: retry. */
+async function drainingNoop(
+  out: StartInstancesCommandOutput | undefined,
+  marker?: DrainMarker,
+): Promise<boolean> {
+  const before = out?.StartingInstances?.[0]?.PreviousState?.Name
+  return before === 'running' && !!marker && (await marker.isSet())
+}
+
 export function ec2Starter(
   instanceId: string,
   client: EC2Client = new EC2Client({}),
   sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
+  marker?: DrainMarker,
 ): InstanceStarter {
   return {
     start: async () => {
       for (let attempt = 0; ; attempt++) {
         try {
-          await client.send(new StartInstancesCommand({ InstanceIds: [instanceId] }))
-          return
+          const out = await client.send(new StartInstancesCommand({ InstanceIds: [instanceId] }))
+          if (!(await drainingNoop(out, marker))) return
         } catch (error) {
           if ((error as { name?: string }).name !== 'IncorrectInstanceState') throw error
-          if (attempt >= START_RETRIES) throw error
-          await sleep(START_RETRY_MS)
         }
+        if (attempt >= START_RETRIES) throw new Error('runner instance did not stop for restart')
+        await sleep(START_RETRY_MS)
       }
     },
   }
