@@ -16,6 +16,12 @@ export class FakeTelegram {
   private readonly updates: Array<Record<string, unknown> & { update_id: number }> = []
   private readonly scripted = new Map<string, Reply[]>()
   private nextMessageId = 1000
+  private held = false
+
+  /** Subsequent `getUpdates` never return: parks a polling loop at the end of a test. */
+  hold(): void {
+    this.held = true
+  }
 
   /** Queue an update; `update_id` is assigned when absent. */
   enqueue(update: Record<string, unknown> & { update_id?: number }): number {
@@ -38,6 +44,7 @@ export class FakeTelegram {
     const method = url.split('/').at(-1) ?? ''
     const { params, files } = await readBody(init?.body)
     this.calls.push({ method, params, files, url })
+    if (method === 'getUpdates' && this.held) return new Promise<Response>(() => {})
     const reply = this.scripted.get(method)?.shift()
     if (reply && 'throws' in reply) throw reply.throws
     if (reply) return respond(reply.status, reply.body)

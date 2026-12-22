@@ -18,3 +18,4 @@ export {
 export { TelegramResultPublisher } from './publish/results.js'
 export { TelegramProgressSink } from './publish/progress.js'
 export { createCallbackHandler, type CallbackDeps } from './interactions.js'
+export { createTelegramClient, type TelegramClient, type TelegramClientDeps } from './client.js'

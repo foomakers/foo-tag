@@ -405,6 +405,9 @@ importers:
       '@learnn/slack':
         specifier: workspace:*
         version: link:../../packages/slack
+      '@learnn/telegram':
+        specifier: workspace:*
+        version: link:../../packages/telegram
     devDependencies:
       '@learnn/eslint-config':
         specifier: workspace:*
