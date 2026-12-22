@@ -1,0 +1,14 @@
+[Unit]
+Description=learnn-tag docker-pi runner
+After=docker.service network-online.target
+Requires=docker.service
+# A crash powers the instance off (stopped, not terminated): the queue redelivers on next start.
+OnFailure=runner-poweroff.service
+
+[Service]
+EnvironmentFile=/etc/learnn-tag/runner.env
+ExecStart=/usr/bin/node /opt/learnn-tag/apps/service/dist/runner/main.js
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

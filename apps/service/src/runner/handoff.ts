@@ -8,7 +8,10 @@ export interface InstanceStarter {
   start(): Promise<void>
 }
 
-export function ec2Starter(instanceId: string, client: EC2Client = new EC2Client({})): InstanceStarter {
+export function ec2Starter(
+  instanceId: string,
+  client: EC2Client = new EC2Client({}),
+): InstanceStarter {
   return {
     start: async () => {
       try {
@@ -33,7 +36,11 @@ export interface HandoffDeps {
  * state, so the worker reports `stopped` (published silently). The instance starts first: a
  * failed start leaves no request that would run after the user was told it failed.
  */
-export function handoffExecutor({ queue, starter, newId = randomUUID }: HandoffDeps): SkillExecutor {
+export function handoffExecutor({
+  queue,
+  starter,
+  newId = randomUUID,
+}: HandoffDeps): SkillExecutor {
   return {
     run: async (invocation, ctx, started) => {
       const { consumeInput, ...live } = invocation

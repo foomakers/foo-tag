@@ -30,10 +30,7 @@ describe('run request', () => {
 describe('claimRun', () => {
   it('a duplicate request is claimed once', async () => {
     const { integrity } = sqlitePorts(openTestDb())
-    const wins = await Promise.all([
-      claimRun(integrity, request()),
-      claimRun(integrity, request()),
-    ])
+    const wins = await Promise.all([claimRun(integrity, request()), claimRun(integrity, request())])
     expect(wins.filter(Boolean)).toHaveLength(1)
     expect(await claimRun(integrity, request())).toBe(false)
     expect(await claimRun(integrity, request('req-2'))).toBe(true)

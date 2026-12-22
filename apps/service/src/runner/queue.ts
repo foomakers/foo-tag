@@ -56,6 +56,7 @@ export class InMemoryRunQueue implements RunQueue {
   }
 
   async receive(max: number): Promise<Received[]> {
+    await new Promise(resolve => setImmediate(resolve)) // a poll yields, as a real long poll does
     const ready = this.items.filter(i => !i.inFlight).slice(0, max)
     for (const item of ready) item.inFlight = true
     return ready.map(({ request, receipt }) => ({ request, receipt }))

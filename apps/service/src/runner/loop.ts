@@ -1,0 +1,99 @@
+import type { Logger } from '@learnn/shared'
+import type { IdleStop } from './idle.js'
+import type { RunQueue } from './queue.js'
+import type { RunRequest } from './request.js'
+import { pollStops, STOP_POLL_MS, type StopStore, type StopTarget } from './stop.js'
+
+/** PRD §Performance: one runner, at most four containers at once. */
+export const MAX_CONCURRENT = 4
+const LONG_POLL_SECONDS = 20
+
+export interface LoopDeps {
+  queue: RunQueue
+  /** True for the one caller that may run the request (a redelivery is not). */
+  claim: (request: RunRequest) => Promise<boolean>
+  execute: (request: RunRequest) => Promise<void>
+  stops: StopStore
+  stopRun: (target: StopTarget) => Promise<void>
+  idle: IdleStop
+  signal?: AbortSignal
+  logger?: Logger
+  maxConcurrent?: number
+  stopPollMs?: number
+  now?: () => number
+  sleep?: (ms: number) => Promise<void>
+}
+
+async function safePollStops({ stops, stopRun, logger }: LoopDeps): Promise<void> {
+  await pollStops(stops, stopRun).catch(error => logger?.error({ err: error }, 'stop poll failed'))
+}
+
+/** Runs one received request to completion, tracked in `running` and in the idle timer. */
+function track(
+  deps: LoopDeps,
+  running: Set<Promise<void>>,
+  { request, receipt }: { request: RunRequest; receipt: string },
+): void {
+  deps.idle.begin()
+  const settled = { done: undefined as Promise<void> | undefined }
+  const task = (async () => {
+    try {
+      if (await deps.claim(request)) await deps.execute(request)
+      await deps.queue.delete(receipt)
+    } catch (error) {
+      deps.logger?.error({ err: error, requestId: request.id }, 'runner request failed')
+    } finally {
+      deps.idle.end()
+      if (settled.done) running.delete(settled.done)
+    }
+  })()
+  settled.done = task
+  running.add(task)
+}
+
+/**
+ * receive → claim → execute → delete. A request is deleted once it has run (or was already
+ * claimed); a failure leaves it for redelivery. Every cycle also polls recorded stops and ticks
+ * the idle timer, so the instance powers off only with no run active and nothing queued.
+ */
+export async function runLoop(deps: LoopDeps): Promise<void> {
+  const o = {
+    max: MAX_CONCURRENT,
+    stopPollMs: STOP_POLL_MS,
+    now: Date.now,
+    sleep: (ms: number) => new Promise<void>(r => setTimeout(r, ms)),
+    ...definedOnly(deps),
+  }
+  const running = new Set<Promise<void>>()
+  let lastStopPoll = Number.NEGATIVE_INFINITY
+  while (!deps.signal?.aborted) {
+    if (o.now() - lastStopPoll >= o.stopPollMs) {
+      lastStopPoll = o.now()
+      await safePollStops(deps)
+    }
+    if (running.size >= o.max) {
+      await o.sleep(1_000)
+      continue
+    }
+    // Long poll only when idle: a busy runner must come back to poll stops.
+    const wait = running.size > 0 ? 1 : LONG_POLL_SECONDS
+    const batch = await deps.queue.receive(o.max - running.size, wait).catch(async error => {
+      deps.logger?.error({ err: error }, 'queue receive failed')
+      await o.sleep(5_000)
+      return []
+    })
+    for (const received of batch) track(deps, running, received)
+    deps.idle.tick(batch.length > 0)
+  }
+  await Promise.allSettled(running)
+}
+
+function definedOnly(deps: LoopDeps) {
+  const { maxConcurrent: max, stopPollMs, now, sleep } = deps
+  return {
+    ...(max !== undefined && { max }),
+    ...(stopPollMs !== undefined && { stopPollMs }),
+    ...(now && { now }),
+    ...(sleep && { sleep }),
+  }
+}

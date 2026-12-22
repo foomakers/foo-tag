@@ -8,7 +8,11 @@ import {
   type RawEventStore,
 } from '@learnn/shared'
 import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
-import { isCommandAuthorized, parseThreadCommand, presentStopConfirmed } from '@learnn/collaboration'
+import {
+  isCommandAuthorized,
+  parseThreadCommand,
+  presentStopConfirmed,
+} from '@learnn/collaboration'
 import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { routeChat, type Chat } from '../chat.js'
@@ -134,7 +138,13 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
         allowlist: config.commandAllowlist,
       }
     : undefined
-  return createWorker({ ...core, rawEvents: ports.slack.rawEvents, chat, logger, ...(runner && { runner }) })
+  return createWorker({
+    ...core,
+    rawEvents: ports.slack.rawEvents,
+    chat,
+    logger,
+    ...(runner && { runner }),
+  })
 }
 
 /** Lambda entry: the composition is built once per container; a failed init is retried. */

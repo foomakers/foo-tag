@@ -689,7 +689,9 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }
   const { runtime } = o
   const resolved =
-    typeof runtime === 'function' ? (id: string) => runtime(id, runtimeFor(id)) : (runtime ?? runtimeFor)
+    typeof runtime === 'function'
+      ? (id: string) => runtime(id, runtimeFor(id))
+      : (runtime ?? runtimeFor)
   resolveReady(await bootCommands(commands, resolved))
   refs.publisher = chat.publisher
   if (o.recovery !== false)
