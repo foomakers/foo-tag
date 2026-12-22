@@ -367,10 +367,12 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (!sdk.readHistory) throw new Error('Managed Agents history is unavailable')
     const answered = new Set(request.answeredToolIds)
     const sleep = request.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)))
+    let current = request
     for (;;) {
       const entries = await sdk.readHistory(request.sessionId)
-      const pass = await this.resumePass(request, entries, answered)
+      const pass = await this.resumePass(current, entries, answered)
       if (pass.status !== 'running') return pass
+      if (pass.cursor !== undefined) current = { ...current, cursor: pass.cursor }
       if (request.shouldYield()) return { ...pass, status: 'yielded' }
       await sleep(request.pollMs ?? POLL_MS)
     }
