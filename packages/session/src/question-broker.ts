@@ -3,18 +3,23 @@ import {
   presentCloseExpired,
   presentUnauthorizedCommand,
 } from '@learnn/collaboration'
-import type { Question, RaiseQuestion, SqliteQuestions } from '@learnn/collaboration'
-import { type AnswerHandler, type ChannelAnswer, type QuestionPublisher } from '@learnn/shared'
-
-type Outcome = ReturnType<SqliteQuestions['answer']>
+import {
+  type AnswerHandler,
+  type AnswerOutcome as Outcome,
+  type ChannelAnswer,
+  type Question,
+  type QuestionPublisher,
+  type QuestionStore,
+  type RaiseQuestion,
+} from '@learnn/shared'
 
 export interface QuestionBrokerDeps {
-  questions: SqliteQuestions
+  questions: QuestionStore
   publisher: QuestionPublisher
   /** ids of the channel's admins, read live. */
-  admins: (channelId: string) => string[]
-  /** Delivers the chosen option to the job/run that raised the question. Synchronous and durable. */
-  handBack: (question: Question) => void
+  admins: (channelId: string) => string[] | Promise<string[]>
+  /** Delivers the chosen option to the job/run that raised the question. Durable before the ack. */
+  handBack: (question: Question) => void | Promise<void>
   /** Live permission recheck on click (e.g. command allowlist), by user id; false refuses. */
   permit?: (question: Question, actorId: string) => boolean
   now?: () => number
@@ -39,7 +44,7 @@ export class QuestionBroker implements AnswerHandler<Outcome> {
 
   async raise(input: Omit<RaiseQuestion, 'expiresAt'>): Promise<Question> {
     const { questions, publisher, now = Date.now, ttlMs } = this.deps
-    const q = questions.raise({ ...input, expiresAt: now() + ttlMs })
+    const q = await questions.raise({ ...input, expiresAt: now() + ttlMs })
     const ts = await publisher.postQuestion({
       channelId: q.channelId,
       threadTs: q.threadTs,
@@ -47,21 +52,21 @@ export class QuestionBroker implements AnswerHandler<Outcome> {
       prompt: q.prompt,
       options: q.options,
     })
-    questions.setMessageTs(q.id, ts)
+    await questions.setMessageTs(q.id, ts)
     return { ...q, messageTs: ts }
   }
 
   /** Persist-before-ack: authorize, close or record, and hand the answer back. */
-  resolve = (action: ChannelAnswer): Outcome => {
+  resolve = async (action: ChannelAnswer): Promise<Outcome> => {
     const { questions, admins, handBack, permit } = this.deps
-    const asked = questions.find(action.questionId)
+    const asked = await questions.find(action.questionId)
     if (asked && permit && !permit(asked, action.userId)) return { kind: 'refused' }
-    const outcome = questions.answer(
+    const outcome = await questions.answer(
       action.questionId,
       { actorId: action.userId, option: action.option, actionKey: action.actionKey },
-      admins(action.channelId),
+      await admins(action.channelId),
     )
-    if (outcome.kind === 'closed') handBack(outcome.question)
+    if (outcome.kind === 'closed') await handBack(outcome.question)
     return outcome
   }
 
@@ -75,7 +80,7 @@ export class QuestionBroker implements AnswerHandler<Outcome> {
       outcome.kind === 'expired' ||
       outcome.kind === 'unknown'
     ) {
-      const asked = questions.find(action.questionId)
+      const asked = await questions.find(action.questionId)
       const notice = refusalNotice(asked, outcome.kind)
       await publisher.postEphemeral(action.channelId, action.userId, asked?.threadTs ?? '', notice)
     }

@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro LearnnTag.'
-sourceRevision: eb9649feeb10
+sourceRevision: 0514522f6450
 ---
 
 | ADR     | Decisione                                                                                                                                                                         |
@@ -14,5 +14,6 @@ sourceRevision: eb9649feeb10
 | ADR-006 | **Porta del backlog indipendente dal tracker**: le issue hanno un identificatore stringa, GitHub `#123` o Linear `TEAM-123`.                                                      |
 | ADR-007 | **Host AWS con CDK**: `apps/infra`, uno stack EC2 per provider di sandbox, segreti letti da SSM all’avvio. |
 | ADR-008 | **Porte del canale**: il core parla con porte neutre in `packages/shared`; Slack è un adapter collegato in `apps/service`. |
+| ADR-009 | **Porte di storage in `shared`**: repository asincroni, un metodo di porta per operazione atomica, adapter SQLite in `storage-sqlite`. |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

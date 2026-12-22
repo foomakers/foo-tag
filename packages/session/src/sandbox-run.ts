@@ -68,7 +68,7 @@ export async function startSandboxRun(
     grants: readonly string[]
     input: string
     /** Claim the current argument at handoff. False withdraws the run. */
-    consumeInput?: (() => string | false) | undefined
+    consumeInput?: (() => Promise<string | false>) | undefined
     /** Acknowledge the opened job before any input is delivered. */
     started?: (() => Promise<void>) | undefined
   },
@@ -123,7 +123,7 @@ async function handOff(
     await finishSandboxRun(ctx, jobId, provider, true)
     return 'failed'
   }
-  const startup = startupInputs(ctx, request.channelId, skill)
+  const startup = await startupInputs(ctx, request.channelId, skill)
   if (typeof startup === 'string') {
     await finishSandboxRun(ctx, jobId, provider, startup === 'failed')
     return startup
@@ -132,15 +132,15 @@ async function handOff(
 }
 
 /** The queued inputs plus the skill argument, or why the run cannot start. */
-function startupInputs(
+async function startupInputs(
   ctx: RunContext,
   channelId: string,
   skill: Skill,
-): ReturnType<typeof inputsForRun> | 'withdrawn' | 'failed' {
-  const input = skill?.consumeInput ? skill.consumeInput() : skill?.input
+): Promise<Awaited<ReturnType<typeof inputsForRun>> | 'withdrawn' | 'failed'> {
+  const input = skill?.consumeInput ? await skill.consumeInput() : skill?.input
   if (input === false) return 'withdrawn'
   try {
-    return inputsForRun(ctx, channelId, input)
+    return await inputsForRun(ctx, channelId, input)
   } catch {
     return 'failed'
   }
@@ -150,7 +150,7 @@ async function sendStartupInputs(
   provider: SandboxProvider,
   ctx: RunContext,
   jobId: string,
-  inputs: ReturnType<typeof inputsForRun>,
+  inputs: Awaited<ReturnType<typeof inputsForRun>>,
 ): Promise<StartStatus> {
   for (const input of inputs) {
     try {
@@ -231,17 +231,17 @@ function runObserver(metrics: RunMetrics | undefined, jobId: string) {
     started() {
       if (!metrics || ready) return
       ready = true
-      metrics.timings?.capture(jobId, 'ready', metrics.startedMs)
-      if (metrics.skill) metrics.activity?.useSkill(metrics.skill.repo, metrics.skill.name)
+      void metrics.timings?.capture(jobId, 'ready', metrics.startedMs)
+      if (metrics.skill) void metrics.activity?.useSkill(metrics.skill.repo, metrics.skill.name)
     },
     finished(status: string) {
-      if (status === 'completed') metrics?.activity?.completeJob(jobId)
+      if (status === 'completed') void metrics?.activity?.completeJob(jobId)
     },
     /** Called once the consumer has shown the output. */
     shown(text: string) {
       if (!metrics || progress || !text || metrics.skill) return
       progress = true
-      metrics.timings?.capture(jobId, 'progress', metrics.startedMs)
+      void metrics.timings?.capture(jobId, 'progress', metrics.startedMs)
     },
   }
 }

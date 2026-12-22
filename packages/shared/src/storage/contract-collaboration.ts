@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest'
+import type { CollaborationStore, InputCandidate, StorageFactory } from './index.js'
+
+const fresh = async (factory: StorageFactory): Promise<CollaborationStore> =>
+  (await factory()).ports.collaboration
+
+const conv = { teamId: 'T1', channelId: 'C1', threadTs: '100.0' }
+const input = (n: number, over: Partial<InputCandidate> = {}): InputCandidate => ({
+  ...conv,
+  eventId: `E${n}`,
+  text: `t${n}`,
+  authorId: 'U1',
+  eventTs: `${100 + n}.0`,
+  messageTs: `${100 + n}.0`,
+  ...over,
+})
+const key = (n: number) => ({ ...conv, eventId: `E${n}` })
+const many = <T>(n: number, call: () => Promise<T>): Promise<T[]> =>
+  Promise.all(Array.from({ length: n }, call))
+
+function inputTests(factory: StorageFactory): void {
+  it('register is an idempotent claim: of N parallel registrations exactly one is new', async () => {
+    const { inputs } = await fresh(factory)
+    const results = await many(5, () => inputs.register(input(1)))
+    expect(results.filter(r => r.isNew)).toHaveLength(1)
+    expect(await inputs.count()).toBe(1)
+  })
+
+  it('lease, consumeText and takeAttachmentNotice each have exactly one winner', async () => {
+    const { inputs } = await fresh(factory)
+    await inputs.register(input(1, { attachmentNoticePending: true }))
+    expect((await many(5, () => inputs.takeAttachmentNotice(key(1)))).filter(Boolean)).toHaveLength(
+      1,
+    )
+    expect((await many(5, () => inputs.lease(key(1)))).filter(Boolean)).toHaveLength(1)
+    const texts = await many(5, () => inputs.consumeText(key(1)))
+    expect(texts.filter(t => t !== undefined)).toEqual(['t1'])
+  })
+
+  it('consumeText: a rejected latest text writes nothing', async () => {
+    const { inputs } = await fresh(factory)
+    await inputs.register(input(1))
+    await inputs.lease(key(1))
+    expect(await inputs.consumeText(key(1), () => false)).toBeUndefined()
+    expect(await inputs.consumeText(key(1), text => text === 't1')).toBe('t1')
+  })
+
+  it('leaseConversation: each pending input is won by exactly one caller, oldest first', async () => {
+    const { inputs } = await fresh(factory)
+    for (const n of [3, 1, 2]) await inputs.register(input(n))
+    const won = await many(3, () => inputs.leaseConversation(conv))
+    expect(
+      won
+        .flat()
+        .map(i => i.eventId)
+        .sort(),
+    ).toEqual(['E1', 'E2', 'E3'])
+    expect(won.find(w => w.length)?.map(i => i.eventId)).toEqual(['E1', 'E2', 'E3'])
+  })
+
+  it('edit is a conditional write: an acted-on input keeps its text', async () => {
+    const { inputs } = await fresh(factory)
+    await inputs.register(input(1))
+    const message = { ...conv, messageTs: '101.0', userId: 'U1', editedTs: '200.0' }
+    await inputs.lease(key(1))
+    await inputs.consumeText(key(1))
+    expect(await inputs.edit(message, 'changed')).toBe('acted-on')
+    expect((await inputs.findByMessageTs(message))?.text).toBe('t1')
+  })
+}
+
+function pendingTests(factory: StorageFactory): void {
+  it('pending inputs are FIFO by seq, never by timestamp', async () => {
+    const { inputs, pendingInputs } = await fresh(factory)
+    for (const [n, ts] of [
+      [1, '300.0'],
+      [2, '200.0'],
+      [3, '100.0'],
+    ] as const) {
+      const r = await inputs.register(input(n, { eventTs: ts, messageTs: ts }))
+      if (r.isNew) await pendingInputs.append('J1', '', { inputId: r.inputId })
+    }
+    await pendingInputs.append('J2', 'a')
+    await pendingInputs.append('J2', 'b')
+    expect(await pendingInputs.listPending('J1')).toEqual(['t1', 't2', 't3'])
+    expect((await pendingInputs.forDelivery('J2')).map(r => r.text)).toEqual(['a', 'b'])
+    expect((await pendingInputs.takeNext(conv))?.eventId).toBe('E1')
+  })
+
+  it('append: of N parallel appends exactly one finds the queue empty', async () => {
+    const { pendingInputs } = await fresh(factory)
+    const first = await many(5, () => pendingInputs.append('J1', 'a'))
+    expect(first.filter(Boolean)).toHaveLength(1)
+  })
+
+  it('takePending is an idempotent claim per input: parallel takers never share one', async () => {
+    const { inputs, pendingInputs } = await fresh(factory)
+    for (const n of [1, 2, 3]) {
+      const r = await inputs.register(input(n))
+      if (r.isNew) await pendingInputs.append('J1', '', { inputId: r.inputId })
+    }
+    const taken = (await many(3, () => pendingInputs.takePending('J1'))).flat()
+    expect(taken.sort()).toEqual(['t1', 't2', 't3'])
+    expect(await pendingInputs.countPending('J1')).toBe(0)
+  })
+
+  it('an acknowledged delivery leaves no row behind', async () => {
+    const { pendingInputs } = await fresh(factory)
+    await pendingInputs.append('J1', 'a')
+    const [row] = await pendingInputs.forDelivery('J1')
+    await row?.begin()
+    expect(await row?.inDoubt()).toBe(true)
+    await row?.accept()
+    await row?.acknowledge()
+    expect(await pendingInputs.forDelivery('J1')).toEqual([])
+  })
+}
+
+function allowlistTests(factory: StorageFactory): void {
+  it('manageGrant is a conditional write: a non-admin changes nothing', async () => {
+    const { allowlist } = await fresh(factory)
+    await allowlist.seedFromConfig({ channelId: 'C1', allowlist: [], admins: ['A1'] })
+    const change = { channelId: 'C1', targetId: 'U2', action: 'add', grant: 'allowlist' } as const
+    expect(await allowlist.manageGrant({ ...change, operatorId: 'U9' })).toBe('admin-required')
+    expect(await allowlist.isAllowed('C1', 'U2')).toBe(false)
+    expect(await allowlist.manageGrant({ ...change, operatorId: 'A1' })).toBe('applied')
+    expect(await allowlist.isAllowed('C1', 'U2')).toBe(true)
+  })
+
+  it('seedFromConfig is an idempotent claim: of parallel seeds exactly one applies', async () => {
+    const { allowlist } = await fresh(factory)
+    await Promise.all(
+      ['U1', 'U2', 'U3'].map(id =>
+        allowlist.seedFromConfig({ channelId: 'C1', allowlist: [id], admins: [] }),
+      ),
+    )
+    expect(await allowlist.list('C1')).toHaveLength(1)
+  })
+}
+
+function questionTests(factory: StorageFactory): void {
+  const ask = (expiresAt: number) => ({
+    ...conv,
+    jobId: 'J1',
+    action: 'pick',
+    prompt: 'which?',
+    options: ['a', 'b'],
+    requesterId: 'U1',
+    expiresAt,
+  })
+
+  it('raiseIfNoneOpen: of N parallel calls exactly one raises', async () => {
+    const { questions } = await fresh(factory)
+    const question = ask(Date.now() + 60_000)
+    const results = await many(5, () => questions.raiseIfNoneOpen(question))
+    expect(results.filter(r => r.created)).toHaveLength(1)
+    expect(new Set(results.map(r => r.question.id)).size).toBe(1)
+  })
+
+  it('answer: of N parallel clicks exactly one closes, the rest contribute', async () => {
+    const { questions } = await fresh(factory)
+    const q = await questions.raise(ask(Date.now() + 60_000))
+    const admins = ['A1', 'A2', 'A3', 'A4']
+    const outcomes = await Promise.all(
+      admins.map(actorId =>
+        questions.answer(q.id, { actorId, option: 'a', actionKey: actorId }, admins),
+      ),
+    )
+    expect(outcomes.filter(o => o.kind === 'closed')).toHaveLength(1)
+    expect(outcomes.filter(o => o.kind === 'contribution')).toHaveLength(3)
+  })
+
+  it('answer: refused and expired clicks leave no trace; a retried click is a duplicate', async () => {
+    const { questions } = await fresh(factory)
+    const open = await questions.raise(ask(Date.now() + 60_000))
+    const click = { actorId: 'U1', option: 'a', actionKey: 'k1' }
+    expect(await questions.answer(open.id, { ...click, actorId: 'U9' }, [])).toEqual({
+      kind: 'refused',
+    })
+    expect((await questions.answer(open.id, click, [])).kind).toBe('closed')
+    expect(await questions.answer(open.id, click, [])).toEqual({ kind: 'duplicate' })
+    const expired = await questions.raise(ask(Date.now() - 1))
+    expect(await questions.answer(expired.id, click, [])).toEqual({ kind: 'expired' })
+    expect((await questions.find(expired.id))?.status).toBe('open')
+  })
+}
+
+function ledgerTests(factory: StorageFactory): void {
+  it('publish ledger: parallel records of one run are idempotent', async () => {
+    const { publishLedger, reads } = await fresh(factory)
+    expect(await publishLedger.has('r1')).toBe(false)
+    await many(5, () => publishLedger.record('r1'))
+    expect(await publishLedger.has('r1')).toBe(true)
+    expect(await reads.collaborativeRefinements()).toBe(0)
+  })
+
+  it('queue depth counts registered inputs not yet processed', async () => {
+    const { inputs, reads } = await fresh(factory)
+    await inputs.register(input(1))
+    await inputs.register(input(2))
+    await inputs.markProcessed(key(1))
+    expect(await reads.queueDepth()).toEqual({ available: true, value: 1 })
+  })
+}
+
+/** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
+export function describeCollaborationContract(factory: StorageFactory): void {
+  describe('collaboration ports', () => {
+    inputTests(factory)
+    pendingTests(factory)
+    allowlistTests(factory)
+    questionTests(factory)
+    ledgerTests(factory)
+  })
+}

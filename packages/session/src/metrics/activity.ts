@@ -1,40 +1,30 @@
-import { tableColumns, type Db, type Logger } from '@learnn/shared'
+import type { Logger, PilotStore } from '@learnn/shared'
 
 export class PilotActivity {
   constructor(
-    private readonly db: Db,
+    private readonly store: PilotStore,
     private readonly logger?: Logger,
-  ) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS pilot_jobs (job_id TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS pilot_skills (repo TEXT NOT NULL, skill TEXT NOT NULL, PRIMARY KEY(repo, skill));
-      CREATE TABLE IF NOT EXISTS pilot_mentions (event_id TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS pilot_answers (event_id TEXT PRIMARY KEY REFERENCES pilot_mentions(event_id));
-    `)
+  ) {}
+
+  completeJob(jobId: string): Promise<void> {
+    return this.record(() => this.store.completeJob(jobId))
   }
 
-  completeJob(jobId: string): void {
-    this.insert('INSERT OR IGNORE INTO pilot_jobs (job_id) VALUES (?)', jobId)
+  useSkill(repo: string, skill: string): Promise<void> {
+    return this.record(() => this.store.useSkill(repo, skill))
   }
 
-  useSkill(repo: string, skill: string): void {
-    this.insert('INSERT OR IGNORE INTO pilot_skills (repo, skill) VALUES (?, ?)', repo, skill)
+  mention(eventId: string): Promise<void> {
+    return this.record(() => this.store.mention(eventId))
   }
 
-  mention(eventId: string): void {
-    this.insert('INSERT OR IGNORE INTO pilot_mentions (event_id) VALUES (?)', eventId)
+  answered(eventId: string): Promise<void> {
+    return this.record(() => this.store.answered(eventId))
   }
 
-  answered(eventId: string): void {
-    this.insert(
-      'INSERT OR IGNORE INTO pilot_answers (event_id) SELECT event_id FROM pilot_mentions WHERE event_id = ?',
-      eventId,
-    )
-  }
-
-  private insert(sql: string, ...values: string[]): void {
+  private async record(write: () => Promise<void>): Promise<void> {
     try {
-      this.db.prepare(sql).run(...values)
+      await write()
     } catch {
       this.logger?.warn(
         { event: 'pilot.activity.unavailable' },
@@ -44,15 +34,6 @@ export class PilotActivity {
   }
 }
 
-export function readPilotActivity(db: Db) {
-  function count(table: string, key: string): number {
-    if (!tableColumns(db, table).length) return 0
-    return db.prepare(`SELECT COUNT(${key}) FROM ${table}`).pluck().get() as number
-  }
-  return {
-    jobs: count('pilot_jobs', 'job_id'),
-    skills: count('pilot_skills', 'skill'),
-    answers: count('pilot_answers', 'event_id'),
-    mentions: count('pilot_mentions', 'event_id'),
-  }
+export function readPilotActivity(store: PilotStore) {
+  return store.pilotCounts()
 }

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
-import { runIntegrityMigrations } from './schema.js'
 import { runOnce, unblockOperation } from './once.js'
+import { openTestDb, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 const meta = { runId: 'r1', type: 'write' }
 function freshDb() {
@@ -20,15 +19,16 @@ const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`),
 describe('runOnce: unknown outcome keeps the key started (at-most-once)', () => {
   it('r0-1.W1 network error after the write landed blocks the key; the write is not replayed', async () => {
     const db = freshDb()
+    const store = integrityStore(db)
     const effects: string[] = []
     await expect(
-      runOnce(db, 'k1', meta, async () => {
+      runOnce(store, 'k1', meta, async () => {
         effects.push('k1')
         throw new TypeError('fetch failed')
       }),
     ).rejects.toThrow('fetch failed')
     expect(keyStatus(db, 'k1')).toBe('started')
-    const again = await runOnce(db, 'k1', meta, async () => {
+    const again = await runOnce(store, 'k1', meta, async () => {
       effects.push('k1')
     })
     expect(again).toEqual({ executed: false, reason: 'blocked' })
@@ -37,9 +37,10 @@ describe('runOnce: unknown outcome keeps the key started (at-most-once)', () => 
 
   it('r0-1.B1 a non-Error throw and a non-numeric status are unknown outcomes', async () => {
     const db = freshDb()
-    await expect(runOnce(db, 'a', meta, async () => Promise.reject('boom'))).rejects.toBe('boom')
+    const store = integrityStore(db)
+    await expect(runOnce(store, 'a', meta, async () => Promise.reject('boom'))).rejects.toBe('boom')
     await expect(
-      runOnce(db, 'b', meta, async () =>
+      runOnce(store, 'b', meta, async () =>
         Promise.reject(Object.assign(new Error('x'), { status: '503' })),
       ),
     ).rejects.toThrow('x')
@@ -48,14 +49,15 @@ describe('runOnce: unknown outcome keeps the key started (at-most-once)', () => 
 
   it('r0-1.W3 an unknown-outcome key stays blocked until an admin unblocks it, then runs once', async () => {
     const db = freshDb()
+    const store = integrityStore(db)
     await expect(
-      runOnce(db, 'k', meta, async () => Promise.reject(new TypeError('fetch failed'))),
+      runOnce(store, 'k', meta, async () => Promise.reject(new TypeError('fetch failed'))),
     ).rejects.toThrow('fetch failed')
     let calls = 0
     const write = async () => ++calls
-    expect(await runOnce(db, 'k', meta, write)).toEqual({ executed: false, reason: 'blocked' })
-    unblockOperation(db, 'k')
-    expect(await runOnce(db, 'k', meta, write)).toEqual({ executed: true, value: 1 })
+    expect(await runOnce(store, 'k', meta, write)).toEqual({ executed: false, reason: 'blocked' })
+    await unblockOperation(store, 'k')
+    expect(await runOnce(store, 'k', meta, write)).toEqual({ executed: true, value: 1 })
     expect(calls).toBe(1)
   })
 
@@ -63,15 +65,16 @@ describe('runOnce: unknown outcome keeps the key started (at-most-once)', () => 
     'r0-1.C1 a %i after the write may have landed is an unknown outcome: key stays started, no replay',
     async status => {
       const db = freshDb()
+      const store = integrityStore(db)
       const effects: string[] = []
       await expect(
-        runOnce(db, 'k', meta, async () => {
+        runOnce(store, 'k', meta, async () => {
           effects.push('k')
           throw httpError(status)
         }),
       ).rejects.toThrow(`HTTP ${status}`)
       expect(keyStatus(db, 'k')).toBe('started')
-      expect(await runOnce(db, 'k', meta, async () => effects.push('k'))).toEqual({
+      expect(await runOnce(store, 'k', meta, async () => effects.push('k'))).toEqual({
         executed: false,
         reason: 'blocked',
       })
@@ -81,10 +84,11 @@ describe('runOnce: unknown outcome keeps the key started (at-most-once)', () => 
 
   it('r0-1.C2 success marks done and never re-executes', async () => {
     const db = freshDb()
+    const store = integrityStore(db)
     let calls = 0
-    await runOnce(db, 'k', meta, async () => ++calls)
+    await runOnce(store, 'k', meta, async () => ++calls)
     expect(keyStatus(db, 'k')).toBe('done')
-    expect(await runOnce(db, 'k', meta, async () => ++calls)).toEqual({
+    expect(await runOnce(store, 'k', meta, async () => ++calls)).toEqual({
       executed: false,
       reason: 'already-done',
     })

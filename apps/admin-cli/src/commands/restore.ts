@@ -1,4 +1,5 @@
 import { restoreFromReplica } from '@learnn/integrity'
+import { verifySqliteDatabase } from '@learnn/storage-sqlite'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import type { Deps } from '../probes.js'
@@ -16,7 +17,11 @@ export async function restore(deps: Deps): Promise<CommandResult> {
       code: 1,
     }
   const out = await restoreFromReplica(
-    { port: deps.replica, ...(deps.clock ? { now: deps.clock } : {}) },
+    {
+      port: deps.replica,
+      verifyDatabase: verifySqliteDatabase,
+      ...(deps.clock ? { now: deps.clock } : {}),
+    },
     config.dbPath,
   )
   if (!out.restored) return { output: `restore failed: ${out.reason}`, code: 1 }

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import Database from 'better-sqlite3'
+import { ProxyAuditStore } from '@learnn/storage-sqlite'
 import { assert, expect, it } from 'vitest'
 import { createModelProxy } from './run.js'
 import { modelCommand } from './command.js'
@@ -26,7 +27,7 @@ it('runs the configured RPC executable through the socket and fails closed on so
   const serviceKey = 'service-fixture-only'
   const requests: Request[] = []
   const proxy = createModelProxy({
-    db,
+    audit: new ProxyAuditStore(db),
     socketRoot: root,
     model: 'claude',
     apiKey: serviceKey,

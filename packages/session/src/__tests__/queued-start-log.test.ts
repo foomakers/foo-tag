@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { RunTracker } from '@learnn/execution'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { Admission } from '../admission.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
+import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 it.each(['throw', 'reject'])(
   'logs a queued start failure (%s) and drains the next job',
@@ -14,7 +14,7 @@ it.each(['throw', 'reject'])(
     const first = Promise.withResolvers<void>()
     const started: string[] = []
     const admission = new Admission({
-      db,
+      store: sessionStore(db),
       tracker,
       logger,
       cap: 1,
@@ -30,10 +30,10 @@ it.each(['throw', 'reject'])(
     })
     try {
       const submit = (ref: string) => admission.submit({ ref, kind: 'skill', payload: {} })
-      const running = submit('first')
+      const running = await submit('first')
       if (running.kind !== 'started') throw new Error('expected immediate start')
-      expect(submit('failed').kind).toBe('queued')
-      expect(submit('last').kind).toBe('queued')
+      expect((await submit('failed')).kind).toBe('queued')
+      expect((await submit('last')).kind).toBe('queued')
       first.resolve()
       await running.done
       await new Promise(resolve => setImmediate(resolve))

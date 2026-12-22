@@ -42,7 +42,7 @@ export async function receiveBlockAction<Outcome>(
   action: ChannelAnswer,
   ack: AckFn,
 ): Promise<void> {
-  const outcome = deps.resolve(action)
+  const outcome = await deps.resolve(action)
   await ack()
   await deps.respond(action, outcome)
 }

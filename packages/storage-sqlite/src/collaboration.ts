@@ -1,0 +1,979 @@
+import {
+  type AllowlistEntry,
+  type AllowlistGrant,
+  type AllowlistStore,
+  type AnswerOutcome,
+  type ChannelSeed,
+  type Click,
+  type CollaborationReads,
+  type CollaborationStore,
+  type ConversationQuery,
+  type DeliveryRow,
+  type EditOutcome,
+  type GrantChange,
+  type InputCandidate,
+  type InputKey,
+  type InputStore,
+  type MessageKey,
+  type MessageOrigin,
+  type Origin,
+  type PendingInputs,
+  type PrepareInput,
+  type PublishLedger,
+  type Question,
+  type QuestionStore,
+  type RaiseQuestion,
+  type Readable,
+  type RegisterResult,
+  type RemoveOutcome,
+  type ThreadKey,
+  isAllowedAnswerer,
+} from '@learnn/shared'
+import type { Db } from './open.js'
+import { readIfPresent, tableColumns } from './read.js'
+
+export const QUEUED_PARTICIPANTS_SCHEMA = `CREATE TABLE IF NOT EXISTS queued_participants (
+  team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL, author_id TEXT NOT NULL,
+  PRIMARY KEY(team_id, channel_id, thread_ts, author_id))`
+
+/** Compare timestamp seconds and fractional digits separately, preserving all precision. */
+function newerEdit(previous: string | null, incoming?: string): boolean {
+  if (incoming === undefined) return previous === null
+  if (!/^\d+(?:\.\d+)?$/.test(incoming)) return false
+  if (previous === null) return true
+  const [a = '0', fraction = ''] = incoming.split('.')
+  const [b = '0', prior = ''] = previous.split('.')
+  if (BigInt(a) !== BigInt(b)) return BigInt(a) > BigInt(b)
+  return fraction.padEnd(prior.length, '0') > prior.padEnd(fraction.length, '0')
+}
+
+type Row = {
+  team_id: string
+  channel_id: string
+  event_id: string
+  thread_ts: string
+  text: string
+  author_id: string | null
+  event_ts: string
+  message_ts: string | null
+  attachment_notice_pending: number
+}
+
+const COLS =
+  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending'
+
+const toCandidate = (r: Row): InputCandidate => ({
+  teamId: r.team_id,
+  channelId: r.channel_id,
+  eventId: r.event_id,
+  threadTs: r.thread_ts,
+  text: r.text,
+  ...(r.author_id === null ? {} : { authorId: r.author_id }),
+  ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
+  ...(r.message_ts === null ? {} : { messageTs: r.message_ts }),
+  ...(r.attachment_notice_pending && { attachmentNoticePending: true }),
+})
+
+/** Registers mention inputs, collapsing delivery retries via the idempotency key. */
+export class SqliteInputStore implements InputStore {
+  constructor(private readonly db: Db) {
+    const cols = db.prepare('PRAGMA table_info(inputs)').all() as { name: string }[]
+    if (!cols.some(c => c.name === 'processed')) {
+      db.exec('ALTER TABLE inputs ADD COLUMN processed INTEGER NOT NULL DEFAULT 0')
+      // rows predating the column were handled by the previous release
+      db.exec('UPDATE inputs SET processed = 1')
+    }
+    for (const ddl of [
+      'author_id TEXT',
+      "event_ts TEXT NOT NULL DEFAULT ''",
+      'message_ts TEXT',
+      'attachment_notice_pending INTEGER NOT NULL DEFAULT 0',
+      "state TEXT NOT NULL DEFAULT 'pending'",
+      'prior_text TEXT',
+      'edited_ts TEXT',
+      'consumed_at TEXT',
+      'revoked_at TEXT',
+    ]) {
+      const name = ddl.split(' ')[0]
+      if (!cols.some(c => c.name === name)) {
+        db.exec(`ALTER TABLE inputs ADD COLUMN ${ddl}`)
+        if (name === 'state') db.exec("UPDATE inputs SET state = 'completed' WHERE processed = 1")
+      }
+    }
+    // Older releases stored the message ts in event_ts alone.
+    db.exec("UPDATE inputs SET message_ts = event_ts WHERE message_ts IS NULL AND event_ts != ''")
+  }
+
+  private find(key: MessageKey) {
+    if (key.messageTs === '') return undefined
+    const thread = key.threadTs === undefined ? [] : [key.threadTs]
+    return this.db
+      .prepare(
+        `SELECT id, state, consumed_at, edited_ts, ${COLS} FROM inputs
+         WHERE team_id = ? AND channel_id = ? AND message_ts = ? AND revoked_at IS NULL
+         ${thread.length ? 'AND thread_ts = ?' : ''} LIMIT 1`,
+      )
+      .get(key.teamId, key.channelId, key.messageTs, ...thread) as
+      | (Row & { id: number; state: string; consumed_at: string | null; edited_ts: string | null })
+      | undefined
+  }
+
+  async findByMessageTs(key: MessageKey): Promise<InputCandidate | undefined> {
+    const row = this.find(key)
+    return row && toCandidate(row)
+  }
+
+  private findForChange(key: MessageKey) {
+    const row = this.find(key)
+    if (!row || (row.author_id && row.author_id !== key.userId)) return undefined
+    const delivered =
+      row.consumed_at !== null || (row.state !== 'pending' && row.state !== 'leased')
+    return { id: row.id, editedTs: row.edited_ts, delivered }
+  }
+
+  async edit(key: MessageKey, text: string): Promise<EditOutcome> {
+    return this.db.transaction((): EditOutcome => {
+      const row = this.findForChange(key)
+      if (!row) return 'unknown'
+      if (row.delivered) return 'acted-on'
+      if (!newerEdit(row.editedTs, key.editedTs)) return 'unknown'
+      this.db
+        .prepare('UPDATE inputs SET prior_text = text, text = ?, edited_ts = ? WHERE id = ?')
+        .run(text, key.editedTs ?? null, row.id)
+      if (key.botUserId) {
+        this.db
+          .prepare('UPDATE pending_inputs SET bot_user_id = ? WHERE input_id = ?')
+          .run(key.botUserId, row.id)
+      }
+      return 'replaced'
+    })()
+  }
+
+  async remove(key: MessageKey): Promise<RemoveOutcome> {
+    return this.db.transaction((): RemoveOutcome => {
+      const row = this.findForChange(key)
+      if (row === undefined) return 'unknown'
+      if (!row.delivered) {
+        this.db.prepare('DELETE FROM inputs WHERE id = ?').run(row.id)
+        return 'removed'
+      }
+      this.db.prepare("UPDATE inputs SET revoked_at = datetime('now') WHERE id = ?").run(row.id)
+      return 'revoked'
+    })()
+  }
+
+  /** Whether this author already addressed the bot in this thread. */
+  async hasAddressed(key: ThreadKey & { authorId: string }): Promise<boolean> {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM inputs WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+           AND author_id = ? AND revoked_at IS NULL LIMIT 1`,
+        )
+        .get(key.teamId, key.channelId, key.threadTs, key.authorId) !== undefined
+    )
+  }
+
+  async markProcessed(input: InputKey): Promise<void> {
+    this.db
+      .prepare(
+        "UPDATE inputs SET processed = 1, state = 'completed' WHERE team_id = ? AND channel_id = ? AND event_id = ?",
+      )
+      .run(input.teamId, input.channelId, input.eventId)
+  }
+
+  private move(input: InputKey, from: string, update: string) {
+    const live = from === 'consumed' ? '' : 'AND revoked_at IS NULL AND consumed_at IS NULL'
+    return this.db
+      .prepare<[string, string, string, string], { id: number; text: string }>(
+        `UPDATE inputs SET ${update}
+         WHERE team_id = ? AND channel_id = ? AND event_id = ? AND state = ? ${live}
+         RETURNING id, text`,
+      )
+      .get(input.teamId, input.channelId, input.eventId, from)
+  }
+
+  async lease(input: InputKey): Promise<boolean> {
+    return this.leaseRow(input)
+  }
+
+  private leaseRow(input: InputKey): boolean {
+    return this.move(input, 'pending', "state = 'leased'") !== undefined
+  }
+
+  async consume(input: InputKey): Promise<boolean> {
+    return (await this.consumeText(input)) !== undefined
+  }
+
+  async consumeText(
+    input: InputKey,
+    accept?: (text: string) => boolean,
+  ): Promise<string | undefined> {
+    return this.db.transaction(() => {
+      if (accept) {
+        const latest = this.db
+          .prepare<
+            [string, string, string],
+            { text: string }
+          >('SELECT text FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?')
+          .get(input.teamId, input.channelId, input.eventId)
+        if (latest && !accept(latest.text)) return undefined
+      }
+      const row = this.move(input, 'leased', "state = 'consumed', consumed_at = datetime('now')")
+      if (row) this.db.prepare('DELETE FROM pending_inputs WHERE input_id = ?').run(row.id)
+      return row?.text
+    })()
+  }
+
+  async complete(input: InputKey): Promise<boolean> {
+    return this.move(input, 'consumed', "state = 'completed', processed = 1") !== undefined
+  }
+
+  async leaseConversation(conv: ThreadKey): Promise<InputCandidate[]> {
+    return this.db.transaction(() =>
+      (
+        this.db
+          .prepare(
+            `SELECT ${COLS} FROM inputs WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+             AND state = 'pending' AND revoked_at IS NULL AND consumed_at IS NULL
+             ORDER BY event_ts, event_id`,
+          )
+          .all(conv.teamId, conv.channelId, conv.threadTs) as Row[]
+      )
+        .map(toCandidate)
+        .filter(c => this.leaseRow(c)),
+    )()
+  }
+
+  async recoverLeased(): Promise<number> {
+    return this.db
+      .prepare(
+        `UPDATE inputs SET state = 'pending'
+         WHERE state = 'leased' AND revoked_at IS NULL AND consumed_at IS NULL`,
+      )
+      .run().changes
+  }
+
+  async pendingCount(channelId: string, threadTs: string): Promise<number> {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM inputs
+         WHERE channel_id = ? AND thread_ts = ? AND processed = 0 AND revoked_at IS NULL`,
+      )
+      .get(channelId, threadTs) as { n: number }
+    return row.n
+  }
+
+  async register(input: InputCandidate): Promise<RegisterResult> {
+    const result = this.db
+      .prepare(`INSERT OR IGNORE INTO inputs (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(
+        input.teamId,
+        input.channelId,
+        input.eventId,
+        input.threadTs,
+        input.text,
+        input.authorId ?? null,
+        input.eventTs ?? '',
+        input.messageTs ?? input.eventTs ?? null,
+        Number(input.attachmentNoticePending ?? false),
+      )
+    return result.changes === 1
+      ? { isNew: true, inputId: Number(result.lastInsertRowid) }
+      : { isNew: false }
+  }
+
+  async takeAttachmentNotice(input: InputKey): Promise<boolean> {
+    const result = this.db
+      .prepare(
+        `UPDATE inputs SET attachment_notice_pending = 0
+         WHERE team_id = ? AND channel_id = ? AND event_id = ? AND attachment_notice_pending = 1`,
+      )
+      .run(input.teamId, input.channelId, input.eventId)
+    return result.changes === 1
+  }
+
+  async restoreAttachmentNotice(input: InputKey): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE inputs SET attachment_notice_pending = 1
+         WHERE team_id = ? AND channel_id = ? AND event_id = ?`,
+      )
+      .run(input.teamId, input.channelId, input.eventId)
+  }
+
+  async readConversation(q: ConversationQuery): Promise<InputCandidate[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM (
+           SELECT ${COLS} FROM inputs
+           WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+             ${q.excludeRevoked ? 'AND revoked_at IS NULL' : ''}
+             ${q.deliveredOnly ? "AND state IN ('consumed', 'completed')" : ''}
+             AND (? IS NULL OR id < COALESCE(
+               (SELECT id FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?), 9223372036854775807))
+           ORDER BY event_ts DESC, event_id DESC LIMIT ?)
+         ORDER BY event_ts, event_id`,
+      )
+      .all(
+        q.teamId,
+        q.channelId,
+        q.threadTs,
+        q.beforeEventId ?? null,
+        q.teamId,
+        q.channelId,
+        q.beforeEventId ?? null,
+        Math.max(0, q.limit),
+      ) as Row[]
+    return rows.map(toCandidate)
+  }
+
+  async count(): Promise<number> {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM inputs').get() as { n: number }).n
+  }
+}
+
+type PendingRow = {
+  id: number | null
+  state?: string | null
+  text: string | null
+  standalone: string
+  bot_user_id: string | null
+}
+
+const STANDALONE_MESSAGE = `input_id IS NULL AND channel_id = @channelId AND message_ts = @messageTs
+  AND (team_id IS NULL OR team_id = @teamId)
+  AND (@threadTs IS NULL OR thread_ts IS NULL OR thread_ts = @threadTs)
+  AND (@legacy OR author_id IS NULL OR author_id = @userId)`
+
+function messageKey(channelId: string, messageTs: string, change?: MessageKey) {
+  return {
+    channelId,
+    messageTs,
+    teamId: change?.teamId ?? null,
+    threadTs: change?.threadTs ?? null,
+    userId: change?.userId ?? null,
+    legacy: Number(change === undefined),
+  }
+}
+
+/** Durable SQLite-backed {@link PendingInputs}; order is the autoincrement `seq`. */
+export class SqlitePendingInputs implements PendingInputs {
+  constructor(private readonly db: Db) {
+    db.exec(QUEUED_PARTICIPANTS_SCHEMA)
+  }
+
+  async append(jobId: string, text: string, origin?: Origin, botUserId?: string): Promise<boolean> {
+    return this.db.transaction(() => {
+      const first = this.pendingRows(jobId).length === 0
+      this.enqueue(jobId, text, origin, botUserId)
+      return first
+    })()
+  }
+
+  private enqueue(jobId: string, text: string, origin?: Origin, botUserId?: string): void {
+    const botId = botUserId ?? null
+    if (origin && 'inputId' in origin) {
+      this.db
+        .prepare(
+          "INSERT INTO pending_inputs (job_id, text, input_id, bot_user_id) VALUES (?, '', ?, ?)",
+        )
+        .run(jobId, origin.inputId, botId)
+      return
+    }
+    this.appendMessage(jobId, text, origin ?? {}, botId)
+    this.recordParticipant(origin ?? {})
+  }
+
+  private appendMessage(jobId: string, text: string, origin: MessageOrigin, botId: string | null) {
+    this.db
+      .prepare(
+        `INSERT INTO pending_inputs (job_id, text, channel_id, message_ts, team_id, thread_ts, author_id, bot_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        jobId,
+        text,
+        origin.channelId ?? null,
+        origin.messageTs ?? null,
+        origin.teamId ?? null,
+        origin.threadTs ?? null,
+        origin.userId ?? null,
+        botId,
+      )
+  }
+
+  private recordParticipant({ teamId, channelId, threadTs, userId }: MessageOrigin) {
+    if (!teamId || !channelId || !threadTs || !userId) return
+    try {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO queued_participants
+          (team_id, channel_id, thread_ts, author_id) VALUES (?, ?, ?, ?)`,
+        )
+        .run(teamId, channelId, threadTs, userId)
+    } catch {
+      // Participant telemetry is optional. The queued input must survive its failure.
+    }
+  }
+
+  async takeNext(conversation: ThreadKey): Promise<InputCandidate | undefined> {
+    // Choose the head before checking its lease. A command in flight can still become text.
+    const row = this.db
+      .prepare<[string, string, string], Row>(
+        `UPDATE inputs SET state = 'leased' WHERE state = 'pending' AND id = (
+           SELECT i.id FROM pending_inputs p JOIN inputs i ON i.id = p.input_id
+           WHERE i.team_id = ? AND i.channel_id = ? AND i.thread_ts = ?
+             AND i.state IN ('pending', 'leased') AND i.revoked_at IS NULL AND i.consumed_at IS NULL
+           ORDER BY p.seq LIMIT 1
+         ) RETURNING *`,
+      )
+      .get(conversation.teamId, conversation.channelId, conversation.threadTs)
+    return row && toCandidate(row)
+  }
+
+  async release(input: InputKey): Promise<boolean> {
+    const result = this.db
+      .prepare(
+        `UPDATE inputs SET state = 'pending' WHERE team_id = ? AND channel_id = ? AND event_id = ?
+         AND state = 'leased' AND revoked_at IS NULL AND consumed_at IS NULL`,
+      )
+      .run(input.teamId, input.channelId, input.eventId)
+    return result.changes === 1
+  }
+
+  async edit(
+    channelId: string,
+    messageTs: string,
+    text: string,
+    change?: MessageKey,
+  ): Promise<'replaced' | 'unknown'> {
+    const editedTs = change?.editedTs
+    const key = messageKey(channelId, messageTs, change)
+    // An unthreaded edit targets the root. A deletion can omit the root entirely.
+    if (change) key.threadTs ??= messageTs
+    return this.db.transaction((): 'replaced' | 'unknown' => {
+      const row = this.db
+        .prepare(`SELECT seq, edited_ts FROM pending_inputs WHERE ${STANDALONE_MESSAGE}`)
+        .get(key) as { seq: number; edited_ts: string | null } | undefined
+      if (!row || !newerEdit(row.edited_ts, editedTs)) return 'unknown'
+      this.db
+        .prepare(
+          `UPDATE pending_inputs SET prior_text = text, text = ?, edited_ts = ?,
+           bot_user_id = COALESCE(?, bot_user_id) WHERE seq = ?`,
+        )
+        .run(text, editedTs ?? null, change?.botUserId ?? null, row.seq)
+      return 'replaced'
+    })()
+  }
+  async remove(
+    channelId: string,
+    messageTs: string,
+    change?: MessageKey,
+  ): Promise<'removed' | 'unknown'> {
+    const r = this.db
+      .prepare(`DELETE FROM pending_inputs WHERE ${STANDALONE_MESSAGE}`)
+      .run(messageKey(channelId, messageTs, change))
+    return r.changes > 0 ? 'removed' : 'unknown'
+  }
+
+  private pendingRows(jobId: string) {
+    const rows = this.db
+      .prepare<[string], PendingRow>(
+        `SELECT i.*, p.text AS standalone, p.bot_user_id FROM pending_inputs p
+         LEFT JOIN inputs i ON i.id = p.input_id WHERE p.job_id = ?
+         AND i.revoked_at IS NULL AND i.consumed_at IS NULL ORDER BY p.seq`,
+      )
+      .all(jobId)
+    return rows.filter(r => r.state !== 'leased')
+  }
+
+  async listPending(jobId: string): Promise<string[]> {
+    return this.pendingRows(jobId).map(r => r.text ?? r.standalone)
+  }
+
+  async countPending(jobId: string, previousId?: string): Promise<number> {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM pending_inputs WHERE job_id IN (?, ?)')
+      .get(jobId, previousId ?? jobId) as { n: number }
+    return row.n
+  }
+
+  async clearPending(jobId: string): Promise<void> {
+    this.db.prepare('DELETE FROM pending_inputs WHERE job_id = ?').run(jobId)
+  }
+
+  async takePending(jobId: string, prepare: PrepareInput = text => text): Promise<string[]> {
+    return this.db.transaction(() => {
+      const texts = this.pendingRows(jobId).flatMap(row => {
+        const text = prepare(row.text ?? row.standalone, row.bot_user_id ?? undefined)
+        if (text === undefined) {
+          if (row.id !== null) {
+            this.db.prepare("DELETE FROM inputs WHERE id = ? AND state = 'pending'").run(row.id)
+          }
+          return []
+        }
+        if (row.id === null) return [text]
+        const result = this.db
+          .prepare(
+            `UPDATE inputs SET state = 'consumed', consumed_at = datetime('now')
+             WHERE id = ? AND state = 'pending' AND revoked_at IS NULL AND consumed_at IS NULL`,
+          )
+          .run(row.id)
+        return result.changes ? [text] : []
+      })
+      // An in-flight lease still needs its queue link if dispatch fails.
+      this.db
+        .prepare(
+          `DELETE FROM pending_inputs WHERE job_id = ? AND NOT EXISTS (
+             SELECT 1 FROM inputs WHERE id = pending_inputs.input_id
+               AND consumed_at IS NULL AND revoked_at IS NULL
+           )`,
+        )
+        .run(jobId)
+      return texts
+    })()
+  }
+  async forDelivery(jobId: string, previousId?: string): Promise<DeliveryRow[]> {
+    // Older runs used the provider session ID. Keep their place in the same FIFO.
+    if (previousId && previousId !== jobId) {
+      this.db
+        .prepare('UPDATE pending_inputs SET job_id = ? WHERE job_id = ?')
+        .run(jobId, previousId)
+    }
+    this.dropAccepted(jobId)
+    const rows = this.db
+      .prepare(
+        `SELECT p.seq, p.text FROM pending_inputs p
+         WHERE p.job_id = ? ORDER BY p.seq`,
+      )
+      .all(jobId) as { seq: number; text: string }[]
+    const run = (sql: string, seq: number) => this.db.prepare(sql).run(seq)
+    return rows.map(({ seq, text }) => ({
+      id: seq,
+      text,
+      inDoubt: async () => {
+        const row = this.db.prepare('SELECT state FROM pending_deliveries WHERE seq = ?').get(seq)
+        return (row as { state: string } | undefined)?.state === 'sending'
+      },
+      begin: async () => {
+        run("INSERT OR REPLACE INTO pending_deliveries (seq, state) VALUES (?, 'sending')", seq)
+      },
+      release: async () => {
+        run('DELETE FROM pending_deliveries WHERE seq = ?', seq)
+      },
+      accept: async () => {
+        run("UPDATE pending_deliveries SET state = 'accepted' WHERE seq = ?", seq)
+      },
+      acknowledge: async () => {
+        this.db.transaction(() => {
+          run('DELETE FROM pending_inputs WHERE seq = ?', seq)
+          run('DELETE FROM pending_deliveries WHERE seq = ?', seq)
+        })()
+      },
+    }))
+  }
+
+  /** Rows the provider accepted whose deletion failed are done: never resend them. */
+  private dropAccepted(jobId: string): void {
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `DELETE FROM pending_inputs WHERE job_id = ? AND seq IN
+           (SELECT seq FROM pending_deliveries WHERE state = 'accepted')`,
+        )
+        .run(jobId)
+      this.db
+        .prepare('DELETE FROM pending_deliveries WHERE seq NOT IN (SELECT seq FROM pending_inputs)')
+        .run()
+    })()
+  }
+}
+
+export const ALLOWLIST_MIGRATION = `CREATE TABLE IF NOT EXISTS allowlist (
+   channel_id TEXT NOT NULL,
+   slack_user_id TEXT NOT NULL,
+   is_allowed INTEGER NOT NULL DEFAULT 0 CHECK (is_allowed IN (0, 1)),
+   is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
+   PRIMARY KEY (channel_id, slack_user_id),
+   CHECK (is_allowed OR is_admin)
+ );
+ CREATE TABLE IF NOT EXISTS allowlist_seeds (channel_id TEXT PRIMARY KEY NOT NULL)`
+
+export function runAllowlistMigration(db: Db): void {
+  db.exec(ALLOWLIST_MIGRATION)
+}
+
+export class SqliteAllowlistStore implements AllowlistStore {
+  constructor(private readonly db: Db) {}
+
+  /** Keep the seed marker even when an admin revokes every grant. */
+  async seedFromConfig({ channelId, allowlist, admins }: ChannelSeed): Promise<void> {
+    if (!allowlist.length && !admins.length) return
+    this.db.transaction(() => {
+      const marker = this.db
+        .prepare('INSERT INTO allowlist_seeds (channel_id) VALUES (?) ON CONFLICT DO NOTHING')
+        .run(channelId)
+      if (!marker.changes) return
+
+      const insert = this.db.prepare(
+        `INSERT INTO allowlist (channel_id, slack_user_id, is_allowed, is_admin)
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      )
+      const allowed = new Set(allowlist)
+      const adminIds = new Set(admins)
+      for (const id of new Set([...allowlist, ...admins])) {
+        insert.run(channelId, id, Number(allowed.has(id)), Number(adminIds.has(id)))
+      }
+    })()
+  }
+
+  async list(channelId: string): Promise<AllowlistEntry[]> {
+    const rows = this.db
+      .prepare(
+        'SELECT slack_user_id, is_admin FROM allowlist WHERE channel_id = ? ORDER BY slack_user_id',
+      )
+      .all(channelId) as { slack_user_id: string; is_admin: number }[]
+    return rows.map(row => ({ slackUserId: row.slack_user_id, isAdmin: row.is_admin === 1 }))
+  }
+
+  async add(channelId: string, slackUserId: string, grant: AllowlistGrant): Promise<void> {
+    this.grant(channelId, slackUserId, grant)
+  }
+
+  private grant(channelId: string, slackUserId: string, grant: AllowlistGrant): void {
+    const column = grant === 'admin' ? 'is_admin' : 'is_allowed'
+    this.db
+      .prepare(
+        `INSERT INTO allowlist (channel_id, slack_user_id, ${column}) VALUES (?, ?, 1)
+         ON CONFLICT(channel_id, slack_user_id) DO UPDATE SET ${column} = 1`,
+      )
+      .run(channelId, slackUserId)
+  }
+
+  async remove(channelId: string, slackUserId: string, grant: AllowlistGrant): Promise<void> {
+    this.revoke(channelId, slackUserId, grant)
+  }
+
+  private revoke(channelId: string, slackUserId: string, grant: AllowlistGrant): void {
+    const column = grant === 'admin' ? 'is_admin' : 'is_allowed'
+    const other = grant === 'admin' ? 'is_allowed' : 'is_admin'
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `DELETE FROM allowlist WHERE channel_id = ? AND slack_user_id = ? AND ${other} = 0`,
+        )
+        .run(channelId, slackUserId)
+      this.db
+        .prepare(`UPDATE allowlist SET ${column} = 0 WHERE channel_id = ? AND slack_user_id = ?`)
+        .run(channelId, slackUserId)
+    })()
+  }
+
+  private lookup(channelId: string, slackUserId: string) {
+    return this.db
+      .prepare('SELECT is_admin FROM allowlist WHERE channel_id = ? AND slack_user_id = ?')
+      .get(channelId, slackUserId) as { is_admin: number } | undefined
+  }
+
+  async isAllowed(channelId: string, slackUserId: string): Promise<boolean> {
+    return this.lookup(channelId, slackUserId) !== undefined
+  }
+
+  async isAdmin(channelId: string, slackUserId: string): Promise<boolean> {
+    return this.lookup(channelId, slackUserId)?.is_admin === 1
+  }
+
+  /** Operator-level check for commands not scoped to a channel (e.g. `agent op`). */
+  async isAdminAnywhere(slackUserId: string): Promise<boolean> {
+    return (
+      this.db
+        .prepare('SELECT 1 FROM allowlist WHERE slack_user_id = ? AND is_admin = 1 LIMIT 1')
+        .get(slackUserId) !== undefined
+    )
+  }
+
+  /** The caller authenticates the operator. Check their current role in the write transaction. */
+  async manageGrant(change: GrantChange): Promise<'applied' | 'admin-required'> {
+    const { channelId, operatorId, targetId, action, grant } = change
+    return this.db
+      .transaction((): 'applied' | 'admin-required' => {
+        if (this.lookup(channelId, operatorId)?.is_admin !== 1) return 'admin-required'
+        if (action === 'add') this.grant(channelId, targetId, grant)
+        else this.revoke(channelId, targetId, grant)
+        return 'applied'
+      })
+      .immediate()
+  }
+}
+
+interface QuestionRow {
+  id: number
+  team_id: string
+  channel_id: string
+  thread_ts: string
+  job_id: string
+  action: string
+  prompt: string
+  options: string
+  allowed_answerers: string
+  expires_at: number
+  status: 'open' | 'closed'
+  chosen_option: string | null
+  message_ts: string | null
+}
+
+function toQuestion(r: QuestionRow): Question {
+  return {
+    id: r.id,
+    teamId: r.team_id,
+    channelId: r.channel_id,
+    threadTs: r.thread_ts,
+    jobId: r.job_id,
+    action: r.action,
+    prompt: r.prompt,
+    options: JSON.parse(r.options) as string[],
+    allowedAnswerers: JSON.parse(r.allowed_answerers) as string[],
+    expiresAt: r.expires_at,
+    status: r.status,
+    ...(r.chosen_option !== null ? { chosenOption: r.chosen_option } : {}),
+    ...(r.message_ts !== null ? { messageTs: r.message_ts } : {}),
+  }
+}
+
+/** Persistent questions: every resolution reads the store, never in-memory state. */
+export class SqliteQuestions implements QuestionStore {
+  constructor(
+    private readonly db: Db,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async raise(input: RaiseQuestion): Promise<Question> {
+    return this.insert(input)
+  }
+
+  async raiseIfNoneOpen(input: RaiseQuestion): Promise<{ question: Question; created: boolean }> {
+    return this.db
+      .transaction(() => {
+        const open = this.openRow(input.teamId, input.channelId, input.threadTs, input.action)
+        return open
+          ? { question: open, created: false }
+          : { question: this.insert(input), created: true }
+      })
+      .immediate()
+  }
+
+  private insert(input: RaiseQuestion): Question {
+    const { lastInsertRowid } = this.db
+      .prepare(
+        `INSERT INTO questions (team_id, channel_id, thread_ts, job_id, action, prompt, options,
+           allowed_answerers, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.teamId,
+        input.channelId,
+        input.threadTs,
+        input.jobId,
+        input.action,
+        input.prompt,
+        JSON.stringify(input.options),
+        JSON.stringify(input.requesterId ? [input.requesterId] : []),
+        input.expiresAt,
+      )
+    return this.row(Number(lastInsertRowid)) as Question
+  }
+
+  async find(id: number): Promise<Question | undefined> {
+    return this.row(id)
+  }
+
+  private row(id: number): Question | undefined {
+    const row = this.db.prepare('SELECT * FROM questions WHERE id = ?').get(id) as
+      | QuestionRow
+      | undefined
+    return row && toQuestion(row)
+  }
+
+  /** The thread's still-answerable question for an action, if any. */
+  async findOpen(
+    teamId: string,
+    channelId: string,
+    threadTs: string,
+    action: string,
+  ): Promise<Question | undefined> {
+    return this.openRow(teamId, channelId, threadTs, action)
+  }
+
+  private openRow(
+    teamId: string,
+    channelId: string,
+    threadTs: string,
+    action: string,
+  ): Question | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM questions WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND action = ?
+           AND status = 'open' AND expires_at > ? ORDER BY id DESC LIMIT 1`,
+      )
+      .get(teamId, channelId, threadTs, action, this.now()) as QuestionRow | undefined
+    return row && toQuestion(row)
+  }
+
+  /** Withdraw a question nobody can answer (its message never posted). */
+  async close(id: number): Promise<void> {
+    this.db.prepare("UPDATE questions SET status = 'closed' WHERE id = ?").run(id)
+  }
+
+  async setMessageTs(id: number, messageTs: string): Promise<void> {
+    this.db.prepare('UPDATE questions SET message_ts = ? WHERE id = ?').run(messageTs, id)
+  }
+
+  /**
+   * Authorize, then close atomically (only while open and unexpired) or record a contribution.
+   * Refused and expired clicks leave no trace; a retried click is a no-op.
+   */
+  async answer(id: number, click: Click, admins: readonly string[]): Promise<AnswerOutcome> {
+    return this.db.transaction((): AnswerOutcome => {
+      const q = this.row(id)
+      if (!q || !q.options.includes(click.option)) return { kind: 'unknown' }
+      if (!isAllowedAnswerer(q, click.actorId, admins)) return { kind: 'refused' }
+      const seen = this.db
+        .prepare('SELECT 1 FROM question_answers WHERE question_id = ? AND action_key = ?')
+        .get(id, click.actionKey)
+      if (seen) return { kind: 'duplicate' }
+      const won =
+        this.db
+          .prepare(
+            `UPDATE questions SET status = 'closed', chosen_option = ?, closed_by = ?
+             WHERE id = ? AND status = 'open' AND expires_at > ?`,
+          )
+          .run(click.option, click.actorId, id, this.now()).changes === 1
+      if (!won && q.status === 'open') return { kind: 'expired' }
+      this.db
+        .prepare(
+          `INSERT INTO question_answers (question_id, actor_id, option, action_key, closing)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(id, click.actorId, click.option, click.actionKey, won ? 1 : 0)
+      const question = this.row(id) as Question
+      return won ? { kind: 'closed', question } : { kind: 'contribution', question }
+    })()
+  }
+}
+
+/** Owns its own table; applied idempotently so `:memory:` tests match production. */
+export const PUBLISH_LEDGER_MIGRATION = `CREATE TABLE IF NOT EXISTS published_results (
+   run_id TEXT PRIMARY KEY,
+   published_at TEXT NOT NULL DEFAULT (datetime('now'))
+ )`
+
+/** Apply the ledger schema to an open database. */
+export function runPublishLedgerMigration(db: Db): void {
+  db.exec(PUBLISH_LEDGER_MIGRATION)
+  db.exec(QUEUED_PARTICIPANTS_SCHEMA)
+  db.exec(`CREATE TABLE IF NOT EXISTS pending_refinements (
+    run_id TEXT PRIMARY KEY, team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
+    last_input INTEGER NOT NULL, last_queued INTEGER NOT NULL)`)
+  db.exec(`CREATE TABLE IF NOT EXISTS collaborative_refinements (
+    team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
+    PRIMARY KEY (team_id, channel_id, thread_ts))`)
+}
+
+function readCollaborativeRefinements(db: Db): number {
+  if (!tableColumns(db, 'collaborative_refinements').length) return 0
+  return db.prepare('SELECT COUNT(*) FROM collaborative_refinements').pluck().get() as number
+}
+
+/** SQLite-backed post-once ledger. */
+export class SqlitePublishLedger implements PublishLedger {
+  constructor(private readonly db: Db) {}
+
+  async has(runId: string): Promise<boolean> {
+    const row = this.db
+      .prepare(`SELECT 1 AS present FROM published_results WHERE run_id = ?`)
+      .get(runId) as { present: number } | undefined
+    return row !== undefined
+  }
+
+  async record(runId: string, refinement?: ThreadKey): Promise<void> {
+    // The channel already accepted this post. Commit its receipt before any metric query.
+    const row = this.db
+      .prepare('INSERT OR IGNORE INTO published_results (run_id) VALUES (?)')
+      .run(runId)
+    if (!row.changes || !refinement) return
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO pending_refinements
+        (run_id, team_id, channel_id, thread_ts, last_input, last_queued)
+        VALUES (@runId, @teamId, @channelId, @threadTs,
+          (SELECT coalesce(max(id), 0) FROM inputs),
+          (SELECT coalesce(max(rowid), 0) FROM queued_participants))`,
+        )
+        .run({ runId, ...refinement })
+    } catch {
+      // No safe participant boundary to replay. The publication still stands.
+      return
+    }
+    await this.retryMeasurement(runId)
+  }
+
+  async retryMeasurement(runId: string): Promise<void> {
+    try {
+      this.db.transaction(() => {
+        this.db
+          .prepare(
+            `INSERT OR IGNORE INTO collaborative_refinements (team_id, channel_id, thread_ts)
+          SELECT p.team_id, p.channel_id, p.thread_ts FROM pending_refinements p
+          WHERE p.run_id = ? AND (
+            SELECT COUNT(*) FROM (
+              SELECT author_id FROM inputs
+                WHERE team_id = p.team_id AND channel_id = p.channel_id AND thread_ts = p.thread_ts
+                  AND id <= p.last_input AND author_id <> ''
+              UNION SELECT author_id FROM queued_participants
+                WHERE team_id = p.team_id AND channel_id = p.channel_id AND thread_ts = p.thread_ts
+                  AND rowid <= p.last_queued AND author_id <> ''
+            )
+          ) > 1`,
+          )
+          .run(runId)
+        this.db.prepare('DELETE FROM pending_refinements WHERE run_id = ?').run(runId)
+      })()
+    } catch {
+      // Leave the snapshot pending for redelivery after the metric store recovers.
+    }
+  }
+}
+
+/** Queue depth: inputs registered but not yet processed. Read-only. */
+function readQueueDepth(db: Db): Readable<number> {
+  return readIfPresent(db, 'inputs', ['processed'], () => {
+    const row = db.prepare('SELECT COUNT(*) AS n FROM inputs WHERE processed = 0').get() as {
+      n: number
+    }
+    return row.n
+  })
+}
+
+/** Read-only collaboration reads; never migrates (safe on a read-only handle). */
+export function collaborationReads(db: Db): CollaborationReads {
+  return {
+    queueDepth: async () => readQueueDepth(db),
+    collaborativeRefinements: async () => readCollaborativeRefinements(db),
+  }
+}
+
+/** The collaboration ports over one database, with their tables applied. */
+export function collaborationStore(db: Db): CollaborationStore {
+  runAllowlistMigration(db)
+  runPublishLedgerMigration(db)
+  return {
+    inputs: new SqliteInputStore(db),
+    pendingInputs: new SqlitePendingInputs(db),
+    allowlist: new SqliteAllowlistStore(db),
+    questions: new SqliteQuestions(db),
+    publishLedger: new SqlitePublishLedger(db),
+    reads: collaborationReads(db),
+  }
+}

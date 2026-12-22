@@ -1,8 +1,8 @@
 import type { WriteConnector } from '@learnn/connectors'
 import { executeOperation } from '@learnn/execution'
 import { appendAudit, getOperation } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
 import type { CommandResult } from '../check.js'
+import type { IntegrityStore } from '@learnn/shared'
 
 const unsafeRetryMessage = (id: number) =>
   `operation ${id} cannot be retried safely (no proof the write is absent); retry could duplicate it. Use: agent op ${id} link <external-ref>`
@@ -22,15 +22,15 @@ function failureOf(id: number, error: unknown): [action: string, output: string]
  * `link` instead.
  */
 export async function retryOperation(
-  db: Db,
+  store: IntegrityStore,
   connector: WriteConnector | undefined,
   req: { id: number; operatorId: string },
 ): Promise<CommandResult> {
   const { id, operatorId } = req
-  const op = getOperation(db, id)
+  const op = await getOperation(store, id)
   if (!op) return { code: 1, output: `operation ${id} not found` }
-  const reject = (action: string, output: string): CommandResult => {
-    appendAudit(db, { operationId: id, actor: operatorId, action, detail: op.state })
+  const reject = async (action: string, output: string): Promise<CommandResult> => {
+    await appendAudit(store, { operationId: id, actor: operatorId, action, detail: op.state })
     return { code: 1, output }
   }
   if (op.state !== 'failed' && op.state !== 'uncertain')
@@ -40,11 +40,11 @@ export async function retryOperation(
     return reject('retry-rejected', unsafeRetryMessage(id))
   let outcome: string
   try {
-    outcome = (await executeOperation({ db, connector }, id)).state
+    outcome = (await executeOperation({ integrity: store, connector }, id)).state
   } catch (error) {
     const [action, output] = failureOf(id, error)
     return reject(action, output)
   }
-  appendAudit(db, { operationId: id, actor: operatorId, action: 'retry', detail: outcome })
+  await appendAudit(store, { operationId: id, actor: operatorId, action: 'retry', detail: outcome })
   return { code: outcome === 'succeeded' ? 0 : 1, output: `operation ${id} retried: ${outcome}` }
 }

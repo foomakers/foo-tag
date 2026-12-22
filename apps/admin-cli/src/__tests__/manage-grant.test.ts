@@ -2,15 +2,10 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import {
-  authorize,
-  isAdmin,
-  runAllowlistMigration,
-  SqliteAllowlistStore,
-} from '@learnn/collaboration'
-import { openDb } from '@learnn/shared'
+import { authorize, isAdmin } from '@learnn/collaboration'
 import { run } from '../index.js'
 import type { Fetch } from '../probes.js'
+import { openDb, runAllowlistMigration, SqliteAllowlistStore } from '@learnn/storage-sqlite'
 
 const user = { ok: true, team_id: 'T1', user_id: 'U1' }
 const bot = { ok: true, team_id: 'T1', user_id: 'U9', bot_id: 'B9' }
@@ -32,7 +27,7 @@ function slack(operator: unknown = user, app: unknown = bot): Fetch {
   }
 }
 
-function setup(fetch = slack()) {
+async function setup(fetch = slack()) {
   const dir = mkdtempSync(join(tmpdir(), 'agent-grants-'))
   const path = join(dir, 'service.db')
   const db = openDb(path)
@@ -42,8 +37,8 @@ function setup(fetch = slack()) {
   })
   runAllowlistMigration(db)
   const store = new SqliteAllowlistStore(db)
-  store.add('C1', 'U1', 'admin')
-  store.add('C1', 'U2', 'allowlist')
+  await store.add('C1', 'U1', 'admin')
+  await store.add('C1', 'U2', 'allowlist')
   const env: NodeJS.ProcessEnv = {
     DB_PATH: path,
     SLACK_USER_TOKEN: 'xoxp-secret',
@@ -56,46 +51,46 @@ async function expectDenied({ store, deps }: ReturnType<typeof setup>) {
   const result = await run(add, deps)
   expect(result.code).toBe(1)
   expect(result.output).not.toContain('secret')
-  expect(authorize(store, 'C1', 'U3')).toBe(false)
+  expect(await authorize(store, 'C1', 'U3')).toBe(false)
 }
 
 describe('agent channel grants', () => {
   it.each(['allowlist', 'admin'])('applies %s changes to the running service', async grant => {
-    const { store, deps } = setup()
-    expect(authorize(store, 'C1', 'W3')).toBe(false)
+    const { store, deps } = await setup()
+    expect(await authorize(store, 'C1', 'W3')).toBe(false)
 
     const added = await run([grant, 'add', 'C1', 'W3'], deps)
     expect(added.code).toBe(0)
     expect(added.output).not.toContain('secret')
-    expect(authorize(store, 'C1', 'W3')).toBe(true)
-    expect(isAdmin(store, 'C1', 'W3')).toBe(grant === 'admin')
-    expect(authorize(store, 'C2', 'W3')).toBe(false)
+    expect(await authorize(store, 'C1', 'W3')).toBe(true)
+    expect(await isAdmin(store, 'C1', 'W3')).toBe(grant === 'admin')
+    expect(await authorize(store, 'C2', 'W3')).toBe(false)
 
     const removed = await run([grant, 'remove', 'C1', 'W3'], deps)
     expect(removed.code).toBe(0)
     expect(removed.output).not.toContain('secret')
-    expect(authorize(store, 'C1', 'W3')).toBe(false)
+    expect(await authorize(store, 'C1', 'W3')).toBe(false)
   })
 
   it('refuses a member claiming the admin identity without changing ordinary access', async () => {
-    const { store, deps } = setup(slack({ ...user, user_id: 'U2', user: 'U1' }))
+    const { store, deps } = await setup(slack({ ...user, user_id: 'U2', user: 'U1' }))
     deps.env['SLACK_USER_ID'] = 'U1'
     deps.env['LEARNN_TAG_ADMINS'] = 'U2'
-    const before = store.list('C1')
+    const before = await store.list('C1')
     const result = await run(['admin', 'remove', 'C1', 'U1'], deps)
     expect(result.code).toBe(1)
     expect(result.output).toMatch(/admin/i)
     expect(result.output).not.toContain('secret')
-    expect(store.list('C1')).toEqual(before)
-    expect(authorize(store, 'C1', 'U2')).toBe(true)
+    expect(await store.list('C1')).toEqual(before)
+    expect(await authorize(store, 'C1', 'U2')).toBe(true)
   })
 
   it('refuses an admin of another channel', async () => {
-    const { store, deps } = setup()
+    const { store, deps } = await setup()
     const result = await run(['allowlist', 'add', 'C2', 'U3'], deps)
     expect(result.code).toBe(1)
     expect(result.output).toMatch(/admin/i)
-    expect(store.list('C2')).toEqual([])
+    expect(await store.list('C2')).toEqual([])
   })
 
   it.each([
@@ -107,26 +102,26 @@ describe('agent channel grants', () => {
     ['missing workspace', { ...user, team_id: '' }, { ...bot, team_id: '' }],
     ['rejected bot token', user, { ...bot, ok: false, error: 'xoxb-secret' }],
   ] as const)('fails closed on %s', async (_, operator, app) => {
-    const ctx = setup(slack(operator, app))
-    ctx.store.add('C1', 'alice', 'admin')
+    const ctx = await setup(slack(operator, app))
+    await ctx.store.add('C1', 'alice', 'admin')
     await expectDenied(ctx)
   })
 
   it('does not echo credentials from a failed request', async () => {
-    const ctx = setup(async () => {
+    const ctx = await setup(async () => {
       throw new Error('failed with xoxp-secret')
     })
     await expectDenied(ctx)
   })
 
   it.each(['SLACK_USER_TOKEN', 'SLACK_BOT_TOKEN', 'DB_PATH'])('requires %s', async key => {
-    const ctx = setup()
+    const ctx = await setup()
     delete ctx.deps.env[key]
     await expectDenied(ctx)
   })
 
   it('does not create a missing database', async () => {
-    const ctx = setup()
+    const ctx = await setup()
     const path = join(ctx.dir, 'absent.db')
     ctx.deps.env['DB_PATH'] = path
     await expectDenied(ctx)
@@ -140,11 +135,11 @@ describe('agent channel grants', () => {
     ['allowlist', 'grant', 'C1', 'U3'],
     [...add, 'U1'],
   ])('rejects malformed arguments for %s %s %s %s', async (...args) => {
-    const { store, deps } = setup()
-    const before = store.list('C1')
+    const { store, deps } = await setup()
+    const before = await store.list('C1')
     const result = await run(args, deps)
     expect(result.code).toBe(2)
     expect(result.output).toContain('usage: agent')
-    expect(store.list('C1')).toEqual(before)
+    expect(await store.list('C1')).toEqual(before)
   })
 })

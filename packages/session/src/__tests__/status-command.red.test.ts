@@ -1,13 +1,12 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
@@ -46,7 +45,10 @@ describe('status command (r0-1, r0-2)', () => {
 
   it('r1-g1-w2: a fresh thread whose only input is status reports zero pending (r0-2)', async () => {
     const { deps, publisher } = productionShapedDeps()
-    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
+    deps.commands = {
+      skills: { runnable: [], errors: [] },
+      admission: await testAdmission(publisher),
+    }
     await handleMention(deps, makeChannelMessage({ ts: '900.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
@@ -60,7 +62,10 @@ describe('status command (r0-1, r0-2)', () => {
 
   it('r1-g1-c1: with commands wired, skills still replies with the none-available notice', async () => {
     const { deps, publisher } = productionShapedDeps()
-    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
+    deps.commands = {
+      skills: { runnable: [], errors: [] },
+      admission: await testAdmission(publisher),
+    }
     await handleMention(deps, makeChannelMessage({ ts: '902.1', text: 'skills' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('No runnable skills')
@@ -68,8 +73,11 @@ describe('status command (r0-1, r0-2)', () => {
 
   it('r1-g1-w5: commands wired, status in a thread with one other pending input counts only the other (r0-2)', async () => {
     const { deps, publisher } = productionShapedDeps()
-    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
-    deps.inputs.register({
+    deps.commands = {
+      skills: { runnable: [], errors: [] },
+      admission: await testAdmission(publisher),
+    }
+    await deps.inputs.register({
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       eventId: 'EvOther',
@@ -86,7 +94,7 @@ describe('status command (r0-1, r0-2)', () => {
 
   it('r1-g1-w6: production-shaped, status in a thread with one other pending input counts only the other (r0-1+r0-2)', async () => {
     const { deps, publisher } = productionShapedDeps()
-    deps.inputs.register({
+    await deps.inputs.register({
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       eventId: 'EvOther',

@@ -33,7 +33,9 @@ export type { RunIssuer } from './sandbox-run.js'
 export interface SandboxConversationDeps {
   /** The configured sandbox provider (e.g. `managed-agents`). */
   readonly provider: SandboxProvider | ((channelId: string) => SandboxProvider)
-  readonly checkBudget?: (provider: SandboxProvider) => BudgetBlock | undefined
+  readonly checkBudget?: (
+    provider: SandboxProvider,
+  ) => BudgetBlock | undefined | Promise<BudgetBlock | undefined>
   readonly publishCompleted?: (
     result: SandboxResult,
     target: ProgressTarget,
@@ -241,7 +243,7 @@ export async function openSandboxConversation(
   } catch (error) {
     return openFailed(error)
   }
-  const block = deps.checkBudget?.(provider)
+  const block = await deps.checkBudget?.(provider)
   if (block) return notify(presentBudgetBlock(block))
   const opening = { deps: { ...deps, provider }, request, progress, target }
   try {

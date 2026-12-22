@@ -66,7 +66,6 @@ export {
   parseDeclaredTracker,
   type DeclaredTracker,
 } from './tracker-declaration.js'
-export { ChannelTrackerStore } from './state/channel-tracker.js'
 export { connectorFor, type TrackerConnector } from './tracker-connector.js'
 export {
   LINEAR_READ_OPERATIONS,

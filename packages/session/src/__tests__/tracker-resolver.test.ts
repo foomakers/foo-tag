@@ -21,35 +21,35 @@ function deps(declared: DeclaredTracker, memory?: TrackerId) {
 }
 
 describe('resolveTracker', () => {
-  it('declared wins, no question', () => {
+  it('declared wins, no question', async () => {
     const x = deps('github')
-    expect(resolveTracker(x.d, ctx)).toEqual({ kind: 'declared', tracker: 'github' })
+    expect(await resolveTracker(x.d, ctx)).toEqual({ kind: 'declared', tracker: 'github' })
     expect(x.asked()).toBe(0)
   })
-  it('declaration wins over a stale remembered answer', () => {
-    expect(resolveTracker(deps('github', 'linear').d, ctx)).toEqual({
+  it('declaration wins over a stale remembered answer', async () => {
+    expect(await resolveTracker(deps('github', 'linear').d, ctx)).toEqual({
       kind: 'declared',
       tracker: 'github',
     })
   })
-  it('undeclared + unanswered → ask and hold', () => {
+  it('undeclared + unanswered → ask and hold', async () => {
     const x = deps('none')
-    expect(resolveTracker(x.d, ctx)).toEqual({ kind: 'ask' })
+    expect(await resolveTracker(x.d, ctx)).toEqual({ kind: 'ask' })
     expect(x.asked()).toBe(1)
   })
-  it('answer is remembered and reused with no new question', () => {
+  it('answer is remembered and reused with no new question', async () => {
     const x = deps('none')
-    resolveTracker(x.d, ctx)
-    rememberTracker(x.d, ctx, 'linear')
-    expect(resolveTracker(x.d, ctx)).toEqual({ kind: 'remembered', tracker: 'linear' })
+    await resolveTracker(x.d, ctx)
+    await rememberTracker(x.d, ctx, 'linear')
+    expect(await resolveTracker(x.d, ctx)).toEqual({ kind: 'remembered', tracker: 'linear' })
     expect(x.asked()).toBe(1)
   })
-  it('unreadable falls through to the question, never a guess', () => {
+  it('unreadable falls through to the question, never a guess', async () => {
     const x = deps('unreadable')
-    expect(resolveTracker(x.d, ctx)).toEqual({ kind: 'ask' })
+    expect(await resolveTracker(x.d, ctx)).toEqual({ kind: 'ask' })
   })
-  it('unreadable still honours a remembered answer', () => {
-    expect(resolveTracker(deps('unreadable', 'github').d, ctx)).toEqual({
+  it('unreadable still honours a remembered answer', async () => {
+    expect(await resolveTracker(deps('unreadable', 'github').d, ctx)).toEqual({
       kind: 'remembered',
       tracker: 'github',
     })
@@ -57,7 +57,7 @@ describe('resolveTracker', () => {
 })
 
 describe('routeRefinement', () => {
-  it('declared trackers write, ask holds', () => {
+  it('declared trackers write, ask holds', async () => {
     expect(routeRefinement({ kind: 'declared', tracker: 'github' })).toEqual({
       kind: 'write',
       tracker: 'github',

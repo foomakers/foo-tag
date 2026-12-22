@@ -2,9 +2,9 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { run } from '../index.js'
 import type { Deps } from '../probes.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 type TestDb = ReturnType<typeof openDb>
 

@@ -1,15 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import {
   renderFinalResult,
   buildFinalResult,
   publishFinalResult,
-  SqlitePublishLedger,
-  runPublishLedgerMigration,
   type PublishInput,
   type ResultSaver,
 } from '@learnn/collaboration'
 import { BoltSlackResultPublisher, toMrkdwn } from '@learnn/slack'
+import { openTestDb, SqlitePublishLedger, runPublishLedgerMigration } from '@learnn/storage-sqlite'
 
 /**
  * These witnesses drive the REAL {@link BoltSlackResultPublisher} (not the test

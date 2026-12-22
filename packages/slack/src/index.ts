@@ -11,7 +11,6 @@ export {
   isNote,
   stripMention,
 } from './mention.js'
-export { type RawEventStore, type PersistResult, SqliteRawEventStore } from './event-log.js'
 export { toBlocks, toMrkdwn } from './publish.js'
 export { receiveEvent, receiveChange, type ReceiveDeps, type ReceiveChangeDeps } from './receive.js'
 export { createSlackApp, BoltSlackPublisher, type SlackTransportDeps } from './transport.js'

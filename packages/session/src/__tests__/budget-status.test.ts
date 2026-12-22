@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
+import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention } from '../pipeline.js'
@@ -16,11 +15,23 @@ describe('status shows budget (AC4)', () => {
   it('posts budget used and the active budget block through the status command', async () => {
     const db = openTestDb()
     const now = new Date('2026-03-10T10:00:00Z')
-    const budget = createBudget({ db, now: () => now })
-    setTariff(db, 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
-    setLimit(db, 'run', 2_000_000)
-    budget.record({ runId: 'r', jobId: 'j', model: 'm', inputTokens: 1_500_000, outputTokens: 0 })
-    budget.check({ runId: 'r', jobId: 'j', model: 'm', promptTokens: 600_000, maxOutputTokens: 0 })
+    const budget = createBudget({ store: sessionStore(db), now: () => now })
+    await setTariff(sessionStore(db), 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+    await setLimit(sessionStore(db), 'run', 2_000_000)
+    await budget.record({
+      runId: 'r',
+      jobId: 'j',
+      model: 'm',
+      inputTokens: 1_500_000,
+      outputTokens: 0,
+    })
+    await budget.check({
+      runId: 'r',
+      jobId: 'j',
+      model: 'm',
+      promptTokens: 600_000,
+      maxOutputTokens: 0,
+    })
     const publisher = new FakeConversationPublisher()
     await handleMention(
       {
@@ -31,7 +42,7 @@ describe('status shows budget (AC4)', () => {
         publisher,
         backlog: new FakeGitHubBacklogApi({ issues: [] }),
         logger: createLogger('silent'),
-        budget: () => budgetStatus(db, { runId: 'r', jobId: 'j', now }),
+        budget: () => budgetStatus(sessionStore(db), { runId: 'r', jobId: 'j', now }),
       },
       makeChannelMessage({ ts: '1.1', text: 'status' }),
     )

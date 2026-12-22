@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { openDb, UnsentRefusal, type ChannelChange, type ChannelMessage } from '@learnn/shared'
+import { UnsentRefusal, type ChannelChange, type ChannelMessage } from '@learnn/shared'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { createUpdateHandler } from '../receive.js'
-import { ThreadStore } from '../threads.js'
 import type { TgUpdate } from '../types.js'
 
 const mention: TgUpdate = {
@@ -21,7 +21,7 @@ function setup(process?: (m: ChannelMessage) => Promise<void>) {
   const acked: string[] = []
   const handle = createUpdateHandler({
     bot: { botUserId: '99', botName: 'bot' },
-    threads: new ThreadStore(openDb(':memory:')),
+    threads: openSqliteStorage().ports.telegram.threads,
     process: async (m, ack) => {
       messages.push(m)
       await ack()

@@ -29,8 +29,8 @@ export const memoryTool = {
 
 /** Durable post-once record, so a restart does not repost an identical proposal. */
 export interface ProposalLedger {
-  has(key: string): boolean
-  record(key: string): void
+  has(key: string): Promise<boolean>
+  record(key: string): Promise<void>
 }
 
 type Render = (
@@ -58,7 +58,7 @@ export class MemoryProposals {
       .update(JSON.stringify([channelId, threadTs, proposal.suggestion]))
       .digest('hex')
     const stored = `memory:${key}`
-    if (this.ledger?.has(stored)) return 'duplicate'
+    if (await this.ledger?.has(stored)) return 'duplicate'
     const existing = this.posts.get(key)
     if (existing) {
       await existing
@@ -73,7 +73,7 @@ export class MemoryProposals {
     this.posts.set(key, post)
     try {
       await post
-      this.ledger?.record(stored)
+      await this.ledger?.record(stored)
       return 'posted'
     } catch (error) {
       this.posts.delete(key)

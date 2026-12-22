@@ -1,13 +1,12 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { CONTEXT_LIMIT, handleMention, type MentionPipelineDeps } from '../pipeline.js'
@@ -59,7 +58,7 @@ describe('handleMention pipeline', () => {
       await handleMention(deps, event)
       expect(publisher.replies).toEqual([])
       expect(anthropic.prompts).toEqual([])
-      expect(deps.inputs.register({ ...event, threadTs: event.ts }).isNew).toBe(true)
+      expect((await deps.inputs.register({ ...event, threadTs: event.ts })).isNew).toBe(true)
     },
   )
 
@@ -96,7 +95,10 @@ describe('handleMention pipeline', () => {
   it('replies to a bare status mention deterministically, no model (AC-1)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'unused' })
     const { deps, publisher } = makeDeps(anthropic)
-    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
+    deps.commands = {
+      skills: { runnable: [], errors: [] },
+      admission: await testAdmission(publisher),
+    }
     await handleMention(deps, makeChannelMessage({ text: 'status' }))
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
     expect(anthropic.prompts).toEqual([])

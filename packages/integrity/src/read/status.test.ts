@@ -1,44 +1,47 @@
 import { describe, expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
-import { runIntegrityMigrations } from '../save/schema.js'
 import {
   readLastBackupAgeMs,
   readUncertainOperationList,
   readUncertainOperations,
 } from './status.js'
+import { openTestDb, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 describe('integrity read helpers', () => {
-  it('unavailable on an empty database', () => {
+  it('unavailable on an empty database', async () => {
     const db = openTestDb()
-    expect(readUncertainOperations(db)).toEqual({ available: false })
-    expect(readLastBackupAgeMs(db)).toEqual({ available: false })
+    const store = integrityStore(db)
+    expect(await readUncertainOperations(store)).toEqual({ available: false })
+    expect(await readLastBackupAgeMs(store)).toEqual({ available: false })
   })
-  it('counts uncertain operations', () => {
+  it('counts uncertain operations', async () => {
     const db = openTestDb()
+    const store = integrityStore(db)
     runIntegrityMigrations(db)
     db.exec(
       `INSERT INTO operations (run_id, type, status) VALUES ('r','a','uncertain'),('r','b','verified')`,
     )
-    expect(readUncertainOperations(db)).toEqual({ available: true, value: 1 })
+    expect(await readUncertainOperations(store)).toEqual({ available: true, value: 1 })
   })
-  it('backup age from the newest record; null when none', () => {
+  it('backup age from the newest record; null when none', async () => {
     const db = openTestDb()
+    const store = integrityStore(db)
     db.exec('CREATE TABLE backups (created_at TEXT NOT NULL)')
     const now = new Date('2026-01-01T01:00:00Z')
-    expect(readLastBackupAgeMs(db, now)).toEqual({ available: true, value: null })
+    expect(await readLastBackupAgeMs(store, now)).toEqual({ available: true, value: null })
     db.exec(`INSERT INTO backups VALUES ('2026-01-01 00:00:00'), ('2026-01-01 00:30:00')`)
-    expect(readLastBackupAgeMs(db, now)).toEqual({ available: true, value: 30 * 60000 })
+    expect(await readLastBackupAgeMs(store, now)).toEqual({ available: true, value: 30 * 60000 })
   })
 
-  it('lists uncertain operations oldest first with key presence', () => {
+  it('lists uncertain operations oldest first with key presence', async () => {
     const db = openTestDb()
-    expect(readUncertainOperationList(db)).toEqual({ available: false })
+    const store = integrityStore(db)
+    expect(await readUncertainOperationList(store)).toEqual({ available: false })
     runIntegrityMigrations(db)
-    expect(readUncertainOperationList(db)).toEqual({ available: true, value: [] })
+    expect(await readUncertainOperationList(store)).toEqual({ available: true, value: [] })
     db.exec(
       `INSERT INTO operations (run_id, type, status, idempotency_key) VALUES ('r','a','uncertain','k'),('r','b','verified',NULL),('r','c','uncertain',NULL)`,
     )
-    expect(readUncertainOperationList(db)).toEqual({
+    expect(await readUncertainOperationList(store)).toEqual({
       available: true,
       value: [
         { id: 1, type: 'a', keyed: true },

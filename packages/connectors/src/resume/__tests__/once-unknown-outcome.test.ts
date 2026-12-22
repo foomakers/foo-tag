@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 // source imports: never resolve through the git-ignored integrity dist build
-import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
 import { runOnce } from '../../../../integrity/src/save/once.js'
 import { ConnectorError } from '../../retry/classify.js'
-import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
-import { WorkQueue } from '../../queue/work-queue.js'
 import { submitWork, type ResumeDeps } from '../resume.js'
+import {
+  openTestDb,
+  runIntegrityMigrations,
+  integrityStore,
+  SqliteConnectorState,
+  SqliteWorkQueue,
+  runConnectorMigrations,
+} from '@learnn/storage-sqlite'
 
 const retry = { sleep: async () => {}, random: () => 0, now: () => 0 }
 const policy = { baseMs: 10, factor: 2, maxAttempts: 3, maxDelayMs: 100 }
@@ -16,10 +20,12 @@ function setup(write: (payload: string) => Promise<void>) {
   runIntegrityMigrations(db)
   runConnectorMigrations(db)
   const deps: ResumeDeps = {
-    state: new ConnectorStateStore(db),
-    queue: new WorkQueue(db),
+    state: new SqliteConnectorState(db),
+    queue: new SqliteWorkQueue(db),
     handler: async payload => {
-      const out = await runOnce(db, payload, { runId: 'r1', type: 'write' }, () => write(payload))
+      const out = await runOnce(integrityStore(db), payload, { runId: 'r1', type: 'write' }, () =>
+        write(payload),
+      )
       return out.executed ? undefined : out.reason === 'blocked' ? 'blocked' : undefined
     },
     notify: () => {},
@@ -42,7 +48,7 @@ describe('at-most-once across withRetry (r0-1)', () => {
     })
     await submitWork('github', 'k1', deps)
     expect(remote).toEqual(['k1'])
-    expect(deps.queue.blocked('github')).toBe(1)
+    expect(await deps.queue.blocked('github')).toBe(1)
   })
 
   it.each([502, 504])(
@@ -59,7 +65,7 @@ describe('at-most-once across withRetry (r0-1)', () => {
       })
       await submitWork('github', 'k1', deps)
       expect(remote).toEqual(['k1'])
-      expect(deps.queue.blocked('github')).toBe(1)
+      expect(await deps.queue.blocked('github')).toBe(1)
     },
   )
 })

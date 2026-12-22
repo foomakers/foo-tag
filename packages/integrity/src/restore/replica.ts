@@ -1,5 +1,5 @@
 import { existsSync, renameSync, rmSync } from 'node:fs'
-import { openDbReadOnly, type Readable } from '@learnn/shared'
+import { type Readable } from '@learnn/shared'
 import type { ReplicaPoint, ReplicaPort } from './port.js'
 
 /** Newest valid replication point; `undefined` when none is usable. */
@@ -31,21 +31,12 @@ export type RestoreOutcome =
 
 export interface RestoreDeps {
   readonly port: ReplicaPort
+  /** Throws unless the fetched file is a sound database (adapter-specific). */
+  readonly verifyDatabase: (path: string) => void
   readonly now?: () => number
 }
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
-
-function verifyDatabase(path: string): void {
-  const db = openDbReadOnly(path)
-  try {
-    const rows = db.pragma('integrity_check') as { integrity_check: string }[]
-    if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok')
-      throw new Error('integrity_check failed')
-  } finally {
-    db.close()
-  }
-}
 
 /**
  * Rebuild the database at `targetPath` (an empty host) from the newest replica point.
@@ -70,7 +61,7 @@ export async function restoreFromReplica(
     if (!point) return { restored: false, reason: 'no replica point available' }
     await deps.port.fetch(point, partial)
     try {
-      verifyDatabase(partial)
+      deps.verifyDatabase(partial)
     } catch (err) {
       throw new Error(`verification failed: ${message(err)}`)
     }

@@ -3,13 +3,14 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { buildCreateArgs, type DockerPiProviderDeps } from '@learnn/execution'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
-import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { startCommands } from '../skills.js'
+import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 const dockerDeps = vi.hoisted(() => [] as DockerPiProviderDeps[])
 vi.mock('@learnn/execution', async importOriginal => {
@@ -59,7 +60,8 @@ async function start() {
   try {
     const result = await startCommands({
       config,
-      db,
+      ports: sqlitePorts(db),
+      dataDir: dirname(db.name),
       publisher: new RecordingPublisher(),
       logger: recordingLogger().logger,
     })

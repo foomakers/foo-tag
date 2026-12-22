@@ -1,11 +1,5 @@
-import {
-  buildFinalResult,
-  publishFinalResult,
-  runPublishLedgerMigration,
-  SqlitePublishLedger,
-  type ConversationKey,
-} from '@learnn/collaboration'
-import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
+import { buildFinalResult, publishFinalResult, type ConversationKey } from '@learnn/collaboration'
+import { saveRun } from '@learnn/integrity'
 import {
   confirmedWrites,
   linearRefinementProposal,
@@ -14,8 +8,7 @@ import {
   type SkillRunInvocation,
 } from '@learnn/session'
 import { refinementWriter, type SkillTrackers } from './refinement-write.js'
-import type { Db } from '@learnn/shared'
-import { type ConversationPublisher } from '@learnn/shared'
+import { type ConversationPublisher, type StoragePorts } from '@learnn/shared'
 
 export type { SkillTrackers } from './refinement-write.js'
 
@@ -45,11 +38,12 @@ async function settleRefinement(
 }
 
 /** Bind the writer's confirmation and verified save to the original Slack workspace and thread. */
-export function skillPublication(db: Db, repo: string) {
-  const write = refinementWriter(db, repo)
-  runIntegrityMigrations(db)
-  runPublishLedgerMigration(db)
-  const ledger = new SqlitePublishLedger(db)
+export function skillPublication(
+  { integrity, collaboration }: Pick<StoragePorts, 'integrity' | 'collaboration'>,
+  repo: string,
+) {
+  const write = refinementWriter(integrity, repo)
+  const ledger = collaboration.publishLedger
   return (thread: ConversationKey, publisher: ConversationPublisher) => ({
     publish: async (
       inv: SkillRunInvocation,
@@ -63,7 +57,9 @@ export function skillPublication(db: Db, repo: string) {
         { ...thread, runId, result, files: [] },
         {
           ledger,
-          saver: { save: async () => saveRun(db, { runId, output, workspace: [] }) },
+          saver: {
+            save: async () => saveRun(integrity, { runId, output, workspace: [] }),
+          },
           publisher: { publishResult: reply => publisher.publishInThread(reply) },
         },
       )

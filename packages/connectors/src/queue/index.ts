@@ -1,1 +1,1 @@
-export { WorkQueue, type QueueItem, type QueueStatus } from './work-queue.js'
+export type { QueueItem, QueueStatus, WorkQueue } from '@learnn/shared'

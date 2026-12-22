@@ -2,51 +2,54 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
-import { ConnectorStateStore, runConnectorMigrations } from '../connector-state.js'
+import {
+  openDb,
+  openTestDb,
+  SqliteConnectorState,
+  runConnectorMigrations,
+} from '@learnn/storage-sqlite'
 
 describe('ConnectorStateStore', () => {
-  it('unknown connectors are available and unblocked', () => {
+  it('unknown connectors are available and unblocked', async () => {
     const db = openTestDb()
     runConnectorMigrations(db)
-    const s = new ConnectorStateStore(db)
-    expect(s.get('linear')).toMatchObject({ status: 'available' })
-    expect(s.isBlocked('linear')).toBe(false)
+    const s = new SqliteConnectorState(db)
+    expect(await s.get('linear')).toMatchObject({ status: 'available' })
+    expect(await s.isBlocked('linear')).toBe(false)
   })
 
-  it('transitions keep the reason; recovery clears it', () => {
+  it('transitions keep the reason; recovery clears it', async () => {
     const db = openTestDb()
     runConnectorMigrations(db)
-    const s = new ConnectorStateStore(db)
-    s.markUnavailable('github', 'revoked')
-    expect(s.get('github')).toMatchObject({ status: 'unavailable', reason: 'revoked' })
-    expect(s.isBlocked('github')).toBe(true)
-    s.markUnavailable('github', 'transient-timeout')
-    expect(s.get('github').reason).toBe('transient-timeout')
-    s.markAvailable('github')
-    expect(s.get('github').reason).toBeUndefined()
-    expect(s.isBlocked('github')).toBe(false)
+    const s = new SqliteConnectorState(db)
+    await s.markUnavailable('github', 'revoked')
+    expect(await s.get('github')).toMatchObject({ status: 'unavailable', reason: 'revoked' })
+    expect(await s.isBlocked('github')).toBe(true)
+    await s.markUnavailable('github', 'transient-timeout')
+    expect((await s.get('github')).reason).toBe('transient-timeout')
+    await s.markAvailable('github')
+    expect((await s.get('github')).reason).toBeUndefined()
+    expect(await s.isBlocked('github')).toBe(false)
   })
 
-  it('connectors are independent', () => {
+  it('connectors are independent', async () => {
     const db = openTestDb()
     runConnectorMigrations(db)
-    const s = new ConnectorStateStore(db)
-    s.markUnavailable('github', 'revoked')
-    expect(s.isBlocked('linear')).toBe(false)
-    expect(s.list().map(x => x.connector)).toEqual(['github'])
+    const s = new SqliteConnectorState(db)
+    await s.markUnavailable('github', 'revoked')
+    expect(await s.isBlocked('linear')).toBe(false)
+    expect((await s.list()).map(x => x.connector)).toEqual(['github'])
   })
 
-  it('state survives reopening the database (AC-5)', () => {
+  it('state survives reopening the database (AC-5)', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'cs-')), 'a.db')
     const first = openDb(path)
     runConnectorMigrations(first)
-    new ConnectorStateStore(first).markUnavailable('github', 'revoked')
+    await new SqliteConnectorState(first).markUnavailable('github', 'revoked')
     first.close()
     const second = openDb(path)
     runConnectorMigrations(second)
-    expect(new ConnectorStateStore(second).get('github')).toMatchObject({
+    expect(await new SqliteConnectorState(second).get('github')).toMatchObject({
       status: 'unavailable',
       reason: 'revoked',
     })

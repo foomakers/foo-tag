@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { Db } from '@learnn/shared'
 import { recordOperation } from './operations.js'
+import type { IntegrityStore } from '@learnn/shared'
 
 /** A file in the run workspace to persist and fingerprint. */
 export interface WorkspaceFile {
@@ -66,22 +66,20 @@ export function computeManifest(input: SaveRunInput): Manifest {
  * system never says "done" before this returns verified. Any failure records a
  * `failed` operations row and returns `verified: false`; nothing is lost silently.
  */
-export function saveRun(db: Db, input: SaveRunInput, deps: SaveRunDeps = {}): SaveOutcome {
+export async function saveRun(
+  store: IntegrityStore,
+  input: SaveRunInput,
+  deps: SaveRunDeps = {},
+): Promise<SaveOutcome> {
   try {
     const manifest = computeManifest(input)
     deps.persist?.(input)
-    const manifestJson = JSON.stringify(manifest)
-    const inserted = db
-      .prepare(`INSERT INTO manifests (run_id, manifest_json, verified) VALUES (?, ?, 0)`)
-      .run(input.runId, manifestJson)
-    const manifestId = Number(inserted.lastInsertRowid)
+    const manifestId = await store.insertManifest(input.runId, JSON.stringify(manifest), false)
 
-    const persisted = db
-      .prepare(`SELECT manifest_json AS json FROM manifests WHERE id = ?`)
-      .get(manifestId) as { json: string } | undefined
+    const persisted = await store.getManifestJson(manifestId)
     const recomputed = JSON.stringify(computeManifest(input))
-    if (!persisted || persisted.json !== recomputed) {
-      recordOperation(db, {
+    if (persisted === undefined || persisted !== recomputed) {
+      await recordOperation(store, {
         runId: input.runId,
         type: 'save',
         status: 'failed',
@@ -90,20 +88,21 @@ export function saveRun(db: Db, input: SaveRunInput, deps: SaveRunDeps = {}): Sa
       return { verified: false, reason: 'manifest verification mismatch' }
     }
 
-    db.prepare(`UPDATE manifests SET verified = 1 WHERE id = ?`).run(manifestId)
-    recordOperation(db, { runId: input.runId, type: 'save', status: 'verified' })
+    await store.markManifestVerified(manifestId)
+    await recordOperation(store, { runId: input.runId, type: 'save', status: 'verified' })
     return { verified: true, manifestId }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    recordOperation(db, { runId: input.runId, type: 'save', status: 'failed', detail: reason })
+    await recordOperation(store, {
+      runId: input.runId,
+      type: 'save',
+      status: 'failed',
+      detail: reason,
+    })
     return { verified: false, reason }
   }
 }
 
 /** True when a verified manifest (real output archived and read back) exists for the run. */
-export function hasVerifiedManifest(db: Db, runId: string): boolean {
-  return (
-    db.prepare(`SELECT 1 FROM manifests WHERE run_id = ? AND verified = 1 LIMIT 1`).get(runId) !==
-    undefined
-  )
-}
+export const hasVerifiedManifest = (store: IntegrityStore, runId: string): Promise<boolean> =>
+  store.hasVerifiedManifest(runId)

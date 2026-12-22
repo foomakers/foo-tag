@@ -1,15 +1,20 @@
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { startSkillAdmission, type SkillExecutor } from '../skills/dispatch.js'
 import { FakeSkillExecutor } from './fake-skill-executor.js'
 import { recordingLogger } from './recording-logger.js'
 import { type ConversationPublisher } from '@learnn/shared'
+import { openTestDb, sessionStore, SqliteConnectorState } from '@learnn/storage-sqlite'
+import { tmpdir } from 'node:os'
 
-export function testAdmission(
+export async function testAdmission(
   publisher: ConversationPublisher,
   executor: SkillExecutor = new FakeSkillExecutor(),
 ) {
+  const db = openTestDb()
   return startSkillAdmission({
-    db: openTestDb(),
+    store: sessionStore(db),
+    connectorState: new SqliteConnectorState(db),
+    dataDir: tmpdir(),
     channels: makeTestConfig().channels,
     skills: { runnable: [], errors: [] },
     limits: { minDiskBytes: 0, minMemoryBytes: 0 },

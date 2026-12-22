@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createSlackApp, normalizeChange } from '../transport.js'
-import { SqliteRawEventStore } from '../event-log.js'
 import type { SlackMessageChange } from '../events.js'
+import { openTestDb, SqliteRawEventStore } from '@learnn/storage-sqlite'
 
 type Handler = (args: { event: unknown; body: unknown }) => Promise<void>
 vi.mock('@slack/bolt', () => {

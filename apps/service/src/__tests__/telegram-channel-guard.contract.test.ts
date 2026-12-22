@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { createLogger, openDb } from '@learnn/shared'
+import { createLogger } from '@learnn/shared'
 import { makeTestConfig } from '@learnn/shared/test-utils'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { SqliteInputStore, openSqliteStorage } from '@learnn/storage-sqlite'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention } from '@learnn/session'
 import { scriptCoordinator } from '@learnn/session/test-utils'
 import {
   TelegramApi,
   TelegramConversationPublisher,
-  ThreadStore,
   createUpdateHandler,
   type TgUpdate,
 } from '@learnn/telegram'
@@ -19,10 +18,10 @@ const BOUND = '-100123'
 
 /** AC3 over the real pipeline: Telegram transport mapping + core refusal rules on one database. */
 function wire(allowed: boolean) {
-  const db = openDb(':memory:')
+  const { db, ports } = openSqliteStorage()
   const fake = new FakeTelegram()
   const api = new TelegramApi({ token: '1:t', fetch: fake.fetch })
-  const threads = new ThreadStore(db)
+  const { threads } = ports.telegram
   const publisher = new TelegramConversationPublisher(api, threads)
   const inputs = new SqliteInputStore(db)
   const config = makeTestConfig({
@@ -69,7 +68,7 @@ describe('telegram channel guard (AC3)', () => {
     const { fake, inputs, handle, mention } = wire(true)
     await handle(mention(-999))
     expect(fake.callsOf('sendMessage')).toEqual([])
-    expect(inputs.count()).toBe(0)
+    expect(await inputs.count()).toBe(0)
   })
 
   it('answers in the same reply chain for an allowlisted user in a bound chat', async () => {
@@ -83,7 +82,7 @@ describe('telegram channel guard (AC3)', () => {
   it('runs no job for a non-allowlisted user', async () => {
     const { fake, inputs, handle, mention } = wire(false)
     await handle(mention(Number(BOUND)))
-    expect(inputs.count()).toBe(0)
+    expect(await inputs.count()).toBe(0)
     expect(fake.callsOf('sendMessage').map(c => c.params['text'])).not.toContain('the answer')
   })
 })

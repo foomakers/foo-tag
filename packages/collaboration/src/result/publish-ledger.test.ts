@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
-import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
+import { openTestDb, SqlitePublishLedger, runPublishLedgerMigration } from '@learnn/storage-sqlite'
 
 function freshLedger(): SqlitePublishLedger {
   const db = openTestDb()
@@ -9,17 +8,17 @@ function freshLedger(): SqlitePublishLedger {
 }
 
 describe('SqlitePublishLedger', () => {
-  it('reports a run absent until it is recorded', () => {
+  it('reports a run absent until it is recorded', async () => {
     const ledger = freshLedger()
-    expect(ledger.has('run-1')).toBe(false)
-    ledger.record('run-1')
-    expect(ledger.has('run-1')).toBe(true)
+    expect(await ledger.has('run-1')).toBe(false)
+    await ledger.record('run-1')
+    expect(await ledger.has('run-1')).toBe(true)
   })
 
-  it('is idempotent — recording twice keeps one row (accepted once)', () => {
+  it('is idempotent — recording twice keeps one row (accepted once)', async () => {
     const ledger = freshLedger()
-    ledger.record('run-1')
-    ledger.record('run-1')
-    expect(ledger.has('run-1')).toBe(true)
+    await ledger.record('run-1')
+    await ledger.record('run-1')
+    expect(await ledger.has('run-1')).toBe(true)
   })
 })

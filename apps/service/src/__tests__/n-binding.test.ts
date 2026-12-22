@@ -1,11 +1,11 @@
-import type { Db } from '@learnn/shared'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { type Db } from '@learnn/storage-sqlite'
 
 // US-40 F1: two bound channels, GitHub down then back: each queued backlog query replays on
 // its own channel's repository and answers in its own channel. Real main; Slack and fetch faked.
 let db: Db
-vi.mock('@learnn/shared', async importOriginal => {
-  const shared = await importOriginal<typeof import('@learnn/shared')>()
+vi.mock('@learnn/storage-sqlite', async importOriginal => {
+  const shared = await importOriginal<typeof import('@learnn/storage-sqlite')>()
   return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
 })
 

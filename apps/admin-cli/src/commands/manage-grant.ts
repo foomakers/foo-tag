@@ -1,8 +1,9 @@
-import { manageGrant } from '@learnn/collaboration'
-import { openExistingDb, slackUserIdSchema, type Db } from '@learnn/shared'
+import { slackUserIdSchema } from '@learnn/shared'
 import { z } from 'zod'
 import type { CommandResult } from '../check.js'
 import { slackAuthTest, type Deps, type Fetch } from '../probes.js'
+import { operatorPorts } from '../ports.js'
+import { openExistingDb, type Db } from '@learnn/storage-sqlite'
 
 export const GRANT_USAGE = 'allowlist|admin add|remove <channel-id> <slack-user-id>'
 
@@ -57,7 +58,8 @@ export async function grantCommand(
   let db: Db | undefined
   try {
     db = openExistingDb(path)
-    const result = manageGrant(db, { grant, action, channelId, targetId, operatorId })
+    const change = { grant, action, channelId, targetId, operatorId }
+    const result = await operatorPorts(db).allowlist.manageGrant(change)
     return result === 'admin-required'
       ? { code: 1, output: 'Only a channel admin can change access.' }
       : { code: 0, output: `Applied ${grant} ${action} for ${targetId} in ${channelId}.` }

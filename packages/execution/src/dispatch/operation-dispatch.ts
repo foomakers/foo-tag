@@ -7,10 +7,10 @@ import {
   settle,
   type OperationState,
 } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
+import type { IntegrityStore } from '@learnn/shared'
 
 export interface OperationDispatchDeps {
-  db: Db
+  integrity: IntegrityStore
   connector: WriteConnector
 }
 
@@ -22,12 +22,12 @@ export interface DispatchResult {
 
 /** Drive an already-recorded operation: `→ in_flight` → connector `execute` → settle. */
 export async function executeOperation(
-  { db, connector }: OperationDispatchDeps,
+  { integrity: store, connector }: OperationDispatchDeps,
   id: number,
 ): Promise<DispatchResult> {
-  const op = getOperation(db, id)
+  const op = await getOperation(store, id)
   if (!op) throw new Error(`operation ${id} not found`)
-  markInFlight(db, id)
+  await markInFlight(store, id)
   try {
     const { externalRef } = await connector.execute({
       op: op.type,
@@ -35,12 +35,14 @@ export async function executeOperation(
       plannedAt: op.plannedAt,
       ...(op.idempotencyKey ? { idempotencyKey: op.idempotencyKey } : {}),
     })
-    settle(db, id, 'succeeded', { externalRef })
+    await settle(store, id, 'succeeded', { externalRef })
     return { id, state: 'succeeded', externalRef }
   } catch (error) {
     // Ambiguous outcomes default to `uncertain`: safe, it blocks replay.
     const state = connector.classifyError(error)
-    settle(db, id, state, { detail: error instanceof Error ? error.message : String(error) })
+    await settle(store, id, state, {
+      detail: error instanceof Error ? error.message : String(error),
+    })
     return { id, state }
   }
 }
@@ -59,7 +61,7 @@ export async function dispatchOperation(
   },
 ): Promise<DispatchResult> {
   assertWriteOperation(deps.connector, req.op)
-  const id = recordPlanned(deps.db, {
+  const id = await recordPlanned(deps.integrity, {
     runId: req.runId,
     type: req.op,
     input: req.input,

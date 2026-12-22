@@ -1,6 +1,6 @@
+import { isAllowedAnswerer, type RaiseQuestion } from '@learnn/shared'
 import { describe, it, expect, beforeEach } from 'vitest'
-import { openDb, type Db } from '@learnn/shared'
-import { SqliteQuestions, isAllowedAnswerer, type RaiseQuestion } from './question.js'
+import { openDb, type Db, SqliteQuestions } from '@learnn/storage-sqlite'
 
 const base: RaiseQuestion = {
   teamId: 'T1',
@@ -47,74 +47,78 @@ describe('SqliteQuestions', () => {
     o: { option?: string; admins?: string[] } = {},
   ) => store.answer(id, { actorId: actor, option: o.option ?? 'A', actionKey: key }, o.admins ?? [])
 
-  it('persists a raised question and finds it again after reopening the store', () => {
-    const q = store.raise(base)
-    const again = new SqliteQuestions(db, () => now).find(q.id)
+  it('persists a raised question and finds it again after reopening the store', async () => {
+    const q = await store.raise(base)
+    const again = await new SqliteQuestions(db, () => now).find(q.id)
     expect(again).toMatchObject({ jobId: 'job-1', options: ['A', 'B'], status: 'open' })
     expect(again?.allowedAnswerers).toEqual(['U_REQ'])
   })
 
-  it('stores no allowed answerer for a system-raised question', () => {
+  it('stores no allowed answerer for a system-raised question', async () => {
     const system: RaiseQuestion = { ...base }
     delete system.requesterId
-    expect(store.raise(system).allowedAnswerers).toEqual([])
+    expect((await store.raise(system)).allowedAnswerers).toEqual([])
   })
 
-  it('closes on the first allowed click', () => {
-    const q = store.raise(base)
-    const r = click(q.id, 'U_REQ', 'k1', { option: 'B' })
+  it('closes on the first allowed click', async () => {
+    const q = await store.raise(base)
+    const r = await click(q.id, 'U_REQ', 'k1', { option: 'B' })
     expect(r).toMatchObject({ kind: 'closed', question: { chosenOption: 'B', status: 'closed' } })
-    expect(store.find(q.id)).toMatchObject({ status: 'closed', chosenOption: 'B' })
+    expect(await store.find(q.id)).toMatchObject({ status: 'closed', chosenOption: 'B' })
   })
 
-  it('refuses a non-allowed actor without any state change', () => {
-    const q = store.raise(base)
-    expect(click(q.id, 'U_X', 'k1').kind).toBe('refused')
-    expect(store.find(q.id)?.status).toBe('open')
+  it('refuses a non-allowed actor without any state change', async () => {
+    const q = await store.raise(base)
+    expect((await click(q.id, 'U_X', 'k1')).kind).toBe('refused')
+    expect((await store.find(q.id))?.status).toBe('open')
     expect(db.prepare('SELECT COUNT(*) AS n FROM question_answers').get()).toEqual({ n: 0 })
   })
 
-  it('records a later allowed click as a contribution, never re-closing', () => {
-    const q = store.raise(base)
-    click(q.id, 'U_REQ', 'k1')
-    expect(click(q.id, 'U_ADM', 'k2', { option: 'B', admins: ['U_ADM'] }).kind).toBe('contribution')
-    expect(store.find(q.id)?.chosenOption).toBe('A')
+  it('records a later allowed click as a contribution, never re-closing', async () => {
+    const q = await store.raise(base)
+    await click(q.id, 'U_REQ', 'k1')
+    expect((await click(q.id, 'U_ADM', 'k2', { option: 'B', admins: ['U_ADM'] })).kind).toBe(
+      'contribution',
+    )
+    expect((await store.find(q.id))?.chosenOption).toBe('A')
     expect(db.prepare('SELECT COUNT(*) AS n FROM question_answers').get()).toEqual({ n: 2 })
   })
 
-  it('collapses a retried click to one effect', () => {
-    const q = store.raise(base)
-    click(q.id, 'U_REQ', 'k1')
-    expect(click(q.id, 'U_REQ', 'k1').kind).toBe('duplicate')
+  it('collapses a retried click to one effect', async () => {
+    const q = await store.raise(base)
+    await click(q.id, 'U_REQ', 'k1')
+    expect((await click(q.id, 'U_REQ', 'k1')).kind).toBe('duplicate')
     expect(db.prepare('SELECT COUNT(*) AS n FROM question_answers').get()).toEqual({ n: 1 })
   })
 
-  it('refuses a click on an expired open question', () => {
-    const q = store.raise(base)
+  it('refuses a click on an expired open question', async () => {
+    const q = await store.raise(base)
     now = 10_000
-    expect(click(q.id, 'U_REQ', 'k1').kind).toBe('expired')
-    expect(store.find(q.id)?.status).toBe('open')
+    expect((await click(q.id, 'U_REQ', 'k1')).kind).toBe('expired')
+    expect((await store.find(q.id))?.status).toBe('open')
     expect(db.prepare('SELECT COUNT(*) AS n FROM question_answers').get()).toEqual({ n: 0 })
   })
 
-  it('treats an unknown question or an option outside the set as stale', () => {
-    const q = store.raise(base)
-    expect(click(999, 'U_REQ', 'k1').kind).toBe('unknown')
-    expect(click(q.id, 'U_REQ', 'k1', { option: 'Z' }).kind).toBe('unknown')
+  it('treats an unknown question or an option outside the set as stale', async () => {
+    const q = await store.raise(base)
+    expect((await click(999, 'U_REQ', 'k1')).kind).toBe('unknown')
+    expect((await click(q.id, 'U_REQ', 'k1', { option: 'Z' })).kind).toBe('unknown')
   })
 
-  it('lets exactly one of two near-simultaneous first clicks win', () => {
-    const q = store.raise(base)
-    const kinds = [
-      click(q.id, 'U_REQ', 'a'),
-      click(q.id, 'U_ADM', 'b', { option: 'B', admins: ['U_ADM'] }),
-    ].map(r => r.kind)
+  it('lets exactly one of two near-simultaneous first clicks win', async () => {
+    const q = await store.raise(base)
+    const kinds = (
+      await Promise.all([
+        click(q.id, 'U_REQ', 'a'),
+        click(q.id, 'U_ADM', 'b', { option: 'B', admins: ['U_ADM'] }),
+      ])
+    ).map(r => r.kind)
     expect(kinds).toEqual(['closed', 'contribution'])
   })
 
-  it('remembers the posted message ts', () => {
-    const q = store.raise(base)
-    store.setMessageTs(q.id, '5.5')
-    expect(store.find(q.id)?.messageTs).toBe('5.5')
+  it('remembers the posted message ts', async () => {
+    const q = await store.raise(base)
+    await store.setMessageTs(q.id, '5.5')
+    expect((await store.find(q.id))?.messageTs).toBe('5.5')
   })
 })

@@ -1,7 +1,6 @@
-import { ConnectorStateStore, WorkQueue } from '@learnn/connectors'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { expect, it, vi } from 'vitest'
 import { resilient, trackerFor } from '../resilient.js'
+import { openTestDb, SqliteConnectorState, SqliteWorkQueue } from '@learnn/storage-sqlite'
 
 const linear = { owner: 'o', name: 'lin' }
 const github = { owner: 'o', name: 'gh' }
@@ -16,7 +15,7 @@ const config = {
 it('F8: a down linear binding does not block the github one; notice names linear', async () => {
   vi.useFakeTimers()
   const db = openTestDb()
-  const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
+  const connectors = { state: new SqliteConnectorState(db), queue: new SqliteWorkQueue(db) }
   const notify = vi.fn()
   const strictApi = {
     listIssues: async (repo: { name: string }) => {
@@ -37,7 +36,7 @@ it('F8: a down linear binding does not block the github one; notice names linear
   const down = await pending
   expect(down.ok).toBe(false)
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ connector: 'linear' }))
-  expect(connectors.state.isBlocked('linear')).toBe(true)
-  expect(connectors.state.isBlocked('github')).toBe(false)
+  expect(await connectors.state.isBlocked('linear')).toBe(true)
+  expect(await connectors.state.isBlocked('github')).toBe(false)
   expect((await api.listIssues(github)).ok).toBe(true)
 })

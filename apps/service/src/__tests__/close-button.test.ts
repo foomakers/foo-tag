@@ -1,12 +1,18 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { openDb } from '@learnn/shared'
-import { InMemoryObjectStore, runIntegrityMigrations, saveRun } from '@learnn/integrity'
-import { SqliteQuestions, type Question } from '@learnn/collaboration'
+import { InMemoryObjectStore, saveRun } from '@learnn/integrity'
+import { type Question } from '@learnn/collaboration'
 import { QuestionBroker, type JobState } from '@learnn/session'
 import type { SandboxProvider } from '@learnn/execution'
 import { archivingSave, closeClick, lifecycleDeps } from '../lifecycle.js'
 import { FakeQuestionPublisher } from '@learnn/shared/test-utils'
 import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
+import {
+  openDb,
+  runIntegrityMigrations,
+  integrityStore,
+  SqliteQuestions,
+  sqlitePorts,
+} from '@learnn/storage-sqlite'
 
 const unused = async (): Promise<never> => {
   throw new Error('unused')
@@ -46,7 +52,11 @@ describe('close confirmation button', () => {
     const close = closeClick({
       jobs: { get: t => jobs.get(t) ?? null, set: (t, j) => void jobs.set(t, j) },
       commandAllowlist: allowlist,
-      save: archivingSave(db, { result: (...a) => result(...a) }, new InMemoryObjectStore()),
+      save: archivingSave(
+        sqlitePorts(db).integrity,
+        { result: (...a) => result(...a) },
+        new InMemoryObjectStore(),
+      ),
       onError: e => void logged.push(e),
       publish: async (_q: Question, text) => void said.push(text),
     })
@@ -62,7 +72,7 @@ describe('close confirmation button', () => {
   })
 
   const issue = async () => {
-    await lifecycleDeps(db, () => broker, { result: unused }).confirmClose({
+    await lifecycleDeps(sqlitePorts(db).integrity, () => broker, { result: unused }).confirmClose({
       teamId: 'T1',
       channelId: 'C1',
       threadTs: '1.0',
@@ -99,7 +109,7 @@ describe('close confirmation button', () => {
   })
 
   it('an authorized click archives after a verified save', async () => {
-    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
+    await saveRun(integrityStore(db), { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     await click('U_REQ', id, 'Close job')
     expect(jobs.get('1.0')?.status).toBe('closed')
@@ -142,7 +152,7 @@ describe('close confirmation button', () => {
   })
 
   it('save failure keeps the job and never says closed', async () => {
-    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
+    await saveRun(integrityStore(db), { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     db.exec('DROP TABLE manifests')
     await click('U_REQ', id, 'Close job')
@@ -152,7 +162,7 @@ describe('close confirmation button', () => {
   })
 
   it('an error after the click is logged and the thread is told (F5)', async () => {
-    saveRun(db, { runId: 'job-1', output: 'result', workspace: [] })
+    await saveRun(integrityStore(db), { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     jobs.set = () => {
       throw new Error('store down')

@@ -1,10 +1,9 @@
-import { readCollaborativeRefinements } from '@learnn/collaboration'
 import { readPilotActivity, readTimings, type TimingKind } from '@learnn/session'
-import type { Db } from '@learnn/shared'
+import type { ReadPorts } from '../ports.js'
 
-export function aggregate(db: Db) {
-  const { jobs, skills, mentions, answers } = readPilotActivity(db)
-  const samples = readTimings(db)
+export async function aggregate({ session: store, collaboration }: ReadPorts) {
+  const { jobs, skills, mentions, answers } = await readPilotActivity(store)
+  const samples = await readTimings(store)
   function percentile(kind: TimingKind) {
     const values = samples
       .filter(row => row.kind === kind)
@@ -18,7 +17,7 @@ export function aggregate(db: Db) {
     skills,
     mentions,
     triagePercent: mentions ? (100 * answers) / mentions : null,
-    refinements: readCollaborativeRefinements(db),
+    refinements: await collaboration.collaborativeRefinements(),
     latency: {
       reaction: percentile('reaction'),
       progress: percentile('progress'),

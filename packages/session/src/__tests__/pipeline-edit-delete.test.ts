@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
 import { createLogger, type ChannelChange } from '@learnn/shared'
-import { SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
+import { openTestDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention, handleMessageChange, type MentionPipelineDeps } from '../pipeline.js'
 import { ThreadRuns } from '../next-run-input.js'
@@ -51,15 +50,15 @@ function setup() {
       text: 'orig',
       eventTs: TS,
     })
-  const texts = () =>
-    inputs
-      .readConversation({
+  const texts = async () =>
+    (
+      await inputs.readConversation({
         teamId: 'T1',
         channelId: 'C_LEARNN_TAG',
         threadTs: '10.000001',
         limit: 5,
       })
-      .map(i => i.text)
+    ).map(i => i.text)
   return { deps, publisher, register, texts, db }
 }
 describe.each(['edited', 'deleted'] as const)('in-flight message %s', kind => {
@@ -108,23 +107,36 @@ describe.each(['edited', 'deleted'] as const)('in-flight message %s', kind => {
 describe('edits and deletions in the pipeline', () => {
   it('freezes a standalone input when triage receives it', async () => {
     const { deps, publisher, texts } = setup()
+    // Hold triage open so the edit lands while triage has the input.
+    const triage = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const { anthropic } = deps
+    deps.anthropic = {
+      complete: async (prompt, signal) => {
+        triage.resolve()
+        await release.promise
+        return anthropic.complete(prompt, signal)
+      },
+    }
     const run = handleMention(
       deps,
       makeChannelMessage({ ts: TS, threadTs: '10.000001', text: 'one' }),
     )
+    await triage.promise
     await handleMessageChange(deps, change({ text: 'two' }))
+    release.resolve()
     await run
-    expect(texts()).toEqual(['one'])
+    expect(await texts()).toEqual(['one'])
     expect(publisher.replies[0]?.text).toContain('already acted on')
   })
 
   it('pending edit replaces silently; pending delete removes', async () => {
     const { deps, publisher, register, texts } = setup()
-    register()
+    await register()
     await handleMessageChange(deps, change({}))
-    expect(texts()).toEqual(['edited'])
+    expect(await texts()).toEqual(['edited'])
     await handleMessageChange(deps, change({ kind: 'deleted' }))
-    expect(texts()).toEqual([])
+    expect(await texts()).toEqual([])
     expect(publisher.replies).toEqual([])
   })
 
@@ -136,7 +148,7 @@ describe('edits and deletions in the pipeline', () => {
     )
     const before = publisher.replies.length
     await handleMessageChange(deps, change({}))
-    expect(texts()).toEqual(['hello'])
+    expect(await texts()).toEqual(['hello'])
     const notice = publisher.replies.slice(before)
     expect(notice).toHaveLength(1)
     expect(notice[0]).toMatchObject({ threadTs: '10.000001' })
@@ -190,21 +202,21 @@ describe('edits and deletions in the pipeline', () => {
 
   it('edit by a revoked author is ignored; their deletion still applies', async () => {
     const { deps, publisher, register, texts } = setup()
-    register()
+    await register()
     deps.allowlist = { isAllowed: () => false }
     await handleMessageChange(deps, change({ text: 'run deploy: prod' }))
-    expect(texts()).toEqual(['orig'])
+    expect(await texts()).toEqual(['orig'])
     expect(publisher.replies).toEqual([])
     await handleMessageChange(deps, change({ kind: 'deleted' }))
-    expect(texts()).toEqual([])
+    expect(await texts()).toEqual([])
   })
 
   it('never-registered messages and unbound channels are no-ops', async () => {
     const { deps, publisher, register, texts } = setup()
-    register()
+    await register()
     await handleMessageChange(deps, change({ messageTs: '99.1' }))
     await handleMessageChange(deps, change({ channelId: 'C_OTHER' }))
-    expect(texts()).toEqual(['orig'])
+    expect(await texts()).toEqual(['orig'])
     expect(publisher.replies).toEqual([])
   })
 })

@@ -1,13 +1,12 @@
 import { expect, it } from 'vitest'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
+import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { handleMention } from '../pipeline.js'
 import { openSandboxConversation } from '../sandbox-conversation.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
@@ -17,8 +16,8 @@ import { PilotActivity, readPilotActivity } from './activity.js'
 
 it('counts posted answers, excluding deferrals, failures, retries and notes', async () => {
   const db = openTestDb()
-  const activity = new PilotActivity(db)
-  const timings = new SessionTimings(db, () => 2000)
+  const activity = new PilotActivity(sessionStore(db))
+  const timings = new SessionTimings(sessionStore(db), () => 2000)
   const publisher = new FakeConversationPublisher()
   const deps = {
     config: makeTestConfig(),
@@ -50,16 +49,16 @@ it('counts posted answers, excluding deferrals, failures, retries and notes', as
   await send('4', '// aside', 'answerable')
   await send('5', 'status', 'bypass')
   await send('6', 'list open issues', 'answerable')
-  expect(readPilotActivity(db)).toMatchObject({ mentions: 5, answers: 3 })
-  expect(readTimings(db)).toEqual(Array(5).fill({ kind: 'reaction', ms: 1000 }))
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ mentions: 5, answers: 3 })
+  expect(await readTimings(sessionStore(db))).toEqual(Array(5).fill({ kind: 'reaction', ms: 1000 }))
   db.close()
 })
 
 it('observes sandbox readiness, visible progress and terminal job outcomes', async () => {
   const db = openTestDb()
   let now = 100
-  const timings = new SessionTimings(db, () => now)
-  const activity = new PilotActivity(db)
+  const timings = new SessionTimings(sessionStore(db), () => now)
+  const activity = new PilotActivity(sessionStore(db))
   const provider = new InMemoryFakeSandboxProvider()
   const progress = {
     open: async () => {
@@ -91,8 +90,8 @@ it('observes sandbox readiness, visible progress and terminal job outcomes', asy
   const job = executor.run(invocation, { timings, activity })
   await provider.stop('fake-job-2')
   await job
-  expect(readPilotActivity(db)).toMatchObject({ jobs: 1, skills: 1 })
-  expect(readTimings(db)).toEqual([
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ jobs: 1, skills: 1 })
+  expect(await readTimings(sessionStore(db))).toEqual([
     { kind: 'ready', ms: 0 },
     { kind: 'progress', ms: 50 },
     { kind: 'ready', ms: 0 },
@@ -121,7 +120,7 @@ it.each([
   ],
 ] as const)('finishes the input and replies once despite %s', async (_, ddl, mentions, answers) => {
   const db = openTestDb()
-  const activity = new PilotActivity(db)
+  const activity = new PilotActivity(sessionStore(db))
   const inputs = new SqliteInputStore(db)
   const publisher = new FakeConversationPublisher()
   const deps = {
@@ -143,7 +142,7 @@ it.each([
   await handleMention(deps, event)
   expect(publisher.replies.map(r => r.text)).toEqual(['yes'])
   expect(db.prepare('SELECT state FROM inputs').pluck().all()).toEqual(['completed'])
-  expect(readPilotActivity(db)).toMatchObject({ mentions, answers })
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ mentions, answers })
   db.close()
 })
 
@@ -152,8 +151,8 @@ it.each(['open', 'update'])(
   async failure => {
     const db = openTestDb()
     const provider = new InMemoryFakeSandboxProvider()
-    const activity = new PilotActivity(db)
-    const timings = new SessionTimings(db, () => 100)
+    const activity = new PilotActivity(sessionStore(db))
+    const timings = new SessionTimings(sessionStore(db), () => 100)
     let opens = 0
     const progress = {
       open: async () => {
@@ -177,9 +176,9 @@ it.each(['open', 'update'])(
     await provider.complete(conversation.jobId)
     const outcome = await conversation.done.catch((error: unknown) => error)
     // The sandbox is stopped after a Slack failure, so no completed job is counted.
-    expect(readPilotActivity(db).jobs).toBe(0)
+    expect((await readPilotActivity(sessionStore(db))).jobs).toBe(0)
     expect(opens).toBe(1)
-    expect(readTimings(db).filter(t => t.kind === 'progress')).toHaveLength(
+    expect((await readTimings(sessionStore(db))).filter(t => t.kind === 'progress')).toHaveLength(
       failure === 'open' ? 0 : 1,
     )
     expect(outcome).toBeInstanceOf(Error)

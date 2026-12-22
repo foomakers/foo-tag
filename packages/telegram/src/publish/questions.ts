@@ -1,7 +1,11 @@
-import type { Db, QuestionPost, QuestionPublisher } from '@learnn/shared'
+import type {
+  QuestionPost,
+  QuestionPublisher,
+  TelegramQuestionStore,
+  TelegramThreadStore,
+} from '@learnn/shared'
 import { plainText } from '@learnn/shared'
 import type { TelegramApi } from '../api.js'
-import type { ThreadStore } from '../threads.js'
 import { TelegramConversationPublisher } from './conversation.js'
 import { renderHtml } from './render.js'
 
@@ -9,45 +13,19 @@ import { renderHtml } from './render.js'
 export type CallbackAlerts = Map<string, string>
 export const alertKey = (channelId: string, userId: string) => `${channelId}:${userId}`
 
-/** Option texts of posted questions: `callback_data` (64 bytes max) carries only the index. */
-export class QuestionOptions {
-  constructor(private readonly db: Db) {
-    db.exec(`CREATE TABLE IF NOT EXISTS telegram_questions (
-      chat_id TEXT NOT NULL,
-      message_id TEXT NOT NULL,
-      options TEXT NOT NULL,
-      PRIMARY KEY (chat_id, message_id)
-    )`)
-  }
-
-  save(chatId: string, messageId: string, options: string[]): void {
-    this.db
-      .prepare('INSERT OR REPLACE INTO telegram_questions VALUES (?, ?, ?)')
-      .run(chatId, messageId, JSON.stringify(options))
-  }
-
-  option(chatId: string, messageId: string, index: number): string | undefined {
-    const raw = this.db
-      .prepare('SELECT options FROM telegram_questions WHERE chat_id = ? AND message_id = ?')
-      .pluck()
-      .get(chatId, messageId) as string | undefined
-    return raw === undefined ? undefined : (JSON.parse(raw) as string[])[index]
-  }
-}
-
 /** Questions as inline keyboards; a refused answerer gets a callback alert (no ephemeral messages). */
 export class TelegramQuestionPublisher
   extends TelegramConversationPublisher
   implements QuestionPublisher
 {
-  private readonly options: QuestionOptions
+  private readonly options: TelegramQuestionStore
   private readonly alerts: CallbackAlerts
 
   constructor(
     api: TelegramApi,
-    threads: ThreadStore,
+    threads: TelegramThreadStore,
     extras: {
-      db: Db
+      questions: TelegramQuestionStore
       alerts: CallbackAlerts
       sleep?: (ms: number) => Promise<void>
       now?: () => number
@@ -55,7 +33,7 @@ export class TelegramQuestionPublisher
   ) {
     super(api, threads, extras.sleep, extras.now)
     this.alerts = extras.alerts
-    this.options = new QuestionOptions(extras.db)
+    this.options = extras.questions
   }
 
   async postQuestion(post: QuestionPost): Promise<string> {
@@ -65,7 +43,7 @@ export class TelegramQuestionPublisher
     const id = await this.sendText(post, post.prompt, {
       extra: { reply_markup: { inline_keyboard: keyboard } },
     })
-    this.options.save(post.channelId, id, post.options)
+    await this.options.save(post.channelId, id, post.options)
     return id
   }
 

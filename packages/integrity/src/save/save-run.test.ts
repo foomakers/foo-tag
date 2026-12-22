@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
-import type { Db } from '@learnn/shared'
-import { runIntegrityMigrations } from './schema.js'
 import { saveRun, type SaveRunInput } from './save-run.js'
+import { openTestDb, type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 function freshDb(): Db {
   const db = openTestDb()
@@ -26,9 +24,10 @@ function operations(db: Db): Array<{ status: string; type: string }> {
 }
 
 describe('saveRun', () => {
-  it('saves with a verified manifest and records a verified operations row (AC-3)', () => {
+  it('saves with a verified manifest and records a verified operations row (AC-3)', async () => {
     const db = freshDb()
-    const outcome = saveRun(db, input)
+    const store = integrityStore(db)
+    const outcome = await saveRun(store, input)
     expect(outcome.verified).toBe(true)
     const manifest = db.prepare(`SELECT verified FROM manifests WHERE run_id = ?`).get('run-1') as {
       verified: number
@@ -38,9 +37,10 @@ describe('saveRun', () => {
     db.close()
   })
 
-  it('records a failed operations row and reports not-verified when persistence fails (AC-4)', () => {
+  it('records a failed operations row and reports not-verified when persistence fails (AC-4)', async () => {
     const db = freshDb()
-    const outcome = saveRun(db, input, {
+    const store = integrityStore(db)
+    const outcome = await saveRun(store, input, {
       persist: () => {
         throw new Error('disk full')
       },

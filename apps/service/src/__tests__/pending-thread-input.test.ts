@@ -6,12 +6,11 @@ import {
   presentAlreadyActedOn,
   presentAttachmentsIgnored,
   presentInputQueued,
-  SqliteInputStore,
-  SqlitePendingInputs,
 } from '@learnn/collaboration'
-import { openDb, type ThreadReply } from '@learnn/shared'
+import { type ThreadReply } from '@learnn/shared'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
 import { type SlackTransportDeps } from '@learnn/slack'
+import { openDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
 
 let publisher = new FakeConversationPublisher()
 let slack: SlackTransportDeps
@@ -65,6 +64,7 @@ async function startRun(dbPath = ':memory:') {
     return Response.json({ number, title: 'Bug', state: 'open', html_url: url, labels: [] })
   })
   await import('../main.js')
+  await vi.advanceTimersByTimeAsync(0)
   const run = slack.process(root)
   await started.promise
   return { requests, release: release.resolve, run }
@@ -182,10 +182,10 @@ it('recovers a lease interrupted before dispatch on service restart', async ({
   const path = join(dir, 'service.db')
   const db = openDb(path)
   const inputs = new SqliteInputStore(db)
-  const origin = inputs.register({ ...reply, threadTs: root.ts, messageTs: reply.ts })
+  const origin = await inputs.register({ ...reply, threadTs: root.ts, messageTs: reply.ts })
   if (!origin.isNew) throw new Error('expected a new input')
-  new SqlitePendingInputs(db).append('old-job', reply.text, origin)
-  expect(inputs.lease(reply)).toBe(true)
+  await new SqlitePendingInputs(db).append('old-job', reply.text, origin)
+  expect(await inputs.lease(reply)).toBe(true)
   db.close()
 
   const { requests, release, run } = await startRun(path)
@@ -196,16 +196,18 @@ it('recovers a lease interrupted before dispatch on service restart', async ({
 
 it('tells Slack which workspace, channel and thread have an active run', async () => {
   const { release, run } = await startRun()
-  const active = [
-    reply,
-    { ...reply, teamId: 'T2' },
-    { ...reply, channelId: 'C_OTHER' },
-    { ...reply, threadTs: '1700000000.000010' },
-  ].map(event => slack.isActiveThread?.(event))
+  const active = await Promise.all(
+    [
+      reply,
+      { ...reply, teamId: 'T2' },
+      { ...reply, channelId: 'C_OTHER' },
+      { ...reply, threadTs: '1700000000.000010' },
+    ].map(event => slack.isActiveThread?.(event)),
+  )
   release()
   await run
   expect(active).toEqual([true, false, false, false])
-  expect(slack.isActiveThread?.(reply)).toBe(false)
+  expect(await slack.isActiveThread?.(reply)).toBe(false)
 })
 
 it('keeps following a thread for the author who addressed the bot, after the run ends', async () => {
@@ -213,8 +215,8 @@ it('keeps following a thread for the author who addressed the bot, after the run
   release()
   await run
   const plain = { ...reply, userId: root.userId, threadTs: root.ts }
-  expect(slack.isActiveThread?.(plain)).toBe(true)
-  expect(slack.isActiveThread?.({ ...plain, userId: 'UTHREE' })).toBe(false)
+  expect(await slack.isActiveThread?.(plain)).toBe(true)
+  expect(await slack.isActiveThread?.({ ...plain, userId: 'UTHREE' })).toBe(false)
 })
 
 it.each([
@@ -255,7 +257,7 @@ it.each(['edited', 'deleted'] as const)(
     const path = join(dir, 'service.db')
     const { release, run } = await startRun(path)
     const db = openDb(path)
-    new SqlitePendingInputs(db).append('queued-job', reply.text, {
+    await new SqlitePendingInputs(db).append('queued-job', reply.text, {
       teamId: reply.teamId,
       channelId: reply.channelId,
       threadTs: root.ts,

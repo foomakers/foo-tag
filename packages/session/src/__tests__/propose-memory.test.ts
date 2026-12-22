@@ -2,13 +2,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  renderMemoryProposal,
-  runPublishLedgerMigration,
-  SqlitePublishLedger,
-} from '@learnn/collaboration'
-import { openTestDb, FakeConversationPublisher } from '@learnn/shared/test-utils'
+import { renderMemoryProposal } from '@learnn/collaboration'
+import { FakeConversationPublisher } from '@learnn/shared/test-utils'
 import { mention } from '@learnn/shared'
+import { openTestDb, runPublishLedgerMigration, SqlitePublishLedger } from '@learnn/storage-sqlite'
 import { MemoryProposals } from '@learnn/execution'
 
 const source = { channelId: 'C1', threadTs: '1700000000.123456', authorId: 'U1' }

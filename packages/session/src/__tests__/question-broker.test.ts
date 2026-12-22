@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { openDb } from '@learnn/shared'
-import { SqliteQuestions, type Question } from '@learnn/collaboration'
+import { type Question } from '@learnn/collaboration'
 import { QuestionBroker } from '../question-broker.js'
 import { FakeQuestionPublisher } from '@learnn/shared/test-utils'
-import type { ChannelAnswer } from '@learnn/shared'
+import { type ChannelAnswer } from '@learnn/shared'
+import { openDb, SqliteQuestions } from '@learnn/storage-sqlite'
 
 const raise = {
   teamId: 'T1',
@@ -45,7 +45,7 @@ describe('QuestionBroker', () => {
       actionKey: `${user}:${ts}`,
       messageTs: 'q-1',
     }
-    await broker.respond(answer, broker.resolve(answer))
+    await broker.respond(answer, await broker.resolve(answer))
   }
 
   beforeEach(() => {
@@ -59,7 +59,10 @@ describe('QuestionBroker', () => {
     const broker = make()
     const q = await broker.raise(raise)
     expect(slack.posts[0]).toMatchObject({ questionId: q.id, options: ['A', 'B'], threadTs: '1.0' })
-    expect(new SqliteQuestions(db).find(q.id)).toMatchObject({ messageTs: 'q-1', expiresAt: 1100 })
+    expect(await new SqliteQuestions(db).find(q.id)).toMatchObject({
+      messageTs: 'q-1',
+      expiresAt: 1100,
+    })
   })
 
   it('closes on an allowed click, updates the message and hands the option back (AC-2, AC-6)', async () => {
@@ -78,7 +81,7 @@ describe('QuestionBroker', () => {
     expect(slack.ephemerals).toHaveLength(1)
     expect(slack.ephemerals[0]).toMatchObject({ userId: 'U_X' })
     expect(handedBack).toHaveLength(0)
-    expect(new SqliteQuestions(db).find(q.id)?.status).toBe('open')
+    expect((await new SqliteQuestions(db).find(q.id))?.status).toBe('open')
   })
 
   it('records a later allowed click as a contribution without a second hand-back (AC-4)', async () => {
@@ -87,7 +90,7 @@ describe('QuestionBroker', () => {
     await click(broker, 'U_REQ', '9.1', [q.id, 'A'])
     await click(broker, 'U_ADM', '9.2', [q.id, 'B'])
     expect(handedBack).toHaveLength(1)
-    expect(new SqliteQuestions(db).find(q.id)?.chosenOption).toBe('A')
+    expect((await new SqliteQuestions(db).find(q.id))?.chosenOption).toBe('A')
   })
 
   it('collapses a retried click to one hand-back', async () => {

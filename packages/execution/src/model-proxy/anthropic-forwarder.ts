@@ -98,7 +98,7 @@ function readEvent(line: string, usage: Usage) {
 
 export function trackUsage(
   response: Response,
-  record: (usage: { inputTokens: number; outputTokens: number }) => void,
+  record: (usage: { inputTokens: number; outputTokens: number }) => unknown,
   settled: () => void = () => {},
 ): Response {
   const type = response.headers.get('content-type')
@@ -110,33 +110,33 @@ export function trackUsage(
   const decoder = new TextDecoder()
   const usage: Usage = {}
   let recorded = false
-  const recordOnce = () => {
+  const recordOnce = async () => {
     if (recorded || usage.input_tokens == null || usage.output_tokens == null) return
     const inputTokens =
       usage.input_tokens +
       (usage.cache_creation_input_tokens ?? 0) +
       (usage.cache_read_input_tokens ?? 0)
-    record({ inputTokens, outputTokens: usage.output_tokens })
+    await record({ inputTokens, outputTokens: usage.output_tokens })
     recorded = true
     settled()
   }
   let pending = ''
   const relay = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
+    async transform(chunk, controller) {
       pending += decoder.decode(chunk, { stream: true })
       if (streaming) {
         const lines = pending.split('\n')
         pending = lines.pop()!
         // A disconnect after a terminal event can skip flush entirely.
-        for (const line of lines) if (readEvent(line, usage)) recordOnce()
+        for (const line of lines) if (readEvent(line, usage)) await recordOnce()
       }
       controller.enqueue(chunk)
     },
-    flush() {
+    async flush() {
       pending += decoder.decode()
       if (streaming) readEvent(pending, usage)
       else Object.assign(usage, JSON.parse(pending).usage)
-      recordOnce()
+      await recordOnce()
     },
   })
   // Cancellation and upstream errors bypass flush. Neither may strand the next request.

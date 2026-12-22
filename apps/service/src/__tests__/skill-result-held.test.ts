@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { skillPublication } from '../skill-result.js'
+import { openDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 const invocation = {
   channelId: 'C',
@@ -18,7 +18,7 @@ function setup() {
   const publisher = {
     publishInThread: async (r: { text: string }) => void posts.push(r.text),
   } as never
-  const { publish, late } = skillPublication(db, 'o/r')(thread, publisher)
+  const { publish, late } = skillPublication(sqlitePorts(db), 'o/r')(thread, publisher)
   return { db, posts, publish, late }
 }
 

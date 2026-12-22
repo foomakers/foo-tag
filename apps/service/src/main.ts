@@ -2,37 +2,29 @@ import { readUncertainOperationList } from '@learnn/integrity'
 import {
   createLogger,
   loadConfig,
-  openDb,
   type AppConfig,
-  type Db,
   type Logger,
   type ChannelChange,
   type ChannelMessage,
   type ConversationPublisher,
   type QuestionPublisher,
   replyThreadTs,
+  type AllowlistStore,
+  type InputStore,
+  type StoragePorts,
 } from '@learnn/shared'
+import { openDb, sqlitePorts, type Db } from '@learnn/storage-sqlite'
+import { dirname } from 'node:path'
 import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
-import {
-  SqliteAllowlistStore,
-  SqliteInputStore,
-  CLOSE_ACTION,
-  SqlitePendingInputs,
-  runAllowlistMigration,
-  renderMemoryProposal,
-  SqlitePublishLedger,
-  presentConnectorNotice,
-} from '@learnn/collaboration'
+import { CLOSE_ACTION, renderMemoryProposal, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
-  ConnectorStateStore,
   declaredTrackerOf,
   probeAndResume,
   type ConnectorRead,
   type BacklogApi,
-  WorkQueue,
   type RepoRef,
   type ConnectorNotice,
   writeConnectorsFromEnv,
@@ -74,7 +66,7 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
-import { type SlackTransportDeps, SqliteRawEventStore, createSlackApp } from '@learnn/slack'
+import { type SlackTransportDeps, createSlackApp } from '@learnn/slack'
 import { createTelegramClient } from '@learnn/telegram'
 import { routeChat, type Chat, type ChatClients } from './chat.js'
 
@@ -136,7 +128,7 @@ function scheduleRecovery(o: {
       const thread = q.thread ?? refs.thread
       if (!refs.publisher || !thread) return
       await refs.publisher.publishInThread({ ...thread, text })
-      if (answered && q.eventId && q.write === false) activity.answered(q.eventId)
+      if (answered && q.eventId && q.write === false) void activity.answered(q.eventId)
     },
     notify,
   }
@@ -145,11 +137,18 @@ function scheduleRecovery(o: {
       await strictApi.listIssues(repo, { state: 'open' })
   }
   setInterval(() => {
-    for (const c of connectors.state.list()) {
-      if (c.status === 'unavailable') {
-        void probeAndResume(c.connector, () => probe(c.connector), recovery).catch(() => undefined)
-      }
-    }
+    void connectors.state
+      .list()
+      .then(list => {
+        for (const c of list) {
+          if (c.status === 'unavailable') {
+            void probeAndResume(c.connector, () => probe(c.connector), recovery).catch(
+              () => undefined,
+            )
+          }
+        }
+      })
+      .catch(() => undefined)
   }, RECOVERY_INTERVAL_MS).unref()
 }
 
@@ -161,16 +160,15 @@ function notifier(refs: Refs) {
       .catch(() => undefined)
   }
 }
-function openThreadInputs(db: Db) {
-  const inputs = new SqliteInputStore(db)
-  inputs.recoverLeased()
-  return { inputs, runs: new ThreadRuns(new SqlitePendingInputs(db)) }
+async function openThreadInputs({ inputs, pendingInputs }: StoragePorts['collaboration']) {
+  await inputs.recoverLeased()
+  return { inputs, runs: new ThreadRuns(pendingInputs) }
 }
 
 function threadHooks(
   deps: Pick<MentionPipelineDeps, 'config' | 'allowlist' | 'inputs' | 'pending'> & {
     runs: ThreadRuns
-    inputs: SqliteInputStore
+    inputs: InputStore
   },
   publisher: () => ConversationPublisher,
 ) {
@@ -181,18 +179,18 @@ function threadHooks(
         { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
         change,
       ),
-    isActiveThread: ({ teamId, channelId, threadTs, userId }: ChannelMessage) =>
+    isActiveThread: async ({ teamId, channelId, threadTs, userId }: ChannelMessage) =>
       threadTs !== undefined &&
       (runs.activeJobId(channelId, threadTs, teamId) !== undefined ||
-        inputs.hasAddressed({ teamId, channelId, threadTs, authorId: userId })),
+        (await inputs.hasAddressed({ teamId, channelId, threadTs, authorId: userId }))),
   }
 }
 
-type Stores = { db: Db; trackers: ReturnType<typeof trackerRouting> }
+type Stores = { ports: StoragePorts; trackers: ReturnType<typeof trackerRouting> }
 
 function slackHooks(
   stores: Stores,
-  mentionDeps: ReturnType<typeof mentionBase>,
+  mentionDeps: Awaited<ReturnType<typeof mentionBase>>,
   jobControl: Pick<
     ReturnType<typeof wireJobControl>,
     'pending' | 'jobs' | 'commandAllowlist' | 'provider'
@@ -212,11 +210,11 @@ function slackHooks(
 type SandboxDeps = NonNullable<MentionPipelineDeps['sandbox']>
 
 function sandboxFor(
-  db: Db,
+  ports: StoragePorts,
   logger: Logger,
   shared: Pick<SandboxDeps, 'provider' | 'execution' | 'jobs' | 'pending'>,
 ) {
-  const publishCompleted = publishCompletedRun(db, objectStoreFromEnv())
+  const publishCompleted = publishCompletedRun(ports, objectStoreFromEnv())
   return (live: Pick<SandboxDeps, 'checkBudget' | 'progress'>): SandboxDeps => ({
     ...shared,
     logger,
@@ -229,8 +227,8 @@ const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
-  { db, trackers }: Stores,
-  allowlist: SqliteAllowlistStore,
+  { ports, trackers }: Stores,
+  allowlist: AllowlistStore,
   {
     pending,
     jobs,
@@ -243,7 +241,7 @@ function questionBroker(
   }: { publisher: () => QuestionPublisher & ConversationPublisher; logger: Logger },
 ) {
   const close = closeClick({
-    save: archivingSave(db, provider, objectStoreFromEnv()),
+    save: archivingSave(ports.integrity, provider, objectStoreFromEnv()),
     jobs,
     commandAllowlist,
     publish: (q, text) =>
@@ -257,16 +255,13 @@ function questionBroker(
       resolveQuestion: (...args) => publisher().resolveQuestion(...args),
       postEphemeral: (...args) => publisher().postEphemeral(...args),
     },
-    admins: channelId =>
-      allowlist
-        .list(channelId)
-        .filter(e => e.isAdmin)
-        .map(e => e.slackUserId),
+    admins: async channelId =>
+      (await allowlist.list(channelId)).filter(e => e.isAdmin).map(e => e.slackUserId),
     permit: close.permit,
-    handBack: q => {
+    handBack: async q => {
       if (q.action === CLOSE_ACTION) void close.handBack(q)
-      else if (!trackers.answered(q))
-        pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
+      else if (!(await trackers.answered(q)))
+        await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
     ttlMs: QUESTION_TTL_MS,
   })
@@ -275,24 +270,24 @@ function questionBroker(
 function jobWiring(
   config: AppConfig,
   logger: Logger,
-  stores: { db: Db; trackers: ReturnType<typeof trackerRouting> },
+  stores: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
 ) {
   const { sandbox: shared, ...jobControl } = wireJobControl(config, logger, stores, publisher)
-  return { sandbox: sandboxFor(stores.db, logger, shared), jobControl }
+  return { sandbox: sandboxFor(stores.ports, logger, shared), jobControl }
 }
 
-function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
-  const budget = createBudget({ db })
+function coordinatorFor(store: StoragePorts['session'], { apiKey, model }: AppConfig['anthropic']) {
+  const budget = createBudget({ store })
   return (event: ChannelMessage, threadTs: string) => {
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
     return {
       anthropic: new RealAnthropicClient(apiKey, model, budget, { runId, jobId }),
-      budget: () => threadBudgetStatus(db, jobId, model),
+      budget: () => threadBudgetStatus(store, jobId, model),
       checkBudget: (provider: SandboxProvider) =>
         provider instanceof ManagedAgentsSandboxProvider
-          ? managedBudgetBlock(db, runId)
+          ? managedBudgetBlock(store, runId)
           : undefined,
     }
   }
@@ -310,37 +305,38 @@ function runScope(
   }
 }
 
-function channelAllowlist(db: Db, { channels }: AppConfig): SqliteAllowlistStore {
-  runAllowlistMigration(db)
-  const allowlist = new SqliteAllowlistStore(db)
-  for (const binding of channels) allowlist.seedFromConfig(binding)
+async function channelAllowlist(
+  allowlist: AllowlistStore,
+  { channels }: AppConfig,
+): Promise<AllowlistStore> {
+  for (const binding of channels) await allowlist.seedFromConfig(binding)
   return allowlist
 }
 
-function pilotState(db: Db, config: AppConfig, logger: Logger) {
+async function pilotState(ports: StoragePorts, config: AppConfig, logger: Logger) {
   const tracker = new RunTracker()
   return {
     tracker,
-    allowlist: channelAllowlist(db, config),
-    timings: new SessionTimings(db, Date.now, logger),
-    activity: new PilotActivity(db, logger),
+    allowlist: await channelAllowlist(ports.collaboration.allowlist, config),
+    timings: new SessionTimings(ports.session, Date.now, logger),
+    activity: new PilotActivity(ports.session, logger),
     sandboxQueue: new SandboxQueue(tracker),
   }
 }
 
-function mentionBase(
-  db: Db,
+async function mentionBase(
+  ports: StoragePorts,
   config: AppConfig,
   logger: Logger,
-  extras: { connectors: Connectors } & ReturnType<typeof pilotState>,
+  extras: { connectors: Connectors } & Awaited<ReturnType<typeof pilotState>>,
 ) {
   return {
     config,
-    ...openThreadInputs(db),
+    ...(await openThreadInputs(ports.collaboration)),
     logger,
     ...extras,
-    uncertainOperations: () => {
-      const list = readUncertainOperationList(db)
+    uncertainOperations: async () => {
+      const list = await readUncertainOperationList(ports.integrity)
       return list.available ? list.value : []
     },
   }
@@ -371,8 +367,8 @@ function backlogFor(
   }
 }
 
-const memoryProposals = (db: Db, publisher: ConversationPublisher) =>
-  new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
+const memoryProposals = (ports: StoragePorts, publisher: ConversationPublisher) =>
+  new MemoryProposals(publisher, renderMemoryProposal, ports.collaboration.publishLedger)
 
 function checkedProvider(
   config: AppConfig,
@@ -467,7 +463,7 @@ function bindingRuntime(
       publisher: () => ConversationPublisher
     },
 ): SkillRuntime {
-  const { provider, logger, db, trackers, publisher } = o
+  const { provider, logger, ports, trackers, publisher } = o
   return {
     skills: async () => {
       try {
@@ -487,7 +483,12 @@ function bindingRuntime(
         }
       },
     },
-    publishSkill: publishSkillVia(checkout.load, skillPublication(db, repo), publisher, trackers),
+    publishSkill: publishSkillVia(
+      checkout.load,
+      skillPublication(ports, repo),
+      publisher,
+      trackers,
+    ),
   }
 }
 
@@ -499,14 +500,14 @@ function bindingRuntime(
 function wireJobControl(
   config: AppConfig,
   logger: Logger,
-  { db, trackers }: { db: Db; trackers: ReturnType<typeof trackerRouting> },
+  { ports, trackers }: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
 ) {
   const checkouts = checkoutsFor(config)
   const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.load() ?? null)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
-  const pending = new SqlitePendingInputs(db)
+  const pending = ports.collaboration.pendingInputs
   const runtimes = new Map(
     config.channels.flatMap(b => {
       const checkout = checkouts.get(b.repo)
@@ -514,7 +515,7 @@ function wireJobControl(
         ? [
             [
               b.channelId,
-              bindingRuntime(b, checkout, { provider, logger, db, trackers, publisher }),
+              bindingRuntime(b, checkout, { provider, logger, ports, trackers, publisher }),
             ] as const,
           ]
         : []
@@ -573,15 +574,20 @@ type ClientHooks = ReturnType<typeof slackHooks>
 /** The chat clients the config enables, built over one pipeline; `start` begins receiving. */
 function createClients(
   config: AppConfig,
-  o: { db: Db; logger: Logger; process: SlackTransportDeps['process']; hooks: ClientHooks },
+  o: {
+    ports: StoragePorts
+    logger: Logger
+    process: SlackTransportDeps['process']
+    hooks: ClientHooks
+  },
 ) {
-  const { db, logger, process, hooks } = o
+  const { ports, logger, process, hooks } = o
   const { slack: slackConfig, telegram: telegramConfig } = config
   const slack =
     slackConfig &&
     createSlackApp({
       config: { ...config, slack: slackConfig },
-      rawEvents: new SqliteRawEventStore(db),
+      ...ports.slack,
       logger,
       process,
       ...hooks,
@@ -590,7 +596,7 @@ function createClients(
     telegramConfig &&
     createTelegramClient({
       config: telegramConfig,
-      db,
+      ...ports.telegram,
       logger,
       process,
       processChange: hooks.processChange,
@@ -608,18 +614,39 @@ function createClients(
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
 const strictBacklog = (config: AppConfig) => strict(routedBacklogApi(config))
 
+/** Process start: a `running` queue item has no live owner, so it is requeued (in place). */
+async function openConnectors({ state, queue }: StoragePorts['connectors']): Promise<Connectors> {
+  await queue.recoverRunning()
+  return { state, queue }
+}
+
+/** Recovery of external writes runs before the skill commands start. */
+async function bootCommands(
+  commands: Parameters<typeof startCommands>[0],
+  runtime: Parameters<typeof startCommands>[1],
+) {
+  await bootOperations({
+    integrity: commands.ports.integrity,
+    connectorFor: writeConnectorsFromEnv(process.env, fetch),
+    logger: commands.logger,
+  })
+  return startCommands(commands, runtime)
+}
+
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
-function pipelineParts(config: AppConfig, db: Db, logger: Logger, chat: Chat) {
-  const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
+async function pipelineParts(config: AppConfig, db: Db, logger: Logger, chat: Chat) {
+  const ports = sqlitePorts(db)
+  const coordinator = coordinatorFor(ports.session, config.anthropic)
+  const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
-  const stores = { db, trackers: trackerRouting(db, () => chat.publisher) }
+  const trackers = trackerRouting(ports, () => chat.publisher)
+  const stores = { ports, trackers, dataDir: dirname(db.name) }
   const wiring = jobWiring(config, logger, stores, () => chat.publisher)
   const { runtimeFor, ...jobControl } = wiring.jobControl
   const strictApi = strictBacklog(config)
   const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
-  const pilot = pilotState(db, config, logger)
-  const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
-  const coordinator = coordinatorFor(db, config.anthropic)
+  const pilot = await pilotState(ports, config, logger)
+  const mentionDeps = await mentionBase(ports, config, logger, { connectors, ...pilot })
   return {
     coordinator,
     connectors,
@@ -647,7 +674,7 @@ export async function main(
   const logger = createLogger()
   const clients: ChatClients = {}
   const chat = routeChat(clients)
-  const parts = pipelineParts(config, db, logger, chat)
+  const parts = await pipelineParts(config, db, logger, chat)
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
   const { strictApi, backlogDeps, pilot, mentionDeps } = parts
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
@@ -672,21 +699,16 @@ export async function main(
     )
   }
   const hooks = slackHooks(stores, mentionDeps, jobControl, () => chat.publisher)
-  const lifecycle = lifecycleDeps(db, () => hooks.questionActions, jobControl.provider)
-  const { clients: created, start } = createClients(config, {
-    db,
-    logger,
-    process: dispatch,
-    hooks,
-  })
-  Object.assign(clients, created)
-  const memory = memoryProposals(db, chat.publisher)
-  const commands = { config, db, publisher: chat.publisher, logger, ...pilot }
-  await bootOperations({ db, connectorFor: writeConnectorsFromEnv(process.env, fetch), logger })
-  resolveReady(await startCommands(commands, runtime ?? runtimeFor))
+  const { ports } = stores
+  const lifecycle = lifecycleDeps(ports.integrity, () => hooks.questionActions, jobControl.provider)
+  const created = createClients(config, { ports, logger, process: dispatch, hooks })
+  Object.assign(clients, created.clients)
+  const memory = memoryProposals(ports, chat.publisher)
+  const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }
+  resolveReady(await bootCommands(commands, runtime ?? runtimeFor))
   refs.publisher = chat.publisher
   recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
-  await start()
+  await created.start()
   logger.info({ channels: config.channels.map(b => b.channelId) }, 'learnn-tag service started')
 }
 

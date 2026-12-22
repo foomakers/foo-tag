@@ -8,10 +8,12 @@ export interface WriteRecord {
 
 /** Narrow seam over integrity's `operationsForRun` (no cross-table reads). */
 export interface RecoveryDeps {
-  operationsForRun(runId: string): {
-    readonly rows: readonly WriteRecord[]
-    readonly hasExternalWrite: boolean
-  }
+  operationsForRun(runId: string): Promise<RunWrites> | RunWrites
+}
+
+interface RunWrites {
+  readonly rows: readonly WriteRecord[]
+  readonly hasExternalWrite: boolean
 }
 
 export interface RunClassification {
@@ -21,8 +23,8 @@ export interface RunClassification {
 }
 
 /** Per-run verdict: any committed/`uncertain` write blocks replay; none replays. */
-export function classifyRun(deps: RecoveryDeps, runId: string): RunClassification {
-  const { rows, hasExternalWrite } = deps.operationsForRun(runId)
+export async function classifyRun(deps: RecoveryDeps, runId: string): Promise<RunClassification> {
+  const { rows, hasExternalWrite } = await deps.operationsForRun(runId)
   if (!hasExternalWrite) return { decision: 'replay', writes: [] }
   return { decision: 'block', writes: rows }
 }

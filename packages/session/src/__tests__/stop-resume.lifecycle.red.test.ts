@@ -1,13 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
 import {
-  SqliteInputStore,
   presentAlreadyStopped,
   presentJobClosed,
   presentResumeConfirmed,
@@ -201,6 +200,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
       })
       if (control !== 'no stop') await say(pipeline, thread, 'stop')
       if (control === 'stop and resume') await say(pipeline, thread, 'resume')
+      await tick()
       provider.release()
       const opened = await opening
       if (control === 'stop') await say(pipeline, thread, 'resume')

@@ -4,15 +4,13 @@ import { testAdmission } from '../test-utils/test-admission.js'
 import { join } from 'node:path'
 import { describe, it, expect, onTestFinished } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { createLogger, openDb } from '@learnn/shared'
+import { createLogger } from '@learnn/shared'
+import { openTestDb, openDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
 import {
-  SqliteInputStore,
-  SqlitePendingInputs,
   presentError,
   presentInputQueued,
   presentJobClosed,
@@ -91,6 +89,10 @@ class FailingRevokeStore extends InMemoryRunCapabilityStore {
 }
 
 const logger = createLogger('silent')
+/** Let concurrent work run until it blocks on a pending promise (stores answer in microtasks). */
+const settle = async () => {
+  for (let i = 0; i < 100; i++) await Promise.resolve()
+}
 const ALLOWLIST = ['U_ALICE'] as const
 const request = { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag', prompt: 'do it' }
 const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_LEARNN_TAG', threadTs })
@@ -280,9 +282,10 @@ it('r9-19 cancels a skill stopped during cold discovery before any session opens
       await lookup.promise
       return { runnable: [refine], errors: [] }
     },
-    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+    admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
   const run = say(pipeline, thread, 'run refine: story 28')
+  await settle()
   await say(pipeline, thread, 'stop')
   lookup.resolve()
   await new Promise(resolve => setImmediate(resolve))
@@ -318,7 +321,7 @@ it.each(['discovery', 'open'])(
         if (phase === 'discovery') await hold()
         return { runnable: [refine], errors: [] }
       },
-      admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+      admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
     }
     publisher.publishInThread = () => reply.promise
     const run = say(pipeline, thread, 'run refine: story 28')
@@ -342,7 +345,7 @@ it('r11-30 keeps a cancelled skill silent when its stream ends without a termina
   const thread = '330.2'
   pipeline.commands = {
     skills: { runnable: [refine], errors: [] },
-    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+    admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
   // Stop is accepted but the job never emits a terminal event: the stream just ends.
   const stopped = Promise.withResolvers<void>()
@@ -387,7 +390,7 @@ it.each([false, true])(
     const thread = '330.1'
     pipeline.commands = {
       skills: { runnable: [refine], errors: [] },
-      admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+      admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
     }
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -424,7 +427,7 @@ it('r8-10 checks every job block before dispatch and preserves queued inputs', a
   const executor = new FakeSkillExecutor()
   pipeline.commands = {
     skills: { runnable: [refine], errors: [] },
-    admission: testAdmission(publisher, executor),
+    admission: await testAdmission(publisher, executor),
   }
   const thread = '310.1'
   await start(producer, thread)
@@ -635,7 +638,7 @@ it.each(['stop', 'failed close', 'queue failure'])(
     const deps = { ...producer, pending }
     const thread = '327.1'
     const first = await start(deps, thread)
-    pending.append(first, 'keep')
+    await pending.append(first, 'keep')
     await say(pipeline, thread, 'stop')
     await say(pipeline, thread, 'resume')
     const opened = Promise.withResolvers<string>()
@@ -697,7 +700,7 @@ it.each([false, true])(
     const deps = { ...producer, progress, pending }
     const thread = '332.1'
     const first = await start(deps, thread)
-    pending.append(first, 'keep')
+    await pending.append(first, 'keep')
     await say(pipeline, thread, 'stop')
     await say(pipeline, thread, 'resume')
     const opened = Promise.withResolvers<void>()
@@ -756,14 +759,14 @@ it('r10-25 retries only deletion when SQLite was locked after provider acceptanc
   release.resolve()
   await interrupted
   writer.exec('ROLLBACK')
-  expect(pending.listPending(key)).toEqual(['one', 'two'])
+  expect(await pending.listPending(key)).toEqual(['one', 'two'])
   expect((await provider.result(second)).output).toBe('echo: one')
 
   expect(await conversation.send('next')).toEqual({ ok: true })
   await provider.complete(conversation.jobId)
   await conversation.done
   expect((await provider.result(conversation.jobId)).output).toBe('echo: two\necho: next')
-  expect(pending.listPending(key)).toEqual([])
+  expect(await pending.listPending(key)).toEqual([])
 })
 
 it('r10-25 never replays an input whose acceptance was lost with the response', async () => {
@@ -797,7 +800,7 @@ it('r10-25 never replays an input whose acceptance was lost with the response', 
   await provider.complete(third)
   expect((await provider.result(second)).output).toBe('echo: one')
   expect((await provider.result(third)).output).toBe('')
-  expect(pending.listPending(key)).toEqual([])
+  expect(await pending.listPending(key)).toEqual([])
 })
 
 it('r10-25 does not resend an accepted input after a restart lost the reservation', async () => {
@@ -823,7 +826,7 @@ it('r10-25 does not resend an accepted input after a restart lost the reservatio
   }
   await conversation.send('next')
   writer.exec('ROLLBACK')
-  expect(pending.listPending(key)).toEqual(['one'])
+  expect(await pending.listPending(key)).toEqual(['one'])
 
   // A restarted process has the durable queue but no in-memory reservation.
   const restarted = { ...producer, pending: reopen() }
@@ -912,7 +915,7 @@ it('r11-31 announces the first active follow-up while idle input drains on resum
   await provider.complete(third)
   expect(notices()).toHaveLength(2)
   expect((await provider.result(third)).output).toBe('echo: one\necho: two\necho: three')
-  expect(pending.listPending(`${request.channelId}:${thread}`)).toEqual(['four'])
+  expect(await pending.listPending(`${request.channelId}:${thread}`)).toEqual(['four'])
 })
 
 it('r10-27 counts each input once while its queue notice is in flight', async () => {
@@ -922,7 +925,7 @@ it('r10-27 counts each input once while its queue notice is in flight', async ()
   const jobId = await start(producer, thread)
   const deps = { ...pipeline, pending }
   jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['memory'] })
-  pending.append(jobId, 'legacy')
+  await pending.append(jobId, 'legacy')
   const notice = Promise.withResolvers<void>()
   const publish = publisher.publishInThread.bind(publisher)
   publisher.publishInThread = () => notice.promise
@@ -937,7 +940,7 @@ it('r10-27 counts each input once while its queue notice is in flight', async ()
   await say(deps, thread, 'status')
   expect(during).toContain('Pending inputs: 4')
   expect(publisher.replies.at(-1)?.text).toContain('Pending inputs: 4')
-  expect(pending.listPending(jobId)).toEqual(['legacy'])
+  expect(await pending.listPending(jobId)).toEqual(['legacy'])
 })
 
 it('r9-23 only clears inputs accepted by the provider', async () => {
@@ -976,9 +979,9 @@ it('r9-23 drains the previous session queue on reopen and keeps later messages f
   if (!opened.ok) throw new Error('open failed')
   const { conversation } = opened
   const previous = conversation.jobId
-  pending.append(previous, 'one')
-  pending.append(previous, 'two')
-  pending.append('another job', 'other')
+  await pending.append(previous, 'one')
+  await pending.append(previous, 'two')
+  await pending.append('another job', 'other')
   const restart = async () => {
     await say(pipeline, thread, 'stop')
     await conversation.done
@@ -994,8 +997,8 @@ it('r9-23 drains the previous session queue on reopen and keeps later messages f
   const current = conversation.jobId
   await restart()
   expect((await provider.result(current)).output).toBe('echo: one\necho: two\necho: three')
-  expect(pending.listPending(previous)).toEqual([])
-  expect(pending.listPending('another job')).toEqual(['other'])
+  expect(await pending.listPending(previous)).toEqual([])
+  expect(await pending.listPending('another job')).toEqual(['other'])
   expect((await conversation.send('last')).ok).toBe(true)
   await provider.complete(conversation.jobId)
   await conversation.done
@@ -1022,6 +1025,7 @@ describe('r8-13 sends input after resume', () => {
     const opening = openSandboxConversation(producer, request, targetFor(thread))
     const before = say(pipeline, thread, `${first}`)
     const after = say(pipeline, thread, `${last}`)
+    await settle()
     pending.reject(new Error('open rejected'))
     await new Promise(resolve => setImmediate(resolve))
     reply.resolve()

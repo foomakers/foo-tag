@@ -35,6 +35,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Data Ownership
 
+- Persisted through `ExecutionStore` (`packages/shared/src/storage/execution.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - workspaces, clone metadata, run capabilities, grants, proxy audit records.
 
 ## Team Alignment

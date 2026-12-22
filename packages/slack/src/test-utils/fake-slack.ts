@@ -1,11 +1,12 @@
 import {
-  replyThreadTs,
   type ConversationPublisher,
+  type PersistResult,
+  type RawEventKey,
+  type RawEventStore,
   type QuestionPost,
   type QuestionPublisher,
   type ThreadReply,
 } from '@learnn/shared'
-import type { RawEventStore, PersistResult } from '../event-log.js'
 import type { SlackMessageEvent } from '../events.js'
 
 /** Records every reply so a test can assert what was posted and how many. */
@@ -29,7 +30,7 @@ export class FakeSlackPublisher implements ConversationPublisher {
   }
 }
 
-const eventKey = (event: SlackMessageEvent) =>
+const eventKey = (event: RawEventKey) =>
   JSON.stringify([event.teamId, event.channelId, event.eventId])
 
 /**
@@ -41,7 +42,7 @@ export class FakeRawEventStore implements RawEventStore {
   private readonly refusals = new Map<string, string>()
   constructor(readonly order: string[] = []) {}
 
-  persist(event: SlackMessageEvent): PersistResult {
+  async persist(event: RawEventKey): Promise<PersistResult> {
     const key = eventKey(event)
     this.order.push('persist')
     if (this.seen.has(key)) return { isNew: false }
@@ -49,11 +50,17 @@ export class FakeRawEventStore implements RawEventStore {
     return { isNew: true }
   }
 
-  deferRefusal(event: SlackMessageEvent): void {
-    this.refusals.set(eventKey(event), replyThreadTs(event))
+  async isChangePending(): Promise<boolean> {
+    return false
   }
 
-  claimRefusal(event: SlackMessageEvent): string | undefined {
+  async clearChangePending(): Promise<void> {}
+
+  async deferRefusal(event: RawEventKey, threadTs: string): Promise<void> {
+    if (!this.refusals.has(eventKey(event))) this.refusals.set(eventKey(event), threadTs)
+  }
+
+  async claimRefusal(event: RawEventKey): Promise<string | undefined> {
     const key = eventKey(event)
     const thread = this.refusals.get(key)
     this.refusals.delete(key)

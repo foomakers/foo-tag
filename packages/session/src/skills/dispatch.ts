@@ -6,7 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import type { AppConfig, Db, Logger } from '@learnn/shared'
+import { type AdmissionStore, type AppConfig, type Logger } from '@learnn/shared'
 import {
   RunTracker,
   type ProposeMemory,
@@ -15,9 +15,8 @@ import {
   type SkillSet,
 } from '@learnn/execution'
 import { randomUUID } from 'node:crypto'
-import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { Admission, hostResources } from '../admission.js'
+import { Admission, hostResources, type Resources } from '../admission.js'
 import { refinementTarget } from './refinement.js'
 import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
@@ -27,7 +26,7 @@ import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
 import {
   probeAndResume,
   type ConnectorNotice,
-  ConnectorStateStore,
+  type ConnectorStateStore,
   type WorkQueue,
 } from '@learnn/connectors'
 import {
@@ -68,7 +67,7 @@ export interface SkillRunInvocation {
   readonly manifestPath?: string
   readonly input: string
   /** Claim the current argument at handoff. False withdraws the invocation. */
-  readonly consumeInput?: () => string | false
+  readonly consumeInput?: () => Promise<string | false>
   readonly grants: SkillGrants
 }
 
@@ -113,7 +112,7 @@ export interface SkillCommandContext extends RunContext {
   readonly repo: string
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
   readonly registered?: boolean
-  readonly consumeInput?: () => string | false
+  readonly consumeInput?: () => Promise<string | false>
 }
 
 export interface SkillMetrics {
@@ -140,9 +139,11 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
   readonly botName: string
   readonly logger: Logger
   /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
-  readonly budget?: () => BudgetView
+  readonly budget?: () => BudgetView | Promise<BudgetView>
   /** Uncertain external writes shown by `status`; absent ⇒ not listed. */
-  readonly uncertainOperations?: () => readonly UncertainOperationView[]
+  readonly uncertainOperations?: () =>
+    | readonly UncertainOperationView[]
+    | Promise<readonly UncertainOperationView[]>
   /** When set, a skill declaring an unavailable connector is blocked (AC-4). */
   readonly connectorState?: Pick<ConnectorStateStore, 'get'>
   /** When set, `status` reports each connector's state and queue depth (AC-2/AC-4). */
@@ -158,7 +159,11 @@ interface SkillRunner extends Pick<SkillMetrics, 'timings' | 'activity'> {
 }
 
 interface SkillAdmissionDeps extends SkillRunner {
-  readonly db: Db
+  readonly store: AdmissionStore
+  /** Directory whose free disk space gates admission (the data directory). */
+  readonly dataDir: string
+  /** Connector state consulted when a queued job is dequeued. */
+  readonly connectorState: Pick<ConnectorStateStore, 'get'>
   readonly tracker?: RunTracker
   readonly limits: AppConfig['admission']
   readonly logger: Logger
@@ -169,22 +174,19 @@ interface SkillAdmissionDeps extends SkillRunner {
   readonly allowlist?: Pick<AllowlistStore, 'isAllowed'>
 }
 
-function stillAllowed(deps: SkillAdmissionDeps, job: SkillJob): boolean {
+async function stillAllowed(deps: SkillAdmissionDeps, job: SkillJob): Promise<boolean> {
   if (!deps.allowlist) return true
   try {
-    return !!job.userId && authorize(deps.allowlist, job.channelId, job.userId)
+    return !!job.userId && (await authorize(deps.allowlist, job.channelId, job.userId))
   } catch {
     return false
   }
 }
 
-function queuedRefusal(
-  deps: SkillAdmissionDeps & { connectorState: ConnectorStateStore },
-  job: SkillJob,
-): string | undefined {
+async function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): Promise<string | undefined> {
   const { channels } = deps
   const skills = typeof deps.skills === 'function' ? deps.skills(job.channelId) : deps.skills
-  if (!stillAllowed(deps, job)) return presentUnauthorized()
+  if (!(await stillAllowed(deps, job))) return presentUnauthorized()
   const skill = resolveRun(skills.runnable, job.skill)
   if (!skill || !channels.some(c => c.channelId === job.channelId && c.repo === job.repo)) {
     return presentSkillUnavailable(job.skill)
@@ -193,25 +195,25 @@ function queuedRefusal(
   if (!isDeepStrictEqual(job.grants, { connectors, levels })) {
     return 'This skill is blocked because its permissions changed. Please submit it again.'
   }
-  return connectorBlock(deps, skill)
+  return await connectorBlock(deps, skill)
 }
 
-type RefusalDeps = Pick<SkillAdmissionDeps, 'db' | 'publisher' | 'logger'>
+type RefusalDeps = Pick<SkillAdmissionDeps, 'store' | 'publisher' | 'logger'>
 
 /** Retry the reply independently of skill slots, including after a service restart. */
 async function deliverRefusal(deps: RefusalDeps, ref: string, reply: ThreadReply): Promise<void> {
   let posted = false
   let delay = 1000
-  while (deps.db.open) {
+  while (deps.store.isOpen()) {
     try {
       if (!posted) {
         await post(deps, reply, reply.text)
         posted = true
       }
-      deps.db.prepare('DELETE FROM job_refusals WHERE job_ref = ?').run(ref)
+      await deps.store.deleteRefusal(ref)
       return
     } catch (err) {
-      if (!deps.db.open) return
+      if (!deps.store.isOpen()) return
       deps.logger.warn({ jobRef: ref, err }, 'retrying queued refusal')
       await new Promise(resolve => setTimeout(resolve, delay).unref())
       delay = Math.min(delay * 2, 30000)
@@ -219,23 +221,18 @@ async function deliverRefusal(deps: RefusalDeps, ref: string, reply: ThreadReply
   }
 }
 
-export function restoreRefusals(deps: RefusalDeps): void {
-  const rows = deps.db
-    .prepare(
-      'SELECT job_ref, channel_id AS channelId, thread_ts AS threadTs, text FROM job_refusals',
-    )
-    .all() as (ThreadReply & { job_ref: string })[]
-  for (const row of rows) void deliverRefusal(deps, row.job_ref, row)
+export async function restoreRefusals(deps: RefusalDeps): Promise<void> {
+  for (const { ref, ...reply } of await deps.store.listRefusals())
+    void deliverRefusal(deps, ref, reply)
 }
 
 /** One scheduler per service, restored before accepting new mentions. */
-export function startSkillAdmission(
+export async function startSkillAdmission(
   deps: SkillAdmissionDeps,
-  resources = hostResources(dirname(deps.db.name)),
-): Admission<SkillJob> {
-  const current = { ...deps, connectorState: new ConnectorStateStore(deps.db) }
+  resources: () => Resources = hostResources(deps.dataDir),
+): Promise<Admission<SkillJob>> {
   const admission = new Admission<SkillJob>({
-    db: deps.db,
+    store: deps.store,
     tracker: deps.tracker ?? new RunTracker(),
     limits: deps.limits,
     resources,
@@ -249,20 +246,19 @@ export function startSkillAdmission(
       })
       liveRuns.delete(job.ref)
     },
-    recordRefusal: ({ ref, payload }, atCapacity) => {
-      const text = atCapacity ? presentAtCapacity() : queuedRefusal(current, payload)
+    recordRefusal: async ({ ref, payload }, atCapacity) => {
+      const text = atCapacity ? presentAtCapacity() : await queuedRefusal(deps, payload)
       if (!text) return
       const { channelId, threadTs } = payload
-      deps.db
-        .prepare(
-          'INSERT INTO job_refusals (job_ref, channel_id, thread_ts, text) VALUES (?, ?, ?, ?)',
-        )
-        .run(ref, channelId, threadTs, text)
-      return () => void deliverRefusal(deps, ref, { channelId, threadTs, text })
+      return {
+        row: { ref, channelId, threadTs, text },
+        notify: () => void deliverRefusal(deps, ref, { channelId, threadTs, text }),
+      }
     },
   })
-  restoreRefusals(deps)
-  admission.drain()
+  await admission.ready
+  await restoreRefusals(deps)
+  await admission.drain()
   return admission
 }
 
@@ -328,7 +324,7 @@ export async function handleSkillCommand(
 
 async function postList(deps: SkillCommandDeps, ctx: SkillCommandContext, set: SkillSet) {
   await post(deps, ctx, listText(set))
-  if (!set.unavailable && ctx.eventId) deps.activity?.answered(ctx.eventId)
+  if (!set.unavailable && ctx.eventId) void deps.activity?.answered(ctx.eventId)
 }
 
 const blockedRun = 'This job is blocked or already running. No skill was started.'
@@ -389,7 +385,7 @@ async function postIfBlocked(
   ctx: SkillCommandContext,
   skill: { name: string; frontmatter: { connectors: readonly string[] } },
 ): Promise<boolean> {
-  const refusal = connectorBlock(deps, skill)
+  const refusal = await connectorBlock(deps, skill)
   if (refusal) await post(deps, ctx, refusal)
   return refusal !== undefined
 }
@@ -422,7 +418,7 @@ async function submitSkillJob(
   }
   const ref = randomUUID()
   liveRuns.set(ref, { ctx, request, publisher: deps.publisher })
-  const outcome = deps.admission.submit({ ref, kind: 'skill', payload: job })
+  const outcome = await deps.admission.submit({ ref, kind: 'skill', payload: job })
   if (outcome.kind === 'refused') {
     liveRuns.delete(ref)
     await post(deps, ctx, presentAtCapacity())
@@ -485,12 +481,12 @@ async function postResult(
   await post(deps, ctx, output.trim() === '' ? presentError(deps.botName) : presentAnswer(output))
 }
 /** Check the live connector state for fresh and queued commands. */
-function connectorBlock(
+async function connectorBlock(
   deps: Pick<SkillCommandDeps, 'connectorState' | 'logger'>,
   skill: { name: string; frontmatter: { connectors: readonly string[] } },
-): string | undefined {
+): Promise<string | undefined> {
   for (const connector of skill.frontmatter.connectors) {
-    const state = deps.connectorState?.get(connector)
+    const state = await deps.connectorState?.get(connector)
     if (state?.status !== 'unavailable') continue
     deps.logger.info({ event: 'skill.blocked', skill: skill.name, connector }, 'skill blocked')
     return `Skill \`${skill.name}\` is blocked: connector \`${connector}\` is unavailable (${state.reason ?? 'unavailable'}).`
@@ -498,13 +494,17 @@ function connectorBlock(
   return undefined
 }
 
-function connectorViews(deps: Pick<SkillCommandDeps, 'connectors'>) {
-  return deps.connectors?.state.list().map(c => ({
-    name: c.connector,
-    status: c.status,
-    ...(c.reason ? { reason: c.reason } : {}),
-    queued: deps.connectors?.queue.depth(c.connector) ?? 0,
-  }))
+async function connectorViews(deps: Pick<SkillCommandDeps, 'connectors'>) {
+  const { connectors } = deps
+  if (!connectors) return undefined
+  return Promise.all(
+    (await connectors.state.list()).map(async c => ({
+      name: c.connector,
+      status: c.status,
+      ...(c.reason ? { reason: c.reason } : {}),
+      queued: await connectors.queue.depth(c.connector),
+    })),
+  )
 }
 
 /**
@@ -520,12 +520,15 @@ export async function postStatus(
 ): Promise<void> {
   const mentions = Math.max(
     0,
-    deps.inputs.pendingCount(ctx.channelId, ctx.threadTs) - (ctx.registered ? 1 : 0),
+    (await deps.inputs.pendingCount(ctx.channelId, ctx.threadTs)) - (ctx.registered ? 1 : 0),
   )
   const job = ctx.jobs?.get(ctx.threadTs)
   const queued =
-    ctx.pending?.countPending(queueKey(ctx.channelId, ctx.threadTs), previousQueueId(job)) ?? 0
-  const connectors = connectorViews(deps)
+    (await ctx.pending?.countPending(
+      queueKey(ctx.channelId, ctx.threadTs),
+      previousQueueId(job),
+    )) ?? 0
+  const connectors = await connectorViews(deps)
   await post(
     deps,
     ctx,
@@ -533,9 +536,9 @@ export async function postStatus(
       repo: ctx.repo,
       channelId: ctx.channelId,
       pending: mentions + queued + (job?.queuedInputs.length ?? 0),
-      ...(deps.budget && { budget: deps.budget() }),
+      ...(deps.budget && { budget: await deps.budget() }),
       ...(connectors ? { connectors } : {}),
-      ...(deps.uncertainOperations ? { uncertain: deps.uncertainOperations() } : {}),
+      ...(deps.uncertainOperations ? { uncertain: await deps.uncertainOperations() } : {}),
     }),
   )
 }
@@ -567,7 +570,7 @@ export function startConnectorRecovery(deps: ConnectorRecoveryDeps): { stop(): v
     if (running) return
     running = true
     void (async () => {
-      for (const c of deps.state.list()) {
+      for (const c of await deps.state.list()) {
         if (c.status !== 'unavailable') continue
         await probeAndResume(c.connector, deps.probe, deps).catch(() => undefined)
       }

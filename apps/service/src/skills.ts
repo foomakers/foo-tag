@@ -27,9 +27,9 @@ import {
   loadDockerPiConfig,
   loadSandboxConfig,
   type AppConfig,
-  type Db,
   type Logger,
   type ConversationPublisher,
+  type StoragePorts,
 } from '@learnn/shared'
 import { managedAgentsSdk } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
@@ -45,7 +45,7 @@ const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
 function dockerFactory(
   config: AppConfig,
-  db: Db,
+  ports: StoragePorts,
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: {
     resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
@@ -57,8 +57,8 @@ function dockerFactory(
     lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
     image: docker.image,
     modelProxy: createModelProxy({
-      db,
-      budget: createBudget({ db }),
+      audit: ports.execution.modelAudit,
+      budget: createBudget({ store: ports.session }),
       socketRoot: tmpdir(),
       model: config.anthropic.model,
       apiKey: config.anthropic.apiKey,
@@ -73,13 +73,13 @@ function dockerFactory(
     sockets: [
       { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
     ],
-    settle: archiveOutput(db, objectStoreFromEnv()),
+    settle: archiveOutput(ports.integrity, objectStoreFromEnv()),
   })
 }
 
 async function repositoryRuntime(
   config: AppConfig,
-  db: Db,
+  ports: StoragePorts,
   { channelId, repo: boundRepoName }: AppConfig['channels'][number],
 ): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
@@ -105,7 +105,9 @@ async function repositoryRuntime(
         sdk: managedAgentsSdk(config),
         resolveMount,
       }),
-    ...(docker && { 'docker-pi': dockerFactory(config, db, docker, { resolveMount, workspace }) }),
+    ...(docker && {
+      'docker-pi': dockerFactory(config, ports, docker, { resolveMount, workspace }),
+    }),
   })
   return { skills, executor: new SandboxSkillExecutor(providers.resolve(channelId)) }
 }
@@ -113,7 +115,7 @@ async function repositoryRuntime(
 /** Queued jobs are checked against the latest loaded set; a lazy loader is only awaited to restore a backlog. */
 async function knownSkills(
   skills: SkillRuntime['skills'],
-  queued: ReturnType<typeof readQueuedJobs>,
+  queued: Awaited<ReturnType<typeof readQueuedJobs>>,
 ): Promise<{ known: SkillSet; load: SkillRuntime['skills'] }> {
   if (typeof skills !== 'function') return { known: skills, load: skills }
   let latest: SkillSet = { runnable: [], errors: [] }
@@ -140,7 +142,7 @@ export const UNBOUND: SkillRuntime = {
 
 async function bindingRuntimes(
   config: AppConfig,
-  db: Db,
+  ports: StoragePorts,
   runtime: SkillRuntime | ((channelId: string) => SkillRuntime) | undefined,
 ): Promise<Map<string, SkillRuntime>> {
   const runtimes = new Map<string, SkillRuntime>()
@@ -149,7 +151,7 @@ async function bindingRuntimes(
       binding.channelId,
       typeof runtime === 'function'
         ? runtime(binding.channelId)
-        : (runtime ?? (await repositoryRuntime(config, db, binding))),
+        : (runtime ?? (await repositoryRuntime(config, ports, binding))),
     )
   }
   return runtimes
@@ -169,8 +171,8 @@ function routeByChannel(runtimes: Map<string, SkillRuntime>, publishes: boolean)
   return { executor, publishSkill }
 }
 
-async function catalogues(runtimes: Map<string, SkillRuntime>, db: Db) {
-  const queued = readQueuedJobs(db, true)
+async function catalogues(runtimes: Map<string, SkillRuntime>, ports: StoragePorts) {
+  const queued = await readQueuedJobs(ports.session, true)
   const entries = new Map<string, Awaited<ReturnType<typeof knownSkills>>>()
   for (const [channelId, { skills }] of runtimes) {
     entries.set(channelId, await knownSkills(skills, queued))
@@ -185,7 +187,9 @@ async function catalogues(runtimes: Map<string, SkillRuntime>, db: Db) {
 export async function startCommands(
   deps: {
     config: AppConfig
-    db: Db
+    ports: StoragePorts
+    /** Host directory for run resources (the database's directory). */
+    dataDir: string
     publisher: ConversationPublisher
     logger: Logger
     tracker?: RunTracker
@@ -193,24 +197,27 @@ export async function startCommands(
   } & Pick<SkillCommandDeps, 'timings' | 'activity'>,
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ) {
-  const { config, db } = deps
+  const { config, ports } = deps
   const tracker = deps.tracker ?? new RunTracker()
+  const store = ports.session
   // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
   if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
-    const queued = readQueuedJobs(db, true)
+    const queued = await readQueuedJobs(store, true)
     if (queued.available && queued.value === 0) {
-      restoreRefusals(deps)
+      await restoreRefusals({ ...deps, store })
       return { tracker }
     }
   }
-  const runtimes = await bindingRuntimes(config, db, runtime)
+  const runtimes = await bindingRuntimes(config, ports, runtime)
   const routing = routeByChannel(runtimes, typeof runtime === 'function')
-  const entries = await catalogues(runtimes, db)
+  const entries = await catalogues(runtimes, ports)
   const entryFor = (channelId: string) =>
     entries.get(channelId) ?? { known: NO_SKILLS, load: async () => NO_SKILLS }
   const { executor, publishSkill } = routing
-  const admission = startSkillAdmission({
+  const admission = await startSkillAdmission({
     ...deps,
+    store,
+    connectorState: ports.connectors.state,
     channels: config.channels,
     tracker,
     skills: channelId => entryFor(channelId).known,

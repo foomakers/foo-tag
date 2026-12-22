@@ -1,19 +1,20 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
 import { createLogger, plainText } from '@learnn/shared'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
-  ConnectorStateStore,
-  WorkQueue,
+  openTestDb,
+  SqliteInputStore,
+  SqliteConnectorState,
+  SqliteWorkQueue,
   runConnectorMigrations,
-  type ConnectorNotice,
-} from '@learnn/connectors'
+} from '@learnn/storage-sqlite'
+import { presentConnectorNotice } from '@learnn/collaboration'
+import { type ConnectorNotice, type ConnectorStateStore, type WorkQueue } from '@learnn/connectors'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { postStatus, makeConnectorNotifier, startConnectorRecovery } from '../skills/dispatch.js'
 import { RecordingPublisher } from '../test-utils/fake-skill-executor.js'
@@ -29,15 +30,15 @@ const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
 function stores() {
   const db = openTestDb()
   runConnectorMigrations(db)
-  return { db, state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
+  return { db, state: new SqliteConnectorState(db), queue: new SqliteWorkQueue(db) }
 }
 
 describe('status reports connector state (AC-2/AC-4, T-7)', () => {
   it('r1-g4-w1: postStatus with a revoked connector shows state, reason, queue depth and blocked skills', async () => {
     const { state, queue } = stores()
-    state.markUnavailable('github', 'revoked')
-    queue.enqueue('github', 'a')
-    queue.enqueue('github', 'b')
+    await state.markUnavailable('github', 'revoked')
+    await queue.enqueue('github', 'a')
+    await queue.enqueue('github', 'b')
     const publisher = new RecordingPublisher()
     await postStatus(
       { inputs: { pendingCount: () => 0 }, publisher, connectors: { state, queue } },
@@ -53,8 +54,8 @@ describe('status reports connector state (AC-2/AC-4, T-7)', () => {
 
   it('r1-g4-w2: a transient-timeout connector shows unavailable + queue depth, not skills blocked', async () => {
     const { state, queue } = stores()
-    state.markUnavailable('github', 'transient-timeout')
-    queue.enqueue('github', 'a')
+    await state.markUnavailable('github', 'transient-timeout')
+    await queue.enqueue('github', 'a')
     const publisher = new RecordingPublisher()
     await postStatus(
       { inputs: { pendingCount: () => 0 }, publisher, connectors: { state, queue } },
@@ -74,7 +75,7 @@ describe('status reports connector state (AC-2/AC-4, T-7)', () => {
 
   it('r1-g4-w10: an available connector with an empty queue is reported available, queued 0', async () => {
     const { state, queue } = stores()
-    state.markAvailable('github')
+    await state.markAvailable('github')
     const publisher = new RecordingPublisher()
     await postStatus(
       { inputs: { pendingCount: () => 0 }, publisher, connectors: { state, queue } },
@@ -86,10 +87,10 @@ describe('status reports connector state (AC-2/AC-4, T-7)', () => {
   })
 })
 
-function pipelineDeps(withCommands: boolean) {
+async function pipelineDeps(withCommands: boolean) {
   const { state, queue } = stores()
-  state.markUnavailable('github', 'revoked')
-  queue.enqueue('github', 'a')
+  await state.markUnavailable('github', 'revoked')
+  await queue.enqueue('github', 'a')
   const publisher = new FakeConversationPublisher()
   const deps: MentionPipelineDeps & {
     connectors: { state: ConnectorStateStore; queue: WorkQueue }
@@ -104,14 +105,17 @@ function pipelineDeps(withCommands: boolean) {
     connectors: { state, queue },
   }
   if (withCommands) {
-    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
+    deps.commands = {
+      skills: { runnable: [], errors: [] },
+      admission: await testAdmission(publisher),
+    }
   }
   return { deps, publisher }
 }
 
 describe('agent status mention carries the connector line (r0-3, T-7)', () => {
   it('r1-g4-w3: production-shaped mention pipeline (no commands) with connectors', async () => {
-    const { deps, publisher } = pipelineDeps(false)
+    const { deps, publisher } = await pipelineDeps(false)
     await handleMention(deps, makeChannelMessage({ ts: '910.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
     const text = plainText(publisher.replies[0]?.text ?? '')
@@ -121,7 +125,7 @@ describe('agent status mention carries the connector line (r0-3, T-7)', () => {
   })
 
   it('r1-g4-w4: mention pipeline with commands wired and connectors', async () => {
-    const { deps, publisher } = pipelineDeps(true)
+    const { deps, publisher } = await pipelineDeps(true)
     await handleMention(deps, makeChannelMessage({ ts: '911.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
     expect(plainText(publisher.replies[0]?.text ?? '')).toContain('Connector `github`')
@@ -157,12 +161,12 @@ describe('notify is bound to thread posting (r0-3)', () => {
 })
 
 describe('recovery probe is scheduled (r0-3, AC-5)', () => {
-  afterEach(() => vi.useRealTimers())
+  afterEach(async () => vi.useRealTimers())
 
-  function recovery(reason: 'revoked' | 'transient-timeout', probe: () => Promise<unknown>) {
+  async function recovery(reason: 'revoked' | 'transient-timeout', probe: () => Promise<unknown>) {
     const { state, queue } = stores()
-    state.markUnavailable('github', reason)
-    queue.enqueue('github', 'job-1')
+    await state.markUnavailable('github', reason)
+    await queue.enqueue('github', 'job-1')
     const handled: string[] = []
     const notices: ConnectorNotice[] = []
     const handle = startConnectorRecovery({
@@ -181,11 +185,11 @@ describe('recovery probe is scheduled (r0-3, AC-5)', () => {
   it('r1-g4-w7: a transient-timeout connector is probed on the interval, recovers and drains its queue', async () => {
     vi.useFakeTimers()
     const probe = vi.fn(async () => undefined)
-    const { state, handled, notices, handle } = recovery('transient-timeout', probe)
+    const { state, handled, notices, handle } = await recovery('transient-timeout', probe)
     await vi.advanceTimersByTimeAsync(1000)
     handle.stop()
     expect(probe).toHaveBeenCalled()
-    expect(state.get('github').status).toBe('available')
+    expect((await state.get('github')).status).toBe('available')
     expect(handled).toEqual(['job-1'])
     expect(notices).toEqual([{ connector: 'github', event: 'recovered' }])
   })
@@ -193,7 +197,7 @@ describe('recovery probe is scheduled (r0-3, AC-5)', () => {
   it('r1-g4-w8: stop() cancels the schedule — no probe after it', async () => {
     vi.useFakeTimers()
     const probe = vi.fn(async () => undefined)
-    const { handle } = recovery('transient-timeout', probe)
+    const { handle } = await recovery('transient-timeout', probe)
     handle.stop()
     await vi.advanceTimersByTimeAsync(5000)
     expect(probe).not.toHaveBeenCalled()
@@ -202,11 +206,11 @@ describe('recovery probe is scheduled (r0-3, AC-5)', () => {
   it('r1-g4-w11: a revoked connector is never probed and stays unavailable', async () => {
     vi.useFakeTimers()
     const probe = vi.fn(async () => undefined)
-    const { state, handled, handle } = recovery('revoked', probe)
+    const { state, handled, handle } = await recovery('revoked', probe)
     await vi.advanceTimersByTimeAsync(3000)
     handle.stop()
     expect(probe).not.toHaveBeenCalled()
-    expect(state.get('github').status).toBe('unavailable')
+    expect((await state.get('github')).status).toBe('unavailable')
     expect(handled).toEqual([])
   })
 
@@ -215,21 +219,21 @@ describe('recovery probe is scheduled (r0-3, AC-5)', () => {
     const probe = vi.fn(async () => {
       throw new Error('still down')
     })
-    const { state, queue, handled, handle } = recovery('transient-timeout', probe)
+    const { state, queue, handled, handle } = await recovery('transient-timeout', probe)
     await vi.advanceTimersByTimeAsync(1000)
     handle.stop()
-    expect(state.get('github').status).toBe('unavailable')
-    expect(queue.depth('github')).toBe(1)
+    expect((await state.get('github')).status).toBe('unavailable')
+    expect(await queue.depth('github')).toBe(1)
     expect(handled).toEqual([])
   })
 })
 
 describe('production db has the connector tables (r0-3)', () => {
-  it('r1-g4-w9: ConnectorStateStore/WorkQueue work on a db from openDb with no explicit migration', () => {
+  it('r1-g4-w9: ConnectorStateStore/WorkQueue work on a db from openDb with no explicit migration', async () => {
     const db = openTestDb()
-    const state = new ConnectorStateStore(db)
-    state.markUnavailable('github', 'revoked')
-    new WorkQueue(db).enqueue('github', 'a')
-    expect(state.get('github').reason).toBe('revoked')
+    const state = new SqliteConnectorState(db)
+    await state.markUnavailable('github', 'revoked')
+    await new SqliteWorkQueue(db).enqueue('github', 'a')
+    expect((await state.get('github')).reason).toBe('revoked')
   })
 })

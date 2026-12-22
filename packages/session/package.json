@@ -20,10 +20,11 @@
     "ts:check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "clean": "rm -rf dist coverage .turbo",
-    "lint": "lint",
+    "lint": "eslint .",
     "lint:fix": "lint-fix"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "catalog:",
     "@learnn/collaboration": "workspace:*",
     "@learnn/connectors": "workspace:*",
     "@learnn/execution": "workspace:*",
@@ -31,6 +32,7 @@
     "@anthropic-ai/sdk": "catalog:"
   },
   "devDependencies": {
+    "@learnn/storage-sqlite": "workspace:*",
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",

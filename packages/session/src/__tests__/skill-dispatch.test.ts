@@ -16,12 +16,12 @@ const skill = (name: string, connectors: string[] = [], levels: string[] = []) =
 const set = (runnable: ReturnType<typeof skill>[]): SkillSet => ({ runnable, errors: [] })
 const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/learnn-tag' }
 
-function deps(skills: SkillSet, executor = new FakeSkillExecutor(), pending = 0) {
+async function deps(skills: SkillSet, executor = new FakeSkillExecutor(), pending = 0) {
   const publisher = new RecordingPublisher()
   return {
     deps: {
       skills,
-      admission: testAdmission(publisher, executor),
+      admission: await testAdmission(publisher, executor),
       publisher,
       inputs: { pendingCount: () => pending },
       botName: 'tagbot',
@@ -34,12 +34,16 @@ function deps(skills: SkillSet, executor = new FakeSkillExecutor(), pending = 0)
 
 describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
   it('returns false for a non-command, leaving triage to the caller', async () => {
-    const { deps: d } = deps(set([skill('refine')]))
+    const { deps: d } = await deps(set([skill('refine')]))
     expect(await handleSkillCommand(d, ctx, 'what is the status of the release?')).toBe(false)
   })
 
   it('dispatches a resolved run with its input and declared grants, no triage (AC-1)', async () => {
-    const { deps: d, executor, publisher } = deps(set([skill('refine', ['github'], ['write'])]))
+    const {
+      deps: d,
+      executor,
+      publisher,
+    } = await deps(set([skill('refine', ['github'], ['write'])]))
 
     const handled = await handleSkillCommand(d, ctx, 'run refine: story 13')
 
@@ -59,7 +63,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
   })
 
   it('runs with no initial input when the input is empty (empty-input edge)', async () => {
-    const { deps: d, executor } = deps(set([skill('refine')]))
+    const { deps: d, executor } = await deps(set([skill('refine')]))
 
     await handleSkillCommand(d, ctx, 'run refine:')
 
@@ -67,7 +71,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
   })
 
   it('tells the user an unknown skill is unavailable and runs nothing (AC-3)', async () => {
-    const { deps: d, executor, publisher } = deps(set([skill('refine')]))
+    const { deps: d, executor, publisher } = await deps(set([skill('refine')]))
 
     const handled = await handleSkillCommand(d, ctx, 'run ghost: anything')
 
@@ -78,7 +82,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
   })
 
   it('lists the runnable skills on `skills`', async () => {
-    const { deps: d, publisher } = deps(set([skill('refine'), skill('deploy')]))
+    const { deps: d, publisher } = await deps(set([skill('refine'), skill('deploy')]))
 
     await handleSkillCommand(d, ctx, 'skills')
 
@@ -87,7 +91,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
   })
 
   it('reports no runnable skills when the set is empty (system-error edge)', async () => {
-    const { deps: d, publisher } = deps(set([]))
+    const { deps: d, publisher } = await deps(set([]))
 
     await handleSkillCommand(d, ctx, 'skills')
 
@@ -97,7 +101,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
 
 describe('handleSkillCommand status / skills connectors (AC-1..4)', () => {
   it('replies to status with repo, pending count and untracked cost, running nothing', async () => {
-    const { deps: d, publisher, executor } = deps(set([skill('refine')]), undefined, 3)
+    const { deps: d, publisher, executor } = await deps(set([skill('refine')]), undefined, 3)
 
     expect(await handleSkillCommand(d, ctx, '  STATUS  ')).toBe(true)
 
@@ -109,20 +113,20 @@ describe('handleSkillCommand status / skills connectors (AC-1..4)', () => {
   })
 
   it('reports zero pending on status with no inputs', async () => {
-    const { deps: d, publisher } = deps(set([]))
+    const { deps: d, publisher } = await deps(set([]))
     await handleSkillCommand(d, ctx, 'status')
     expect(publisher.replies[0].text).toContain('Pending inputs: 0')
   })
 
   it('does not handle free-text status/skills (AC-4)', async () => {
-    const { deps: d, publisher } = deps(set([skill('refine')]))
+    const { deps: d, publisher } = await deps(set([skill('refine')]))
     expect(await handleSkillCommand(d, ctx, 'status please')).toBe(false)
     expect(await handleSkillCommand(d, ctx, 'what skills are there?')).toBe(false)
     expect(publisher.replies).toEqual([])
   })
 
   it('lists declared connectors, and none for a skill without them (AC-3)', async () => {
-    const { deps: d, publisher } = deps(set([skill('refine', ['github']), skill('deploy')]))
+    const { deps: d, publisher } = await deps(set([skill('refine', ['github']), skill('deploy')]))
     await handleSkillCommand(d, ctx, 'skills')
     expect(plainText(publisher.replies[0].text)).toContain('`refine` — connectors: github')
     expect(publisher.replies[0].text).not.toContain('`deploy` —')

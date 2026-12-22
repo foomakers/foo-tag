@@ -3,13 +3,8 @@ import { ConnectorError } from '../../retry/classify.js'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb, type Db } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
 // source imports: never resolve through the git-ignored integrity dist build
-import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
 import { runOnce } from '../../../../integrity/src/save/once.js'
-import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
-import { WorkQueue } from '../../queue/work-queue.js'
 import {
   drainQueue,
   probeAndResume,
@@ -17,6 +12,16 @@ import {
   type ConnectorNotice,
   type ResumeDeps,
 } from '../resume.js'
+import {
+  openDb,
+  type Db,
+  openTestDb,
+  runIntegrityMigrations,
+  integrityStore,
+  SqliteConnectorState,
+  SqliteWorkQueue,
+  runConnectorMigrations,
+} from '@learnn/storage-sqlite'
 
 const retry = { sleep: async () => {}, random: () => 0, now: () => 0 }
 const policy = { baseMs: 10, factor: 2, maxAttempts: 3, maxDelayMs: 100 }
@@ -25,8 +30,8 @@ function setup(db: Db, handler: ResumeDeps['handler']) {
   runConnectorMigrations(db)
   const notices: ConnectorNotice[] = []
   const deps: ResumeDeps = {
-    state: new ConnectorStateStore(db),
-    queue: new WorkQueue(db),
+    state: new SqliteConnectorState(db),
+    queue: new SqliteWorkQueue(db),
     handler,
     notify: n => notices.push(n),
     policy,
@@ -45,14 +50,14 @@ describe('transient outage (AC-1..3)', () => {
     const r = await submitWork('github', 'job', deps)
     expect(calls).toBe(3)
     expect(r).toEqual({ done: 0, stoppedBy: 'transient-timeout' })
-    expect(deps.state.get('github')).toMatchObject({
+    expect(await deps.state.get('github')).toMatchObject({
       status: 'unavailable',
       reason: 'transient-timeout',
     })
     expect(notices).toEqual([
       { connector: 'github', event: 'unavailable', reason: 'transient-timeout' },
     ])
-    expect(deps.queue.depth('github')).toBe(1)
+    expect(await deps.queue.depth('github')).toBe(1)
   })
 
   it('recovers: probe success → available, notified, queue resumed', async () => {
@@ -74,9 +79,9 @@ describe('transient outage (AC-1..3)', () => {
     up = true
     expect(await probeAndResume('github', async () => 'pong', deps)).toEqual({ done: 2 })
     expect(ran).toEqual(['a', 'b'])
-    expect(deps.state.get('github').status).toBe('available')
+    expect((await deps.state.get('github')).status).toBe('available')
     expect(notices.at(-1)).toEqual({ connector: 'github', event: 'recovered' })
-    expect(deps.queue.depth('github')).toBe(0)
+    expect(await deps.queue.depth('github')).toBe(0)
   })
 })
 
@@ -89,9 +94,12 @@ describe('revoked key (AC-4)', () => {
     })
     await submitWork('github', 'job', deps)
     expect(calls).toBe(1)
-    expect(deps.state.get('github')).toMatchObject({ status: 'unavailable', reason: 'revoked' })
+    expect(await deps.state.get('github')).toMatchObject({
+      status: 'unavailable',
+      reason: 'revoked',
+    })
     expect(notices).toEqual([{ connector: 'github', event: 'unavailable', reason: 'revoked' }])
-    expect(deps.state.isBlocked('linear')).toBe(false)
+    expect(await deps.state.isBlocked('linear')).toBe(false)
     // a later attempt and a probe never touch the revoked key
     expect(await submitWork('github', 'again', deps)).toEqual({
       done: 0,
@@ -104,7 +112,7 @@ describe('revoked key (AC-4)', () => {
       stoppedBy: 'revoked',
     })
     expect(calls).toBe(1)
-    expect(deps.queue.depth('github')).toBe(2)
+    expect(await deps.queue.depth('github')).toBe(2)
   })
 })
 
@@ -119,7 +127,7 @@ describe('restart recovery (AC-5)', () => {
     const second = openDb(path)
     const ran: string[] = []
     const b = setup(second, async p => void ran.push(p))
-    expect(b.deps.state.get('github').reason).toBe('transient-timeout')
+    expect((await b.deps.state.get('github')).reason).toBe('transient-timeout')
     expect(await probeAndResume('github', async () => 'ok', b.deps)).toEqual({ done: 1 })
     expect(ran).toEqual(['job'])
     second.close()
@@ -134,13 +142,18 @@ describe('at-most-once under retry (contract with integrity)', () => {
     let failures = 0
     let failStatus = 429
     const handler: ResumeDeps['handler'] = async key => {
-      const out = await runOnce(db, key, { runId: 'r', type: 'write' }, async () => {
-        if (failures > 0) {
-          failures--
-          throw new ConnectorError(failStatus)
-        }
-        applied.push(key)
-      })
+      const out = await runOnce(
+        integrityStore(db),
+        key,
+        { runId: 'r', type: 'write' },
+        async () => {
+          if (failures > 0) {
+            failures--
+            throw new ConnectorError(failStatus)
+          }
+          applied.push(key)
+        },
+      )
       return out.executed || out.reason === 'already-done' ? undefined : 'blocked'
     }
     return {
@@ -167,7 +180,7 @@ describe('at-most-once under retry (contract with integrity)', () => {
     await submitWork('github', 'k1', t.deps)
     expect(t.applied.length).toBeLessThanOrEqual(1)
     expect(t.applied).toEqual([])
-    expect(t.deps.queue.blocked('github')).toBe(1)
+    expect(await t.deps.queue.blocked('github')).toBe(1)
   })
 
   it('replaying a done key (restart) never repeats the write', async () => {
@@ -175,7 +188,7 @@ describe('at-most-once under retry (contract with integrity)', () => {
     await submitWork('github', 'k1', t.deps)
     await submitWork('github', 'k1', t.deps)
     expect(t.applied).toEqual(['k1'])
-    expect(t.deps.queue.depth('github')).toBe(0)
+    expect(await t.deps.queue.depth('github')).toBe(0)
   })
 
   it('a key left started by a crash is blocked, not replayed', async () => {
@@ -185,7 +198,7 @@ describe('at-most-once under retry (contract with integrity)', () => {
       .run()
     await submitWork('github', 'k1', t.deps)
     expect(t.applied).toEqual([])
-    expect(t.deps.queue.blocked('github')).toBe(1)
+    expect(await t.deps.queue.blocked('github')).toBe(1)
     expect(await drainQueue('github', t.deps)).toEqual({ done: 0 })
   })
 })

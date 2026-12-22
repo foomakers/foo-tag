@@ -1,9 +1,11 @@
-import { readCollaborativeRefinements, type ProgressTarget } from '@learnn/collaboration'
+import { type ProgressTarget } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Db } from '@learnn/shared'
 import { readPilotActivity, readTimings } from '@learnn/session'
 import { FakeAnthropicClient } from '@learnn/session/test-utils'
 import { type ChannelMessage, type ThreadReply } from '@learnn/shared'
+import { collaborationReads, type Db, sessionStore } from '@learnn/storage-sqlite'
+
+const readCollaborativeRefinements = (db: Db) => collaborationReads(db).collaborativeRefinements()
 
 // Mock exception: importing main constructs its own coordinator. Substitute only
 // the client constructor so the real triage path runs without a model call.
@@ -35,8 +37,8 @@ const manifest = '.agents/skills/refine/SKILL.md'
 
 // Mock exception: main owns a private SQLite connection. Capture that same
 // handle for assertions and teardown while retaining the real migrations.
-vi.mock('@learnn/shared', async importOriginal => {
-  const shared = await importOriginal<typeof import('@learnn/shared')>()
+vi.mock('@learnn/storage-sqlite', async importOriginal => {
+  const shared = await importOriginal<typeof import('@learnn/storage-sqlite')>()
   return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
 })
 
@@ -230,7 +232,12 @@ function say(text: string, eventId = 'E1', userId = 'U1', threadTs = '1700000000
 it('runs a validated repository skill at the recorded commit and counts it once', async () => {
   await say('run refine: #7')
   await say('run refine: #7')
-  expect(readPilotActivity(db)).toEqual({ jobs: 1, skills: 1, mentions: 1, answers: 0 })
+  expect(await readPilotActivity(sessionStore(db))).toEqual({
+    jobs: 1,
+    skills: 1,
+    mentions: 1,
+    answers: 0,
+  })
   expect(sessions).toEqual([
     {
       agent: expect.objectContaining({ id: 'agent_Test' }),
@@ -255,7 +262,7 @@ it('runs a validated repository skill at the recorded commit and counts it once'
   // The first message carries the skill prompt, the second its input.
   expect(messages).toHaveLength(2)
   expect(messages[1]).toContain('#7')
-  expect(readTimings(db).map(t => t.kind)).toContain('ready')
+  expect((await readTimings(sessionStore(db))).map(t => t.kind)).toContain('ready')
   expect(replies[0]?.text).toContain('done')
   expect(coordinator.prompts).toEqual([])
 })
@@ -263,8 +270,12 @@ it('runs a validated repository skill at the recorded commit and counts it once'
 it('streams a triaged sandbox run and measures first visible progress', async () => {
   await say('fix the build')
   expect(messages).toEqual(['fix the build'])
-  expect(readPilotActivity(db)).toMatchObject({ jobs: 1, skills: 0, answers: 0 })
-  expect(readTimings(db).map(t => t.kind)).toEqual(['ready', 'progress'])
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({
+    jobs: 1,
+    skills: 0,
+    answers: 0,
+  })
+  expect((await readTimings(sessionStore(db))).map(t => t.kind)).toEqual(['ready', 'progress'])
   expect(progress).toEqual([
     { channelId: 'C1', threadTs: '1700000000.0', text: 'Starting sandbox session…' },
   ])
@@ -275,7 +286,7 @@ it('defers uncertain triage and refuses unknown skills without opening a session
   await say('something')
   await say('run missing: #7', 'E2')
   expect(sessions).toEqual([])
-  expect(readTimings(db)).toEqual([])
+  expect(await readTimings(sessionStore(db))).toEqual([])
   expect(replies).toHaveLength(2)
 })
 
@@ -292,13 +303,13 @@ it('publishes the verified update in the originating workspace and counts the th
       row: { status: 'started' },
     },
   ])
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
   expect(replies.at(-1)?.text).toContain('https://github.com/o/r/issues/7')
   expect(replies.at(-1)?.text).toContain('ready for review')
   expect(db.prepare('SELECT verified FROM manifests WHERE run_id = ?').pluck().get('job-1')).toBe(1)
   expect(JSON.stringify(sessions)).not.toContain('write-only-fixture')
   await say('run refine: #8', 'E3', 'U2')
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
 })
 
 it('rejects stale, uncertain and unrelated tracker evidence for the same thread', async () => {
@@ -311,7 +322,7 @@ it('rejects stale, uncertain and unrelated tracker evidence for the same thread'
   wrongIssue = true
   await say('run refine: #9', 'E4', 'U2')
   expect(patches).toHaveLength(3)
-  expect(readCollaborativeRefinements(db)).toBe(0)
+  expect(await readCollaborativeRefinements(db)).toBe(0)
   expect(
     replies
       .slice(1)
@@ -356,7 +367,7 @@ it('denies cross-channel grants and an unavailable policy', async () => {
   await say('fix the build', 'E3', 'U3')
   db.exec('DROP TABLE allowlist')
   await say('run refine: #7')
-  expect(readPilotActivity(db).mentions).toBe(0)
+  expect((await readPilotActivity(sessionStore(db))).mentions).toBe(0)
   expect(replies).toHaveLength(2)
   expect(sessions).toEqual([])
 })
@@ -388,8 +399,8 @@ it('blocks prompts on repository setup errors and keeps the write grant out of t
   expect(sessions).toHaveLength(1)
   expect(JSON.stringify(sessions)).not.toContain('write-only-fixture')
   expect(messages).toEqual([])
-  expect(readPilotActivity(db).jobs).toBe(0)
-  expect(readTimings(db)).toEqual([])
+  expect((await readPilotActivity(sessionStore(db))).jobs).toBe(0)
+  expect(await readTimings(sessionStore(db))).toEqual([])
 })
 
 it.each(['POST /v1/sessions', 'POST /v1/sessions/job-1/events'])(
@@ -402,22 +413,26 @@ it.each(['POST /v1/sessions', 'POST /v1/sessions/job-1/events'])(
     expect(replies[0]?.text).toMatch(/try again/i)
     expect(replies[0]?.text).not.toContain('private')
     expect(db.prepare('SELECT state FROM inputs').pluck().all()).toEqual(['completed'])
-    expect(readPilotActivity(db)).toMatchObject({ jobs: 0, answers: 0, mentions: 1 })
+    expect(await readPilotActivity(sessionStore(db))).toMatchObject({
+      jobs: 0,
+      answers: 0,
+      mentions: 1,
+    })
     if (route.endsWith('/events')) expect(interrupts).toEqual(['/v1/sessions/job-1/events'])
     await say('run refine: #7', 'E2')
-    expect(readPilotActivity(db).jobs).toBe(1)
+    expect((await readPilotActivity(sessionStore(db))).jobs).toBe(1)
   },
 )
 
 it('counts only successful skill listings, including a real empty tree', async () => {
   headStatus = 503
   await say('skills')
-  expect(readPilotActivity(db)).toMatchObject({ mentions: 1, answers: 0 })
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ mentions: 1, answers: 0 })
   expect(replies[0]?.text).toMatch(/no runnable skills/i)
   headStatus = 200
   await say('skills', 'E2')
   expect(replies[1]?.text).toContain('refine')
-  expect(readPilotActivity(db)).toMatchObject({ mentions: 2, answers: 1 })
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ mentions: 2, answers: 1 })
   expect(sessions).toEqual([])
 })
 
@@ -425,7 +440,7 @@ it('counts a skill listing of a real empty tree', async () => {
   emptyTree = true
   await say('skills')
   expect(replies[0]?.text).toMatch(/no runnable skills/i)
-  expect(readPilotActivity(db)).toMatchObject({ mentions: 1, answers: 1 })
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ mentions: 1, answers: 1 })
 })
 
 it('credits only the originating run when identical refinements overlap across threads', async () => {
@@ -443,7 +458,7 @@ it('credits only the originating run when identical refinements overlap across t
   await slow
   expect(patches).toHaveLength(1)
   expect(db.prepare('SELECT run_id FROM operation_keys').pluck().all()).toEqual(['job-2'])
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
   expect(replies.filter(r => r.text.includes('github.com')).map(r => r.threadTs)).toEqual([other])
 })
 
@@ -457,14 +472,14 @@ it('issues a receipt for a retry only after a definite rejection', async () => {
   expect(db.prepare('SELECT run_id, status FROM operation_keys').all()).toEqual([
     { run_id: 'job-2', status: 'done' },
   ])
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
 })
 
 it('includes repository preparation in the skill ready sample; triaged runs only pin HEAD', async () => {
   manifestMs = 65000
   await say('run refine: #7')
   await say('fix the build', 'E2')
-  expect(readTimings(db)).toEqual([
+  expect(await readTimings(sessionStore(db))).toEqual([
     { kind: 'ready', ms: 65000 },
     { kind: 'ready', ms: 0 },
     { kind: 'progress', ms: 0 },
@@ -489,14 +504,14 @@ it.each(['run refine: #7', 'fix the build'])(
     const whileBusy = sessions.length
     await say('status', 'S')
     await say('skills', 'L')
-    expect(readPilotActivity(db).answers).toBe(2)
+    expect((await readPilotActivity(sessionStore(db))).answers).toBe(2)
     holds[0]!.resolve()
     await vi.advanceTimersByTimeAsync(0)
     expect(sessions).toHaveLength(5)
     for (const hold of holds) hold.resolve()
     await Promise.all(jobs)
     expect(whileBusy).toBe(4)
-    expect(readPilotActivity(db).jobs).toBe(5)
+    expect((await readPilotActivity(sessionStore(db))).jobs).toBe(5)
   },
 )
 

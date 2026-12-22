@@ -1,2 +1,5 @@
-// Lets a direct `eslint` (no --config) find the shared flat config, same as the `lint` script.
-module.exports = require('@learnn/eslint-config/eslint.config.cjs')
+// Shared flat config plus type-aware rules (no-floating-promises) on production sources.
+module.exports = [
+  ...require('@learnn/eslint-config/eslint.config.cjs'),
+  require('@learnn/eslint-config/type-aware.cjs')(__dirname),
+]

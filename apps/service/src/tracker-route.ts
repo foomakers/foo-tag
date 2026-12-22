@@ -1,15 +1,12 @@
-import { ChannelTrackerStore, parseDeclaredTracker } from '@learnn/connectors'
+import { parseDeclaredTracker } from '@learnn/connectors'
 import {
-  SqliteQuestions,
-  openTrackerQuestion,
   raiseTrackerQuestion,
   trackerAnswer,
   TRACKER_ACTION,
   type Question,
 } from '@learnn/collaboration'
 import { resolveTracker, routeRefinement, type RefinementRoute } from '@learnn/session'
-import type { Db } from '@learnn/shared'
-import { type QuestionPublisher } from '@learnn/shared'
+import { type QuestionPublisher, type QuestionStore, type StoragePorts } from '@learnn/shared'
 
 const TTL_MS = 24 * 60 * 60 * 1000
 
@@ -41,7 +38,7 @@ function heldWrites() {
 
 /** Post the question; a failed post closes it, so the thread is not blocked by a question nobody can see. */
 function postTrackerQuestion(
-  questions: SqliteQuestions,
+  questions: QuestionStore,
   publisher: QuestionPublisher,
   q: Question,
 ): Promise<void> {
@@ -55,21 +52,24 @@ function postTrackerQuestion(
     })
     .then(
       ts => questions.setMessageTs(q.id, ts),
-      e => {
-        questions.close(q.id)
+      async e => {
+        await questions.close(q.id)
         throw e
       },
     )
 }
 
 /** Where a refinement write goes: declared in the repo → channel's remembered answer → a thread question. */
-export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
-  const questions = new SqliteQuestions(db)
+export function trackerRouting(
+  { collaboration, connectors }: Pick<StoragePorts, 'collaboration' | 'connectors'>,
+  publisher: () => QuestionPublisher,
+) {
+  const questions = collaboration.questions
   const held = heldWrites()
-  const store = new ChannelTrackerStore(db)
+  const store = connectors.channelTrackers
   const route = async (thread: TrackerThread, adoption: string): Promise<RefinementRoute> => {
     let posted: Promise<unknown> | undefined
-    const resolution = resolveTracker(
+    const resolution = await resolveTracker(
       {
         readDeclared: () => parseDeclaredTracker(adoption),
         remembered: store,
@@ -82,9 +82,11 @@ export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
             ...(thread.userId && { requesterId: thread.userId }),
             expiresAt: Date.now() + TTL_MS,
           }
-          if (openTrackerQuestion(questions, ask)) return // already waiting for an answer
-          const q = raiseTrackerQuestion(questions, ask)
-          posted = postTrackerQuestion(questions, publisher(), q)
+          posted = (async () => {
+            const { question, created } = await raiseTrackerQuestion(questions, ask)
+            if (!created) return // already waiting for an answer
+            await postTrackerQuestion(questions, publisher(), question)
+          })()
         },
       },
       { teamId: thread.teamId, channelId: thread.channelId, repoRoot: '' },
@@ -93,11 +95,11 @@ export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
     return routeRefinement(resolution)
   }
   /** A closed tracker question persists the channel's answer; other questions are not ours. */
-  const answered = (q: Question): boolean => {
+  const answered = async (q: Question): Promise<boolean> => {
     if (q.action !== TRACKER_ACTION) return false
-    const a = trackerAnswer(questions, q, { ...q, requesterId: q.allowedAnswerers[0] ?? '' })
+    const a = await trackerAnswer(questions, q, { ...q, requesterId: q.allowedAnswerers[0] ?? '' })
     if (a.kind === 'chosen') {
-      store.set(q.teamId, q.channelId, a.tracker)
+      await store.set(q.teamId, q.channelId, a.tracker)
       // Terminal: a failed late write (and its fallback post) must not become an unhandled rejection.
       for (const resume of held.take(q))
         resume(routeRefinement({ kind: 'remembered', tracker: a.tracker })).catch(() => undefined)

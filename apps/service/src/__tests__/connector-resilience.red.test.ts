@@ -1,15 +1,16 @@
-import { plainText, type Db } from '@learnn/shared'
+import { plainText } from '@learnn/shared'
+import { type Db, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 import { readPilotActivity } from '@learnn/session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { readActiveSkillRuns, readQueuedJobs, type SkillJob } from '@learnn/session'
 import { FakeSkillExecutor } from '@learnn/session/test-utils'
 
 // Mock exception: main opens a private in-memory database on import. Capture
 // its real connection to check replay credits and close it after each test.
 let db: Db
-vi.mock('@learnn/shared', async importOriginal => {
-  const shared = await importOriginal<typeof import('@learnn/shared')>()
+vi.mock('@learnn/storage-sqlite', async importOriginal => {
+  const shared = await importOriginal<typeof import('@learnn/storage-sqlite')>()
   return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
 })
 
@@ -169,8 +170,8 @@ it('r1-1 restores before new mentions and shares all four slots with them', asyn
   )
   await vi.advanceTimersByTimeAsync(0)
   expect(starts).toEqual(['waiting', 'a', 'b', 'c'])
-  expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 4 })
-  expect(readQueuedJobs(db)).toEqual({ available: true, value: 1 })
+  expect(await readActiveSkillRuns(sessionStore(db))).toEqual({ available: true, value: 4 })
+  expect(await readQueuedJobs(sessionStore(db))).toEqual({ available: true, value: 1 })
   expect(slack.replies.at(-1)).toMatchObject({
     threadTs: 'd',
     text: expect.stringContaining('Queued, position 1'),
@@ -179,8 +180,8 @@ it('r1-1 restores before new mentions and shares all four slots with them', asyn
   await Promise.all(mentions)
   await vi.advanceTimersByTimeAsync(0)
   expect(starts.at(-1)).toBe('d')
-  expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 0 })
-  expect(readQueuedJobs(db)).toEqual({ available: true, value: 0 })
+  expect(await readActiveSkillRuns(sessionStore(db))).toEqual({ available: true, value: 0 })
+  expect(await readQueuedJobs(sessionStore(db))).toEqual({ available: true, value: 0 })
   db.close()
 })
 
@@ -279,10 +280,10 @@ it('credits a replay once in its original thread, excluding a queued mixed reque
   await say('status', 30_000)
   await listing
   await say('close issue #7', 100)
-  expect(readPilotActivity(db)).toMatchObject({ answers: 1, mentions: 3 })
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ answers: 1, mentions: 3 })
   fallback = 'ok'
   await vi.advanceTimersByTimeAsync(180_000)
-  expect(readPilotActivity(db)).toMatchObject({ answers: 2, mentions: 3 })
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ answers: 2, mentions: 3 })
   expect(db.prepare('SELECT event_id FROM pilot_answers').pluck().all().sort()).toEqual([
     'Ev1',
     'original',

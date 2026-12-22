@@ -2,9 +2,8 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FakeReplica, runIntegrityMigrations } from '@learnn/integrity'
-import { openDb } from '@learnn/shared'
 import { run } from '../index.js'
+import { FakeReplica, openDb, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 const setup = () => {
   const path = join(mkdtempSync(join(tmpdir(), 'agent-status-')), 'app.db')

@@ -1,15 +1,14 @@
 import { ZodError } from 'zod'
 import { declaredTrackerOf } from '@learnn/connectors'
-import { ALLOWLIST_MIGRATION } from '@learnn/collaboration'
+import { loadConfig, type AppConfig } from '@learnn/shared'
+import { fail, pass, type Check } from './check.js'
 import {
-  loadConfig,
+  ALLOWLIST_MIGRATION,
   openDbReadOnly,
   tableColumns,
   MIGRATIONS,
-  type AppConfig,
   type Db,
-} from '@learnn/shared'
-import { fail, pass, type Check } from './check.js'
+} from '@learnn/storage-sqlite'
 
 export type Boot<T> = { value: T; check: Check } | { value?: undefined; check: Check }
 

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import Database from 'better-sqlite3'
-import { openTestDb } from '@learnn/shared/test-utils'
-import { SqliteInputStore } from '../input.js'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 
 const LEGACY = `CREATE TABLE inputs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -26,24 +25,30 @@ function legacyDb(): Database.Database {
 }
 
 describe('SqliteInputStore legacy rows (AC-1 pending (unprocessed))', () => {
-  it('r3-g2-w1: pre-existing rows are not pending after migration', () => {
+  it('r3-g2-w1: pre-existing rows are not pending after migration', async () => {
     const db = legacyDb()
     const store = new SqliteInputStore(db)
-    expect(store.pendingCount('C', '1.1')).toBe(0)
+    expect(await store.pendingCount('C', '1.1')).toBe(0)
     db.close()
   })
 
-  it('r3-g2-i1: a newly registered row after migration still counts 1', () => {
+  it('r3-g2-i1: a newly registered row after migration still counts 1', async () => {
     const db = legacyDb()
     const store = new SqliteInputStore(db)
-    store.register({ teamId: 'T1', channelId: 'C', eventId: 'E3', threadTs: '1.1', text: 'c' })
-    expect(store.pendingCount('C', '1.1')).toBe(1)
+    await store.register({
+      teamId: 'T1',
+      channelId: 'C',
+      eventId: 'E3',
+      threadTs: '1.1',
+      text: 'c',
+    })
+    expect(await store.pendingCount('C', '1.1')).toBe(1)
     db.close()
   })
 
-  it('r3-g2-b1: reopening a migrated DB keeps a new row pending', () => {
+  it('r3-g2-b1: reopening a migrated DB keeps a new row pending', async () => {
     const db = legacyDb()
-    new SqliteInputStore(db).register({
+    await new SqliteInputStore(db).register({
       teamId: 'T1',
       channelId: 'C',
       eventId: 'E3',
@@ -51,24 +56,30 @@ describe('SqliteInputStore legacy rows (AC-1 pending (unprocessed))', () => {
       text: 'c',
     })
     const reopened = new SqliteInputStore(db)
-    expect(reopened.pendingCount('C', '1.1')).toBe(1)
+    expect(await reopened.pendingCount('C', '1.1')).toBe(1)
     db.close()
   })
 
-  it('r3-g2-c1: fresh DB (no legacy rows) counts a new row as pending', () => {
+  it('r3-g2-c1: fresh DB (no legacy rows) counts a new row as pending', async () => {
     const db = openTestDb()
     const store = new SqliteInputStore(db)
-    store.register({ teamId: 'T1', channelId: 'C', eventId: 'E1', threadTs: '1.1', text: 'a' })
-    expect(store.pendingCount('C', '1.1')).toBe(1)
+    await store.register({
+      teamId: 'T1',
+      channelId: 'C',
+      eventId: 'E1',
+      threadTs: '1.1',
+      text: 'a',
+    })
+    expect(await store.pendingCount('C', '1.1')).toBe(1)
     db.close()
   })
 
-  it('r3-g2-i2: migrated legacy rows are not pending yet stay readable as conversation', () => {
+  it('r3-g2-i2: migrated legacy rows are not pending yet stay readable as conversation', async () => {
     const db = legacyDb()
     const store = new SqliteInputStore(db)
-    expect(store.pendingCount('C', '1.1')).toBe(0)
+    expect(await store.pendingCount('C', '1.1')).toBe(0)
     const q = { teamId: 'T1', channelId: 'C', threadTs: '1.1', limit: 10 }
-    expect(store.readConversation(q).map(i => i.text)).toEqual(['a', 'b'])
+    expect((await store.readConversation(q)).map(i => i.text)).toEqual(['a', 'b'])
     db.close()
   })
 })

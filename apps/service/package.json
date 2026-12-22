@@ -11,17 +11,18 @@
     "stop": "node dist/daemon-cli.js stop",
     "status": "node dist/daemon-cli.js status",
     "clean": "rm -rf dist coverage .turbo",
-    "lint": "lint",
+    "lint": "eslint .",
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*",
-    "@learnn/slack": "workspace:*",
     "@learnn/collaboration": "workspace:*",
-    "@learnn/session": "workspace:*",
+    "@learnn/connectors": "workspace:*",
     "@learnn/execution": "workspace:*",
     "@learnn/integrity": "workspace:*",
-    "@learnn/connectors": "workspace:*",
+    "@learnn/session": "workspace:*",
+    "@learnn/shared": "workspace:*",
+    "@learnn/slack": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*",
     "@learnn/telegram": "workspace:*"
   },
   "devDependencies": {

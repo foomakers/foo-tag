@@ -1,5 +1,5 @@
-import type { Db } from '@learnn/shared'
-import { beginOperation } from './operations.js'
+import type { IntegrityStore } from '@learnn/shared'
+import { openOperation } from './operations.js'
 
 export type OnceOutcome<T> =
   | { executed: true; value: T }
@@ -15,52 +15,29 @@ export type OnceOutcome<T> =
  * outcome: the key stays `started` (blocked).
  */
 export async function runOnce<T>(
-  db: Db,
+  store: IntegrityStore,
   key: string,
   meta: { runId: string; type: string; detail?: string },
   fn: () => Promise<T>,
 ): Promise<OnceOutcome<T>> {
-  const claim = db.transaction((): OnceOutcome<never> | undefined => {
-    const row = db.prepare(`SELECT status FROM operation_keys WHERE key = ?`).get(key) as
-      | { status: string }
-      | undefined
-    if (row?.status === 'done') return { executed: false, reason: 'already-done' }
-    if (row?.status === 'started') return { executed: false, reason: 'blocked' }
-    db.prepare(
-      `INSERT INTO operation_keys (key, run_id, status) VALUES (?, ?, 'started')
-       ON CONFLICT(key) DO UPDATE SET status = 'started', run_id = excluded.run_id, updated_at = datetime('now')`,
-    ).run(key, meta.runId)
-    return undefined
-  })
-  const refused = claim()
-  if (refused) return refused
-  const settle = beginOperation(db, meta)
+  const claim = await store.claimKey(key, meta.runId)
+  if (claim !== 'claimed') return { executed: false, reason: claim }
+  const settle = await openOperation(store, meta)
   try {
     const value = await fn()
-    // One transaction: a crash never leaves a done key without its verified row.
-    db.transaction(() => {
-      db.prepare(
-        `UPDATE operation_keys SET status = 'done', updated_at = datetime('now') WHERE key = ?`,
-      ).run(key)
-      settle('verified')
-    })()
+    // One atomic write: a crash never leaves a done key without its verified row.
+    await store.settleKey(key, 'done', settle('verified'))
     return { executed: true, value }
   } catch (error) {
     // Definite rejection = the server definitively rejected (4xx, not 408); anything else may have landed.
     const status = (error as { status?: unknown } | null)?.status
-    if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408) {
-      db.prepare(
-        `UPDATE operation_keys SET status = 'failed', updated_at = datetime('now') WHERE key = ?`,
-      ).run(key)
-      settle('failed')
-    }
+    if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408)
+      await store.settleKey(key, 'failed', settle('failed'))
     throw error
   }
 }
 
 /** Admin release of a key stuck `started`; the caller has confirmed the write did not land. */
-export function unblockOperation(db: Db, key: string): void {
-  db.prepare(
-    `UPDATE operation_keys SET status = 'failed' WHERE key = ? AND status = 'started'`,
-  ).run(key)
+export function unblockOperation(store: IntegrityStore, key: string): Promise<void> {
+  return store.unblockKey(key)
 }

@@ -1,5 +1,5 @@
+import type { TelegramUpdateLog } from '@learnn/shared'
 import { TelegramApiError, type TelegramApi } from './api.js'
-import type { TelegramEventLog } from './event-log.js'
 import type { TgUpdate } from './types.js'
 
 interface PollLogger {
@@ -9,7 +9,7 @@ interface PollLogger {
 
 export interface PollerDeps {
   api: TelegramApi
-  log: TelegramEventLog
+  log: TelegramUpdateLog
   /** Handles one persisted update; a throw is retried, then left pending for the next start. */
   handle: (update: TgUpdate) => Promise<void>
   logger: PollLogger
@@ -66,7 +66,7 @@ class LongPoller implements Poller {
     for (let attempt = 1; ; attempt++) {
       try {
         await this.deps.handle(update)
-        log.markProcessed(update.update_id)
+        await log.markProcessed(update.update_id)
         return
       } catch (error) {
         const last = attempt >= MAX_ATTEMPTS || this.stopped
@@ -89,30 +89,32 @@ class LongPoller implements Poller {
     for (const update of updates) if (!this.stopped) void this.handleOne(update)
   }
 
-  private fetchBatch(): Promise<TgUpdate[]> {
+  private async fetchBatch(): Promise<TgUpdate[]> {
     this.abort = new AbortController()
     const { api, log, timeoutSec } = this.deps
     return api.call<TgUpdate[]>(
       'getUpdates',
-      { offset: log.offset(), timeout: timeoutSec ?? 30, allowed_updates: ALLOWED },
+      { offset: await log.offset(), timeout: timeoutSec ?? 30, allowed_updates: ALLOWED },
       this.abort.signal,
     )
   }
 
-  private ingest(batch: TgUpdate[]): void {
+  private async ingest(batch: TgUpdate[]): Promise<void> {
     const { log } = this.deps
-    const fresh = batch.filter(u => log.persist(u).isNew || !log.isProcessed(u.update_id))
+    const fresh: TgUpdate[] = []
+    for (const u of batch)
+      if ((await log.persist(u)).isNew || !(await log.isProcessed(u.update_id))) fresh.push(u)
     const last = batch.at(-1)
-    if (last) log.setOffset(Math.max(log.offset(), last.update_id + 1))
+    if (last) await log.advanceOffset(last.update_id + 1)
     this.handleAll(fresh)
   }
 
   private async loop(): Promise<void> {
     let delay = this.backoff.minMs
-    this.handleAll(this.deps.log.pending())
+    this.handleAll((await this.deps.log.pending()) as TgUpdate[])
     while (!this.stopped) {
       try {
-        this.ingest(await this.fetchBatch())
+        await this.ingest(await this.fetchBatch())
         delay = this.backoff.minMs
         await sleep(0)
       } catch (error) {

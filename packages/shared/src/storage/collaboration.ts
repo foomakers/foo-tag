@@ -1,0 +1,319 @@
+import type { AppConfig } from '../config.js'
+import type { Readable } from '../read.js'
+
+/** The fields of a delivered mention that become a registered input. */
+export interface InputCandidate {
+  teamId: string
+  channelId: string
+  eventId: string
+  threadTs: string
+  text: string
+  /** user id of the author (authorization is #21). */
+  authorId?: string
+  /** event ts: send order within the conversation. */
+  eventTs?: string
+  /** message ts: the target of an edit or deletion. */
+  messageTs?: string
+  /** The attachment notice is still due, even if another event resumes delivery. */
+  attachmentNoticePending?: boolean
+}
+
+/** Identifies one registered input. */
+export type InputKey = Pick<InputCandidate, 'teamId' | 'channelId' | 'eventId'>
+
+/** Identifies one conversation (team, channel, root ts). */
+export type ThreadKey = Pick<InputCandidate, 'teamId' | 'channelId' | 'threadTs'>
+
+/** Only a newly registered input may be queued. */
+export type RegisterResult = { isNew: true; inputId: number } | { isNew: false }
+
+/** Identifies one conversation (thread) and bounds how many inputs a read returns. */
+export interface ConversationQuery {
+  teamId: string
+  channelId: string
+  threadTs: string
+  /** Max inputs returned (the most recent ones). */
+  limit: number
+  /** When set, only inputs registered before this event (same team/channel) are returned; later-registered ones are excluded whatever their ts. */
+  beforeEventId?: string
+  /** Exclude withdrawn text from prompts. Audit reads retain it by default. */
+  excludeRevoked?: boolean
+  /** Only include inputs already dispatched, including completed legacy rows. */
+  deliveredOnly?: boolean
+}
+
+/** Identifies a registered input by its message ts (what edit/delete events carry). */
+export interface MessageKey {
+  teamId: string
+  channelId: string
+  messageTs: string
+  /** Some deletions omit the root. */
+  threadTs?: string
+  userId?: string
+  editedTs?: string
+  /** Bot identity for classifying a queued edit at dispatch. */
+  botUserId?: string
+}
+
+/** `acted-on`: a run already took the input (immutable). `unknown`: not a (live) registered input. */
+export type EditOutcome = 'replaced' | 'acted-on' | 'unknown'
+export type RemoveOutcome = 'removed' | 'revoked' | 'unknown'
+
+/** Registers mention inputs, collapsing delivery retries via the idempotency key. */
+export interface InputStore {
+  /** Conditional write: pending or leased (and a newer edit) → replace text, keeping the prior text until delivery. */
+  edit(key: MessageKey, text: string): Promise<EditOutcome>
+  /** Conditional write: pending or leased → delete; consumed or completed → revoke and keep for audit. */
+  remove(key: MessageKey): Promise<RemoveOutcome>
+  /** Idempotent claim on (team, channel, event): of N concurrent registrations exactly one is new. */
+  register(input: InputCandidate): Promise<RegisterResult>
+  /** Idempotent claim: the notice is taken once across immediate and queued delivery. */
+  takeAttachmentNotice(input: InputKey): Promise<boolean>
+  restoreAttachmentNotice(input: InputKey): Promise<void>
+  findByMessageTs(key: MessageKey): Promise<InputCandidate | undefined>
+  /** A conversation's registered inputs in send order (event ts, then event_id), bounded to the most recent `limit`. */
+  readConversation(query: ConversationQuery): Promise<InputCandidate[]>
+  /** Unprocessed inputs registered for one thread (read-only). */
+  pendingCount(channelId: string, threadTs: string): Promise<number>
+  /** Mark an input processed once its reply was posted. */
+  markProcessed(input: InputKey): Promise<void>
+  /** Idempotent claim pending → leased; false when another run already leased it (or it is past pending). */
+  lease(input: InputKey): Promise<boolean>
+  /** Idempotent claim leased → consumed. */
+  consume(input: InputKey): Promise<boolean>
+  /**
+   * All-or-nothing write: claim leased → consumed (idempotent claim, one winner) and drop its
+   * queue link; returns the latest text, or undefined if withdrawn, already claimed or rejected.
+   * `accept` is synchronous and judges the latest text inside the write; rejecting writes nothing.
+   */
+  consumeText(input: InputKey, accept?: (text: string) => boolean): Promise<string | undefined>
+  /** Conditional write consumed → completed. */
+  complete(input: InputKey): Promise<boolean>
+  /** Idempotent claim per input: lease a conversation's pending inputs, oldest→newest by event ts; returns the ones won (each input won by exactly one caller). */
+  leaseConversation(conv: ThreadKey): Promise<InputCandidate[]>
+  /** Recovery: inputs leased but never consumed become pending again; returns how many. */
+  recoverLeased(): Promise<number>
+  /** Whether this author already addressed the bot in this thread. */
+  hasAddressed(key: ThreadKey & { authorId: string }): Promise<boolean>
+  /** Registered inputs (all states). */
+  count(): Promise<number>
+}
+
+export type PrepareInput = (text: string, botUserId?: string) => string | undefined
+
+export type MessageOrigin = Partial<{
+  channelId: string
+  messageTs: string
+  teamId: string
+  threadTs: string
+  userId: string
+}>
+
+export type Origin =
+  | { inputId: number }
+  | (MessageOrigin & { channelId: string; messageTs: string })
+
+/**
+ * Per-job FIFO of thread inputs posted while a run was active. Collaboration
+ * owns the queue; Session reads and clears it only through this contract.
+ */
+export interface PendingInputs {
+  /**
+   * All-or-nothing write: queue the input; true when no input was listed as pending before it.
+   * Registered inputs reference their live row. Standalone inputs keep their text here.
+   */
+  append(jobId: string, text: string, origin?: Origin, botUserId?: string): Promise<boolean>
+  /** Idempotent claim: lease the oldest registered input (FIFO by `seq`), retaining its queue position until consumption. */
+  takeNext(conversation: ThreadKey): Promise<InputCandidate | undefined>
+  /** Conditional write: return an undispatched lease to its original position for the next run. */
+  release(input: InputKey): Promise<boolean>
+  /** Conditional write: replace a still-queued input's text in place when the edit is newer (FIFO position kept). */
+  edit(
+    channelId: string,
+    messageTs: string,
+    text: string,
+    change?: MessageKey,
+  ): Promise<'replaced' | 'unknown'>
+  /** Drop a still-queued input. */
+  remove(channelId: string, messageTs: string, change?: MessageKey): Promise<'removed' | 'unknown'>
+  /** The job's pending inputs, FIFO by `seq` (read-only). */
+  listPending(jobId: string): Promise<string[]>
+  /** Count thread and legacy session rows without moving or consuming them. */
+  countPending(jobId: string, previousId?: string): Promise<number>
+  clearPending(jobId: string): Promise<void>
+  /**
+   * All-or-nothing write (idempotent claim per input): prepare the latest text at dispatch, FIFO by
+   * `seq`, claim each registered input once and drop the queue links. Omit undefined results
+   * without marking them consumed. `prepare` is synchronous and runs inside the write.
+   */
+  takePending(jobId: string, prepare?: PrepareInput): Promise<string[]>
+  /**
+   * Snapshot for remote delivery. Call `begin` before the provider call, then `release` on a
+   * confirmed rejection or `accept` + `acknowledge` once it answers. A row whose attempt never
+   * resolved is `inDoubt`: it may have been delivered, so it is never sent again.
+   */
+  forDelivery(jobId: string, previousId?: string): Promise<DeliveryRow[]>
+}
+
+export interface DeliveryRow {
+  id: number
+  text: string
+  /** An earlier attempt never resolved. Read fresh: a release or acceptance changes it. */
+  inDoubt(): Promise<boolean>
+  begin(): Promise<void>
+  release(): Promise<void>
+  accept(): Promise<void>
+  /** All-or-nothing write: drop the row and its delivery state. */
+  acknowledge(): Promise<void>
+}
+
+export type ChannelSeed = Pick<AppConfig['channels'][number], 'channelId' | 'allowlist' | 'admins'>
+
+export type AllowlistGrant = 'allowlist' | 'admin'
+
+export interface AllowlistEntry {
+  slackUserId: string
+  isAdmin: boolean
+}
+
+export interface GrantChange {
+  channelId: string
+  operatorId: string
+  targetId: string
+  action: 'add' | 'remove'
+  grant: AllowlistGrant
+}
+
+export interface AllowlistStore {
+  list(channelId: string): Promise<AllowlistEntry[]>
+  add(channelId: string, slackUserId: string, grant: AllowlistGrant): Promise<void>
+  /** All-or-nothing write: drop the grant, deleting the row when no other grant remains. */
+  remove(channelId: string, slackUserId: string, grant: AllowlistGrant): Promise<void>
+  /** Either an explicit grant or admin status permits use. */
+  isAllowed(channelId: string, slackUserId: string): Promise<boolean>
+  isAdmin(channelId: string, slackUserId: string): Promise<boolean>
+  /** Operator-level check for commands not scoped to a channel (e.g. `agent op`). */
+  isAdminAnywhere(slackUserId: string): Promise<boolean>
+  /**
+   * Idempotent claim + all-or-nothing write: seed a channel from config once (the seed marker
+   * survives an admin revoking every grant); later or concurrent seeds write nothing.
+   */
+  seedFromConfig(seed: ChannelSeed): Promise<void>
+  /**
+   * Conditional write: apply the change only if the operator is a channel admin at write
+   * time, else nothing is written and `admin-required` is returned.
+   */
+  manageGrant(change: GrantChange): Promise<'applied' | 'admin-required'>
+}
+
+export interface RaiseQuestion {
+  teamId: string
+  channelId: string
+  threadTs: string
+  jobId: string
+  action: string
+  prompt: string
+  options: string[]
+  /** user id of the triggering user; absent for a system-raised question. */
+  requesterId?: string
+  /** Epoch ms. */
+  expiresAt: number
+}
+
+export interface Question {
+  id: number
+  teamId: string
+  channelId: string
+  threadTs: string
+  jobId: string
+  action: string
+  prompt: string
+  options: string[]
+  allowedAnswerers: string[]
+  expiresAt: number
+  status: 'open' | 'closed'
+  chosenOption?: string
+  messageTs?: string
+}
+
+export interface Click {
+  actorId: string
+  option: string
+  /** Idempotency key of one interaction. */
+  actionKey: string
+}
+
+export type AnswerOutcome =
+  | { kind: 'unknown' }
+  | { kind: 'refused' }
+  | { kind: 'expired' }
+  | { kind: 'duplicate' }
+  | { kind: 'closed'; question: Question }
+  | { kind: 'contribution'; question: Question }
+
+/** Requester ∪ channel admins, by user id only. */
+export function isAllowedAnswerer(
+  question: Pick<Question, 'allowedAnswerers'>,
+  actorId: string,
+  admins: readonly string[],
+): boolean {
+  return actorId !== '' && (question.allowedAnswerers.includes(actorId) || admins.includes(actorId))
+}
+
+/** Persistent questions: every resolution reads the store, never in-memory state. */
+export interface QuestionStore {
+  raise(input: RaiseQuestion): Promise<Question>
+  /**
+   * Conditional write: raise unless the thread already has an answerable question for the action;
+   * of N concurrent calls exactly one creates it, the rest get that question.
+   */
+  raiseIfNoneOpen(input: RaiseQuestion): Promise<{ question: Question; created: boolean }>
+  find(id: number): Promise<Question | undefined>
+  /** The thread's still-answerable question for an action, if any. */
+  findOpen(
+    teamId: string,
+    channelId: string,
+    threadTs: string,
+    action: string,
+  ): Promise<Question | undefined>
+  /** Withdraw a question nobody can answer (its message never posted). */
+  close(id: number): Promise<void>
+  setMessageTs(id: number, messageTs: string): Promise<void>
+  /**
+   * Conditional write: authorize, then close (only while open and unexpired; of N concurrent
+   * clicks exactly one closes) or record a contribution. Refused and expired clicks leave no
+   * trace; a retried click (same `actionKey`) is a no-op.
+   */
+  answer(id: number, click: Click, admins: readonly string[]): Promise<AnswerOutcome>
+}
+
+/**
+ * The post-once ledger: a run's final result is accepted once (collaboration
+ * reliability). A re-delivery of the same run finds it already recorded and does
+ * not post a second message.
+ */
+export interface PublishLedger {
+  /** True when the run's result was already published. */
+  has(runId: string): Promise<boolean>
+  /** Idempotent claim: record the run as published; a repeat records nothing. */
+  record(runId: string, refinement?: ThreadKey): Promise<void>
+  /** Retry only a pending measurement. Never re-publish or add later participants. */
+  retryMeasurement?(runId: string): Promise<void>
+}
+
+export interface CollaborationReads {
+  /** Queue depth: inputs registered but not yet processed. */
+  queueDepth(): Promise<Readable<number>>
+  /** Threads whose published refinement had more than one participant (0 when not measured). */
+  collaborativeRefinements(): Promise<number>
+}
+
+/** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, reads. */
+export interface CollaborationStore {
+  readonly inputs: InputStore
+  readonly pendingInputs: PendingInputs
+  readonly allowlist: AllowlistStore
+  readonly questions: QuestionStore
+  readonly publishLedger: PublishLedger
+  readonly reads: CollaborationReads
+}

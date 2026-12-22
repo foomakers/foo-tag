@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import type { CoalescedProgress } from '@learnn/collaboration'
 import type { SandboxResult } from '@learnn/execution'
 import { InMemoryObjectStore, type ObjectStore } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { objectStoreFromEnv, publishCompletedRun } from '../sandbox-result.js'
+import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 const result: SandboxResult = { jobId: 'job-34', status: 'completed', output: 'the report' }
 const target = { channelId: 'C1', threadTs: '1.1' }
@@ -16,7 +16,7 @@ async function complete(store: ObjectStore) {
       messages.push(text)
     },
   } as unknown as CoalescedProgress
-  await publishCompletedRun(db, store)(result, target, progress)
+  await publishCompletedRun(sqlitePorts(db), store)(result, target, progress)
   const manifests = db.prepare('SELECT verified FROM manifests').all()
   const checkpoint = db.prepare("SELECT 1 FROM operations WHERE type='checkpoint_failed'").get()
   db.close()

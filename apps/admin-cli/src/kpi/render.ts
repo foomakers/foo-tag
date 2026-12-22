@@ -1,11 +1,11 @@
-import type { Db } from '@learnn/shared'
 import { aggregate } from './aggregate.js'
+import type { ReadPorts } from '../ports.js'
 
 export const KPI_UNAVAILABLE = 'Pilot KPIs: unavailable'
 
-export function renderPilotKpis(db: Db): string {
+export async function renderPilotKpis(ports: ReadPorts): Promise<string> {
   try {
-    const kpi = db.transaction(() => aggregate(db))()
+    const kpi = await aggregate(ports)
     function timing(label: string, key: keyof typeof kpi.latency, target: number) {
       const { ms, n, low } = kpi.latency[key]
       const value = ms === null ? '' : `${ms / 1000} s, `

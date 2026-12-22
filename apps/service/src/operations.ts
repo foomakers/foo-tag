@@ -1,19 +1,14 @@
 import { presentRecoveryBlocks } from '@learnn/collaboration'
 import type { WriteConnector } from '@learnn/connectors'
 import { reconcileUncertain } from '@learnn/execution'
-import {
-  operationsForRun,
-  runIntegrityMigrations,
-  uncertainAfterRestart,
-  uncertainRunIds,
-} from '@learnn/integrity'
+import { operationsForRun, uncertainAfterRestart, uncertainRunIds } from '@learnn/integrity'
 import { recoverOnStartup, type RecoveryResult } from '@learnn/session'
-import type { Db, Logger } from '@learnn/shared'
+import { type IntegrityStore, type Logger } from '@learnn/shared'
 
 export const RECONCILE_INTERVAL_MS = 5 * 60_000
 
 export interface OperationsBootDeps {
-  db: Db
+  integrity: IntegrityStore
   connectorFor: (operationType: string) => WriteConnector | undefined
   logger: Pick<Logger, 'info' | 'warn' | 'error'>
   /** Periodic trigger; defaults to an unref'd `setInterval`. */
@@ -29,21 +24,21 @@ const unrefInterval = (fn: () => void, ms: number): void => void setInterval(fn,
  * periodically. Only runs with writes are loaded, so nothing is ever replayed blindly.
  */
 export async function bootOperations(deps: OperationsBootDeps): Promise<RecoveryResult> {
-  const { db, connectorFor, logger, every = unrefInterval } = deps
-  runIntegrityMigrations(db)
+  const { integrity, connectorFor, logger, every = unrefInterval } = deps
   const reconcile = async (): Promise<void> => {
-    const { settled, remaining } = await reconcileUncertain(db, connectorFor)
+    const { settled, remaining } = await reconcileUncertain(integrity, connectorFor)
     if (settled > 0)
       logger.info({ event: 'operations.reconciled', settled, remaining }, 'reconciled')
   }
   return recoverOnStartup({
     restoreProcesses: async () => {
       // Provider processes do not survive a restart: their unsettled writes may have landed.
-      uncertainAfterRestart(db)
+      await uncertainAfterRestart(integrity)
       await reconcile()
     },
-    loadRuns: () => uncertainRunIds(db).map(runId => ({ runId, jobId: runId, inputIds: [] })),
-    operationsForRun: runId => operationsForRun(db, runId),
+    loadRuns: async () =>
+      (await uncertainRunIds(integrity)).map(runId => ({ runId, jobId: runId, inputIds: [] })),
+    operationsForRun: runId => operationsForRun(integrity, runId),
     // The uncertain rows are the persisted block; `agent op` resolves them.
     persistBlock: () => undefined,
     preserveInputs: () => undefined,

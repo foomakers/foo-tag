@@ -1,8 +1,8 @@
 import Database from 'better-sqlite3'
 import { expect, it } from 'vitest'
-import { ProxyAuditStore } from './audit-store.js'
+import { ProxyAuditStore } from '@learnn/storage-sqlite'
 
-it('appends only call metadata and keeps earlier rows across migration', () => {
+it('appends only call metadata and keeps earlier rows across migration', async () => {
   const db = new Database(':memory:')
   try {
     const store = new ProxyAuditStore(db)
@@ -16,8 +16,8 @@ it('appends only call metadata and keeps earlier rows across migration', () => {
       bytes: 42,
       timestamp: 123,
     } as const
-    store.append({ ...row, body: 'private prompt', response: 'private output' } as typeof row)
-    expect(new ProxyAuditStore(db).rows()).toEqual([row])
+    await store.append({ ...row, body: 'private prompt', response: 'private output' } as typeof row)
+    expect(await new ProxyAuditStore(db).rows()).toEqual([row])
     expect(db.prepare('SELECT * FROM model_proxy_audit').all()).toEqual([{ id: 1, ...row }])
   } finally {
     db.close()

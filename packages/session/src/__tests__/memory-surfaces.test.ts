@@ -3,14 +3,14 @@ import type { SessionCreateParams } from '@anthropic-ai/sdk/resources/beta/sessi
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
 import { createLogger, mention } from '@learnn/shared'
+import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { SqliteInputStore, renderMemoryProposal } from '@learnn/collaboration'
+import { renderMemoryProposal } from '@learnn/collaboration'
 import {
   MemoryProposals,
   ManagedAgentsSandboxProvider,
@@ -32,14 +32,14 @@ vi.mock('@learnn/execution', () => import('../../../execution/src/index.js'))
 vi.mock('@learnn/execution/test-utils', () => import('../../../execution/src/test-utils/index.js'))
 
 const input = { target: 'AGENTS.md', change: 'Store dates in UTC', authorId: 'impostor' }
-function setup(
+async function setup(
   fetch: typeof globalThis.fetch = async () => {
     throw new Error('Unexpected coordinator request')
   },
 ) {
   const db = openTestDb()
-  const budget = createBudget({ db })
-  setTariff(db, 'model', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+  const budget = createBudget({ store: sessionStore(db) })
+  await setTariff(sessionStore(db), 'model', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
   // The SDK captures fetch at construction. Keep token counting and usage accounting real.
   vi.stubGlobal('fetch', fetch)
   onTestFinished(() => {
@@ -590,7 +590,7 @@ describe('repository memory tool surfaces', () => {
     async called => {
       const text = (value: string) => ({ type: 'text', text: value })
       const payloads: { tools?: unknown }[] = []
-      const deps = setup(async (url, init) => {
+      const deps = await setup(async (url, init) => {
         if (String(url).endsWith('/count_tokens')) return Response.json({ input_tokens: 10 })
         payloads.push(JSON.parse(String(init?.body)))
         const content =
@@ -613,7 +613,7 @@ describe('repository memory tool surfaces', () => {
 
   it('coordinator returns the tool_result and posts the model answer generated after the call', async () => {
     const bodies: { messages: { role: string; content: unknown }[] }[] = []
-    const deps = setup(async (url, init) => {
+    const deps = await setup(async (url, init) => {
       if (String(url).endsWith('/count_tokens')) return Response.json({ input_tokens: 10 })
       bodies.push(JSON.parse(String(init?.body)))
       const content =
@@ -850,7 +850,7 @@ describe('repository memory tool surfaces', () => {
   })
 
   it('publication-result observes the failed publication and its only outgoing result independently of session creation routes', async () => {
-    const deps = setup()
+    const deps = await setup()
     // Count failed attempts too. FakeConversationPublisher retains successful replies only.
     const publish = vi.spyOn(deps.publisher, 'publishInThread')
     deps.publisher.nextError = new Error('Slack unavailable')
@@ -957,7 +957,21 @@ async function runSkill(publicationError: boolean) {
     ...ids,
     apiKey: 'service-secret',
     baseUrl: origin,
-    fetch: transport.fetch,
+    // The fake agent answers as soon as its stream opens; let the startup input have its turn first.
+    fetch: async (url, init) => {
+      const response = await transport.fetch(url, init)
+      if (init?.method !== 'GET' || !url.endsWith('/stream') || !response.body) return response
+      const frames = response.body
+      const afterInput = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (let i = 0; i < 100 && !transport.accepted.includes('input'); i++)
+            await new Promise(resolve => setImmediate(resolve))
+          for await (const chunk of frames) controller.enqueue(chunk)
+          controller.close()
+        },
+      })
+      return new Response(afterInput, { headers: response.headers })
+    },
   })
   const skills = await loadSkills(checkout)
   const executor = new SandboxSkillExecutor(
@@ -966,12 +980,12 @@ async function runSkill(publicationError: boolean) {
       resolveMount: async () => ({ commit, skills: skills.runnable.map(skill => skill.name) }),
     }),
   )
-  const deps = setup()
+  const deps = await setup()
   // Count failed attempts too. FakeConversationPublisher retains successful replies only.
   const publish = vi.spyOn(deps.publisher, 'publishInThread')
   if (publicationError) deps.publisher.nextError = new Error('Slack unavailable')
   await handleMention(
-    { ...deps, commands: { skills, admission: testAdmission(deps.publisher, executor) } },
+    { ...deps, commands: { skills, admission: await testAdmission(deps.publisher, executor) } },
     makeChannelMessage({ text: 'run recap: summarize changes', threadTs: '123.000001' }),
   )
   return { transport, deps, publish }

@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { GitHubWriteConnector } from '@learnn/connectors'
 import { FakeGitHubWriteApi } from '@learnn/connectors/test-utils'
-import { getOperation, runIntegrityMigrations } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
+import { getOperation } from '@learnn/integrity'
 import { dispatchOperation, executeOperation } from './operation-dispatch.js'
+import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
 
 const req = { runId: 'r1', op: 'issue.create', input: { repo: 'o/r', title: 't', body: 'b' } }
 
@@ -11,7 +11,11 @@ function rig() {
   const db = openTestDb()
   runIntegrityMigrations(db)
   const api = new FakeGitHubWriteApi()
-  return { db, api, deps: { db, connector: new GitHubWriteConnector(api) } }
+  return {
+    db,
+    api,
+    deps: { integrity: integrityStore(db), connector: new GitHubWriteConnector(api) },
+  }
 }
 
 describe('dispatchOperation', () => {
@@ -21,7 +25,7 @@ describe('dispatchOperation', () => {
     let keyAtCall: string | null | undefined
     const execute = deps.connector.execute.bind(deps.connector)
     deps.connector.execute = async r => {
-      const row = getOperation(db, 1)
+      const row = await getOperation(integrityStore(db), 1)
       stateAtCall = row?.state
       keyAtCall = row?.idempotencyKey
       return execute(r)
@@ -30,7 +34,7 @@ describe('dispatchOperation', () => {
     expect(stateAtCall).toBe('in_flight')
     expect(keyAtCall).toBe('k1')
     expect(res.state).toBe('succeeded')
-    expect(getOperation(db, res.id)).toMatchObject({
+    expect(await getOperation(integrityStore(db), res.id)).toMatchObject({
       state: 'succeeded',
       externalRef: res.externalRef,
     })
@@ -40,7 +44,7 @@ describe('dispatchOperation', () => {
   it('generates a stable key when none supplied and passes it to the connector', async () => {
     const { db, api, deps } = rig()
     const res = await dispatchOperation(deps, req)
-    const key = getOperation(db, res.id)?.idempotencyKey
+    const key = (await getOperation(integrityStore(db), res.id))?.idempotencyKey
     expect(key).toBeTruthy()
     expect(api.landed[0]?.body).toContain(key)
   })
@@ -62,7 +66,7 @@ describe('dispatchOperation', () => {
     api.behavior = 'landed-then-timeout'
     const res = await dispatchOperation(deps, req)
     expect(res.state).toBe('uncertain')
-    expect(getOperation(db, res.id)?.state).toBe('uncertain')
+    expect((await getOperation(integrityStore(db), res.id))?.state).toBe('uncertain')
   })
 
   it('explicit rejection settles failed', async () => {
@@ -76,7 +80,7 @@ describe('dispatchOperation', () => {
     await expect(dispatchOperation(deps, { ...req, op: 'repo.delete' })).rejects.toThrow(
       /not allowed/,
     )
-    expect(getOperation(db, 1)).toBeUndefined()
+    expect(await getOperation(integrityStore(db), 1)).toBeUndefined()
     expect(api.landed).toHaveLength(0)
   })
 
@@ -87,7 +91,7 @@ describe('dispatchOperation', () => {
     api.behavior = 'ok'
     const again = await executeOperation(deps, first.id)
     expect(again.state).toBe('succeeded')
-    expect(getOperation(db, first.id)?.idempotencyKey).toBe('k9')
+    expect((await getOperation(integrityStore(db), first.id))?.idempotencyKey).toBe('k9')
     expect(api.landed[0]?.body).toContain('k9')
   })
 })

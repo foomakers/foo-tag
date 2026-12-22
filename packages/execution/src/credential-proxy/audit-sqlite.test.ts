@@ -2,8 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb, type Db } from '@learnn/shared'
-import { SqliteAuditSink } from './audit-sqlite.js'
+import { openDb, type Db, SqliteAuditSink } from '@learnn/storage-sqlite'
 
 const dirs: string[] = []
 const open: Db[] = []
@@ -23,20 +22,24 @@ afterEach(() => {
 })
 
 describe('SqliteAuditSink (r0-5)', () => {
-  it('witness: a rejected-auth row survives closing and reopening the database', () => {
+  it('witness: a rejected-auth row survives closing and reopening the database', async () => {
     const file = tmpDb()
     const first = track(openDb(file))
-    new SqliteAuditSink(first).record({ method: 'POST', path: '/mcp', outcome: 'rejected-auth' })
+    await new SqliteAuditSink(first).record({
+      method: 'POST',
+      path: '/mcp',
+      outcome: 'rejected-auth',
+    })
     first.close()
     const second = track(openDb(file))
     const rows = second.prepare('SELECT method, path, outcome FROM proxy_audit').all()
     expect(rows).toEqual([{ method: 'POST', path: '/mcp', outcome: 'rejected-auth' }])
   })
 
-  it('witness: proxy_audit has no body column and a smuggled body is never stored', () => {
+  it('witness: proxy_audit has no body column and a smuggled body is never stored', async () => {
     const db = track(openDb(':memory:'))
     const sink = new SqliteAuditSink(db)
-    sink.record({
+    await sink.record({
       method: 'POST',
       path: '/mcp',
       outcome: 'ok',
@@ -50,11 +53,11 @@ describe('SqliteAuditSink (r0-5)', () => {
     )
   })
 
-  it('witness: bytes and every outcome are persisted in call order', () => {
+  it('witness: bytes and every outcome are persisted in call order', async () => {
     const db = track(openDb(':memory:'))
     const sink = new SqliteAuditSink(db)
-    sink.record({ method: 'POST', path: '/a', outcome: 'ok', bytes: 7 })
-    sink.record({ method: 'GET', path: '/b', outcome: 'rejected-grant' })
+    await sink.record({ method: 'POST', path: '/a', outcome: 'ok', bytes: 7 })
+    await sink.record({ method: 'GET', path: '/b', outcome: 'rejected-grant' })
     const rows = db
       .prepare('SELECT method, path, outcome, bytes FROM proxy_audit ORDER BY rowid')
       .all()
@@ -64,15 +67,15 @@ describe('SqliteAuditSink (r0-5)', () => {
     ])
   })
 
-  it('witness: constructing a second sink on the same database keeps existing rows', () => {
+  it('witness: constructing a second sink on the same database keeps existing rows', async () => {
     const db = track(openDb(':memory:'))
-    new SqliteAuditSink(db).record({ method: 'POST', path: '/x', outcome: 'rejected-auth' })
+    await new SqliteAuditSink(db).record({ method: 'POST', path: '/x', outcome: 'rejected-auth' })
     new SqliteAuditSink(db)
     expect(db.prepare('SELECT count(*) AS n FROM proxy_audit').get()).toEqual({ n: 1 })
   })
 
   it('witness: the package index exports SqliteAuditSink', async () => {
-    const index = await import('../index.js')
+    const index = await import('@learnn/storage-sqlite')
     expect(typeof (index as Record<string, unknown>).SqliteAuditSink).toBe('function')
   })
 })

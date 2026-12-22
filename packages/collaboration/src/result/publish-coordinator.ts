@@ -1,12 +1,11 @@
 import type { FinalResult } from './result.types.js'
-import type { PublishLedger } from './publish-ledger.js'
 import {
   renderFinalResult,
   renderPublishFailure,
   renderSaveFailure,
   type WithheldFile,
 } from './render.js'
-import { type AttachedFile, type ResultPublisher } from '@learnn/shared'
+import { type AttachedFile, type PublishLedger, type ResultPublisher } from '@learnn/shared'
 
 /** The verified-save outcome the coordinator orders before any post (integrity port). */
 export type SaveResult =
@@ -55,8 +54,8 @@ export async function publishFinalResult(
   input: PublishInput,
   deps: PublishDeps,
 ): Promise<PublishOutcome> {
-  if (deps.ledger.has(input.runId)) {
-    deps.ledger.retryMeasurement?.(input.runId)
+  if (await deps.ledger.has(input.runId)) {
+    await deps.ledger.retryMeasurement?.(input.runId)
     return { status: 'already-published' }
   }
 
@@ -87,7 +86,7 @@ export async function publishFinalResult(
     // upload failed, record the run so a re-delivery never posts a second
     // final-result message — regardless of whether the publisher is atomic.
     // A failure with nothing posted leaves the ledger absent so a retry re-posts.
-    if (messageWasPosted(error)) deps.ledger.record(input.runId)
+    if (messageWasPosted(error)) await deps.ledger.record(input.runId)
     await deps.publisher.publishResult({
       channelId: input.channelId,
       threadTs: input.threadTs,
@@ -97,7 +96,7 @@ export async function publishFinalResult(
     return { status: 'publish-failed', reason }
   }
 
-  deps.ledger.record(input.runId, updatedRefinement(input))
+  await deps.ledger.record(input.runId, updatedRefinement(input))
   return { status: 'published' }
 }
 

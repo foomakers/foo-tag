@@ -1,6 +1,5 @@
 import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
-import { readConnectorStates } from '@learnn/connectors'
-import { presentUncertainOperations, readQueueDepth } from '@learnn/collaboration'
+import { presentUncertainOperations } from '@learnn/collaboration'
 import { plainText } from '@learnn/shared'
 import {
   readLastBackupAgeMs,
@@ -14,11 +13,12 @@ import {
   readQueuedJobs,
   readRunCounts,
 } from '@learnn/session'
-import type { Db, Readable } from '@learnn/shared'
+import { UNAVAILABLE, type Readable } from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
 import type { Deps } from '../probes.js'
+import { readPorts, type ReadPorts } from '../ports.js'
 
 const NA = 'not available'
 const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =>
@@ -27,10 +27,10 @@ const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =
 const age = (ms: number | null): string =>
   ms === null ? 'no backup yet' : `${Math.round(ms / 60000)} min`
 
-function budgetLines(db: Db, now?: Date): string[] {
-  const ledger = readBudgetLedger(db, now)
+async function budgetLines(store: ReadPorts['session'], now?: Date): Promise<string[]> {
+  const ledger = await readBudgetLedger(store, now)
   if (!ledger.available)
-    return [line('budget consumed', readBudgetConsumption(db), v => `$${v.toFixed(2)}`)]
+    return [line('budget consumed', await readBudgetConsumption(store), v => `$${v.toFixed(2)}`)]
   const { usage, limits, blocks } = ledger.value
   return [
     'budget consumed / limit (micro-dollars)',
@@ -41,30 +41,41 @@ function budgetLines(db: Db, now?: Date): string[] {
   ]
 }
 
-function uncertainLines(db: Db): string[] {
-  const list = readUncertainOperationList(db)
-  return list.available && list.value.length > 0
-    ? [plainText(presentUncertainOperations(list.value))]
-    : []
+/** Integrity reads for `status`; the DB backup age is only read when no live replica reports one. */
+async function readIntegrity(
+  store: ReadPorts['integrity'],
+  now: Date | undefined,
+  readBackupAge: boolean,
+) {
+  const list = await readUncertainOperationList(store)
+  return {
+    count: await readUncertainOperations(store),
+    listLines:
+      list.available && list.value.length > 0
+        ? [plainText(presentUncertainOperations(list.value))]
+        : [],
+    lastBackupAge: readBackupAge ? await readLastBackupAgeMs(store, now) : UNAVAILABLE,
+  }
 }
 
 /** `agent status`: read-only metrics from the DB; a missing read-model prints "not available". */
-export function status(
+export async function status(
   deps: Pick<Deps, 'env' | 'now'>,
   /** Age from the live replica; absent when no replica is configured (falls back to the DB). */
   replicaAge?: Readable<number | null>,
-): CommandResult {
+): Promise<CommandResult> {
   const { value: config, check } = bootstrapConfig(deps.env)
   if (!config) return { output: renderChecks([check]), code: 1 }
   const { value: db, check: dbCheck } = bootstrapDb(config.dbPath)
   if (!db) return { output: [renderChecks([dbCheck]), KPI_UNAVAILABLE].join('\n'), code: 1 }
   try {
-    const { runs, active, queued } = db.transaction(() => ({
-      runs: readRunCounts(db),
-      active: readActiveSkillRuns(db),
-      queued: readQueuedJobs(db),
-    }))()
-    const conns = readConnectorStates(db)
+    const ports = readPorts(db)
+    const integrity = await readIntegrity(ports.integrity, deps.now, !replicaAge)
+    const reads = ports.session
+    const runs = await readRunCounts(reads)
+    const active = await readActiveSkillRuns(reads)
+    const queued = await readQueuedJobs(reads)
+    const conns = await ports.connectors.states()
     const connLines = !conns.available
       ? [`connector: ${NA}`]
       : conns.value.map(
@@ -72,22 +83,22 @@ export function status(
             `connector ${c.connector}: ${c.status === 'unavailable' ? `unavailable (${c.reason ?? 'unknown'})` : 'available'}, queued: ${c.queued}, blocked: ${c.blocked}`,
         )
     const output = [
-      line('queue depth', readQueueDepth(db), String),
+      line('queue depth', await ports.collaboration.queueDepth(), String),
       active.available
         ? line('active runs', active, String)
         : line('active runs', runs, r => String(r.active)),
       line('queued runs', queued, String),
       line('blocked runs', runs, r => String(r.blocked)),
-      line('uncertain operations', readUncertainOperations(db), String),
-      ...uncertainLines(db),
-      ...budgetLines(db, deps.now),
+      line('uncertain operations', integrity.count, String),
+      ...integrity.listLines,
+      ...(await budgetLines(reads, deps.now)),
       replicaAge
         ? replicaAge.available
           ? `last backup age: ${age(replicaAge.value)}`
           : 'last backup age: replica unreachable'
-        : line('last backup age', readLastBackupAgeMs(db, deps.now), age),
+        : line('last backup age', integrity.lastBackupAge, age),
       ...connLines,
-      renderPilotKpis(db),
+      await renderPilotKpis(ports),
     ].join('\n')
     return { output, code: 0 }
   } finally {

@@ -1,11 +1,18 @@
-import { UnsentRefusal, type AckFn, type ChannelChange, type ChannelMessage } from '@learnn/shared'
+import {
+  UnsentRefusal,
+  replyThreadTs,
+  type AckFn,
+  type ChannelChange,
+  type ChannelMessage,
+  type RawEventStore,
+} from '@learnn/shared'
 import {
   toChannelChange,
   toChannelMessage,
   type SlackMessageChange,
   type SlackMessageEvent,
 } from './events.js'
-import type { ChangeEventStore, RawEventStore } from './event-log.js'
+import { processPendingChange } from './event-log.js'
 import { isActionableMention } from './mention.js'
 export interface ReceiveDeps {
   rawEvents: RawEventStore
@@ -26,7 +33,7 @@ export async function receiveEvent(
   ack: AckFn,
   source: 'app_mention' | 'thread_reply' = 'app_mention',
 ): Promise<void> {
-  const { isNew } = deps.rawEvents.persist(event)
+  const { isNew } = await deps.rawEvents.persist(event, event, false)
   await ack()
   if (source === 'app_mention' && !isActionableMention(event, deps.botUserId)) return
   return deliverWithRefusalRetry(deps, event, isNew)
@@ -40,7 +47,7 @@ async function deliverWithRefusalRetry(
   for (let attempt = 0; ; attempt++) {
     // The timer and Slack redelivery compete for the same atomic claim.
     if (!isNew || attempt > 0) {
-      const threadTs = deps.rawEvents.claimRefusal(event)
+      const threadTs = await deps.rawEvents.claimRefusal(event)
       if (threadTs === undefined) return
       event = { ...event, threadTs, retryRefusal: true }
     }
@@ -48,7 +55,7 @@ async function deliverWithRefusalRetry(
       return await deps.process(toChannelMessage(event, deps.botUserId))
     } catch (error) {
       if (!(error instanceof UnsentRefusal)) throw error
-      deps.rawEvents.deferRefusal(event)
+      await deps.rawEvents.deferRefusal(event, replyThreadTs(event))
       const { retryAt } = error
       if (attempt > 0 || retryAt === undefined) throw error.cause
       await new Promise(resolve => setTimeout(resolve, retryAt - Date.now()))
@@ -57,7 +64,7 @@ async function deliverWithRefusalRetry(
 }
 
 export interface ReceiveChangeDeps {
-  rawEvents: ChangeEventStore
+  rawEvents: RawEventStore
   botUserId: string
   /** Failed changes remain pending until the next delivery. */
   process: (change: ChannelChange) => Promise<void>
@@ -70,9 +77,9 @@ export async function receiveChange(
   ack: AckFn,
   payload?: object,
 ): Promise<void> {
-  deps.rawEvents.persist(change, payload)
+  await deps.rawEvents.persist(change, payload ?? change, true)
   await ack()
-  await deps.rawEvents.processPendingChange(change, c =>
+  await processPendingChange(deps.rawEvents, change, c =>
     deps.process(toChannelChange(c, deps.botUserId)),
   )
 }

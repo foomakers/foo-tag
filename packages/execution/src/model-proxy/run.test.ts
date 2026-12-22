@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
 import Database from 'better-sqlite3'
+import { ProxyAuditStore } from '@learnn/storage-sqlite'
 import { expect, it } from 'vitest'
 import { createModelProxy } from './run.js'
 
@@ -28,7 +29,7 @@ it('mounts a per-run socket, rejects another lease and closes the socket on revo
   const root = await mkdtemp(join(tmpdir(), 'm-'))
   const paths: string[] = []
   const proxy = createModelProxy({
-    db,
+    audit: new ProxyAuditStore(db),
     socketRoot: root,
     model: 'claude',
     apiKey: 'service-key',

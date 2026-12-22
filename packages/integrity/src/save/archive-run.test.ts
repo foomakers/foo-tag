@@ -1,11 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
-import type { Db } from '@learnn/shared'
-import { runIntegrityMigrations } from './schema.js'
 import { archiveRun } from './archive-run.js'
 import { InMemoryObjectStore, type ObjectStore } from './storage.js'
 import { readUncertainOperations } from '../read/status.js'
 import type { SaveRunInput } from './save-run.js'
+import { openTestDb, type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 function freshDb(): Db {
   const db = openTestDb()
@@ -31,8 +29,9 @@ const ops = (db: Db) =>
 describe('archiveRun', () => {
   it('archives output, files and manifest, verifies, then reports verified', async () => {
     const db = freshDb()
+    const integrity = integrityStore(db)
     const store = new InMemoryObjectStore()
-    const outcome = await archiveRun(db, input, { store })
+    const outcome = await archiveRun(integrity, input, { store })
     expect(outcome.verified).toBe(true)
     expect([...store.objects.keys()].sort()).toEqual([
       'run-1/files/out/a.txt',
@@ -46,8 +45,9 @@ describe('archiveRun', () => {
 
   it('verifies and records a zero-output run', async () => {
     const db = freshDb()
+    const integrity = integrityStore(db)
     const outcome = await archiveRun(
-      db,
+      integrity,
       { runId: 'run-1', output: '', workspace: [] },
       {
         store: new InMemoryObjectStore(),
@@ -58,13 +58,14 @@ describe('archiveRun', () => {
 
   it('storage unreachable: not verified, checkpoint_failed recorded, no manifest', async () => {
     const db = freshDb()
+    const integrity = integrityStore(db)
     const store: ObjectStore = {
       put: async () => {
         throw new Error('connect ECONNREFUSED')
       },
       get: async () => undefined,
     }
-    const outcome = await archiveRun(db, input, { store })
+    const outcome = await archiveRun(integrity, input, { store })
     expect(outcome).toEqual({ verified: false, reason: 'connect ECONNREFUSED' })
     expect(ops(db)).toEqual([
       { type: 'save', status: 'failed' },
@@ -91,6 +92,7 @@ describe('archiveRun', () => {
     ],
   ])('%s after write: verification fails, not done', async (_name, tamper, expected) => {
     const db = freshDb()
+    const integrity = integrityStore(db)
     const store = new InMemoryObjectStore()
     const tampering: ObjectStore = {
       put: async (key, body) => {
@@ -99,7 +101,7 @@ describe('archiveRun', () => {
       },
       get: key => store.get(key),
     }
-    const outcome = await archiveRun(db, input, { store: tampering })
+    const outcome = await archiveRun(integrity, input, { store: tampering })
     expect(outcome.verified).toBe(false)
     expect(outcome).toMatchObject({ reason: expect.stringContaining(expected) })
     expect(ops(db).at(-1)).toEqual({ type: 'checkpoint_failed', status: 'failed' })
@@ -108,14 +110,15 @@ describe('archiveRun', () => {
 
   it('crash mid-save leaves the operation uncertain (reconcilable), never verified', async () => {
     const db = freshDb()
+    const integrity = integrityStore(db)
     const store: ObjectStore = {
       put: () => new Promise<void>(() => undefined),
       get: async () => undefined,
     }
-    void archiveRun(db, input, { store })
+    void archiveRun(integrity, input, { store })
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(ops(db)).toEqual([{ type: 'save', status: 'uncertain' }])
-    expect(readUncertainOperations(db)).toMatchObject({ value: 1 })
+    expect(await readUncertainOperations(integrity)).toMatchObject({ value: 1 })
     expect(db.prepare(`SELECT COUNT(*) AS n FROM manifests`).get()).toEqual({ n: 0 })
   })
 })

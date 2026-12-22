@@ -1,9 +1,9 @@
 import { clientIssueId, linearWriteKey, type WrittenLinearIssue } from '@learnn/connectors'
 import { runOnce } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
+import type { IntegrityStore } from '@learnn/shared'
 
 interface LinearWriteDeps {
-  db: Db
+  integrity: IntegrityStore
   writeApi: {
     updateIssue(identifier: string, body: string): Promise<WrittenLinearIssue | undefined>
     createIssue(id: string, title: string, body: string): Promise<WrittenLinearIssue | undefined>
@@ -27,7 +27,7 @@ export async function writeRefinedLinearIssue(
   const type = target.kind === 'update' ? 'linear.issueUpdate' : 'linear.issueCreate'
   const key = linearWriteKey(type, name, refinedBody)
   const outcome = await runOnce(
-    deps.db,
+    deps.integrity,
     key,
     { runId, type, detail: target.kind === 'update' ? target.identifier : `id=${clientId}` },
     async () => {

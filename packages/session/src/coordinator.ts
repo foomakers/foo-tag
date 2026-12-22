@@ -114,12 +114,12 @@ export class RealAnthropicClient implements AnthropicClient {
     signal?.throwIfAborted()
     return serializeJob(this.run.jobId, async () => {
       signal?.throwIfAborted()
-      const promptTokens = this.budget.requiresInputBound(this.model)
+      const promptTokens = (await this.budget.requiresInputBound(this.model))
         ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
         : input_tokens
       signal?.throwIfAborted()
       const scope = { ...this.run, model: this.model }
-      const decision = this.budget.check({
+      const decision = await this.budget.check({
         ...scope,
         promptTokens,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -130,7 +130,7 @@ export class RealAnthropicClient implements AnthropicClient {
         { ...request, max_tokens: MAX_OUTPUT_TOKENS },
         options,
       )
-      this.budget.record({
+      await this.budget.record({
         ...scope,
         inputTokens:
           usage.input_tokens +

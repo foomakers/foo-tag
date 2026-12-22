@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
-import { SqliteRawEventStore } from '../event-log.js'
 import { receiveEvent } from '../receive.js'
 import { makeMentionEvent } from '../test-utils/index.js'
+import { openTestDb, SqliteRawEventStore } from '@learnn/storage-sqlite'
 
 /**
  * Contract: the raw event is written to the event log BEFORE the ack, and a

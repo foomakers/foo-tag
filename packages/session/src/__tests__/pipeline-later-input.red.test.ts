@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import {
-  openTestDb,
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, isClassifyPrompt } from '../test-utils/index.js'
@@ -45,9 +44,9 @@ const answerPrompts = (a: FakeAnthropicClient): string[] =>
 
 describe('answer context excludes later inputs (r0-1)', () => {
   it('r1-g1-w1: a later input registered during triage is not in the earlier mention answer prompt', async () => {
-    const { deps, anthropic } = setup(d => {
+    const { deps, anthropic } = setup(async d => {
       const e = mention('7.3', '7.1', 'LATER message', 'E3')
-      d.inputs.register({
+      await d.inputs.register({
         teamId: e.teamId,
         channelId: e.channelId,
         eventId: e.eventId,

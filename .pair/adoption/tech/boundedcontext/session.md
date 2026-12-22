@@ -35,6 +35,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Data Ownership
 
+- Persisted through `SessionStore` (`packages/shared/src/storage/session.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - jobs, runs, blocks, triage decisions, budget ledger tables.
 
 ## Team Alignment

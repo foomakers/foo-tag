@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { openDb, publishRefusal } from '@learnn/shared'
+import { publishRefusal } from '@learnn/shared'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { TelegramApi } from '../api.js'
-import { ThreadStore } from '../threads.js'
 import { TelegramConversationPublisher } from '../publish/conversation.js'
 import { reactionEmoji } from '../publish/reactions.js'
 import { FakeTelegram } from '../test-utils/index.js'
 
 function setup() {
   const fake = new FakeTelegram()
-  const threads = new ThreadStore(openDb(':memory:'))
+  const { threads } = openSqliteStorage().ports.telegram
   const sleeps: number[] = []
   const api = new TelegramApi({ token: '1:t', fetch: fake.fetch, now: () => 0 })
   const publisher = new TelegramConversationPublisher(
@@ -59,7 +59,7 @@ describe('publishInThread', () => {
       reply_parameters: { message_id: 40, allow_sending_without_reply: true },
       link_preview_options: { is_disabled: true },
     })
-    expect(threads.lookup('-100', '1000')).toBe('40')
+    expect(await threads.lookup('-100', '1000')).toBe('40')
   })
 
   it('chunks long text at 4096 characters, each chunk in the same chain', async () => {

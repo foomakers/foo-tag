@@ -1,45 +1,26 @@
-import { readIfPresent, type Db, type Readable } from '@learnn/shared'
+import type { Readable, RunCounts, SessionReads } from '@learnn/shared'
 
-export interface RunCounts {
-  readonly active: number
-  readonly blocked: number
-}
+export type { RunCounts }
 
 /** Active (`running`) and `blocked` runs. Unavailable until the runs read-model exists. */
-export function readRunCounts(db: Db): Readable<RunCounts> {
-  return readIfPresent(db, 'runs', ['status'], () => {
-    const count = (status: string): number =>
-      (db.prepare('SELECT COUNT(*) AS n FROM runs WHERE status = ?').get(status) as { n: number }).n
-    return { active: count('running'), blocked: count('blocked') }
-  })
+export function readRunCounts(reads: SessionReads): Promise<Readable<RunCounts>> {
+  return reads.runCounts()
 }
 
 /** Total budget consumed (`runs.cost_usd`). Unavailable until budget tracking exists. */
-export function readBudgetConsumption(db: Db): Readable<number> {
-  return readIfPresent(db, 'runs', ['cost_usd'], () => {
-    const row = db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM runs').get() as {
-      total: number
-    }
-    return row.total
-  })
+export function readBudgetConsumption(reads: SessionReads): Promise<Readable<number>> {
+  return reads.budgetConsumption()
 }
 
 /** Skill slots in use by the scheduler. A fresh migrated database has no active slots. */
-export function readActiveSkillRuns(db: Db): Readable<number> {
-  return readIfPresent(db, 'admission_status', ['active_skills'], () => {
-    const row = db.prepare('SELECT active_skills FROM admission_status WHERE id = 1').get() as
-      | { active_skills: number }
-      | undefined
-    return row?.active_skills ?? 0
-  })
+export function readActiveSkillRuns(reads: SessionReads): Promise<Readable<number>> {
+  return reads.activeSkillRuns()
 }
 
 /** Jobs waiting in the admission FIFO queue. Unavailable until the queue table exists. */
-export function readQueuedJobs(db: Db, includeStarting = false): Readable<number> {
-  return readIfPresent(db, 'queued_jobs', ['seq'], () => {
-    const sql = includeStarting
-      ? 'SELECT (SELECT COUNT(*) FROM queued_jobs) + (SELECT COUNT(*) FROM starting_jobs) AS n'
-      : 'SELECT COUNT(*) AS n FROM queued_jobs'
-    return (db.prepare(sql).get() as { n: number }).n
-  })
+export function readQueuedJobs(
+  reads: SessionReads,
+  includeStarting = false,
+): Promise<Readable<number>> {
+  return reads.queuedJobs(includeStarting)
 }

@@ -2,12 +2,11 @@ import { describe, it, expect, onTestFinished } from 'vitest'
 import { createLogger } from '@learnn/shared'
 import {
   makeTestConfig,
-  openTestDb,
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import {
-  SqliteInputStore,
   presentStopConfirmed,
   presentResumeConfirmed,
   presentResumeStillBlocked,

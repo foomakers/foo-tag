@@ -1,5 +1,5 @@
 import { TRACKER_IDS, parseTrackerId, isTrackerId, type TrackerId } from '@learnn/shared'
-import type { Question, RaiseQuestion, SqliteQuestions } from './question.js'
+import type { Question, QuestionStore, RaiseQuestion } from '@learnn/shared'
 
 export const TRACKER_ACTION = 'select-tracker'
 
@@ -7,23 +7,23 @@ type TrackerAsk = Omit<RaiseQuestion, 'action' | 'prompt' | 'options'>
 
 /** The thread's open tracker question, if one is still waiting for an answer. */
 export function openTrackerQuestion(
-  questions: SqliteQuestions,
+  questions: QuestionStore,
   { teamId, channelId, threadTs }: TrackerAsk,
-): Question | undefined {
+): Promise<Question | undefined> {
   return questions.findOpen(teamId, channelId, threadTs, TRACKER_ACTION)
 }
 
 /** Ask which tracker to use, reusing the thread's open question; buttons are the supported trackers. */
-export function raiseTrackerQuestion(questions: SqliteQuestions, ask: TrackerAsk): Question {
-  return (
-    openTrackerQuestion(questions, ask) ??
-    questions.raise({
-      ...ask,
-      action: TRACKER_ACTION,
-      prompt: 'Which issue tracker should refinements for this repository use?',
-      options: [...TRACKER_IDS],
-    })
-  )
+export function raiseTrackerQuestion(
+  questions: QuestionStore,
+  ask: TrackerAsk,
+): Promise<{ question: Question; created: boolean }> {
+  return questions.raiseIfNoneOpen({
+    ...ask,
+    action: TRACKER_ACTION,
+    prompt: 'Which issue tracker should refinements for this repository use?',
+    options: [...TRACKER_IDS],
+  })
 }
 
 export type TrackerAnswer =
@@ -32,14 +32,14 @@ export type TrackerAnswer =
   | { kind: 'reask' }
 
 /** A closed tracker question yields the chosen tracker; an open one is still pending; any other value is re-asked, never persisted. */
-export function trackerAnswer(
-  questions: SqliteQuestions,
+export async function trackerAnswer(
+  questions: QuestionStore,
   q: Question,
   ask: TrackerAsk,
-): TrackerAnswer {
+): Promise<TrackerAnswer> {
   if (q.status !== 'closed') return { kind: 'pending' }
   const parsed = q.chosenOption === undefined ? undefined : parseTrackerId(q.chosenOption)
   if (parsed && isTrackerId(parsed)) return { kind: 'chosen', tracker: parsed }
-  raiseTrackerQuestion(questions, ask)
+  await raiseTrackerQuestion(questions, ask)
   return { kind: 'reask' }
 }

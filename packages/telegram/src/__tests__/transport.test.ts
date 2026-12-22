@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { openDb } from '@learnn/shared'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { TelegramApi } from '../api.js'
-import { TelegramEventLog } from '../event-log.js'
 import { createPoller } from '../transport.js'
 import { FakeTelegram } from '../test-utils/index.js'
 import type { TgUpdate } from '../types.js'
@@ -13,8 +12,7 @@ const msg = (id: number): TgUpdate => ({
 
 function setup(handle: (u: TgUpdate) => Promise<void> = async () => {}) {
   const fake = new FakeTelegram()
-  const db = openDb(':memory:')
-  const log = new TelegramEventLog(db)
+  const log = openSqliteStorage().ports.telegram.updates
   const api = new TelegramApi({ token: '1:t', fetch: fake.fetch })
   const handled: number[] = []
   const warnings: unknown[] = []
@@ -29,14 +27,14 @@ function setup(handle: (u: TgUpdate) => Promise<void> = async () => {}) {
     backoff: { minMs: 1, maxMs: 2 },
     timeoutSec: 0,
   })
-  return { fake, db, log, poller, handled, warnings }
+  return { fake, log, poller, handled, warnings }
 }
 
 describe('long-polling transport', () => {
   it('persists each update, then advances the offset, then handles it', async () => {
     const order: string[] = []
     const t = setup(async u => {
-      order.push(`handle:${u.update_id}:${t.log.offset()}:${t.log.has(u.update_id)}`)
+      order.push(`handle:${u.update_id}:${await t.log.offset()}:${await t.log.has(u.update_id)}`)
     })
     t.fake.enqueue(msg(5))
     void t.poller.start()
@@ -50,14 +48,14 @@ describe('long-polling transport', () => {
 
   it('replays an update persisted before a crash exactly once', async () => {
     const t = setup()
-    t.log.persist(msg(9)) // crash after persist, before offset advance and handling
+    await t.log.persist(msg(9)) // crash after persist, before offset advance and handling
     t.fake.enqueue(msg(9)) // Telegram redelivers it: offset never moved
     void t.poller.start()
     await vi.waitFor(() => expect(t.handled).toEqual([9]))
     await new Promise(r => setTimeout(r, 20))
     await t.poller.stop()
     expect(t.handled).toEqual([9])
-    expect(t.log.offset()).toBe(10)
+    expect(await t.log.offset()).toBe(10)
   })
 
   it('does not handle an already processed redelivery again', async () => {
@@ -68,8 +66,8 @@ describe('long-polling transport', () => {
     await t.poller.stop()
     t.fake.script('getUpdates', { status: 200, body: { ok: true, result: [msg(3)] } })
     const again = setup()
-    again.log.persist(msg(3))
-    again.log.markProcessed(3)
+    await again.log.persist(msg(3))
+    await again.log.markProcessed(3)
     again.fake.enqueue(msg(3))
     void again.poller.start()
     await new Promise(r => setTimeout(r, 30))
@@ -84,9 +82,9 @@ describe('long-polling transport', () => {
     })
     t.fake.enqueue(msg(4))
     void t.poller.start()
-    await vi.waitFor(() => expect(t.log.offset()).toBe(5))
+    await vi.waitFor(async () => expect(await t.log.offset()).toBe(5))
     await t.poller.stop()
-    expect(t.log.pending().map(u => u.update_id)).toEqual([4])
+    expect((await t.log.pending()).map(u => u.update_id)).toEqual([4])
     fail = false
     void t.poller.start()
     await vi.waitFor(() => expect(t.handled).toEqual([4]))
@@ -165,6 +163,6 @@ describe('long-polling transport', () => {
     await vi.waitFor(() => expect(t.handled).toEqual([8]))
     await t.poller.stop()
     expect(calls).toBe(3)
-    expect(t.log.pending()).toEqual([])
+    expect(await t.log.pending()).toEqual([])
   })
 })

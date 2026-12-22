@@ -33,7 +33,7 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
     const run = handleSkillCommand(
       {
         skills,
-        admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+        admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
         publisher,
         inputs: { pendingCount: () => 0 },
         botName: 'tagbot',
@@ -67,7 +67,7 @@ describe('run <skill> integration (AC-1: no model triage)', () => {
     const handled = await handleSkillCommand(
       {
         skills,
-        admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+        admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
         publisher,
         inputs: { pendingCount: () => 0 },
         botName: 'tagbot',
