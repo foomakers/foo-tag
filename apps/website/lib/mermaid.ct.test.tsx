@@ -9,7 +9,7 @@ test('renders the chart as an SVG', async ({ mount, page }) => {
 
 test('keeps the source <pre> when the chart is invalid', async ({ mount, page }) => {
   const errors: Error[] = []
-  page.on('pageerror', (e) => errors.push(e))
+  page.on('pageerror', e => errors.push(e))
   await mount(<Mermaid chart='not a valid chart %%%' />)
   await expect(page.locator('pre')).toHaveText('not a valid chart %%%')
   await page.waitForTimeout(500)
