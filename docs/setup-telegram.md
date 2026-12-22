@@ -36,6 +36,7 @@ Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It a
 - A reply to a non-bot message that does not mention the bot is not delivered under privacy mode and is ignored.
 - **Group → supergroup migration** changes the chat id: the service logs it; update the binding's `channelId`.
 - Reactions: only Telegram's allowed emoji; others are skipped silently.
+- **Bot name in texts**: with Slack and Telegram both configured, help/error texts use the Slack bot name (`config.channel`); Telegram chats may show the wrong handle. Known limitation (F2).
 - Out of scope: private chats, WhatsApp, webhook delivery.
 
 ## Manual live check (not automated)
