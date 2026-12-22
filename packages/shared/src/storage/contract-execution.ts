@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  ExecutionStore,
-  ProxyCallMetadata,
-  RunCheckpoint,
-  StorageFactory,
-} from './index.js'
+import type { ExecutionStore, ProxyCallMetadata, RunCheckpoint, StorageFactory } from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<ExecutionStore> =>
   (await factory()).ports.execution

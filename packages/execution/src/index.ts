@@ -55,6 +55,7 @@ export {
 export { MANAGED_AGENTS_BETA_HEADER, ANTHROPIC_BETA_HEADER_NAME } from './managed-agents/beta.js'
 export {
   ManagedAgentsSessionError,
+  type HistoryEntry,
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
   type ManagedAgentsEvent,
@@ -65,6 +66,8 @@ export {
 export {
   ManagedAgentsSandboxProvider,
   type ManagedAgentsProviderDeps,
+  type ResumeOutcome,
+  type ResumeRequest,
   type MountResolver,
   type SessionMount,
 } from './managed-agents/provider.js'

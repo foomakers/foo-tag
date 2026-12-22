@@ -3,6 +3,7 @@ import {
   ManagedAgentsSessionError,
   type ManagedAgentsEvent,
   type ManagedAgentsSdk,
+  type HistoryEntry,
   type ManagedAgentsSession,
   type SessionDefinition,
 } from '../managed-agents/sdk.js'
@@ -10,6 +11,8 @@ import {
 interface FakeSession {
   readonly queue: AsyncQueue<ManagedAgentsEvent>
   closed: boolean
+  /** Every event ever emitted, with a stable id: what a resumed invocation reads back. */
+  readonly log: HistoryEntry[]
 }
 
 /**
@@ -33,16 +36,17 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
     const sessionId = `fake-session-${++this.counter}`
     this.opened.push(definition)
     const queue = new AsyncQueue<ManagedAgentsEvent>()
-    this.sessions.set(sessionId, { queue, closed: false })
-    queue.push({ type: 'started' })
+    const session: FakeSession = { queue, closed: false, log: [] }
+    this.sessions.set(sessionId, session)
+    this.emit(session, { type: 'started' })
     return { sessionId }
   }
 
   async sendEvent(sessionId: string, text: string): Promise<void> {
     const session = this.require(sessionId)
     if (session.closed) throw new ManagedAgentsSessionError(`session ${sessionId} is closed`)
-    session.queue.push({ type: 'input-received', text })
-    session.queue.push({ type: 'output', text: `echo: ${text}` })
+    this.emit(session, { type: 'input-received', text })
+    this.emit(session, { type: 'output', text: `echo: ${text}` })
   }
 
   readonly toolResults: { sessionId: string; id: string; text: string; isError: boolean }[] = []
@@ -65,7 +69,7 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
     const session = this.require(sessionId)
     if (session.closed) return
     session.closed = true
-    session.queue.push({ type: 'stopped' })
+    this.emit(session, { type: 'stopped' })
     session.queue.end()
   }
 
@@ -89,14 +93,28 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
 
   /** Emit a free-standing output chunk (streamed-output test helper). */
   emitOutput(sessionId: string, text: string): void {
-    this.require(sessionId).queue.push({ type: 'output', text })
+    this.emit(this.require(sessionId), { type: 'output', text })
+  }
+
+  /** A custom tool call awaiting a result (resume-across-invocations test helper). */
+  emitToolCall(sessionId: string, id: string, input: unknown): void {
+    this.emit(this.require(sessionId), { type: 'memory-proposal', id, input })
+  }
+
+  async readHistory(sessionId: string): Promise<readonly HistoryEntry[]> {
+    return [...this.require(sessionId).log]
+  }
+
+  private emit(session: FakeSession, event: ManagedAgentsEvent): void {
+    session.log.push({ id: `e${session.log.length + 1}`, event })
+    session.queue.push(event)
   }
 
   private terminate(sessionId: string, event: ManagedAgentsEvent): void {
     const session = this.require(sessionId)
     if (session.closed) return
     session.closed = true
-    session.queue.push(event)
+    this.emit(session, event)
     session.queue.end()
   }
 

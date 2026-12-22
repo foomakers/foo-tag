@@ -72,7 +72,9 @@ export class SqliteRunCheckpoints implements RunCheckpointRepository {
 
   async put(c: RunCheckpoint): Promise<void> {
     this.db
-      .prepare('INSERT OR REPLACE INTO run_checkpoints (conversation, run_id, body) VALUES (?, ?, ?)')
+      .prepare(
+        'INSERT OR REPLACE INTO run_checkpoints (conversation, run_id, body) VALUES (?, ?, ?)',
+      )
       .run(c.conversation, c.runId, JSON.stringify(c))
   }
 
