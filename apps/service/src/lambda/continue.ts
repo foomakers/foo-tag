@@ -79,11 +79,17 @@ const withCursor = (o: ResumeOutcome) => ({
 
 function resumeRequest(d: ContinueDeps, message: ChannelMessage, cp: RunCheckpoint): ResumeRequest {
   const proposeMemory = d.resume.proposeMemory(message)
+  const target = { channelId: message.channelId, threadTs: replyThreadTs(message) }
+  let preview = ''
   return {
     sessionId: cp.sessionId,
     ...(cp.cursor !== undefined && { cursor: cp.cursor }),
     answeredToolIds: cp.answeredToolIds,
     ...(proposeMemory && { proposeMemory }),
+    onOutput: async text => {
+      preview += text
+      if (cp.progressTs !== undefined) await d.chat.progress.update(target, cp.progressTs, preview)
+    },
     onCheckpoint: s => d.control.save({ sessionId: cp.sessionId, ...s, yielded: false }),
     shouldYield: () => d.control.shouldYield(),
     ...(d.control.pollMs !== undefined && { pollMs: d.control.pollMs }),
