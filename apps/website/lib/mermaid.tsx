@@ -17,6 +17,8 @@ export function Mermaid({ chart }: { chart: string }) {
       })
       const out = await mermaid.render(id, chart)
       if (live) setSvg(out.svg)
+    }).catch(() => {
+      // invalid chart or failed import: keep the source <pre> fallback
     })
     return () => {
       live = false
