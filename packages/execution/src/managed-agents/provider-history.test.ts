@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FakeManagedAgentsSdk } from '../test-utils/index.js'
 import { ManagedAgentsSandboxProvider, type Continuation } from './provider.js'
 import type { SandboxEvent } from '../sandbox-provider.js'
+import { assertNoKey } from '../credential-proxy/session-provision.js'
 
 function setup(over: Partial<Continuation> = {}) {
   const sdk = new FakeManagedAgentsSdk()
@@ -40,6 +41,7 @@ describe('ManagedAgentsSandboxProvider in continuation mode', () => {
     await provider.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
     await withProxy.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
     for (const definition of sdk.opened) expect('mcp' in definition).toBe(false)
+    expect(() => assertNoKey(sdk.opened, ['sk-company-key'])).not.toThrow()
   })
 
   it('reads the run from history until it completes and returns the full output', async () => {
