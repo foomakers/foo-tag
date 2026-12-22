@@ -9,7 +9,7 @@ import { dynamoDrainMarkerFromEnv } from './drain.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
-import { sqsRunQueue } from './queue.js'
+import { sqsRunQueue } from '../lambda/runner-aws.js'
 import { dynamoStopStoreFromEnv } from './stop.js'
 
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
