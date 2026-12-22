@@ -34,4 +34,28 @@ describe('ThreadRuns drain (F-2)', () => {
     expect(delivered).toEqual(['late'])
     expect(runs.activeJobId('C', '1.0', 'T')).toBeUndefined()
   })
+
+  it('keeps a concurrent run claim made during the re-check (F-6)', async () => {
+    let calls = 0
+    let release!: () => void
+    const gate = new Promise<void>(r => (release = r))
+    let second: Promise<void> | undefined
+    const pending = {
+      async takeNext() {
+        calls++
+        if (calls === 2) {
+          // thread looks idle here: a new run claims it while the re-check is in flight
+          second = runs.run({ ...event, eventId: 'E9', inputId: 9 }, async () => {})
+        }
+        return undefined
+      },
+      append: () => gate,
+    } as unknown as PendingInputs
+    const runs: ThreadRuns = new ThreadRuns(pending)
+    await runs.drain(event, 'J1', async () => {})
+    expect(runs.activeJobId('C', '1.0', 'T')).toBe(JSON.stringify(['T', 'C', 'E9']))
+    release()
+    await second
+    expect(runs.activeJobId('C', '1.0', 'T')).toBeUndefined()
+  })
 })
