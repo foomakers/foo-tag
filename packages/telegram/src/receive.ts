@@ -1,12 +1,17 @@
-import { UnsentRefusal, type AckFn, type ChannelChange, type ChannelMessage } from '@learnn/shared'
+import {
+  UnsentRefusal,
+  type AckFn,
+  type ChannelChange,
+  type ChannelMessage,
+  type TelegramThreadStore,
+} from '@learnn/shared'
 import { toChannelChange, toChannelMessage } from './events.js'
 import type { BotIdentity } from './mention.js'
-import type { ThreadStore } from './threads.js'
 import type { TgCallbackQuery, TgUpdate } from './types.js'
 
 export interface UpdateHandlerDeps {
   bot: BotIdentity
-  threads: ThreadStore
+  threads: TelegramThreadStore
   /** The core's entry for an addressed message; calls `ack` when the input is registered. */
   process: (message: ChannelMessage, ack: AckFn) => Promise<void>
   /** Edits of earlier messages; absent ⇒ ignored. */
@@ -22,10 +27,10 @@ export function createUpdateHandler(deps: UpdateHandlerDeps): (update: TgUpdate)
   const ctx = { ...deps.bot, threads: deps.threads }
   return async update => {
     if (update.message) {
-      const message = toChannelMessage(update.message, update.update_id, ctx)
+      const message = await toChannelMessage(update.message, update.update_id, ctx)
       if (message) await deliver(deps, message)
     } else if (update.edited_message && deps.processChange) {
-      const change = toChannelChange(update.edited_message, update.update_id, ctx)
+      const change = await toChannelChange(update.edited_message, update.update_id, ctx)
       if (change) await deps.processChange(change)
     } else if (update.callback_query && deps.processCallback) {
       await deps.processCallback(update.callback_query)

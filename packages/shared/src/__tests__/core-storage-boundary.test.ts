@@ -4,7 +4,16 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..')
-const CORE = ['session', 'collaboration', 'execution', 'integrity', 'connectors', 'slack', 'shared']
+const CORE = [
+  'session',
+  'collaboration',
+  'execution',
+  'integrity',
+  'connectors',
+  'slack',
+  'telegram',
+  'shared',
+]
 const DRIVER = 'better-sqlite3'
 const ADAPTER = '@learnn/storage-sqlite'
 /** Tests and test support (`test-utils`, consumed only by tests) may open the SQLite adapter. */

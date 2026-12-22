@@ -20,15 +20,15 @@
     "ts:check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "clean": "rm -rf dist coverage .turbo",
-    "lint": "lint",
+    "lint": "eslint .",
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*",
-    "@learnn/storage-sqlite": "workspace:*"
+    "@learnn/shared": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

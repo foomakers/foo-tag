@@ -32,6 +32,8 @@ Transport only, like [Slack](./slack.md): owns the Bot API connection and token,
 
 Own tables: `telegram_updates`, `telegram_state`, `telegram_message_threads`, `telegram_questions`. No table of another context is read or migrated.
 
+- Persisted through `TelegramStore` (`packages/shared/src/storage/telegram.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
+
 ## Team Alignment
 
 - Single developer with coding agents; package `packages/telegram`.

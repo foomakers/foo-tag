@@ -576,13 +576,12 @@ function createClients(
   config: AppConfig,
   o: {
     ports: StoragePorts
-    db: Db
     logger: Logger
     process: SlackTransportDeps['process']
     hooks: ClientHooks
   },
 ) {
-  const { ports, db, logger, process, hooks } = o
+  const { ports, logger, process, hooks } = o
   const { slack: slackConfig, telegram: telegramConfig } = config
   const slack =
     slackConfig &&
@@ -597,7 +596,7 @@ function createClients(
     telegramConfig &&
     createTelegramClient({
       config: telegramConfig,
-      db,
+      ...ports.telegram,
       logger,
       process,
       processChange: hooks.processChange,
@@ -702,7 +701,7 @@ export async function main(
   const hooks = slackHooks(stores, mentionDeps, jobControl, () => chat.publisher)
   const { ports } = stores
   const lifecycle = lifecycleDeps(ports.integrity, () => hooks.questionActions, jobControl.provider)
-  const created = createClients(config, { ports, db, logger, process: dispatch, hooks })
+  const created = createClients(config, { ports, logger, process: dispatch, hooks })
   Object.assign(clients, created.clients)
   const memory = memoryProposals(ports, chat.publisher)
   const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }

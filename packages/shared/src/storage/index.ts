@@ -4,6 +4,7 @@ import type { ExecutionStore } from './execution.js'
 import type { IntegrityStore } from './integrity.js'
 import type { SessionStore } from './session.js'
 import type { SlackStore } from './slack.js'
+import type { TelegramStore } from './telegram.js'
 
 export * from './integrity.js'
 export * from './session.js'
@@ -11,6 +12,7 @@ export * from './collaboration.js'
 export * from './execution.js'
 export * from './connectors.js'
 export * from './slack.js'
+export * from './telegram.js'
 export * from './budget-arithmetic.js'
 
 /**
@@ -53,6 +55,7 @@ export interface StoragePorts {
   readonly execution: ExecutionStore
   readonly connectors: ConnectorsStore
   readonly slack: SlackStore
+  readonly telegram: TelegramStore
 }
 
 /** A live adapter instance: its ports and a way to release it. */

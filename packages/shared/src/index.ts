@@ -119,6 +119,11 @@ export {
   type PersistResult,
   type RawEventStore,
   type SlackStore,
+  type TelegramUpdate,
+  type TelegramThreadStore,
+  type TelegramUpdateLog,
+  type TelegramQuestionStore,
+  type TelegramStore,
 } from './storage/index.js'
 export {
   replyThreadTs,

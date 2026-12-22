@@ -1,6 +1,5 @@
-import type { ConversationPublisher, ThreadReply } from '@learnn/shared'
+import type { ConversationPublisher, TelegramThreadStore, ThreadReply } from '@learnn/shared'
 import { TelegramApiError, type TelegramApi } from '../api.js'
-import type { ThreadStore } from '../threads.js'
 import type { TgMessage } from '../types.js'
 import { reactionEmoji } from './reactions.js'
 import { chunkHtml, renderHtml } from './render.js'
@@ -11,7 +10,7 @@ const sleepMs = (ms: number) => new Promise<void>(resolve => setTimeout(resolve,
 export class TelegramConversationPublisher implements ConversationPublisher {
   constructor(
     protected readonly api: TelegramApi,
-    protected readonly threads: ThreadStore,
+    protected readonly threads: TelegramThreadStore,
     private readonly sleep: (ms: number) => Promise<void> = sleepMs,
     private readonly now: () => number = Date.now,
   ) {}
@@ -53,7 +52,7 @@ export class TelegramConversationPublisher implements ConversationPublisher {
         ...(index === rest.length ? extra : {}),
       }
       const sent = await this.post(body, kind)
-      this.threads.record(channelId, String(sent.message_id), threadTs)
+      await this.threads.record(channelId, String(sent.message_id), threadTs)
       ids.push(String(sent.message_id))
     }
     return ids[0] ?? ''

@@ -1,25 +1,27 @@
-import type { AnswerHandler, ChannelAnswer } from '@learnn/shared'
-import type { Db } from '@learnn/storage-sqlite'
+import type { AnswerHandler, ChannelAnswer, TelegramQuestionStore } from '@learnn/shared'
 import type { TelegramApi } from './api.js'
 import { WORKSPACE } from './events.js'
-import { alertKey, QuestionOptions, type CallbackAlerts } from './publish/questions.js'
+import { alertKey, type CallbackAlerts } from './publish/questions.js'
 import type { TgCallbackQuery } from './types.js'
 
 export interface CallbackDeps {
   api: TelegramApi
-  db: Db
+  questions: TelegramQuestionStore
   alerts: CallbackAlerts
   answers: AnswerHandler<unknown>
 }
 
 const BUTTON = /^q:(\d+):(\d+)$/
 
-function toAnswer(query: TgCallbackQuery, options: QuestionOptions): ChannelAnswer | undefined {
+async function toAnswer(
+  query: TgCallbackQuery,
+  options: TelegramQuestionStore,
+): Promise<ChannelAnswer | undefined> {
   const click = BUTTON.exec(query.data ?? '')
   const { message } = query
   if (!click || !message) return undefined
   const channelId = String(message.chat.id)
-  const option = options.option(channelId, String(message.message_id), Number(click[2]))
+  const option = await options.option(channelId, String(message.message_id), Number(click[2]))
   if (option === undefined) return undefined
   return {
     teamId: WORKSPACE,
@@ -39,9 +41,8 @@ function toAnswer(query: TgCallbackQuery, options: QuestionOptions): ChannelAnsw
 export function createCallbackHandler(
   deps: CallbackDeps,
 ): (query: TgCallbackQuery) => Promise<void> {
-  const options = new QuestionOptions(deps.db)
   return async query => {
-    const answer = toAnswer(query, options)
+    const answer = await toAnswer(query, deps.questions)
     const slot = answer && alertKey(answer.channelId, answer.userId)
     try {
       if (!answer || !slot) return

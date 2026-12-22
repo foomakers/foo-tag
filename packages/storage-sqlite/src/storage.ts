@@ -7,6 +7,7 @@ import { runIntegrityMigrations } from './integrity-schema.js'
 import { openDb, type Db } from './open.js'
 import { sessionStore } from './session.js'
 import { slackStore } from './slack.js'
+import { telegramStore } from './telegram.js'
 
 /** SQLite adapter instance: the ports plus the underlying handle for composition roots. */
 export interface SqliteStorage extends StorageHandle {
@@ -23,6 +24,7 @@ export function sqlitePorts(db: Db): StoragePorts {
     execution: executionStore(db),
     connectors: connectorsStore(db),
     slack: slackStore(db),
+    telegram: telegramStore(db),
   }
 }
 

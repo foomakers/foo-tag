@@ -1,13 +1,17 @@
-import { isNote, type ChannelChange, type ChannelMessage } from '@learnn/shared'
+import {
+  isNote,
+  type ChannelChange,
+  type ChannelMessage,
+  type TelegramThreadStore,
+} from '@learnn/shared'
 import { detectMention, stripMention, textOf, type BotIdentity } from './mention.js'
-import type { ThreadStore } from './threads.js'
 import type { TgMessage } from './types.js'
 
 /** Workspace id of every Telegram conversation (ADR-008: opaque ids). */
 export const WORKSPACE = 'telegram'
 
 export interface MapContext extends BotIdentity {
-  threads: ThreadStore
+  threads: TelegramThreadStore
 }
 
 const isBotAuthor = (message: TgMessage, bot: BotIdentity): boolean =>
@@ -17,13 +21,17 @@ const hasMedia = (m: TgMessage): boolean =>
   Boolean(m.document ?? m.photo?.length ?? m.video ?? m.audio ?? m.voice)
 
 /** Thread of a message: forum topic, else the stored/replied chain root, else none (it is the root). */
-function threadOf(message: TgMessage, chatId: string, ctx: MapContext): string | undefined {
+async function threadOf(
+  message: TgMessage,
+  chatId: string,
+  ctx: MapContext,
+): Promise<string | undefined> {
   if (message.chat.is_forum && message.message_thread_id !== undefined)
     return String(message.message_thread_id)
   const parent = message.reply_to_message
   if (!parent) return undefined
   const parentId = String(parent.message_id)
-  return ctx.threads.lookup(chatId, parentId) ?? parentId
+  return (await ctx.threads.lookup(chatId, parentId)) ?? parentId
 }
 
 /** The request text of an addressed, non-note message from a human; null when to be ignored. */
@@ -39,17 +47,17 @@ function request(message: TgMessage, ctx: MapContext): string | null {
  * An addressed message: a mention of the bot or a reply to one of its messages. Anything
  * else is ignored (privacy mode delivers only those, plus commands the bot does not handle).
  */
-export function toChannelMessage(
+export async function toChannelMessage(
   message: TgMessage,
   updateId: number,
   ctx: MapContext,
-): ChannelMessage | null {
+): Promise<ChannelMessage | null> {
   const text = request(message, ctx)
   if (text === null) return null
   const chatId = String(message.chat.id)
   const ts = String(message.message_id)
-  const threadTs = threadOf(message, chatId, ctx)
-  ctx.threads.record(chatId, ts, threadTs ?? ts)
+  const threadTs = await threadOf(message, chatId, ctx)
+  await ctx.threads.record(chatId, ts, threadTs ?? ts)
   return {
     teamId: WORKSPACE,
     channelId: chatId,
@@ -63,15 +71,16 @@ export function toChannelMessage(
 }
 
 /** An author's edit. Deletions are not delivered by the Bot API, so only edits exist. */
-export function toChannelChange(
+export async function toChannelChange(
   message: TgMessage,
   updateId: number,
   ctx: MapContext,
-): ChannelChange | null {
+): Promise<ChannelChange | null> {
   if (isBotAuthor(message, ctx)) return null
   const chatId = String(message.chat.id)
   const messageTs = String(message.message_id)
-  const threadTs = ctx.threads.lookup(chatId, messageTs) ?? threadOf(message, chatId, ctx)
+  const threadTs =
+    (await ctx.threads.lookup(chatId, messageTs)) ?? (await threadOf(message, chatId, ctx))
   return {
     kind: 'edited',
     teamId: WORKSPACE,

@@ -1,5 +1,5 @@
 import { TelegramApiError, type TelegramApi } from '../api.js'
-import type { ThreadStore } from '../threads.js'
+import type { TelegramThreadStore } from '@learnn/shared'
 import { chunkHtml, renderHtml } from './render.js'
 
 interface ProgressTarget {
@@ -27,7 +27,7 @@ export class TelegramProgressSink {
 
   constructor(
     private readonly api: TelegramApi,
-    private readonly threads: ThreadStore,
+    private readonly threads: TelegramThreadStore,
     options: ProgressOptions = {},
   ) {
     this.sleep = options.sleep ?? defaultSleep
@@ -49,7 +49,7 @@ export class TelegramProgressSink {
         link_preview_options: { is_disabled: true },
       }),
     )
-    this.threads.record(target.channelId, String(sent.message_id), target.threadTs)
+    await this.threads.record(target.channelId, String(sent.message_id), target.threadTs)
     return String(sent.message_id)
   }
 

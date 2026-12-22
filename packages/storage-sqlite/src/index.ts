@@ -38,3 +38,4 @@ export {
   runConnectorMigrations,
 } from './connectors.js'
 export { SLACK_MIGRATIONS, SqliteRawEventStore, slackStore } from './slack.js'
+export { TELEGRAM_MIGRATIONS, telegramStore } from './telegram.js'

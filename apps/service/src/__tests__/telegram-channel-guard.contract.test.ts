@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createLogger } from '@learnn/shared'
 import { makeTestConfig } from '@learnn/shared/test-utils'
-import { SqliteInputStore, openDb } from '@learnn/storage-sqlite'
+import { SqliteInputStore, openSqliteStorage } from '@learnn/storage-sqlite'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention } from '@learnn/session'
 import { scriptCoordinator } from '@learnn/session/test-utils'
 import {
   TelegramApi,
   TelegramConversationPublisher,
-  ThreadStore,
   createUpdateHandler,
   type TgUpdate,
 } from '@learnn/telegram'
@@ -19,10 +18,10 @@ const BOUND = '-100123'
 
 /** AC3 over the real pipeline: Telegram transport mapping + core refusal rules on one database. */
 function wire(allowed: boolean) {
-  const db = openDb(':memory:')
+  const { db, ports } = openSqliteStorage()
   const fake = new FakeTelegram()
   const api = new TelegramApi({ token: '1:t', fetch: fake.fetch })
-  const threads = new ThreadStore(db)
+  const { threads } = ports.telegram
   const publisher = new TelegramConversationPublisher(api, threads)
   const inputs = new SqliteInputStore(db)
   const config = makeTestConfig({

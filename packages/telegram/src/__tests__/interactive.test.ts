@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type ChannelAnswer } from '@learnn/shared'
-import { openDb } from '@learnn/storage-sqlite'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { TelegramApi } from '../api.js'
-import { ThreadStore } from '../threads.js'
 import { TelegramQuestionPublisher } from '../publish/questions.js'
 import { TelegramResultPublisher } from '../publish/results.js'
 import { TelegramProgressSink } from '../publish/progress.js'
@@ -11,8 +10,7 @@ import { FakeTelegram } from '../test-utils/index.js'
 
 function setup() {
   const fake = new FakeTelegram()
-  const db = openDb(':memory:')
-  const threads = new ThreadStore(db)
+  const { threads, questions: options } = openSqliteStorage().ports.telegram
   const api = new TelegramApi({ token: '1:t', fetch: fake.fetch, now: () => 0 })
   const sleeps: number[] = []
   const clock = { t: 0 }
@@ -22,12 +20,12 @@ function setup() {
   }
   const alerts = new Map<string, string>()
   const questions = new TelegramQuestionPublisher(api, threads, {
-    db,
+    questions: options,
     alerts,
     sleep,
     now: () => clock.t,
   })
-  return { fake, db, threads, api, questions, alerts, sleeps, clock, sleep }
+  return { fake, options, threads, api, questions, alerts, sleeps, clock, sleep }
 }
 
 describe('questions', () => {
@@ -52,7 +50,7 @@ describe('questions', () => {
     const answers: ChannelAnswer[] = []
     const handle = createCallbackHandler({
       api: t.api,
-      db: t.db,
+      questions: t.options,
       alerts: t.alerts,
       answers: {
         resolve: a => void answers.push(a),
@@ -94,7 +92,7 @@ describe('questions', () => {
     })
     const handle = createCallbackHandler({
       api: t.api,
-      db: t.db,
+      questions: t.options,
       alerts: t.alerts,
       answers: {
         resolve: () => 'refused',
@@ -120,7 +118,7 @@ describe('questions', () => {
     const t = setup()
     const handle = createCallbackHandler({
       api: t.api,
-      db: t.db,
+      questions: t.options,
       alerts: t.alerts,
       answers: { resolve: () => 1, respond: async () => {} },
     })

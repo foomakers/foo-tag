@@ -5,6 +5,7 @@ import { describeExecutionContract } from './contract-execution.js'
 import { describeIntegrityContract } from './contract-integrity.js'
 import { describeSessionContract } from './contract-session.js'
 import { describeSlackContract } from './contract-slack.js'
+import { describeTelegramContract } from './contract-telegram.js'
 import type { StorageFactory } from './index.js'
 
 /**
@@ -30,4 +31,5 @@ export function describeStorageContract(factory: StorageFactory): void {
   describeExecutionContract(factory)
   describeConnectorsContract(factory)
   describeSlackContract(factory)
+  describeTelegramContract(factory)
 }
