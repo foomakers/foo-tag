@@ -63,7 +63,7 @@ describe('core is storage-neutral (ADR-009, AC-1)', () => {
     expect(owners).toEqual(['packages/storage-sqlite'])
   })
 
-  it('only storage-dynamodb depends on the AWS SDK', () => {
+  it('only storage-dynamodb and the service Lambda handlers depend on the AWS SDK (ADR-011)', () => {
     const owners = ['packages', 'apps'].flatMap(group =>
       readdirSync(join(ROOT, group))
         .filter(name =>
@@ -73,7 +73,17 @@ describe('core is storage-neutral (ADR-009, AC-1)', () => {
         )
         .map(name => `${group}/${name}`),
     )
-    expect(owners).toEqual(['packages/storage-dynamodb'])
+    expect(owners).toEqual(['packages/storage-dynamodb', 'apps/service'])
+  })
+
+  it('apps/service imports the AWS SDK only under src/lambda', () => {
+    const found = sources(join(ROOT, 'apps/service/src')).filter(
+      file =>
+        !IS_TEST.test(file) &&
+        !relative(join(ROOT, 'apps/service/src'), file).startsWith('lambda/') &&
+        /['"]@aws-sdk\//.test(readFileSync(file, 'utf8')),
+    )
+    expect(found.map(f => relative(ROOT, f))).toEqual([])
   })
 
   it('catches a planted AWS SDK import', () => {
