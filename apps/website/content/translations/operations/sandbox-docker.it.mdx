@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo host.'
-sourceRevision: cf033de368d9
+sourceRevision: 971ff3c548fd
 ---
 
 Con `SANDBOX_PROVIDER=docker-pi` ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
@@ -78,7 +78,7 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
 
 ## Limiti
 
-- Singolo host: il demone Docker e il servizio lo condividono.
+- Modalità host: il demone Docker e il servizio condividono un solo host. Nello stack serverless i container girano su un runner EC2 on-demand, vedi [Infrastruttura](/docs/operations/infrastructure).
 - Il clone è letto a un commit fisso; le skill vengono dal repository.
 - Solo il contratto di isolamento e di pi è coperto dal test di contratto opzionale; rieseguilo quando cambi immagine o versione di pi.
 

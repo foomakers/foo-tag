@@ -1,16 +1,16 @@
 ---
 title: Deploy and recovery
-description: Release, deploy and roll back on a single host; replicate and restore the database.
+description: Release, deploy and roll back on a single host; replicate and restore the SQLite database.
 ---
 
-POC delivery is manual, from `main`, to one host. Tooling lives in `tools/delivery`. The service runs on that host as a plain Node process; there is no service image. New install? Start with [Setup from scratch](/docs/getting-started/setup); every key is in the [configuration reference](/docs/operations/configuration).
+POC delivery is manual, from `main`, to one host. Tooling lives in `tools/delivery`. The service runs on that host as a plain Node process; there is no service image. This page covers host mode. For the serverless stack on Lambda, see [Infrastructure](/docs/operations/infrastructure). New install? Start with [Setup from scratch](/docs/getting-started/setup); every key is in the [configuration reference](/docs/operations/configuration).
 
 ## Prepare the host
 
 1. Node ≥ 22.19 and pnpm 12.15.
 2. A Docker runtime (OrbStack or Docker Desktop) for the `docker-pi` provider.
 3. S3-compatible storage (MinIO locally) for database replication and job output.
-4. Litestream 0.5.8 or later for SQLite replication.
+4. Litestream 0.5.8 or later for SQLite replication (not needed with `STORAGE=dynamodb`).
 5. A git-ignored `.env` with every key (Slack, tracker, GitHub App, model provider, storage). It is **never committed, never bundled, never mounted into a container**.
 6. Choose the sandbox provider: [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) or [Docker](/docs/operations/sandbox-docker) (`docker-pi`, with `PI_IMAGE` and the model-proxy socket).
 7. Seed channel access (admins, allowlist) before the first start: a channel with no grants refuses everything.
@@ -44,7 +44,7 @@ Checks out the previous tag and redeploys it with the same guards.
 
 ## Backup and restore
 
-Targets: **RPO ≤ 15 min** (continuous replication) and **RTO ≤ 4 h**.
+This applies to SQLite. With DynamoDB there is no Litestream and `agent status` reports the backup age as not available. Targets: **RPO ≤ 15 min** (continuous replication) and **RTO ≤ 4 h**.
 
 ```sh
 set -a; . ./.env; set +a

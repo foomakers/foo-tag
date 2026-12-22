@@ -13,12 +13,12 @@ description: Who LearnnTag is for and the two ways to start.
 1. **Use it** in a channel where LearnnTag is already installed: read [Use it in Slack](/docs/getting-started/slack).
 2. **Run it**: follow [Setup from scratch](/docs/getting-started/setup), then [Deploy and recovery](/docs/operations/deploy) and [Onboard a repository](/docs/operations/onboarding). To hack on the code, see [Local development](/docs/getting-started/development).
 
-The service runs on your own host as a Node process (no Dockerfile). The sandbox is either [Docker](/docs/operations/sandbox-docker) or [Managed Agents](/docs/operations/sandbox-managed-agents); every key is in the [configuration reference](/docs/operations/configuration).
+The service runs as a Node process on your own host (no Dockerfile), or as Lambda functions on AWS: see [Infrastructure](/docs/operations/infrastructure). The sandbox is either [Docker](/docs/operations/sandbox-docker) or [Managed Agents](/docs/operations/sandbox-managed-agents); every key is in the [configuration reference](/docs/operations/configuration).
 
 ## What you need to run it
 
-- A Slack app (Socket Mode) and a workspace where you can install it.
+- A chat channel: a Slack app (Socket Mode on a host, HTTP events on Lambda) or a Telegram bot, see the [configuration reference](/docs/operations/configuration).
 - Read access to the GitHub repositories you bind (a GitHub App installed on those repositories only).
 - An issue tracker the repository declares: Linear or GitHub Issues.
 - A model provider key and a sandbox provider (Claude Managed Agents or Docker with pi).
-- One host: macOS for the POC, a cloud VPC is the target.
+- Somewhere to run it: one host (macOS for the POC, or an EC2 instance) with SQLite, or the serverless stack with DynamoDB.

@@ -11,7 +11,7 @@ All configuration is environment variables, read at start (restart after a chang
 
 | Key | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `DB_PATH` | yes | none | Path of the SQLite file (WAL). Also read by `agent` and Litestream. |
+| `DB_PATH` | with SQLite | none | Path of the SQLite file (WAL). Also read by `agent` and Litestream. |
 | `SANDBOX_PROVIDER` | for skill runs | none | `managed-agents` or `docker-pi`. Unset: coordinator-only, read-only replies, no skill runs. Invalid: fails closed. `pnpm deploy` assumes `managed-agents` when unset. |
 | `SANDBOX_CHANNEL_PROVIDERS` | no | none | JSON object `{"<channel id>":"docker-pi"}` overriding the provider per channel. Malformed JSON fails validation. |
 | `COMMAND_ALLOWLIST` | no | empty | Comma-separated Slack member IDs allowed to use `run`, `stop`, `resume`. Empty denies everyone. |
@@ -30,10 +30,12 @@ The first non-empty seed initializes a channel once; afterwards the database win
 
 ## Slack
 
+Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN` is used only by Socket Mode on a host.
+
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `SLACK_BOT_TOKEN` | yes | Bot token (`xoxb-…`). |
-| `SLACK_APP_TOKEN` | yes | App-level token (`xapp-…`, scope `connections:write`) for Socket Mode. |
+| `SLACK_APP_TOKEN` | yes | App-level token (`xapp-…`, scope `connections:write`) for Socket Mode (host only; unused on Lambda, where the Events API reaches the Function URL). |
 | `SLACK_SIGNING_SECRET` | yes | Signing secret of the app. |
 | `SLACK_BOT_USER_ID` | yes | Bot member ID; a mention arrives as `<@ID>`. |
 | `SLACK_BOT_NAME` | yes | Display name used in messages. |
@@ -65,6 +67,26 @@ The tracker actually used comes from the repository's declaration; see [Onboard 
 | `ANTHROPIC_MODEL` | yes | Model ID for the coordinator and for Docker pi. Use a fixed ID when budgets are set. |
 
 Tariffs and limits are not env keys: set them with `agent budget`, see [Model budgets](/docs/operations/budgets).
+
+## Telegram
+
+Telegram runs next to Slack or instead of it; a Telegram-only configuration needs no Slack keys. Bind the group in `LEARNN_TAG_CHANNELS` with its negative chat id (for example `-1001234567890`) and numeric Telegram user ids as seeds. Keep BotFather privacy mode on. Not verified against a live bot.
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | to enable Telegram | Token from @BotFather. Redacted from logs. |
+| `TELEGRAM_BOT_USER_ID` | to enable Telegram | Numeric bot id: the part of the token before the colon. |
+| `TELEGRAM_BOT_NAME` | to enable Telegram | Bot username without `@`. |
+
+## Storage backend
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `STORAGE` | no | `sqlite` (default) or `dynamodb`. |
+| `DYNAMODB_TABLE` | with `STORAGE=dynamodb` | Single table with string keys `pk` and `sk`, created outside the service. The service refuses to start, naming the table, if it is missing. |
+| `DYNAMODB_ENDPOINT` | no | Alternative endpoint, for DynamoDB Local in dev and CI. Region and credentials come from the standard AWS SDK chain (`AWS_REGION`). |
+
+`DB_PATH`, Litestream and the keys below apply to SQLite. On the serverless stack `STORAGE` and the table are set by the CDK template and the remaining keys come from one SSM parameter, see [Infrastructure](/docs/operations/infrastructure). Two keys matter there: `GITHUB_TOKEN` (read-only; skills are read through the GitHub contents API) and `MAX_RUN_MINUTES` (cap on one managed-agents run across invocations, default 60, CDK context `maxRunMinutes`).
 
 ## Storage, S3 and Litestream
 

@@ -1,7 +1,7 @@
 ---
 title: 'Lokal testen, Schritt für Schritt'
 description: 'Vom leeren Mac zum getesteten Bot, ohne Vorwissen.'
-sourceRevision: d9c3ab5a0590
+sourceRevision: 67e83694fe94
 ---
 
 Gehen Sie die Stufen der Reihe nach durch. Jede funktioniert für sich und endet mit einer Prüfung. Führen Sie alle Befehle in der App **Terminal** im Projektordner aus.
@@ -64,7 +64,7 @@ pnpm exec cdk deploy --all --require-approval never
 cd ../..
 ```
 
-**Erfolg:** `LearnnTag-docker-pi` und `LearnnTag-managed-agents` zeigen einen grünen Haken.
+**Erfolg:** `LearnnTag-docker-pi`, `LearnnTag-managed-agents` und `LearnnTag-serverless` zeigen einen grünen Haken.
 
 **Was das nicht beweist:** Der emulierte Server ist ein Container. Docker und Systemdienste starten darin nicht, und die Datenträgereinstellungen werden ignoriert. Geprüft wird nur, dass die Infrastruktur erstellt werden kann, nicht dass der Bot darauf läuft.
 
@@ -118,7 +118,7 @@ Verwenden Sie einen **Test**-Workspace in Slack und ein Test-Repository.
 
 **Erfolg:** Der Bot antwortet im Thread und `docker ps` zeigt währenddessen einen Sandbox-Container.
 
-**Funktioniert noch nicht:** Der laufende Dienst führt keine Skills mit `docker-pi` aus (Issue #121). Zum Testen Stufe 5 verwenden.
+**Nicht verifiziert:** Issue #121 (Skills mit `docker-pi` im Dienst ausführen) ist geschlossen, aber diese Stufe wurde für diese Dokumentation nicht erneut durchlaufen. Schlägt eine Skill fehl, vergleiche mit Stufe 5.
 
 ## Stufe 5: Bot mit Claude Managed Agents ausführen
 
@@ -132,11 +132,28 @@ ANTHROPIC_ENVIRONMENT_ID=<environment id>
 
 So erhalten Sie die beiden IDs: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents). Entfernen Sie jedes Budgetlimit, sonst startet der Dienst nicht. **Die Ausgaben sind nicht gedeckelt**: in der Anthropic-Konsole beobachten.
 
+## Stufe 6: Storage und Transport des Serverless-Designs
+
+Unit-Tests decken die Storage-Ports, den DynamoDB-Adapter und die Lambda-Handler ohne Cloud-Konto ab. Die DynamoDB-Suites laufen gegen DynamoDB Local, wenn `DYNAMODB_ENDPOINT` gesetzt ist, und werden sonst übersprungen:
+
+```bash
+docker run -d --name ddb-local -p 127.0.0.1:8000:8000 amazon/dynamodb-local
+export DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+pnpm --filter @learnn/storage-dynamodb test
+```
+
+**Erfolg:** Die Suites laufen (werden nicht übersprungen) und bestehen. Diese Befehle wurden für diese Dokumentation nicht erneut ausgeführt.
+
+Der Emulator aus Stufe 3 deployt auch `LearnnTag-serverless`. Das belegt, dass sich das Template deployen lässt, nicht dass Slack-Events die Funktionen erreichen: der Aufruf der Function URL durch Slack, die SQS-Zustellung und der Runner auf Abruf wurden auf echtem AWS **nicht verifiziert**.
+
+Um Telegram auszuprobieren, ergänze die drei `TELEGRAM_*`-Schlüssel und einen Chat in `LEARNN_TAG_CHANNELS` ([Konfigurationsreferenz](/docs/operations/configuration)) und starte den Dienst wie in Stufe 4. Mit einem echten Bot wurde das **nicht verifiziert**.
+
 ## Aufräumen
 
 ```bash
 pnpm --filter @learnn/service stop
-docker rm -f $(docker ps -aq --filter name=floci)
+docker rm -f $(docker ps -aq --filter name=floci) ddb-local
 colima stop
 ```
 

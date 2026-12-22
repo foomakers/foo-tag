@@ -1,7 +1,7 @@
 ---
 title: 'Lokale Entwicklung'
 description: 'Führe den gesamten Dienst auf einem Laptop mit Fakes aus, ohne externe Konten.'
-sourceRevision: e9515f08d7de
+sourceRevision: 841c3f24c274
 ---
 
 ## Voraussetzungen
@@ -18,7 +18,7 @@ pnpm test
 pnpm quality-gate   # ts:check + test + lint + format:check
 ```
 
-Alles läuft in einem `dev`-Profil mit wiederverwendbaren Fakes für Slack, Linear, GitHub, den Modellanbieter, Docker und pi. Die Tests nutzen Vitest mit In-Memory-SQLite und handgeschriebenen Fakes, ohne Mocking-Bibliothek.
+Alles läuft in einem `dev`-Profil mit wiederverwendbaren Fakes für Slack, Linear, GitHub, den Modellanbieter, Docker und pi. Die Tests nutzen Vitest mit In-Memory-SQLite (die DynamoDB-Suites benötigen DynamoDB Local) und handgeschriebene Fakes, ohne Mocking-Bibliothek.
 
 ## Repository-Struktur
 
@@ -26,8 +26,9 @@ Ein modularer Monolith mit einem Paket pro Bounded Context:
 
 | Pfad             | Inhalt                                                                                                    |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
-| `apps/service`   | Slack-Frontend und Composition Root                                                                       |
+| `apps/service` | Composition Root, Host-Daemon und Lambda-Handler |
+| `apps/infra` | AWS-CDK-App: Host-Stacks und Serverless-Stack |
 | `apps/admin-cli` | Operator-CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`)                |
 | `apps/website`   | Diese Website                                                                                             |
-| `packages/*`     | Bounded Contexts (collaboration, session, execution, integrity, slack, connectors, proxies) und die Marke |
+| `packages/*` | Bounded Contexts (collaboration, session, execution, integrity, connectors, Proxys), Kanal-Adapter (slack, telegram), Storage-Adapter (storage-sqlite, storage-dynamodb) und die Marke |
 | `tools/*`        | Gemeinsame TypeScript-, ESLint- und Prettier-Konfigurationen, Delivery-Tooling                            |

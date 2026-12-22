@@ -1,12 +1,69 @@
 ---
 title: 'Fonctionnement'
-description: 'Un canal par dépôt, triage, un sandbox par job, skills du dépôt.'
-sourceRevision: b427fb66662b
+description: 'Adaptateurs de canal, triage, un sandbox par job, skills du dépôt, stockage interchangeable.'
+sourceRevision: eb92922a6943
 ---
+
+## Vue d’ensemble du système
+
+Un seul cœur, trois bords interchangeables : le **canal de discussion** (Slack ou Telegram), le **fournisseur de sandbox** et le **stockage**. Le même cœur tourne sur un seul hôte ou sur AWS Lambda.
+
+<Mermaid
+  chart={`flowchart LR
+  team([Team in a bound channel]) --> slack[Slack adapter]
+  team --> telegram[Telegram adapter]
+  slack --> core
+  telegram --> core
+  subgraph service[LearnnTag service]
+    core[Core: triage, jobs, budgets, skills]
+    proxy[Model and credential proxies]
+    core --> proxy
+  end
+  core --> storage[(Storage<br/>SQLite or DynamoDB)]
+  core --> sandbox{Sandbox provider}
+  sandbox --> managed[Claude Managed Agents]
+  sandbox --> docker[Docker + pi]
+  proxy --> trackers[Linear and GitHub]`}
+/>
 
 ## Un canal par dépôt
 
 Un opérateur lie chaque canal Slack à exactement un dépôt GitHub. Un bot et un service servent de nombreux canaux ; chaque liaison est isolée des autres. Le nom et le handle du bot sont de la configuration.
+
+## Adaptateurs de canal
+
+Le cœur parle au chat par des ports neutres (ADR-008), jamais directement à Slack. Chaque adaptateur démarre quand sa configuration est présente :
+
+- **Slack** : Socket Mode sur un hôte, ou l’Events API via une Function URL Lambda dans la pile serverless.
+- **Telegram** : long polling, à côté de Slack ou à sa place. Clés : [référence de configuration](/docs/operations/configuration).
+
+Une conversation est identifiée par workspace, canal et fil, si bien que la même logique du cœur sert chaque adaptateur.
+
+## Flux des messages
+
+<Mermaid
+  chart={`sequenceDiagram
+  participant U as User
+  participant C as Chat adapter
+  participant K as Core
+  participant S as Storage
+  participant B as Sandbox
+  U->>C: mention or thread reply
+  C->>K: ChannelMessage
+  K->>S: persist the conversation
+  K->>K: triage (coordinator)
+  alt simple question
+    K-->>C: answer
+  else run a skill
+    K->>B: job with a clone at a fixed commit
+    B-->>K: result and output
+    K->>S: record run, budget, log
+    K-->>C: reply in the thread
+  end
+  C-->>U: message`}
+/>
+
+Sur AWS, le premier saut se scinde : la Lambda d’entrée vérifie la signature Slack et met l’événement en file SQS FIFO, puis une Lambda worker exécute le cœur. Une longue exécution managed-agents enregistre un checkpoint dans DynamoDB et continue via la file, plafonnée par `maxRunMinutes`. Voir [Infrastructure](/docs/operations/infrastructure).
 
 ## Triage
 
@@ -17,7 +74,7 @@ Un coordinateur lit chaque mention. Les questions simples reçoivent une répons
 Chaque job reçoit son propre sandbox avec un clone du dépôt lié à un commit fixe. L’agent peut lire et modifier les fichiers de son espace de travail, comme il le ferait en local. Deux fournisseurs de sandbox existent derrière une même interface :
 
 - **Claude Managed Agents** (premier) : une session cloud Anthropic avec le dépôt monté.
-- **Docker + pi** (second) : un conteneur par job exécutant `pi --mode rpc`, pour un usage multi-modèle.
+- **Docker + pi** (second) : un conteneur par job exécutant `pi --mode rpc`, pour l’usage multi-modèles. Dans la pile serverless, il tourne sur un runner EC2 à la demande.
 
 ## Skills du dépôt
 
@@ -29,4 +86,9 @@ Linear (issues, commentaires, labels) et GitHub (issues, commentaires) sont acce
 
 ## État durable
 
-Une base SQLite (WAL) contient les liaisons, jobs, runs, budgets et le journal des opérations. Elle est répliquée en continu vers un stockage compatible S3 ; la sortie des jobs et les manifestes y sont aussi archivés.
+Les bindings, jobs, exécutions, budgets et le journal des opérations vivent derrière des ports de stockage asynchrones (ADR-009), choisis avec `STORAGE` :
+
+- **SQLite** (par défaut) : une base WAL, répliquée en continu vers un stockage compatible S3 avec Litestream.
+- **DynamoDB** : une table avec des clés `pk`/`sk` et des lectures cohérentes (ADR-010). Pas de Litestream ; l’âge de la sauvegarde, les compteurs d’exécutions et la consommation du budget sont non disponibles.
+
+La sortie des jobs et les manifestes sont archivés dans un stockage compatible S3 dans les deux cas.

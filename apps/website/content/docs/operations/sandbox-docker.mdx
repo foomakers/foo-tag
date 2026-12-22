@@ -77,7 +77,7 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 
 ## Limits
 
-- Single host: the Docker daemon and the service share it.
+- Host mode: the Docker daemon and the service share one host. In the serverless stack the containers run on an on-demand EC2 runner, see [Infrastructure](/docs/operations/infrastructure).
 - The clone is read at a fixed commit; skills come from the repository.
 - Only the isolation and pi contract are covered by the opt-in contract test; run it after changing image or pi version.
 

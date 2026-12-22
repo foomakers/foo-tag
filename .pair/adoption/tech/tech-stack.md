@@ -38,6 +38,7 @@ This document defines the **validated technology stack decisions** for the proje
 - Litestream (latest stable, installed on the host) is adopted for continuous replication to S3-compatible storage; confirmed at gate B.
 - DynamoDB is the second storage adapter ([ADR-010](./adr/adr-010-dynamodb-storage-adapter.md)): `@aws-sdk/client-dynamodb` and `@aws-sdk/lib-dynamodb` v3 (`^3.700.0`), imported only by `packages/storage-dynamodb`. CI runs the contract against `amazon/dynamodb-local`. Selected with `STORAGE=dynamodb`; SQLite stays the default.
 - Serverless transport ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): `@aws-sdk/client-sqs`, `@aws-sdk/client-ssm` and `@aws-sdk/client-ec2` (docker-pi runner handoff, #141) v3 (`^3.700.0`) in `apps/service`; `esbuild` (`^0.28.2`) bundles the Lambdas from `apps/infra`; `@types/aws-lambda` (`^8.10.150`).
+- Website diagrams (#135): `mermaid` (`^13.0.0`, catalog) in `apps/website` only, loaded dynamically in the browser by the `Mermaid` MDX component (`lib/mermaid.tsx`, `securityLevel: strict`); GitHub renders the README diagrams natively.
 
 ## Isolation
 

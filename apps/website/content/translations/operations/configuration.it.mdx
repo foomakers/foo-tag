@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 94cc443884b4
+sourceRevision: a139122e6f91
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -12,7 +12,7 @@ Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavv
 
 | Chiave | Obbligatoria | Default | Significato |
 | --- | --- | --- | --- |
-| `DB_PATH` | sì | nessuno | Percorso del file SQLite (WAL). Letto anche da `agent` e Litestream. |
+| `DB_PATH` | con SQLite | nessuno | Percorso del file SQLite (WAL). Letto anche da `agent` e Litestream. |
 | `SANDBOX_PROVIDER` | per le skill | nessuno | `managed-agents` o `docker-pi`. Non impostata: solo coordinatore, risposte in sola lettura, nessuna skill. Non valida: fallisce in modo chiuso. `pnpm deploy` assume `managed-agents` se manca. |
 | `SANDBOX_CHANNEL_PROVIDERS` | no | nessuno | Oggetto JSON `{"<channel id>":"docker-pi"}` che sostituisce il provider per canale. JSON malformato: la validazione fallisce. |
 | `COMMAND_ALLOWLIST` | no | vuota | Member ID Slack separati da virgola che possono usare `run`, `stop`, `resume`. Vuota nega tutti. |
@@ -31,10 +31,12 @@ Il primo seed non vuoto inizializza un canale una sola volta; poi vale il databa
 
 ## Slack
 
+Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLACK_APP_TOKEN` serve solo a Socket Mode su un host.
+
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |
 | `SLACK_BOT_TOKEN` | sì | Token del bot (`xoxb-…`). |
-| `SLACK_APP_TOKEN` | sì | Token a livello di app (`xapp-…`, scope `connections:write`) per Socket Mode. |
+| `SLACK_APP_TOKEN` | sì | Token a livello di app (`xapp-…`, scope `connections:write`) per Socket Mode.  (solo host; inutilizzato su Lambda, dove l'Events API raggiunge la Function URL) |
 | `SLACK_SIGNING_SECRET` | sì | Signing secret dell'app. |
 | `SLACK_BOT_USER_ID` | sì | Member ID del bot; una menzione arriva come `<@ID>`. |
 | `SLACK_BOT_NAME` | sì | Nome visualizzato usato nei messaggi. |
@@ -66,6 +68,26 @@ Il tracker effettivamente usato viene dalla dichiarazione del repository; vedi [
 | `ANTHROPIC_MODEL` | sì | ID del modello per il coordinatore e per pi in Docker. Usa un ID fisso se imposti budget. |
 
 Tariffe e limiti non sono chiavi d'ambiente: si impostano con `agent budget`, vedi [Budget del modello](/docs/operations/budgets).
+
+## Telegram
+
+Telegram gira accanto a Slack o al suo posto; una configurazione solo Telegram non richiede chiavi Slack. Collega il gruppo in `LEARNN_TAG_CHANNELS` con il suo chat id negativo (per esempio `-1001234567890`) e gli id numerici degli utenti Telegram come seed. Lascia attiva la modalità privacy di BotFather. Non verificato con un bot reale.
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | per attivare Telegram | Token di @BotFather. Oscurato nei log. |
+| `TELEGRAM_BOT_USER_ID` | per attivare Telegram | Id numerico del bot: la parte del token prima dei due punti. |
+| `TELEGRAM_BOT_NAME` | per attivare Telegram | Username del bot senza `@`. |
+
+## Backend di storage
+
+| Chiave | Obbligatoria | Significato |
+| --- | --- | --- |
+| `STORAGE` | no | `sqlite` (predefinito) oppure `dynamodb`. |
+| `DYNAMODB_TABLE` | con `STORAGE=dynamodb` | Tabella unica con chiavi stringa `pk` e `sk`, creata fuori dal servizio. Se manca, il servizio rifiuta di partire indicando la tabella. |
+| `DYNAMODB_ENDPOINT` | no | Endpoint alternativo, per DynamoDB Local in sviluppo e CI. Regione e credenziali arrivano dalla catena standard dell'SDK AWS (`AWS_REGION`). |
+
+`DB_PATH`, Litestream e le chiavi seguenti valgono per SQLite. Nello stack serverless `STORAGE` e la tabella sono impostati dal template CDK e le altre chiavi arrivano da un unico parametro SSM, vedi [Infrastruttura](/docs/operations/infrastructure). Due chiavi contano qui: `GITHUB_TOKEN` (sola lettura; le skill si leggono con la API contents di GitHub) e `MAX_RUN_MINUTES` (tetto di una esecuzione managed-agents tra invocazioni, default 60, contesto CDK `maxRunMinutes`).
 
 ## Storage, S3 e Litestream
 

@@ -1,7 +1,7 @@
 ---
 title: 'Sviluppo locale'
 description: "Esegui l'intero servizio su un portatile con dei fake, senza account esterni."
-sourceRevision: e9515f08d7de
+sourceRevision: 841c3f24c274
 ---
 
 ## Requisiti
@@ -18,7 +18,7 @@ pnpm test
 pnpm quality-gate   # ts:check + test + lint + format:check
 ```
 
-Tutto gira in un profilo `dev` con fake riutilizzabili per Slack, Linear, GitHub, il provider del modello, Docker e pi. I test usano Vitest con SQLite in memoria e fake scritti a mano, senza librerie di mocking.
+Tutto gira in un profilo `dev` con fake riutilizzabili per Slack, Linear, GitHub, il provider del modello, Docker e pi. I test usano Vitest con SQLite in memoria (le suite DynamoDB richiedono DynamoDB Local) e fake scritti a mano, senza librerie di mocking.
 
 ## Struttura del repository
 
@@ -26,8 +26,9 @@ Un monolite modulare con un package per bounded context:
 
 | Percorso         | Contenuto                                                                                           |
 | ---------------- | --------------------------------------------------------------------------------------------------- |
-| `apps/service`   | Frontend Slack e composition root                                                                   |
+| `apps/service` | Composition root, daemon host e handler Lambda |
+| `apps/infra` | App AWS CDK: stack host e stack serverless |
 | `apps/admin-cli` | CLI per operatori (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`)     |
 | `apps/website`   | Questo sito                                                                                         |
-| `packages/*`     | Bounded context (collaboration, session, execution, integrity, slack, connectors, proxy) e il brand |
+| `packages/*` | Bounded context (collaboration, session, execution, integrity, connectors, proxy), adapter di canale (slack, telegram), adapter di storage (storage-sqlite, storage-dynamodb) e il brand |
 | `tools/*`        | Configurazioni condivise di TypeScript, ESLint e Prettier, strumenti di delivery                    |

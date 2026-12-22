@@ -1,13 +1,13 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière LearnnTag.'
-sourceRevision: fe3bf2e15b52
+sourceRevision: c58b918a2ffc
 ---
 
 | ADR     | Décision                                                                                                                                                                              |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ADR-001 | **Monolithe modulaire**, un paquet par bounded context, un processus, une base SQLite.                                                                                                |
-| ADR-002 | **POC local, cible VPC** : un hôte, pas de staging, déploiement manuel, la CI exécute le quality gate, secrets dans un fichier d’environnement ignoré par git, jamais monté dans un conteneur. |
+| ADR-001 | **Monolithe modulaire**, un paquet par bounded context, un processus, SQLite par défaut (DynamoDB, voir ADR-010). |
+| ADR-002 | **POC local, cible VPC** : un hôte (option serverless : ADR-011), pas de staging, déploiement manuel, la CI exécute le quality gate, secrets dans un fichier d’environnement ignoré par git, jamais monté dans un conteneur. |
 | ADR-003 | **Un conteneur Docker par job** : seul le service parle à Docker, isolation fail-closed vérifiée au démarrage.                                                                        |
 | ADR-004 | **Abstraction du fournisseur de sandbox** : Claude Managed Agents d’abord, Docker + pi ensuite ; écritures toujours via le proxy d’identifiants et enregistrées d’abord.             |
 | ADR-005 | **Transport de modèle pi** : un listener local au conteneur qui relaie vers un socket Unix par conteneur avec une capability expirante ; le service possède la liste d’autorisation des modèles. |

@@ -1,12 +1,37 @@
 ---
 title: 'Infrastruktur'
-description: 'Die CDK-App in apps/infra, ein Host-Stack je Provider.'
-sourceRevision: 8a526a9f5a5c
+description: 'Die CDK-App in apps/infra: zwei Host-Stacks und ein Serverless-Stack auf Lambda.'
+sourceRevision: c165c4b69ecb
 ---
 
-LearnnTag spricht im Socket Mode mit Slack, speichert Daten in SQLite und läuft dauerhaft. Es braucht daher einen **ständig laufenden Host**, keine Lambda-Funktion. `apps/infra` ist eine AWS-CDK-App, die diesen Host erstellt.
+`apps/infra` ist eine AWS-CDK-App mit zwei Deployment-Modi. Nur die CDK-Synthese und ein lokaler Emulator wurden erprobt; nichts davon wurde in einem echten AWS-Konto deployt, und jeder solche Schritt ist als **nicht verifiziert** gekennzeichnet.
 
-## Stacks
+- **Host-Modus**: Slack über Socket Mode, SQLite und ein langlebiger Prozess auf einer dauerhaft laufenden EC2-Instanz (`LearnnTag-docker-pi`, `LearnnTag-managed-agents`).
+- **Serverless-Modus**: Slack über HTTP in Lambda, DynamoDB und kein Host, der laufen muss (`LearnnTag-serverless`). `docker-pi`-Jobs laufen auf einem EC2-Runner auf Abruf.
+
+<Mermaid
+  chart={`flowchart LR
+  subgraph hostmode[Host mode]
+    slackA[Slack] -- Socket Mode --> ec2[EC2 host<br/>learnn-tag.service]
+    ec2 --> sqlite[(SQLite + Litestream)]
+    ec2 --> s3a[(S3-compatible storage)]
+  end
+  subgraph serverless[Serverless mode]
+    slackB[Slack] -- HTTPS --> ingress[Ingress Lambda<br/>Function URL]
+    ingress --> fifo[SQS FIFO<br/>group = conversation]
+    fifo --> worker[Worker Lambda]
+    fifo -. after 3 receives .-> dlq[Dead-letter queue]
+    worker --> ddb[(DynamoDB)]
+    worker --> ssm[SSM SecureString]
+    worker -- docker-pi jobs --> runq[Runner queue]
+    worker -- StartInstances --> runner[On-demand EC2 runner]
+    runq --> runner
+    runner --> ddb
+  end`}
+/>
+
+
+## Host-Stacks
 
 | Stack | Instanz | Beim Start installierte Software |
 | --- | --- | --- |
@@ -15,7 +40,7 @@ LearnnTag spricht im Socket Mode mit Slack, speichert Daten in SQLite und läuft
 
 Jeder Stack hat ein VPC mit einem öffentlichen Subnetz, kein NAT-Gateway, keinen eingehenden Port, ein verschlüsseltes EBS-Volume, nur IMDSv2 und Shell-Zugriff über AWS Systems Manager.
 
-## Konfiguration
+## Host-Konfiguration
 
 | Kontextschlüssel | Default | Bedeutung |
 | --- | --- | --- |
@@ -24,7 +49,7 @@ Jeder Stack hat ein VPC mit einem öffentlichen Subnetz, kein NAT-Gateway, keine
 | `repoUrl` | `https://github.com/learnn-com/learnn-tag.git` | Git-Repository, das der Host klont |
 | `ref` | `main` | Branch oder Tag zum Auschecken |
 
-Ein Kontextwert gilt für beide Stacks:
+Ein Kontextwert gilt für beide Host-Stacks:
 
 ```bash
 pnpm --filter @learnn/infra synth -c volumeGib=50
@@ -46,10 +71,33 @@ pnpm exec cdk deploy LearnnTag-docker-pi
 
 Entfernen mit `pnpm exec cdk destroy LearnnTag-docker-pi`.
 
+## Serverless-Stack
+
+`LearnnTag-serverless` legt eine DynamoDB-Tabelle an (beim Löschen behalten), die SQS-FIFO-Queue mit ihrer Dead-Letter-Queue, eine Ingress-Lambda hinter einer Function URL und eine Worker-Lambda (arm64, Node 22). Entscheidungen: ADR-011 und ADR-012.
+
+- Der Ingress prüft zuerst die Slack-Signatur und stellt dann das Event in die Queue. Der Worker führt den Kern jeweils für eine Konversation aus, bis zu 15 Minuten, und, wenn ein Managed-Agents-Lauf eine Invocation überschreitet, speichert er einen Checkpoint in DynamoDB und setzt ihn über die Queue fort, bis `maxRunMinutes` (Standard 60, `-c maxRunMinutes=<n>`); danach bricht er ihn ab (ADR-013).
+- Die Konfiguration ist ein einziger SSM-SecureString, `/learnn-tag/serverless/env`: ein JSON-Objekt aus Strings mit den Slack-, Modell- und GitHub-Schlüsseln. Er wird beim Kaltstart gelesen und gelangt nie ins Template.
+- Lambda kann eine Skill nicht selbst ausführen. Für `docker-pi`-Kanäle stellt der Worker eine Anfrage in die Queue und startet die gestoppte Runner-Instanz, die einen Container pro Job ausführt (höchstens vier gleichzeitig) und sich nach `idleStopMinutes` Leerlauf ausschaltet (Standard 5).
+
+| Kontextschlüssel | Default | Bedeutung |
+| --- | --- | --- |
+| `runnerInstanceType` | `t4g.medium` | EC2-Runner: Instanztyp |
+| `idleStopMinutes` | `5` | Leerlaufminuten, bevor sich der Runner selbst stoppt |
+| `volumeGib`, `repoUrl`, `ref` | wie oben | Volume, Repository und Ref, aus denen der Runner baut |
+
+Deployment, alles **nicht verifiziert** auf AWS (der Emulator-Pfad funktioniert):
+
+1. Lege die SecureStrings `/learnn-tag/serverless/env` und `/learnn-tag/serverless/clone-token` an (Lese-Token für das Repository, nur beim ersten Start des Runners benutzt).
+2. `pnpm exec cdk deploy LearnnTag-serverless` in `apps/infra`.
+3. Setze die Request URL von Slack für Event Subscriptions und Interactivity auf die Ausgabe `IngressUrl`.
+4. Rollback mit `cdk destroy LearnnTag-serverless`, dann Slack auf einem Host wieder auf Socket Mode umstellen.
+
+Der Kaltstart des Runners (Instanzstart plus Dienststart) kann das Ziel von 60 s für den Jobstart überschreiten; er wurde nicht gemessen.
+
 ## Noch nicht abgedeckt
 
-- Beim Start klont der Host das Repository, baut den Dienst und führt ihn als `learnn-tag.service` aus. Docker und systemd laufen nicht im Emulator.
-- Dieser Bootstrap wurde nicht auf einer echten EC2-Instanz geprüft.
-- Es werden kein S3-Bucket, Backup oder Budgetalarm erstellt.
+- Host-Modus: Beim Start klont der Host das Repository, baut den Dienst und führt `learnn-tag.service` aus. Docker und systemd laufen im Emulator nicht.
+- Keiner der beiden Bootstraps wurde auf einer echten EC2-Instanz verifiziert.
+- Es werden weder S3-Bucket noch Backup oder Budget-Alarm angelegt. Docker und der Runner werden vom Emulator nicht ausgeübt.
 
 Firmenspezifische Infrastruktur gehört in ein eigenes Repository.

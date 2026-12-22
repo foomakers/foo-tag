@@ -1,17 +1,17 @@
 ---
 title: 'Deploy e ripristino'
-description: 'Release, deploy e rollback su un singolo host; replica e ripristino del database.'
-sourceRevision: 926099327bd5
+description: 'Release, deploy e rollback su un singolo host; replica e ripristino del database SQLite.'
+sourceRevision: 666e319774d4
 ---
 
-La delivery del POC è manuale, da `main`, su un solo host. Gli strumenti sono in `tools/delivery`. Il servizio gira su quell'host come normale processo Node: non esiste un'immagine del servizio. Nuova installazione? Parti da [Setup da zero](/docs/getting-started/setup); tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
+La delivery del POC è manuale, da `main`, su un solo host. Gli strumenti sono in `tools/delivery`. Il servizio gira su quell'host come normale processo Node: non esiste un'immagine del servizio. Nuova installazione? Parti da [Setup da zero](/docs/getting-started/setup); tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration). Questa pagina riguarda la modalità host; per lo stack serverless su Lambda vedi [Infrastruttura](/docs/operations/infrastructure).
 
 ## Preparare l'host
 
 1. Node ≥ 22.19 e pnpm 12.15.
 2. Un runtime Docker (OrbStack o Docker Desktop) per il provider `docker-pi`.
 3. Uno storage compatibile S3 (MinIO in locale) per la replica del database e l'output dei job.
-4. Litestream 0.5.8 o successivo per la replica di SQLite.
+4. Litestream 0.5.8 o successivo per la replica di SQLite. (non serve con `STORAGE=dynamodb`)
 5. Un file `.env` ignorato da git con tutte le chiavi (Slack, tracker, GitHub App, provider del modello, storage). **Mai committato, mai incluso nell'artefatto, mai montato in un container**.
 6. Scegli il provider di sandbox: [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) o [Docker](/docs/operations/sandbox-docker) (`docker-pi`, con `PI_IMAGE` e il socket del model proxy).
 7. Configura gli accessi al canale (admin, allowlist) prima del primo avvio: un canale senza permessi rifiuta tutto.
@@ -45,7 +45,7 @@ Fa checkout del tag precedente e lo ridistribuisce con le stesse protezioni.
 
 ## Backup e ripristino
 
-Obiettivi: **RPO ≤ 15 min** (replica continua) e **RTO ≤ 4 h**.
+Vale per SQLite: con DynamoDB non c'è Litestream e `agent status` indica l'età del backup come non disponibile. Obiettivi: **RPO ≤ 15 min** (replica continua) e **RTO ≤ 4 h**.
 
 ```sh
 set -a; . ./.env; set +a

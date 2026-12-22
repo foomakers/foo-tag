@@ -43,6 +43,7 @@ catalog:
   '@types/react-dom': 19.0.6
   '@vitejs/plugin-react': ^4.7.0
   autoprefixer: 10.4.20
+  mermaid: ^13.0.0
   fumadocs-core: 14.7.7
   fumadocs-mdx: 11.10.1
   fumadocs-ui: 14.7.7
