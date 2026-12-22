@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { describeConfigContract } from './contract-config.js'
 import { describeCollaborationContract } from './contract-collaboration.js'
 import { describeConnectorsContract } from './contract-connectors.js'
 import { describeExecutionContract } from './contract-execution.js'
@@ -32,4 +33,5 @@ export function describeStorageContract(factory: StorageFactory): void {
   describeConnectorsContract(factory)
   describeSlackContract(factory)
   describeTelegramContract(factory)
+  describeConfigContract(factory)
 }

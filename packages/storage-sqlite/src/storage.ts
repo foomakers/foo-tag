@@ -1,5 +1,6 @@
 import type { StorageHandle, StoragePorts } from '@learnn/shared'
 import { collaborationStore } from './collaboration.js'
+import { CONFIG_MIGRATIONS, configStore } from './config.js'
 import { connectorsStore } from './connectors.js'
 import { executionStore } from './execution.js'
 import { integrityStore } from './integrity.js'
@@ -17,6 +18,7 @@ export interface SqliteStorage extends StorageHandle {
 /** The ports over an open writable handle (composition roots that own the handle), schema applied. */
 export function sqlitePorts(db: Db): StoragePorts {
   runIntegrityMigrations(db)
+  for (const ddl of CONFIG_MIGRATIONS) db.exec(ddl)
   return {
     integrity: integrityStore(db),
     session: sessionStore(db),
@@ -25,6 +27,7 @@ export function sqlitePorts(db: Db): StoragePorts {
     connectors: connectorsStore(db),
     slack: slackStore(db),
     telegram: telegramStore(db),
+    config: configStore(db),
   }
 }
 

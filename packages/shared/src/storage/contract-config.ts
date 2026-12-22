@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import { seedFromConfig, type ChannelBindingItem, type WorkspaceIdentity } from './config.js'
+import type { StorageFactory } from './index.js'
+
+const fresh = async (factory: StorageFactory) => (await factory()).ports.config
+
+const identity: WorkspaceIdentity = { client: 'slack', botUserId: 'U123', botName: 'tag' }
+const binding: ChannelBindingItem = {
+  channelId: 'C1',
+  repo: 'org/repo',
+  allowlist: ['U1'],
+  admins: ['U2'],
+  tracker: 'linear',
+}
+
+export function describeConfigContract(factory: StorageFactory): void {
+  describeConfigSecrets(factory)
+  describe('config port', () => {
+    it('reads a workspace identity back equal; unknown client is absent', async () => {
+      const config = await fresh(factory)
+      await config.putWorkspace(identity)
+      expect(await config.getWorkspace('slack')).toEqual(identity)
+      expect(await config.getWorkspace('telegram')).toBeUndefined()
+    })
+
+    it('reads a binding back equal and lists them by channel id', async () => {
+      const config = await fresh(factory)
+      await config.putBinding({ channelId: 'C2', repo: 'o/b', allowlist: [], admins: [] })
+      await config.putBinding(binding)
+      expect(await config.getBinding('C1')).toEqual(binding)
+      expect(await config.getBinding('nope')).toBeUndefined()
+      expect((await config.listBindings()).map(b => b.channelId)).toEqual(['C1', 'C2'])
+    })
+
+    it('re-putting the same document is idempotent; a change replaces it', async () => {
+      const config = await fresh(factory)
+      await config.putBinding(binding)
+      await config.putBinding(binding)
+      expect(await config.listBindings()).toEqual([binding])
+      await config.putBinding({ ...binding, repo: 'org/other' })
+      expect((await config.getBinding('C1'))?.repo).toBe('org/other')
+    })
+  })
+}
+
+function describeConfigSecrets(factory: StorageFactory): void {
+  describe('config port secrets', () => {
+    it.each(['token', 'secret', 'key', 'botToken', 'signingSecret'])(
+      'rejects a %s field and writes nothing',
+      async field => {
+        const config = await fresh(factory)
+        await expect(config.putBinding({ ...binding, [field]: 'x' } as never)).rejects.toThrow()
+        await expect(config.putWorkspace({ ...identity, [field]: 'x' } as never)).rejects.toThrow()
+        expect(await config.listBindings()).toEqual([])
+        expect(await config.getWorkspace('slack')).toBeUndefined()
+      },
+    )
+
+    it('seeding from AppConfig twice yields the same items and no secret', async () => {
+      const config = await fresh(factory)
+      const app = {
+        slack: {
+          botToken: 'xoxb-secret',
+          appToken: 'a',
+          signingSecret: 's',
+          botUserId: 'U9',
+          botName: 'bot',
+        },
+        channels: [{ channelId: 'C9', repo: 'o/r', allowlist: ['U1'], admins: [] }],
+      } as never
+      await seedFromConfig(config, app)
+      const first = JSON.stringify([
+        await config.getWorkspace('slack'),
+        await config.listBindings(),
+      ])
+      await seedFromConfig(config, app)
+      const second = JSON.stringify([
+        await config.getWorkspace('slack'),
+        await config.listBindings(),
+      ])
+      expect(second).toBe(first)
+      expect(first).not.toMatch(/xoxb|secret|signingSecret/)
+    })
+  })
+}

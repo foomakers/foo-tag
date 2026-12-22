@@ -154,3 +154,11 @@ export {
   plainText,
   type MarkupRenderer,
 } from './markup.js'
+export {
+  seedFromConfig,
+  workspaceIdentitySchema,
+  channelBindingItemSchema,
+  type ConfigStore,
+  type WorkspaceIdentity,
+  type ChannelBindingItem,
+} from './storage/config.js'

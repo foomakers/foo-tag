@@ -1,0 +1,54 @@
+import { z } from 'zod'
+import type { AppConfig } from '../config.js'
+
+/**
+ * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
+ * bindings. `strict` schemas reject any extra field, so a `token`, `secret` or `key` can
+ * never be stored. Secrets stay in the environment.
+ */
+export const workspaceIdentitySchema = z.strictObject({
+  client: z.enum(['slack', 'telegram']),
+  botUserId: z.string().min(1),
+  botName: z.string().min(1),
+})
+export type WorkspaceIdentity = z.infer<typeof workspaceIdentitySchema>
+
+export const channelBindingItemSchema = z.strictObject({
+  channelId: z.string().min(1),
+  repo: z.string().min(1),
+  allowlist: z.array(z.string()).default([]),
+  admins: z.array(z.string()).default([]),
+  tracker: z.enum(['github', 'linear']).optional(),
+})
+export type ChannelBindingItem = z.infer<typeof channelBindingItemSchema>
+
+/** Workspace identity and channel bindings. Each is one JSON document. */
+export interface ConfigStore {
+  /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
+  putWorkspace(identity: WorkspaceIdentity): Promise<void>
+  getWorkspace(client: WorkspaceIdentity['client']): Promise<WorkspaceIdentity | undefined>
+  /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
+  putBinding(binding: ChannelBindingItem): Promise<void>
+  getBinding(channelId: string): Promise<ChannelBindingItem | undefined>
+  /** Bindings ordered by `channelId`. */
+  listBindings(): Promise<ChannelBindingItem[]>
+}
+
+/**
+ * Idempotent seed of the store from the env-derived config: seeding twice leaves the same
+ * items. Only non-secret fields are copied.
+ */
+export async function seedFromConfig(store: ConfigStore, config: AppConfig): Promise<void> {
+  for (const client of ['slack', 'telegram'] as const) {
+    const c = config[client]
+    if (c) await store.putWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
+  }
+  for (const b of config.channels)
+    await store.putBinding({
+      channelId: b.channelId,
+      repo: b.repo,
+      allowlist: b.allowlist,
+      admins: b.admins,
+      ...(b.tracker ? { tracker: b.tracker } : {}),
+    })
+}

@@ -1,0 +1,51 @@
+import { channelBindingItemSchema, workspaceIdentitySchema, type ConfigStore } from '@learnn/shared'
+import type { Db } from './open.js'
+
+/** Additive: one JSON document per (kind, id); strict schemas keep secrets out. */
+export const CONFIG_MIGRATIONS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS config_items (
+     kind TEXT NOT NULL,
+     id TEXT NOT NULL,
+     json TEXT NOT NULL,
+     PRIMARY KEY (kind, id)
+   )`,
+]
+
+const upsert = (db: Db, kind: string, id: string, doc: unknown): void => {
+  db.prepare(
+    `INSERT INTO config_items (kind, id, json) VALUES (?, ?, ?)
+     ON CONFLICT(kind, id) DO UPDATE SET json = excluded.json`,
+  ).run(kind, id, JSON.stringify(doc))
+}
+
+const read = (db: Db, kind: string, id: string): unknown => {
+  const r = db.prepare(`SELECT json FROM config_items WHERE kind = ? AND id = ?`).get(kind, id) as
+    | { json: string }
+    | undefined
+  return r && JSON.parse(r.json)
+}
+
+export const configStore = (db: Db): ConfigStore => ({
+  putWorkspace: async identity => {
+    const doc = workspaceIdentitySchema.parse(identity)
+    upsert(db, 'workspace', doc.client, doc)
+  },
+  getWorkspace: async client => {
+    const doc = read(db, 'workspace', client)
+    return doc === undefined ? undefined : workspaceIdentitySchema.parse(doc)
+  },
+  putBinding: async binding => {
+    const doc = channelBindingItemSchema.parse(binding)
+    upsert(db, 'binding', doc.channelId, doc)
+  },
+  getBinding: async channelId => {
+    const doc = read(db, 'binding', channelId)
+    return doc === undefined ? undefined : channelBindingItemSchema.parse(doc)
+  },
+  listBindings: async () =>
+    (
+      db.prepare(`SELECT json FROM config_items WHERE kind = 'binding' ORDER BY id`).all() as {
+        json: string
+      }[]
+    ).map(r => channelBindingItemSchema.parse(JSON.parse(r.json))),
+})
