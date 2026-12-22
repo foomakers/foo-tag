@@ -56,7 +56,10 @@ export class ThreadRuns implements ActiveRuns {
           input = await this.pending.takeNext(conversation)
           if (!input) break
           // Another run may have claimed the thread meanwhile: it drains this input.
-          if (this.active.get(key) !== undefined) break
+          if (this.active.get(key) !== undefined) {
+            await this.pending.release(input)
+            break
+          }
           this.active.set(key, jobId)
         }
         try {
