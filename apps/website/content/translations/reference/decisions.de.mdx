@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter LearnnTag.'
-sourceRevision: 45ec6e4ecf61
+sourceRevision: a1284c7936dc
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                  |
@@ -17,5 +17,6 @@ sourceRevision: 45ec6e4ecf61
 | ADR-009 | **Storage-Ports in `shared`**: asynchrone Repositories, eine Port-Methode je atomarer Operation, SQLite-Adapter in `storage-sqlite`. |
 | ADR-010 | **DynamoDB-Storage-Adapter**: eine Tabelle `pk`/`sk`, konsistente Lesevorgänge, kein GSI, AWS SDK v3 nur in `storage-dynamodb`; `STORAGE=dynamodb` wählt ihn aus. |
 | ADR-011 | **Serverless-Transport**: Lambda-Function-URL-Ingress, SQS FIFO (Gruppe = Konversation, DLQ), Worker-Lambda auf DynamoDB; Secrets in einem SSM-Parameter. |
+| ADR-012 | **Läufe über mehrere Aufrufe**: ein langer Managed-Agents-Lauf speichert einen Checkpoint in DynamoDB und läuft über die Queue weiter, begrenzt durch `maxRunMinutes`; Custom Tools statt Tunnel auf Lambda. |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.
