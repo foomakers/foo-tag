@@ -166,7 +166,9 @@ async function route(ctx: Ctx, req: IngressRequest, body: string): Promise<Ingre
   }
   const envelope = JSON.parse(body) as EventEnvelope
   if (envelope.type === 'url_verification')
-    return ok(JSON.stringify({ challenge: envelope.challenge }), { 'content-type': 'application/json' })
+    return ok(JSON.stringify({ challenge: envelope.challenge }), {
+      'content-type': 'application/json',
+    })
   await onEvent(ctx, envelope)
   return ok()
 }
@@ -175,7 +177,9 @@ async function route(ctx: Ctx, req: IngressRequest, body: string): Promise<Ingre
  * Slack ingress: verify, then persist before acking and queue exactly once. A send failure
  * answers 500 and Slack's retry finishes it; a completed duplicate is acknowledged, queuing nothing.
  */
-export function createIngress(deps: IngressDeps): (req: IngressRequest) => Promise<IngressResponse> {
+export function createIngress(
+  deps: IngressDeps,
+): (req: IngressRequest) => Promise<IngressResponse> {
   const ctx: Ctx = { ...deps, logger: deps.logger ?? createLogger() }
   return async req => {
     const body = req.isBase64Encoded

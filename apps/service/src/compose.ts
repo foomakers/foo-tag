@@ -622,6 +622,19 @@ async function pipelineParts(
   }
 }
 
+/** Stops the run serving the message's thread (the mention's own job when none is tracked). */
+function stopThread({ mentionDeps, jobControl }: Pick<Parts, 'mentionDeps' | 'jobControl'>) {
+  return async (m: ChannelMessage): Promise<void> => {
+    const { teamId, channelId } = m
+    const jobId =
+      mentionDeps.runs.activeJobId(channelId, replyThreadTs(m), teamId) ??
+      JSON.stringify([teamId, channelId, m.eventId])
+    await jobControl.provider.stop(jobId, channelId)
+  }
+}
+
+type Parts = Awaited<ReturnType<typeof pipelineParts>>
+
 export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
 
@@ -682,5 +695,6 @@ export async function compose(
   refs.publisher = chat.publisher
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
-  return { ports, dispatch, hooks }
+  const stop = stopThread(parts)
+  return { ports, dispatch, hooks, stop }
 }

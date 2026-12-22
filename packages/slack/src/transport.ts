@@ -214,7 +214,7 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
   private refusalClient?: webApi.WebClient
   private retryAt = 0
 
-  constructor(private readonly app: App) {}
+  constructor(private readonly app: Pick<App, 'client'>) {}
 
   async addReaction(channelId: string, ts: string, name: string): Promise<void> {
     await this.app.client.reactions.add({ channel: channelId, timestamp: ts, name })
@@ -436,4 +436,10 @@ export function createSlackApp(deps: SlackTransportDeps) {
     })
   }
   return { app, publisher, progress: new BoltProgressSink(app, logger) }
+}
+
+/** Outgoing Slack surface without a Bolt app: Web API calls only (no Socket Mode, no listeners). */
+export function createSlackWebClients(botToken: string, logger?: Logger) {
+  const app = { client: new webApi.WebClient(botToken) }
+  return { publisher: new BoltSlackPublisher(app), progress: new BoltProgressSink(app, logger) }
 }

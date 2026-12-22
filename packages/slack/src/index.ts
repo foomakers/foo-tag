@@ -16,6 +16,7 @@ export { receiveEvent, receiveChange, type ReceiveDeps, type ReceiveChangeDeps }
 export {
   createSlackApp,
   BoltSlackPublisher,
+  createSlackWebClients,
   normalizeEvent,
   normalizeChange,
   type RawBoltEvent,
