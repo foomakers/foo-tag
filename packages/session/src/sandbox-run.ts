@@ -231,17 +231,17 @@ function runObserver(metrics: RunMetrics | undefined, jobId: string) {
     started() {
       if (!metrics || ready) return
       ready = true
-      metrics.timings?.capture(jobId, 'ready', metrics.startedMs)
-      if (metrics.skill) metrics.activity?.useSkill(metrics.skill.repo, metrics.skill.name)
+      void metrics.timings?.capture(jobId, 'ready', metrics.startedMs)
+      if (metrics.skill) void metrics.activity?.useSkill(metrics.skill.repo, metrics.skill.name)
     },
     finished(status: string) {
-      if (status === 'completed') metrics?.activity?.completeJob(jobId)
+      if (status === 'completed') void metrics?.activity?.completeJob(jobId)
     },
     /** Called once the consumer has shown the output. */
     shown(text: string) {
       if (!metrics || progress || !text || metrics.skill) return
       progress = true
-      metrics.timings?.capture(jobId, 'progress', metrics.startedMs)
+      void metrics.timings?.capture(jobId, 'progress', metrics.startedMs)
     },
   }
 }

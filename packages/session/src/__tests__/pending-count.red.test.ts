@@ -34,10 +34,10 @@ const wired = (
 })
 
 // r1-4: AC-1 'pending (unprocessed)' — an answered mention is not pending.
-function setup(
+async function setup(
   verdict: string,
   extra: { commands?: ReturnType<typeof wired>; failAnswer?: boolean; failTriage?: boolean } = {},
-): { deps: MentionPipelineDeps; publisher: FakeSlackPublisher } {
+): Promise<{ deps: MentionPipelineDeps; publisher: FakeSlackPublisher }> {
   const publisher = new FakeSlackPublisher()
   const deps: MentionPipelineDeps = {
     config: makeTestConfig({ commandAllowlist: ['U_HUMAN'] }),
@@ -57,7 +57,7 @@ function setup(
       : {
           commands: {
             skills: extra.commands.skills,
-            admission: testAdmission(publisher, extra.commands.executor),
+            admission: await testAdmission(publisher, extra.commands.executor),
           },
         }),
   }
@@ -75,7 +75,7 @@ const mention = (eventId: string, text: string): ReturnType<typeof makeMentionEv
 
 it('r1-1 refuses legacy runnable commands without shared admission', async () => {
   const executor = new FakeSkillExecutor()
-  const { deps, publisher } = setup('answerable')
+  const { deps, publisher } = await setup('answerable')
   // Simulate a JS caller still providing only the old executor.
   deps.commands = { skills: wired().skills, executor } as unknown as NonNullable<
     MentionPipelineDeps['commands']
@@ -95,7 +95,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
     const executor = new FakeSkillExecutor(() => {
       throw new Error('private provider details')
     })
-    const { deps, publisher } = setup('answerable', { commands: wired(executor) })
+    const { deps, publisher } = await setup('answerable', { commands: wired(executor) })
     const event = mention('E1', '<@U_BOT> run refine: story 1')
     const sent = Promise.withResolvers<void>()
     const original = publisher.publishInThread.bind(publisher)
@@ -120,7 +120,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w1: an answered mention is not pending when status follows in the thread', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> what does this repo do?'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -128,7 +128,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w2: the count does not grow with every answered mention', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> what does this repo do?'))
     await handleMention(deps, mention('E3', '<@U_BOT> and how is it tested?'))
     await handleMention(deps, mention('E4', '<@U_BOT> status'))
@@ -137,14 +137,14 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w3: a deferred (sandbox-needed) mention that was replied to is not pending', async () => {
-    const { deps, publisher } = setup('needs-sandbox')
+    const { deps, publisher } = await setup('needs-sandbox')
     await handleMention(deps, mention('E1', '<@U_BOT> fix the bug'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies[1]?.text).toContain('Pending inputs: 0')
   })
 
   it('r2-g3-i1: answered mention + a still-unhandled input counts only the unhandled one', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> what does this repo do?'))
     deps.inputs.register({
       teamId: 'T1',
@@ -158,7 +158,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-c1: a registered-but-unhandled input is still reported pending', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     deps.inputs.register({
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
@@ -171,13 +171,13 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-c2: status alone in a fresh thread reports zero pending', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
   })
 
   it('r2-g3-w4: an answered backlog question is not pending when status follows', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> what are the open issues?'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -185,7 +185,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w5: an answered unwired skills command is not pending', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> skills'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -193,7 +193,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w6: an answered unwired run command is not pending', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> run refine: story 1'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -201,7 +201,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w7: a prior answered status is not pending for the next status', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT> status'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -209,7 +209,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w8: an answered wired skills command is not pending', async () => {
-    const { deps, publisher } = setup('answerable', { commands: wired() })
+    const { deps, publisher } = await setup('answerable', { commands: wired() })
     await handleMention(deps, mention('E1', '<@U_BOT> skills'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -217,7 +217,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w9: an answered wired run of a resolved skill (completed) is not pending', async () => {
-    const { deps, publisher } = setup('answerable', { commands: wired() })
+    const { deps, publisher } = await setup('answerable', { commands: wired() })
     await handleMention(deps, mention('E1', '<@U_BOT> run refine: story 1'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -225,14 +225,14 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w10: a prior answered status (wired) is not pending for the next status', async () => {
-    const { deps, publisher } = setup('answerable', { commands: wired() })
+    const { deps, publisher } = await setup('answerable', { commands: wired() })
     await handleMention(deps, mention('E1', '<@U_BOT> status'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies[1]?.text).toContain('Pending inputs: 0')
   })
 
   it('r2-g3-w11: a mention answered with an error notice (answer failed) is handled, not pending', async () => {
-    const { deps, publisher } = setup('answerable', { failAnswer: true })
+    const { deps, publisher } = await setup('answerable', { failAnswer: true })
     await handleMention(deps, mention('E1', '<@U_BOT> what does this repo do?'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -240,7 +240,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w12: a mixed (answer + deferred part) mention answered is handled, not pending', async () => {
-    const { deps, publisher } = setup('mixed')
+    const { deps, publisher } = await setup('mixed')
     await handleMention(deps, mention('E1', '<@U_BOT> explain the repo and fix the bug'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -248,7 +248,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w13: a bare mention answered with a clarification is handled, not pending', async () => {
-    const { deps, publisher } = setup('answerable')
+    const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', '<@U_BOT>'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -256,7 +256,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w14: a mention whose triage failed (error notice) is handled, not pending', async () => {
-    const { deps, publisher } = setup('answerable', { failTriage: true })
+    const { deps, publisher } = await setup('answerable', { failTriage: true })
     await handleMention(deps, mention('E1', '<@U_BOT> what does this repo do?'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -264,7 +264,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   })
 
   it('r2-g3-w15: an answered wired run of an unavailable skill is not pending', async () => {
-    const { deps, publisher } = setup('answerable', { commands: wired() })
+    const { deps, publisher } = await setup('answerable', { commands: wired() })
     await handleMention(deps, mention('E1', '<@U_BOT> run nosuch: x'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)
@@ -273,7 +273,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
 
   it('r2-g3-w16: an answered wired run whose executor failed (error notice) is not pending', async () => {
     const failing = new FakeSkillExecutor(() => ({ status: 'failed', output: '' }))
-    const { deps, publisher } = setup('answerable', { commands: wired(failing) })
+    const { deps, publisher } = await setup('answerable', { commands: wired(failing) })
     await handleMention(deps, mention('E1', '<@U_BOT> run refine: x'))
     await handleMention(deps, mention('E2', '<@U_BOT> status'))
     expect(publisher.replies).toHaveLength(2)

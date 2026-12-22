@@ -29,10 +29,10 @@
     "@learnn/connectors": "workspace:*",
     "@learnn/execution": "workspace:*",
     "@learnn/shared": "workspace:*",
-    "@learnn/slack": "workspace:*",
-    "@learnn/storage-sqlite": "workspace:*"
+    "@learnn/slack": "workspace:*"
   },
   "devDependencies": {
+    "@learnn/storage-sqlite": "workspace:*",
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
     "@types/node": "catalog:",

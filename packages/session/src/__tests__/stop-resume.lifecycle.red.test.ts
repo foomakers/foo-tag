@@ -198,6 +198,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
       })
       if (control !== 'no stop') await say(pipeline, thread, '<@U_BOT> stop')
       if (control === 'stop and resume') await say(pipeline, thread, '<@U_BOT> resume')
+      await tick()
       provider.release()
       const opened = await opening
       if (control === 'stop') await say(pipeline, thread, '<@U_BOT> resume')

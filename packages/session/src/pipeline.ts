@@ -121,7 +121,7 @@ export interface MentionPipelineDeps {
   reaction?: Promise<void>
   logger: Logger
   /** Budget view for `status` (read-only). */
-  budget?: () => BudgetView
+  budget?: () => BudgetView | Promise<BudgetView>
   /** Connector state + queue read model: `status` reports it and blocks skills on revoked connectors. */
   connectors?: { state: ConnectorStateStore; queue: WorkQueue }
   /** Deterministic `run`/`skills`/`status` handling; absent ⇒ status answered, skills/run get a none-available notice. */
@@ -602,7 +602,7 @@ async function registerMention(
     attachmentNoticePending: !!event.hasAttachments,
   })
   if (!registered.isNew) return
-  deps.activity?.mention(event.eventId)
+  void deps.activity?.mention(event.eventId)
   const route = (d: MentionPipelineDeps) =>
     queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   if (!onRegistered) return route(deps)
@@ -847,7 +847,7 @@ async function runCommand(
   route: () => Promise<void>,
 ): Promise<void> {
   await route()
-  if (kind === 'status') deps.activity?.answered(event.eventId)
+  if (kind === 'status') void deps.activity?.answered(event.eventId)
 }
 
 function completeMention(inputs: InputStore, event: SlackMessageEvent): void {
@@ -909,7 +909,7 @@ async function answerBacklog(
   )
   const { text, answered } = await backlogReply(deps, event.channelId, prompt)
   await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
-  if (answered) deps.activity?.answered(event.eventId)
+  if (answered) void deps.activity?.answered(event.eventId)
 }
 
 async function processMention(
@@ -976,7 +976,7 @@ async function postAnswer(deps: MentionPipelineDeps, conv: Conversation, prompt:
   const botName = deps.config.slack.botName
   const text = answer === null ? presentError(botName) : presentAnswer(answer)
   await deps.publisher.publishInThread({ channelId: conv.channelId, threadTs: conv.threadTs, text })
-  if (answer !== null) deps.activity?.answered(conv.eventId)
+  if (answer !== null) void deps.activity?.answered(conv.eventId)
 }
 
 async function runSandbox(

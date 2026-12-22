@@ -93,7 +93,10 @@ describe('handleMention pipeline', () => {
   it('replies to a bare status mention deterministically, no model (AC-1)', async () => {
     const anthropic = new FakeAnthropicClient({ reply: 'unused' })
     const { deps, publisher } = makeDeps(anthropic)
-    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
+    deps.commands = {
+      skills: { runnable: [], errors: [] },
+      admission: await testAdmission(publisher),
+    }
     await handleMention(deps, makeMentionEvent({ text: '<@U_BOT> status' }))
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
     expect(anthropic.prompts).toEqual([])

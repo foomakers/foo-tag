@@ -28,7 +28,7 @@ const refusal = expect.stringMatching(/non (sei autorizzat|hai accesso).*canale/
  * single reply (AC-1, AC-3). Real schema, fakes for Slack publish and Anthropic.
  */
 describe('mention→reply flow contract', () => {
-  function wire(post?: (body: URLSearchParams) => Response) {
+  async function wire(post?: (body: URLSearchParams) => Response) {
     const db = openTestDb()
     const config = makeTestConfig({ commandAllowlist: ['U1', 'U_HUMAN'] })
     runAllowlistMigration(db)
@@ -49,7 +49,7 @@ describe('mention→reply flow contract', () => {
     }
     const commands = {
       skills: { runnable: [refine], errors: [] },
-      admission: testAdmission(publisher, executor),
+      admission: await testAdmission(publisher, executor),
     }
     const deps: MentionPipelineDeps = {
       config,
@@ -83,7 +83,7 @@ describe('mention→reply flow contract', () => {
     return { deliver, publisher, inputs, allowlist, anthropic, backlog, executor }
   }
   it('posts exactly one reply for a mention', async () => {
-    const { deliver, publisher, inputs } = wire()
+    const { deliver, publisher, inputs } = await wire()
     await deliver(makeMentionEvent({ ts: '10.1' }))
     expect(inputs.count()).toBe(1)
     expect(publisher.replies).toEqual([
@@ -92,7 +92,7 @@ describe('mention→reply flow contract', () => {
   })
 
   it('collapses a retried delivery to exactly one reply (AC-3)', async () => {
-    const { deliver, publisher } = wire()
+    const { deliver, publisher } = await wire()
     const event = makeMentionEvent({ ts: '11.1' })
     await deliver(event)
     await deliver(event)
@@ -100,7 +100,7 @@ describe('mention→reply flow contract', () => {
   })
 
   it('ignores a non-mention message', async () => {
-    const { deliver, publisher } = wire()
+    const { deliver, publisher } = await wire()
     await deliver(makeMentionEvent({ text: 'no mention here' }))
     expect(publisher.replies).toEqual([])
   })
@@ -108,7 +108,7 @@ describe('mention→reply flow contract', () => {
   it.each(['allowlist', 'admin'] as const)(
     'registers and runs a command with only %s access',
     async grant => {
-      const { deliver, allowlist, executor, inputs, publisher, anthropic } = wire()
+      const { deliver, allowlist, executor, inputs, publisher, anthropic } = await wire()
       const event = makeMentionEvent({ userId: 'U1', text: '<@U_BOT> run refine: #21' })
       allowlist.add(event.channelId, event.userId, grant)
       await deliver(event)
@@ -130,7 +130,7 @@ describe('mention→reply flow contract', () => {
   ])(
     'refuses "%s" before registration or external work for a user allowed elsewhere',
     async prompt => {
-      const { deliver, allowlist, inputs, publisher, anthropic, backlog, executor } = wire()
+      const { deliver, allowlist, inputs, publisher, anthropic, backlog, executor } = await wire()
       allowlist.add('C_OTHER', 'U2', 'admin')
       const event = makeMentionEvent({
         userId: 'U2',
@@ -151,7 +151,7 @@ describe('mention→reply flow contract', () => {
   )
 
   it('refuses once on an empty channel even when a grant arrives before a Slack retry', async () => {
-    const { deliver, allowlist, publisher, inputs, anthropic } = wire()
+    const { deliver, allowlist, publisher, inputs, anthropic } = await wire()
     const event = makeMentionEvent()
     allowlist.remove(event.channelId, event.userId, 'allowlist')
     await deliver(event)
@@ -169,7 +169,7 @@ describe('mention→reply flow contract', () => {
   })
 
   it('retries only the unsent refusal after a grant, even on concurrent redelivery', async () => {
-    const { deliver, allowlist, publisher, inputs, executor } = wire()
+    const { deliver, allowlist, publisher, inputs, executor } = await wire()
     const event = makeMentionEvent({
       userId: 'U2',
       threadTs: '10.1',
@@ -195,7 +195,7 @@ describe('mention→reply flow contract', () => {
   })
 
   it('leaves a refusal with unknown delivery status alone on retry', async () => {
-    const { deliver, publisher, inputs } = wire()
+    const { deliver, publisher, inputs } = await wire()
     const event = makeMentionEvent({ userId: 'U2' })
     const publish = publisher.publishInThread.bind(publisher)
     publisher.publishInThread = async reply => {
@@ -216,7 +216,7 @@ describe('mention→reply flow contract', () => {
       text: '<@U_BOT> run refine: #21',
     })
 
-    afterEach(() => {
+    afterEach(async () => {
       vi.unstubAllGlobals()
       vi.useRealTimers()
     })
@@ -281,7 +281,7 @@ describe('mention→reply flow contract', () => {
       let recovered = false
       let rejected = 0
       const accepted: URLSearchParams[] = []
-      const { deliver, allowlist, inputs, executor } = wire(body => {
+      const { deliver, allowlist, inputs, executor } = await wire(body => {
         if (recovered) {
           accepted.push(body)
           return Response.json({ ok: true })
@@ -324,7 +324,7 @@ describe('mention→reply flow contract', () => {
         vi.useFakeTimers()
         const accepted: URLSearchParams[] = []
         let attempts = 0
-        const { deliver, allowlist, inputs, executor } = wire(body => {
+        const { deliver, allowlist, inputs, executor } = await wire(body => {
           attempts++
           if (attempts === 1) return rateLimit(error)
           accepted.push(body)
@@ -350,7 +350,7 @@ describe('mention→reply flow contract', () => {
     it('waits one second for a platform rate limit without Retry-After', async () => {
       vi.useFakeTimers()
       let attempts = 0
-      const { deliver } = wire(() => {
+      const { deliver } = await wire(() => {
         attempts++
         return attempts === 1 ? failPost('rate_limited') : Response.json({ ok: true })
       })
@@ -365,7 +365,7 @@ describe('mention→reply flow contract', () => {
     it('stops when the rate-limit retry loses its response', async () => {
       vi.useFakeTimers()
       let attempts = 0
-      const { deliver } = wire(() => {
+      const { deliver } = await wire(() => {
         attempts++
         if (attempts === 1) return rateLimit('HTTP 429')
         return failPost('ECONNRESET')
@@ -382,7 +382,7 @@ describe('mention→reply flow contract', () => {
       'does not replay a refusal after an ambiguous %s failure',
       async failure => {
         let attempts = 0
-        const { deliver, inputs, executor } = wire(() => {
+        const { deliver, inputs, executor } = await wire(() => {
           attempts++
           return failPost(failure)
         })
@@ -398,7 +398,7 @@ describe('mention→reply flow contract', () => {
       vi.useFakeTimers()
       let attempts = 0
       const accepted: Array<string | null> = []
-      const { deliver, allowlist, inputs, executor } = wire(body => {
+      const { deliver, allowlist, inputs, executor } = await wire(body => {
         attempts++
         // A rejection on a hidden SDK retry says nothing about the first POST.
         if (attempts === 2) return Response.json({ ok: false, error: 'rate_limited' })
@@ -420,7 +420,7 @@ describe('mention→reply flow contract', () => {
   })
 
   it('keeps accepted input but refuses new messages after removal mid-thread', async () => {
-    const { deliver, allowlist, inputs, publisher, executor } = wire()
+    const { deliver, allowlist, inputs, publisher, executor } = await wire()
     const event = makeMentionEvent({ ts: '10.1' })
     await deliver(event)
     allowlist.remove(event.channelId, event.userId, 'allowlist')

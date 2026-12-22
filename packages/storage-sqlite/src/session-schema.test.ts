@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { applyBudgetSchema } from './schema.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { applyBudgetSchema } from './session-schema.js'
+import { openTestDb } from './test-utils.js'
 
 const columns = (db: ReturnType<typeof openTestDb>, table: string) =>
   db.prepare(`PRAGMA table_info(${table})`).all() as { name: string; type: string }[]

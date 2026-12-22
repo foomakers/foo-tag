@@ -1,6 +1,9 @@
 import type { IntegrityStore } from './integrity.js'
+import type { SessionStore } from './session.js'
 
 export * from './integrity.js'
+export * from './session.js'
+export * from './budget-arithmetic.js'
 
 /**
  * Storage ports (ADR-009). Ports are `Promise`-returning and owned by `shared`;
@@ -21,8 +24,11 @@ export const ATOMIC_WRITE_LIMIT = 100
 /** Driver failure surfaced by an adapter; never a partial write inside an atomic method. */
 export class StorageError extends Error {
   override readonly name = 'StorageError'
-  constructor(message: string, options?: { cause?: unknown }) {
+  /** True when retrying the same call later can succeed (contention, throttling). */
+  readonly transient: boolean
+  constructor(message: string, options?: { cause?: unknown; transient?: boolean }) {
     super(message, options)
+    this.transient = options?.transient ?? false
   }
 }
 
@@ -34,6 +40,7 @@ export type WriteOutcome<T = void> =
 /** The ports an adapter provides. Grows per bounded context. */
 export interface StoragePorts {
   readonly integrity: IntegrityStore
+  readonly session: SessionStore
 }
 
 /** A live adapter instance: its ports and a way to release it. */

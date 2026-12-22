@@ -1,11 +1,11 @@
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { presentBudgetBlock } from '@learnn/collaboration'
-import { applyBudgetSchema, setLimit, setTariff } from '@learnn/session'
+import { setLimit, setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import type { SlackTransportDeps } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent, recordingProgress } from '@learnn/slack/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 const base = makeTestConfig()
 const config = makeTestConfig({ channels: [{ ...boundChannel(base), allowlist: ['U_HUMAN'] }] })
@@ -23,9 +23,9 @@ async function setup(
   answer?: () => Promise<Response>,
 ) {
   const db = openTestDb()
-  applyBudgetSchema(db)
+  const store = sessionStore(db)
   if (mode !== 'unpriced')
-    setTariff(db, model, { inputMicroPerToken: 10_000, outputMicroPerToken: 20_000 })
+    await setTariff(store, model, { inputMicroPerToken: 10_000, outputMicroPerToken: 20_000 })
   const publisher = new FakeSlackPublisher()
   const { progress, posts } = recordingProgress()
   let dispatch: SlackTransportDeps['process']
@@ -126,8 +126,11 @@ async function holdFirstAnswer() {
       usage: { input_tokens: 10, output_tokens: 1024 },
     })
   })
-  setTariff(fixture.db, model, { inputMicroPerToken: 1, outputMicroPerToken: 2 })
-  setLimit(fixture.db, 'job', 2084) // Two classifications at 13 and one answer at 2058.
+  await setTariff(sessionStore(fixture.db), model, {
+    inputMicroPerToken: 1,
+    outputMicroPerToken: 2,
+  })
+  await setLimit(sessionStore(fixture.db), 'job', 2084) // Two classifications at 13 and one answer at 2058.
   const first = fixture.send('E1')
   await started.promise
   return { ...fixture, first, release: release.resolve }
@@ -148,8 +151,8 @@ it('rechecks the shared job budget after a concurrent answer in the same thread'
 
 it('charges a queued same-thread mention to its own run, not the first event run', async () => {
   const { db, first, release, send, spent } = await holdFirstAnswer()
-  setLimit(db, 'job', 1_000_000)
-  setLimit(db, 'run', 2084) // One event's classification and answer fit; two would not.
+  await setLimit(sessionStore(db), 'job', 1_000_000)
+  await setLimit(sessionStore(db), 'run', 2084) // One event's classification and answer fit; two would not.
   const second = send('E2')
   release()
   await Promise.all([first, second])
@@ -176,8 +179,8 @@ it.each(['count', 'refusal', 'generation', 'model'])(
   'cancels triage during %s and ignores a late count after completing the input',
   async stage => {
     const { db, send, paths, replies } = await setup()
-    if (stage === 'refusal') setLimit(db, 'run', 0)
-    if (stage === 'model') setLimit(db, 'day', worst)
+    if (stage === 'refusal') await setLimit(sessionStore(db), 'run', 0)
+    if (stage === 'model') await setLimit(sessionStore(db), 'day', worst)
     const delayPath = stage === 'generation' ? generate : stage === 'model' ? modelPath : count
     const respond = globalThis.fetch
     const delayed = Promise.withResolvers<void>()
@@ -209,7 +212,7 @@ it.each([11, 0])(
   'blocks triage on an underestimated or unavailable input bound (%i)',
   async ceiling => {
     const { db, send, paths, replies, spent } = await setup('managed', ceiling)
-    setLimit(db, 'day', worst)
+    await setLimit(sessionStore(db), 'day', worst)
     await send('E1')
     expect(paths).toEqual([count, modelPath])
     expect(spent('day')).toEqual([])
@@ -222,7 +225,7 @@ it.each(['day', 'run', 'job'] as const)(
   'blocks unmetered Managed Agents before startup with a %s limit',
   async scope => {
     const { db, send, paths, spent, posts } = await setup('managed')
-    setLimit(db, scope, scope === 'day' ? worst : worst * 2)
+    await setLimit(sessionStore(db), scope, scope === 'day' ? worst : worst * 2)
     await send('E1')
     expect(paths).toEqual([count, modelPath, generate])
     expect(spent('day')).toEqual([worst])
@@ -239,7 +242,7 @@ it.each(['day', 'run', 'job'] as const)(
 
 it('counts and charges both calls once per Slack event, sharing the job across the thread', async () => {
   const { db, send, paths, bodies, spent, replies } = await setup()
-  setLimit(db, 'run', worst + actual)
+  await setLimit(sessionStore(db), 'run', worst + actual)
   await send('E1')
   await send('E1')
   await send('E2')
@@ -257,7 +260,7 @@ it('counts and charges both calls once per Slack event, sharing the job across t
 
 it('refuses the answer one micro-dollar over the run cap, charging classification only', async () => {
   const { db, send, paths, spent, replies } = await setup()
-  setLimit(db, 'run', worst + actual - 1)
+  await setLimit(sessionStore(db), 'run', worst + actual - 1)
   await send('E1')
   expect(paths).toEqual([count, modelPath, generate, count, modelPath])
   expect(spent('run')).toEqual([actual])
@@ -287,7 +290,7 @@ it('shows latest run, thread job and shared day totals with only applicable bloc
   await send('E1')
   await send('E2')
   await send('E3', '2.1')
-  setLimit(db, 'job', 0)
+  await setLimit(sessionStore(db), 'job', 0)
   await send('E4')
   const calls = paths.length
   await send('E5', '1.1', 'status')

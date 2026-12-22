@@ -81,7 +81,7 @@ describe('status reports connector state (AC-2/AC-4, T-7)', () => {
   })
 })
 
-function pipelineDeps(withCommands: boolean) {
+async function pipelineDeps(withCommands: boolean) {
   const { state, queue } = stores()
   state.markUnavailable('github', 'revoked')
   queue.enqueue('github', 'a')
@@ -99,14 +99,17 @@ function pipelineDeps(withCommands: boolean) {
     connectors: { state, queue },
   }
   if (withCommands) {
-    deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
+    deps.commands = {
+      skills: { runnable: [], errors: [] },
+      admission: await testAdmission(publisher),
+    }
   }
   return { deps, publisher }
 }
 
 describe('agent status mention carries the connector line (r0-3, T-7)', () => {
   it('r1-g4-w3: production-shaped mention pipeline (no commands) with connectors', async () => {
-    const { deps, publisher } = pipelineDeps(false)
+    const { deps, publisher } = await pipelineDeps(false)
     await handleMention(deps, makeMentionEvent({ ts: '910.1', text: '<@U_BOT> status' }))
     expect(publisher.replies).toHaveLength(1)
     const text = publisher.replies[0]?.text ?? ''
@@ -116,7 +119,7 @@ describe('agent status mention carries the connector line (r0-3, T-7)', () => {
   })
 
   it('r1-g4-w4: mention pipeline with commands wired and connectors', async () => {
-    const { deps, publisher } = pipelineDeps(true)
+    const { deps, publisher } = await pipelineDeps(true)
     await handleMention(deps, makeMentionEvent({ ts: '911.1', text: '<@U_BOT> status' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Connector `github`')
@@ -152,7 +155,7 @@ describe('notify is bound to thread posting (r0-3)', () => {
 })
 
 describe('recovery probe is scheduled (r0-3, AC-5)', () => {
-  afterEach(() => vi.useRealTimers())
+  afterEach(async () => vi.useRealTimers())
 
   function recovery(reason: 'revoked' | 'transient-timeout', probe: () => Promise<unknown>) {
     const { state, queue } = stores()
@@ -220,7 +223,7 @@ describe('recovery probe is scheduled (r0-3, AC-5)', () => {
 })
 
 describe('production db has the connector tables (r0-3)', () => {
-  it('r1-g4-w9: ConnectorStateStore/WorkQueue work on a db from openDb with no explicit migration', () => {
+  it('r1-g4-w9: ConnectorStateStore/WorkQueue work on a db from openDb with no explicit migration', async () => {
     const db = openTestDb()
     const state = new ConnectorStateStore(db)
     state.markUnavailable('github', 'revoked')

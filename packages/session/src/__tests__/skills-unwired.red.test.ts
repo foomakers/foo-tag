@@ -63,7 +63,7 @@ describe('skills command with production-shaped deps (r0-1)', () => {
         runnable: [{ name: 'triage', frontmatter: { connectors: ['github'], levels: [] } }],
         errors: [],
       } as never,
-      admission: testAdmission(publisher),
+      admission: await testAdmission(publisher),
     }
     await handleMention(deps, makeMentionEvent({ ts: '912.1', text: '<@U_BOT> skills' }))
     expect(publisher.replies).toHaveLength(1)

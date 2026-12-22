@@ -72,7 +72,7 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
-import { integrityStore, openDb, type Db } from '@learnn/storage-sqlite'
+import { integrityStore, openDb, sessionStore, type Db } from '@learnn/storage-sqlite'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -132,7 +132,7 @@ function scheduleRecovery(o: {
       const thread = q.thread ?? refs.thread
       if (!refs.publisher || !thread) return
       await refs.publisher.publishInThread({ ...thread, text })
-      if (answered && q.eventId && q.write === false) activity.answered(q.eventId)
+      if (answered && q.eventId && q.write === false) void activity.answered(q.eventId)
     },
     notify,
   }
@@ -276,16 +276,17 @@ function jobWiring(
 }
 
 function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
-  const budget = createBudget({ db })
+  const store = sessionStore(db)
+  const budget = createBudget({ store })
   return (event: SlackMessageEvent, threadTs: string) => {
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
     return {
       anthropic: new RealAnthropicClient(apiKey, model, budget, { runId, jobId }),
-      budget: () => threadBudgetStatus(db, jobId, model),
+      budget: () => threadBudgetStatus(store, jobId, model),
       checkBudget: (provider: SandboxProvider) =>
         provider instanceof ManagedAgentsSandboxProvider
-          ? managedBudgetBlock(db, runId)
+          ? managedBudgetBlock(store, runId)
           : undefined,
     }
   }
@@ -315,8 +316,8 @@ function pilotState(db: Db, config: AppConfig, logger: Logger) {
   return {
     tracker,
     allowlist: channelAllowlist(db, config),
-    timings: new SessionTimings(db, Date.now, logger),
-    activity: new PilotActivity(db, logger),
+    timings: new SessionTimings(sessionStore(db), Date.now, logger),
+    activity: new PilotActivity(sessionStore(db), logger),
     sandboxQueue: new SandboxQueue(tracker),
   }
 }

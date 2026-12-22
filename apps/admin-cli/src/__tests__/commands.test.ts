@@ -7,6 +7,7 @@ import { RunTracker } from '@learnn/execution'
 
 import { runAllowlistMigration, SqliteInputStore } from '@learnn/collaboration'
 import { createBudget, getLimits, getTariff, setLimit, setTariff } from '@learnn/session'
+import { sessionStore } from '@learnn/storage-sqlite'
 import { exitCode, renderChecks } from '../render.js'
 import { run } from '../index.js'
 import { migrationsCurrent } from '../bootstrap.js'
@@ -82,7 +83,7 @@ describe('agent budget', () => {
     const options = deps(envFor(path))
     expect((await run(['budget', 'set-limit', 'job', '2500'], options)).code).toBe(0)
     const db = openDb(path)
-    const limits = getLimits(db)
+    const limits = await getLimits(sessionStore(db))
     db.close()
     expect(limits).toEqual({ job: 2500 })
     const shown = await run(['budget', 'show'], options)
@@ -98,7 +99,7 @@ describe('agent budget', () => {
     expect(invalid.code).not.toBe(0)
     expect(invalid.output).not.toContain('secret')
     const db = openDb(path)
-    const tariff = getTariff(db, 'm')
+    const tariff = await getTariff(sessionStore(db), 'm')
     db.close()
     expect(tariff).toEqual({ inputMicroPerToken: 3, outputMicroPerToken: 15 })
     const shown = await run(['budget', 'show', 'm'], options)
@@ -216,18 +217,22 @@ describe('agent doctor', () => {
 describe('agent status', () => {
   it('reads usage, limits and current blocks across Rome midnight without writing', async () => {
     const now = new Date('2026-03-10T22:59:59Z')
-    const path = tmpDb(db => {
-      const budget = createBudget({ db, now: () => now })
-      setTariff(db, 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
-      setLimit(db, 'run', 15)
-      setLimit(db, 'job', 40)
-      setLimit(db, 'day', 60)
+    const path = tmpDb()
+    {
+      const db = openDb(path)
+      const store = sessionStore(db)
+      const budget = createBudget({ store, now: () => now })
+      await setTariff(store, 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+      await setLimit(store, 'run', 15)
+      await setLimit(store, 'job', 40)
+      await setLimit(store, 'day', 60)
       const scope = { runId: 'r1', jobId: 'j1', model: 'm' }
-      budget.record({ ...scope, inputTokens: 13, outputTokens: 0 })
-      budget.record({ ...scope, runId: 'r2', inputTokens: 7, outputTokens: 0 })
-      budget.record({ ...scope, runId: 'r3', jobId: 'j2', inputTokens: 9, outputTokens: 0 })
-      budget.check({ ...scope, promptTokens: 3, maxOutputTokens: 0 })
-    })
+      await budget.record({ ...scope, inputTokens: 13, outputTokens: 0 })
+      await budget.record({ ...scope, runId: 'r2', inputTokens: 7, outputTokens: 0 })
+      await budget.record({ ...scope, runId: 'r3', jobId: 'j2', inputTokens: 9, outputTokens: 0 })
+      await budget.check({ ...scope, promptTokens: 3, maxOutputTokens: 0 })
+      db.close()
+    }
     const before = readFileSync(path)
     const options = deps(envFor(path))
     const today = await run(['status'], { ...options, now })
@@ -317,7 +322,7 @@ describe('agent status', () => {
     const holds = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>()
     const tracker = new RunTracker()
     const admission = new Admission({
-      db,
+      store: sessionStore(db),
       tracker,
       cap: 1,
       limits: { minDiskBytes: 1, minMemoryBytes: 1 },
@@ -336,10 +341,12 @@ describe('agent status', () => {
       )
     }
     try {
-      admission.submit({ ref: 'coordinator', kind: 'coordinator', payload: {} })
-      const first = admission.submit({ ref: 'first', kind: 'skill', payload: {} })
+      await admission.submit({ ref: 'coordinator', kind: 'coordinator', payload: {} })
+      const first = await admission.submit({ ref: 'first', kind: 'skill', payload: {} })
       if (first.kind !== 'started') throw new Error('expected immediate start')
-      expect(admission.submit({ ref: 'next', kind: 'skill', payload: {} }).kind).toBe('queued')
+      expect((await admission.submit({ ref: 'next', kind: 'skill', payload: {} })).kind).toBe(
+        'queued',
+      )
       await check(1, 1)
       holds.get('first')!.resolve()
       await first.done
@@ -365,7 +372,7 @@ describe('agent status', () => {
       const tracker = new RunTracker()
       const starts: string[] = []
       const admission = new Admission({
-        db,
+        store: sessionStore(db),
         tracker,
         limits: { minDiskBytes: 0, minMemoryBytes: 0 },
         resources: () => ({ freeDiskBytes: 1, freeMemoryBytes: 1 }),
@@ -377,8 +384,8 @@ describe('agent status', () => {
       vi.useFakeTimers()
       try {
         const submit = (ref: string) => admission.submit({ ref, kind: 'skill', payload: {} })
-        const runs = ['A', 'B', 'C', 'D'].map(submit)
-        if (backlog) expect(submit('E').kind).toBe('queued')
+        const runs = await Promise.all(['A', 'B', 'C', 'D'].map(submit))
+        if (backlog) expect((await submit('E')).kind).toBe('queued')
         writer.exec('BEGIN IMMEDIATE')
         finish.resolve()
         const results = await Promise.allSettled(runs.map(r => r.kind === 'started' && r.done))

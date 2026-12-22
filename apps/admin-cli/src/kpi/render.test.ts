@@ -17,9 +17,9 @@ it.each(['--unknown', 'extra'])(
   },
 )
 
-it('labels all empty pilot counters and latency targets', () => {
+it('labels all empty pilot counters and latency targets', async () => {
   const db = openTestDb()
-  expect(renderPilotKpis(db).split('\n')).toEqual([
+  expect((await renderPilotKpis(db)).split('\n')).toEqual([
     'Pilot KPIs',
     'Jobs completed: 0 (target >=15)',
     'Distinct repository skills: 0 (target >=3)',

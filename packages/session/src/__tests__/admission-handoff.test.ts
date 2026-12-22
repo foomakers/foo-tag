@@ -1,3 +1,4 @@
+import { ConnectorStateStore } from '@learnn/connectors'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +23,13 @@ import {
 } from '../skills/dispatch.js'
 import { readActiveSkillRuns } from '../read/runs.js'
 import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-utils/index.js'
-import { openDb, openTestDb } from '@learnn/storage-sqlite'
+import { openDb, openTestDb, sessionStore } from '@learnn/storage-sqlite'
+
+const over = (db: ReturnType<typeof openDb>) => ({
+  store: sessionStore(db),
+  connectorState: new ConnectorStateStore(db),
+  dataDir: tmpdir(),
+})
 
 function waiting(...refs: string[]) {
   const db = openTestDb()
@@ -42,6 +49,9 @@ function waiting(...refs: string[]) {
   }
   return {
     db,
+    store: sessionStore(db),
+    connectorState: new ConnectorStateStore(db),
+    dataDir: tmpdir(),
     channels: [{ channelId: 'C1', repo: 'o/r' }],
     skills: {
       runnable: [
@@ -80,7 +90,7 @@ it.each(['position', 'started', 'result'])(
         await slack.publishInThread(reply)
       },
     }
-    const admission = startSkillAdmission({
+    const admission = await startSkillAdmission({
       ...deps,
       publisher,
       executor: {
@@ -100,11 +110,11 @@ it.each(['position', 'started', 'result'])(
     const replies = () => slack.replies.filter(r => r.threadTs === 'E').map(r => r.text)
     try {
       await tick()
-      expect(admission.queuedCount()).toBe(1)
+      expect(await admission.queuedCount()).toBe(1)
       finish.resolve()
       await tick()
       expect(deps.executor.invocations.map(i => i.input)).toEqual(['A', 'B', 'C', 'D', 'E'])
-      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 0 })
+      expect(await readActiveSkillRuns(deps.store)).toEqual({ available: true, value: 0 })
       expect(replies()).toHaveLength(['position', 'started', 'result'].indexOf(hold))
     } finally {
       finish.resolve()
@@ -147,15 +157,15 @@ it.each([false, true])(
     const publisher = new RecordingPublisher()
     if (failStop) vi.useFakeTimers({ toFake: ['setTimeout'] })
     try {
-      const admission = startSkillAdmission({
+      const admission = await startSkillAdmission({
         ...deps,
         publisher,
         executor: new SandboxSkillExecutor(provider),
       })
       await tick()
       expect(sdk.opened).toHaveLength(4)
-      expect(admission.queuedRefs()).toEqual(['E'])
-      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 4 })
+      expect(await admission.queuedRefs()).toEqual(['E'])
+      expect(await readActiveSkillRuns(deps.store)).toEqual({ available: true, value: 4 })
       stop.resolve()
       await tick()
       if (failStop) {
@@ -165,7 +175,7 @@ it.each([false, true])(
       }
       expect((await provider.result('fake-session-1')).status).toBe(failStop ? 'failed' : 'stopped')
       expect(sdk.opened).toHaveLength(5)
-      expect(admission.queuedRefs()).toEqual([])
+      expect(await admission.queuedRefs()).toEqual([])
       expect(publisher.replies.filter(r => r.threadTs === 'A').at(-1)?.text).toMatch(
         /error|wrong|fail|couldn/i,
       )
@@ -209,7 +219,7 @@ it('r2-1 keeps E queued after failed input, stop and stream until close succeeds
   })
   vi.useFakeTimers({ toFake: ['setTimeout'] })
   try {
-    const admission = startSkillAdmission({
+    const admission = await startSkillAdmission({
       ...deps,
       publisher: new RecordingPublisher(),
       executor: new SandboxSkillExecutor(provider),
@@ -218,13 +228,13 @@ it('r2-1 keeps E queued after failed input, stop and stream until close succeeds
     disconnect.resolve()
     await tick()
     expect(sdk.opened).toHaveLength(4)
-    expect(admission.queuedRefs()).toEqual(['E'])
-    expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 4 })
+    expect(await admission.queuedRefs()).toEqual(['E'])
+    expect(await readActiveSkillRuns(deps.store)).toEqual({ available: true, value: 4 })
     canClose = true
     await vi.advanceTimersByTimeAsync(5000)
     expect(closed).toBe(true)
     expect(sdk.opened).toHaveLength(5)
-    expect(admission.queuedRefs()).toEqual([])
+    expect(await admission.queuedRefs()).toEqual([])
   } finally {
     vi.useRealTimers()
     for (let i = 1; i <= sdk.opened.length; i++) sdk.completeSession(`fake-session-${i}`)
@@ -262,7 +272,7 @@ it.each(['settle', 'crash', 'stop', 'forced stop', 'remove failed'])(
     })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      const admission = startSkillAdmission({
+      const admission = await startSkillAdmission({
         ...deps,
         publisher: new RecordingPublisher(),
         executor: new SandboxSkillExecutor(provider),
@@ -277,8 +287,8 @@ it.each(['settle', 'crash', 'stop', 'forced stop', 'remove failed'])(
       await tick()
       expect(attempts).toBe(1)
       expect(runtime.running).toHaveLength(4)
-      expect(admission.queuedRefs()).toEqual(['E'])
-      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 4 })
+      expect(await admission.queuedRefs()).toEqual(['E'])
+      expect(await readActiveSkillRuns(deps.store)).toEqual({ available: true, value: 4 })
       let settled = false
       const result = provider.result(first).then(r => {
         settled = true
@@ -294,7 +304,7 @@ it.each(['settle', 'crash', 'stop', 'forced stop', 'remove failed'])(
       expect(runtime.removed).toEqual([first])
       expect(runtime.created).toHaveLength(5)
       expect(runtime.running).toHaveLength(4)
-      expect(admission.queuedRefs()).toEqual([])
+      expect(await admission.queuedRefs()).toEqual([])
     } finally {
       hold.resolve()
       await vi.advanceTimersByTimeAsync(5000)
@@ -333,8 +343,24 @@ it.each(['before open', 'after open', 'restart while busy'])(
     const provider = new Locked()
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     try {
-      startSkillAdmission({ ...deps, db, executor: new SandboxSkillExecutor(provider) })
-      if (when === 'before open') writer.exec('BEGIN IMMEDIATE')
+      const real = over(db)
+      let locked = false
+      const store = {
+        ...real.store,
+        markOpening: (...args: Parameters<typeof real.store.markOpening>) => {
+          if (when === 'before open' && !locked) {
+            locked = true
+            writer.exec('BEGIN IMMEDIATE')
+          }
+          return real.store.markOpening(...args)
+        },
+      }
+      await startSkillAdmission({
+        ...deps,
+        ...real,
+        store,
+        executor: new SandboxSkillExecutor(provider),
+      })
       await tick()
       await vi.advanceTimersByTimeAsync(500)
       expect(provider.startedChannels).toHaveLength(when === 'before open' ? 0 : 1)
@@ -345,11 +371,11 @@ it.each(['before open', 'after open', 'restart while busy'])(
       if (db.open) {
         expect(provider.startedChannels).toEqual(['C1'])
         expect(deps.publisher.replies.at(-1)?.text).toContain('echo: A')
-        expect(readActiveSkillRuns(db)).toEqual({ available: true, value: 0 })
+        expect(await readActiveSkillRuns(sessionStore(db))).toEqual({ available: true, value: 0 })
         expect(db.prepare('SELECT job_ref FROM starting_jobs').all()).toEqual([])
         db.close()
       }
-      startSkillAdmission({ ...deps, db: writer })
+      await startSkillAdmission({ ...deps, ...over(writer) })
       await tick()
       expect(deps.executor.invocations).toEqual([])
     } finally {
@@ -364,17 +390,29 @@ it.each(['before open', 'after open', 'restart while busy'])(
 it('r1-2 recovers a crash after drain in FIFO order, excluding opened sandboxes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'admission-'))
   const deps = { ...waiting('A', 'B', 'C', 'D', 'E'), publisher: new RecordingPublisher() }
-  const provider = new InMemoryFakeSandboxProvider()
+  let before = ''
+  class Snapping extends InMemoryFakeSandboxProvider {
+    override async startJob(request: Parameters<InMemoryFakeSandboxProvider['startJob']>[0]) {
+      return super.startJob(request)
+    }
+  }
+  const provider = new Snapping()
   const snapshot = (name: string) => {
     const path = join(dir, name)
     deps.db.prepare('VACUUM INTO ?').run(path)
     return path
   }
   try {
-    startSkillAdmission({ ...deps, executor: new SandboxSkillExecutor(provider) })
-    // Freeze the committed SQLite state before any pending microtask can run.
-    const before = snapshot('before.db')
-    expect(provider.startedChannels).toEqual([])
+    // Freeze the committed SQLite state before the first sandbox opens.
+    const real = deps.store
+    const store = {
+      ...real,
+      markOpening: (...args: Parameters<typeof real.markOpening>) => {
+        before ||= snapshot('before.db')
+        return real.markOpening(...args)
+      },
+    }
+    await startSkillAdmission({ ...deps, store, executor: new SandboxSkillExecutor(provider) })
     await tick()
     expect(provider.startedChannels).toHaveLength(4)
     const after = snapshot('after.db')
@@ -385,7 +423,7 @@ it('r1-2 recovers a crash after drain in FIFO order, excluding opened sandboxes'
       const db = openDb(path)
       const executor = new FakeSkillExecutor()
       try {
-        startSkillAdmission({ ...deps, db, executor })
+        await startSkillAdmission({ ...deps, ...over(db), executor })
         await tick()
         expect(executor.invocations.map(i => i.input)).toEqual(expected)
       } finally {
@@ -408,13 +446,13 @@ it('r1-3 hands off B then C even while Slack holds the first start notice', asyn
     },
   }
   try {
-    const admission = startSkillAdmission({ ...deps, publisher })
+    const admission = await startSkillAdmission({ ...deps, publisher })
     await tick()
     expect(deps.executor.invocations.map(i => i.input)).toEqual(['B', 'C'])
-    expect(admission.queuedCount()).toBe(0)
+    expect(await admission.queuedCount()).toBe(0)
     expect(slack.replies.map(r => r.threadTs)).toEqual(['C', 'C'])
     // A restart while B is waiting on Slack must not replay either invocation.
-    startSkillAdmission({ ...deps, publisher })
+    await startSkillAdmission({ ...deps, publisher })
     await tick()
     expect(deps.executor.invocations).toHaveLength(2)
   } finally {
@@ -433,7 +471,7 @@ it('r1-3 a failed notice neither drops the job nor frees a live slot early', asy
   const replies: string[] = []
   const starts: string[] = []
   try {
-    const admission = startSkillAdmission({
+    const admission = await startSkillAdmission({
       ...deps,
       executor: {
         async run(invocation) {
@@ -451,7 +489,7 @@ it('r1-3 a failed notice neither drops the job nor frees a live slot early', asy
     })
     await tick()
     expect(starts).toEqual(['B', 'C', 'D', 'E'])
-    expect(admission.queuedRefs()).toEqual(['F'])
+    expect(await admission.queuedRefs()).toEqual(['F'])
   } finally {
     finish.resolve()
     await tick()
@@ -474,7 +512,7 @@ it.each(['capacity', 'eligibility'])(
     }
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     try {
-      const admission = startSkillAdmission({
+      const admission = await startSkillAdmission({
         ...deps,
         publisher,
         ...(reason === 'capacity'
@@ -482,15 +520,15 @@ it.each(['capacity', 'eligibility'])(
           : { skills: { runnable: [], errors: [] } }),
       })
       await tick()
-      expect(admission.queuedCount()).toBe(0)
-      expect(readActiveSkillRuns(deps.db)).toEqual({ available: true, value: 0 })
+      expect(await admission.queuedCount()).toBe(0)
+      expect(await readActiveSkillRuns(deps.store)).toEqual({ available: true, value: 0 })
       offline = false
       await vi.advanceTimersByTimeAsync(5000)
       expect(slack.replies.map(r => r.threadTs).sort()).toEqual(['A', 'B', 'C'])
       for (const reply of slack.replies) {
         expect(reply.text).toContain(reason === 'capacity' ? 'at capacity' : "isn't available")
       }
-      startSkillAdmission({ ...deps, publisher })
+      await startSkillAdmission({ ...deps, publisher })
       await tick()
       expect(slack.replies).toHaveLength(3)
       expect(deps.executor.invocations).toEqual([])
@@ -510,7 +548,7 @@ it.each(['capacity', 'eligibility'])(
     const held = Promise.withResolvers<void>()
     const publisher = new RecordingPublisher()
     try {
-      startSkillAdmission({
+      await startSkillAdmission({
         ...deps,
         publisher: { publishInThread: () => held.promise },
         ...(reason === 'capacity'
@@ -522,7 +560,7 @@ it.each(['capacity', 'eligibility'])(
       deps.db.prepare('VACUUM INTO ?').run(path)
       const db = openDb(path)
       try {
-        startSkillAdmission({ ...deps, db, publisher })
+        await startSkillAdmission({ ...deps, db, publisher })
         await tick()
         expect(deps.executor.invocations).toEqual([])
         expect(publisher.replies.map(r => r.threadTs).sort()).toEqual(['A', 'B', 'C', 'D', 'E'])
@@ -549,7 +587,7 @@ it.each(['freeDiskBytes', 'freeMemoryBytes'] as const)(
     const finish = Promise.withResolvers<void>()
     const free = { freeDiskBytes: 100, freeMemoryBytes: 100 }
     const starts: string[] = []
-    const admission = startSkillAdmission(
+    const admission = await startSkillAdmission(
       {
         ...deps,
         publisher,
@@ -568,7 +606,7 @@ it.each(['freeDiskBytes', 'freeMemoryBytes'] as const)(
         return sample
       },
     )
-    expect(admission.queuedRefs()).toEqual(['E', 'F'])
+    expect(await admission.queuedRefs()).toEqual(['E', 'F'])
     free[resource] = 99
     finish.resolve()
     await tick()
@@ -576,7 +614,7 @@ it.each(['freeDiskBytes', 'freeMemoryBytes'] as const)(
     expect(publisher.replies.filter(r => r.threadTs === 'E')).toEqual([
       { channelId: 'C1', threadTs: 'E', text: expect.stringContaining('at capacity') },
     ])
-    expect(admission.queuedCount()).toBe(0)
+    expect(await admission.queuedCount()).toBe(0)
     deps.db.close()
   },
 )
@@ -584,7 +622,7 @@ it.each(['freeDiskBytes', 'freeMemoryBytes'] as const)(
 it('r1-5 refuses an over-limit head on startup without reporting a start', async () => {
   const deps = waiting('old')
   const publisher = new RecordingPublisher()
-  const admission = startSkillAdmission({
+  const admission = await startSkillAdmission({
     ...deps,
     publisher,
     limits: { minDiskBytes: Number.MAX_SAFE_INTEGER, minMemoryBytes: Number.MAX_SAFE_INTEGER },
@@ -594,6 +632,6 @@ it('r1-5 refuses an over-limit head on startup without reporting a start', async
   expect(publisher.replies).toEqual([
     { channelId: 'C1', threadTs: 'old', text: expect.stringContaining('at capacity') },
   ])
-  expect(admission.queuedCount()).toBe(0)
+  expect(await admission.queuedCount()).toBe(0)
   deps.db.close()
 })

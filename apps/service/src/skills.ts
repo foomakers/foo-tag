@@ -1,5 +1,7 @@
 import type { AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
+import { dirname } from 'node:path'
+import { ConnectorStateStore } from '@learnn/connectors'
 import {
   createDockerPiFactory,
   createModelProxy,
@@ -27,7 +29,7 @@ import { loadDockerPiConfig, loadSandboxConfig, type AppConfig, type Logger } fr
 import { managedAgentsSdk } from './sandbox.js'
 import type { SlackPublisher } from '@learnn/slack'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
-import { type Db } from '@learnn/storage-sqlite'
+import { sessionStore, type Db } from '@learnn/storage-sqlite'
 
 export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
@@ -53,7 +55,7 @@ function dockerFactory(
     image: docker.image,
     modelProxy: createModelProxy({
       db,
-      budget: createBudget({ db }),
+      budget: createBudget({ store: sessionStore(db) }),
       socketRoot: tmpdir(),
       model: config.anthropic.model,
       apiKey: config.anthropic.apiKey,
@@ -108,7 +110,7 @@ async function repositoryRuntime(
 /** Queued jobs are checked against the latest loaded set; a lazy loader is only awaited to restore a backlog. */
 async function knownSkills(
   skills: SkillRuntime['skills'],
-  queued: ReturnType<typeof readQueuedJobs>,
+  queued: Awaited<ReturnType<typeof readQueuedJobs>>,
 ): Promise<{ known: SkillSet; load: SkillRuntime['skills'] }> {
   if (typeof skills !== 'function') return { known: skills, load: skills }
   let latest: SkillSet = { runnable: [], errors: [] }
@@ -165,7 +167,7 @@ function routeByChannel(runtimes: Map<string, SkillRuntime>, publishes: boolean)
 }
 
 async function catalogues(runtimes: Map<string, SkillRuntime>, db: Db) {
-  const queued = readQueuedJobs(db, true)
+  const queued = await readQueuedJobs(sessionStore(db), true)
   const entries = new Map<string, Awaited<ReturnType<typeof knownSkills>>>()
   for (const [channelId, { skills }] of runtimes) {
     entries.set(channelId, await knownSkills(skills, queued))
@@ -190,11 +192,12 @@ export async function startCommands(
 ) {
   const { config, db } = deps
   const tracker = deps.tracker ?? new RunTracker()
+  const store = sessionStore(db)
   // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
   if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
-    const queued = readQueuedJobs(db, true)
+    const queued = await readQueuedJobs(store, true)
     if (queued.available && queued.value === 0) {
-      restoreRefusals(deps)
+      await restoreRefusals({ ...deps, store })
       return { tracker }
     }
   }
@@ -204,8 +207,11 @@ export async function startCommands(
   const entryFor = (channelId: string) =>
     entries.get(channelId) ?? { known: NO_SKILLS, load: async () => NO_SKILLS }
   const { executor, publishSkill } = routing
-  const admission = startSkillAdmission({
+  const admission = await startSkillAdmission({
     ...deps,
+    store,
+    connectorState: new ConnectorStateStore(db),
+    dataDir: dirname(db.name),
     channels: config.channels,
     tracker,
     skills: channelId => entryFor(channelId).known,

@@ -82,7 +82,6 @@ export {
   budgetStatus,
   readBudgetLedger,
   threadBudgetStatus,
-  applyBudgetSchema,
   sweepBudgetBlocks,
   type Budget,
   type BudgetBlock,

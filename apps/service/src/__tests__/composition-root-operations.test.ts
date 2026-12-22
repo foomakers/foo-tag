@@ -52,6 +52,8 @@ describe('service boot wires operations recovery', () => {
     vi.stubEnv('GITHUB_TOKEN', 'ghp-test')
     vi.stubEnv('SLACK_BOT_TOKEN', 'xoxb-test')
     const { main } = await import('../main.js')
+    // Importing the module starts the service; let that boot finish before the explicit one.
+    await vi.waitFor(() => expect(h.order).toContain('slack.start'))
     h.order.length = 0
     h.boot.length = 0
     await main()

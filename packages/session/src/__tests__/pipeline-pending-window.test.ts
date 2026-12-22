@@ -140,7 +140,7 @@ async function runCommand(
   const sandbox = new Sandbox()
   deps.commands = {
     skills: await loadSkills(reader),
-    admission: testAdmission(deps.publisher, new SandboxSkillExecutor(sandbox)),
+    admission: await testAdmission(deps.publisher, new SandboxSkillExecutor(sandbox)),
   }
   await handleMention(
     deps,
@@ -291,7 +291,7 @@ async function refineCommand(provider: InMemoryFakeSandboxProvider, publisher: F
   })
   return {
     skills: await loadSkills(reader),
-    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+    admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
 }
 

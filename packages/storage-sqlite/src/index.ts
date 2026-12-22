@@ -6,3 +6,10 @@ export { INTEGRITY_MIGRATIONS, runIntegrityMigrations } from './integrity-schema
 export { integrityStore } from './integrity.js'
 export { FakeReplica } from './fake-replica.js'
 export * from './storage.js'
+export { sessionStore } from './session.js'
+export {
+  BUDGET_MIGRATIONS,
+  PILOT_MIGRATIONS,
+  applyBudgetSchema,
+  runSessionMigrations,
+} from './session-schema.js'

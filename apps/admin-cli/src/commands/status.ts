@@ -18,7 +18,7 @@ import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
 import type { Deps } from '../probes.js'
-import { integrityStore, type Db } from '@learnn/storage-sqlite'
+import { integrityStore, sessionStore, type Db } from '@learnn/storage-sqlite'
 
 const NA = 'not available'
 const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =>
@@ -27,10 +27,11 @@ const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =
 const age = (ms: number | null): string =>
   ms === null ? 'no backup yet' : `${Math.round(ms / 60000)} min`
 
-function budgetLines(db: Db, now?: Date): string[] {
-  const ledger = readBudgetLedger(db, now)
+async function budgetLines(db: Db, now?: Date): Promise<string[]> {
+  const store = sessionStore(db)
+  const ledger = await readBudgetLedger(store, now)
   if (!ledger.available)
-    return [line('budget consumed', readBudgetConsumption(db), v => `$${v.toFixed(2)}`)]
+    return [line('budget consumed', await readBudgetConsumption(store), v => `$${v.toFixed(2)}`)]
   const { usage, limits, blocks } = ledger.value
   return [
     'budget consumed / limit (micro-dollars)',
@@ -65,11 +66,10 @@ export async function status(
   if (!db) return { output: [renderChecks([dbCheck]), KPI_UNAVAILABLE].join('\n'), code: 1 }
   try {
     const integrity = await readIntegrity(db, deps.now, !replicaAge)
-    const { runs, active, queued } = db.transaction(() => ({
-      runs: readRunCounts(db),
-      active: readActiveSkillRuns(db),
-      queued: readQueuedJobs(db),
-    }))()
+    const reads = sessionStore(db)
+    const runs = await readRunCounts(reads)
+    const active = await readActiveSkillRuns(reads)
+    const queued = await readQueuedJobs(reads)
     const conns = readConnectorStates(db)
     const connLines = !conns.available
       ? [`connector: ${NA}`]
@@ -86,14 +86,14 @@ export async function status(
       line('blocked runs', runs, r => String(r.blocked)),
       line('uncertain operations', integrity.count, String),
       ...integrity.listLines,
-      ...budgetLines(db, deps.now),
+      ...(await budgetLines(db, deps.now)),
       replicaAge
         ? replicaAge.available
           ? `last backup age: ${age(replicaAge.value)}`
           : 'last backup age: replica unreachable'
         : line('last backup age', integrity.lastBackupAge, age),
       ...connLines,
-      renderPilotKpis(db),
+      await renderPilotKpis(db),
     ].join('\n')
     return { output, code: 0 }
   } finally {

@@ -2,6 +2,7 @@ import type { StorageHandle } from '@learnn/shared'
 import { integrityStore } from './integrity.js'
 import { runIntegrityMigrations } from './integrity-schema.js'
 import { openDb, type Db } from './open.js'
+import { sessionStore } from './session.js'
 
 /** SQLite adapter instance: the ports plus the underlying handle for composition roots. */
 export interface SqliteStorage extends StorageHandle {
@@ -14,7 +15,7 @@ export function openSqliteStorage(path = ':memory:'): SqliteStorage {
   runIntegrityMigrations(db)
   return {
     db,
-    ports: { integrity: integrityStore(db) },
+    ports: { integrity: integrityStore(db), session: sessionStore(db) },
     close: async () => {
       if (db.open) db.close()
     },

@@ -6,11 +6,11 @@ import type { ModelRequest } from './server.js'
 type Call = { jobId: string; runId: string; model: string }
 
 export interface BudgetContract {
-  requiresInputBound(model: string): boolean
-  check(request: Call & { promptTokens: number | null; maxOutputTokens: number }): {
-    allowed: boolean
-  }
-  record(usage: Call & { inputTokens: number; outputTokens: number }): void
+  requiresInputBound(model: string): boolean | Promise<boolean>
+  check(
+    request: Call & { promptTokens: number | null; maxOutputTokens: number },
+  ): { allowed: boolean } | Promise<{ allowed: boolean }>
+  record(usage: Call & { inputTokens: number; outputTokens: number }): unknown
 }
 
 interface GateOptions {
@@ -44,6 +44,28 @@ function serializeGenerations(record: Parameters<typeof trackUsage>[1]) {
   }
 }
 
+function refuser(
+  options: GateOptions,
+  request: ModelRequest,
+  messages: boolean,
+  timestamp: number,
+) {
+  const audit = (outcome: ProxyCallMetadata['outcome']) =>
+    options.audit({
+      ...options.context,
+      method: request.method,
+      path: messages ? '/v1/messages' : '<unknown>',
+      bytes: request.bytes,
+      timestamp,
+      outcome,
+    })
+  const refuse = (outcome: ProxyCallMetadata['outcome'], status: number) => {
+    audit(outcome)
+    return new Response(null, { status })
+  }
+  return Object.assign(refuse, { audit })
+}
+
 export function modelGate(options: GateOptions) {
   const { model, context, cap, budget } = options
   const call = { jobId: context.job, runId: context.run, model }
@@ -51,19 +73,7 @@ export function modelGate(options: GateOptions) {
   return async (request: ModelRequest, signal: AbortSignal): Promise<Response> => {
     const timestamp = options.now()
     const messages = request.path === '/v1/messages' || request.path === '/v1/messages?beta=true'
-    const audit = (outcome: ProxyCallMetadata['outcome']) =>
-      options.audit({
-        ...context,
-        method: request.method,
-        path: messages ? '/v1/messages' : '<unknown>',
-        bytes: request.bytes,
-        timestamp,
-        outcome,
-      })
-    const refuse = (outcome: ProxyCallMetadata['outcome'], status: number) => {
-      audit(outcome)
-      return new Response(null, { status })
-    }
+    const refuse = refuser(options, request, messages, timestamp)
     if (!cap.validate(request.token, context, timestamp)) return refuse('rejected-capability', 403)
     const parsed = validateRequest(request, model, messages)
     if (parsed.error) return refuse(parsed.error, parsed.status)
@@ -77,15 +87,19 @@ export function modelGate(options: GateOptions) {
     if (!Number.isSafeInteger(estimate) || estimate < 0) return refuse('refused-budget', 502)
     return serialize(async () => {
       signal.throwIfAborted()
-      const promptTokens = budget.requiresInputBound(model)
+      const promptTokens = (await budget.requiresInputBound(model))
         ? await options.inputBound(model, estimate, signal)
         : estimate
       signal.throwIfAborted()
       if (!cap.validate(request.token, context, options.now()))
         return refuse('rejected-capability', 403)
-      if (!budget.check({ ...call, promptTokens, maxOutputTokens: body.max_tokens }).allowed)
-        return refuse('refused-budget', 403)
-      audit('forward')
+      const decision = await budget.check({
+        ...call,
+        promptTokens,
+        maxOutputTokens: body.max_tokens,
+      })
+      if (!decision.allowed) return refuse('refused-budget', 403)
+      refuse.audit('forward')
       try {
         return await options.forward(body, beta, signal)
       } catch {

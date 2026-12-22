@@ -4,7 +4,7 @@ import { text } from 'node:stream/consumers'
 import { createModelProxy } from '@learnn/execution'
 import { expect, it, onTestFinished } from 'vitest'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 const config = { socketRoot: tmpdir(), apiKey: 'service-fixture', model: 'claude', ttlMs: 10000 }
 const context = { runId: 'run1', jobId: 'job1', now: new Date('2026-03-10T10:00:00Z') }
@@ -26,8 +26,8 @@ async function setup(
   modelInfo = () => Response.json({ id: config.model, max_input_tokens: 10 }),
 ) {
   const db = openTestDb()
-  const budget = createBudget({ db, now: () => context.now })
-  setTariff(db, config.model, { inputMicroPerToken: 1, outputMicroPerToken: 2 })
+  const budget = createBudget({ store: sessionStore(db), now: () => context.now })
+  await setTariff(sessionStore(db), config.model, { inputMicroPerToken: 1, outputMicroPerToken: 2 })
   const paths: string[] = []
   const counts: Request[] = []
   const proxy = createModelProxy({
@@ -64,10 +64,10 @@ async function setup(
       req.on('error', reject).end(JSON.stringify(payload))
     })
   }
-  return { db, post, paths, counts, status: () => budgetStatus(db, context) }
+  return { db, post, paths, counts, status: () => budgetStatus(sessionStore(db), context) }
 }
 
-it('requires a budget even when a caller omits it at runtime', () => {
+it('requires a budget even when a caller omits it at runtime', async () => {
   const db = openTestDb()
   onTestFinished(() => {
     db.close()
@@ -82,13 +82,13 @@ it('blocks an estimated 20 µ$ call that can spend 21 on the configured model', 
     undefined,
     () => Response.json({ id: config.model, max_input_tokens: 11 }),
   )
-  setLimit(db, 'run', 20)
+  await setLimit(sessionStore(db), 'run', 20)
   const response = await post({ ...body, max_input_tokens: 10 })
   await text(response)
   expect(response.statusCode).toBe(403)
   expect(paths).toEqual([countPath, modelPath])
-  expect(status().used.run).toBe(0)
-  expect(status().blocks).toMatchObject([{ scope: 'run:run1' }])
+  expect((await status()).used.run).toBe(0)
+  expect((await status()).blocks).toMatchObject([{ scope: 'run:run1' }])
 })
 
 it.each([null, 0, 9, 10.1, '10', Number.MAX_SAFE_INTEGER + 1])(
@@ -97,30 +97,30 @@ it.each([null, 0, 9, 10.1, '10', Number.MAX_SAFE_INTEGER + 1])(
     const { db, post, paths, status } = await setup(undefined, undefined, () =>
       Response.json({ id: config.model, max_input_tokens }),
     )
-    setLimit(db, 'day', 100)
+    await setLimit(sessionStore(db), 'day', 100)
     expect((await post()).statusCode).toBe(403)
     expect(paths).toEqual([countPath, modelPath])
-    expect(status().blocks[0]?.reason).toMatch(/input/i)
+    expect((await status()).blocks[0]?.reason).toMatch(/input/i)
   },
 )
 
 it('allows an exact fit, charges actual JSON usage and checks the next request again', async () => {
   const { db, post, paths, counts, status } = await setup()
-  setLimit(db, 'run', 20) // 10 input + 5 × 2 output
+  await setLimit(sessionStore(db), 'run', 20) // 10 input + 5 × 2 output
   const response = await post()
   expect(response.statusCode).toBe(200)
   expect(await text(response)).toBe(JSON.stringify(reply))
-  expect(status().used).toEqual({ run: 13, job: 13, day: 13 })
+  expect((await status()).used).toEqual({ run: 13, job: 13, day: 13 })
   expect((await post()).statusCode).toBeGreaterThanOrEqual(400)
   expect(paths).toEqual([countPath, modelPath, '/v1/messages', countPath, modelPath])
   expect(counts[0]?.headers.get('authorization')).toBe('Bearer ' + config.apiKey)
   expect(await counts[0]?.json()).toEqual(prompt)
-  expect(status().used.run).toBe(13)
+  expect((await status()).used.run).toBe(13)
 })
 
 it('forwards two generations then refuses the third against the same run budget', async () => {
   const { db, post, paths, status } = await setup()
-  setLimit(db, 'run', 35) // Each generation checks 20 and spends 13.
+  await setLimit(sessionStore(db), 'run', 35) // Each generation checks 20 and spends 13.
   for (let i = 0; i < 2; i++) {
     const response = await post()
     expect(response.statusCode).toBe(200)
@@ -129,7 +129,7 @@ it('forwards two generations then refuses the third against the same run budget'
   expect((await post()).statusCode).toBe(403)
   const allowed = [countPath, modelPath, '/v1/messages']
   expect(paths).toEqual([...allowed, ...allowed, countPath, modelPath])
-  expect(status().used.run).toBe(26)
+  expect((await status()).used.run).toBe(26)
 })
 
 it('rechecks the run balance after the other request on this lease settles', async () => {
@@ -148,7 +148,7 @@ it('rechecks the run balance after the other request on this lease settles', asy
       return Response.json({ input_tokens: 10 })
     },
   )
-  setLimit(db, 'run', 20)
+  await setLimit(sessionStore(db), 'run', 20)
   const first = post({ ...body, stream: true })
   await writer.write(
     Buffer.from('data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}\n\n'),
@@ -170,19 +170,19 @@ it('rechecks the run balance after the other request on this lease settles', asy
   await writer.close()
   await wire
   expect.soft(next.statusCode).toBe(403)
-  expect(status().used).toEqual({ run: 20, job: 20, day: 20 })
-  expect(status().blocks).toMatchObject([{ scope: 'run:run1' }])
+  expect((await status()).used).toEqual({ run: 20, job: 20, day: 20 })
+  expect((await status()).blocks).toMatchObject([{ scope: 'run:run1' }])
 })
 
 it('blocks one micro-dollar over using the service count, without generating or charging', async () => {
   const { db, post, paths, status } = await setup()
-  setLimit(db, 'job', 19)
+  await setLimit(sessionStore(db), 'job', 19)
   const response = await post({ ...body, input_tokens: 0, promptTokens: 0 })
   expect(response.statusCode).toBeGreaterThanOrEqual(400)
   expect(response.statusCode).toBeLessThan(500)
   expect(paths).toEqual([countPath, modelPath])
-  expect(status().used).toEqual({ run: 0, job: 0, day: 0 })
-  expect(status().blocks).toMatchObject([{ scope: 'job:job1' }])
+  expect((await status()).used).toEqual({ run: 0, job: 0, day: 0 })
+  expect((await status()).blocks).toMatchObject([{ scope: 'job:job1' }])
   expect(db.prepare('SELECT outcome FROM model_proxy_audit').all()).toEqual([
     { outcome: 'refused-budget' },
   ])
@@ -222,7 +222,7 @@ it('does not charge a rejected generation', async () => {
   const { post, status, paths } = await setup(() => Response.json(reply, { status: 429 }))
   expect((await post()).statusCode).toBeGreaterThanOrEqual(400)
   expect(paths).toContain('/v1/messages')
-  expect(status().used).toEqual({ run: 0, job: 0, day: 0 })
+  expect((await status()).used).toEqual({ run: 0, job: 0, day: 0 })
 })
 
 it('relays split SSE before EOF and charges cached input and final cumulative output once', async () => {
@@ -249,5 +249,5 @@ it('relays split SSE before EOF and charges cached input and final cumulative ou
   await writer.write(Buffer.from(tail))
   await writer.close()
   expect(await wire).toBe(first + tail)
-  expect(status().used).toEqual({ run: 17, job: 17, day: 17 })
+  expect((await status()).used).toEqual({ run: 17, job: 17, day: 17 })
 })

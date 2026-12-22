@@ -1,9 +1,11 @@
+import { tmpdir } from 'node:os'
+import { ConnectorStateStore } from '@learnn/connectors'
 import { expect, it } from 'vitest'
 import { RunTracker } from '@learnn/execution'
 import { SandboxQueue } from '../sandbox-queue.js'
 import { startSkillAdmission, type SkillJob } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-utils/index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
 
@@ -53,8 +55,10 @@ it('r4-1 a freed conversation slot starts the oldest queued skill', async () => 
     'A',
     JSON.stringify(job),
   )
-  startSkillAdmission({
-    db,
+  await startSkillAdmission({
+    store: sessionStore(db),
+    connectorState: new ConnectorStateStore(db),
+    dataDir: tmpdir(),
     tracker,
     channels: [{ channelId: 'C1', repo: 'o/r' }],
     skills: {
@@ -101,8 +105,10 @@ it.each([
     'A',
     JSON.stringify(job),
   )
-  startSkillAdmission({
-    db,
+  await startSkillAdmission({
+    store: sessionStore(db),
+    connectorState: new ConnectorStateStore(db),
+    dataDir: tmpdir(),
     allowlist: { isAllowed: () => allowed },
     channels: [{ channelId: 'C1', repo: 'o/r' }],
     skills: {

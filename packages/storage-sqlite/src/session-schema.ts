@@ -1,4 +1,4 @@
-import { type Db } from '@learnn/storage-sqlite'
+import type { Db } from './open.js'
 
 /**
  * Budget Control tables. Additive and idempotent; every cost column is an
@@ -31,6 +31,24 @@ export const BUDGET_MIGRATIONS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS blocks_active ON blocks (type, cleared_at)`,
 ]
 
+/** Pilot KPI tables (session owns them). */
+export const PILOT_MIGRATIONS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS pilot_jobs (job_id TEXT PRIMARY KEY)`,
+  `CREATE TABLE IF NOT EXISTS pilot_skills (repo TEXT NOT NULL, skill TEXT NOT NULL, PRIMARY KEY(repo, skill))`,
+  `CREATE TABLE IF NOT EXISTS pilot_mentions (event_id TEXT PRIMARY KEY)`,
+  `CREATE TABLE IF NOT EXISTS pilot_answers (event_id TEXT PRIMARY KEY REFERENCES pilot_mentions(event_id))`,
+  `CREATE TABLE IF NOT EXISTS session_timings (
+      correlation TEXT NOT NULL, kind TEXT NOT NULL, started_ms INTEGER NOT NULL,
+      observed_ms INTEGER NOT NULL, PRIMARY KEY (correlation, kind))`,
+]
+
 export function applyBudgetSchema(db: Db): void {
   for (const statement of BUDGET_MIGRATIONS) db.exec(statement)
+}
+
+/** Apply the session schema (budget + pilot tables); idempotent. A read-only handle is left untouched. */
+export function runSessionMigrations(db: Db): void {
+  if (db.readonly) return
+  applyBudgetSchema(db)
+  for (const statement of PILOT_MIGRATIONS) db.exec(statement)
 }

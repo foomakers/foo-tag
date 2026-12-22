@@ -1,10 +1,11 @@
 import { readCollaborativeRefinements } from '@learnn/collaboration'
 import { readPilotActivity, readTimings, type TimingKind } from '@learnn/session'
-import { type Db } from '@learnn/storage-sqlite'
+import { sessionStore, type Db } from '@learnn/storage-sqlite'
 
-export function aggregate(db: Db) {
-  const { jobs, skills, mentions, answers } = readPilotActivity(db)
-  const samples = readTimings(db)
+export async function aggregate(db: Db) {
+  const store = sessionStore(db)
+  const { jobs, skills, mentions, answers } = await readPilotActivity(store)
+  const samples = await readTimings(store)
   function percentile(kind: TimingKind) {
     const values = samples
       .filter(row => row.kind === kind)

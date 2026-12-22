@@ -9,7 +9,7 @@ import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { recordingLogger } from '../test-utils/index.js'
 import { PilotActivity, readPilotActivity } from './activity.js'
 import { SessionTimings, readTimings } from './latency.js'
-import { openDb, openTestDb } from '@learnn/storage-sqlite'
+import { openDb, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 const request = { channelId: 'C', repo: 'o/r', prompt: 'work' }
 const target = { channelId: 'C', threadTs: 'root' }
@@ -28,8 +28,8 @@ it.each([false, true])(
   async started => {
     const db = openTestDb()
     let now = 100
-    const timings = new SessionTimings(db, () => now)
-    const activity = new PilotActivity(db)
+    const timings = new SessionTimings(sessionStore(db), () => now)
+    const activity = new PilotActivity(sessionStore(db))
     const gate = Promise.withResolvers<void>()
     class DelayedSession extends FakeManagedAgentsSdk {
       override async *events(): AsyncIterable<ManagedAgentsEvent> {
@@ -50,12 +50,17 @@ it.each([false, true])(
     if (!opened.ok) throw new Error('expected a session handle')
     const skill = new SandboxSkillExecutor(provider).run(invocation, { activity, timings })
     await new Promise(resolve => setImmediate(resolve))
-    const before = readTimings(db)
+    const before = await readTimings(sessionStore(db))
     now = 145
     gate.resolve()
     await Promise.all([opened.conversation.done, skill])
-    expect(readTimings(db)).toEqual(started ? Array(2).fill({ kind: 'ready', ms: 45 }) : [])
-    expect(readPilotActivity(db)).toMatchObject({ jobs: 0, skills: started ? 1 : 0 })
+    expect(await readTimings(sessionStore(db))).toEqual(
+      started ? Array(2).fill({ kind: 'ready', ms: 45 }) : [],
+    )
+    expect(await readPilotActivity(sessionStore(db))).toMatchObject({
+      jobs: 0,
+      skills: started ? 1 : 0,
+    })
     expect(before).toEqual([])
     db.close()
   },
@@ -71,8 +76,8 @@ it.each(['activity', 'timings', 'both'])(
     try {
       db.pragma('busy_timeout = 0')
       const metrics = {
-        ...(kind === 'activity' ? {} : { timings: new SessionTimings(db) }),
-        ...(kind === 'timings' ? {} : { activity: new PilotActivity(db) }),
+        ...(kind === 'activity' ? {} : { timings: new SessionTimings(sessionStore(db)) }),
+        ...(kind === 'timings' ? {} : { activity: new PilotActivity(sessionStore(db)) }),
       }
       const provider = new InMemoryFakeSandboxProvider()
       writer.exec('BEGIN IMMEDIATE')
@@ -94,8 +99,8 @@ it.each(['activity', 'timings', 'both'])(
       await provider.complete('fake-job-2')
       expect.soft(await conversationDone).toBeUndefined()
       expect(await result).toMatchObject({ status: 'completed', output: 'echo: initial input' })
-      expect(readTimings(db)).toEqual([])
-      expect(readPilotActivity(db)).toMatchObject({ skills: 0, jobs: 0 })
+      expect(await readTimings(sessionStore(db))).toEqual([])
+      expect(await readPilotActivity(sessionStore(db))).toMatchObject({ skills: 0, jobs: 0 })
     } finally {
       writer.close()
       db.close()
@@ -104,17 +109,17 @@ it.each(['activity', 'timings', 'both'])(
   },
 )
 
-it('records sandbox observations across additive schema changes', () => {
+it('records sandbox observations across additive schema changes', async () => {
   const db = openTestDb()
-  const activity = new PilotActivity(db)
-  const timings = new SessionTimings(db, () => 150)
+  const activity = new PilotActivity(sessionStore(db))
+  const timings = new SessionTimings(sessionStore(db), () => 150)
   db.exec(`ALTER TABLE pilot_jobs ADD COLUMN extra TEXT;
     ALTER TABLE pilot_skills ADD COLUMN extra TEXT;
     ALTER TABLE session_timings ADD COLUMN extra TEXT`)
-  activity.useSkill('o/r', 'refine')
-  activity.completeJob('job')
-  timings.capture('job', 'ready', 100)
-  expect(readPilotActivity(db)).toMatchObject({ jobs: 1, skills: 1 })
-  expect(readTimings(db)).toEqual([{ kind: 'ready', ms: 50 }])
+  await activity.useSkill('o/r', 'refine')
+  await activity.completeJob('job')
+  await timings.capture('job', 'ready', 100)
+  expect(await readPilotActivity(sessionStore(db))).toMatchObject({ jobs: 1, skills: 1 })
+  expect(await readTimings(sessionStore(db))).toEqual([{ kind: 'ready', ms: 50 }])
   db.close()
 })

@@ -21,7 +21,7 @@ import { createBudget, setTariff } from '../budget/index.js'
 import { RealAnthropicClient } from '../coordinator.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { handleMention } from '../pipeline.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
 // The session package resolves execution through dist. Load the real source module
 // so these wire assertions exercise the adapter under edit even before a rebuild.
@@ -29,14 +29,14 @@ vi.mock('@learnn/execution', () => import('../../../execution/src/index.js'))
 vi.mock('@learnn/execution/test-utils', () => import('../../../execution/src/test-utils/index.js'))
 
 const input = { target: 'AGENTS.md', change: 'Store dates in UTC', authorId: 'impostor' }
-function setup(
+async function setup(
   fetch: typeof globalThis.fetch = async () => {
     throw new Error('Unexpected coordinator request')
   },
 ) {
   const db = openTestDb()
-  const budget = createBudget({ db })
-  setTariff(db, 'model', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+  const budget = createBudget({ store: sessionStore(db) })
+  await setTariff(sessionStore(db), 'model', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
   // The SDK captures fetch at construction. Keep token counting and usage accounting real.
   vi.stubGlobal('fetch', fetch)
   onTestFinished(() => {
@@ -587,7 +587,7 @@ describe('repository memory tool surfaces', () => {
     async called => {
       const text = (value: string) => ({ type: 'text', text: value })
       const payloads: { tools?: unknown }[] = []
-      const deps = setup(async (url, init) => {
+      const deps = await setup(async (url, init) => {
         if (String(url).endsWith('/count_tokens')) return Response.json({ input_tokens: 10 })
         payloads.push(JSON.parse(String(init?.body)))
         const content =
@@ -610,7 +610,7 @@ describe('repository memory tool surfaces', () => {
 
   it('coordinator returns the tool_result and posts the model answer generated after the call', async () => {
     const bodies: { messages: { role: string; content: unknown }[] }[] = []
-    const deps = setup(async (url, init) => {
+    const deps = await setup(async (url, init) => {
       if (String(url).endsWith('/count_tokens')) return Response.json({ input_tokens: 10 })
       bodies.push(JSON.parse(String(init?.body)))
       const content =
@@ -847,7 +847,7 @@ describe('repository memory tool surfaces', () => {
   })
 
   it('publication-result observes the failed publication and its only outgoing result independently of session creation routes', async () => {
-    const deps = setup()
+    const deps = await setup()
     // Count failed attempts too. FakeSlackPublisher retains successful replies only.
     const publish = vi.spyOn(deps.publisher, 'publishInThread')
     deps.publisher.nextError = new Error('Slack unavailable')
@@ -963,12 +963,12 @@ async function runSkill(publicationError: boolean) {
       resolveMount: async () => ({ commit, skills: skills.runnable.map(skill => skill.name) }),
     }),
   )
-  const deps = setup()
+  const deps = await setup()
   // Count failed attempts too. FakeSlackPublisher retains successful replies only.
   const publish = vi.spyOn(deps.publisher, 'publishInThread')
   if (publicationError) deps.publisher.nextError = new Error('Slack unavailable')
   await handleMention(
-    { ...deps, commands: { skills, admission: testAdmission(deps.publisher, executor) } },
+    { ...deps, commands: { skills, admission: await testAdmission(deps.publisher, executor) } },
     makeMentionEvent({ text: '<@U_BOT> run recap: summarize changes', threadTs: '123.000001' }),
   )
   return { transport, deps, publish }

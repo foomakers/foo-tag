@@ -1,8 +1,13 @@
 import { statfsSync } from 'node:fs'
 import { freemem } from 'node:os'
 import type { RunKind, RunTracker } from '@learnn/execution'
-import { createLogger, type Logger } from '@learnn/shared'
-import { type Db } from '@learnn/storage-sqlite'
+import {
+  createLogger,
+  StorageError,
+  type AdmissionStore,
+  type Logger,
+  type RefusalRow,
+} from '@learnn/shared'
 
 /** At most this many concurrent skill runs; the coordinator run has its own budget. */
 export const SKILL_RUN_CAP = 4
@@ -32,49 +37,19 @@ interface QueueClaim {
   acknowledge(): Promise<void>
 }
 
+/** Lock contention the adapter reports as transient: retry later, never lose the job. */
 function busy(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'SQLITE_BUSY'
+  return error instanceof StorageError && error.transient
 }
 
-async function retryBusy<T>(write: () => T): Promise<T> {
-  for (;;) {
-    try {
-      return write()
-    } catch (error) {
-      if (!busy(error)) throw error
-      await new Promise(resolve => setTimeout(resolve, 250).unref())
-    }
-  }
-}
-
-// A crash during open or a locked acknowledgment must never turn this attempt
-// back into queued work. Move it out of the replayable set before calling out.
-async function markOpening(
-  db: Db,
-  seq: number,
-  check: () => (() => void) | undefined,
-): Promise<boolean> {
-  const move = db.transaction(() => {
-    const row = db
-      .prepare('DELETE FROM starting_jobs WHERE seq = ? RETURNING job_ref, payload')
-      .get(seq) as { job_ref: string; payload: string } | undefined
-    if (!row) return false
-    const notify = check()
-    if (notify) return notify
-    db.prepare('INSERT INTO unconfirmed_starts (job_ref, payload) VALUES (?, ?)').run(
-      row.job_ref,
-      row.payload,
-    )
-    return true
-  })
-  const result = await retryBusy(move.immediate)
-  if (typeof result === 'boolean') return result
-  result()
-  return false
+/** A refusal row persisted with the dequeue; `notify` delivers it after the write commits. */
+export interface Refusal {
+  readonly row: RefusalRow
+  readonly notify: () => void
 }
 
 export interface AdmissionDeps<P> {
-  readonly db: Db
+  readonly store: AdmissionStore
   readonly tracker: RunTracker
   readonly limits: { readonly minDiskBytes: number; readonly minMemoryBytes: number }
   readonly resources: () => Resources
@@ -86,11 +61,11 @@ export interface AdmissionDeps<P> {
   ) => Promise<void>
   /** Report a capacity refusal to a caller that already received a queue position. */
   readonly onRefused?: (payload: P) => Promise<void>
-  /** Persist any refusal in the dequeue transaction. Deliver only after commit. */
+  /** The refusal row is persisted with the dequeue. Deliver (`notify`) only after it commits. */
   readonly recordRefusal?: (
     job: { ref: string; payload: P },
     atCapacity: boolean,
-  ) => (() => void) | undefined
+  ) => Refusal | undefined
   readonly logger?: Logger
   readonly cap?: number
 }
@@ -105,57 +80,73 @@ export function hostResources(path: string): () => Resources {
 
 /**
  * Admission control: start now, wait in a durable FIFO, or refuse visibly.
- * Every decision is synchronous on the single SQLite connection and the run
- * slot is taken before any await, so concurrent submissions never exceed the cap.
+ * Decisions are serialized in this process (one scheduler owns the store) and the run
+ * slot is taken right after the last await of a decision, so concurrent submissions
+ * never exceed the cap.
  */
 export class Admission<P> {
   private readonly cap: number
   private retry: NodeJS.Timeout | undefined
+  /** A started job whose dequeue failed: retried before any new head, never started twice. */
+  private undequeued: { seq: number } | undefined
+  private tail: Promise<unknown> = Promise.resolve()
+  /** Settles once the stored queue is restored; every decision waits for it. */
+  readonly ready: Promise<void>
 
   constructor(private readonly deps: AdmissionDeps<P>) {
     this.cap = deps.cap ?? SKILL_RUN_CAP
-    for (const row of deps.db.prepare('SELECT job_ref FROM unconfirmed_starts').all()) {
-      deps.logger?.warn(row, 'unconfirmed sandbox start requires reconciliation')
-    }
-    // One scheduler owns this database. An interrupted handoff keeps its original seq.
-    deps.db
-      .transaction(() => {
-        deps.db.exec(`INSERT INTO queued_jobs (seq, job_ref, payload, enqueued_at)
-        SELECT seq, job_ref, payload, enqueued_at FROM starting_jobs`)
-        deps.db.exec('DELETE FROM starting_jobs')
-      })
-      .immediate()
+    this.ready = this.restore()
+    this.ready.catch(() => undefined)
     deps.tracker.onConversationFreed(() => {
-      if (!this.retry) this.drain()
+      if (!this.retry) this.drainLogged()
     })
-    const gauge = deps.db.prepare(
-      'INSERT OR REPLACE INTO admission_status (id, active_skills) VALUES (1, ?)',
-    )
     deps.tracker.onSkillCount(
       active => {
-        if (!this.retry) gauge.run(active)
+        if (!this.retry) void deps.store.setActiveSkills(active).catch(e => this.retryDrain(e))
       },
       error => this.retryDrain(error),
     )
   }
 
-  submit(job: AdmissionJob<P>): AdmissionOutcome {
+  private async restore(): Promise<void> {
+    const { store, logger } = this.deps
+    for (const jobRef of await store.unconfirmedStarts()) {
+      logger?.warn({ job_ref: jobRef }, 'unconfirmed sandbox start requires reconciliation')
+    }
+    await store.restoreStarting()
+  }
+
+  /** One decision at a time: the single scheduler never interleaves two of them. */
+  private serial<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(() => this.ready).then(run)
+    this.tail = result.catch(() => undefined)
+    return result
+  }
+
+  private drainLogged(): void {
+    this.drain().catch((err: unknown) => {
+      const logger = this.deps.logger ?? createLogger()
+      logger.error({ err }, 'admission drain failed')
+    })
+  }
+
+  async submit(job: AdmissionJob<P>): Promise<AdmissionOutcome> {
     if (!this.hasResources()) return { kind: 'refused' }
     if (job.kind === 'coordinator') {
       const done = this.deps.tracker.runCoordinator(() => this.deps.start(job, false))
       return { kind: 'started', done }
     }
-    if (this.queuedCount() === 0 && this.hasSlot()) {
-      return { kind: 'started', done: this.launch(job, this.deps.tracker.begin(job.kind)) }
-    }
-    const { lastInsertRowid } = this.deps.db
-      .prepare('INSERT INTO queued_jobs (job_ref, payload) VALUES (?, ?)')
-      .run(job.ref, JSON.stringify(job.payload))
-    return { kind: 'queued', position: this.positionOf(Number(lastInsertRowid)) }
+    return this.serial(async (): Promise<AdmissionOutcome> => {
+      if ((await this.deps.store.queuedCount()) === 0 && this.hasSlot()) {
+        return { kind: 'started', done: this.launch(job, this.deps.tracker.begin(job.kind)) }
+      }
+      const { position } = await this.deps.store.enqueue(job.ref, JSON.stringify(job.payload))
+      return { kind: 'queued', position }
+    })
   }
 
   /** Admit queued heads while slots are free (after a run ends, and on startup to restore the queue). */
-  drain(): void {
+  async drain(): Promise<void> {
     if (this.retry) {
       clearTimeout(this.retry)
       this.retry = undefined
@@ -163,7 +154,7 @@ export class Admission<P> {
     }
     try {
       while (this.hasSlot()) {
-        if (!this.handoff()) return
+        if (!(await this.serial(() => this.handoff()))) return
       }
     } catch (error) {
       if (!busy(error)) throw error
@@ -176,74 +167,95 @@ export class Admission<P> {
     if (this.retry) return
     this.deps.logger?.warn({ err: error }, 'retrying admission status and queue')
     this.retry = setTimeout(() => {
-      if (this.deps.db.open) this.drain()
+      if (this.deps.store.isOpen()) this.drainLogged()
     }, 250).unref()
   }
 
-  private handoff(): boolean {
-    const { db, tracker, recordRefusal } = this.deps
-    let committed = false
-    committed = db
-      .transaction(() => {
-        const row = db
-          .prepare('SELECT seq, job_ref, payload FROM queued_jobs ORDER BY seq LIMIT 1')
-          .get() as { seq: number; job_ref: string; payload: string } | undefined
-        if (!row) return false
-        const job = { ref: row.job_ref, payload: JSON.parse(row.payload) as P }
-        // SQLite finishes synchronously. A throw (including COMMIT failure)
-        // leaves committed false when the executor resumes on the next turn.
-        const ready = Promise.resolve().then(() => committed)
-        let deferred = false
-        const claim = {
-          committed: ready,
-          async deferStart() {
-            deferred = true
-            return (await ready) && markOpening(db, row.seq, () => recordRefusal?.(job, false))
-          },
-          async acknowledge() {
-            if (!deferred) return
-            await retryBusy(() =>
-              db.prepare('DELETE FROM unconfirmed_starts WHERE job_ref = ?').run(job.ref),
-            )
-            deferred = false
-          },
-        }
-        const done = this.hasResources()
-          ? this.launch(job, tracker.begin('skill'), claim)
-          : this.refuse(job, ready)
-        done.catch((err: unknown) => {
-          const logger = this.deps.logger ?? createLogger()
-          logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
-        })
-        if (deferred) {
-          db.prepare(
-            `INSERT INTO starting_jobs (seq, job_ref, payload, enqueued_at)
-            SELECT seq, job_ref, payload, enqueued_at FROM queued_jobs WHERE seq = ?`,
-          ).run(row.seq)
-        }
-        db.prepare('DELETE FROM queued_jobs WHERE seq = ?').run(row.seq)
-        return true
+  private async handoff(): Promise<boolean> {
+    const { store, tracker } = this.deps
+    if (this.undequeued) {
+      const applied = await store.handoff(this.undequeued.seq, { deferred: false })
+      this.undequeued = undefined
+      return applied
+    }
+    if (!this.hasSlot()) return false
+    const head = await store.queueHead()
+    if (!head || !this.hasSlot()) return false
+    const job = { ref: head.ref, payload: JSON.parse(head.payloadJson) as P }
+    let settle: (ok: boolean) => void = () => undefined
+    // False when the handoff write failed or was refused: nothing was dequeued.
+    const committed = new Promise<boolean>(resolve => (settle = resolve))
+    const { claim, state } = this.queueClaim(head.seq, job, committed)
+    let refusal: RefusalRow | undefined
+    let done: Promise<void>
+    const launched = this.hasResources()
+    if (launched) {
+      done = this.launch(job, tracker.begin('skill'), claim)
+    } else {
+      const refused = this.refuse(job, committed)
+      refusal = refused.refusal
+      done = refused.done
+    }
+    done.catch((err: unknown) => {
+      const logger = this.deps.logger ?? createLogger()
+      logger.error({ jobRef: job.ref, err }, 'queued skill job failed')
+    })
+    let applied = false
+    try {
+      applied = await store.handoff(head.seq, {
+        deferred: state.deferred,
+        ...(refusal && { refusal }),
       })
-      .immediate()
-    return committed
+    } catch (error) {
+      // A started, non-deferred job must be dequeued later, never started twice.
+      if (launched && !state.deferred) this.undequeued = { seq: head.seq }
+      throw error
+    } finally {
+      settle(applied)
+    }
+    return applied
+  }
+
+  private queueClaim(
+    seq: number,
+    job: { ref: string; payload: P },
+    committed: Promise<boolean>,
+  ): { claim: QueueClaim; state: { deferred: boolean } } {
+    const { store, recordRefusal } = this.deps
+    const state = { deferred: false }
+    const claim: QueueClaim = {
+      committed,
+      async deferStart() {
+        state.deferred = true
+        if (!(await committed)) return false
+        const refused = recordRefusal?.(job, false)
+        const outcome = await store.markOpening(seq, refused?.row)
+        if (outcome === 'refused') refused?.notify()
+        return outcome === 'opened'
+      },
+      async acknowledge() {
+        if (!state.deferred) return
+        await store.acknowledge(job.ref)
+        state.deferred = false
+      },
+    }
+    return { claim, state }
   }
 
   /** Remove a not-yet-started job; successors move up. */
-  cancel(ref: string): boolean {
-    return this.deps.db.prepare('DELETE FROM queued_jobs WHERE job_ref = ?').run(ref).changes > 0
+  cancel(ref: string): Promise<boolean> {
+    return this.serial(() => this.deps.store.cancel(ref))
   }
 
   /** Queue order (FIFO) of waiting job refs. */
-  queuedRefs(): string[] {
-    return (
-      this.deps.db.prepare('SELECT job_ref FROM queued_jobs ORDER BY seq').all() as {
-        job_ref: string
-      }[]
-    ).map(r => r.job_ref)
+  async queuedRefs(): Promise<string[]> {
+    await this.ready
+    return this.deps.store.queuedRefs()
   }
 
-  queuedCount(): number {
-    return (this.deps.db.prepare('SELECT COUNT(*) AS n FROM queued_jobs').get() as { n: number }).n
+  async queuedCount(): Promise<number> {
+    await this.ready
+    return this.deps.store.queuedCount()
   }
 
   private hasSlot(): boolean {
@@ -258,23 +270,19 @@ export class Admission<P> {
     )
   }
 
-  private refuse(job: { ref: string; payload: P }, committed: Promise<boolean>): Promise<void> {
-    const notify = this.deps.recordRefusal?.(job, true)
-    return committed.then(ok => {
+  private refuse(
+    job: { ref: string; payload: P },
+    committed: Promise<boolean>,
+  ): { done: Promise<void>; refusal: RefusalRow | undefined } {
+    const refused = this.deps.recordRefusal?.(job, true)
+    const done = committed.then(ok => {
       if (!ok) return
-      if (notify) return notify()
+      if (refused) return refused.notify()
       if (this.deps.onRefused) return this.deps.onRefused(job.payload)
       const logger = this.deps.logger ?? createLogger()
       logger.warn({ jobRef: job.ref }, 'queued job refused at capacity')
     })
-  }
-
-  private positionOf(seq: number): number {
-    return (
-      this.deps.db.prepare('SELECT COUNT(*) AS n FROM queued_jobs WHERE seq <= ?').get(seq) as {
-        n: number
-      }
-    ).n
+    return { done, refusal: refused?.row }
   }
 
   private launch(
@@ -288,7 +296,7 @@ export class Admission<P> {
       if (finished) return
       finished = true
       release()
-      if ((!claim || (await claim.committed)) && !this.retry) this.drain()
+      if ((!claim || (await claim.committed)) && !this.retry) await this.drain()
     }
     const start = async () => this.deps.start({ ...job, finish }, claim !== undefined, claim)
     return start().finally(finish)

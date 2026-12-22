@@ -277,7 +277,7 @@ it('r9-19 cancels a skill stopped during cold discovery before any session opens
       await lookup.promise
       return { runnable: [refine], errors: [] }
     },
-    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+    admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
   const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
   await say(pipeline, thread, '<@U_BOT> stop')
@@ -315,7 +315,7 @@ it.each(['discovery', 'open'])(
         if (phase === 'discovery') await hold()
         return { runnable: [refine], errors: [] }
       },
-      admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+      admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
     }
     publisher.publishInThread = () => reply.promise
     const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
@@ -339,7 +339,7 @@ it('r11-30 keeps a cancelled skill silent when its stream ends without a termina
   const thread = '330.2'
   pipeline.commands = {
     skills: { runnable: [refine], errors: [] },
-    admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+    admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
   // Stop is accepted but the job never emits a terminal event: the stream just ends.
   const stopped = Promise.withResolvers<void>()
@@ -384,7 +384,7 @@ it.each([false, true])(
     const thread = '330.1'
     pipeline.commands = {
       skills: { runnable: [refine], errors: [] },
-      admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
+      admission: await testAdmission(publisher, new SandboxSkillExecutor(provider)),
     }
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -421,7 +421,7 @@ it('r8-10 checks every job block before dispatch and preserves queued inputs', a
   const executor = new FakeSkillExecutor()
   pipeline.commands = {
     skills: { runnable: [refine], errors: [] },
-    admission: testAdmission(publisher, executor),
+    admission: await testAdmission(publisher, executor),
   }
   const thread = '310.1'
   await start(producer, thread)
