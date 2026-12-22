@@ -13,9 +13,8 @@ import {
   fakeProviderProxies,
   InMemoryFakeSandboxProvider,
 } from '@learnn/execution/test-utils'
-import { openDb } from '@learnn/shared'
+import { openDb, type ConversationPublisher } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
-import type { SlackPublisher } from '@learnn/slack'
 import {
   handleSkillCommand,
   SandboxSkillExecutor,
@@ -70,7 +69,7 @@ it.each(['position', 'started', 'result'])(
     const slack = new RecordingPublisher()
     const ack = Promise.withResolvers<void>()
     const finish = Promise.withResolvers<void>()
-    const publisher: SlackPublisher = {
+    const publisher: ConversationPublisher = {
       async publishInThread(reply) {
         const phase = reply.text.includes('position')
           ? 'position'
@@ -402,7 +401,7 @@ it('r1-3 hands off B then C even while Slack holds the first start notice', asyn
   const deps = waiting('B', 'C')
   const slack = new RecordingPublisher()
   const ack = Promise.withResolvers<void>()
-  const publisher: SlackPublisher = {
+  const publisher: ConversationPublisher = {
     async publishInThread(reply) {
       if (reply.threadTs === 'B' && reply.text.includes('started')) await ack.promise
       await slack.publishInThread(reply)
@@ -467,7 +466,7 @@ it.each(['capacity', 'eligibility'])(
     const deps = waiting('A', 'B', 'C')
     const slack = new RecordingPublisher()
     let offline = true
-    const publisher: SlackPublisher = {
+    const publisher: ConversationPublisher = {
       async publishInThread(reply) {
         if (offline) throw new Error('Slack unavailable')
         await slack.publishInThread(reply)

@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os'
 import { testAdmission } from '../test-utils/test-admission.js'
 import { join } from 'node:path'
 import { describe, it, expect, onTestFinished } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { createLogger, openDb } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -22,7 +27,6 @@ import {
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
 import { InputDeliveryUnknownError, type RunCapability } from '@learnn/execution'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
@@ -95,13 +99,13 @@ function setup(execution: InMemoryRunCapabilityStore = new InMemoryRunCapability
   provider: SpyProvider
   jobs: MapJobStore
   execution: InMemoryRunCapabilityStore
-  publisher: FakeSlackPublisher
+  publisher: FakeConversationPublisher
   producer: ProducerDeps
   pipeline: StopDeps
 } {
   const provider = new SpyProvider()
   const jobs = new MapJobStore()
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const producer: ProducerDeps = { provider, progress: new NullSink(), logger, jobs, execution }
   const pipeline: StopDeps = {
     config: makeTestConfig(),
@@ -122,7 +126,7 @@ let seq = 0
 const say = (pipeline: StopDeps, threadTs: string, text: string) =>
   handleMention(
     pipeline,
-    makeMentionEvent({
+    makeChannelMessage({
       userId: 'U_ALICE',
       threadTs,
       // Slack ts is unique per message: deliveries are keyed by it.
@@ -154,7 +158,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const jobId = await start(producer, '301.1')
     const runId = jobs.get('301.1')?.activeRunId ?? ''
 
-    await say(pipeline, '301.1', '<@U_BOT> stop')
+    await say(pipeline, '301.1', 'stop')
 
     expect(provider.stopped).toEqual([jobId])
     expect((await provider.result(jobId)).status).toBe('stopped')
@@ -167,8 +171,8 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const { jobs, publisher, producer, pipeline } = setup()
     await start(producer, '302.1')
     expect(jobs.get('302.1')?.status).toBe('open')
-    await say(pipeline, '302.1', '<@U_BOT> stop')
-    await say(pipeline, '302.1', '<@U_BOT> resume')
+    await say(pipeline, '302.1', 'stop')
+    await say(pipeline, '302.1', 'resume')
 
     expect(jobs.get('302.1')?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
@@ -177,11 +181,11 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
   it('stop after resume blocks the idle job without stopping the old provider job again', async () => {
     const { provider, jobs, publisher, producer, pipeline } = setup()
     const jobId = await start(producer, '308.1')
-    await say(pipeline, '308.1', '<@U_BOT> stop')
-    await say(pipeline, '308.1', '<@U_BOT> resume')
+    await say(pipeline, '308.1', 'stop')
+    await say(pipeline, '308.1', 'resume')
     expect(jobs.get('308.1')).toMatchObject({ jobId, activeRunId: null, blocks: [] })
 
-    await say(pipeline, '308.1', '<@U_BOT> stop')
+    await say(pipeline, '308.1', 'stop')
 
     expect(provider.stopped).toEqual([jobId])
     expect(jobs.get('308.1')?.blocks).toContain('manual_stop')
@@ -193,7 +197,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     await start(producer, '303.1')
     expect(jobs.get('303.1')?.status).toBe('open')
 
-    await say(pipeline, '303.1', '<@U_BOT> stop')
+    await say(pipeline, '303.1', 'stop')
 
     expect(provider.stopped).toEqual([])
     expect(jobs.get('303.1')?.blocks).not.toContain('manual_stop')
@@ -207,7 +211,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
       throw new Error('capability verification failed')
     }
 
-    await say(pipeline, '309.1', '<@U_BOT> stop')
+    await say(pipeline, '309.1', 'stop')
 
     expect(provider.stopped).toEqual([])
     expect(jobs.get('309.1')?.blocks).not.toContain('manual_stop')
@@ -221,7 +225,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const otherRun = jobs.get('304.2')?.activeRunId ?? ''
     expect(otherRun).not.toBe('')
 
-    await say(pipeline, '304.1', '<@U_BOT> stop')
+    await say(pipeline, '304.1', 'stop')
 
     expect(provider.stopped).not.toContain(otherJob)
     expect(await execution.isCapabilityValid(otherRun)).toBe(true)
@@ -236,14 +240,14 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     await outcome.conversation.done
 
     expect(['done', 'closed']).toContain(jobs.get('307.1')?.status)
-    await say(pipeline, '307.1', '<@U_BOT> stop')
+    await say(pipeline, '307.1', 'stop')
     expect(provider.stopped).toEqual([])
     expect(publisher.replies.at(-1)?.text).toBe(presentJobClosed())
   })
 
   it('r0-1-c1: control — `stop` in a thread with no started job replies job-closed, stops nothing', async () => {
     const { provider, publisher, pipeline } = setup()
-    await say(pipeline, '305.1', '<@U_BOT> stop')
+    await say(pipeline, '305.1', 'stop')
 
     expect(provider.stopped).toEqual([])
     expect(publisher.replies.at(-1)?.text).toBe(presentJobClosed())
@@ -278,8 +282,8 @@ it('r9-19 cancels a skill stopped during cold discovery before any session opens
     },
     admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
   }
-  const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
-  await say(pipeline, thread, '<@U_BOT> stop')
+  const run = say(pipeline, thread, 'run refine: story 28')
+  await say(pipeline, thread, 'stop')
   lookup.resolve()
   await new Promise(resolve => setImmediate(resolve))
   const id = jobs.get(thread)?.jobId
@@ -288,7 +292,7 @@ it('r9-19 cancels a skill stopped during cold discovery before any session opens
   expect(provider.startedChannels).toEqual([])
   expect(jobs.get(thread)).toMatchObject({ blocks: ['manual_stop'], activeRunId: null })
   expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'resume')
   expect(jobs.get(thread)?.blocks).toEqual([])
 })
 
@@ -317,9 +321,9 @@ it.each(['discovery', 'open'])(
       admission: testAdmission(publisher, new SandboxSkillExecutor(provider)),
     }
     publisher.publishInThread = () => reply.promise
-    const run = say(pipeline, thread, '<@U_BOT> run refine: story 28')
+    const run = say(pipeline, thread, 'run refine: story 28')
     await entered.promise
-    const resume = say(pipeline, thread, '<@U_BOT> resume')
+    const resume = say(pipeline, thread, 'resume')
     release.resolve()
     await new Promise(resolve => setImmediate(resolve))
     reply.resolve()
@@ -364,10 +368,10 @@ it('r11-30 keeps a cancelled skill silent when its stream ends without a termina
     await send(id, text)
     delivered.resolve()
   }
-  const interrupted = say(pipeline, thread, '<@U_BOT> run refine: cancelled')
+  const interrupted = say(pipeline, thread, 'run refine: cancelled')
   await entered.promise
-  await say(pipeline, thread, '<@U_BOT> stop')
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'stop')
+  await say(pipeline, thread, 'resume')
   release.resolve()
   await interrupted
   expect(publisher.replies.map(reply => reply.text)).toEqual([
@@ -397,11 +401,11 @@ it.each([false, true])(
       await send(id, text)
       sent.resolve(id)
     }
-    const interrupted = say(pipeline, thread, '<@U_BOT> run refine: cancelled')
+    const interrupted = say(pipeline, thread, 'run refine: cancelled')
     await entered.promise
-    await say(pipeline, thread, '<@U_BOT> stop')
-    await say(pipeline, thread, '<@U_BOT> resume')
-    const next = replace && say(pipeline, thread, '<@U_BOT> run refine: replacement')
+    await say(pipeline, thread, 'stop')
+    await say(pipeline, thread, 'resume')
+    const next = replace && say(pipeline, thread, 'run refine: replacement')
     if (replace) await sent.promise
     release.resolve()
     await interrupted
@@ -424,23 +428,23 @@ it('r8-10 checks every job block before dispatch and preserves queued inputs', a
   }
   const thread = '310.1'
   await start(producer, thread)
-  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, 'stop')
   const stopped = jobs.get(thread)!
-  const run = () => say(pipeline, thread, '<@U_BOT> run refine: story 28')
+  const run = () => say(pipeline, thread, 'run refine: story 28')
   await run()
   expect(executor.invocations).toHaveLength(0)
   expect(publisher.replies.at(-1)?.text).toMatch(/blocked/i)
 
   for (const block of ['budget', 'policy', 'question', 'uncertain_operation'] as const) {
     jobs.set(thread, { ...stopped, blocks: ['manual_stop', block], queuedInputs: ['keep'] })
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'resume')
     await run()
     expect(executor.invocations).toHaveLength(0)
     expect(jobs.get(thread)).toMatchObject({ blocks: [block], queuedInputs: ['keep'] })
   }
 
   jobs.set(thread, stopped)
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'resume')
   await run()
   expect(executor.invocations).toHaveLength(1)
 })
@@ -458,7 +462,7 @@ async function delayedStop() {
     await release.promise
     await close(id)
   }
-  const stop = () => say(pipeline, thread, '<@U_BOT> stop')
+  const stop = () => say(pipeline, thread, 'stop')
   const stopping = stop()
   await entered.promise
   return { ...ctx, thread, jobId, stop, stopping, release: release.resolve }
@@ -482,10 +486,10 @@ describe('r8-11 serializes thread transitions', () => {
       }
       const opening = start(producer, thread)
       if (phase === 'active') await opening
-      const stopping = say(pipeline, thread, '<@U_BOT> stop')
+      const stopping = say(pipeline, thread, 'stop')
       await entered.promise
-      const resuming = say(pipeline, thread, '<@U_BOT> resume')
-      const other = say(pipeline, '329.2', '<@U_BOT> stop')
+      const resuming = say(pipeline, thread, 'resume')
+      const other = say(pipeline, '329.2', 'stop')
       await new Promise(resolve => setImmediate(resolve))
       const replacement = await start(producer, thread)
       const independent = publisher.replies.some(reply => reply.threadTs === '329.2')
@@ -518,9 +522,9 @@ describe('r8-11 serializes thread transitions', () => {
       entered.resolve()
       return reply.promise
     }
-    const resume = say(pipeline, thread, '<@U_BOT> resume')
+    const resume = say(pipeline, thread, 'resume')
     await entered.promise
-    const stop = say(pipeline, thread, '<@U_BOT> stop')
+    const stop = say(pipeline, thread, 'stop')
     await new Promise(resolve => setImmediate(resolve))
     const valid = await execution.isCapabilityValid(runId)
     await provider.complete(conversation.jobId)
@@ -549,7 +553,7 @@ describe('r8-11 serializes thread transitions', () => {
       await release.promise
       await revoke(id)
     }
-    const stop = say(pipeline, thread, '<@U_BOT> stop')
+    const stop = say(pipeline, thread, 'stop')
     await entered.promise
     await provider.complete(conversation.jobId)
     await new Promise(resolve => setImmediate(resolve))
@@ -562,7 +566,7 @@ describe('r8-11 serializes thread transitions', () => {
   it('closes once for overlapping stops, then applies resume in order', async () => {
     const { pipeline, jobs, provider, thread, jobId, stop, stopping, release } = await delayedStop()
     const again = stop()
-    const resume = say(pipeline, thread, '<@U_BOT> resume')
+    const resume = say(pipeline, thread, 'resume')
     await new Promise(resolve => setImmediate(resolve))
     release()
     await Promise.all([stopping, again, resume])
@@ -632,8 +636,8 @@ it.each(['stop', 'failed close', 'queue failure'])(
     const thread = '327.1'
     const first = await start(deps, thread)
     pending.append(first, 'keep')
-    await say(pipeline, thread, '<@U_BOT> stop')
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'stop')
+    await say(pipeline, thread, 'resume')
     const opened = Promise.withResolvers<string>()
     const release = Promise.withResolvers<void>()
     const open = provider.startJob.bind(provider)
@@ -651,7 +655,7 @@ it.each(['stop', 'failed close', 'queue failure'])(
         throw new Error('offline')
       }
     }
-    if (scenario !== 'queue failure') await say(pipeline, thread, '<@U_BOT> stop')
+    if (scenario !== 'queue failure') await say(pipeline, thread, 'stop')
     writer.exec('BEGIN IMMEDIATE')
     release.resolve()
     await reopening
@@ -661,15 +665,15 @@ it.each(['stop', 'failed close', 'queue failure'])(
     expect(await execution.isCapabilityValid(`run-${second}`)).toBe(false)
     if (scenario === 'failed close') {
       expect(jobs.get(thread)?.stopPending).toBe(true)
-      await say(pipeline, thread, '<@U_BOT> resume')
+      await say(pipeline, thread, 'resume')
       expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
       provider.stop = close
-      await say(pipeline, thread, '<@U_BOT> stop')
+      await say(pipeline, thread, 'stop')
     }
     await expect(provider.sendInput(second, 'late')).rejects.toThrow('not running')
     if (scenario !== 'queue failure') {
       expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
-      await say(pipeline, thread, '<@U_BOT> resume')
+      await say(pipeline, thread, 'resume')
     }
     const third = await start(deps, thread)
     await provider.complete(third)
@@ -694,8 +698,8 @@ it.each([false, true])(
     const thread = '332.1'
     const first = await start(deps, thread)
     pending.append(first, 'keep')
-    await say(pipeline, thread, '<@U_BOT> stop')
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'stop')
+    await say(pipeline, thread, 'resume')
     const opened = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const open = provider.startJob.bind(provider)
@@ -729,11 +733,11 @@ it('r10-25 retries only deletion when SQLite was locked after provider acceptanc
   const first = await openSandboxConversation(deps, request, targetFor(thread))
   if (!first.ok) throw new Error('open failed')
   const { conversation } = first
-  await say({ ...pipeline, pending }, thread, '<@U_BOT> one')
-  await say({ ...pipeline, pending }, thread, '<@U_BOT> two')
-  await say(pipeline, thread, '<@U_BOT> stop')
+  await say({ ...pipeline, pending }, thread, 'one')
+  await say({ ...pipeline, pending }, thread, 'two')
+  await say(pipeline, thread, 'stop')
   await conversation.done
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'resume')
 
   const accepted = Promise.withResolvers<string>()
   const release = Promise.withResolvers<void>()
@@ -746,8 +750,8 @@ it('r10-25 retries only deletion when SQLite was locked after provider acceptanc
   }
   const interrupted = conversation.send('interrupted')
   const second = await accepted.promise
-  await say(pipeline, thread, '<@U_BOT> stop')
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'stop')
+  await say(pipeline, thread, 'resume')
   writer.exec('BEGIN IMMEDIATE')
   release.resolve()
   await interrupted
@@ -771,10 +775,10 @@ it('r10-25 never replays an input whose acceptance was lost with the response', 
   const first = await openSandboxConversation(deps, request, targetFor(thread))
   if (!first.ok) throw new Error('open failed')
   const { conversation } = first
-  await say({ ...pipeline, pending }, thread, '<@U_BOT> one')
-  await say(pipeline, thread, '<@U_BOT> stop')
+  await say({ ...pipeline, pending }, thread, 'one')
+  await say(pipeline, thread, 'stop')
   await conversation.done
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'resume')
 
   const accepted = Promise.withResolvers<string>()
   const send = provider.sendInput.bind(provider)
@@ -786,8 +790,8 @@ it('r10-25 never replays an input whose acceptance was lost with the response', 
   }
   expect((await conversation.send('next')).ok).toBe(false)
   const second = await accepted.promise
-  await say(pipeline, thread, '<@U_BOT> stop')
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'stop')
+  await say(pipeline, thread, 'resume')
 
   const third = await start(deps, thread)
   await provider.complete(third)
@@ -805,10 +809,10 @@ it('r10-25 does not resend an accepted input after a restart lost the reservatio
   const first = await openSandboxConversation(deps, request, targetFor(thread))
   if (!first.ok) throw new Error('open failed')
   const { conversation } = first
-  await say({ ...pipeline, pending }, thread, '<@U_BOT> one')
-  await say(pipeline, thread, '<@U_BOT> stop')
+  await say({ ...pipeline, pending }, thread, 'one')
+  await say(pipeline, thread, 'stop')
   await conversation.done
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'resume')
 
   const send = provider.sendInput.bind(provider)
   let second = ''
@@ -823,8 +827,8 @@ it('r10-25 does not resend an accepted input after a restart lost the reservatio
 
   // A restarted process has the durable queue but no in-memory reservation.
   const restarted = { ...producer, pending: reopen() }
-  await say(pipeline, thread, '<@U_BOT> stop')
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'stop')
+  await say(pipeline, thread, 'resume')
   const third = await start(restarted, thread)
   await provider.complete(third)
   expect((await provider.result(second)).output).toBe('echo: one')
@@ -837,10 +841,10 @@ it('r10-25 preserves distinct identical queued inputs when the first acknowledge
   const opened = await openSandboxConversation(producer, request, targetFor(thread))
   if (!opened.ok) throw new Error('open failed')
   const { conversation } = opened
-  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, 'stop')
   await conversation.done
   jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['same', 'same'] })
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'resume')
   const entered = Promise.withResolvers<string>()
   const release = Promise.withResolvers<void>()
   const send = provider.sendInput.bind(provider)
@@ -852,8 +856,8 @@ it('r10-25 preserves distinct identical queued inputs when the first acknowledge
   }
   const interrupted = conversation.send('interrupted')
   const old = await entered.promise
-  await say(pipeline, thread, '<@U_BOT> stop')
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'stop')
+  await say(pipeline, thread, 'resume')
   const next = openSandboxConversation(producer, request, targetFor(thread))
   await new Promise(resolve => setImmediate(resolve))
   release.resolve()
@@ -873,7 +877,7 @@ it('r11-31 announces the first active follow-up while idle input drains on resum
   const pending = new SqlitePendingInputs(openTestDb())
   const thread = '331.1'
   const deps = { ...producer, pending }
-  const post = (text: string) => say({ ...pipeline, pending }, thread, `<@U_BOT> ${text}`)
+  const post = (text: string) => say({ ...pipeline, pending }, thread, `${text}`)
   const notices = () => publisher.replies.filter(reply => reply.text === presentInputQueued())
   await start(deps, thread)
   await post('stop')
@@ -922,15 +926,15 @@ it('r10-27 counts each input once while its queue notice is in flight', async ()
   const notice = Promise.withResolvers<void>()
   const publish = publisher.publishInThread.bind(publisher)
   publisher.publishInThread = () => notice.promise
-  const queued = say(deps, thread, '<@U_BOT> first')
+  const queued = say(deps, thread, 'first')
   publisher.publishInThread = publish
-  await say(deps, thread, '<@U_BOT> second')
-  await say(deps, thread, '<@U_BOT> status')
+  await say(deps, thread, 'second')
+  await say(deps, thread, 'status')
   const during = publisher.replies.at(-1)?.text
   notice.resolve()
   await queued
-  await say(deps, thread, '<@U_BOT> stop')
-  await say(deps, thread, '<@U_BOT> status')
+  await say(deps, thread, 'stop')
+  await say(deps, thread, 'status')
   expect(during).toContain('Pending inputs: 4')
   expect(publisher.replies.at(-1)?.text).toContain('Pending inputs: 4')
   expect(pending.listPending(jobId)).toEqual(['legacy'])
@@ -942,10 +946,10 @@ it('r9-23 only clears inputs accepted by the provider', async () => {
   const opened = await openSandboxConversation(producer, request, targetFor(thread))
   if (!opened.ok) throw new Error('open failed')
   const { conversation } = opened
-  await say(pipeline, thread, '<@U_BOT> stop')
+  await say(pipeline, thread, 'stop')
   await conversation.done
   jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['accepted', 'retry', 'later'] })
-  await say(pipeline, thread, '<@U_BOT> resume')
+  await say(pipeline, thread, 'resume')
   const send = provider.sendInput.bind(provider)
   provider.sendInput = async (id, text) => {
     if (text === 'retry') throw new Error('offline')
@@ -976,15 +980,15 @@ it('r9-23 drains the previous session queue on reopen and keeps later messages f
   pending.append(previous, 'two')
   pending.append('another job', 'other')
   const restart = async () => {
-    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, 'stop')
     await conversation.done
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'resume')
   }
   await restart()
   const send = provider.sendInput.bind(provider)
   provider.sendInput = async (id, text) => {
     await send(id, text)
-    if (text === 'one') await say({ ...pipeline, pending }, thread, '<@U_BOT> later')
+    if (text === 'one') await say({ ...pipeline, pending }, thread, 'later')
   }
   expect((await conversation.send('three')).ok).toBe(true)
   const current = conversation.jobId
@@ -1016,8 +1020,8 @@ describe('r8-13 sends input after resume', () => {
       return reply.promise
     }
     const opening = openSandboxConversation(producer, request, targetFor(thread))
-    const before = say(pipeline, thread, `<@U_BOT> ${first}`)
-    const after = say(pipeline, thread, `<@U_BOT> ${last}`)
+    const before = say(pipeline, thread, `${first}`)
+    const after = say(pipeline, thread, `${last}`)
     pending.reject(new Error('open rejected'))
     await new Promise(resolve => setImmediate(resolve))
     reply.resolve()
@@ -1044,14 +1048,14 @@ describe('r8-13 sends input after resume', () => {
     const opened = await openSandboxConversation(producer, request, targetFor(thread))
     if (!opened.ok) throw new Error('open failed')
     const { conversation } = opened
-    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, 'stop')
     await conversation.done
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'resume')
     const original = provider.startJob
     const reopening = Promise.withResolvers<{ jobId: string }>()
     provider.startJob = () => reopening.promise
     const sending = conversation.send('restart')
-    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, 'stop')
     reopening.reject(new Error('open failed'))
     expect((await sending).ok).toBe(false)
     provider.startJob = original
@@ -1060,7 +1064,7 @@ describe('r8-13 sends input after resume', () => {
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
     expect((await conversation.send('too soon')).ok).toBe(false)
     expect(provider.startedChannels).toHaveLength(1)
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'resume')
     expect((await conversation.send('retry')).ok).toBe(true)
     await provider.complete(conversation.jobId)
     await conversation.done
@@ -1074,10 +1078,10 @@ describe('r8-13 sends input after resume', () => {
     const { conversation } = opened
     const oldJob = conversation.jobId
     const oldRun = jobs.get(thread)!.activeRunId!
-    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, 'stop')
     await conversation.done
     expect((await conversation.send('still blocked')).ok).toBe(false)
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'resume')
     expect(provider.startedChannels).toHaveLength(1)
 
     expect(await conversation.send('new work')).toEqual({ ok: true })
@@ -1088,7 +1092,7 @@ describe('r8-13 sends input after resume', () => {
     expect(await execution.isCapabilityValid(fresh.activeRunId!)).toBe(true)
     expect(await conversation.send('follow up')).toEqual({ ok: true })
     expect(provider.startedChannels).toHaveLength(2)
-    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, 'stop')
     await conversation.done
     expect(provider.stopped).toEqual([oldJob, fresh.jobId])
     expect((await provider.result(fresh.jobId!)).output).toBe('echo: new work\necho: follow up')
@@ -1102,9 +1106,9 @@ describe('r8-13 sends input after resume', () => {
     if (!opened.ok) throw new Error('open failed')
     const { conversation } = opened
     jobs.set(thread, { ...jobs.get(thread)!, blocks: ['budget'] })
-    await say(pipeline, thread, '<@U_BOT> stop')
+    await say(pipeline, thread, 'stop')
     await conversation.done
-    await say(pipeline, thread, '<@U_BOT> resume')
+    await say(pipeline, thread, 'resume')
     expect((await conversation.send('blocked')).ok).toBe(false)
     expect(provider.startedChannels).toHaveLength(1)
     jobs.set(thread, { ...jobs.get(thread)!, blocks: [] })
@@ -1133,6 +1137,6 @@ it('r8-14 refuses input when the run no longer has a valid capability', async ()
   if (!opened.ok) throw new Error('open failed')
   await execution.revokeCapability(jobs.get('316.1')!.activeRunId!)
   expect((await opened.conversation.send('late')).ok).toBe(false)
-  await say(pipeline, '316.1', '<@U_BOT> stop')
+  await say(pipeline, '316.1', 'stop')
   await opened.conversation.done
 })

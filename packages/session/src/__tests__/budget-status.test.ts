@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention } from '../pipeline.js'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
@@ -17,7 +21,7 @@ describe('status shows budget (AC4)', () => {
     setLimit(db, 'run', 2_000_000)
     budget.record({ runId: 'r', jobId: 'j', model: 'm', inputTokens: 1_500_000, outputTokens: 0 })
     budget.check({ runId: 'r', jobId: 'j', model: 'm', promptTokens: 600_000, maxOutputTokens: 0 })
-    const publisher = new FakeSlackPublisher()
+    const publisher = new FakeConversationPublisher()
     await handleMention(
       {
         config: makeTestConfig(),
@@ -29,7 +33,7 @@ describe('status shows budget (AC4)', () => {
         logger: createLogger('silent'),
         budget: () => budgetStatus(db, { runId: 'r', jobId: 'j', now }),
       },
-      makeMentionEvent({ ts: '1.1', text: '<@U_BOT> status' }),
+      makeChannelMessage({ ts: '1.1', text: 'status' }),
     )
     const text = publisher.replies[0]?.text ?? ''
     expect(text).toContain('run $1.50 / $2.00')

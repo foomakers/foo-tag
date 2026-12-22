@@ -75,7 +75,7 @@ async function say(text: string, advanceMs: number, userId = 'U1'): Promise<void
     channelId: 'C1',
     eventId: `Ev${n}`,
     userId,
-    text: `<@U_BOT> ${text}`,
+    text: `${text}`,
     ts: `1700000000.00${n}00`,
   })
   await vi.advanceTimersByTimeAsync(advanceMs)
@@ -163,7 +163,7 @@ it('r1-1 restores before new mentions and shares all four slots with them', asyn
       channelId: 'C1',
       userId: 'U1',
       eventId: input,
-      text: `<@U_BOT> run refine: ${input}`,
+      text: `run refine: ${input}`,
       ts: input,
     }),
   )
@@ -271,7 +271,7 @@ it('credits a replay once in its original thread, excluding a queued mixed reque
     teamId: 'T1',
     channelId: 'C1',
     userId: 'U1',
-    text: '<@U_BOT> list open issues',
+    text: 'list open issues',
     ts: '1700000000.1',
     threadTs: 'root',
   })

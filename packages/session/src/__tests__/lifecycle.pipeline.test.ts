@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -16,7 +21,6 @@ import {
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
 import type { StartJobRequest } from '@learnn/execution'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import {
   handleMention,
   type JobStore,
@@ -73,7 +77,7 @@ function setup(
 ) {
   const provider = new Provider()
   const jobs = new Jobs()
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const execution = new InMemoryRunCapabilityStore()
   const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
   const log = provider.log
@@ -109,14 +113,11 @@ function setup(
   if (opts.sandbox === false) delete deps.sandbox
   let seq = 0
   const say = (text: string, ts: string, userId = 'U_ALICE') =>
-    handleMention(
-      deps,
-      makeMentionEvent({ userId, ts, eventId: `El-${++seq}`, text: `<@U_BOT> ${text}` }),
-    )
+    handleMention(deps, makeChannelMessage({ userId, ts, eventId: `El-${++seq}`, text: `${text}` }))
   return { provider, jobs, publisher, anthropic, confirms, log, say, execution }
 }
 
-const last = (p: FakeSlackPublisher) => p.replies.at(-1)?.text
+const last = (p: FakeConversationPublisher) => p.replies.at(-1)?.text
 
 describe('lifecycle commands through handleMention', () => {
   it('redo: stop, then verified save, then a new run with the text; triage is bypassed', async () => {

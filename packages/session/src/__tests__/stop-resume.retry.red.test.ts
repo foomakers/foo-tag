@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -14,7 +19,6 @@ import {
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
 import type { StartJobRequest } from '@learnn/execution'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type JobStore, type MentionPipelineDeps } from '../pipeline.js'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
@@ -78,7 +82,7 @@ function setup() {
   const provider = new GatedProvider()
   const jobs = new MapJobStore()
   const execution = new InMemoryRunCapabilityStore()
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const sink = new RecordingSink()
   const producer: SandboxConversationDeps = {
     provider,
@@ -107,7 +111,7 @@ let seq = 0
 const say = (pipeline: MentionPipelineDeps, threadTs: string, text: string) =>
   handleMention(
     pipeline,
-    makeMentionEvent({ userId: 'U_ALICE', ts: threadTs, eventId: `Esu-${++seq}`, text }),
+    makeChannelMessage({ userId: 'U_ALICE', ts: threadTs, eventId: `Esu-${++seq}`, text }),
   )
 
 /**
@@ -125,13 +129,13 @@ async function stopDuringStartupThenRetry(opts: { retryHealthy: boolean; thread:
   provider.hold()
   const opening = openSandboxConversation(producer, request, targetFor(opts.thread))
   await tick()
-  await say(pipeline, opts.thread, '<@U_BOT> stop')
+  await say(pipeline, opts.thread, 'stop')
   provider.release()
   const outcome = await opening
   if (!outcome.ok) throw new Error('expected an open conversation')
   provider.failStop = !opts.retryHealthy
   const callsBefore = provider.stopped.length
-  await say(pipeline, opts.thread, '<@U_BOT> stop')
+  await say(pipeline, opts.thread, 'stop')
   const promised = promisesRetry([
     ...sink.texts,
     ...publisher.replies.slice(0, -1).map(reply => reply.text),
@@ -166,11 +170,11 @@ describe('a startup-path stop failure is retryable or never promises a retry (fi
     provider.hold()
     const opening = openSandboxConversation(producer, request, targetFor('952.1'))
     await tick()
-    await say(pipeline, '952.1', '<@U_BOT> stop')
+    await say(pipeline, '952.1', 'stop')
     provider.release()
     const outcome = await opening
     if (!outcome.ok) throw new Error('expected an open conversation')
-    await say(pipeline, '952.1', '<@U_BOT> stop')
+    await say(pipeline, '952.1', 'stop')
 
     expect(provider.stopped).toEqual([outcome.conversation.jobId])
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())

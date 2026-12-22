@@ -58,7 +58,7 @@ export function presentAttachmentsIgnored(): string {
 export function presentSkillUnavailable(skill: string): string {
   return `Skill \`${escapeMrkdwn(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
-/** Escape Slack mrkdwn control characters in untrusted text. */
+/** Escape chat-markup control characters in untrusted text. */
 const escapeMrkdwn = (t: string): string =>
   t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -79,7 +79,7 @@ export interface UncertainOperationView {
   readonly keyed: boolean
 }
 
-/** Operator-readable uncertain-operations block, shared by the Slack message and `agent status`. */
+/** Operator-readable uncertain-operations block, shared by the channel message and `agent status`. */
 export function presentUncertainOperations(ops: readonly UncertainOperationView[]): string {
   if (ops.length === 0) return 'No uncertain operations.'
   return [

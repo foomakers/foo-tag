@@ -44,12 +44,12 @@ describe('ingestThreadMessage', () => {
 
   it('AC-5: a // note is not queued as input', async () => {
     const { deps, pending, notices } = setup()
-    expect(await ingestThreadMessage(deps, { ...msg, text: '<@U_BOT> // fyi' })).toBe('ignored')
+    expect(await ingestThreadMessage(deps, { ...msg, text: '// fyi' })).toBe('ignored')
     expect(pending.listPending('J1')).toEqual([])
     expect(notices).toEqual([])
   })
 
-  it.each(['status', 'stop', 'resume', 'skills', 'run triage: x', '<@U_BOT> stop'])(
+  it.each(['status', 'stop', 'resume', 'skills', 'run triage: x', 'stop'])(
     'control command %j is not queued as model input',
     async text => {
       const { deps, pending } = setup()

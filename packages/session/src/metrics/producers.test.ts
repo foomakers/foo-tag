@@ -2,8 +2,12 @@ import { expect, it } from 'vitest'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
-import { makeMentionEvent, FakeSlackPublisher } from '@learnn/slack/test-utils'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { handleMention } from '../pipeline.js'
 import { openSandboxConversation } from '../sandbox-conversation.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
@@ -15,7 +19,7 @@ it('counts posted answers, excluding deferrals, failures, retries and notes', as
   const db = openTestDb()
   const activity = new PilotActivity(db)
   const timings = new SessionTimings(db, () => 2000)
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const deps = {
     config: makeTestConfig(),
     allowlist: { isAllowed: () => true },
@@ -35,7 +39,7 @@ it('counts posted answers, excluding deferrals, failures, retries and notes', as
           failAnswer,
         }),
       },
-      makeMentionEvent({ text: '<@U_BOT> ' + text, eventId: id, ts: '1.000' }),
+      makeChannelMessage({ text: '' + text, eventId: id, ts: '1.000' }),
       async () => {},
     )
   }
@@ -119,7 +123,7 @@ it.each([
   const db = openTestDb()
   const activity = new PilotActivity(db)
   const inputs = new SqliteInputStore(db)
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const deps = {
     config: makeTestConfig(),
     allowlist: { isAllowed: () => true },
@@ -134,7 +138,7 @@ it.each([
     }),
   }
   db.exec(ddl)
-  const event = makeMentionEvent({ text: '<@U_BOT> hello' })
+  const event = makeChannelMessage({ text: 'hello' })
   await handleMention(deps, event)
   await handleMention(deps, event)
   expect(publisher.replies.map(r => r.text)).toEqual(['yes'])

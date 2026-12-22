@@ -428,7 +428,7 @@ describe('AnthropicManagedAgentsSdk — pinned beta boundary (ADR-004)', () => {
     'http-receipt binds tool results to the call and session (error=%s)',
     async isError => {
       const { sdk, calls } = transport(() => jsonResponse({}))
-      const text = isError ? 'Slack publication failed.' : 'posted'
+      const text = isError ? 'Channel publication failed.' : 'posted'
       await sdk.sendToolResult(sessionId, 'call/7', text, isError)
       expect(calls).toHaveLength(1)
       wire(calls[0], 'POST', sessionPath + '/events')

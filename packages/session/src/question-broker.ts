@@ -4,18 +4,18 @@ import {
   presentUnauthorizedCommand,
 } from '@learnn/collaboration'
 import type { Question, RaiseQuestion, SqliteQuestions } from '@learnn/collaboration'
-import type { QuestionPublisher, ReceiveActionDeps, SlackBlockAction } from '@learnn/slack'
+import { type AnswerHandler, type ChannelAnswer, type QuestionPublisher } from '@learnn/shared'
 
 type Outcome = ReturnType<SqliteQuestions['answer']>
 
 export interface QuestionBrokerDeps {
   questions: SqliteQuestions
   publisher: QuestionPublisher
-  /** Slack ids of the channel's admins, read live. */
+  /** ids of the channel's admins, read live. */
   admins: (channelId: string) => string[]
   /** Delivers the chosen option to the job/run that raised the question. Synchronous and durable. */
   handBack: (question: Question) => void
-  /** Live permission recheck on click (e.g. command allowlist), by Slack user id; false refuses. */
+  /** Live permission recheck on click (e.g. command allowlist), by user id; false refuses. */
   permit?: (question: Question, actorId: string) => boolean
   now?: () => number
   /** How long a raised question stays answerable. */
@@ -34,7 +34,7 @@ function refusalNotice(asked: Question | undefined, kind: keyof typeof NOTICES):
 }
 
 /** Session side of a question: a run or the coordinator raises it and gets the chosen option back. */
-export class QuestionBroker implements ReceiveActionDeps<Outcome> {
+export class QuestionBroker implements AnswerHandler<Outcome> {
   constructor(private readonly deps: QuestionBrokerDeps) {}
 
   async raise(input: Omit<RaiseQuestion, 'expiresAt'>): Promise<Question> {
@@ -52,7 +52,7 @@ export class QuestionBroker implements ReceiveActionDeps<Outcome> {
   }
 
   /** Persist-before-ack: authorize, close or record, and hand the answer back. */
-  resolve = (action: SlackBlockAction): Outcome => {
+  resolve = (action: ChannelAnswer): Outcome => {
     const { questions, admins, handBack, permit } = this.deps
     const asked = questions.find(action.questionId)
     if (asked && permit && !permit(asked, action.userId)) return { kind: 'refused' }
@@ -65,7 +65,7 @@ export class QuestionBroker implements ReceiveActionDeps<Outcome> {
     return outcome
   }
 
-  respond = async (action: SlackBlockAction, outcome: Outcome): Promise<void> => {
+  respond = async (action: ChannelAnswer, outcome: Outcome): Promise<void> => {
     const { publisher, questions } = this.deps
     if (outcome.kind === 'closed') {
       const { messageTs = action.messageTs, prompt, chosenOption } = outcome.question

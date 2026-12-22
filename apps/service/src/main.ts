@@ -6,6 +6,11 @@ import {
   type AppConfig,
   type Db,
   type Logger,
+  type ChannelChange,
+  type ChannelMessage,
+  type ConversationPublisher,
+  type QuestionPublisher,
+  replyThreadTs,
 } from '@learnn/shared'
 import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
@@ -32,16 +37,6 @@ import {
   type ConnectorNotice,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
-import {
-  createSlackApp,
-  type QuestionPublisher,
-  SqliteRawEventStore,
-  type SlackMessageChange,
-  type SlackMessageEvent,
-  type SlackTransportDeps,
-  replyThreadTs,
-  type SlackPublisher,
-} from '@learnn/slack'
 import {
   checkoutSkills,
   ManagedAgentsSandboxProvider,
@@ -79,6 +74,7 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
+import { type SlackTransportDeps, SqliteRawEventStore, createSlackApp } from '@learnn/slack'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -174,16 +170,16 @@ function threadHooks(
     runs: ThreadRuns
     inputs: SqliteInputStore
   },
-  publisher: () => SlackPublisher,
+  publisher: () => ConversationPublisher,
 ) {
   const { config, allowlist, inputs, pending, runs } = deps
   return {
-    processChange: (change: SlackMessageChange) =>
+    processChange: (change: ChannelChange) =>
       handleMessageChange(
         { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
         change,
       ),
-    isActiveThread: ({ teamId, channelId, threadTs, userId }: SlackMessageEvent) =>
+    isActiveThread: ({ teamId, channelId, threadTs, userId }: ChannelMessage) =>
       threadTs !== undefined &&
       (runs.activeJobId(channelId, threadTs, teamId) !== undefined ||
         inputs.hasAddressed({ teamId, channelId, threadTs, authorId: userId })),
@@ -199,7 +195,7 @@ function slackHooks(
     ReturnType<typeof wireJobControl>,
     'pending' | 'jobs' | 'commandAllowlist' | 'provider'
   >,
-  publisher: () => QuestionPublisher & SlackPublisher,
+  publisher: () => QuestionPublisher & ConversationPublisher,
 ) {
   const { pending } = jobControl
   return {
@@ -239,7 +235,10 @@ function questionBroker(
     commandAllowlist,
     provider,
   }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist' | 'provider'>,
-  { publisher, logger }: { publisher: () => QuestionPublisher & SlackPublisher; logger: Logger },
+  {
+    publisher,
+    logger,
+  }: { publisher: () => QuestionPublisher & ConversationPublisher; logger: Logger },
 ) {
   const close = closeClick({
     save: archivingSave(db, provider, objectStoreFromEnv()),
@@ -275,7 +274,7 @@ function jobWiring(
   config: AppConfig,
   logger: Logger,
   stores: { db: Db; trackers: ReturnType<typeof trackerRouting> },
-  publisher: () => SlackPublisher & QuestionPublisher,
+  publisher: () => ConversationPublisher & QuestionPublisher,
 ) {
   const { sandbox: shared, ...jobControl } = wireJobControl(config, logger, stores, publisher)
   return { sandbox: sandboxFor(stores.db, logger, shared), jobControl }
@@ -283,7 +282,7 @@ function jobWiring(
 
 function coordinatorFor(db: Db, { apiKey, model }: AppConfig['anthropic']) {
   const budget = createBudget({ db })
-  return (event: SlackMessageEvent, threadTs: string) => {
+  return (event: ChannelMessage, threadTs: string) => {
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
     return {
@@ -303,7 +302,7 @@ function runScope(
   sandbox: ReturnType<typeof sandboxFor>,
   progress: () => SandboxDeps['progress'],
 ) {
-  return (event: SlackMessageEvent) => {
+  return (event: ChannelMessage) => {
     const { checkBudget, ...client } = coordinator(event, replyThreadTs(event))
     return { ...client, sandbox: sandbox({ checkBudget, progress: progress() }) }
   }
@@ -353,8 +352,8 @@ function backlogFor(
     refs: Refs
     trackerOf: (repo: RepoRef) => string
   },
-  event: SlackMessageEvent,
-  publisher: SlackPublisher,
+  event: ChannelMessage,
+  publisher: ConversationPublisher,
 ) {
   const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
   const target = { publisher, thread }
@@ -370,7 +369,7 @@ function backlogFor(
   }
 }
 
-const memoryProposals = (db: Db, publisher: SlackPublisher) =>
+const memoryProposals = (db: Db, publisher: ConversationPublisher) =>
   new MemoryProposals(publisher, renderMemoryProposal, new SqlitePublishLedger(db))
 
 function checkedProvider(
@@ -404,7 +403,7 @@ const withTeam = (route: RefinementRoute, team?: string): RefinementRoute =>
 function publishSkillVia(
   load: () => ReturnType<typeof checkoutSkills>,
   publish: ReturnType<typeof skillPublication>,
-  publisher: () => SlackPublisher,
+  publisher: () => ConversationPublisher,
   trackers: ReturnType<typeof trackerRouting>,
 ) {
   return async (
@@ -463,7 +462,7 @@ function bindingRuntime(
   { channelId, repo }: AppConfig['channels'][number],
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
-      publisher: () => SlackPublisher
+      publisher: () => ConversationPublisher
     },
 ): SkillRuntime {
   const { provider, logger, db, trackers, publisher } = o
@@ -499,7 +498,7 @@ function wireJobControl(
   config: AppConfig,
   logger: Logger,
   { db, trackers }: { db: Db; trackers: ReturnType<typeof trackerRouting> },
-  publisher: () => SlackPublisher & QuestionPublisher,
+  publisher: () => ConversationPublisher & QuestionPublisher,
 ) {
   const checkouts = checkoutsFor(config)
   const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.load() ?? null)

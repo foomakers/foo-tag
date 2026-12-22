@@ -1,6 +1,11 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
@@ -10,7 +15,6 @@ import {
   type ConnectorNotice,
 } from '@learnn/connectors'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { postStatus, makeConnectorNotifier, startConnectorRecovery } from '../skills/dispatch.js'
 import { RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
@@ -84,7 +88,7 @@ function pipelineDeps(withCommands: boolean) {
   const { state, queue } = stores()
   state.markUnavailable('github', 'revoked')
   queue.enqueue('github', 'a')
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const deps: MentionPipelineDeps & {
     connectors: { state: ConnectorStateStore; queue: WorkQueue }
   } = {
@@ -106,7 +110,7 @@ function pipelineDeps(withCommands: boolean) {
 describe('agent status mention carries the connector line (r0-3, T-7)', () => {
   it('r1-g4-w3: production-shaped mention pipeline (no commands) with connectors', async () => {
     const { deps, publisher } = pipelineDeps(false)
-    await handleMention(deps, makeMentionEvent({ ts: '910.1', text: '<@U_BOT> status' }))
+    await handleMention(deps, makeChannelMessage({ ts: '910.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
     const text = publisher.replies[0]?.text ?? ''
     expect(text).toContain('Connector `github`')
@@ -116,7 +120,7 @@ describe('agent status mention carries the connector line (r0-3, T-7)', () => {
 
   it('r1-g4-w4: mention pipeline with commands wired and connectors', async () => {
     const { deps, publisher } = pipelineDeps(true)
-    await handleMention(deps, makeMentionEvent({ ts: '911.1', text: '<@U_BOT> status' }))
+    await handleMention(deps, makeChannelMessage({ ts: '911.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Connector `github`')
     expect(publisher.replies[0]?.text).toContain('skills blocked')

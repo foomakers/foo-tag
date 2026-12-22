@@ -46,7 +46,7 @@ describe('composeNextRunInput (AC-3)', () => {
   it('protects stored commands for callers without a bot ID', () => {
     const pending = store()
     for (const text of ['run refine: unique-arg', 'status', 'skills', '// private']) {
-      pending.append('J1', `<@U_BOT> ${text}`)
+      pending.append('J1', `${text}`)
     }
     pending.append('J1', 'ask <@U_OTHER> for details')
     expect(composeNextRunInput({ pending }, 'J1')).toEqual(['ask <@U_OTHER> for details'])
@@ -68,7 +68,7 @@ describe('composeNextRunInput (AC-3)', () => {
       const origin = inputs.register({ ...key, eventId: `E${i}`, text: 'original' })
       if (!origin.isNew) throw new Error('expected a new input')
       pending.append('J1', 'original', origin)
-      inputs.edit(key, `<@${botUserId}> ${text}`)
+      inputs.edit(key, text)
     }
     pending.append('J1', '<@U_OTHER> status')
     db.close()
@@ -83,7 +83,7 @@ describe('composeNextRunInput (AC-3)', () => {
       limit: 10,
       deliveredOnly: true,
     })
-    expect(delivered.map(input => input.text)).toEqual(['<@U_CUSTOM> question'])
+    expect(delivered.map(input => input.text)).toEqual(['question'])
     reopened.close()
   })
 

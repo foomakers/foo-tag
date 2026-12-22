@@ -29,9 +29,9 @@ import {
   type AppConfig,
   type Db,
   type Logger,
+  type ConversationPublisher,
 } from '@learnn/shared'
 import { managedAgentsSdk } from './sandbox.js'
-import type { SlackPublisher } from '@learnn/slack'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 
 export interface SkillRuntime {
@@ -186,7 +186,7 @@ export async function startCommands(
   deps: {
     config: AppConfig
     db: Db
-    publisher: SlackPublisher
+    publisher: ConversationPublisher
     logger: Logger
     tracker?: RunTracker
     allowlist?: Pick<AllowlistStore, 'isAllowed'>

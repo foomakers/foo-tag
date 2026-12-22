@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { makeMentionEvent } from '@learnn/slack/test-utils'
 import { presentStopConfirmed, presentUnauthorizedCommand } from '@learnn/collaboration'
 import type { MentionPipelineDeps, JobState } from '@learnn/session'
-import type { SlackMessageEvent } from '@learnn/slack'
+import { type ChannelMessage } from '@learnn/shared'
+import { makeChannelMessage } from '@learnn/shared/test-utils'
 
 /**
  * Finding r0-1 (Critical), repair of r2-g1 attempt 1 (rejection v2-1).
@@ -44,10 +44,10 @@ const h = vi.hoisted(() => {
     replies,
     callThrough: false,
     dispatchRef: {
-      current: undefined as ((event: SlackMessageEvent) => Promise<void>) | undefined,
+      current: undefined as ((event: ChannelMessage) => Promise<void>) | undefined,
     },
     realHandleMention: undefined as
-      | ((deps: MentionPipelineDeps, event: SlackMessageEvent) => Promise<void>)
+      | ((deps: MentionPipelineDeps, event: ChannelMessage) => Promise<void>)
       | undefined,
     publisher: {
       publishInThread: async (reply: {
@@ -98,7 +98,7 @@ vi.mock('@learnn/session', async importOriginal => {
   return {
     ...actual,
     RealAnthropicClient: StubAnthropicClient,
-    handleMention: async (deps: MentionPipelineDeps, event: SlackMessageEvent): Promise<void> => {
+    handleMention: async (deps: MentionPipelineDeps, event: ChannelMessage): Promise<void> => {
       h.calls.push(deps)
       if (h.callThrough && h.realHandleMention) await h.realHandleMention(deps, event)
     },
@@ -109,7 +109,7 @@ vi.mock('@learnn/slack', async importOriginal => {
   const actual = await importOriginal<typeof import('@learnn/slack')>()
   return {
     ...actual,
-    createSlackApp: (deps: { process: (event: SlackMessageEvent) => Promise<void> }) => {
+    createSlackApp: (deps: { process: (event: ChannelMessage) => Promise<void> }) => {
       h.dispatchRef.current = deps.process
       return { app: { start: async () => undefined }, publisher: h.publisher }
     },
@@ -124,8 +124,8 @@ function openJob(): JobState {
 
 /** Boot main(), capture its registered dispatch and the deps it composes. */
 async function bootAndCapture(
-  captureEvent: SlackMessageEvent,
-): Promise<{ dispatch: (event: SlackMessageEvent) => Promise<void>; deps: MentionPipelineDeps }> {
+  captureEvent: ChannelMessage,
+): Promise<{ dispatch: (event: ChannelMessage) => Promise<void>; deps: MentionPipelineDeps }> {
   const { main } = await import('../main.js')
   await main()
   const dispatch = h.dispatchRef.current
@@ -146,7 +146,7 @@ describe('production composition root wires the stop/resume kill-switch (finding
 
   it('r0-1-w1: main() hands handleMention composed deps carrying execution, jobs and the config allowlist', async () => {
     const { deps } = await bootAndCapture(
-      makeMentionEvent({ eventId: 'Ev-w1', ts: '100.1', text: '<@U_BOT> hello' }),
+      makeChannelMessage({ eventId: 'Ev-w1', ts: '100.1', text: 'hello' }),
     )
 
     // RED against main.ts:30 — the inline literal omits all three; this is the
@@ -158,7 +158,7 @@ describe('production composition root wires the stop/resume kill-switch (finding
 
   it("r0-1-w2: an allowlisted `stop` through main()'s registered dispatch revokes the active run and blocks the job", async () => {
     const { dispatch, deps } = await bootAndCapture(
-      makeMentionEvent({ eventId: 'Ev-w2-cap', ts: 'cap.2', text: '<@U_BOT> hello' }),
+      makeChannelMessage({ eventId: 'Ev-w2-cap', ts: 'cap.2', text: 'hello' }),
     )
 
     const { execution, jobs } = deps
@@ -171,7 +171,12 @@ describe('production composition root wires the stop/resume kill-switch (finding
     h.callThrough = true
 
     await dispatch(
-      makeMentionEvent({ userId: 'U_ALICE', eventId: 'Ev-w2', ts: '111.1', text: '<@U_BOT> stop' }),
+      makeChannelMessage({
+        userId: 'U_ALICE',
+        eventId: 'Ev-w2',
+        ts: '111.1',
+        text: 'stop',
+      }),
     )
 
     expect(revokeSpy).toHaveBeenCalledWith('run-1')
@@ -183,7 +188,7 @@ describe('production composition root wires the stop/resume kill-switch (finding
 
   it("r0-1-w3: an unauthorized `stop` through main()'s registered dispatch is refused — no revoke, no state change", async () => {
     const { dispatch, deps } = await bootAndCapture(
-      makeMentionEvent({ eventId: 'Ev-w3-cap', ts: 'cap.3', text: '<@U_BOT> hello' }),
+      makeChannelMessage({ eventId: 'Ev-w3-cap', ts: 'cap.3', text: 'hello' }),
     )
 
     const { execution, jobs } = deps
@@ -197,11 +202,11 @@ describe('production composition root wires the stop/resume kill-switch (finding
     h.callThrough = true
 
     await dispatch(
-      makeMentionEvent({
+      makeChannelMessage({
         userId: 'U_MALLORY',
         eventId: 'Ev-w3',
         ts: '113.1',
-        text: '<@U_BOT> stop',
+        text: 'stop',
       }),
     )
 

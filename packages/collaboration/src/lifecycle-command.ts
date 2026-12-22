@@ -1,6 +1,6 @@
 /**
  * Deterministic `redo`/`close`/`reopen` job-lifecycle commands. Parsed by code,
- * never the model, and authorized downstream by Slack user ID — parsing only.
+ * never the model, and authorized downstream by user ID — parsing only.
  */
 
 export type LifecycleCommand =
