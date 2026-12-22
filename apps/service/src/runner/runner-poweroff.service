@@ -1,0 +1,6 @@
+[Unit]
+Description=Power off after a runner failure
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl poweroff

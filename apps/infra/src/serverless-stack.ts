@@ -7,6 +7,7 @@ import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs'
 import * as sources from 'aws-cdk-lib/aws-lambda-event-sources'
 import * as sqs from 'aws-cdk-lib/aws-sqs'
 import type { Construct } from 'constructs'
+import { createRunner, grantWorker, readRunnerConfig } from './runner.js'
 
 /** SSM SecureString holding the service env as a JSON object; created by the operator (ADR-007). */
 export const ENV_PARAMETER = '/learnn-tag/serverless/env'
@@ -112,12 +113,25 @@ export class ServerlessStack extends Stack {
       reservedConcurrentExecutions: INGRESS_CONCURRENCY,
       environment: { ...environment, QUEUE_URL: queue.queueUrl },
     })
+    const runner = createRunner(this, {
+      scope: this,
+      config: readRunnerConfig(this.node),
+      table,
+      tableActions: WORKER_TABLE_ACTIONS,
+      envParameterArn: parameter,
+      envParameter: ENV_PARAMETER,
+    })
     const worker = createFunction(this, 'Worker', {
       entry: handlerEntry('worker'),
       memorySize: 1024,
       timeout: WORKER_TIMEOUT,
-      environment,
+      environment: {
+        ...environment,
+        RUNNER_QUEUE_URL: runner.queue.queueUrl,
+        RUNNER_INSTANCE_ID: runner.instance.instanceId,
+      },
     })
+    grantWorker(runner, worker)
     grantAccess(ingress, INGRESS_TABLE_ACTIONS, table, parameter)
     grantAccess(worker, WORKER_TABLE_ACTIONS, table, parameter)
     queue.grantSendMessages(ingress)

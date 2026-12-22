@@ -37,7 +37,7 @@ describe('ServerlessStack', () => {
   })
 
   it('queues on a FIFO queue with a FIFO DLQ after 3 receives', () => {
-    template.resourceCountIs('AWS::SQS::Queue', 2)
+    template.resourceCountIs('AWS::SQS::Queue', 4)
     template.hasResourceProperties('AWS::SQS::Queue', {
       FifoQueue: true,
       RedrivePolicy: { maxReceiveCount: 3, deadLetterTargetArn: Match.anyValue() },
@@ -127,6 +127,76 @@ describe('ServerlessStack', () => {
       /Ingress/.test(id),
     )
     expect(flat(ingress?.[1])).not.toContain('dynamodb:DeleteItem')
+  })
+})
+
+describe('docker-pi runner (ADR-012)', () => {
+  const template = synth()
+  const instanceId = () => Object.keys(template.findResources('AWS::EC2::Instance'))[0]
+
+  it('is one Graviton instance with IMDSv2, stop-on-shutdown and no inbound rule', () => {
+    template.resourceCountIs('AWS::EC2::Instance', 1)
+    template.hasResourceProperties('AWS::EC2::Instance', {
+      InstanceType: 't4g.medium',
+      InstanceInitiatedShutdownBehavior: 'stop',
+      BlockDeviceMappings: [Match.objectLike({ Ebs: Match.objectLike({ Encrypted: true }) })],
+    })
+    template.hasResourceProperties('AWS::EC2::LaunchTemplate', {})
+    const [group] = Object.values(template.findResources('AWS::EC2::SecurityGroup'))
+    expect(group?.Properties.SecurityGroupIngress).toBeUndefined()
+    template.resourceCountIs('AWS::EC2::SecurityGroupIngress', 0)
+  })
+
+  it('hands requests over a standard queue with a DLQ', () => {
+    template.hasResourceProperties('AWS::SQS::Queue', {
+      FifoQueue: Match.absent(),
+      ReceiveMessageWaitTimeSeconds: 20,
+      RedrivePolicy: { maxReceiveCount: 3, deadLetterTargetArn: Match.anyValue() },
+    })
+  })
+
+  it('lets the worker start only the runner and send only to its queue', () => {
+    const worker = statements(template).filter(s => flat(s.Action).includes('ec2:StartInstances'))
+    expect(worker).toHaveLength(1)
+    expect(flat(worker[0]?.Resource)).toContain(instanceId())
+    expect(flat(worker[0]?.Action)).not.toContain('ec2:StopInstances')
+    const envs = Object.values(template.findResources('AWS::Lambda::Function')).map(f =>
+      flat(f.Properties.Environment?.Variables ?? {}),
+    )
+    expect(envs.filter(e => e.includes('RUNNER_INSTANCE_ID'))).toHaveLength(1)
+    expect(envs.filter(e => e.includes('RUNNER_QUEUE_URL'))).toHaveLength(1)
+  })
+
+  it('gives the runner role the table, its queue and the parameters, no wildcard', () => {
+    const role = Object.entries(template.findResources('AWS::IAM::Policy')).find(([id]) =>
+      /RunnerRole/.test(id),
+    )
+    const text = flat(role?.[1])
+    for (const action of [
+      'sqs:ReceiveMessage',
+      'sqs:DeleteMessage',
+      'dynamodb:Query',
+      'ssm:GetParameter',
+    ])
+      expect(text).toContain(action)
+    expect(text).not.toContain('sqs:SendMessage')
+    expect(text).not.toContain('ec2:')
+  })
+
+  it('keeps secrets out of user data and passes the idle window', () => {
+    const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
+    const data = flat(instance?.Properties.UserData)
+    expect(data).toContain('IDLE_STOP_MINUTES=5')
+    expect(data).toContain('SANDBOX_PROVIDER=docker-pi')
+    for (const word of ['xoxb-', 'sk-ant', 'ANTHROPIC_API_KEY', 'SLACK_BOT_TOKEN'])
+      expect(data).not.toContain(word)
+  })
+
+  it('reads idleStopMinutes from context', () => {
+    const t = synth({ idleStopMinutes: 2 })
+    expect(flat(Object.values(t.findResources('AWS::EC2::Instance'))[0])).toContain(
+      'IDLE_STOP_MINUTES=2',
+    )
   })
 })
 
