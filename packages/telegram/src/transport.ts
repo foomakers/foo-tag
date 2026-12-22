@@ -36,7 +36,6 @@ class LongPoller implements Poller {
   private stopped = true
   private abort: AbortController | undefined
   private running: Promise<void> = Promise.resolve()
-  private readonly chats = new Map<number, Promise<void>>()
   private readonly backoff: { minMs: number; maxMs: number }
 
   constructor(private readonly deps: PollerDeps) {
@@ -82,26 +81,12 @@ class LongPoller implements Poller {
   }
 
   /**
-   * Never awaited by the fetch loop: `process()` resolves only when a skill run ends, and
-   * the callback answering that run's question must be read meanwhile. Messages of one chat
-   * run in order; callbacks and edits run at once.
+   * Never awaited by the fetch loop, and no per-chat queue: `process()` resolves only when a
+   * skill run ends, and replies, `stop` and button answers must get through meanwhile. The core
+   * serializes per thread.
    */
-  private dispatch(update: TgUpdate): void {
-    const chat = update.message?.chat.id
-    const run =
-      chat === undefined
-        ? this.handleOne(update)
-        : (this.chats.get(chat) ?? Promise.resolve()).then(() => this.handleOne(update))
-    if (chat !== undefined) {
-      const tail = run.finally(() => {
-        if (this.chats.get(chat) === tail) this.chats.delete(chat)
-      })
-      this.chats.set(chat, tail)
-    }
-  }
-
   private handleAll(updates: TgUpdate[]): void {
-    for (const update of updates) if (!this.stopped) this.dispatch(update)
+    for (const update of updates) if (!this.stopped) void this.handleOne(update)
   }
 
   private fetchBatch(): Promise<TgUpdate[]> {

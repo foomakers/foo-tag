@@ -137,24 +137,21 @@ describe('long-polling transport', () => {
     await t.poller.stop()
   })
 
-  it('serializes messages of one chat and runs other chats concurrently (F1)', async () => {
-    const order: string[] = []
-    let release: () => void = () => {}
+  it('does not delay a later message of the same chat behind a running job (F4)', async () => {
+    let release!: () => void
     const gate = new Promise<void>(resolve => (release = resolve))
     const t = setup(async u => {
-      order.push(`start:${u.update_id}`)
       if (u.update_id === 1) await gate
     })
-    const other = (id: number): TgUpdate => ({
-      update_id: id,
-      message: { message_id: id, chat: { id: -200 }, text: 'x' },
+    t.fake.enqueue(msg(1))
+    t.fake.enqueue({
+      update_id: 2,
+      message: { message_id: 2, chat: { id: -100 }, text: 'stop' },
     })
-    for (const u of [msg(1), msg(2), other(3)]) t.fake.enqueue(u)
     void t.poller.start()
-    await vi.waitFor(() => expect(t.handled).toEqual([3]))
-    expect(order).toEqual(['start:1', 'start:3'])
+    await vi.waitFor(() => expect(t.handled).toEqual([2]))
     release()
-    await vi.waitFor(() => expect(t.handled).toEqual([3, 1, 2]))
+    await vi.waitFor(() => expect(t.handled).toEqual([2, 1]))
     await t.poller.stop()
   })
 
