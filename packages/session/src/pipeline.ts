@@ -615,12 +615,13 @@ async function registerMention(
   return route(gated)
 }
 
-/** An unauthorized control or queued reply is refused only when it mentions the bot. */
+/** An unauthorized control or queued reply is refused only when addressed to the bot. */
 function refuseCommand(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
   threadTs: string,
 ): Promise<void> | undefined {
+  if (event.addressed === false) return
   return publishRefusal(deps.publisher, {
     channelId: event.channelId,
     threadTs,
@@ -634,6 +635,7 @@ async function refuseUnauthorized(
   event: ChannelMessage,
   threadTs: string,
 ): Promise<void> {
+  if (!event.retryRefusal && event.addressed === false) return
   await publishRefusal(deps.publisher, {
     channelId: event.channelId,
     threadTs,

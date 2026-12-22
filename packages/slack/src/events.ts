@@ -1,5 +1,5 @@
 import type { ChannelChange, ChannelMessage } from '@learnn/shared'
-import { stripMention } from './mention.js'
+import { isActionableMention, stripMention } from './mention.js'
 
 /** A Slack message/mention event normalized to the fields this service needs. */
 export interface SlackMessageEvent {
@@ -58,6 +58,7 @@ export function toChannelMessage(event: SlackMessageEvent, botUserId: string): C
     ts: event.ts,
     ...(event.threadTs !== undefined ? { threadTs: event.threadTs } : {}),
     ...(event.hasAttachments !== undefined ? { hasAttachments: event.hasAttachments } : {}),
+    addressed: isActionableMention(event, botUserId),
     ...(event.retryRefusal !== undefined ? { retryRefusal: event.retryRefusal } : {}),
   }
 }

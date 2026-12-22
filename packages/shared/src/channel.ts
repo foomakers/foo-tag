@@ -30,6 +30,8 @@ export interface ChannelMessage {
   threadTs?: string
   /** Set when the message carries files; they are never downloaded or read. */
   hasAttachments?: boolean
+  /** Set by the adapter: false for a plain thread reply not addressed to the bot (never refused publicly). */
+  addressed?: boolean
   /** Set by the adapter only. The original denial is final, even after a grant. */
   retryRefusal?: true
 }
