@@ -13,8 +13,8 @@ import {
   type InputStore,
   type StoragePorts,
 } from '@learnn/shared'
-import { openDb, sqlitePorts, type Db } from '@learnn/storage-sqlite'
-import { dirname } from 'node:path'
+import type { Db } from '@learnn/storage-sqlite'
+import { selectStorage } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
@@ -634,13 +634,14 @@ async function bootCommands(
 }
 
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
-async function pipelineParts(config: AppConfig, db: Db, logger: Logger, chat: Chat) {
-  const ports = sqlitePorts(db)
+async function pipelineParts(config: AppConfig, db: Db | undefined, logger: Logger, chat: Chat) {
+  const picked = selectStorage(process.env, config.dbPath, db)
+  const { ports, dataDir } = picked instanceof Promise ? await picked : picked
   const coordinator = coordinatorFor(ports.session, config.anthropic)
   const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
   const trackers = trackerRouting(ports, () => chat.publisher)
-  const stores = { ports, trackers, dataDir: dirname(db.name) }
+  const stores = { ports, trackers, dataDir }
   const wiring = jobWiring(config, logger, stores, () => chat.publisher)
   const { runtimeFor, ...jobControl } = wiring.jobControl
   const strictApi = strictBacklog(config)
@@ -668,7 +669,7 @@ async function pipelineParts(config: AppConfig, db: Db, logger: Logger, chat: Ch
  */
 export async function main(
   config: AppConfig = loadConfig(process.env, declaredTrackerOf(process.cwd())),
-  db: Db = openDb(config.dbPath),
+  db?: Db,
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ): Promise<void> {
   const logger = createLogger()

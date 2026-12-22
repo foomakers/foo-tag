@@ -1,0 +1,66 @@
+import type {
+  CollaborationReads,
+  CollaborationStore,
+  PublishLedger,
+  ThreadKey,
+} from '@learnn/shared'
+import type { Table } from './client.js'
+import { DynamoAllowlistStore } from './collab-allowlist.js'
+import { DynamoInputStore } from './collab-inputs.js'
+import { DynamoPendingInputs } from './collab-pending.js'
+import { DynamoQuestions } from './collab-questions.js'
+import { P } from './keys.js'
+
+/** Authors of a thread across registered and queued inputs; more than one ⇒ collaborative. */
+async function participants(t: Table, thread: ThreadKey): Promise<Set<string>> {
+  const authors = new Set<string>()
+  for (const i of await t.query(P.inputs))
+    if (
+      i['teamId'] === thread.teamId &&
+      i['channelId'] === thread.channelId &&
+      i['threadTs'] === thread.threadTs &&
+      i['authorId']
+    )
+      authors.add(i['authorId'] as string)
+  const prefix = `${thread.teamId}#${thread.channelId}#${thread.threadTs}#`
+  for (const p of await t.query(P.participants, prefix)) authors.add(p.sk.slice(prefix.length))
+  return authors
+}
+
+export class DynamoPublishLedger implements PublishLedger {
+  constructor(private readonly t: Table) {}
+
+  has = async (runId: string): Promise<boolean> =>
+    (await this.t.get(P.published, runId)) !== undefined
+
+  async record(runId: string, refinement?: ThreadKey): Promise<void> {
+    const isNew = await this.t.put({ pk: P.published, sk: runId }, 'attribute_not_exists(pk)')
+    if (!isNew || !refinement) return
+    try {
+      if ((await participants(this.t, refinement)).size > 1)
+        await this.t.put({
+          pk: P.collaborative,
+          sk: `${refinement.teamId}#${refinement.channelId}#${refinement.threadTs}`,
+        })
+    } catch {
+      // The publication stands; the measurement is best effort.
+    }
+  }
+}
+
+const reads = (t: Table): CollaborationReads => ({
+  queueDepth: async () => ({
+    available: true,
+    value: (await t.query(P.inputs)).filter(i => i['handled'] === false).length,
+  }),
+  collaborativeRefinements: async () => (await t.query(P.collaborative)).length,
+})
+
+export const collaborationStore = (t: Table): CollaborationStore => ({
+  inputs: new DynamoInputStore(t),
+  pendingInputs: new DynamoPendingInputs(t),
+  allowlist: new DynamoAllowlistStore(t),
+  questions: new DynamoQuestions(t),
+  publishLedger: new DynamoPublishLedger(t),
+  reads: reads(t),
+})

@@ -1,0 +1,57 @@
+/**
+ * Single-table key scheme (ADR-010). One partition per collection (`pk`), one item per
+ * entity (`sk`). Integer ids/`seq` are zero-padded so `sk` order is numeric order.
+ * No GSI: every read is a consistent `Get` or a consistent `Query` on one partition.
+ */
+export const pad = (n: number): string => String(n).padStart(12, '0')
+
+export const unpad = (s: string): number => Number(s)
+
+/** Collection partitions. */
+export const P = {
+  ops: 'OPS',
+  audit: (id: number): string => `AUDIT#${pad(id)}`,
+  keys: 'OPKEYS',
+  manifests: 'MANIFESTS',
+  rawEvents: 'RAWEVENTS',
+  refusals: 'REFUSALS',
+  config: 'CONFIG',
+  limits: 'BUDGET_LIMITS',
+  tariffs: 'BUDGET_TARIFFS',
+  ledger: (scope: string): string => `LEDGER#${scope}`,
+  blocks: 'BLOCKS',
+  blockActive: 'BLOCK_ACTIVE',
+  queue: 'QUEUE',
+  starting: 'STARTING',
+  unconfirmed: 'UNCONFIRMED',
+  jobRefusals: 'JOB_REFUSALS',
+  admission: 'ADMISSION',
+  pilotJobs: 'PILOT_JOBS',
+  pilotSkills: 'PILOT_SKILLS',
+  pilotMentions: 'PILOT_MENTIONS',
+  pilotAnswers: 'PILOT_ANSWERS',
+  timings: 'TIMINGS',
+  inputs: 'INPUTS',
+  inputIndex: 'INPUT_INDEX',
+  pending: 'PENDING',
+  pendingTail: 'PENDING_TAIL',
+  deliveries: 'DELIVERIES',
+  participants: 'PARTICIPANTS',
+  allowlist: 'ALLOWLIST',
+  allowSeeds: 'ALLOW_SEEDS',
+  questions: 'QUESTIONS',
+  questionOpen: 'QUESTION_OPEN',
+  answers: (id: number): string => `QANSWERS#${pad(id)}`,
+  published: 'PUBLISHED',
+  collaborative: 'COLLABORATIVE',
+  proxyAudit: 'PROXY_AUDIT',
+  modelAudit: 'MODEL_AUDIT',
+  connState: 'CONN_STATE',
+  connQueue: 'CONN_QUEUE',
+  connRunning: 'CONN_RUNNING',
+  channelTrackers: 'CHANNEL_TRACKERS',
+  tgThreads: 'TG_THREADS',
+  tgUpdates: 'TG_UPDATES',
+  tgState: 'TG_STATE',
+  tgQuestions: 'TG_QUESTIONS',
+} as const

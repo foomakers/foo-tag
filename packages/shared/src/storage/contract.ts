@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { describeConfigContract } from './contract-config.js'
 import { describeCollaborationContract } from './contract-collaboration.js'
 import { describeConnectorsContract } from './contract-connectors.js'
 import { describeExecutionContract } from './contract-execution.js'
@@ -7,6 +8,17 @@ import { describeSessionContract } from './contract-session.js'
 import { describeSlackContract } from './contract-slack.js'
 import { describeTelegramContract } from './contract-telegram.js'
 import type { StorageFactory } from './index.js'
+
+export {
+  describeCollaborationContract,
+  describeConfigContract,
+  describeConnectorsContract,
+  describeExecutionContract,
+  describeIntegrityContract,
+  describeSessionContract,
+  describeSlackContract,
+  describeTelegramContract,
+}
 
 /**
  * Port contract suite. Any adapter reuses it unchanged: pass a factory that
@@ -32,4 +44,5 @@ export function describeStorageContract(factory: StorageFactory): void {
   describeConnectorsContract(factory)
   describeSlackContract(factory)
   describeTelegramContract(factory)
+  describeConfigContract(factory)
 }

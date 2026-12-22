@@ -1,0 +1,261 @@
+import {
+  StorageError,
+  UNAVAILABLE,
+  type AuditEntry,
+  type IntegrityStore,
+  type KeyOperation,
+  type Operation,
+  type OperationRow,
+  type OperationStatus,
+  type RecordedOperation,
+} from '@learnn/shared'
+import type { Item, Table } from './client.js'
+import { P, pad } from './keys.js'
+
+const now = (): string => new Date().toISOString()
+
+const toOperation = (i: Item): Operation => ({
+  id: i['id'] as number,
+  runId: i['runId'] as string,
+  type: i['type'] as string,
+  state: i['status'] as OperationStatus,
+  idempotencyKey: (i['idempotencyKey'] as string | null) ?? null,
+  input: JSON.parse((i['input'] as string | undefined) ?? '{}') as Record<string, unknown>,
+  externalRef: (i['externalRef'] as string | null) ?? null,
+  detail: (i['detail'] as string | null) ?? null,
+  plannedAt: i['plannedAt'] as string,
+})
+
+function operationItem(id: number, row: OperationRow): Item {
+  if (typeof row.runId !== 'string' || typeof row.type !== 'string')
+    throw new StorageError('operation requires string runId and type')
+  return {
+    pk: P.ops,
+    sk: pad(id),
+    id,
+    runId: row.runId,
+    type: row.type,
+    status: row.status,
+    detail: row.detail ?? null,
+    plannedAt: now(),
+  }
+}
+
+/** All operations in id order (one consistent partition query). */
+const allOperations = async (t: Table): Promise<Operation[]> =>
+  (await t.query(P.ops)).map(toOperation)
+
+interface Extras {
+  detail?: string
+  externalRef?: string
+}
+
+async function transition(
+  t: Table,
+  id: number,
+  { from, to }: { from: string; to: string },
+  extras: Extras = {},
+): Promise<boolean> {
+  const sets = ['#st = :to']
+  const values: Record<string, unknown> = { ':to': to, ':from': from }
+  if (extras.detail !== undefined) {
+    sets.push('detail = :d')
+    values[':d'] = extras.detail
+  }
+  if (extras.externalRef !== undefined) {
+    sets.push('externalRef = :x')
+    values[':x'] = extras.externalRef
+  }
+  const done = await t.update(P.ops, pad(id), {
+    expr: `SET ${sets.join(', ')}`,
+    cond: '#st = :from',
+    names: { '#st': 'status' },
+    values,
+  })
+  if (done) return true
+  if (!(await t.get(P.ops, pad(id)))) throw new Error(`operation ${id} not found`)
+  return false
+}
+
+const ledger = (t: Table) => {
+  const record = async (row: OperationRow): Promise<number> => {
+    const id = await t.nextSeq('operations')
+    await t.put(operationItem(id, row))
+    return id
+  }
+  return {
+    recordOperation: record,
+    recordPlanned: async (op: Parameters<IntegrityStore['recordPlanned']>[0]) => {
+      const id = await t.nextSeq('operations')
+      await t.put({
+        pk: P.ops,
+        sk: pad(id),
+        id,
+        runId: op.runId,
+        type: op.type,
+        status: 'planned',
+        idempotencyKey: op.idempotencyKey ?? null,
+        input: JSON.stringify(op.input ?? {}),
+        detail: null,
+        externalRef: null,
+        plannedAt: now(),
+      })
+      return id
+    },
+    getOperation: async (id: number) => {
+      const item = await t.get(P.ops, pad(id))
+      return item && toOperation(item)
+    },
+    transitionOperation: (id: number, move: { from: string; to: string }, extras?: Extras) =>
+      transition(t, id, move, extras),
+    setOperationStatus: async (id: number, status: string, detail?: string) => {
+      await t.update(P.ops, pad(id), {
+        expr: 'SET #st = :s, detail = :d',
+        cond: 'attribute_exists(pk)',
+        names: { '#st': 'status' },
+        values: { ':s': status, ':d': detail ?? null },
+      })
+    },
+  }
+}
+
+const audit = (t: Table) => ({
+  appendAudit: async (a: Parameters<IntegrityStore['appendAudit']>[0]) => {
+    const n = await t.nextSeq('audit')
+    await t.put({
+      pk: P.audit(a.operationId),
+      sk: pad(n),
+      operationId: a.operationId,
+      actor: a.actor,
+      action: a.action,
+      detail: a.detail ?? null,
+      createdAt: now(),
+    })
+  },
+  listAudit: async (operationId: number): Promise<AuditEntry[]> =>
+    (await t.query(P.audit(operationId))).map(i => ({
+      operationId,
+      actor: i['actor'] as string,
+      action: i['action'] as string,
+      detail: (i['detail'] as string | null) ?? null,
+      createdAt: i['createdAt'] as string,
+    })),
+})
+
+const runs = (t: Table) => ({
+  runOperations: async (runId: string) => {
+    const recorded = (await allOperations(t))
+      .filter(o => o.runId === runId)
+      .map((o): RecordedOperation => ({ runId, type: o.type, status: o.state, detail: o.detail }))
+    const startedKeys = (await t.query(P.keys))
+      .filter(k => k['runId'] === runId && k['status'] === 'started')
+      .map(k => k.sk)
+    return { recorded, startedKeys }
+  },
+  inFlightOperationIds: async () =>
+    (await allOperations(t)).filter(o => o.state === 'in_flight').map(o => o.id),
+  uncertainRunIds: async () => [
+    ...new Set((await allOperations(t)).filter(o => o.state === 'uncertain').map(o => o.runId)),
+  ],
+})
+
+async function claim(t: Table, key: string, runId: string) {
+  const fresh = await t.put(
+    { pk: P.keys, sk: key, runId, status: 'started' },
+    'attribute_not_exists(pk)',
+  )
+  if (fresh) return 'claimed' as const
+  const reclaimed = await t.update(P.keys, key, {
+    expr: 'SET #s = :started, runId = :r',
+    cond: '#s = :failed',
+    names: { '#s': 'status' },
+    values: { ':started': 'started', ':r': runId, ':failed': 'failed' },
+  })
+  if (reclaimed) return 'claimed' as const
+  return (await t.get(P.keys, key))?.['status'] === 'done'
+    ? ('already-done' as const)
+    : ('blocked' as const)
+}
+
+async function settle(t: Table, key: string, status: 'done' | 'failed', op: KeyOperation) {
+  const opWrite =
+    op.kind === 'insert'
+      ? ({ put: operationItem(await t.nextSeq('operations'), op.row) } as const)
+      : ({
+          update: { pk: P.ops, sk: pad(op.id) },
+          expr: 'SET #st = :s',
+          cond: 'attribute_exists(pk)',
+          names: { '#st': 'status' },
+          values: { ':s': op.status },
+        } as const)
+  const ok = await t.transact([
+    {
+      update: { pk: P.keys, sk: key },
+      expr: 'SET #s = :s',
+      cond: 'attribute_exists(pk)',
+      names: { '#s': 'status' },
+      values: { ':s': status },
+    },
+    opWrite,
+  ])
+  if (!ok) throw new StorageError(`settleKey ${key}: key or operation missing`)
+}
+
+const keys = (t: Table) => ({
+  claimKey: (key: string, runId: string) => claim(t, key, runId),
+  settleKey: (key: string, status: 'done' | 'failed', op: KeyOperation) =>
+    settle(t, key, status, op),
+  unblockKey: async (key: string) => {
+    await t.update(P.keys, key, {
+      expr: 'SET #s = :failed',
+      cond: '#s = :started',
+      names: { '#s': 'status' },
+      values: { ':failed': 'failed', ':started': 'started' },
+    })
+  },
+})
+
+const manifests = (t: Table) => ({
+  insertManifest: async (runId: string, manifestJson: string, verified: boolean) => {
+    const id = await t.nextSeq('manifests')
+    await t.put({ pk: P.manifests, sk: pad(id), runId, manifestJson, verified })
+    return id
+  },
+  getManifestJson: async (id: number) =>
+    (await t.get(P.manifests, pad(id)))?.['manifestJson'] as string | undefined,
+  markManifestVerified: async (id: number) => {
+    await t.update(P.manifests, pad(id), {
+      expr: 'SET verified = :t',
+      cond: 'attribute_exists(pk)',
+      values: { ':t': true },
+    })
+  },
+  hasVerifiedManifest: async (runId: string) =>
+    (await t.query(P.manifests)).some(m => m['runId'] === runId && m['verified'] === true),
+})
+
+const reads = (t: Table) => ({
+  uncertainCount: async () => ({
+    available: true as const,
+    value: (await allOperations(t)).filter(o => o.state === 'uncertain').length,
+  }),
+  /** Backups are infrastructure (point-in-time recovery), not recorded in the table. */
+  lastBackupAt: async () => UNAVAILABLE,
+  uncertainList: async () => ({
+    available: true as const,
+    value: (await allOperations(t))
+      .filter(o => o.state === 'uncertain')
+      .map(o => ({ id: o.id, type: o.type, keyed: o.idempotencyKey !== null })),
+  }),
+})
+
+/** DynamoDB implementation of the integrity port. */
+export const integrityStore = (t: Table): IntegrityStore =>
+  ({
+    ...ledger(t),
+    ...audit(t),
+    ...runs(t),
+    ...keys(t),
+    ...manifests(t),
+    ...reads(t),
+  }) as IntegrityStore

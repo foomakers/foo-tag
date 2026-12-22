@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro LearnnTag.'
-sourceRevision: 0514522f6450
+sourceRevision: 7850b0d42afb
 ---
 
 | ADR     | Decisione                                                                                                                                                                         |
@@ -15,5 +15,6 @@ sourceRevision: 0514522f6450
 | ADR-007 | **Host AWS con CDK**: `apps/infra`, uno stack EC2 per provider di sandbox, segreti letti da SSM all’avvio. |
 | ADR-008 | **Porte del canale**: il core parla con porte neutre in `packages/shared`; Slack è un adapter collegato in `apps/service`. |
 | ADR-009 | **Porte di storage in `shared`**: repository asincroni, un metodo di porta per operazione atomica, adapter SQLite in `storage-sqlite`. |
+| ADR-010 | **Adapter di storage DynamoDB**: tabella unica `pk`/`sk`, letture consistenti, nessun GSI, AWS SDK v3 solo in `storage-dynamodb`; `STORAGE=dynamodb` lo seleziona. |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

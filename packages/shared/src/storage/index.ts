@@ -1,3 +1,4 @@
+import type { ConfigStore } from './config.js'
 import type { CollaborationStore } from './collaboration.js'
 import type { ConnectorsStore } from './connectors.js'
 import type { ExecutionStore } from './execution.js'
@@ -7,6 +8,7 @@ import type { SlackStore } from './slack.js'
 import type { TelegramStore } from './telegram.js'
 
 export * from './integrity.js'
+export * from './config.js'
 export * from './session.js'
 export * from './collaboration.js'
 export * from './execution.js'
@@ -56,6 +58,7 @@ export interface StoragePorts {
   readonly connectors: ConnectorsStore
   readonly slack: SlackStore
   readonly telegram: TelegramStore
+  readonly config: ConfigStore
 }
 
 /** A live adapter instance: its ports and a way to release it. */
