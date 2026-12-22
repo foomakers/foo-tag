@@ -47,7 +47,7 @@ function isMessageNotFound(err: unknown): boolean {
  */
 export class BoltProgressSink {
   constructor(
-    private readonly app: App,
+    private readonly app: Pick<App, 'client'>,
     private readonly logger?: WarnLogger,
   ) {}
 

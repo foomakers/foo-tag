@@ -37,6 +37,7 @@ This document defines the **validated technology stack decisions** for the proje
 - The database location is configuration: tests open SQLite **in memory** (`:memory:`) with the same schema and migrations as production, so persistence tests run fast without files. No separate mock of the database layer is used.
 - Litestream (latest stable, installed on the host) is adopted for continuous replication to S3-compatible storage; confirmed at gate B.
 - DynamoDB is the second storage adapter ([ADR-010](./adr/adr-010-dynamodb-storage-adapter.md)): `@aws-sdk/client-dynamodb` and `@aws-sdk/lib-dynamodb` v3 (`^3.700.0`), imported only by `packages/storage-dynamodb`. CI runs the contract against `amazon/dynamodb-local`. Selected with `STORAGE=dynamodb`; SQLite stays the default.
+- Serverless transport ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): `@aws-sdk/client-sqs` and `@aws-sdk/client-ssm` v3 (`^3.700.0`) in `apps/service`; `esbuild` (`^0.28.2`) bundles the Lambdas from `apps/infra`; `@types/aws-lambda` (`^8.10.150`).
 
 ## Isolation
 
