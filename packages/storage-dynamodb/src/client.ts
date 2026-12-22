@@ -226,12 +226,20 @@ export class Table {
 
   /** Delete and return the old item (`undefined` when absent): one of N concurrent callers gets it. */
   async take(pk: string, sk: string): Promise<Item | undefined> {
-    const out = await this.run(() =>
-      this.doc.send(
-        new DeleteCommand({ TableName: this.name, Key: { pk, sk }, ReturnValues: 'ALL_OLD' }),
-      ),
-    )
-    return out.Attributes as Item | undefined
+    try {
+      const out = await this.doc.send(
+        new DeleteCommand({
+          TableName: this.name,
+          Key: { pk, sk },
+          ConditionExpression: 'attribute_exists(pk)',
+          ReturnValues: 'ALL_OLD',
+        }),
+      )
+      return out.Attributes as Item | undefined
+    } catch (e) {
+      if (name(e) === 'ConditionalCheckFailedException') return undefined
+      throw mapError(e)
+    }
   }
 
   /** All items of a partition (optionally `sk` prefix), consistent, in `sk` order. */
