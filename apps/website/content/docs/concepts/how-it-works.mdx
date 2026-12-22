@@ -1,11 +1,68 @@
 ---
 title: How it works
-description: Channel per repository, triage, a sandbox per job, repository skills.
+description: Channel adapters, triage, a sandbox per job, repository skills, replaceable storage.
 ---
+
+## System overview
+
+One core, three replaceable edges: the **chat channel** (Slack or Telegram), the **sandbox provider** and the **storage**. The same core runs on a single host or on AWS Lambda.
+
+<Mermaid
+  chart={`flowchart LR
+  team([Team in a bound channel]) --> slack[Slack adapter]
+  team --> telegram[Telegram adapter]
+  slack --> core
+  telegram --> core
+  subgraph service[LearnnTag service]
+    core[Core: triage, jobs, budgets, skills]
+    proxy[Model and credential proxies]
+    core --> proxy
+  end
+  core --> storage[(Storage<br/>SQLite or DynamoDB)]
+  core --> sandbox{Sandbox provider}
+  sandbox --> managed[Claude Managed Agents]
+  sandbox --> docker[Docker + pi]
+  proxy --> trackers[Linear and GitHub]`}
+/>
 
 ## Channel per repository
 
-An operator binds each Slack channel to exactly one GitHub repository. One bot and one service serve many channels; each binding is isolated from the others. The bot name and handle are configuration.
+An operator binds each chat channel to exactly one GitHub repository. One bot and one service serve many channels; each binding is isolated from the others. The bot name and handle are configuration.
+
+## Channel adapters
+
+The core talks to chat through neutral ports (ADR-008), never to Slack directly. Each adapter starts when its configuration is present:
+
+- **Slack**: Socket Mode on a host, or the Events API through a Lambda Function URL in the serverless stack.
+- **Telegram**: long polling, next to Slack or instead of it. Keys: [configuration reference](/docs/operations/configuration).
+
+A conversation is identified by workspace, channel and thread, so the same core logic serves every adapter.
+
+## Message flow
+
+<Mermaid
+  chart={`sequenceDiagram
+  participant U as User
+  participant C as Chat adapter
+  participant K as Core
+  participant S as Storage
+  participant B as Sandbox
+  U->>C: mention or thread reply
+  C->>K: ChannelMessage
+  K->>S: persist the conversation
+  K->>K: triage (coordinator)
+  alt simple question
+    K-->>C: answer
+  else run a skill
+    K->>B: job with a clone at a fixed commit
+    B-->>K: result and output
+    K->>S: record run, budget, log
+    K-->>C: reply in the thread
+  end
+  C-->>U: message`}
+/>
+
+On AWS the first hop is split: the ingress Lambda verifies the Slack signature and queues the event on SQS FIFO, and a worker Lambda runs the core. See [Infrastructure](/docs/operations/infrastructure).
 
 ## Triage
 
@@ -16,7 +73,7 @@ A coordinator reads every mention. Simple questions get an answer without a sand
 Each job gets its own sandbox with a clone of the bound repository at a fixed commit. The agent can read and modify files in its workspace, as it would locally. Two sandbox providers exist behind one interface:
 
 - **Claude Managed Agents** (first): an Anthropic cloud session with the repository mounted.
-- **Docker + pi** (second): one container per job running `pi --mode rpc`, for multi-model use.
+- **Docker + pi** (second): one container per job running `pi --mode rpc`, for multi-model use. In the serverless stack it runs on an on-demand EC2 runner.
 
 ## Repository skills
 
@@ -28,4 +85,9 @@ Linear (issues, comments, labels) and GitHub (issues, comments) are reached thro
 
 ## Durable state
 
-One SQLite database (WAL) holds bindings, jobs, runs, budgets and the operations log. It is replicated continuously to S3-compatible storage; job output and manifests are archived there too.
+Bindings, jobs, runs, budgets and the operations log live behind asynchronous storage ports (ADR-009), selected with `STORAGE`:
+
+- **SQLite** (default): one WAL database, replicated continuously to S3-compatible storage with Litestream.
+- **DynamoDB**: one table with `pk`/`sk` keys and consistent reads (ADR-010). No Litestream; backup age, run counts and budget consumption read as not available.
+
+Job output and manifests are archived to S3-compatible storage in both cases.

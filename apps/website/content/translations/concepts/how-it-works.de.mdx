@@ -1,12 +1,69 @@
 ---
 title: 'So funktioniert es'
-description: 'Ein Kanal pro Repository, Triage, eine Sandbox pro Job, Skills aus dem Repository.'
-sourceRevision: b427fb66662b
+description: 'Kanal-Adapter, Triage, eine Sandbox pro Job, Repository-Skills, austauschbarer Storage.'
+sourceRevision: 57df917771d6
 ---
+
+## Systemüberblick
+
+Ein Kern, drei austauschbare Ränder: der **Chat-Kanal** (Slack oder Telegram), der **Sandbox-Anbieter** und der **Storage**. Derselbe Kern läuft auf einem einzelnen Host oder auf AWS Lambda.
+
+<Mermaid
+  chart={`flowchart LR
+  team([Team in a bound channel]) --> slack[Slack adapter]
+  team --> telegram[Telegram adapter]
+  slack --> core
+  telegram --> core
+  subgraph service[LearnnTag service]
+    core[Core: triage, jobs, budgets, skills]
+    proxy[Model and credential proxies]
+    core --> proxy
+  end
+  core --> storage[(Storage<br/>SQLite or DynamoDB)]
+  core --> sandbox{Sandbox provider}
+  sandbox --> managed[Claude Managed Agents]
+  sandbox --> docker[Docker + pi]
+  proxy --> trackers[Linear and GitHub]`}
+/>
 
 ## Ein Kanal pro Repository
 
 Ein Operator bindet jeden Slack-Kanal an genau ein GitHub-Repository. Ein Bot und ein Dienst bedienen viele Kanäle; jede Anbindung ist von den anderen isoliert. Name und Handle des Bots sind Konfiguration.
+
+## Kanal-Adapter
+
+Der Kern spricht über neutrale Ports (ADR-008) mit dem Chat, nie direkt mit Slack. Jeder Adapter startet, wenn seine Konfiguration vorhanden ist:
+
+- **Slack**: Socket Mode auf einem Host oder die Events API über eine Lambda Function URL im Serverless-Stack.
+- **Telegram**: Long Polling, neben Slack oder anstelle davon. Schlüssel: [Konfigurationsreferenz](/docs/operations/configuration).
+
+Eine Konversation wird durch Workspace, Kanal und Thread identifiziert, sodass dieselbe Kernlogik jeden Adapter bedient.
+
+## Nachrichtenfluss
+
+<Mermaid
+  chart={`sequenceDiagram
+  participant U as User
+  participant C as Chat adapter
+  participant K as Core
+  participant S as Storage
+  participant B as Sandbox
+  U->>C: mention or thread reply
+  C->>K: ChannelMessage
+  K->>S: persist the conversation
+  K->>K: triage (coordinator)
+  alt simple question
+    K-->>C: answer
+  else run a skill
+    K->>B: job with a clone at a fixed commit
+    B-->>K: result and output
+    K->>S: record run, budget, log
+    K-->>C: reply in the thread
+  end
+  C-->>U: message`}
+/>
+
+Auf AWS teilt sich der erste Schritt: Die Ingress-Lambda prüft die Slack-Signatur und stellt das Event in SQS FIFO ein, und eine Worker-Lambda führt den Kern aus. Siehe [Infrastruktur](/docs/operations/infrastructure).
 
 ## Triage
 
@@ -17,7 +74,7 @@ Ein Koordinator liest jede Erwähnung. Einfache Fragen werden ohne Sandbox beant
 Jeder Job bekommt eine eigene Sandbox mit einem Klon des angebundenen Repositorys bei einem festen Commit. Der Agent kann Dateien in seinem Workspace lesen und ändern, wie er es lokal tun würde. Hinter einer Schnittstelle gibt es zwei Sandbox-Provider:
 
 - **Claude Managed Agents** (zuerst): eine Anthropic-Cloud-Sitzung mit eingebundenem Repository.
-- **Docker + pi** (danach): ein Container pro Job, der `pi --mode rpc` ausführt, für die Nutzung mehrerer Modelle.
+- **Docker + pi** (zweiter): ein Container pro Job mit `pi --mode rpc`, für die Nutzung mehrerer Modelle. Im Serverless-Stack läuft er auf einem EC2-Runner auf Abruf.
 
 ## Skills aus dem Repository
 
@@ -29,4 +86,9 @@ Linear (Issues, Kommentare, Labels) und GitHub (Issues, Kommentare) werden über
 
 ## Dauerhafter Zustand
 
-Eine SQLite-Datenbank (WAL) hält Anbindungen, Jobs, Läufe, Budgets und das Operations-Log. Sie wird kontinuierlich auf S3-kompatiblen Speicher repliziert; auch Job-Ausgaben und Manifeste werden dort archiviert.
+Bindings, Jobs, Läufe, Budgets und das Betriebsprotokoll liegen hinter asynchronen Storage-Ports (ADR-009), gewählt über `STORAGE`:
+
+- **SQLite** (Standard): eine WAL-Datenbank, kontinuierlich mit Litestream auf S3-kompatiblen Storage repliziert.
+- **DynamoDB**: eine Tabelle mit `pk`/`sk`-Schlüsseln und konsistenten Lesezugriffen (ADR-010). Kein Litestream; Backup-Alter, Lauf-Zähler und Budgetverbrauch gelten als nicht verfügbar.
+
+Job-Ausgaben und Manifeste werden in beiden Fällen in S3-kompatiblem Storage archiviert.

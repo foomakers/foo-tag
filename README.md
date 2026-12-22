@@ -5,18 +5,19 @@
   </picture>
 </h1>
 
-> Slack as the collaborative frontend of a sandboxed coding agent.
+> A chat channel (Slack or Telegram) as the collaborative frontend of a sandboxed coding agent.
 
-LearnnTag binds each Slack channel to a GitHub repository. Mentioning the bot opens a job that, when needed, starts a sandbox with a clone of that repository and its own skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
+LearnnTag binds each Slack or Telegram channel to a GitHub repository. Mentioning the bot opens a job that, when needed, starts a sandbox with a clone of that repository and its own skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
 
 **Status:** POC (increment 1), 6-week timebox. See the [PRD](.pair/adoption/product/PRD.md).
 
 ## How it works
 
-- **Channel per repository** — the admin binds a Slack channel to one GitHub repository.
+- **Channel per repository** — the admin binds a channel (Slack or Telegram, via channel adapters) to one GitHub repository.
 - **Mention + triage** — the bot acts only when mentioned; simple requests are answered without a sandbox, repository work opens a job and a thread.
-- **Sandbox per job** — one Docker container per job with a clone of the repository at a fixed commit, no network, no secrets; the agent reaches company tools only through a credential proxy.
+- **Sandbox per job** — two providers: Claude Managed Agents, or Docker + pi (one container per job with a clone of the repository at a fixed commit, no network, no secrets); the agent reaches company tools only through a credential proxy.
 - **Repository skills** — skills are loaded from the cloned repository (e.g. `.claude/skills`, `.agents/skills`).
+- **Storage** — SQLite (default, Litestream replica) or DynamoDB (`STORAGE=dynamodb`); **hosting** — one host or serverless on AWS Lambda.
 - **Connectors** — Linear and GitHub (issues, comments) in the POC; the issue tracker is the one the repository declares.
 - **Commands** — `run <skill>: …`, `skills`, `status`, `stop`, `resume`, `redo`, `close`, `reopen`.
 
@@ -24,31 +25,33 @@ LearnnTag binds each Slack channel to a GitHub repository. Mentioning the bot op
 
 ```mermaid
 flowchart LR
-  user([Team in a repo channel]) -- "@bot mention / thread" --> slackapi[Slack API<br/>Socket Mode]
+  user([Team in a repo channel]) -- "@bot mention / thread" --> chat[Slack or Telegram]
   admin([Operator]) --> cli[apps/admin-cli]
 
-  subgraph service["LearnnTag service — one process (apps/service)"]
-    slack[slack<br/>Slack transport]
+  subgraph service["LearnnTag core — apps/service (host process or Lambda)"]
+    adapters[channel adapters<br/>slack, telegram<br/>behind neutral ports]
     collab[collaboration<br/>channel↔repo, threads,<br/>commands, questions]
     session[session<br/>triage, jobs, runs, budget]
-    execution[execution<br/>workspace + clone,<br/>container lifecycle]
+    execution[execution<br/>workspace + clone,<br/>sandbox lifecycle]
     cproxy[credential proxy]
     mproxy[model proxy]
     connectors[connectors<br/>Linear, GitHub]
     integrity[integrity<br/>operations, manifest,<br/>backup]
-    db[(SQLite WAL)]
+    ports[storage ports<br/>async repositories]
   end
 
-  subgraph sandbox["Docker container per job — no network, no secrets"]
-    pi[pi --mode rpc]
+  subgraph sandbox["Sandbox per job — no network, no secrets"]
+    pi[docker-pi: pi --mode rpc]
+    managed[managed-agents:<br/>Anthropic cloud session]
     ws[/repo clone + repo skills/]
   end
 
-  slackapi <--> slack
-  slack <--> collab
+  chat <--> adapters
+  adapters <--> collab
   collab <--> session
   session <--> execution
   execution -- start / stop / events --> pi
+  execution -- session API --> managed
   pi --- ws
   pi -- unix socket --> cproxy
   pi -- unix socket --> mproxy
@@ -58,16 +61,36 @@ flowchart LR
   execution -- clone via GitHub App --> github
   mproxy --> anthropic[(Anthropic API)]
   cproxy -- writes recorded first --> integrity
-  session --> db
-  integrity --> db
+  session --> ports
+  integrity --> ports
+  ports --> sqlite[(SQLite WAL<br/>default)]
+  ports --> ddb[(DynamoDB<br/>STORAGE=dynamodb)]
   cli --> collab
   cli --> session
   cli --> integrity
-  db -. Litestream .-> s3[(S3-compatible storage<br/>MinIO locally)]
+  sqlite -. Litestream .-> s3[(S3-compatible storage<br/>MinIO locally)]
   integrity -. job output + manifest .-> s3
 ```
 
-The container reaches nothing but the two proxies through mounted Unix sockets; API keys exist only in the service. Bounded contexts and their relationships: [boundedcontext/](.pair/adoption/tech/boundedcontext/README.md).
+Deployment ([infrastructure docs](apps/website/content/docs/operations/infrastructure.mdx)): either one always-on host (Slack over Socket Mode or Telegram polling, SQLite) or the serverless stack below. The CDK synth and the local emulator were exercised; **a deploy to real AWS was not**.
+
+```mermaid
+flowchart LR
+  slack[Slack] -- HTTPS --> ingress[Ingress Lambda<br/>Function URL, signature check]
+  ingress --> fifo[SQS FIFO<br/>group = conversation]
+  fifo -. after 3 receives .-> dlq[DLQ]
+  fifo --> worker[Worker Lambda<br/>core on DynamoDB]
+  worker --> ddb[(DynamoDB)]
+  worker --> ssm[SSM SecureString<br/>env]
+  worker -- docker-pi jobs --> runq[Runner queue]
+  worker -- StartInstances --> runner[On-demand EC2 runner<br/>1 container per job]
+  runq --> runner
+  runner --> ddb
+```
+
+Message flow: the adapter turns a chat event into a `ChannelMessage`; the core persists it, triages it, and either answers or runs the job in a sandbox; results and progress go back to the same thread. On Lambda the ingress queues the event and the worker runs this flow ([ADR-011](.pair/adoption/tech/adr/adr-011-lambda-sqs-fifo-transport.md), [ADR-012](.pair/adoption/tech/adr/adr-012-ec2-runner-docker-pi.md)).
+
+A docker-pi container reaches nothing but the two proxies through mounted Unix sockets; API keys exist only in the service. Bounded contexts and their relationships: [boundedcontext/](.pair/adoption/tech/boundedcontext/README.md).
 
 ## Repository layout
 
@@ -75,12 +98,12 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 
 | Path | What it contains |
 | ---- | ---------------- |
-| `apps/service` | Slack frontend and composition root |
+| `apps/service` | Composition root, host daemon, Lambda handlers, docker-pi runner |
+| `apps/infra` | AWS CDK app: host stacks and the serverless stack |
 | `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`) |
-| `packages/*` | One package per bounded context (target: `collaboration`, `session`, `execution`, `integrity`, `slack`, `connectors`, `shared`) |
+| `packages/*` | One package per bounded context (`collaboration`, `session`, `execution`, `integrity`, `connectors`, `shared`), channel adapters (`slack`, `telegram`) and storage adapters (`storage-sqlite`, `storage-dynamodb`) |
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
 
-> The current `packages/` scaffold predates the bounded-context mapping and will be reshaped into the target list.
 
 ## Model budgets
 
@@ -117,7 +140,7 @@ pnpm quality-gate   # ts:check + test + lint + format:check
 
 Everything runs on macOS in a `dev` profile with reusable fakes for Slack, Linear, GitHub, Anthropic, Docker and pi — no external account needed. Real integrations are wired at the end of the POC ([development strategy](.pair/adoption/decision-log/2026-10-27-development-strategy.md)).
 
-Tests use Vitest with in-memory SQLite and hand-written fakes from each package's `src/test-utils/` — no `vi.mock`.
+Tests use Vitest with in-memory SQLite (DynamoDB suites run against DynamoDB Local when `DYNAMODB_ENDPOINT` is set) and hand-written fakes from each package's `src/test-utils/` — no `vi.mock`.
 
 ## Channel access
 
@@ -129,9 +152,9 @@ LEARNN_TAG_ADMINS=U0123456789
 LEARNN_TAG_ALLOWLIST=U1234567890,W1234567890
 ```
 
-An empty channel denies everyone. The first nonempty seed initializes that channel once. Include an admin in that seed so someone can manage access. SQLite keeps later changes across restarts, including removals. Admins can use the bot even without a separate allowlist entry.
+An empty channel denies everyone. The first nonempty seed initializes that channel once. Include an admin in that seed so someone can manage access. The storage backend (SQLite by default) keeps later changes across restarts, including removals. Admins can use the bot even without a separate allowlist entry.
 
-To change access, set `DB_PATH` to the running service's SQLite file. Supply `SLACK_BOT_TOKEN` and your own `SLACK_USER_TOKEN` in the operator shell. Keep the user token out of the service environment. The CLI verifies your Slack identity and requires admin access in the target channel.
+To change access on the SQLite backend, set `DB_PATH` to the running service's SQLite file. Supply `SLACK_BOT_TOKEN` and your own `SLACK_USER_TOKEN` in the operator shell. Keep the user token out of the service environment. The CLI verifies your Slack identity and requires admin access in the target channel.
 
 ```bash
 agent allowlist add C0123456789 U2345678901

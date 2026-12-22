@@ -5,8 +5,8 @@ description: Summary of the accepted ADRs behind LearnnTag.
 
 | ADR     | Decision                                                                                                                                                          |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ADR-001 | **Modular monolith**, one package per bounded context, one process, one SQLite database.                                                                          |
-| ADR-002 | **Local POC, VPC target**: one host, no staging, manual deploy, CI runs the quality gate, secrets in a git-ignored env file never mounted in a container.         |
+| ADR-001 | **Modular monolith**, one package per bounded context, one process, SQLite by default (DynamoDB, see ADR-010).                                                                          |
+| ADR-002 | **Local POC, VPC target**: one host (serverless option: ADR-011), no staging, manual deploy, CI runs the quality gate, secrets in a git-ignored env file never mounted in a container.         |
 | ADR-003 | **One Docker container per job**: only the service talks to Docker, fail-closed isolation verified at startup.                                                    |
 | ADR-004 | **Sandbox provider abstraction**: Claude Managed Agents first, Docker + pi second; writes always through the credential proxy and recorded first.                 |
 | ADR-005 | **Pi model transport**: a container-local listener forwarding to one per-container Unix socket with an expiring capability; the service owns the model allowlist. |

@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 94cc443884b4
+sourceRevision: 1c11e93b2e85
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -12,7 +12,7 @@ Toda la configuración son variables de entorno, leídas al arrancar (reinicia t
 
 | Clave | Obligatoria | Por defecto | Significado |
 | --- | --- | --- | --- |
-| `DB_PATH` | sí | ninguno | Ruta del archivo SQLite (WAL). También la leen `agent` y Litestream. |
+| `DB_PATH` | con SQLite | ninguno | Ruta del archivo SQLite (WAL). También la leen `agent` y Litestream. |
 | `SANDBOX_PROVIDER` | para ejecutar skills | ninguno | `managed-agents` o `docker-pi`. Sin definir: solo coordinador, respuestas de solo lectura, sin ejecución de skills. Inválido: falla en modo cerrado. `pnpm deploy` asume `managed-agents` si no está definido. |
 | `SANDBOX_CHANNEL_PROVIDERS` | no | ninguno | Objeto JSON `{"<channel id>":"docker-pi"}` que sustituye el proveedor por canal. Un JSON mal formado no pasa la validación. |
 | `COMMAND_ALLOWLIST` | no | vacío | Member IDs de Slack separados por comas autorizados a usar `run`, `stop`, `resume`. Vacío deniega a todos. |
@@ -31,10 +31,12 @@ La primera semilla no vacía inicializa un canal una sola vez; después manda la
 
 ## Slack
 
+Slack es un adaptador de canal y arranca cuando sus claves están definidas. `SLACK_APP_TOKEN` solo lo usa Socket Mode en un host.
+
 | Clave | Obligatoria | Significado |
 | --- | --- | --- |
 | `SLACK_BOT_TOKEN` | sí | Token del bot (`xoxb-…`). |
-| `SLACK_APP_TOKEN` | sí | Token de nivel de app (`xapp-…`, scope `connections:write`) para Socket Mode. |
+| `SLACK_APP_TOKEN` | sí | Token de nivel de app (`xapp-…`, scope `connections:write`) para Socket Mode.  (solo host; no se usa en Lambda, donde la Events API llega a la Function URL) |
 | `SLACK_SIGNING_SECRET` | sí | Signing secret de la app. |
 | `SLACK_BOT_USER_ID` | sí | Member ID del bot; una mención llega como `<@ID>`. |
 | `SLACK_BOT_NAME` | sí | Nombre visible usado en los mensajes. |
@@ -66,6 +68,26 @@ El gestor realmente usado procede de la declaración del repositorio; consulta [
 | `ANTHROPIC_MODEL` | sí | ID del modelo para el coordinador y para Docker pi. Usa un ID fijo cuando haya presupuestos definidos. |
 
 Las tarifas y los límites no son claves de entorno: se definen con `agent budget`, consulta [Presupuestos del modelo](/docs/operations/budgets).
+
+## Telegram
+
+Telegram se ejecuta junto a Slack o en su lugar; una configuración solo con Telegram no necesita claves de Slack. Vincula el grupo en `LEARNN_TAG_CHANNELS` con su chat id negativo (por ejemplo `-1001234567890`) y los ids numéricos de usuarios de Telegram como semillas. Mantén activado el modo de privacidad de BotFather. No verificado con un bot real.
+
+| Clave | Obligatoria | Significado |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | para activar Telegram | Token de @BotFather. Se oculta en los logs. |
+| `TELEGRAM_BOT_USER_ID` | para activar Telegram | Id numérico del bot: la parte del token antes de los dos puntos. |
+| `TELEGRAM_BOT_NAME` | para activar Telegram | Nombre de usuario del bot sin `@`. |
+
+## Backend de almacenamiento
+
+| Clave | Obligatoria | Significado |
+| --- | --- | --- |
+| `STORAGE` | no | `sqlite` (por defecto) o `dynamodb`. |
+| `DYNAMODB_TABLE` | con `STORAGE=dynamodb` | Tabla única con claves de tipo cadena `pk` y `sk`, creada fuera del servicio. Si falta, el servicio se niega a arrancar e indica la tabla. |
+| `DYNAMODB_ENDPOINT` | no | Endpoint alternativo, para DynamoDB Local en desarrollo y CI. La región y las credenciales vienen de la cadena estándar del SDK de AWS (`AWS_REGION`). |
+
+`DB_PATH`, Litestream y las claves siguientes se aplican a SQLite. En el stack serverless, `STORAGE` y la tabla los fija la plantilla CDK y el resto de claves vienen de un único parámetro SSM, consulta [Infraestructura](/docs/operations/infrastructure).
 
 ## Almacenamiento, S3 y Litestream
 

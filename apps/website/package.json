@@ -25,6 +25,7 @@
     "fumadocs-core": "catalog:",
     "fumadocs-mdx": "catalog:",
     "fumadocs-ui": "catalog:",
+    "mermaid": "catalog:",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

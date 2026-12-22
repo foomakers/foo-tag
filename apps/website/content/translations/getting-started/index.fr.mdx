@@ -1,7 +1,7 @@
 ---
 title: 'Premiers pas'
 description: 'À qui s’adresse LearnnTag et les deux façons de commencer.'
-sourceRevision: f586410055e9
+sourceRevision: 3a3da49b07b2
 ---
 
 ## À qui il s’adresse
@@ -14,12 +14,12 @@ sourceRevision: f586410055e9
 1. **L’utiliser** dans un canal où LearnnTag est déjà installé : lisez [L’utiliser dans Slack](/docs/getting-started/slack).
 2. **Le faire tourner** : suivez [Installation de zéro](/docs/getting-started/setup), puis [Déploiement et reprise](/docs/operations/deploy) et [Lier un dépôt](/docs/operations/onboarding). Pour travailler sur le code, voir [Développement local](/docs/getting-started/development).
 
-Le service tourne sur votre propre hôte comme un processus Node (sans Dockerfile). Le sandbox est soit [Docker](/docs/operations/sandbox-docker), soit [Managed Agents](/docs/operations/sandbox-managed-agents) ; toutes les clés sont dans la [référence de configuration](/docs/operations/configuration).
+Le service tourne comme processus Node sur votre propre hôte (pas de Dockerfile), ou comme fonctions Lambda sur AWS : voir [Infrastructure](/docs/operations/infrastructure). Le sandbox est [Docker](/docs/operations/sandbox-docker) ou [Managed Agents](/docs/operations/sandbox-managed-agents) ; toutes les clés sont dans la [référence de configuration](/docs/operations/configuration).
 
 ## Ce qu’il faut pour le faire tourner
 
-- Une app Slack (Socket Mode) et un workspace où vous pouvez l’installer.
+- Un canal de discussion : une application Slack (Socket Mode sur un hôte, événements HTTP sur Lambda) ou un bot Telegram, voir la [référence de configuration](/docs/operations/configuration).
 - Un accès en lecture aux dépôts GitHub que vous liez (une GitHub App installée uniquement sur ces dépôts).
 - Un gestionnaire de tickets déclaré par le dépôt : Linear ou GitHub Issues.
 - Une clé de fournisseur de modèle et un fournisseur de sandbox (Claude Managed Agents ou Docker avec pi).
-- Un hôte : macOS pour le POC, un VPC cloud est la cible.
+- Où l'exécuter : un hôte (macOS pour la POC, ou une instance EC2) avec SQLite, ou la pile serverless avec DynamoDB.

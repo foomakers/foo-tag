@@ -17,7 +17,7 @@ pnpm test
 pnpm quality-gate   # ts:check + test + lint + format:check
 ```
 
-Everything runs in a `dev` profile with reusable fakes for Slack, Linear, GitHub, the model provider, Docker and pi. Tests use Vitest with in-memory SQLite and hand-written fakes, no mocking library.
+Everything runs in a `dev` profile with reusable fakes for Slack, Linear, GitHub, the model provider, Docker and pi. Tests use Vitest with in-memory SQLite (DynamoDB suites need DynamoDB Local) and hand-written fakes, no mocking library.
 
 ## Repository layout
 
@@ -25,8 +25,9 @@ A modular monolith with one package per bounded context:
 
 | Path             | Contents                                                                                                  |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
-| `apps/service`   | Slack frontend and composition root                                                                       |
+| `apps/service`   | Composition root, host daemon and Lambda handlers                                                         |
+| `apps/infra`     | AWS CDK app: host stacks and the serverless stack                                                         |
 | `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`)                |
 | `apps/website`   | This website                                                                                              |
-| `packages/*`     | Bounded contexts (collaboration, session, execution, integrity, slack, connectors, proxies) and the brand |
+| `packages/*`     | Bounded contexts (collaboration, session, execution, integrity, connectors, proxies), channel adapters (slack, telegram), storage adapters (storage-sqlite, storage-dynamodb) and the brand |
 | `tools/*`        | Shared TypeScript, ESLint and Prettier configs, delivery tooling                                          |

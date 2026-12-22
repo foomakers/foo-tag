@@ -1,6 +1,6 @@
 # Runbook: release, deploy and rollback (local macOS host)
 
-POC delivery for LearnnTag: manual from `main` to the local macOS host. See
+POC delivery for LearnnTag: manual from `main` to the local macOS host (host mode: Slack over Socket Mode or Telegram polling, SQLite by default; Telegram setup: [setup-telegram.md](setup-telegram.md)). The serverless stack on AWS Lambda is in § 7. See
 [ADR-002](../.pair/adoption/tech/adr/adr-002-infrastructure-strategy.md),
 [infrastructure.md](../.pair/adoption/tech/infrastructure.md) and
 [tech-stack.md § Release](../.pair/adoption/tech/tech-stack.md). Tooling lives in `tools/delivery`
@@ -12,8 +12,8 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 
 1. **Node + pnpm**: Node `>=22.19.0`, `pnpm@12.15.0` (`corepack enable`).
 2. **Docker runtime** (OrbStack or Docker Desktop) — required for the `docker-pi` sandbox provider.
-3. **MinIO** (S3-compatible storage) container for DB replication and job output.
-4. **Litestream v0.5.8+** for SQLite replication.
+3. **MinIO** (S3-compatible storage) container for DB replication and job output (host mode; the serverless stack has no host, see § 7).
+4. **Litestream v0.5.8+** for SQLite replication (not needed with `STORAGE=dynamodb`).
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
@@ -142,7 +142,7 @@ Record each drill (epic #7 AC / gate B). A restore is done only when the service
 
 ## Notes
 
-- Single-host availability is an accepted POC trade-off (ADR-002): the Mac must stay on.
+- Single-host availability is an accepted POC trade-off (ADR-002): the Mac must stay on. The serverless stack (§ 7) removes it; its AWS steps are unverified.
 - Secrets never leave the host; the artifact is a source build with no bundled env file.
 
 

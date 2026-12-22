@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 94cc443884b4
+sourceRevision: 1c11e93b2e85
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -12,7 +12,7 @@ Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen
 
 | Schlüssel | Pflicht | Standard | Bedeutung |
 | --- | --- | --- | --- |
-| `DB_PATH` | ja | keiner | Pfad der SQLite-Datei (WAL). Wird auch von `agent` und Litestream gelesen. |
+| `DB_PATH` | mit SQLite | keiner | Pfad der SQLite-Datei (WAL). Wird auch von `agent` und Litestream gelesen. |
 | `SANDBOX_PROVIDER` | für Skill-Läufe | keiner | `managed-agents` oder `docker-pi`. Nicht gesetzt: nur Koordinator, schreibgeschützte Antworten, keine Skill-Läufe. Ungültig: fail-closed. `pnpm deploy` nimmt `managed-agents` an, wenn er nicht gesetzt ist. |
 | `SANDBOX_CHANNEL_PROVIDERS` | nein | keiner | JSON-Objekt `{"<channel id>":"docker-pi"}`, das den Provider pro Kanal überschreibt. Fehlerhaftes JSON scheitert an der Validierung. |
 | `COMMAND_ALLOWLIST` | nein | leer | Kommagetrennte Slack-Member-IDs, die `run`, `stop`, `resume` nutzen dürfen. Leer verweigert allen den Zugriff. |
@@ -31,10 +31,12 @@ Der erste nicht leere Seed initialisiert einen Kanal einmalig; danach gilt die D
 
 ## Slack
 
+Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `SLACK_APP_TOKEN` wird nur von Socket Mode auf einem Host benutzt.
+
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |
 | `SLACK_BOT_TOKEN` | ja | Bot-Token (`xoxb-…`). |
-| `SLACK_APP_TOKEN` | ja | App-Level-Token (`xapp-…`, Scope `connections:write`) für Socket Mode. |
+| `SLACK_APP_TOKEN` | ja | App-Level-Token (`xapp-…`, Scope `connections:write`) für Socket Mode.  (nur Host; auf Lambda ungenutzt, dort erreicht die Events API die Function URL) |
 | `SLACK_SIGNING_SECRET` | ja | Signing Secret der App. |
 | `SLACK_BOT_USER_ID` | ja | Member-ID des Bots; eine Erwähnung kommt als `<@ID>` an. |
 | `SLACK_BOT_NAME` | ja | Anzeigename, der in Nachrichten verwendet wird. |
@@ -66,6 +68,26 @@ Der tatsächlich genutzte Tracker ergibt sich aus der Festlegung des Repositorys
 | `ANTHROPIC_MODEL` | ja | Modell-ID für den Koordinator und für Docker pi. Nutze eine feste ID, wenn Budgets gesetzt sind. |
 
 Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe [Modellbudgets](/docs/operations/budgets).
+
+## Telegram
+
+Telegram läuft neben Slack oder anstelle davon; eine reine Telegram-Konfiguration braucht keine Slack-Schlüssel. Binde die Gruppe in `LEARNN_TAG_CHANNELS` mit ihrer negativen Chat-ID (zum Beispiel `-1001234567890`) und numerischen Telegram-Nutzer-IDs als Seeds. Lass den Privacy-Modus von BotFather aktiv. Mit einem echten Bot nicht verifiziert.
+
+| Schlüssel | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | um Telegram zu aktivieren | Token von @BotFather. In Logs geschwärzt. |
+| `TELEGRAM_BOT_USER_ID` | um Telegram zu aktivieren | Numerische Bot-ID: der Teil des Tokens vor dem Doppelpunkt. |
+| `TELEGRAM_BOT_NAME` | um Telegram zu aktivieren | Bot-Benutzername ohne `@`. |
+
+## Storage-Backend
+
+| Schlüssel | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `STORAGE` | nein | `sqlite` (Standard) oder `dynamodb`. |
+| `DYNAMODB_TABLE` | mit `STORAGE=dynamodb` | Einzelne Tabelle mit String-Schlüsseln `pk` und `sk`, außerhalb des Dienstes angelegt. Fehlt sie, verweigert der Dienst den Start und nennt die Tabelle. |
+| `DYNAMODB_ENDPOINT` | nein | Alternativer Endpoint, für DynamoDB Local in Entwicklung und CI. Region und Zugangsdaten stammen aus der Standardkette des AWS-SDK (`AWS_REGION`). |
+
+`DB_PATH`, Litestream und die folgenden Schlüssel gelten für SQLite. Im Serverless-Stack setzt das CDK-Template `STORAGE` und die Tabelle, die übrigen Schlüssel kommen aus einem einzigen SSM-Parameter, siehe [Infrastruktur](/docs/operations/infrastructure).
 
 ## Speicher, S3 und Litestream
 

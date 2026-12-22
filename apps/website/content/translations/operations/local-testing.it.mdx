@@ -1,7 +1,7 @@
 ---
 title: 'Test in locale, passo passo'
 description: 'Da un Mac vuoto a un bot testato, senza conoscenze pregresse.'
-sourceRevision: d9c3ab5a0590
+sourceRevision: 67e83694fe94
 ---
 
 Segui i livelli in ordine. Ognuno funziona da solo e termina con un controllo. Esegui ogni comando nell'app **Terminale**, dalla cartella del progetto.
@@ -64,7 +64,7 @@ pnpm exec cdk deploy --all --require-approval never
 cd ../..
 ```
 
-**Riuscito:** `LearnnTag-docker-pi` e `LearnnTag-managed-agents` hanno la spunta verde.
+**Riuscito:** `LearnnTag-docker-pi`, `LearnnTag-managed-agents` e `LearnnTag-serverless` hanno la spunta verde.
 
 **Cosa non dimostra:** il server emulato è un container. Docker e i servizi di sistema non partono al suo interno e le impostazioni del disco sono ignorate. Verifica che l'infrastruttura descritta si possa creare, non che il bot ci giri.
 
@@ -118,7 +118,7 @@ Usa un workspace Slack e un repository **di test**.
 
 **Riuscito:** il bot risponde in un thread e `docker ps` mostra un container sandbox mentre lavora.
 
-**Non ancora funzionante:** il servizio avviato non esegue le skill con `docker-pi` (issue #121). Per provare una skill usa il livello 5.
+**Non verificato:** l'issue #121 (eseguire le skill con `docker-pi` nel servizio) è chiusa, ma questo livello non è stato rieseguito per questa documentazione. Se una skill fallisce, confrontati con il livello 5.
 
 ## Livello 5: esegui il bot con Claude Managed Agents
 
@@ -132,11 +132,28 @@ ANTHROPIC_ENVIRONMENT_ID=<environment id>
 
 Come ottenere i due ID: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents). Rimuovi ogni limite di budget, altrimenti il servizio non parte. **La spesa non ha un tetto**: controllala nella console Anthropic.
 
+## Livello 6: storage e trasporto del design serverless
+
+I test unitari coprono le porte di storage, l'adapter DynamoDB e gli handler Lambda senza alcun account cloud. Le suite DynamoDB girano su DynamoDB Local quando `DYNAMODB_ENDPOINT` è impostato e vengono saltate altrimenti:
+
+```bash
+docker run -d --name ddb-local -p 127.0.0.1:8000:8000 amazon/dynamodb-local
+export DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+pnpm --filter @learnn/storage-dynamodb test
+```
+
+**Riuscito:** le suite vengono eseguite (non saltate) e passano. Questi comandi non sono stati rieseguiti per questa documentazione.
+
+L'emulatore del livello 3 distribuisce anche `LearnnTag-serverless`. Dimostra che il template si distribuisce, non che gli eventi Slack raggiungano le funzioni: la chiamata di Slack alla Function URL, la consegna SQS e il runner on-demand **non sono stati verificati** su AWS reale.
+
+Per provare Telegram aggiungi le tre chiavi `TELEGRAM_*` e una chat in `LEARNN_TAG_CHANNELS` ([riferimento configurazione](/docs/operations/configuration)) e avvia il servizio come al livello 4. Non è stato **verificato** con un bot reale.
+
 ## Pulizia
 
 ```bash
 pnpm --filter @learnn/service stop
-docker rm -f $(docker ps -aq --filter name=floci)
+docker rm -f $(docker ps -aq --filter name=floci) ddb-local
 colima stop
 ```
 

@@ -7,6 +7,7 @@ import type { HTMLAttributes, ComponentProps } from 'react'
 import { localeAlternates } from '@/lib/locale-metadata'
 import { getTranslatedLanguages, localizedSource } from '@/lib/localized-source'
 import { isLocalizedLanguage, localizedPath } from '@/lib/locales'
+import { Mermaid } from '@/lib/mermaid'
 
 interface PageProps {
   params: Promise<{ lang: string; slug?: string[] }>
@@ -45,7 +46,7 @@ export default async function Page({ params }: PageProps) {
       <DocsTitle lang={lang}>{page.data.title}</DocsTitle>
       <DocsDescription lang={lang}>{page.data.description}</DocsDescription>
       <DocsBody lang={lang}>
-        <MDX components={{ ...defaultMdxComponents, a: link, pre }} />
+        <MDX components={{ ...defaultMdxComponents, a: link, pre, Mermaid }} />
       </DocsBody>
     </DocsPage>
   )

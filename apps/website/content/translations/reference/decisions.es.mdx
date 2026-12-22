@@ -6,8 +6,8 @@ sourceRevision: fe3bf2e15b52
 
 | ADR     | Decisión                                                                                                                                                                    |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ADR-001 | **Monolito modular**, un paquete por bounded context, un proceso, una base de datos SQLite.                                                                                 |
-| ADR-002 | **POC local, objetivo VPC**: un host, sin staging, despliegue manual, la CI ejecuta el quality gate, secretos en un archivo de entorno ignorado por git que nunca se monta en un contenedor. |
+| ADR-001 | **Monolito modular**, un paquete por bounded context, un proceso, SQLite por defecto (DynamoDB, véase ADR-010). |
+| ADR-002 | **POC local, VPC como objetivo**: un host (opción serverless: ADR-011), sin staging, despliegue manual, la CI ejecuta el quality gate, secretos en un archivo env ignorado por git y nunca montado en un contenedor. |
 | ADR-003 | **Un contenedor Docker por job**: solo el servicio habla con Docker, aislamiento fail-closed verificado al arrancar.                                                        |
 | ADR-004 | **Abstracción del proveedor de sandbox**: primero Claude Managed Agents, después Docker + pi; las escrituras siempre pasan por el credential proxy y se registran antes.    |
 | ADR-005 | **Transporte de modelo de pi**: un listener local al contenedor que reenvía a un socket Unix por contenedor con una capability con caducidad; el servicio es responsable de la allowlist de modelos. |

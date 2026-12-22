@@ -7,6 +7,7 @@ import type { HTMLAttributes } from 'react'
 import { localeAlternates } from '@/lib/locale-metadata'
 import { getTranslatedLanguages } from '@/lib/localized-source'
 import { source } from '@/lib/source'
+import { Mermaid } from '@/lib/mermaid'
 
 // axe scrollable-region-focusable: an overflowing code viewport must be keyboard-focusable
 const pre = (props: HTMLAttributes<HTMLPreElement>) => (
@@ -30,7 +31,7 @@ export default async function Page(props: PageProps) {
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription>{page.data.description}</DocsDescription>
       <DocsBody>
-        <MDX components={{ ...defaultMdxComponents, pre }} />
+        <MDX components={{ ...defaultMdxComponents, pre, Mermaid }} />
       </DocsBody>
     </DocsPage>
   )

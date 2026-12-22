@@ -1,17 +1,17 @@
 ---
 title: 'Déploiement et reprise'
-description: 'Publier, déployer et revenir en arrière sur un seul hôte ; répliquer et restaurer la base de données.'
-sourceRevision: 926099327bd5
+description: 'Publier, déployer et revenir en arrière sur un seul hôte ; répliquer et restaurer la base SQLite.'
+sourceRevision: 666e319774d4
 ---
 
-La livraison du POC est manuelle, depuis `main`, vers un seul hôte. L’outillage se trouve dans `tools/delivery`. Le service tourne sur cet hôte comme un simple processus Node ; il n’y a pas d’image du service. Nouvelle installation ? Commencez par [Installation de zéro](/docs/getting-started/setup) ; toutes les clés sont dans la [référence de configuration](/docs/operations/configuration).
+La livraison du POC est manuelle, depuis `main`, vers un seul hôte. L’outillage se trouve dans `tools/delivery`. Le service tourne sur cet hôte comme un simple processus Node ; il n’y a pas d’image du service. Nouvelle installation ? Commencez par [Installation de zéro](/docs/getting-started/setup) ; toutes les clés sont dans la [référence de configuration](/docs/operations/configuration). Cette page couvre le mode hôte ; pour la pile serverless sur Lambda, voir [Infrastructure](/docs/operations/infrastructure).
 
 ## Préparer l’hôte
 
 1. Node ≥ 22.19 et pnpm 12.15.
 2. Un runtime Docker (OrbStack ou Docker Desktop) pour le fournisseur `docker-pi`.
 3. Un stockage compatible S3 (MinIO en local) pour la réplication de la base et la sortie des jobs.
-4. Litestream 0.5.8 ou supérieur pour la réplication SQLite.
+4. Litestream 0.5.8 ou supérieur pour la réplication SQLite. (inutile avec `STORAGE=dynamodb`)
 5. Un `.env` ignoré par git avec toutes les clés (Slack, gestionnaire de tickets, GitHub App, fournisseur de modèle, stockage). Il n’est **jamais commité, jamais intégré dans un paquet, jamais monté dans un conteneur**.
 6. Choisir le fournisseur de sandbox : [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) ou [Docker](/docs/operations/sandbox-docker) (`docker-pi`, avec `PI_IMAGE` et le socket du proxy de modèle).
 7. Initialiser les accès au canal (admins, allowlist) avant le premier démarrage : un canal sans autorisations refuse tout.
@@ -45,7 +45,7 @@ Récupère le tag précédent et le redéploie avec les mêmes garde-fous.
 
 ## Sauvegarde et restauration
 
-Objectifs : **RPO ≤ 15 min** (réplication continue) et **RTO ≤ 4 h**.
+Cela vaut pour SQLite : avec DynamoDB il n'y a pas de Litestream et `agent status` indique l'âge de la sauvegarde comme non disponible. Objectifs : **RPO ≤ 15 min** (réplication continue) et **RTO ≤ 4 h**.
 
 ```sh
 set -a; . ./.env; set +a

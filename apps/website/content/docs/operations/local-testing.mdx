@@ -63,7 +63,7 @@ pnpm exec cdk deploy --all --require-approval never
 cd ../..
 ```
 
-**Success:** both `LearnnTag-docker-pi` and `LearnnTag-managed-agents` show a green check.
+**Success:** `LearnnTag-docker-pi`, `LearnnTag-managed-agents` and `LearnnTag-serverless` show a green check.
 
 **What this does not prove:** the emulated server is a container. Docker and system services do not start inside it, and the disk settings are ignored. It checks that the description of the infrastructure can be deployed, not that the bot runs on it.
 
@@ -117,7 +117,7 @@ Use a **test** Slack workspace and a test repository.
 
 **Success:** the bot replies in a thread and `docker ps` shows a sandbox container while it works.
 
-**Not working yet:** the running service does not execute skills with `docker-pi` (issue #121). To test a skill run, use level 5.
+**Unverified:** issue #121 (run skills with `docker-pi` in the service) is closed, but this level was not re-run for this documentation. If a skill run fails, compare with level 5.
 
 ## Level 5: run the bot with Claude Managed Agents
 
@@ -131,11 +131,28 @@ ANTHROPIC_ENVIRONMENT_ID=<environment id>
 
 How to get the two IDs: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents). Remove every budget limit, or the service refuses to start. **Spending is not capped**: watch it in the Anthropic console.
 
+## Level 6: storage and transport of the serverless design
+
+Unit tests cover the storage ports, the DynamoDB adapter and the Lambda handlers without any cloud account. The DynamoDB suites run against DynamoDB Local when `DYNAMODB_ENDPOINT` is set, and are skipped otherwise:
+
+```bash
+docker run -d --name ddb-local -p 127.0.0.1:8000:8000 amazon/dynamodb-local
+export DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+pnpm --filter @learnn/storage-dynamodb test
+```
+
+**Success:** the suites run (not skipped) and pass. These commands were not re-run for this documentation.
+
+The emulator of level 3 also deploys `LearnnTag-serverless`. It proves the template deploys, not that Slack events reach the functions: Slack calling the Function URL, the SQS delivery and the on-demand runner were **not verified** on real AWS.
+
+To try Telegram, add the three `TELEGRAM_*` keys and a chat in `LEARNN_TAG_CHANNELS` ([configuration reference](/docs/operations/configuration)) and start the service as in level 4. This was **not verified** against a live bot.
+
 ## Clean up
 
 ```bash
 pnpm --filter @learnn/service stop
-docker rm -f $(docker ps -aq --filter name=floci)
+docker rm -f $(docker ps -aq --filter name=floci) ddb-local
 colima stop
 ```
 
