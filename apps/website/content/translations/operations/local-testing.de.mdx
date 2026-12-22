@@ -1,7 +1,7 @@
 ---
 title: 'Lokal testen, Schritt für Schritt'
 description: 'Vom leeren Mac zum getesteten Bot, ohne Vorwissen.'
-sourceRevision: 8c59d7ca01c1
+sourceRevision: d9c3ab5a0590
 ---
 
 Gehen Sie die Stufen der Reihe nach durch. Jede funktioniert für sich und endet mit einer Prüfung. Führen Sie alle Befehle in der App **Terminal** im Projektordner aus.
@@ -118,7 +118,7 @@ Verwenden Sie einen **Test**-Workspace in Slack und ein Test-Repository.
 
 **Erfolg:** Der Bot antwortet im Thread und `docker ps` zeigt währenddessen einen Sandbox-Container.
 
-Diese Stufe wurde noch nicht vollständig durchgespielt. Das Teilen von Socket-Dateien zwischen macOS und der Colima-VM kann fehlschlagen: dann [OrbStack](https://orbstack.dev) oder Docker Desktop verwenden.
+**Funktioniert noch nicht:** Der laufende Dienst führt keine Skills mit `docker-pi` aus (Issue #121). Zum Testen Stufe 5 verwenden.
 
 ## Stufe 5: Bot mit Claude Managed Agents ausführen
 

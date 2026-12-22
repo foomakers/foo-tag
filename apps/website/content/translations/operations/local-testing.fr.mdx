@@ -1,7 +1,7 @@
 ---
 title: 'Tester en local, pas à pas'
 description: 'D’un Mac vierge à un bot testé, sans connaissances préalables.'
-sourceRevision: 8c59d7ca01c1
+sourceRevision: d9c3ab5a0590
 ---
 
 Suivez les niveaux dans l’ordre. Chacun fonctionne seul et se termine par une vérification. Lancez chaque commande dans l’application **Terminal**, depuis le dossier du projet.
@@ -118,7 +118,7 @@ Utilisez un espace Slack et un dépôt **de test**.
 
 **Réussi :** le bot répond dans un fil et `docker ps` montre un conteneur sandbox pendant son travail.
 
-Ce niveau n’a pas encore été exécuté de bout en bout. Le partage de sockets entre macOS et la machine virtuelle Colima peut échouer : dans ce cas, utilisez [OrbStack](https://orbstack.dev) ou Docker Desktop.
+**Pas encore fonctionnel :** le service lancé n’exécute pas de skills avec `docker-pi` (issue #121). Pour tester une skill, utilisez le niveau 5.
 
 ## Niveau 5 : lancer le bot avec Claude Managed Agents
 
