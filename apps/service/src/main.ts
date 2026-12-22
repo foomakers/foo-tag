@@ -75,6 +75,8 @@ import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
 import { type SlackTransportDeps, SqliteRawEventStore, createSlackApp } from '@learnn/slack'
+import { createTelegramClient } from '@learnn/telegram'
+import { routeChat, type Chat, type ChatClients } from './chat.js'
 
 const RECOVERY_INTERVAL_MS = 60_000
 
@@ -558,7 +560,7 @@ function recover(deps: {
     strictApi,
     channels: config.channels,
     trackerOf: trackerFor(config),
-    botName: config.slack.botName,
+    botName: config.channel.botName,
     activity,
     logger,
     refs,
@@ -566,8 +568,72 @@ function recover(deps: {
   })
 }
 
+type ClientHooks = ReturnType<typeof slackHooks>
+
+/** The chat clients the config enables, built over one pipeline; `start` begins receiving. */
+function createClients(
+  config: AppConfig,
+  o: { db: Db; logger: Logger; process: SlackTransportDeps['process']; hooks: ClientHooks },
+) {
+  const { db, logger, process, hooks } = o
+  const { slack: slackConfig, telegram: telegramConfig } = config
+  const slack =
+    slackConfig &&
+    createSlackApp({
+      config: { ...config, slack: slackConfig },
+      rawEvents: new SqliteRawEventStore(db),
+      logger,
+      process,
+      ...hooks,
+    })
+  const telegram =
+    telegramConfig &&
+    createTelegramClient({
+      config: telegramConfig,
+      db,
+      logger,
+      process,
+      processChange: hooks.processChange,
+      questionActions: hooks.questionActions,
+    })
+  return {
+    clients: { ...(slack && { slack }), ...(telegram && { telegram }) } as ChatClients,
+    start: async () => {
+      await slack?.app.start()
+      telegram?.start()
+    },
+  }
+}
+
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
 const strictBacklog = (config: AppConfig) => strict(routedBacklogApi(config))
+
+/** The pipeline's stores and wiring, over whichever chat clients are running. */
+function pipelineParts(config: AppConfig, db: Db, logger: Logger, chat: Chat) {
+  const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
+  const refs: Refs = {}
+  const stores = { db, trackers: trackerRouting(db, () => chat.publisher) }
+  const wiring = jobWiring(config, logger, stores, () => chat.publisher)
+  const { runtimeFor, ...jobControl } = wiring.jobControl
+  const strictApi = strictBacklog(config)
+  const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
+  const pilot = pilotState(db, config, logger)
+  const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
+  const coordinator = coordinatorFor(db, config.anthropic)
+  return {
+    coordinator,
+    connectors,
+    refs,
+    stores,
+    wiring,
+    jobControl,
+    runtimeFor,
+    strictApi,
+    backlogDeps,
+    pilot,
+    mentionDeps,
+  }
+}
 
 /**
  * Composition root: wiring only, no business logic. Builds the dependencies and
@@ -579,20 +645,14 @@ export async function main(
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ): Promise<void> {
   const logger = createLogger()
-  const rawEvents = new SqliteRawEventStore(db)
-  const coordinator = coordinatorFor(db, config.anthropic)
-  const connectors = { state: new ConnectorStateStore(db), queue: new WorkQueue(db) }
-  const refs: Refs = {}
-  const stores = { db, trackers: trackerRouting(db, () => slack.publisher) }
-  const wiring = jobWiring(config, logger, stores, () => slack.publisher)
-  const { runtimeFor, ...jobControl } = wiring.jobControl
-  const strictApi = strictBacklog(config)
-  const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
-  const pilot = pilotState(db, config, logger)
-  const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
+  const clients: ChatClients = {}
+  const chat = routeChat(clients)
+  const parts = pipelineParts(config, db, logger, chat)
+  const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
+  const { strictApi, backlogDeps, pilot, mentionDeps } = parts
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
   const dispatch: SlackTransportDeps['process'] = async (event, acknowledge) => {
-    const scope = runScope(coordinator, wiring.sandbox, () => slack.progress)
+    const scope = runScope(coordinator, wiring.sandbox, () => chat.progress)
     const started = await ready
     return handleMention(
       {
@@ -600,8 +660,8 @@ export async function main(
         ...scope(event),
         scope,
         memory,
-        backlog: backlogFor(backlogDeps, event, slack.publisher),
-        publisher: slack.publisher,
+        backlog: backlogFor(backlogDeps, event, chat.publisher),
+        publisher: chat.publisher,
         lifecycle,
         ...jobControl,
         ...started,
@@ -611,16 +671,22 @@ export async function main(
       acknowledge,
     )
   }
-  const hooks = slackHooks(stores, mentionDeps, jobControl, () => slack.publisher)
+  const hooks = slackHooks(stores, mentionDeps, jobControl, () => chat.publisher)
   const lifecycle = lifecycleDeps(db, () => hooks.questionActions, jobControl.provider)
-  const slack = createSlackApp({ config, rawEvents, logger, process: dispatch, ...hooks })
-  const memory = memoryProposals(db, slack.publisher)
-  const commands = { config, db, publisher: slack.publisher, logger, ...pilot }
+  const { clients: created, start } = createClients(config, {
+    db,
+    logger,
+    process: dispatch,
+    hooks,
+  })
+  Object.assign(clients, created)
+  const memory = memoryProposals(db, chat.publisher)
+  const commands = { config, db, publisher: chat.publisher, logger, ...pilot }
   await bootOperations({ db, connectorFor: writeConnectorsFromEnv(process.env, fetch), logger })
   resolveReady(await startCommands(commands, runtime ?? runtimeFor))
-  refs.publisher = slack.publisher
+  refs.publisher = chat.publisher
   recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
-  await slack.app.start()
+  await start()
   logger.info({ channels: config.channels.map(b => b.channelId) }, 'learnn-tag service started')
 }
 

@@ -4,7 +4,10 @@ export const slackUserIdSchema = z
   .string()
   .trim()
   .regex(/^[UW][A-Z0-9]+$/)
-const seedIds = z.array(slackUserIdSchema).default([])
+export const telegramUserIdSchema = z.string().trim().regex(/^\d+$/)
+/** Seed ids are opaque per client; the client's own format is checked against the binding. */
+const seedIds = z.array(z.string().trim().min(1)).default([])
+const isTelegramChat = (channelId: string) => /^-?\d+$/.test(channelId)
 
 /**
  * Validated application configuration. Bot identity (name and mention handle) and
@@ -34,15 +37,27 @@ const usesLinear = (c: {
 
 export const configSchema = z
   .object({
-    slack: z.object({
-      botToken: z.string().min(1),
-      appToken: z.string().min(1),
-      signingSecret: z.string().min(1),
-      /** The bot's Slack user id; a mention arrives as the markup `<@botUserId>`. */
-      botUserId: z.string().min(1),
-      /** Human-facing mention handle / display name, used in presentation. */
-      botName: z.string().min(1),
-    }),
+    slack: z
+      .object({
+        botToken: z.string().min(1),
+        appToken: z.string().min(1),
+        signingSecret: z.string().min(1),
+        /** The bot's Slack user id; a mention arrives as the markup `<@botUserId>`. */
+        botUserId: z.string().min(1),
+        /** Human-facing mention handle / display name, used in presentation. */
+        botName: z.string().min(1),
+      })
+      .optional(),
+    /** Telegram Bot API (long polling); the token stays in the service environment. */
+    telegram: z
+      .object({
+        botToken: z.string().min(1),
+        /** The bot's numeric Telegram user id. */
+        botUserId: z.string().min(1),
+        /** The bot's username, used to detect `@name` mentions and in presentation. */
+        botName: z.string().min(1),
+      })
+      .optional(),
     anthropic: z.object({
       apiKey: z.string().min(1),
       model: z.string().min(1),
@@ -87,6 +102,27 @@ export const configSchema = z
       })
       .optional(),
   })
+  .refine(config => config.slack !== undefined || config.telegram !== undefined, {
+    message: 'configure a chat client: slack (SLACK_*) or telegram (TELEGRAM_*)',
+    path: ['slack'],
+  })
+  .superRefine((config, ctx) => {
+    config.channels.forEach((binding, index) => {
+      const schema =
+        config.telegram && isTelegramChat(binding.channelId)
+          ? telegramUserIdSchema
+          : slackUserIdSchema
+      for (const field of ['allowlist', 'admins'] as const)
+        binding[field].forEach((id, at) => {
+          if (!schema.safeParse(id).success)
+            ctx.addIssue({
+              code: 'custom',
+              path: ['channels', index, field, at],
+              message: `invalid ${field} user id for channel ${binding.channelId}`,
+            })
+        })
+    })
+  })
   .refine(config => !usesLinear(config) || config.linear?.teamKey !== undefined, {
     message: 'LINEAR_TEAM_KEY is required when the tracker is linear',
     path: ['linear', 'teamKey'],
@@ -96,7 +132,10 @@ export const configSchema = z
     path: ['linear', 'token'],
   })
 
-export type AppConfig = z.infer<typeof configSchema>
+/** Neutral bot identity the core reads, whichever client serves the chat. Slack wins when both run. */
+export type AppConfig = z.infer<typeof configSchema> & {
+  channel: { botUserId: string; botName: string }
+}
 
 /**
  * The one tracker decision: the repo declaration (#43) wins; env fills in when nothing is
@@ -114,6 +153,9 @@ export function effectiveTracker(
 }
 
 const ENV_KEYS = {
+  telegramBotToken: 'TELEGRAM_BOT_TOKEN',
+  telegramBotUserId: 'TELEGRAM_BOT_USER_ID',
+  telegramBotName: 'TELEGRAM_BOT_NAME',
   botToken: 'SLACK_BOT_TOKEN',
   appToken: 'SLACK_APP_TOKEN',
   signingSecret: 'SLACK_SIGNING_SECRET',
@@ -186,14 +228,9 @@ export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   declaredTracker?: 'github' | 'linear',
 ): AppConfig {
-  return configSchema.parse({
-    slack: {
-      botToken: env[ENV_KEYS.botToken],
-      appToken: env[ENV_KEYS.appToken],
-      signingSecret: env[ENV_KEYS.signingSecret],
-      botUserId: env[ENV_KEYS.botUserId],
-      botName: env[ENV_KEYS.botName],
-    },
+  const parsed = configSchema.parse({
+    slack: slackSection(env),
+    telegram: telegramSection(env),
     anthropic: {
       apiKey: env[ENV_KEYS.anthropicApiKey],
       model: env[ENV_KEYS.anthropicModel],
@@ -211,4 +248,40 @@ export function loadConfig(
     },
     commandAllowlist: parseList(env[ENV_KEYS.commandAllowlist]),
   })
+  const identity = parsed.slack ?? parsed.telegram
+  if (!identity) throw new Error('unreachable: a chat client is required by the schema')
+  return { ...parsed, channel: { botUserId: identity.botUserId, botName: identity.botName } }
+}
+
+function slackSection(env: NodeJS.ProcessEnv) {
+  const keys = [
+    ENV_KEYS.botToken,
+    ENV_KEYS.appToken,
+    ENV_KEYS.signingSecret,
+    ENV_KEYS.botUserId,
+    ENV_KEYS.botName,
+  ]
+  if (!present(env, keys)) return undefined
+  return {
+    botToken: env[ENV_KEYS.botToken],
+    appToken: env[ENV_KEYS.appToken],
+    signingSecret: env[ENV_KEYS.signingSecret],
+    botUserId: env[ENV_KEYS.botUserId],
+    botName: env[ENV_KEYS.botName],
+  }
+}
+
+function telegramSection(env: NodeJS.ProcessEnv) {
+  const keys = [ENV_KEYS.telegramBotToken, ENV_KEYS.telegramBotUserId, ENV_KEYS.telegramBotName]
+  if (!present(env, keys)) return undefined
+  return {
+    botToken: env[ENV_KEYS.telegramBotToken],
+    botUserId: env[ENV_KEYS.telegramBotUserId],
+    botName: env[ENV_KEYS.telegramBotName],
+  }
+}
+
+/** A client section exists as soon as any of its variables is set, so partial setups fail loudly. */
+function present(env: NodeJS.ProcessEnv, keys: string[]): boolean {
+  return keys.some(key => env[key] !== undefined)
 }

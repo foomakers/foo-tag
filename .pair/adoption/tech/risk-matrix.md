@@ -16,6 +16,7 @@ Active: risk, cost
 | packages/collaboration | Medium |
 | packages/session | Medium |
 | packages/slack | Medium |
+| packages/telegram | High |
 | packages/shared | Medium |
 | apps/service | Medium |
 | apps/admin-cli | Low |

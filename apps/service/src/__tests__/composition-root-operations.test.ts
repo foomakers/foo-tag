@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
       botUserId: 'U_BOT',
       botName: 'learnn-tag',
     },
+    channel: { botUserId: 'U_BOT', botName: 'learnn-tag' },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
     channels: [
       { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag', allowlist: [], admins: [] },

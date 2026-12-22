@@ -187,7 +187,7 @@ it('r2-3 blocks both queued and fresh jobs after connector revocation', async ()
   })
   const submit = (threadTs: string) =>
     handleSkillCommand(
-      { ...deps, ...commands!, botName: config.slack.botName, inputs: { pendingCount: () => 0 } },
+      { ...deps, ...commands!, botName: config.channel.botName, inputs: { pendingCount: () => 0 } },
       { ...boundChannel(config), threadTs },
       `run refine: ${threadTs}`,
     )

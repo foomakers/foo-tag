@@ -74,7 +74,7 @@ describe('mention→reply flow contract', () => {
     const deliver = (event: SlackMessageEvent): Promise<void> => {
       const rawEvents = new SqliteRawEventStore(db)
       return receiveEvent(
-        { rawEvents, botUserId: config.slack.botUserId, process },
+        { rawEvents, botUserId: config.channel.botUserId, process },
         event,
         async () => {},
       )

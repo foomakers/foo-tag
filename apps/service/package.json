@@ -21,7 +21,8 @@
     "@learnn/session": "workspace:*",
     "@learnn/execution": "workspace:*",
     "@learnn/integrity": "workspace:*",
-    "@learnn/connectors": "workspace:*"
+    "@learnn/connectors": "workspace:*",
+    "@learnn/telegram": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",

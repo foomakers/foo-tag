@@ -37,8 +37,8 @@ describe('loadConfig', () => {
 
   it('loads a complete, valid environment', () => {
     const cfg = loadConfig(validEnv)
-    expect(cfg.slack.botUserId).toBe('U_BOT')
-    expect(cfg.slack.botName).toBe('learnn-tag')
+    expect(cfg.slack?.botUserId).toBe('U_BOT')
+    expect(cfg.slack?.botName).toBe('learnn-tag')
     expect(cfg.anthropic.model).toBe('claude-x')
     expect(cfg.channels[0]?.channelId).toBe('C1')
   })
@@ -178,5 +178,60 @@ describe('loadConfig tracker', () => {
       LINEAR_TEAM_KEY: 'ENG',
     })
     expect(cfg.channels.map(c => c.tracker)).toEqual(['linear', undefined])
+  })
+})
+
+describe('loadConfig client matrix', () => {
+  const slackKeys = Object.keys(validEnv).filter(k => k.startsWith('SLACK_'))
+  const telegram = {
+    TELEGRAM_BOT_TOKEN: '123:tg-secret',
+    TELEGRAM_BOT_USER_ID: '123',
+    TELEGRAM_BOT_NAME: 'learnn_tag_bot',
+  }
+  const withoutSlack: NodeJS.ProcessEnv = { ...validEnv }
+  for (const key of slackKeys) delete withoutSlack[key]
+  delete withoutSlack.LEARNN_TAG_CHANNEL_ID
+  delete withoutSlack.LEARNN_TAG_REPO
+
+  it('accepts Telegram only, exposing the neutral channel identity', () => {
+    const cfg = loadConfig({ ...withoutSlack, ...telegram })
+    expect(cfg.slack).toBeUndefined()
+    expect(cfg.telegram?.botToken).toBe('123:tg-secret')
+    expect(cfg.channel).toEqual({ botUserId: '123', botName: 'learnn_tag_bot' })
+  })
+
+  it('keeps Slack only valid, channel from Slack', () => {
+    expect(loadConfig(validEnv).telegram).toBeUndefined()
+    expect(loadConfig(validEnv).channel).toEqual({ botUserId: 'U_BOT', botName: 'learnn-tag' })
+  })
+
+  it('accepts both, channel identity from Slack', () => {
+    const cfg = loadConfig({ ...validEnv, ...telegram })
+    expect(cfg.slack).toBeDefined()
+    expect(cfg.telegram).toBeDefined()
+    expect(cfg.channel.botName).toBe('learnn-tag')
+  })
+
+  it('rejects no client at all', () => {
+    expect(() => loadConfig(withoutSlack)).toThrow(/slack|telegram/i)
+  })
+
+  it('rejects a half-configured Telegram with the field path', () => {
+    const rest: NodeJS.ProcessEnv = { ...telegram }
+    delete rest.TELEGRAM_BOT_TOKEN
+    expect(() => loadConfig({ ...validEnv, ...rest })).toThrow(/botToken/)
+  })
+
+  it('seeds Telegram chats by numeric user id and Slack chats by Slack id', () => {
+    const bindings = JSON.stringify([
+      { channelId: '-100123', repo: 'o/a', allowlist: ['42'], admins: ['7'] },
+      { channelId: 'C1', repo: 'o/b', allowlist: ['U1'] },
+    ])
+    const cfg = loadConfig({ ...validEnv, ...telegram, LEARNN_TAG_CHANNELS: bindings })
+    expect(cfg.channels[0]?.allowlist).toEqual(['42'])
+    const bad = JSON.stringify([{ channelId: '-100123', repo: 'o/a', allowlist: ['U1'] }])
+    expect(() => loadConfig({ ...validEnv, ...telegram, LEARNN_TAG_CHANNELS: bad })).toThrow(
+      /allowlist/,
+    )
   })
 })
