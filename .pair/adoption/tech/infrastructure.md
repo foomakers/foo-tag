@@ -38,6 +38,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 - AWS CDK (`apps/infra`, [ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)): one stack per provider (`LearnnTag-docker-pi`, `LearnnTag-managed-agents`); verified on a local AWS emulator. The macOS POC host has no IaC: the [deploy runbook](../../../docs/runbook-deploy.md) documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
 - Serverless stack `LearnnTag-serverless` ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): DynamoDB table, SQS FIFO + DLQ, ingress and worker Lambdas, Function URL; secrets in SSM parameter `/learnn-tag/serverless/env`. Runbook: [deploy runbook §7](../../../docs/runbook-deploy.md).
+- docker-pi runner ([ADR-012](./adr/adr-012-ec2-runner-docker-pi.md)): one Graviton instance (IMDSv2, no inbound, stopped when idle) + standard queue + DLQ in `LearnnTag-serverless`; `idleStopMinutes` (default 5), `runnerInstanceType`, `volumeGib` CDK context. Runbook: [deploy runbook §7.1](../../../docs/runbook-deploy.md).
 
 ## Secrets
 
