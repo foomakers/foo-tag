@@ -192,8 +192,8 @@ catalogs:
       specifier: 9.39.5
       version: 9.39.5
     '@foomakers/pair-cli':
-      specifier: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz
-      version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz
+      specifier: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz
+      version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz
     '@playwright/experimental-ct-react':
       specifier: 1.62.1
       version: 1.62.1
@@ -324,7 +324,7 @@ importers:
         version: 1.4.0(@aws-sdk/credential-provider-node@3.972.88)(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(ws@8.22.0)(zod@4.6.7)
       '@foomakers/pair-cli':
         specifier: 'catalog:'
-        version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz
+        version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz
       '@learnn/prettier-config':
         specifier: workspace:*
         version: link:tools/prettier-config
@@ -1709,9 +1709,9 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz':
-    resolution: {integrity: sha512-Zl4mQXovAg2/FUCljoCVDWRAuhj2WKw3AQ8MGIH69w9AY4US6NA7ZWr36jVIR6UMkrK4/zVldPK91J7Shrtp8A==, tarball: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz}
-    version: 0.6.0-pre.3
+  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz':
+    resolution: {integrity: sha512-wN+rODp2Fjr97NUUxQEYOZWTs8WtVNS0UsFXNl9PXHzTicQoyVImdogGRB8CqjOAhRdvlKk1ZkeQBKZB4fknZw==, tarball: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz}
+    version: 0.6.0-pre.7
     hasBin: true
 
   '@formatjs/intl-localematcher@0.5.10':
@@ -2956,6 +2956,9 @@ packages:
   '@smithy/core@3.36.2':
     resolution: {integrity: sha512-oRw0rB9QSUiCZfEs23G5F4Af+b2rQt1lItIICWu5IejFNd+uPM8SWqiKLMpQ6bX1Q7slsLbjuoE2niErFtkVPQ==}
     engines: {node: '>=18.0.0'}
+    deprecated: |-
+      Deprecated due to a bug in custom logger data redaction. Upgrade to the latest version. If you used a custom logger with this
+        version, review your logs and rotate any credentials or other secrets. See https://github.com/aws/aws-sdk-js-v3/issues/8393.
 
   '@smithy/core@3.43.3':
     resolution: {integrity: sha512-rCI4izVySauHo8TDsINIL/iaNoobsAG3jDJC+7+vDv7z1m5RCDaVR7kD5LbACVAG6f2Q62O6D5YOPYQsIUputw==}
@@ -6509,7 +6512,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.3/pair-cli-0.6.0-pre.3.tgz': {}
+  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz': {}
 
   '@formatjs/intl-localematcher@0.5.10':
     dependencies:

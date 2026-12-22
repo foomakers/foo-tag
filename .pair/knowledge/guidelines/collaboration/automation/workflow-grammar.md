@@ -4,6 +4,12 @@ A **workflow** is a YAML file of typed steps. `pair-cli run <workflow> --card <i
 
 The step kinds are in [workflow-kinds.md](workflow-kinds.md). For a shipped example, see [workflow-quick.md](workflow-quick.md).
 
+## Authoring and recovery
+
+Use `/pair-capability-workflow` `create` to propose a new definition or changes to an existing one, `configure` for execution settings and mapping, and `explain` to inspect a definition. `edit` is not a documented mode. The skill validates in isolated staging and uses its `expand` command for includes; validation and expansion, not a visual reading of YAML, determine the resolved result. It reports errors and warnings, shows diffs for replacements and mapping changes, and requires explicit approval before writing validated files. Shipped files are replaced by project overrides, never edited.
+
+For a routing simulation, `assess.tier` declares `risk:green` and `risk:red`: green selects fast, red selects standard, and a missing value remains unknown under `not`. A conditional include is evaluated once for its group. `classify-risk` takes `initial` or `reassess` via `with`, not configuration. If an edit references an undeclared output such as `assess.missing`, validate the staged proposal, inspect the diagnostic, correct the reference and revalidate. Keep the original unchanged until the corrected diff is approved. Mock-output dry runs preview routing without launching steps.
+
 ## Where a workflow lives
 
 `pair-cli run <workflow>` takes the argument as:
@@ -12,7 +18,7 @@ The step kinds are in [workflow-kinds.md](workflow-kinds.md). For a shipped exam
 2. else `.pair/adoption/tech/workflows/<name>.yaml` of the project;
 3. else the knowledge-base default of that name. Quick falls back to its [portable definition](workflow-examples/quick.yaml) when the project has no adopted copy.
 
-`--dry-run` prints the file it resolved.
+`--dry-run` prints the file it resolved. Add `--mock-outputs <file.json>` to simulate routing with a JSON map of step IDs to outputs (loop outputs are arrays, one per round). The preview reports run, skipped and unknown steps without launching them. Missing values remain unknown under negation; mock outputs must match the step output schema.
 
 ## Customize a workflow
 
@@ -182,17 +188,18 @@ steps:
 
 | Key | Type and values | Default | Applies to | Example |
 | --- | --- | --- | --- | --- |
-| `kind` | String. `implement`, `review`, `fix`, `generic`, `gate`, `approval`, `merge`, `refine-story`, `plan-tasks` or `loop`. | Required. | Every step. The kind determines its inputs, `with` keys and result contract. | `kind: implement` |
+| `kind` | Shipped kind, project kind or `loop`. | Exactly one of `kind` and `uses`. | The kind determines its inputs, `with` keys and result contract. | `kind: implement` |
 | `skill` | The exact skill name used by the engine, optionally qualified by a plugin. | The kind's default. Required for a `generic` step without an include. | Agent steps. Host kinds execute directly. | `skill: pair-process-review` |
 | `interactive` | Boolean. | The kind's default. Ordinary agent kinds default to `false`. | A skill step with `true` runs in the session conversation. The terminal parks and prints the session resume command. | `interactive: true` |
 | `context` | `fresh`, `handoff` or `resume`. | `fresh` for review, `handoff` for other agent kinds. | Agent steps, including loop children. Structured inputs are always available. | `context: fresh` |
-| `prompt` | Literal text up to 300 words. | Absent. | Agent steps, including loop children. | `prompt: Check the release notes.` |
-| `prompt-at` | `before`, `with` or `after`. | `after`. | Agent steps that declare a prompt. | `prompt-at: before` |
+| `prompt` | Literal text, or `{text, at}` / `{file, at}` with exactly one of `text` and `file`. Up to 300 words. A literal equals `{text: <same>, at: after}`. | Absent. | Agent steps, including loop children. | `prompt: Check the release notes.` |
+| `prompt.at` | `before`, `with` or `after`: where the prompt goes relative to the skill invocation. | `after`. | Object prompts. | `prompt: {file: prompts/review.md, at: before}` |
+| `script` | A path, or `{file, args, timeout}` (seconds, default 600). | Absent. | `classify` steps: exactly one of `script`, `prompt` or `skill`, plus `outputs`. The host runs the script in the card worktree with JSON `{context, inputs}` on stdin; stdout is one JSON object of outputs, stderr goes to the step log, exit 0 is success. No agent runs. A nonzero exit, a timeout or output that does not match `outputs` is `failed` (`script-failed`, `timeout`, `invalid-result`) and follows `retries` and `escalate`. An agent retried after `invalid-result` receives the per-field detail, never its raw output. | `script: ./scripts/classify.sh` |
 | `args` | Map of argument names to short plain-text values. | Absent. | Agent steps. | `args: { spec: docs/spec.md, mode: strict }` |
-| `when` | Object with card filters (`has`, `lacks`, `status`, `assignee`) or an earlier `output` and an `is` list. | Run unconditionally. | Executable steps other than a loop's `until` child. A mismatch skips the step. | `when: { output: implement.status, is: [failed] }` |
+| `when` | A condition: `all` or `any` (non-empty lists), `not`, card filters (`has`, `lacks`, `status`, `assignee`; AND between keys), or an earlier `output` (`<step>.<field>[.<nested>]` or `status`) with one operator: `is` (value or list), `gt`, `gte`, `lt`, `lte` (numbers), `exists` (boolean). Nest to any depth. | Run unconditionally. | Executable steps other than a loop's `until` child. Only a true condition runs the step; false and unknown skip it. A missing output (producer skipped, optional field absent) is unknown; `not` of unknown stays unknown; `exists` is never unknown. Operators are checked against the output's declared type before launch. | `when: { output: implement.status, is: [failed] }` |
 | `each` | `cards`. | Absent. | A top-level step after a step that returns `cards`; refused inside a `loop`. The host runs the step, or the included workflow, once per produced Draft story, each as its own run through the batch scheduler. Epics and non-Draft cards are `not-applicable`; no cards skips the step. | `each: cards` |
-| `uses` | String naming an included workflow. | Absent. | A typed or generic include call. The included steps replace the call in file order. | `uses: shared` |
-| `with` | Object of kind-specific options. | Empty object and kind defaults. | Executable steps. On an include, options apply to the selected output step of the same kind. | `with: { question: 'Merge this PR?' }` |
+| `uses` | String naming an included workflow. | Absent. | An include call, written instead of `kind` and never with it: a step with both or neither is refused. The included steps replace the call in file order. A `when` on it is decided once for the whole group: only `true` runs it, false or unknown skips every included step, which then exposes no outputs and satisfies its dependents. `with` binds only params the included workflow declares. | `uses: shared` |
+| `with` | Object of kind-specific options. | Empty object and kind defaults. | Executable steps. On an include, the bindings of the callee's `params`. | `with: { question: 'Merge this PR?' }` |
 | `gates` | List of gate keys, `target:<name>` values or project-owned `command:<shell line>` entries. | Empty. | Post-success checks for executable steps. On `gate`, it supplies the gate's commands and takes precedence over `with.gates`. | `gates: [target:increment]` |
 | `timeout-minutes` | Integer from 1 to 35791. | Run cap from `--iteration-timeout`, when set. | Agent processes launched by `pair-cli run`, including loop children. The step value overrides the run cap per attempt. | `timeout-minutes: 15` |
 | `retries` | Nonnegative integer. | No retries and existing failure routing. | Agent processes launched by `pair-cli run`, including loop children. | `retries: 2` |
@@ -227,7 +234,7 @@ The engine formats the invocation from `skill` and `args`. Put kind options in `
 
 ### Include a workflow
 
-A `uses` step expands before validation and execution. For example, `shared.yaml` selects the output step:
+A `uses` step expands before validation and execution. Steps of the included workflow are named `<include>/<step>`, so one file can be included twice under different ids. With `when` the include also gets an entry step named after it, which records the decision once in the run state; resume reuses it, and in a loop it is decided again each round. An include under a skipped outer include is skipped without evaluating its own `when`. For example, `shared.yaml` selects the output step:
 
 ```yaml
 version: 1
@@ -247,14 +254,50 @@ A caller can include it:
 ```yaml
 steps:
   fix:
-    kind: fix
     uses: shared
-    with:
-      gates: [quality-gate]
     on-failed: stop
 ```
 
-The expanded IDs are `fix/repair`, then `fix/check`. `outputs.from` selects `repair`. Without it the last step supplies outputs. A typed caller requires the selected step to supply its kind's outputs. `with` applies to the selected step when it has the caller's kind, and `on-failed` applies to the last step. Declare `interactive`, `when`, `gates`, `state`, `on-resume`, `escalate`, `timeout-minutes` and `retries` on included steps.
+The expanded IDs are `fix/repair`, then `fix/check`. `outputs.from` selects `repair`. Without it the last step supplies outputs. `with` binds the included workflow's `params` (see Params below), and `on-failed` applies to the last step. Declare `interactive`, `when`, `gates`, `state`, `on-resume`, `escalate`, `timeout-minutes` and `retries` on included steps.
+
+### Classify risk with the library
+
+`classify-risk` is a shipped library workflow. `refine-story` and `review` no longer classify, and `with.classify` fails validation. Include it where the risk label should be set:
+
+```yaml
+steps:
+  classify:
+    uses: classify-risk
+    with: { mode: reassess } # initial (default) or reassess
+```
+
+It expands to `classify/assess` (a `classify` step, skill `pair-capability-classify`) then `classify/publish` (a `labels` step replacing the `risk:` prefix). `initial` publishes the assessed tier. `reassess` classifies the PR diff and publishes the higher of the existing and assessed tier; a lower or equal tier changes no label. `assess` never writes a label. A `when` on a `risk:` label after the include finds its producer. A project file `.pair/adoption/tech/workflows/classify-risk.yaml` replaces the shipped one and `--dry-run` names it. Migration: a workflow with a bare `review` or `refine-story` step adds this include to keep classifying.
+
+### Params
+
+A workflow declares typed parameters, so one file serves many launches:
+
+```yaml
+params:
+  provider: { type: string, default: team-review }
+  rounds: { type: number }
+  strict: { type: boolean, default: false }
+```
+
+Types are `string`, `number` and `boolean`. A param without `default` is required. A marker `${params.<name>}` is replaced before validation, so the engine never sees one. A marker that is the whole value keeps the param's type; inside longer text it is stringified. Markers work in text, options (`with`), conditions (`when`), `uses`, `skill` and file paths. They are refused in step IDs, `kind`, keys and step references (`needs`, `alias`, `until`, `return`, `on-resume`). `$${` writes a literal `${`; an unescaped marker naming an undeclared param is an error.
+
+Values come from, in order: `--param name=value` (coerced to the declared type), `--params-file <path>` (JSON or YAML map, types must match), the default. An unknown name, a value of the wrong type or a missing required param fails before launch. An include binds only its own workflow's params with `with`; params do not leak into nested includes:
+
+```yaml
+# caller: pair run caller --card 1 --dry-run
+steps:
+  review:
+    uses: reviewing
+    with: { provider: team-review, rounds: 2 }
+# the same expansion: pair run reviewing --card 1 --dry-run --param provider=team-review --param rounds=2
+```
+
+`--dry-run` prints the expanded steps for both forms. Runtime expressions and presets are not supported.
 
 Includes may nest up to three levels; cycles, unknown names and workflow/skill name clashes fail validation. An include may introduce a loop outside a loop, but loops cannot nest, including through an include. Configuration can target expanded IDs such as `fix/repair`. `--dry-run` shows the expanded order; a run freezes it and warns on resume if an included source changes.
 
@@ -360,7 +403,7 @@ steps:
 
 Validation warns when resume is known to be unavailable or a review uses context other than `fresh`. Every agent can return an optional `handoff` string. The engine saves it as Markdown, including for failed results, and truncates it after 800 words with a note.
 
-A prompt belongs in the workflow. The text stays literal and passes the host's prompt-safety check, as does any handoff added to the message. `prompt-at: before` puts instructions before the invocation, `with` joins them to the invocation line, and `after` puts them after the invocation and its inputs and options. The handoff follows those instructions. The kind's result contract always comes last.
+A prompt belongs in the workflow. The text stays literal and passes the host's prompt-safety check, as does any handoff added to the message. `file` resolves relative to the workflow file that declares it, so an included workflow reads its own files, and must stay inside the project root. `prompt-at` is not supported: use `prompt.at`. `at: before` puts instructions before the invocation, `with` joins them to the invocation line, and `after` puts them after the invocation and its inputs and options. The handoff follows those instructions. The kind's result contract always comes last.
 
 ## Agent timeouts and retries
 
@@ -397,7 +440,6 @@ The top-level keys apply to agent steps only. A host-run `gate` can still set `w
 | `skipped` | Engine | `when` did not match. The run continues and the step produces no outputs. |
 
 A step returns `ok` or the non-success outcomes declared by its [kind](workflow-kinds.md). The engine refuses agent results of `exhausted`, `skipped` or the retired `needs-human` spelling. First runtime reads migrate stored `needs-human` statuses in run state and telemetry to `needs-decision`.
-
 Use `<step>.status` in `when` to read an earlier outcome. This also accepts the status of a completed loop. A skipped producer leaves the status absent, so its reader is skipped. To retry with a stronger model, add a later step with another alias and guard it with the earlier failure status.
 
 ```yaml
@@ -501,7 +543,7 @@ pair-cli workflow validate quick
 | Coherence | Every input of a step is a launch argument (`--card`) or an output of an earlier step.            |
 | Coherence | Every key under `with` is declared by the kind.                                                   |
 | Coherence | Gate keys and `target:<name>` resolve through the Custom Gate Registry. Project-owned inline commands use `command:<shell line>`. |
-| Coherence | A `gate` has `gates` or `checks`. `when.output` names an earlier step with the named output or `status`. A loop and its `until` child cannot use `when`. |
+| Coherence | A `gate` has `gates` or `checks`. Every `when.output` names an earlier step with the named output or `status`, and its operator fits the declared type; errors carry the predicate path, such as `when.all[1].not.gt (scan.severity)`. A loop and its `until` child cannot use `when`. |
 | Coherence | Escalation keys and actions must be known. Explicit rules and shorthands must agree. |
 | Coherence | Text under `args` and `with` must be short plain text without backticks, `$(` or line breaks.                 |
 
@@ -546,7 +588,7 @@ version: 1
 name: escalating
 aliases:
   cheap: { engine: claude, model: claude-haiku-5-5, effort: medium }
-  strong: { engine: claude, model: claude-opus-5-5, effort: high }
+  strong: { engine: claude, model: claude-opus-5-6, effort: high }
 steps:
   implement:
     kind: implement
