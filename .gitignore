@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+cdk.out/
 .pnpm-store/
 
 # Build output and caches

@@ -1,0 +1,149 @@
+---
+title: Test locally, step by step
+description: From an empty Mac to a tested bot, assuming no previous knowledge.
+---
+
+Do the levels in order. Each one works on its own and ends with a check. Run every command in the **Terminal** app, from the project folder.
+
+Words used here:
+
+- **Docker**: runs programs in isolated boxes called containers.
+- **Colima**: the small virtual machine that runs Docker on a Mac.
+- **AWS emulator** (Floci): imitates Amazon's cloud on your computer. It costs nothing.
+- **CDK**: code that describes which cloud resources to create.
+
+## Level 0: install the tools
+
+You need [Homebrew](https://brew.sh), `git` and Node 22.19 or later.
+
+```bash
+git clone https://github.com/learnn-com/learnn-tag.git
+cd learnn-tag
+corepack enable
+brew install colima docker awscli
+pnpm install
+```
+
+## Level 1: automated tests (no accounts needed)
+
+```bash
+pnpm quality-gate
+```
+
+**Success:** the command ends without errors. External services are replaced by fakes.
+
+## Level 2: try the infrastructure on the AWS emulator
+
+Start Docker, then the emulator:
+
+```bash
+colima start --cpu 4 --memory 6
+docker run -d --name floci -p 127.0.0.1:4566:4566 \
+  -v /var/run/docker.sock:/var/run/docker.sock floci/floci:latest
+```
+
+The second command gives the emulator control of your Docker, and Colima can see your home folder by default. Run it only while testing and remove it afterwards (see Clean up).
+
+Point the AWS tools at the emulator. These are fake credentials. Use the same Terminal window for the next commands.
+
+```bash
+export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_REGION=us-east-1
+export CDK_DEFAULT_ACCOUNT=000000000000 CDK_DEFAULT_REGION=us-east-1
+```
+
+Deploy:
+
+```bash
+pnpm --filter @learnn/infra build
+cd apps/infra
+pnpm exec cdk bootstrap aws://000000000000/us-east-1
+pnpm exec cdk deploy --all --require-approval never
+cd ../..
+```
+
+**Success:** both `LearnnTag-docker-pi` and `LearnnTag-managed-agents` show a green check.
+
+**What this does not prove:** the emulated server is a container. Docker and system services do not start inside it, and the disk settings are ignored. It checks that the description of the infrastructure can be deployed, not that the bot runs on it.
+
+## Level 3: build the sandbox image (docker-pi)
+
+Follow step 1 of [Sandbox Docker](/docs/operations/sandbox-docker).
+
+**Success:** the last command prints `1.4.0`.
+
+## Level 4: run the bot with Docker
+
+Use a **test** Slack workspace and a test repository.
+
+1. Create the Slack app and the tokens: steps 2 to 5 of [Setup from scratch](/docs/getting-started/setup).
+2. Create the settings file: `cp .env.example .env`, then open it with `open -e .env` and replace every `<...>`. Never commit or share this file.
+3. Use the emulator as file storage. With the variables of level 2 still set:
+
+   ```bash
+   aws s3 mb s3://learnn-tag-local
+   ```
+
+   In `.env`:
+
+   ```dotenv
+   S3_ENDPOINT=http://127.0.0.1:4566
+   S3_BUCKET=learnn-tag-local
+   S3_ACCESS_KEY_ID=test
+   S3_SECRET_ACCESS_KEY=test
+   STORAGE_ENDPOINT=http://127.0.0.1:4566/_floci/health
+   PI_CREDENTIAL_PROXY_SOCKET=/tmp/learnn-credential-proxy.sock
+   ```
+
+4. Create the socket file the sandbox requires:
+
+   ```bash
+   python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/tmp/learnn-credential-proxy.sock')"
+   ```
+
+5. Build, check and start:
+
+   ```bash
+   pnpm build
+   node --env-file=.env apps/admin-cli/dist/bin.js init
+   node --env-file=.env apps/admin-cli/dist/bin.js budget set-tariff claude-sonnet-5-5 2 10
+   pnpm --filter @learnn/service start
+   ```
+
+   Every line of `init` must start with `PASS`. The log is in `var/service.log`.
+
+6. In the Slack channel write `@LearnnTag skills`, then `@LearnnTag run <skill>: <request>`.
+
+**Success:** the bot replies in a thread and `docker ps` shows a sandbox container while it works.
+
+**Not working yet:** the running service does not execute skills with `docker-pi` (issue #121). To test a skill run, use level 5.
+
+## Level 5: run the bot with Claude Managed Agents
+
+Same as level 4, with these changes in `.env`, then restart the service:
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+ANTHROPIC_AGENT_ID=<agent id>
+ANTHROPIC_ENVIRONMENT_ID=<environment id>
+```
+
+How to get the two IDs: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents). Remove every budget limit, or the service refuses to start. **Spending is not capped**: watch it in the Anthropic console.
+
+## Clean up
+
+```bash
+pnpm --filter @learnn/service stop
+docker rm -f $(docker ps -aq --filter name=floci)
+colima stop
+```
+
+## If something fails
+
+| What you see | What to do |
+| --- | --- |
+| `Cannot connect to the Docker daemon` | Run `colima start` |
+| `port is already allocated` | An emulator is already running: `docker rm -f floci` |
+| `FAIL storage` | Start the emulator again and repeat step 3 |
+| The bot does not reply | Read `var/service.log`; check that the bot was invited to the channel |

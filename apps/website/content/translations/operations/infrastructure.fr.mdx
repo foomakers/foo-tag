@@ -1,0 +1,55 @@
+---
+title: 'Infrastructure'
+description: 'L’application CDK de apps/infra, un stack hôte par fournisseur.'
+sourceRevision: 8a526a9f5a5c
+---
+
+LearnnTag parle à Slack en Socket Mode, stocke ses données dans SQLite et tourne en permanence. Il lui faut donc un **hôte toujours allumé**, pas une fonction Lambda. `apps/infra` est une application AWS CDK qui crée cet hôte.
+
+## Stacks
+
+| Stack | Instance | Logiciels installés au démarrage |
+| --- | --- | --- |
+| `LearnnTag-docker-pi` | `t4g.medium` | git, Node 22, Docker |
+| `LearnnTag-managed-agents` | `t4g.small` | git, Node 22 |
+
+Chaque stack dispose d’un VPC avec un sous-réseau public, sans NAT gateway ni port entrant, d’un volume EBS chiffré, d’IMDSv2 uniquement et d’un accès shell via AWS Systems Manager.
+
+## Configuration
+
+| Clé de contexte | Default | Signification |
+| --- | --- | --- |
+| `instanceType` | selon le stack, voir ci-dessus | Type d’instance EC2 (ARM) |
+| `volumeGib` | `30` | Taille du volume racine en GiB |
+| `repoUrl` | `https://github.com/learnn-com/learnn-tag.git` | Dépôt git cloné par l’hôte |
+| `ref` | `main` | Branche ou tag à utiliser |
+
+Une valeur de contexte s’applique aux deux stacks :
+
+```bash
+pnpm --filter @learnn/infra synth -c volumeGib=50
+```
+
+## Déployer sur AWS
+
+Cela crée des ressources payantes. Configurez d’abord une alerte AWS Budgets.
+
+Avant de déployer, créez dans AWS Systems Manager deux paramètres `SecureString` par fournisseur : `/learnn-tag/<provider>/env` (le contenu complet de `.env`) et `/learnn-tag/<provider>/clone-token` (un jeton GitHub en lecture seule).
+
+```bash
+pnpm install
+pnpm --filter @learnn/infra build
+cd apps/infra
+pnpm exec cdk bootstrap
+pnpm exec cdk deploy LearnnTag-docker-pi
+```
+
+Pour le supprimer : `pnpm exec cdk destroy LearnnTag-docker-pi`.
+
+## Pas encore couvert
+
+- Au démarrage, l’hôte clone le dépôt, compile le service et l’exécute comme `learnn-tag.service`. Docker et systemd ne tournent pas dans l’émulateur.
+- Ce démarrage n’a pas été vérifié sur une instance EC2 réelle.
+- Aucun bucket S3, sauvegarde ou alerte de budget n’est créé.
+
+L’infrastructure propre à une entreprise va dans un dépôt séparé.

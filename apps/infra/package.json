@@ -1,0 +1,28 @@
+{
+  "name": "@learnn/infra",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "ts:check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "synth": "pnpm build && cdk synth",
+    "deploy:local": "pnpm build && AWS_ENDPOINT_URL=${AWS_ENDPOINT_URL:-http://localhost:4566} AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1 CDK_DEFAULT_ACCOUNT=000000000000 CDK_DEFAULT_REGION=us-east-1 sh -c 'cdk bootstrap && cdk deploy --all --require-approval never'",
+    "clean": "rm -rf dist coverage cdk.out .turbo",
+    "lint": "lint",
+    "lint:fix": "lint-fix"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "catalog:",
+    "constructs": "catalog:"
+  },
+  "devDependencies": {
+    "@learnn/eslint-config": "workspace:*",
+    "@learnn/ts-config": "workspace:*",
+    "@types/node": "catalog:",
+    "aws-cdk": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

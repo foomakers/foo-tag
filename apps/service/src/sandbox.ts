@@ -2,6 +2,7 @@ import { loadSandboxConfig, type AppConfig } from '@learnn/shared'
 import { RestGitHubReadApi } from '@learnn/connectors'
 import {
   AnthropicManagedAgentsSdk,
+  type AnthropicManagedAgentsOptions,
   createProviderResolver,
   ManagedAgentsSandboxProvider,
 } from '@learnn/execution'
@@ -20,6 +21,20 @@ function githubReadToken(config: AppConfig) {
   return token && !serviceSecrets.some(secret => secret?.trim() === token) ? token : undefined
 }
 
+/** The one construction of the Managed Agents client, so every route mounts private repositories. */
+export function managedAgentsSdk(
+  config: AppConfig,
+  fetch?: AnthropicManagedAgentsOptions['fetch'],
+) {
+  return new AnthropicManagedAgentsSdk({
+    apiKey: config.anthropic.apiKey,
+    githubReadToken: githubReadToken(config),
+    agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
+    environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
+    ...(fetch && { fetch }),
+  })
+}
+
 /** Resolve only for a sandbox route, so provider availability cannot disable read-only replies. */
 export function configuredProvider(
   config: AppConfig,
@@ -36,12 +51,7 @@ export function configuredProvider(
     createProviderResolver(loadSandboxConfig(), {
       'managed-agents': () =>
         (managed ??= new ManagedAgentsSandboxProvider({
-          sdk: new AnthropicManagedAgentsSdk({
-            apiKey: config.anthropic.apiKey,
-            githubReadToken: githubReadToken(config),
-            agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
-            environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
-          }),
+          sdk: managedAgentsSdk(config),
           resolveMount: async repo => {
             const checkout = checkedOut?.(repo)
             if (checkout === null) throw new Error('Unbound repository')

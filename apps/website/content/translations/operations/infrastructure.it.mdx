@@ -1,0 +1,55 @@
+---
+title: 'Infrastruttura'
+description: 'L''app CDK in apps/infra, uno stack host per provider.'
+sourceRevision: 8a526a9f5a5c
+---
+
+LearnnTag parla con Slack in Socket Mode, salva i dati in SQLite ed è un processo sempre attivo. Serve quindi un **host sempre acceso**, non una funzione Lambda. `apps/infra` è un'app AWS CDK che crea quell'host.
+
+## Stack
+
+| Stack | Istanza | Software installato all'avvio |
+| --- | --- | --- |
+| `LearnnTag-docker-pi` | `t4g.medium` | git, Node 22, Docker |
+| `LearnnTag-managed-agents` | `t4g.small` | git, Node 22 |
+
+Ogni stack ha una VPC con una subnet pubblica, senza NAT gateway né porte in ingresso, un volume EBS cifrato, solo IMDSv2 e accesso shell tramite AWS Systems Manager.
+
+## Configurazione
+
+| Chiave di contesto | Default | Significato |
+| --- | --- | --- |
+| `instanceType` | per stack, vedi sopra | Tipo di istanza EC2 (ARM) |
+| `volumeGib` | `30` | Dimensione del volume root in GiB |
+| `repoUrl` | `https://github.com/learnn-com/learnn-tag.git` | Repository git clonato dall’host |
+| `ref` | `main` | Branch o tag da usare |
+
+Un valore di contesto vale per entrambi gli stack:
+
+```bash
+pnpm --filter @learnn/infra synth -c volumeGib=50
+```
+
+## Deploy su AWS
+
+Crea risorse a pagamento. Imposta prima un avviso in AWS Budgets.
+
+Prima del deploy, crea in AWS Systems Manager due parametri `SecureString` per ogni provider: `/learnn-tag/<provider>/env` (il contenuto completo di `.env`) e `/learnn-tag/<provider>/clone-token` (un token GitHub in sola lettura).
+
+```bash
+pnpm install
+pnpm --filter @learnn/infra build
+cd apps/infra
+pnpm exec cdk bootstrap
+pnpm exec cdk deploy LearnnTag-docker-pi
+```
+
+Per rimuoverlo: `pnpm exec cdk destroy LearnnTag-docker-pi`.
+
+## Cosa non è ancora coperto
+
+- All’avvio l’host clona il repository, compila il servizio e lo esegue come `learnn-tag.service`. Docker e systemd non girano nell’emulatore.
+- Questo avvio non è verificato su un’istanza EC2 reale.
+- Non vengono creati bucket S3, backup o avvisi di budget.
+
+L'infrastruttura specifica di un'azienda va in un repository separato.

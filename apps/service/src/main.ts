@@ -172,6 +172,7 @@ function openThreadInputs(db: Db) {
 function threadHooks(
   deps: Pick<MentionPipelineDeps, 'config' | 'allowlist' | 'inputs' | 'pending'> & {
     runs: ThreadRuns
+    inputs: SqliteInputStore
   },
   publisher: () => SlackPublisher,
 ) {
@@ -182,8 +183,10 @@ function threadHooks(
         { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
         change,
       ),
-    isActiveThread: ({ teamId, channelId, threadTs }: SlackMessageEvent) =>
-      threadTs !== undefined && runs.activeJobId(channelId, threadTs, teamId) !== undefined,
+    isActiveThread: ({ teamId, channelId, threadTs, userId }: SlackMessageEvent) =>
+      threadTs !== undefined &&
+      (runs.activeJobId(channelId, threadTs, teamId) !== undefined ||
+        inputs.hasAddressed({ teamId, channelId, threadTs, authorId: userId })),
   }
 }
 

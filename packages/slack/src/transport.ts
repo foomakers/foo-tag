@@ -313,7 +313,7 @@ export interface SlackTransportDeps {
   rawEvents: ChangeEventStore
   logger?: Logger
   process: (event: SlackMessageEvent, acknowledge: () => Promise<void>) => Promise<void>
-  /** Accept plain replies only while this conversation has an active run. */
+  /** Accept plain replies only in a conversation with an active run, or from an author who already addressed the bot in it. */
   isActiveThread?: (event: SlackMessageEvent) => boolean
   /** Edits/deletions of earlier messages; absent ⇒ they are not subscribed. */
   processChange?: (change: SlackMessageChange) => Promise<void>

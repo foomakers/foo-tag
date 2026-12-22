@@ -334,7 +334,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
         if (failure) return failure
       }
       const next = field(page, 'next_page')
-      if (next === null) return null
+      if (next === null || next === undefined) return null
       if (typeof next !== 'string' || !next || seen.has(next)) {
         throw new ManagedAgentsSessionError('invalid session history cursor')
       }

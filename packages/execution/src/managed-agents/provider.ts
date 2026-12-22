@@ -17,6 +17,8 @@ import { ManagedAgentsSessionError } from './sdk.js'
 import { AsyncQueue } from './async-queue.js'
 import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
 
+const builtinToolset = { type: 'agent_toolset_20260401' } as const
+
 /** The mount spec for a repository: the recorded commit and the skills to load (AC-1). */
 export interface SessionMount {
   readonly commit: string
@@ -79,7 +81,9 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       agent: {
         prompt: request.prompt,
         skills: mount.skills,
-        ...(request.proposeMemory ? { tools: [{ type: 'custom', ...memoryTool }] } : {}),
+        ...(request.proposeMemory
+          ? { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }
+          : {}),
       },
       environment: { repo: request.repo, commit: mount.commit },
       ...(proxy === undefined ? {} : { mcp: proxy.mcp }),

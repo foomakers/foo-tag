@@ -12,7 +12,10 @@ import type { memoryTool } from '../propose-memory.js'
 
 /** The agent definition for a session: the instruction and the repository skills loaded. */
 export interface AgentDefinition {
-  readonly tools?: readonly (typeof memoryTool & { type: 'custom' })[]
+  readonly tools?: readonly (
+    | { readonly type: 'agent_toolset_20260401' }
+    | (typeof memoryTool & { type: 'custom' })
+  )[]
   /** The instruction the agent runs. */
   readonly prompt: string
   /** Repository skills loaded into the session (AC-1). */

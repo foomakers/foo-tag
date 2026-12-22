@@ -145,3 +145,22 @@ Record each drill (epic #7 AC / gate B). A restore is done only when the service
 - Single-host availability is an accepted POC trade-off (ADR-002): the Mac must stay on.
 - Secrets never leave the host; the artifact is a source build with no bundled env file.
 
+
+## 6. EC2 host via CDK (`apps/infra`)
+
+One stack per provider: `LearnnTag-docker-pi`, `LearnnTag-managed-agents`. No inbound ports, no NAT.
+
+```bash
+pnpm --filter @learnn/infra synth -c instanceType=t4g.large -c volumeGib=50 -c ref=v1.2.3
+```
+
+Context keys: `instanceType`, `volumeGib` (positive integer), `repoUrl`, `ref`.
+
+1. Before deploy, create the SecureStrings `/learnn-tag/<provider>/env` (full `.env` content, § 1.5;
+   `SANDBOX_PROVIDER` is appended by the host) and `/learnn-tag/<provider>/clone-token` (read-only
+   GitHub token for `repoUrl`, private repo). Secrets never enter the template or user data.
+2. `pnpm --filter @learnn/infra exec cdk deploy LearnnTag-<provider>`. The host clones the repo,
+   builds the service and runs it as `learnn-tag.service` (check with SSM Session Manager).
+3. Emulator (no AWS credentials): start a local AWS emulator on `AWS_ENDPOINT_URL`
+   (default `http://localhost:4566`), then `pnpm --filter @learnn/infra deploy:local` (the `emulator.test.ts` integration test runs when `AWS_ENDPOINT_URL` is set).
+   Docker and systemd do not run inside emulated EC2: bootstrap (AC3/AC4) needs a real host.

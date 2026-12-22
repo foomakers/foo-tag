@@ -215,6 +215,23 @@ export class SqliteInputStore implements InputStore {
     })()
   }
 
+  /** Whether this author already addressed the bot in this thread. */
+  hasAddressed(key: {
+    teamId: string
+    channelId: string
+    threadTs: string
+    authorId: string
+  }): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM inputs WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+           AND author_id = ? AND revoked_at IS NULL LIMIT 1`,
+        )
+        .get(key.teamId, key.channelId, key.threadTs, key.authorId) !== undefined
+    )
+  }
+
   markProcessed(input: InputKey): void {
     this.db
       .prepare(

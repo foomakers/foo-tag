@@ -62,6 +62,7 @@ const events = `/v1/sessions/${session}/events`
 const commit = 'bc'.repeat(20)
 const prompt = 'Run the repository skill "recap".'
 const tool = { type: 'custom' as const, ...memoryTool }
+const builtins = { type: 'agent_toolset_20260401' as const }
 const text = (value: string) => ({ type: 'text' as const, text: value })
 const message = { type: 'user.message' as const, content: [text('summarize changes')] }
 const receipt = {
@@ -70,7 +71,7 @@ const receipt = {
   content: [text('posted')],
 }
 const openBody = {
-  agent: { type: 'agent_with_overrides', id: ids.agentId, system: prompt, tools: [tool] },
+  agent: { type: 'agent_with_overrides', id: ids.agentId, system: prompt, tools: [builtins, tool] },
   environment_id: ids.environmentId,
   resources: [
     {
@@ -158,7 +159,7 @@ function checkAgent(agent: SessionCreateParams['agent'], withTool: boolean) {
   expect(agent.type).toBe('agent_with_overrides')
   checkOverrides(agent)
   const { tools = [], skills = [] } = agent
-  expect(tools).toEqual(withTool ? [tool] : [])
+  expect(tools.filter(entry => entry.type !== builtins.type)).toEqual(withTool ? [tool] : [])
   expect(Array.isArray(skills)).toBe(true)
   return { system: agent.system, skills }
 }
