@@ -2,7 +2,15 @@ import { describe, it, expect } from 'vitest'
 import type { PendingInputs } from '@learnn/collaboration'
 import { ThreadRuns } from '../next-run-input.js'
 
-const event = { teamId: 'T', channelId: 'C', eventId: 'E1', userId: 'U', ts: '1.1', text: 't', threadTs: '1.0' }
+const event = {
+  teamId: 'T',
+  channelId: 'C',
+  eventId: 'E1',
+  userId: 'U',
+  ts: '1.1',
+  text: 't',
+  threadTs: '1.0',
+}
 const input = { eventId: 'E2', authorId: 'U', messageTs: '1.2', text: 'late' }
 
 describe('ThreadRuns drain (F-2)', () => {
@@ -22,7 +30,7 @@ describe('ThreadRuns drain (F-2)', () => {
     } as unknown as PendingInputs
     const runs: ThreadRuns = new ThreadRuns(pending)
     const delivered: string[] = []
-    await runs.drain(event, 'J1', async (e) => void delivered.push(e.text))
+    await runs.drain(event, 'J1', async e => void delivered.push(e.text))
     expect(delivered).toEqual(['late'])
     expect(runs.activeJobId('C', '1.0', 'T')).toBeUndefined()
   })
