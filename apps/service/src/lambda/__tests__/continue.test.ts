@@ -104,6 +104,17 @@ describe('continueRun', () => {
     expect(t.checkpoints.items.get(`${group}#run-s`)).toMatchObject({ progressText: 'earlier hi' })
   })
 
+  it('keeps streamed text in a mid-run checkpoint so a retry does not wipe it (F6)', async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1', progressText: 'earlier ' }))
+    t.deps.resume.resume = async (_, r) => {
+      await r.onOutput?.('hi')
+      await r.onCheckpoint?.({ cursor: 'e2', answeredToolIds: ['t1'] })
+      throw new Error('boom')
+    }
+    await continueRun(t.deps, q(1), 5000).catch(() => {})
+    expect(t.checkpoints.items.get(`${group}#run-s`)).toMatchObject({ progressText: 'earlier hi' })
+  })
+
   it('stops editing the progress message once it is gone (F5)', async () => {
     const t = setup(done, 1000, checkpoint({ progressTs: 'p1' }))
     let calls = 0
