@@ -1,4 +1,3 @@
-import type { AttachedFile, SlackResultPublisher } from '@learnn/slack'
 import type { FinalResult } from './result.types.js'
 import type { PublishLedger } from './publish-ledger.js'
 import {
@@ -7,6 +6,7 @@ import {
   renderSaveFailure,
   type WithheldFile,
 } from './render.js'
+import { type AttachedFile, type ResultPublisher } from '@learnn/shared'
 
 /** The verified-save outcome the coordinator orders before any post (integrity port). */
 export type SaveResult =
@@ -34,7 +34,7 @@ export interface PublishInput {
 /** The collaborators the coordinator composes through their contracts. */
 export interface PublishDeps {
   readonly saver: ResultSaver
-  readonly publisher: SlackResultPublisher
+  readonly publisher: ResultPublisher
   readonly ledger: PublishLedger
 }
 
@@ -113,7 +113,7 @@ function updatedRefinement(input: PublishInput) {
 
 /**
  * True when a publish error reports that the final-result message was already
- * posted before the upload failed (the real BoltSlackResultPublisher posts, then
+ * posted before the upload failed (the real adapter publisher posts, then
  * uploads). Such errors carry `posted: true`; an atomic failure where nothing was
  * posted does not, so the once-only marker is recorded only when a message exists.
  */

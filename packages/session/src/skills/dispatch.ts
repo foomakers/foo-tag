@@ -14,7 +14,6 @@ import {
   type Skill,
   type SkillSet,
 } from '@learnn/execution'
-import type { SlackPublisher, ThreadReply } from '@learnn/slack'
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -50,6 +49,7 @@ import {
   authorize,
   type AllowlistStore,
 } from '@learnn/collaboration'
+import { type ConversationPublisher, type ThreadReply } from '@learnn/shared'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
 export interface SkillGrants {
@@ -135,7 +135,7 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
   /** The validated runnable set loaded from the clone (execution). */
   readonly skills: SkillSet | (() => Promise<SkillSet>)
   readonly admission: Admission<SkillJob>
-  readonly publisher: Pick<SlackPublisher, 'publishInThread'>
+  readonly publisher: Pick<ConversationPublisher, 'publishInThread'>
   readonly inputs: Pick<InputStore, 'pendingCount'>
   readonly botName: string
   readonly logger: Logger
@@ -153,7 +153,7 @@ interface SkillRunner extends Pick<SkillMetrics, 'timings' | 'activity'> {
   readonly publishSkill?: SkillCommandDeps['publishSkill']
   readonly logger?: Logger
   readonly executor: SkillExecutor
-  readonly publisher: Pick<SlackPublisher, 'publishInThread'>
+  readonly publisher: Pick<ConversationPublisher, 'publishInThread'>
   readonly botName: string
 }
 
@@ -399,7 +399,7 @@ interface LiveRun {
   readonly ctx: SkillCommandContext
   readonly request: SkillRunInvocation
   /** The caller's publisher: a reply through it also claims the triggering input. */
-  readonly publisher: Pick<SlackPublisher, 'publishInThread'>
+  readonly publisher: Pick<ConversationPublisher, 'publishInThread'>
 }
 const liveRuns = new Map<string, LiveRun>()
 
@@ -542,7 +542,7 @@ export async function postStatus(
 
 /** Bind connector notices to thread posting (fire-and-forget; a failed post is swallowed). */
 export function makeConnectorNotifier(
-  publisher: Pick<SlackPublisher, 'publishInThread'>,
+  publisher: Pick<ConversationPublisher, 'publishInThread'>,
   target: { channelId: string; threadTs: string },
 ): (notice: ConnectorNotice) => void {
   return notice => {
@@ -589,7 +589,7 @@ function listText(skills: SkillSet): string {
 
 // Keep queue, start and result posts ordered without holding a slot or delaying other threads.
 const pendingPosts = new WeakMap<
-  Pick<SlackPublisher, 'publishInThread'>,
+  Pick<ConversationPublisher, 'publishInThread'>,
   Map<string, Promise<void>>
 >()
 

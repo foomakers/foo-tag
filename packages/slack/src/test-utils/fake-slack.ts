@@ -1,10 +1,15 @@
-import type { QuestionPost, QuestionPublisher } from '../publish/question-blocks.js'
-import type { SlackPublisher, ThreadReply } from '../publish.js'
+import {
+  replyThreadTs,
+  type ConversationPublisher,
+  type QuestionPost,
+  type QuestionPublisher,
+  type ThreadReply,
+} from '@learnn/shared'
 import type { RawEventStore, PersistResult } from '../event-log.js'
-import { replyThreadTs, type SlackMessageEvent } from '../events.js'
+import type { SlackMessageEvent } from '../events.js'
 
 /** Records every reply so a test can assert what was posted and how many. */
-export class FakeSlackPublisher implements SlackPublisher {
+export class FakeSlackPublisher implements ConversationPublisher {
   readonly replies: ThreadReply[] = []
   readonly reactions: Array<{ channelId: string; ts: string; name: string }> = []
 

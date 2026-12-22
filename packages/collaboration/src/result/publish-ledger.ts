@@ -51,7 +51,7 @@ export class SqlitePublishLedger implements PublishLedger {
   }
 
   record(runId: string, refinement?: ConversationKey): void {
-    // Slack already accepted this post. Commit its receipt before any metric query.
+    // The channel already accepted this post. Commit its receipt before any metric query.
     const row = this.db
       .prepare('INSERT OR IGNORE INTO published_results (run_id) VALUES (?)')
       .run(runId)

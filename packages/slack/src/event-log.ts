@@ -1,5 +1,5 @@
-import type { Db } from '@learnn/shared'
-import { replyThreadTs, type SlackMessageChange, type SlackMessageEvent } from './events.js'
+import { replyThreadTs, type Db } from '@learnn/shared'
+import { type SlackMessageChange, type SlackMessageEvent } from './events.js'
 
 export interface PersistResult {
   /** False when the same (team, channel, event) was already recorded (a retry). */

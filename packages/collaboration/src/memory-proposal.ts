@@ -1,3 +1,5 @@
+import { mention, threadLink, untrusted } from '@learnn/shared'
+
 interface ProposalSource {
   readonly channelId: string
   readonly threadTs: string
@@ -31,9 +33,9 @@ export function renderMemoryProposal(input: unknown, source: ProposalSource) {
   if (!change || /\p{Cc}/u.test(change.replace(/[\n\r\t]/g, ''))) return null
 
   const target = memoryTarget('target' in input ? input.target : undefined)
-  const escaped = change.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  const suggestion = `Suggested change to ${target}:\n${escaped}`
-  const thread = `https://app.slack.com/archives/${source.channelId}/p${source.threadTs.replace('.', '')}`
-  const text = `Repository memory proposal from <@${source.authorId}> · <${thread}|source thread>\n${suggestion}\nApply this suggestion through a pull request.`
+  const heading = `Suggested change to ${target}:\n`
+  const thread = threadLink('source thread', source.channelId, source.threadTs)
+  const text = `Repository memory proposal from ${mention(source.authorId)} · ${thread}\n${heading}${untrusted(change)}\nApply this suggestion through a pull request.`
+  const suggestion = heading + change
   return text.length <= 40_000 ? { suggestion, text } : null
 }

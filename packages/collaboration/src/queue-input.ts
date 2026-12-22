@@ -1,17 +1,17 @@
-import { stripMention, type SlackPublisher } from '@learnn/slack'
 import type { PendingInputs } from './pending-input.js'
 import { parseSkillCommand } from './skill-command.js'
+import { type ConversationPublisher } from '@learnn/shared'
 
 /** A thread message as ingestion sees it (raw text, mention markup included). */
 export interface ThreadMessage {
-  /** A registered reply keeps its text and Slack identity in the input store. */
+  /** A registered reply keeps its text and channel identity in the input store. */
   inputId?: number
   teamId?: string
   channelId: string
   threadTs: string
   userId: string
   text: string
-  /** Slack ts of the message; lets a later edit/delete find the queued input. */
+  /** message ts of the message; lets a later edit/delete find the queued input. */
   ts?: string
 }
 
@@ -27,9 +27,9 @@ export interface IngestDeps {
   isAuthorized(message: ThreadMessage): boolean
   /** Thread queues may still contain inputs being delivered to the active run. */
   firstInRun?: boolean
-  /** Transfer responsibility for the input to the queue before waiting for Slack. */
+  /** Transfer responsibility for the input to the queue before waiting for the channel. */
   onQueued?(): void
-  publisher: Pick<SlackPublisher, 'publishInThread'>
+  publisher: Pick<ConversationPublisher, 'publishInThread'>
   botUserId: string
 }
 
@@ -62,7 +62,7 @@ export async function ingestThreadMessage(
   message: ThreadMessage,
 ): Promise<IngestOutcome> {
   if (!deps.isAuthorized(message)) return 'ignored'
-  const prompt = stripMention(message.text, deps.botUserId)
+  const prompt = message.text
   if (!isModelInput(prompt)) return 'ignored'
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs, message.teamId)
   if (jobId === undefined) return 'direct'

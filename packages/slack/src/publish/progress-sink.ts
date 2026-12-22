@@ -1,4 +1,5 @@
 import type { App } from '@slack/bolt'
+import { plainText } from '@learnn/shared'
 import { toBlocks } from '../publish.js'
 
 interface ProgressTarget {
@@ -26,7 +27,7 @@ function fit(escaped: string, limit: number): string {
 
 function progressPayload(text: string) {
   // One extra unit distinguishes overflow from an exact fit before escaping.
-  const escaped = text
+  const escaped = plainText(text)
     .slice(-FALLBACK_MAX - 1)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')

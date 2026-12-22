@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { makeMentionEvent } from '@learnn/slack/test-utils'
 import {
   presentInputQueued,
   presentStopConfirmed,
@@ -8,7 +7,8 @@ import {
 import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
 import { ManagedAgentsSessionError, type RunCapability } from '@learnn/execution'
 import { type MentionPipelineDeps } from '@learnn/session'
-import type { SlackMessageEvent } from '@learnn/slack'
+import { type ChannelMessage } from '@learnn/shared'
+import { makeChannelMessage } from '@learnn/shared/test-utils'
 
 /**
  * Finding r0-1, composition class (rejection r0-1-composition). The deployed
@@ -135,13 +135,13 @@ interface ComposedDeps extends MentionPipelineDeps {
 }
 
 async function boot(): Promise<{
-  dispatch: (e: SlackMessageEvent) => Promise<void>
+  dispatch: (e: ChannelMessage) => Promise<void>
   deps: ComposedDeps
 }> {
   const { main } = await import('../main.js')
   await main()
-  const dispatch = h.dispatchRef.current as (e: SlackMessageEvent) => Promise<void>
-  await dispatch(makeMentionEvent({ eventId: 'Ev-cap', ts: 'cap.1', text: '<@U_BOT> hello' }))
+  const dispatch = h.dispatchRef.current as (e: ChannelMessage) => Promise<void>
+  await dispatch(makeChannelMessage({ eventId: 'Ev-cap', ts: 'cap.1', text: 'hello' }))
   return { dispatch, deps: h.calls.at(-1) as ComposedDeps }
 }
 
@@ -164,12 +164,12 @@ const stamp = (eventId: string) => {
 }
 
 const say = (text: string, eventId: string) =>
-  makeMentionEvent({
+  makeChannelMessage({
     userId: 'U_ALICE',
     eventId,
     threadTs: '700.1',
     ts: stamp(eventId),
-    text: `<@U_BOT> ${text}`,
+    text: `${text}`,
   })
 
 describe("main() composition of the stop path's provider and shared stores (r0-1)", () => {

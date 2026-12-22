@@ -39,3 +39,9 @@ export function boundChannel(config: AppConfig): AppConfig['channels'][number] {
   if (!binding) throw new Error('test config has no channel binding')
   return binding
 }
+export {
+  FakeConversationPublisher,
+  FakeQuestionPublisher,
+  FakeResultPublisher,
+  makeChannelMessage,
+} from './channel-fakes.js'

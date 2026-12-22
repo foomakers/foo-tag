@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { SlackPublisher } from '@learnn/slack'
+import { type ConversationPublisher } from '@learnn/shared'
 
 export interface ProposalSource {
   readonly channelId: string
@@ -42,7 +42,7 @@ export class MemoryProposals {
   private readonly posts = new Map<string, Promise<void>>()
 
   constructor(
-    private readonly publisher: SlackPublisher,
+    private readonly publisher: ConversationPublisher,
     private readonly render: Render,
     private readonly ledger?: ProposalLedger,
   ) {}

@@ -3,9 +3,9 @@ import type { SandboxJobStatus, SandboxProvider } from '@learnn/execution'
 import { createLogger, type Db } from '@learnn/shared'
 import { openTestDb } from '@learnn/shared/test-utils'
 import { openSandboxConversation } from '@learnn/session/test-utils'
-import { recordingProgress, type ProgressMessage } from '@learnn/slack/test-utils'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
+import { type ProgressMessage, recordingProgress } from '@learnn/slack/test-utils'
 
 type Scenario =
   | SandboxJobStatus

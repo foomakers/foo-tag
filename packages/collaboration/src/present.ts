@@ -1,3 +1,5 @@
+import { untrusted } from '@learnn/shared'
+
 /** In-thread presentation of a generated answer. */
 export function presentAnswer(text: string): string {
   return text.trim()
@@ -56,11 +58,8 @@ export function presentAttachmentsIgnored(): string {
 
 /** In-thread presentation of an unavailable skill: the name is unknown/invalid, nothing ran (AC-3). */
 export function presentSkillUnavailable(skill: string): string {
-  return `Skill \`${escapeMrkdwn(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
+  return `Skill \`${untrusted(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
-/** Escape Slack mrkdwn control characters in untrusted text. */
-const escapeMrkdwn = (t: string): string =>
-  t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 /** In-thread presentation of the runnable skill list, or a none-available notice. */
 export function presentSkillList(
@@ -68,7 +67,7 @@ export function presentSkillList(
 ): string {
   if (skills.length === 0) return 'No runnable skills are available in this repository.'
   const line = (s: (typeof skills)[number]): string =>
-    `• \`${escapeMrkdwn(s.name)}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.map(escapeMrkdwn).join(', ')}` : ''}`
+    `• \`${untrusted(s.name)}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.map(untrusted).join(', ')}` : ''}`
   return `Runnable skills:\n${skills.map(line).join('\n')}`
 }
 
@@ -79,14 +78,14 @@ export interface UncertainOperationView {
   readonly keyed: boolean
 }
 
-/** Operator-readable uncertain-operations block, shared by the Slack message and `agent status`. */
+/** Operator-readable uncertain-operations block, shared by the channel message and `agent status`. */
 export function presentUncertainOperations(ops: readonly UncertainOperationView[]): string {
   if (ops.length === 0) return 'No uncertain operations.'
   return [
     `:warning: ${ops.length} uncertain operation${ops.length === 1 ? '' : 's'} — outcome unknown, not repeated automatically:`,
     ...ops.map(
       o =>
-        `• #${o.id} \`${escapeMrkdwn(o.type)}\` — ${o.keyed ? `\`agent op ${o.id} retry\` or ` : ''}\`agent op ${o.id} link <external-ref>\`${o.keyed ? '' : ' (no idempotency key: link only)'}`,
+        `• #${o.id} \`${untrusted(o.type)}\` — ${o.keyed ? `\`agent op ${o.id} retry\` or ` : ''}\`agent op ${o.id} link <external-ref>\`${o.keyed ? '' : ' (no idempotency key: link only)'}`,
     ),
   ].join('\n')
 }
@@ -117,7 +116,7 @@ const budgetLine = (label: string, used: number, limit: number | undefined): str
 
 /** Thread message for a placed `budget` block — distinct from other block types. */
 export function presentBudgetBlock(block: { readonly reason: string }): string {
-  return `:no_entry: Budget block: ${escapeMrkdwn(block.reason)}. The request was not sent to the model. Budget blocks clear at midnight (Europe/Rome).`
+  return `:no_entry: Budget block: ${untrusted(block.reason)}. The request was not sent to the model. Budget blocks clear at midnight (Europe/Rome).`
 }
 
 export interface ConnectorStatusView {
@@ -138,7 +137,7 @@ export function presentConnectorNotice(
     | { connector: string; event: 'unavailable'; reason: 'revoked' | 'transient-timeout' }
     | { connector: string; event: 'recovered' },
 ): string {
-  const name = `\`${escapeMrkdwn(n.connector)}\``
+  const name = `\`${untrusted(n.connector)}\``
   if (n.event === 'recovered') return `${name} is back. Queued work is resuming.`
   return n.reason === 'revoked'
     ? `${name} is unavailable: ${REASON_TEXT.revoked}. Its skills are blocked; queued work is kept.`
@@ -151,7 +150,7 @@ export function presentStatus(view: StatusView): string {
   const cost = b
     ? [
         `• Budget: ${budgetLine('run', b.used.run, b.limits.run)} · ${budgetLine('job', b.used.job, b.limits.job)} · ${budgetLine('day', b.used.day, b.limits.day)}`,
-        `• Budget blocks: ${b.blocks.length === 0 ? 'none' : b.blocks.map(x => `${escapeMrkdwn(x.scope)} (${escapeMrkdwn(x.reason)})`).join('; ')}`,
+        `• Budget blocks: ${b.blocks.length === 0 ? 'none' : b.blocks.map(x => `${untrusted(x.scope)} (${untrusted(x.reason)})`).join('; ')}`,
       ]
     : ['• Cost: not tracked yet (0)']
   return [
@@ -165,7 +164,7 @@ export function presentStatus(view: StatusView): string {
         c.status === 'available'
           ? 'available'
           : `unavailable (${REASON_TEXT[c.reason ?? 'transient-timeout']})`
-      return `• Connector \`${escapeMrkdwn(c.name)}\`: ${state}, queued: ${c.queued}${c.status === 'unavailable' && c.reason === 'revoked' ? ', skills blocked' : ''}`
+      return `• Connector \`${untrusted(c.name)}\`: ${state}, queued: ${c.queued}${c.status === 'unavailable' && c.reason === 'revoked' ? ', skills blocked' : ''}`
     }),
     ...(view.uncertain?.length ? [presentUncertainOperations(view.uncertain)] : []),
   ].join('\n')

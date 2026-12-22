@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { testAdmission } from '../test-utils/test-admission.js'
-import { createLogger } from '@learnn/shared'
+import { createLogger, type ChannelChange } from '@learnn/shared'
 import {
   SqliteInputStore,
   SqlitePendingInputs,
@@ -12,8 +17,6 @@ import {
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { loadSkills, type StartJobRequest } from '@learnn/execution'
 import { InMemoryCloneSkillReader, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import type { SlackMessageChange } from '@learnn/slack'
 import { handleMention, handleMessageChange, type MentionPipelineDeps } from '../pipeline.js'
 import { composeNextRunInput, ThreadRuns } from '../next-run-input.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
@@ -21,7 +24,7 @@ import { scriptCoordinator } from '../test-utils/index.js'
 
 const botUserId = makeTestConfig().slack.botUserId
 
-const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
+const change = (o: Partial<ChannelChange>): ChannelChange => ({
   kind: 'edited',
   teamId: 'T1',
   channelId: 'C_LEARNN_TAG',
@@ -29,14 +32,14 @@ const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({
   userId: 'U1',
   messageTs: '10.000002',
   threadTs: '10.000001',
-  text: '<@U_BOT> edited',
+  text: 'edited',
   ...o,
 })
 
 function setup() {
   const db = openTestDb()
   const pending = new SqlitePendingInputs(db)
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const anthropic = scriptCoordinator({
     verdict: { verdict: 'answerable', confidence: 'high' },
     answer: 'ok',
@@ -99,11 +102,11 @@ function setup() {
 }
 
 async function runCommand(
-  duringStart?: SlackMessageChange['kind'],
-  replacement = '<@U_BOT> run refine: story 14',
+  duringStart?: ChannelChange['kind'],
+  replacement = 'run refine: story 14',
 ) {
   const { deps, delivery, publisher } = setup()
-  const text = '<@U_BOT> run refine: story 13'
+  const text = 'run refine: story 13'
   let atDelivery: ReturnType<typeof delivery>
   const sent: string[] = []
   const starts: string[] = []
@@ -143,7 +146,7 @@ async function runCommand(
   }
   await handleMention(
     deps,
-    makeMentionEvent({ ts: '10.000002', threadTs: '10.000001', userId: 'U1', text }),
+    makeChannelMessage({ ts: '10.000002', threadTs: '10.000001', userId: 'U1', text }),
   )
   expect(sandbox.startedChannels).toEqual(starts.map(() => 'C_LEARNN_TAG'))
   if (sent.length) {
@@ -169,11 +172,11 @@ it('sends the argument edited during sandbox startup and only warns after sendIn
       { threadTs: '10.000001', text: expect.stringMatching(/already acted on.*redo/) },
       { text: expect.stringContaining('echo: story 14') },
     ])
-  expect(atDelivery).toMatchObject({ text: '<@U_BOT> run refine: story 14', prior_text: text })
+  expect(atDelivery).toMatchObject({ text: 'run refine: story 14', prior_text: text })
 })
 
 it('stops the old sandbox and resolves a changed skill before consuming its new argument', async () => {
-  const replacement = '<@U_BOT> run revise: story 15'
+  const replacement = 'run revise: story 15'
   const { starts, stopped, sent, replies, atDelivery } = await runCommand('edited', replacement)
   expect(stopped).toEqual(['fake-job-1'])
   expect(starts).toEqual([expect.stringContaining('"refine"'), expect.stringContaining('"revise"')])
@@ -199,7 +202,7 @@ it('skips sendInput and the reply when the command is deleted during sandbox sta
 it('uses the edit made while the attachment notice is being published', async () => {
   const { deps, pending, anthropic, delivery, publisher } = setup()
   deps.runs = new ThreadRuns(pending)
-  const event = makeMentionEvent({
+  const event = makeChannelMessage({
     userId: 'U1',
     ts: '10.000002',
     threadTs: '10.000001',
@@ -211,17 +214,17 @@ it('uses the edit made while the attachment notice is being published', async ()
   await handleMessageChange(deps, change({}))
   await run
   expect.soft(anthropic.prompts.at(-1)).toBe('edited')
-  expect(delivery()).toMatchObject({ text: '<@U_BOT> edited', prior_text: event.text })
+  expect(delivery()).toMatchObject({ text: 'edited', prior_text: event.text })
 })
 
 const commands = [
   { text: 'status', reply: 'Conversation status' },
-  { text: '<@U_BOT> SKILLS', reply: 'No runnable skills' },
+  { text: 'SKILLS', reply: 'No runnable skills' },
   { text: 'run refine: unique-arg', reply: "isn't available" },
 ]
 
 it.each([
-  ...['// humans only', '<@U_BOT> // private', 'stop', '<@U_BOT> RESUME'].map(text => ({
+  ...['// humans only', '// private', 'stop', 'RESUME'].map(text => ({
     text,
     reply: undefined,
   })),
@@ -234,22 +237,22 @@ it.each([
     const threadTs = '10.000001'
     const run = handleMention(
       deps,
-      makeMentionEvent({ eventId: 'root', ts: threadTs, text: 'first' }),
+      makeChannelMessage({ eventId: 'root', ts: threadTs, text: 'first' }),
     )
     const queued = handleMention(
       deps,
-      makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
+      makeChannelMessage({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
     )
     await handleMessageChange(deps, change({ text }))
     await Promise.all([run, queued])
     if (reply) expect(publisher.replies.filter(r => r.text.includes(reply))).toHaveLength(1)
     await handleMention(
       deps,
-      makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs, text: 'last' }),
+      makeChannelMessage({ eventId: 'next', ts: '10.000003', threadTs, text: 'last' }),
     )
     expect(anthropic.prompts).toHaveLength(4)
     expect(anthropic.prompts.at(-1)).toContain('first')
-    expect(anthropic.prompts.join('\n')).not.toContain(text.replace('<@U_BOT> ', ''))
+    expect(anthropic.prompts.join('\n')).not.toContain(text.replace('', ''))
     expect(anthropic.prompts.join('\n')).not.toContain('unique-arg')
     expect(deps.inputs.pendingCount('C_LEARNN_TAG', threadTs)).toBe(0)
   },
@@ -269,22 +272,25 @@ it('drains an edited reply once even when the first post fails', async () => {
       await publisher.publishInThread(reply)
     },
   }
-  const run = handleMention(deps, makeMentionEvent({ eventId: 'root', ts: threadTs }))
+  const run = handleMention(deps, makeChannelMessage({ eventId: 'root', ts: threadTs }))
   const queued = handleMention(
     deps,
-    makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
+    makeChannelMessage({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
   )
   await handleMessageChange(deps, change({ text: 'revised' }))
   await queued
   await expect(run).rejects.toThrow('post failed')
   expect(delivery()).toMatchObject({ text: 'revised', consumed_at: expect.any(String) })
   expect(deps.runs.activeJobId('C_LEARNN_TAG', threadTs, 'T1')).toBeUndefined()
-  await handleMention(deps, makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs }))
+  await handleMention(deps, makeChannelMessage({ eventId: 'next', ts: '10.000003', threadTs }))
   expect(anthropic.prompts.filter(p => p.endsWith('Request: revised'))).toHaveLength(1)
   expect(anthropic.prompts.join('\n')).not.toContain('original')
 })
 
-async function refineCommand(provider: InMemoryFakeSandboxProvider, publisher: FakeSlackPublisher) {
+async function refineCommand(
+  provider: InMemoryFakeSandboxProvider,
+  publisher: FakeConversationPublisher,
+) {
   const reader = new InMemoryCloneSkillReader({
     '.agents/skills': { refine: '---\nname: refine\ndescription: refine a story\n---\nbody' },
   })
@@ -315,12 +321,12 @@ it.each(['active', 'finished'])(
         }
       },
     }
-    const root = makeMentionEvent({ eventId: 'root', ts: threadTs, text: 'first' })
+    const root = makeChannelMessage({ eventId: 'root', ts: threadTs, text: 'first' })
     const run = handleMention(deps, root)
     await posted.promise
     await handleMention(
       deps,
-      makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'earlier reply' }),
+      makeChannelMessage({ ts: '10.000002', threadTs, userId: 'U1', text: 'earlier reply' }),
     )
     const ts = '10.000003'
     const text = 'what is the plan?'
@@ -334,8 +340,8 @@ it.each(['active', 'finished'])(
         return super.startJob(request)
       }
     }
-    deps.commands = await refineCommand(new Sandbox(), deps.publisher as FakeSlackPublisher)
-    const command = makeMentionEvent({
+    deps.commands = await refineCommand(new Sandbox(), deps.publisher as FakeConversationPublisher)
+    const command = makeChannelMessage({
       ts,
       threadTs,
       userId: 'U1',
@@ -375,13 +381,13 @@ it('reports a startup failure for a queued edited command without replaying the 
       await this.complete(jobId)
     }
   }
-  deps.commands = await refineCommand(new Sandbox(), deps.publisher as FakeSlackPublisher)
-  const root = makeMentionEvent({ eventId: 'root', ts: threadTs, text: 'first' })
+  deps.commands = await refineCommand(new Sandbox(), deps.publisher as FakeConversationPublisher)
+  const root = makeChannelMessage({ eventId: 'root', ts: threadTs, text: 'first' })
   const run = handleMention(deps, root)
   const job = deps.runs.activeJobId(root.channelId, threadTs, root.teamId)!
   const queued = handleMention(
     deps,
-    makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
+    makeChannelMessage({ ts: '10.000002', threadTs, userId: 'U1', text: 'original' }),
   )
   const text = 'run refine: story 18'
   await handleMessageChange(deps, change({ text }))
@@ -409,11 +415,16 @@ it('retries an edited mention before new work after its attachment notice fails'
       throw new Error('notice failed')
     },
   }
-  const event = makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', hasAttachments: true })
+  const event = makeChannelMessage({
+    ts: '10.000002',
+    threadTs,
+    userId: 'U1',
+    hasAttachments: true,
+  })
   await expect(handleMention(deps, event)).rejects.toThrow('notice failed')
   expect(anthropic.prompts).toEqual([])
   deps.publisher = publisher
-  const next = makeMentionEvent({ eventId: 'next', ts: '10.000003', threadTs, text: 'new' })
+  const next = makeChannelMessage({ eventId: 'next', ts: '10.000003', threadTs, text: 'new' })
   await handleMention(deps, next)
   expect(anthropic.prompts.filter(p => p.includes('Request: '))).toEqual([
     expect.stringContaining('Request: revised'),
@@ -427,7 +438,7 @@ it('recovers the same conversation’s queued edits before a new mention after r
   pending.append('old-job', 'orig', origin)
   await handleMessageChange(deps, change({ text: 'recovered' }))
   deps.runs = new ThreadRuns(new SqlitePendingInputs(db))
-  const event = makeMentionEvent({
+  const event = makeChannelMessage({
     eventId: 'next',
     ts: '10.000003',
     threadTs: '10.000001',
@@ -448,7 +459,7 @@ it('excludes pending and leased inputs from model history until dispatch', async
   const { deps, register, anthropic } = setup()
   register()
   const threadTs = '10.000001'
-  const other = makeMentionEvent({
+  const other = makeChannelMessage({
     eventId: 'waiting',
     threadTs,
     text: 'reserved',
@@ -456,7 +467,7 @@ it('excludes pending and leased inputs from model history until dispatch', async
   })
   deps.inputs.register({ ...other, threadTs, eventTs: other.ts })
   deps.inputs.lease(other)
-  await handleMention(deps, makeMentionEvent({ threadTs, ts: '10.000004', text: 'current' }))
+  await handleMention(deps, makeChannelMessage({ threadTs, ts: '10.000004', text: 'current' }))
   expect(anthropic.prompts.at(-1)).toBe('current')
 })
 
@@ -465,7 +476,7 @@ it.each(['composeNextRunInput', 'ThreadRuns'])(
   async path => {
     const { deps, pending, publisher, delivery } = setup()
     const threadTs = '10.000001'
-    const reply = makeMentionEvent({ userId: 'U1', ts: '10.000002', threadTs, text: 'orig' })
+    const reply = makeChannelMessage({ userId: 'U1', ts: '10.000002', threadTs, text: 'orig' })
     let original: ReturnType<typeof delivery>
     if (path === 'composeNextRunInput') {
       const origin = deps.inputs.register({
@@ -481,7 +492,7 @@ it.each(['composeNextRunInput', 'ThreadRuns'])(
     } else {
       delete deps.pending
       deps.runs = new ThreadRuns(pending)
-      const run = handleMention(deps, makeMentionEvent({ eventId: 'root', ts: threadTs }))
+      const run = handleMention(deps, makeChannelMessage({ eventId: 'root', ts: threadTs }))
       const queued = handleMention(deps, reply)
       original = delivery()
       await Promise.all([run, queued])
@@ -505,10 +516,10 @@ it.each(['composeNextRunInput', 'ThreadRuns'])(
 it('preserves revoked text for audit but omits it from the next prompt after recovery', async () => {
   const { deps, db, texts, anthropic } = setup()
   const threadTs = '10.000001'
-  await handleMention(deps, makeMentionEvent({ ts: threadTs, text: 'keep', eventId: 'root' }))
+  await handleMention(deps, makeChannelMessage({ ts: threadTs, text: 'keep', eventId: 'root' }))
   await handleMention(
     deps,
-    makeMentionEvent({ ts: '10.000002', threadTs, userId: 'U1', text: 'withdrawn' }),
+    makeChannelMessage({ ts: '10.000002', threadTs, userId: 'U1', text: 'withdrawn' }),
   )
   await handleMessageChange(deps, change({ kind: 'deleted' }))
   deps.inputs = new SqliteInputStore(db)
@@ -516,7 +527,7 @@ it('preserves revoked text for audit but omits it from the next prompt after rec
   expect(texts()).toEqual(['keep', 'withdrawn'])
   await handleMention(
     deps,
-    makeMentionEvent({ ts: '10.000003', threadTs, text: 'follow-up', eventId: 'next' }),
+    makeChannelMessage({ ts: '10.000003', threadTs, text: 'follow-up', eventId: 'next' }),
   )
   const prompt = anthropic.prompts.at(-1)
   expect(prompt).toContain('follow-up')
@@ -531,7 +542,7 @@ it('retains the bot identity from ingestion across store edits in both queues', 
   await ingest('10.000002', 'orig', origin.inputId)
   await ingest('10.000003', 'another')
   const second = change({ messageTs: '10.000003' })
-  expect(deps.inputs.edit(change({}), '<@U_BOT> <@U_OTHER> status')).toBe('replaced')
+  expect(deps.inputs.edit(change({}), '<@U_OTHER> status')).toBe('replaced')
   expect(pending.edit(second.channelId, second.messageTs, '<@U_OTHER> skills', second)).toBe(
     'replaced',
   )
@@ -572,14 +583,14 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
     'omits an edit addressed to the bot without a bot ID at dispatch (%s)',
     async prompt => {
       const { deps, pending } = await queued()
-      await handleMessageChange(deps, change({ text: `<@${botUserId}> ${prompt}` }))
+      await handleMessageChange(deps, change({ text: prompt }))
       expect(composeNextRunInput({ pending }, 'J1')).toEqual([])
     },
   )
 
   it('omits a reply edited into a human note from the next run', async () => {
     const { deps, pending, publisher } = await queued()
-    await handleMessageChange(deps, change({ text: '<@U_BOT> // humans only' }))
+    await handleMessageChange(deps, change({ text: '// humans only' }))
     expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual([])
     const before = publisher.replies.length
     await handleMessageChange(deps, change({ eventId: 'after-drain', text: 'updated' }))
@@ -648,7 +659,7 @@ describe.each(['registered', 'standalone'])('%s queued changes', path => {
 describe('edit/delete of an input waiting in the pending queue (AC-1, AC-3)', () => {
   it('an edit reaches the next run as the edited text, silently', async () => {
     const { deps, pending, publisher, ingest } = setup()
-    await ingest('10.000002', '<@U_BOT> original')
+    await ingest('10.000002', 'original')
     const before = publisher.replies.length
     await handleMessageChange(deps, change({}))
     expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual(['edited'])
@@ -657,15 +668,15 @@ describe('edit/delete of an input waiting in the pending queue (AC-1, AC-3)', ()
 
   it('a delete removes the input: the next run omits it', async () => {
     const { deps, pending, ingest } = setup()
-    await ingest('10.000002', '<@U_BOT> gone')
-    await ingest('10.000003', '<@U_BOT> kept')
+    await ingest('10.000002', 'gone')
+    await ingest('10.000003', 'kept')
     await handleMessageChange(deps, change({ kind: 'deleted' }))
     expect(composeNextRunInput({ pending, botUserId }, 'J1')).toEqual(['kept'])
   })
 
   it('control: a change to a message that is not queued is a silent no-op', async () => {
     const { deps, pending, publisher, ingest } = setup()
-    await ingest('10.000009', '<@U_BOT> other')
+    await ingest('10.000009', 'other')
     const before = publisher.replies.length
     await handleMessageChange(deps, change({}))
     expect(pending.listPending('J1')).toEqual(['other'])
@@ -693,17 +704,17 @@ describe('inputs-store path is unchanged when deps.pending is wired (not in the 
     const { deps, publisher, texts } = setup()
     await handleMention(
       deps,
-      makeMentionEvent({
+      makeChannelMessage({
         userId: 'U1',
         ts: '10.000002',
         threadTs: '10.000001',
-        text: '<@U_BOT> hello',
+        text: 'hello',
         eventId: 'E1',
       }),
     )
     const before = publisher.replies.length
     await handleMessageChange(deps, change({ text: 'edited' }))
-    expect(texts()).toEqual(['<@U_BOT> hello'])
+    expect(texts()).toEqual(['hello'])
     const notice = publisher.replies.slice(before)
     expect(notice).toHaveLength(1)
     expect(notice[0]?.text).toMatch(/already acted on/)

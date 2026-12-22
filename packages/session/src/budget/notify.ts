@@ -1,10 +1,10 @@
 import { presentBudgetBlock } from '@learnn/collaboration'
-import type { SlackPublisher } from '@learnn/slack'
 import type { BudgetBlock } from './index.js'
+import { type ConversationPublisher } from '@learnn/shared'
 
-/** `onBlock` handler: posts the budget block message in the run's Slack thread. */
+/** `onBlock` handler: posts the budget block message in the run's thread. */
 export function budgetBlockNotifier(
-  publisher: SlackPublisher,
+  publisher: ConversationPublisher,
   thread: { readonly channelId: string; readonly threadTs: string },
 ): (block: BudgetBlock) => void {
   return block => {

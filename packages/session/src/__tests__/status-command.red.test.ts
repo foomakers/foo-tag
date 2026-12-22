@@ -1,10 +1,14 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 
@@ -13,10 +17,10 @@ import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 // not count itself as a pending input.
 function productionShapedDeps(): {
   deps: MentionPipelineDeps
-  publisher: FakeSlackPublisher
+  publisher: FakeConversationPublisher
   anthropic: FakeAnthropicClient
 } {
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   const anthropic = new FakeAnthropicClient({ reply: 'unused' })
   const deps: MentionPipelineDeps = {
     config: makeTestConfig(),
@@ -33,7 +37,7 @@ function productionShapedDeps(): {
 describe('status command (r0-1, r0-2)', () => {
   it('r1-g1-w1: status with production-shaped deps (no commands) posts exactly one status reply (r0-1)', async () => {
     const { deps, publisher, anthropic } = productionShapedDeps()
-    await handleMention(deps, makeMentionEvent({ ts: '900.1', text: '<@U_BOT> status' }))
+    await handleMention(deps, makeChannelMessage({ ts: '900.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Pending inputs:')
     expect(publisher.replies[0]?.text).toContain('Cost: not tracked yet')
@@ -43,21 +47,21 @@ describe('status command (r0-1, r0-2)', () => {
   it('r1-g1-w2: a fresh thread whose only input is status reports zero pending (r0-2)', async () => {
     const { deps, publisher } = productionShapedDeps()
     deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
-    await handleMention(deps, makeMentionEvent({ ts: '900.1', text: '<@U_BOT> status' }))
+    await handleMention(deps, makeChannelMessage({ ts: '900.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
   })
 
   it('r1-g1-w3: production-shaped status in a fresh thread also reports zero pending (r0-1+r0-2)', async () => {
     const { deps, publisher } = productionShapedDeps()
-    await handleMention(deps, makeMentionEvent({ ts: '901.1', text: '<@U_BOT> status' }))
+    await handleMention(deps, makeChannelMessage({ ts: '901.1', text: 'status' }))
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 0')
   })
 
   it('r1-g1-c1: with commands wired, skills still replies with the none-available notice', async () => {
     const { deps, publisher } = productionShapedDeps()
     deps.commands = { skills: { runnable: [], errors: [] }, admission: testAdmission(publisher) }
-    await handleMention(deps, makeMentionEvent({ ts: '902.1', text: '<@U_BOT> skills' }))
+    await handleMention(deps, makeChannelMessage({ ts: '902.1', text: 'skills' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('No runnable skills')
   })
@@ -74,7 +78,7 @@ describe('status command (r0-1, r0-2)', () => {
     })
     await handleMention(
       deps,
-      makeMentionEvent({ ts: '903.1', eventId: 'EvStatus', text: '<@U_BOT> status' }),
+      makeChannelMessage({ ts: '903.1', eventId: 'EvStatus', text: 'status' }),
     )
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 1')
@@ -91,7 +95,7 @@ describe('status command (r0-1, r0-2)', () => {
     })
     await handleMention(
       deps,
-      makeMentionEvent({ ts: '904.1', eventId: 'EvStatus', text: '<@U_BOT> status' }),
+      makeChannelMessage({ ts: '904.1', eventId: 'EvStatus', text: 'status' }),
     )
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Pending inputs: 1')

@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
 import { createSlackApp } from '../transport.js'
 import { SqliteRawEventStore } from '../event-log.js'
-import { replyThreadTs, type SlackMessageEvent } from '../events.js'
+import { replyThreadTs } from '@learnn/shared'
+import type { SlackMessageEvent } from '../events.js'
 import { FakeSlackPublisher } from '../test-utils/index.js'
 
 /**

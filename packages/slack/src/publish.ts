@@ -1,41 +1,17 @@
-export interface ThreadReply {
-  channelId: string
-  threadTs: string
-  broadcast?: boolean
-  text: string
-}
+import { renderMarkup } from '@learnn/shared'
 
-/** Posts replies back to Slack, always inside the originating thread. */
-export interface SlackPublisher {
-  addReaction(channelId: string, ts: string, name: string): Promise<void>
-  /** posted: false confirms no post. Rate limits also give a retryAt time in ms. */
-  publishInThread(reply: ThreadReply, kind?: 'reply' | 'refusal'): Promise<void>
-}
+const escape = (text: string): string =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
-export class UnsentRefusal extends Error {
-  constructor(
-    cause: Error,
-    readonly retryAt?: number,
-  ) {
-    super(cause.message, { cause })
-  }
-}
-
-/** Only a confirmed failure of the refusal itself can reopen delivery. */
-export async function publishRefusal(
-  publisher: Pick<SlackPublisher, 'publishInThread'>,
-  reply: ThreadReply,
-): Promise<void> {
-  try {
-    await publisher.publishInThread(reply, 'refusal')
-  } catch (error) {
-    if (error instanceof Error && 'posted' in error && error.posted === false) {
-      const retryAt =
-        'retryAt' in error && typeof error.retryAt === 'number' ? error.retryAt : undefined
-      throw new UnsentRefusal(error, retryAt)
-    }
-    throw error
-  }
+/** Renders channel-neutral markers as Slack mrkdwn; unmarked text passes through. */
+export function toMrkdwn(text: string): string {
+  return renderMarkup(text, {
+    text: escape,
+    mention: id => `<@${escape(id)}>`,
+    link: (label, url) => `<${url}|${label}>`,
+    threadLink: (label, channelId, threadTs) =>
+      `<https://app.slack.com/archives/${escape(channelId)}/p${escape(threadTs.replace('.', ''))}|${escape(label)}>`,
+  })
 }
 
 /** Minimal Block Kit section block for a plain-text reply. */

@@ -15,7 +15,7 @@ import {
 } from '@learnn/session'
 import { refinementWriter, type SkillTrackers } from './refinement-write.js'
 import type { Db } from '@learnn/shared'
-import type { SlackPublisher } from '@learnn/slack'
+import { type ConversationPublisher } from '@learnn/shared'
 
 export type { SkillTrackers } from './refinement-write.js'
 
@@ -50,7 +50,7 @@ export function skillPublication(db: Db, repo: string) {
   runIntegrityMigrations(db)
   runPublishLedgerMigration(db)
   const ledger = new SqlitePublishLedger(db)
-  return (thread: ConversationKey, publisher: SlackPublisher) => ({
+  return (thread: ConversationKey, publisher: ConversationPublisher) => ({
     publish: async (
       inv: SkillRunInvocation,
       runId: string,

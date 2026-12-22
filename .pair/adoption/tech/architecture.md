@@ -24,6 +24,7 @@ New frontends reuse the same packages; no business logic lives in an app.
 - **One package per bounded context.** Distinctions inside a context are folders, not packages, until a concrete forcing function (independent versioning/publishing, a distinct consumer) justifies a split.
 - Each package exposes a public API from its entry point; importing another package's internals is forbidden.
 - Dependencies point from apps to packages, never the reverse; no cycles between packages.
+- Channel ports: the core (`session`, `collaboration`, `execution`) depends only on the channel-neutral ports in `packages/shared` (`channel.ts`); `packages/slack` is the adapter and `apps/service` wires it ([ADR-008](./adr/adr-008-channel-ports.md)). A boundary test enforces it.
 - No mandatory ports-and-adapters layer: external SDKs are wrapped only where a test needs a fake (Slack, pi, model provider, connectors) or where the PRD requires a boundary (credential proxy, model proxy).
 - The package list follows the bounded-context catalog in [boundedcontext/](./boundedcontext/README.md).
 

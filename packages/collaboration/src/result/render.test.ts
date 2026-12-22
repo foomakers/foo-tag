@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { link } from '@learnn/shared'
 import { buildFinalResult } from './result-builder.js'
 import { renderFinalResult, renderPublishFailure, renderSaveFailure } from './render.js'
 
@@ -13,8 +14,8 @@ describe('renderFinalResult', () => {
     )
     expect(text).toContain('Refined #29')
     expect(text).toContain('Tools read:* read-file, search')
-    expect(text).toContain('Updated #29 — <https://x/29|Story>')
-    expect(text).toContain('<https://x/29|Story>')
+    expect(text).toContain(`Updated #29 — ${link('Story', 'https://x/29')}`)
+    expect(text).toContain(link('Story', 'https://x/29'))
   })
 
   it('surfaces withheld files with their reason, never the content (AC-2)', () => {

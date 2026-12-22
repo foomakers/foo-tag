@@ -8,7 +8,7 @@ export interface RaiseQuestion {
   action: string
   prompt: string
   options: string[]
-  /** Slack user id of the triggering user; absent for a system-raised question. */
+  /** user id of the triggering user; absent for a system-raised question. */
   requesterId?: string
   /** Epoch ms. */
   expiresAt: number
@@ -33,7 +33,7 @@ export interface Question {
 export interface Click {
   actorId: string
   option: string
-  /** Idempotency key of one Slack interaction. */
+  /** Idempotency key of one interaction. */
   actionKey: string
 }
 
@@ -45,7 +45,7 @@ export type AnswerOutcome =
   | { kind: 'closed'; question: Question }
   | { kind: 'contribution'; question: Question }
 
-/** Requester ∪ channel admins, by Slack user id only. */
+/** Requester ∪ channel admins, by user id only. */
 export function isAllowedAnswerer(
   question: Pick<Question, 'allowedAnswerers'>,
   actorId: string,

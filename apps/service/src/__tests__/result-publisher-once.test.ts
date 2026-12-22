@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import { openTestDb } from '@learnn/shared/test-utils'
-import { BoltSlackResultPublisher } from '@learnn/slack'
-import { renderFinalResult } from './render.js'
-import { buildFinalResult } from './result-builder.js'
-import { publishFinalResult, type PublishInput, type ResultSaver } from './publish-coordinator.js'
-import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
+import {
+  renderFinalResult,
+  buildFinalResult,
+  publishFinalResult,
+  SqlitePublishLedger,
+  runPublishLedgerMigration,
+  type PublishInput,
+  type ResultSaver,
+} from '@learnn/collaboration'
+import { BoltSlackResultPublisher, toMrkdwn } from '@learnn/slack'
 
 /**
  * These witnesses drive the REAL {@link BoltSlackResultPublisher} (not the test
@@ -21,7 +26,7 @@ const result = buildFinalResult({
   writes: [{ summary: 'Updated #29', issue: { title: 'Story', url: 'https://x/29' } }],
 })
 
-const finalText = renderFinalResult(result, [])
+const finalText = toMrkdwn(renderFinalResult(result, []))
 
 function baseInput(): PublishInput {
   return {

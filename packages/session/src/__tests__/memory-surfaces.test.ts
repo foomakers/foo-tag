@@ -2,9 +2,13 @@ import Anthropic from '@anthropic-ai/sdk'
 import type { SessionCreateParams } from '@anthropic-ai/sdk/resources/beta/sessions/sessions'
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
-import { createLogger } from '@learnn/shared'
+import {
+  openTestDb,
+  makeTestConfig,
+  FakeConversationPublisher,
+  makeChannelMessage,
+} from '@learnn/shared/test-utils'
+import { createLogger, mention } from '@learnn/shared'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteInputStore, renderMemoryProposal } from '@learnn/collaboration'
 import {
@@ -42,7 +46,7 @@ function setup(
     vi.unstubAllGlobals()
     db.close()
   })
-  const publisher = new FakeSlackPublisher()
+  const publisher = new FakeConversationPublisher()
   return {
     publisher,
     memory: new MemoryProposals(publisher, renderMemoryProposal),
@@ -343,7 +347,7 @@ function isPromptEvent(payload: { events: { content?: { text?: string }[] }[] })
 
 function errorReceipt(payload: unknown) {
   expect(payload).toEqual({
-    events: [{ ...receipt, is_error: true, content: [text('Slack publication failed.')] }],
+    events: [{ ...receipt, is_error: true, content: [text('Channel publication failed.')] }],
   })
   return 'error-receipt'
 }
@@ -597,12 +601,12 @@ describe('repository memory tool surfaces', () => {
               : [text('A normal answer')]
         return Response.json({ content, usage: { input_tokens: 10, output_tokens: 5 } })
       })
-      await handleMention(deps, makeMentionEvent({ threadTs: '123.000001' }))
+      await handleMention(deps, makeChannelMessage({ threadTs: '123.000001' }))
       expect(payloads[0]?.tools).toBeUndefined()
       expect(payloads[1]?.tools).toEqual([expect.objectContaining({ name: 'propose_memory' })])
       const proposals = deps.publisher.replies.filter(r => r.broadcast)
       expect(proposals).toHaveLength(called ? 1 : 0)
-      if (called) expect(proposals[0]?.text).toContain('<@U_HUMAN>')
+      if (called) expect(proposals[0]?.text).toContain(mention('U_HUMAN'))
       else expect(deps.publisher.replies.map(r => r.text)).toEqual(['A normal answer'])
     },
   )
@@ -620,7 +624,7 @@ describe('repository memory tool surfaces', () => {
             : [{ type: 'text', text: 'Proposed it for review.' }]
       return Response.json({ content, usage: { input_tokens: 10, output_tokens: 5 } })
     })
-    await handleMention(deps, makeMentionEvent({ threadTs: '123.000001' }))
+    await handleMention(deps, makeChannelMessage({ threadTs: '123.000001' }))
     expect(bodies).toHaveLength(3)
     const last = bodies[2]!.messages
     expect(last.map(m => m.role)).toEqual(['user', 'assistant', 'user'])
@@ -847,7 +851,7 @@ describe('repository memory tool surfaces', () => {
 
   it('publication-result observes the failed publication and its only outgoing result independently of session creation routes', async () => {
     const deps = setup()
-    // Count failed attempts too. FakeSlackPublisher retains successful replies only.
+    // Count failed attempts too. FakeConversationPublisher retains successful replies only.
     const publish = vi.spyOn(deps.publisher, 'publishInThread')
     deps.publisher.nextError = new Error('Slack unavailable')
     const requests: { url: string; init: FetchInit | undefined }[] = []
@@ -941,7 +945,7 @@ describe('repository memory tool surfaces', () => {
         channelId: 'C_LEARNN_TAG',
         threadTs: '123.000001',
         broadcast: true,
-        text: expect.stringContaining('<@U_HUMAN>'),
+        text: expect.stringContaining(mention('U_HUMAN')),
       },
     ])
   })
@@ -963,12 +967,12 @@ async function runSkill(publicationError: boolean) {
     }),
   )
   const deps = setup()
-  // Count failed attempts too. FakeSlackPublisher retains successful replies only.
+  // Count failed attempts too. FakeConversationPublisher retains successful replies only.
   const publish = vi.spyOn(deps.publisher, 'publishInThread')
   if (publicationError) deps.publisher.nextError = new Error('Slack unavailable')
   await handleMention(
     { ...deps, commands: { skills, admission: testAdmission(deps.publisher, executor) } },
-    makeMentionEvent({ text: '<@U_BOT> run recap: summarize changes', threadTs: '123.000001' }),
+    makeChannelMessage({ text: 'run recap: summarize changes', threadTs: '123.000001' }),
   )
   return { transport, deps, publish }
 }

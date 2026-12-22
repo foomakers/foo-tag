@@ -220,7 +220,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
           try {
             receipt = await propose(event.input)
           } catch (error) {
-            await this.deps.sdk.sendToolResult(jobId, event.id, 'Slack publication failed.', true)
+            await this.deps.sdk.sendToolResult(jobId, event.id, 'Channel publication failed.', true)
             throw error
           }
           await this.deps.sdk.sendToolResult(jobId, event.id, receipt)

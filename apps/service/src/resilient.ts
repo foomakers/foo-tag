@@ -8,9 +8,12 @@ import {
   type WorkQueue,
 } from '@learnn/connectors'
 import type { AppConfig } from '@learnn/shared'
-import type { SlackPublisher } from '@learnn/slack'
+import { type ConversationPublisher } from '@learnn/shared'
 
-export type Refs = { publisher?: SlackPublisher; thread?: { channelId: string; threadTs: string } }
+export type Refs = {
+  publisher?: ConversationPublisher
+  thread?: { channelId: string; threadTs: string }
+}
 
 export type Connectors = { state: ConnectorStateStore; queue: WorkQueue }
 type Op =
