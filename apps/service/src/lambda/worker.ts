@@ -6,13 +6,21 @@ import {
   type Logger,
   type RawEventStore,
 } from '@learnn/shared'
+import { parseThreadCommand, type ProgressSink } from '@learnn/collaboration'
+import { loadSkillSnapshotFromGitHub } from '@learnn/execution'
 import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { routeChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
-import type { QueueMessage } from './queue.js'
-import { unavailableSkills } from './runtime.js'
+import { sqsQueue, type Queue, type QueueMessage } from './queue.js'
+import { RunControl, scheduleContinuation } from './continuation.js'
+import {
+  continueRun,
+  DEFAULT_MAX_RUN_MINUTES,
+  stopCheckpointed,
+  type ContinueDeps,
+} from './continue.js'
 
 export interface WorkerCore {
   dispatch: Dispatch
@@ -23,6 +31,11 @@ export interface WorkerCore {
   chat: Chat
   logger?: Logger
   marginMs?: number
+  now?: () => number
+  /** Managed-agents runs that outlive an invocation: the worker checkpoints and continues them. */
+  continuation?: { control: RunControl; queue: Queue }
+  /** The continuation handler's dependencies; set with `continuation`. */
+  resume?: Omit<ContinueDeps, 'control' | 'queue' | 'chat'>
 }
 
 type WorkerContext = Pick<Context, 'getRemainingTimeInMillis'>
@@ -36,6 +49,13 @@ async function acknowledge(core: WorkerCore, m: ChannelMessage): Promise<void> {
   }
 }
 
+/** A thread `stop` also ends a run that is parked between invocations. */
+async function stopCheckpointedRun(core: WorkerCore, message: ChannelMessage): Promise<void> {
+  const { continuation, resume } = core
+  if (continuation && resume && parseThreadCommand(message.text) === 'stop')
+    await stopCheckpointed({ control: continuation.control, resume: resume.resume }, message)
+}
+
 async function runMessage(
   core: WorkerCore,
   m: Extract<QueueMessage, { kind: 'message' }>,
@@ -47,9 +67,18 @@ async function runMessage(
     // The ingress did not store unrelated chat; an active thread's reply is stored here, once.
     await core.rawEvents.persist(message, message, false)
   }
+  await stopCheckpointedRun(core, message)
+  const marginMs = core.marginMs ?? DEADLINE_MARGIN_MS
+  const remainingMs = context.getRemainingTimeInMillis()
+  const { continuation } = core
+  // A run yields at `remaining − margin`; the backstop below only catches what never yields.
+  continuation?.control.begin({
+    message,
+    deadlineAt: (core.now ?? Date.now)() + remainingMs - marginMs,
+  })
   await withDeadline({
-    remainingMs: context.getRemainingTimeInMillis(),
-    marginMs: core.marginMs ?? DEADLINE_MARGIN_MS,
+    remainingMs,
+    marginMs: continuation ? marginMs / 2 : marginMs,
     run: () => core.dispatch(message, () => acknowledge(core, message)),
     onDeadline: async () => {
       await core.stop(message).catch(() => {})
@@ -60,11 +89,23 @@ async function runMessage(
       })
     },
   })
+  const handedOver = continuation?.control.yielded
+  if (continuation && handedOver)
+    await scheduleContinuation(continuation.queue, message, handedOver)
 }
 
 async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerContext) {
   if (q.kind === 'message') return runMessage(core, q, context)
   if (q.kind === 'change') return core.hooks.processChange(q.change)
+  if (q.kind === 'continue') {
+    const { continuation, resume } = core
+    if (!continuation || !resume) throw new Error('Continuation is not configured')
+    return continueRun(
+      { ...continuation, ...resume, chat: core.chat },
+      q,
+      context.getRemainingTimeInMillis(),
+    )
+  }
   return receiveBlockAction(core.hooks.questionActions, q.answer, async () => {})
 }
 
@@ -81,6 +122,7 @@ export function createWorker(core: WorkerCore) {
 
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
+/** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
 async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const logger = createLogger()
   const { config, ports } = await createBootstrap({
@@ -88,15 +130,46 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     secrets: ssmSecrets(),
   })()
   const slack = config.slack
-  if (!slack) throw new Error('Slack config is required')
+  const queueUrl = process.env['QUEUE_URL']
+  if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
-  const core = await compose(config, logger, routeChat({ slack: chat }), {
-    storage: () => ({ ports, dataDir: '/tmp' }),
-    runtime: () => unavailableSkills,
-    recovery: false,
+  const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
+  const routed = routeChat({ slack: chat })
+  const token = config.github.token
+  const core = await compose(
+    config,
+    logger,
+    { ...routed, progress: rememberProgress(routed.progress, control) },
+    {
+      storage: () => ({ ports, dataDir: '/tmp' }),
+      recovery: false,
+      continuation: control,
+      checkout: async repo => {
+        const { commit, skills, githubTracker, linearTeam, adoption } =
+          await loadSkillSnapshotFromGitHub({ repo, ...(token && { token }) })
+        return { commit, skills, githubTracker, linearTeam, adoption }
+      },
+    },
+  )
+  const maxRunMinutes = Number(process.env['MAX_RUN_MINUTES']) || DEFAULT_MAX_RUN_MINUTES
+  return createWorker({
+    ...core,
+    rawEvents: ports.slack.rawEvents,
+    chat,
+    logger,
+    continuation: { control, queue: sqsQueue(queueUrl) },
+    resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
   })
-  return createWorker({ ...core, rawEvents: ports.slack.rawEvents, chat, logger })
 }
+
+/** The run's progress message is remembered, so a continuation updates it in place. */
+const rememberProgress = (sink: ProgressSink, control: RunControl): ProgressSink => ({
+  ...sink,
+  open: async (target, text) => {
+    control.progressTs = await sink.open(target, text)
+    return control.progressTs
+  },
+})
 
 /** Lambda entry: the composition is built once per container; a failed init is retried. */
 export async function handler(event: SQSEvent, context: Context): Promise<void> {

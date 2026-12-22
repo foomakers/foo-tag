@@ -1,11 +1,4 @@
-import {
-  conversationKey,
-  createLogger,
-  type ChannelChange,
-  type ChannelMessage,
-  type Logger,
-  type RawEventStore,
-} from '@learnn/shared'
+import { createLogger, type ChannelChange, type Logger, type RawEventStore } from '@learnn/shared'
 import {
   detectMention,
   isFromBotOrSelf,
@@ -21,7 +14,7 @@ import {
   type SlackMessageEvent,
 } from '@learnn/slack'
 import { createBootstrap, ssmSecrets, type Bootstrapped } from './bootstrap.js'
-import { sqsQueue, type Queue, type QueueMessage } from './queue.js'
+import { conversationGroup, sqsQueue, type Queue, type QueueMessage } from './queue.js'
 
 /** The Function URL request, reduced to what the ingress reads. */
 export interface IngressRequest {
@@ -53,10 +46,7 @@ const ok = (body = '', headers?: Record<string, string>): IngressResponse => ({
   ...(headers && { headers }),
 })
 
-const groupOf = (m: Pick<ChannelMessage, 'teamId' | 'channelId' | 'ts' | 'threadTs'>) => {
-  const k = conversationKey(m)
-  return `${k.workspace}:${k.channel}:${k.thread}`
-}
+const groupOf = conversationGroup
 
 interface EventEnvelope {
   type?: string

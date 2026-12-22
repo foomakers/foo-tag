@@ -72,6 +72,8 @@ export interface RunCheckpointRepository {
   put(checkpoint: RunCheckpoint): Promise<void>
   /** Idempotent: deleting an absent checkpoint is not an error. */
   delete(conversation: string, runId: string): Promise<void>
+  /** The runs of one conversation that are still checkpointed. */
+  forConversation(conversation: string): Promise<RunCheckpoint[]>
 }
 
 /** Execution ports: the proxies' audit logs and the run checkpoints. */

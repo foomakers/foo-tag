@@ -52,6 +52,8 @@ export interface Continuation {
     sessionId: string
     cursor?: string
     answeredToolIds: readonly string[]
+    /** The run handed over: a continuation must be scheduled. False for a mid-run progress save. */
+    yielded: boolean
   }): Promise<void>
   readonly pollMs?: number
   readonly sleep?: (ms: number) => Promise<void>
@@ -229,7 +231,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         answeredToolIds: c.answered?.(state.sessionId) ?? [],
         ...(state.history.propose && { proposeMemory: state.history.propose }),
         onOutput: async text => void state.events.push({ type: 'output', jobId, text }),
-        onCheckpoint: s => c.save({ sessionId: state.sessionId, ...s }),
+        onCheckpoint: s => c.save({ sessionId: state.sessionId, ...s, yielded: false }),
         shouldYield: () => c.shouldYield(),
         ...(c.pollMs !== undefined && { pollMs: c.pollMs }),
         ...(c.sleep && { sleep: c.sleep }),
@@ -253,6 +255,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       await this.deps.continuation?.save({
         sessionId: state.sessionId,
         answeredToolIds: outcome.answeredToolIds,
+        yielded: true,
         ...(outcome.cursor !== undefined && { cursor: outcome.cursor }),
       })
       this.markTerminal(state, 'stopped')

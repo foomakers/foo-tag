@@ -85,6 +85,11 @@ class DynamoRunCheckpoints implements RunCheckpointRepository {
     })
   }
 
+  async forConversation(conversation: string): Promise<RunCheckpoint[]> {
+    const items = await this.t.query(P.runCheckpoints, `${conversation}#`)
+    return items.map(i => JSON.parse(i['body'] as string) as RunCheckpoint)
+  }
+
   async delete(conversation: string, runId: string): Promise<void> {
     await this.t.delete(P.runCheckpoints, `${conversation}#${runId}`)
   }

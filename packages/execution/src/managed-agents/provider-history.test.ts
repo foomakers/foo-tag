@@ -58,7 +58,9 @@ describe('ManagedAgentsSandboxProvider in continuation mode', () => {
     const { provider, saved } = setup({ shouldYield: () => true })
     const { jobId } = await provider.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
     await drain(provider.events(jobId))
-    expect(saved).toEqual([{ sessionId: jobId, cursor: expect.any(String), answeredToolIds: [] }])
+    expect(saved).toEqual([
+      { sessionId: jobId, cursor: expect.any(String), answeredToolIds: [], yielded: true },
+    ])
     const result = await provider.result(jobId)
     expect(result.status).toBe('stopped')
     expect(result.disconnected).toBeUndefined()

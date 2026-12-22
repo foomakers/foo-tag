@@ -187,6 +187,11 @@ export {
 export { writeRefinedIssue } from './refinement/write-issue.js'
 export { loadSkillSnapshot } from './repository-workspace/skill-snapshot.js'
 export {
+  loadSkillSnapshotFromGitHub,
+  type GitHubFetch,
+  type GitHubSkillSource,
+} from './repository-workspace/skill-github.js'
+export {
   MemoryProposals,
   memoryTool,
   type ProposeMemory,

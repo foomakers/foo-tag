@@ -78,6 +78,13 @@ export class SqliteRunCheckpoints implements RunCheckpointRepository {
       .run(c.conversation, c.runId, JSON.stringify(c))
   }
 
+  async forConversation(conversation: string): Promise<RunCheckpoint[]> {
+    const rows = this.db
+      .prepare('SELECT body FROM run_checkpoints WHERE conversation = ?')
+      .all(conversation) as { body: string }[]
+    return rows.map(r => JSON.parse(r.body) as RunCheckpoint)
+  }
+
   async delete(conversation: string, runId: string): Promise<void> {
     this.db
       .prepare('DELETE FROM run_checkpoints WHERE conversation = ? AND run_id = ?')

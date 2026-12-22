@@ -83,5 +83,15 @@ function describeCheckpoints(factory: StorageFactory): void {
       expect(await runCheckpoints.get('C2:9.9', 'run-1')).toEqual(rest)
       expect(await runCheckpoints.get('C1:1.1', 'run-2')).toBeUndefined()
     })
+
+    it('lists the checkpoints of one conversation only', async () => {
+      const { runCheckpoints } = await fresh(factory)
+      await runCheckpoints.put(checkpoint())
+      await runCheckpoints.put(checkpoint({ runId: 'run-2' }))
+      await runCheckpoints.put(checkpoint({ conversation: 'C1:1.10' }))
+      const runs = (await runCheckpoints.forConversation('C1:1.1')).map(c => c.runId).sort()
+      expect(runs).toEqual(['run-1', 'run-2'])
+      expect(await runCheckpoints.forConversation('C9:9.9')).toEqual([])
+    })
   })
 }
