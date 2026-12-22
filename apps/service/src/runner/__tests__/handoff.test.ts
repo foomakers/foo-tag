@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ec2Starter, handoffExecutor } from '../handoff.js'
+import { ec2Starter } from '../../lambda/runner-aws.js'
+import { handoffExecutor } from '../handoff.js'
 import { InMemoryDrainMarker } from '../drain.js'
 import { InMemoryRunQueue } from '../queue.js'
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { claimRun } from '../claim.js'
-import { InMemoryRunQueue, sqsRunQueue } from '../queue.js'
+import { sqsRunQueue } from '../../lambda/runner-aws.js'
+import { InMemoryRunQueue } from '../queue.js'
 import { decodeRequest, encodeRequest, type RunRequest } from '../request.js'
 
 const request = (id = 'req-1'): RunRequest => ({
