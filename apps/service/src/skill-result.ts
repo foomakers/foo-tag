@@ -8,14 +8,7 @@ import {
   type SkillRunInvocation,
 } from '@learnn/session'
 import { refinementWriter, type SkillTrackers } from './refinement-write.js'
-import { type ConversationPublisher } from '@learnn/shared'
-import {
-  type Db,
-  integrityStore,
-  runIntegrityMigrations,
-  runPublishLedgerMigration,
-  SqlitePublishLedger,
-} from '@learnn/storage-sqlite'
+import { type ConversationPublisher, type StoragePorts } from '@learnn/shared'
 
 export type { SkillTrackers } from './refinement-write.js'
 
@@ -45,11 +38,12 @@ async function settleRefinement(
 }
 
 /** Bind the writer's confirmation and verified save to the original Slack workspace and thread. */
-export function skillPublication(db: Db, repo: string) {
-  const write = refinementWriter(db, repo)
-  runIntegrityMigrations(db)
-  runPublishLedgerMigration(db)
-  const ledger = new SqlitePublishLedger(db)
+export function skillPublication(
+  { integrity, collaboration }: Pick<StoragePorts, 'integrity' | 'collaboration'>,
+  repo: string,
+) {
+  const write = refinementWriter(integrity, repo)
+  const ledger = collaboration.publishLedger
   return (thread: ConversationKey, publisher: ConversationPublisher) => ({
     publish: async (
       inv: SkillRunInvocation,
@@ -64,7 +58,7 @@ export function skillPublication(db: Db, repo: string) {
         {
           ledger,
           saver: {
-            save: async () => saveRun(integrityStore(db), { runId, output, workspace: [] }),
+            save: async () => saveRun(integrity, { runId, output, workspace: [] }),
           },
           publisher: { publishResult: reply => publisher.publishInThread(reply) },
         },

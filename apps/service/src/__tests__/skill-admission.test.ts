@@ -1,7 +1,13 @@
 import { expect, it, vi } from 'vitest'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { makeTestConfig, boundChannel, makeChannelMessage } from '@learnn/shared/test-utils'
-import { openTestDb, SqliteInputStore, SqliteConnectorState } from '@learnn/storage-sqlite'
+import { dirname } from 'node:path'
+import {
+  openTestDb,
+  SqliteInputStore,
+  SqliteConnectorState,
+  sqlitePorts,
+} from '@learnn/storage-sqlite'
 import { handleMention, handleSkillCommand, type SkillJob } from '@learnn/session'
 import {
   FakeSkillExecutor,
@@ -25,6 +31,8 @@ function setup() {
   const db = openTestDb()
   return {
     db,
+    ports: sqlitePorts(db),
+    dataDir: dirname(db.name),
     config,
     logger: recordingLogger().logger,
     publisher: new RecordingPublisher(),

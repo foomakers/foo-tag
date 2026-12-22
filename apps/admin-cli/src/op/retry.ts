@@ -2,7 +2,7 @@ import type { WriteConnector } from '@learnn/connectors'
 import { executeOperation } from '@learnn/execution'
 import { appendAudit, getOperation } from '@learnn/integrity'
 import type { CommandResult } from '../check.js'
-import { integrityStore, type Db } from '@learnn/storage-sqlite'
+import type { IntegrityStore } from '@learnn/shared'
 
 const unsafeRetryMessage = (id: number) =>
   `operation ${id} cannot be retried safely (no proof the write is absent); retry could duplicate it. Use: agent op ${id} link <external-ref>`
@@ -22,12 +22,11 @@ function failureOf(id: number, error: unknown): [action: string, output: string]
  * `link` instead.
  */
 export async function retryOperation(
-  db: Db,
+  store: IntegrityStore,
   connector: WriteConnector | undefined,
   req: { id: number; operatorId: string },
 ): Promise<CommandResult> {
   const { id, operatorId } = req
-  const store = integrityStore(db)
   const op = await getOperation(store, id)
   if (!op) return { code: 1, output: `operation ${id} not found` }
   const reject = async (action: string, output: string): Promise<CommandResult> => {

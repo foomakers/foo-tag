@@ -24,7 +24,7 @@ const ref = 'https://github.com/o/r/issues/1'
 describe('linkOperation', () => {
   it('valid ref → succeeded, bound, audited', async () => {
     const { db, id, connector } = await setup()
-    const res = await linkOperation(db, connector, { id, ref, operatorId: 'U1' })
+    const res = await linkOperation(integrityStore(db), connector, { id, ref, operatorId: 'U1' })
     expect(res.code).toBe(0)
     expect(await getOperation(integrityStore(db), id)).toMatchObject({
       state: 'succeeded',
@@ -37,7 +37,7 @@ describe('linkOperation', () => {
 
   it('invalid ref is rejected; operation stays uncertain', async () => {
     const { db, id, connector } = await setup()
-    const res = await linkOperation(db, connector, {
+    const res = await linkOperation(integrityStore(db), connector, {
       id,
       ref: 'https://github.com/o/r/issues/99',
       operatorId: 'U1',
@@ -49,8 +49,8 @@ describe('linkOperation', () => {
 
   it('second link on a resolved op is an audited no-op', async () => {
     const { db, id, connector } = await setup()
-    await linkOperation(db, connector, { id, ref, operatorId: 'U1' })
-    const res = await linkOperation(db, connector, { id, ref, operatorId: 'U2' })
+    await linkOperation(integrityStore(db), connector, { id, ref, operatorId: 'U1' })
+    const res = await linkOperation(integrityStore(db), connector, { id, ref, operatorId: 'U2' })
     expect(res.code).toBe(1)
     expect((await listAudit(integrityStore(db), id)).map(a => a.action)).toEqual([
       'link',
@@ -60,15 +60,17 @@ describe('linkOperation', () => {
 
   it('unknown id and missing connector are rejected', async () => {
     const { db, id } = await setup()
-    expect((await linkOperation(db, undefined, { id: 99, ref, operatorId: 'U1' })).code).toBe(1)
-    expect((await linkOperation(db, undefined, { id, ref, operatorId: 'U1' })).output).toMatch(
-      /no connector/,
-    )
+    expect(
+      (await linkOperation(integrityStore(db), undefined, { id: 99, ref, operatorId: 'U1' })).code,
+    ).toBe(1)
+    expect(
+      (await linkOperation(integrityStore(db), undefined, { id, ref, operatorId: 'U1' })).output,
+    ).toMatch(/no connector/)
   })
 
   it('no connector: exit is audited', async () => {
     const { db, id } = await setup()
-    const res = await linkOperation(db, undefined, { id, ref, operatorId: 'U1' })
+    const res = await linkOperation(integrityStore(db), undefined, { id, ref, operatorId: 'U1' })
     expect(res.output).toMatch(/no connector/)
     expect((await listAudit(integrityStore(db), id))[0]).toMatchObject({
       actor: 'U1',

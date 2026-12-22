@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
 import type { SkillRuntime } from '../skills.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { dirname } from 'node:path'
+import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 // US-40 F2/F3: each channel binding resolves its own repository's mount, catalogue and executor.
 const captured = vi.hoisted(() => ({
@@ -69,7 +70,13 @@ it('F3: each channel gets its own catalogue and executor', async () => {
   const runtimes: Record<string, SkillRuntime> = { C1: runtime('skill-a'), C2: runtime('skill-b') }
   const db = openTestDb()
   const { commandsFor } = (await startCommands(
-    { config, db, publisher: new RecordingPublisher(), logger: recordingLogger().logger },
+    {
+      config,
+      ports: sqlitePorts(db),
+      dataDir: dirname(db.name),
+      publisher: new RecordingPublisher(),
+      logger: recordingLogger().logger,
+    },
     channelId => runtimes[channelId]!,
   )) as {
     commandsFor: (id: string) => {

@@ -4,12 +4,8 @@ import { authenticate } from '../commands/manage-grant.js'
 import type { Deps } from '../probes.js'
 import { linkOperation } from './link.js'
 import { retryOperation } from './retry.js'
-import {
-  SqliteAllowlistStore,
-  integrityStore,
-  openExistingDb,
-  type Db,
-} from '@learnn/storage-sqlite'
+import { operatorPorts, type OperatorPorts } from '../ports.js'
+import { openExistingDb, type Db } from '@learnn/storage-sqlite'
 
 export const OP_USAGE = 'op <id> link <external-ref> | op <id> retry'
 
@@ -33,16 +29,16 @@ async function operatorOf({ env, fetch }: Deps): Promise<string | CommandResult>
 }
 
 async function handle(
-  db: Db,
+  { integrity }: OperatorPorts,
   deps: Deps,
   req: OpRequest,
   operatorId: string,
 ): Promise<CommandResult> {
-  const type = (await getOperation(integrityStore(db), req.id))?.type
+  const type = (await getOperation(integrity, req.id))?.type
   const connector = type ? deps.connectors?.(type) : undefined
   return req.action === 'link'
-    ? linkOperation(db, connector, { id: req.id, ref: req.ref, operatorId })
-    : retryOperation(db, connector, { id: req.id, operatorId })
+    ? linkOperation(integrity, connector, { id: req.id, ref: req.ref, operatorId })
+    : retryOperation(integrity, connector, { id: req.id, operatorId })
 }
 
 /** Parse `op <id> link <ref>` / `op <id> retry`, authorize the Slack user as admin, run the handler. */
@@ -54,9 +50,10 @@ export async function opCommand(args: readonly string[], deps: Deps): Promise<Co
   let db: Db | undefined
   try {
     db = openExistingDb(deps.env['DB_PATH'] as string)
-    if (!(await new SqliteAllowlistStore(db).isAdminAnywhere(operatorId)))
+    const ports = operatorPorts(db)
+    if (!(await ports.allowlist.isAdminAnywhere(operatorId)))
       return { code: 1, output: 'Only a channel admin can resolve operations.' }
-    return await handle(db, deps, req, operatorId)
+    return await handle(ports, deps, req, operatorId)
   } catch {
     return {
       code: 1,

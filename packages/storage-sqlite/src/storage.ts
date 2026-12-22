@@ -1,4 +1,4 @@
-import type { StorageHandle } from '@learnn/shared'
+import type { StorageHandle, StoragePorts } from '@learnn/shared'
 import { collaborationStore } from './collaboration.js'
 import { connectorsStore } from './connectors.js'
 import { executionStore } from './execution.js'
@@ -13,20 +13,25 @@ export interface SqliteStorage extends StorageHandle {
   readonly db: Db
 }
 
+/** The ports over an open writable handle (composition roots that own the handle), schema applied. */
+export function sqlitePorts(db: Db): StoragePorts {
+  runIntegrityMigrations(db)
+  return {
+    integrity: integrityStore(db),
+    session: sessionStore(db),
+    collaboration: collaborationStore(db),
+    execution: executionStore(db),
+    connectors: connectorsStore(db),
+    slack: slackStore(db),
+  }
+}
+
 /** Open the SQLite adapter at `path` (default `:memory:`) with the production schema applied. */
 export function openSqliteStorage(path = ':memory:'): SqliteStorage {
   const db = openDb(path)
-  runIntegrityMigrations(db)
   return {
     db,
-    ports: {
-      integrity: integrityStore(db),
-      session: sessionStore(db),
-      collaboration: collaborationStore(db),
-      execution: executionStore(db),
-      connectors: connectorsStore(db),
-      slack: slackStore(db),
-    },
+    ports: sqlitePorts(db),
     close: async () => {
       if (db.open) db.close()
     },

@@ -7,8 +7,7 @@ import {
   type Question,
 } from '@learnn/collaboration'
 import { resolveTracker, routeRefinement, type RefinementRoute } from '@learnn/session'
-import { type QuestionPublisher, type QuestionStore } from '@learnn/shared'
-import { SqliteChannelTrackers, SqliteQuestions, type Db } from '@learnn/storage-sqlite'
+import { type QuestionPublisher, type QuestionStore, type StoragePorts } from '@learnn/shared'
 
 const TTL_MS = 24 * 60 * 60 * 1000
 
@@ -62,10 +61,13 @@ function postTrackerQuestion(
 }
 
 /** Where a refinement write goes: declared in the repo → channel's remembered answer → a thread question. */
-export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
-  const questions = new SqliteQuestions(db)
+export function trackerRouting(
+  { collaboration, connectors }: Pick<StoragePorts, 'collaboration' | 'connectors'>,
+  publisher: () => QuestionPublisher,
+) {
+  const questions = collaboration.questions
   const held = heldWrites()
-  const store = new SqliteChannelTrackers(db)
+  const store = connectors.channelTrackers
   const route = async (thread: TrackerThread, adoption: string): Promise<RefinementRoute> => {
     let posted: Promise<unknown> | undefined
     const resolution = await resolveTracker(

@@ -1,19 +1,18 @@
 import type { WriteConnector } from '@learnn/connectors'
 import { appendAudit, getOperation, transitionOperation } from '@learnn/integrity'
 import type { CommandResult } from '../check.js'
-import { integrityStore, type Db } from '@learnn/storage-sqlite'
+import type { IntegrityStore } from '@learnn/shared'
 
 /**
  * `agent op <id> link <ref>`: bind an `uncertain` write to the external artifact the operator
  * found, after the connector confirms it exists. Anything else is a rejected, audited no-op.
  */
 export async function linkOperation(
-  db: Db,
+  store: IntegrityStore,
   connector: WriteConnector | undefined,
   req: { id: number; ref: string; operatorId: string },
 ): Promise<CommandResult> {
   const { id, ref, operatorId } = req
-  const store = integrityStore(db)
   const op = await getOperation(store, id)
   if (!op) return { code: 1, output: `operation ${id} not found` }
   const reject = async (action: string, output: string): Promise<CommandResult> => {

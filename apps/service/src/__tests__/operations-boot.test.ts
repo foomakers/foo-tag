@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { WriteConnector } from '@learnn/connectors'
 import { getOperation, markInFlight, recordPlanned, settle } from '@learnn/integrity'
 import { bootOperations, RECONCILE_INTERVAL_MS } from '../operations.js'
-import { openTestDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
+import {
+  openTestDb,
+  runIntegrityMigrations,
+  integrityStore,
+  sqlitePorts,
+} from '@learnn/storage-sqlite'
 
 type Db = ReturnType<typeof openTestDb>
 
@@ -45,7 +50,7 @@ function rig() {
         ? connector('unresolved')
         : undefined
   const deps = {
-    db,
+    integrity: sqlitePorts(db).integrity,
     connectorFor,
     logger,
     every: (fn: () => void, ms: number) => void scheduled.push({ fn, ms }),

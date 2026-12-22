@@ -11,6 +11,7 @@ import {
   runIntegrityMigrations,
   integrityStore,
   SqliteQuestions,
+  sqlitePorts,
 } from '@learnn/storage-sqlite'
 
 const unused = async (): Promise<never> => {
@@ -51,7 +52,11 @@ describe('close confirmation button', () => {
     const close = closeClick({
       jobs: { get: t => jobs.get(t) ?? null, set: (t, j) => void jobs.set(t, j) },
       commandAllowlist: allowlist,
-      save: archivingSave(db, { result: (...a) => result(...a) }, new InMemoryObjectStore()),
+      save: archivingSave(
+        sqlitePorts(db).integrity,
+        { result: (...a) => result(...a) },
+        new InMemoryObjectStore(),
+      ),
       onError: e => void logged.push(e),
       publish: async (_q: Question, text) => void said.push(text),
     })
@@ -67,7 +72,7 @@ describe('close confirmation button', () => {
   })
 
   const issue = async () => {
-    await lifecycleDeps(db, () => broker, { result: unused }).confirmClose({
+    await lifecycleDeps(sqlitePorts(db).integrity, () => broker, { result: unused }).confirmClose({
       teamId: 'T1',
       channelId: 'C1',
       threadTs: '1.0',

@@ -63,7 +63,11 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
     expect(await reconcileOperation(integrityStore(db), id, r => connector.reconcile(r))).toBe(
       'uncertain',
     )
-    const res = await linkOperation(db, connector, { id, ref: 'C1:1.000', operatorId: 'U1' })
+    const res = await linkOperation(integrityStore(db), connector, {
+      id,
+      ref: 'C1:1.000',
+      operatorId: 'U1',
+    })
     expect(res.code).toBe(0)
     expect(await getOperation(integrityStore(db), id)).toMatchObject({
       state: 'succeeded',
@@ -85,7 +89,9 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
     )
     api.behavior = 'ok'
     api.lookupUnavailable = false
-    expect((await retryOperation(db, connector, { id, operatorId: 'U1' })).code).toBe(0)
+    expect(
+      (await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })).code,
+    ).toBe(0)
     expect(await getOperation(integrityStore(db), id)).toMatchObject({
       state: 'succeeded',
       idempotencyKey: 'k7',
@@ -101,7 +107,7 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
     api.behavior = 'landed-then-timeout'
     const { id } = await dispatchOperation({ integrity: integrityStore(db), connector }, issue)
     api.behavior = 'ok'
-    await retryOperation(db, connector, { id, operatorId: 'U1' })
+    await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
     expect(api.landed).toHaveLength(1)
     expect((await getOperation(integrityStore(db), id))?.state).toBe('succeeded')
   })

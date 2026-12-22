@@ -3,13 +3,12 @@ import type { WriteConnector } from '@learnn/connectors'
 import { reconcileUncertain } from '@learnn/execution'
 import { operationsForRun, uncertainAfterRestart, uncertainRunIds } from '@learnn/integrity'
 import { recoverOnStartup, type RecoveryResult } from '@learnn/session'
-import { type Logger } from '@learnn/shared'
-import { type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
+import { type IntegrityStore, type Logger } from '@learnn/shared'
 
 export const RECONCILE_INTERVAL_MS = 5 * 60_000
 
 export interface OperationsBootDeps {
-  db: Db
+  integrity: IntegrityStore
   connectorFor: (operationType: string) => WriteConnector | undefined
   logger: Pick<Logger, 'info' | 'warn' | 'error'>
   /** Periodic trigger; defaults to an unref'd `setInterval`. */
@@ -25,9 +24,7 @@ const unrefInterval = (fn: () => void, ms: number): void => void setInterval(fn,
  * periodically. Only runs with writes are loaded, so nothing is ever replayed blindly.
  */
 export async function bootOperations(deps: OperationsBootDeps): Promise<RecoveryResult> {
-  const { db, connectorFor, logger, every = unrefInterval } = deps
-  runIntegrityMigrations(db)
-  const integrity = integrityStore(db)
+  const { integrity, connectorFor, logger, every = unrefInterval } = deps
   const reconcile = async (): Promise<void> => {
     const { settled, remaining } = await reconcileUncertain(integrity, connectorFor)
     if (settled > 0)

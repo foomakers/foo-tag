@@ -11,13 +11,7 @@ import {
   type ObjectStore,
   type SaveOutcome,
 } from '@learnn/integrity'
-import {
-  type Db,
-  integrityStore,
-  runIntegrityMigrations,
-  runPublishLedgerMigration,
-  SqlitePublishLedger,
-} from '@learnn/storage-sqlite'
+import type { IntegrityStore, StoragePorts } from '@learnn/shared'
 
 /** Always an `ObjectStore`: without full `S3_*` env, every write fails so a run is never reported done unarchived. */
 export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore {
@@ -37,17 +31,16 @@ export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): Object
 
 /** Saver for a run's output: archived in `store`, read back and verified. */
 export const archiveOutput =
-  (db: Db, store: ObjectStore) =>
-  (runId: string, output: string): Promise<SaveOutcome> => {
-    runIntegrityMigrations(db)
-    return archiveRun(integrityStore(db), { runId, output, workspace: [] }, { store })
-  }
+  (integrity: IntegrityStore, store: ObjectStore) =>
+  (runId: string, output: string): Promise<SaveOutcome> =>
+    archiveRun(integrity, { runId, output, workspace: [] }, { store })
 
 /** Managed sessions return text. Publish their verified result into the existing thread message. "Done" requires the archive in `store` to be read back and verified. */
-export function publishCompletedRun(db: Db, store: ObjectStore) {
-  runIntegrityMigrations(db)
-  runPublishLedgerMigration(db)
-  const ledger = new SqlitePublishLedger(db)
+export function publishCompletedRun(
+  { integrity, collaboration }: Pick<StoragePorts, 'integrity' | 'collaboration'>,
+  store: ObjectStore,
+) {
+  const ledger = collaboration.publishLedger
   return async (result: SandboxResult, target: ProgressTarget, progress: CoalescedProgress) => {
     const runId = result.jobId
     const final = buildFinalResult({ summary: result.output, toolsRead: [], writes: [] })
@@ -65,7 +58,7 @@ export function publishCompletedRun(db: Db, store: ObjectStore) {
         saver: {
           save: async () => {
             const input = { runId, output: result.output, workspace: [] }
-            return archiveRun(integrityStore(db), input, { store })
+            return archiveRun(integrity, input, { store })
           },
         },
         publisher: { publishResult: message => progress.replace(message.text) },

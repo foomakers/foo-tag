@@ -28,7 +28,7 @@ async function setup(behavior: 'landed-then-timeout' | 'reject-422' | 'timeout')
 describe('retryOperation', () => {
   it('failed op re-executes on the same key and succeeds, audited', async () => {
     const { db, id, api, connector } = await setup('reject-422')
-    const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
+    const res = await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
     expect(res.code).toBe(0)
     expect(await getOperation(integrityStore(db), id)).toMatchObject({
       state: 'succeeded',
@@ -43,7 +43,7 @@ describe('retryOperation', () => {
   it('retry of a write that already landed is not duplicated (key collapses to one effect)', async () => {
     const { db, id, api, connector } = await setup('landed-then-timeout')
     expect(api.landed).toHaveLength(1)
-    await retryOperation(db, connector, { id, operatorId: 'U1' })
+    await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
     expect(api.landed).toHaveLength(1)
     expect((await getOperation(integrityStore(db), id))?.state).toBe('succeeded')
   })
@@ -51,7 +51,7 @@ describe('retryOperation', () => {
   it('still-ambiguous retry settles uncertain and is audited with the outcome', async () => {
     const { db, id, api, connector } = await setup('timeout')
     api.behavior = 'timeout'
-    const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
+    const res = await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
     expect(res.code).toBe(1)
     expect((await getOperation(integrityStore(db), id))?.state).toBe('uncertain')
     expect((await listAudit(integrityStore(db), id))[0]).toMatchObject({
@@ -62,8 +62,8 @@ describe('retryOperation', () => {
 
   it('resolved op rejects a second retry as an audited no-op', async () => {
     const { db, id, api, connector } = await setup('reject-422')
-    await retryOperation(db, connector, { id, operatorId: 'U1' })
-    const res = await retryOperation(db, connector, { id, operatorId: 'U2' })
+    await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
+    const res = await retryOperation(integrityStore(db), connector, { id, operatorId: 'U2' })
     expect(res.code).toBe(1)
     expect((await listAudit(integrityStore(db), id)).map(a => a.action)).toEqual([
       'retry',
@@ -75,7 +75,7 @@ describe('retryOperation', () => {
   it('key-less uncertain op is refused and steers to link', async () => {
     const { db, id, connector } = await setup('timeout')
     db.prepare('UPDATE operations SET idempotency_key = NULL WHERE id = ?').run(id)
-    const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
+    const res = await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
     expect(res.output).toMatch(/link/)
     expect((await getOperation(integrityStore(db), id))?.state).toBe('uncertain')
     expect((await listAudit(integrityStore(db), id))[0]?.action).toBe('retry-rejected')
@@ -93,7 +93,7 @@ describe('retryOperation', () => {
     )
     api.behavior = 'ok'
     api.findByMarker = async () => undefined // history lags
-    const res = await retryOperation(db, connector, { id, operatorId: 'U1' })
+    const res = await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
     expect(res.code).toBe(1)
     expect(res.output).toMatch(/link/)
     expect(api.landed).toHaveLength(1)
@@ -103,7 +103,7 @@ describe('retryOperation', () => {
 
   it('no connector: exit is audited', async () => {
     const { db, id } = await setup('timeout')
-    const res = await retryOperation(db, undefined, { id, operatorId: 'U1' })
+    const res = await retryOperation(integrityStore(db), undefined, { id, operatorId: 'U1' })
     expect(res.output).toMatch(/no connector/)
     expect((await listAudit(integrityStore(db), id))[0]).toMatchObject({
       actor: 'U1',
@@ -121,7 +121,7 @@ describe('retryOperation', () => {
         throw new Error('db down')
       },
     })
-    const res = await retryOperation(db, broken, { id, operatorId: 'U1' })
+    const res = await retryOperation(integrityStore(db), broken, { id, operatorId: 'U1' })
     expect(res.code).toBe(1)
     expect(res.output).toMatch(/db down/)
     expect(res.output).not.toMatch(/concurrently/)

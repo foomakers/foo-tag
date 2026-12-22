@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { run } from '../index.js'
 import { renderPilotKpis } from './render.js'
 import { openTestDb } from '@learnn/storage-sqlite'
+import { readPorts } from '../ports.js'
 
 it.each(['--unknown', 'extra'])(
   'rejects unexpected status argument %s before accessing the database',
@@ -19,7 +20,7 @@ it.each(['--unknown', 'extra'])(
 
 it('labels all empty pilot counters and latency targets', async () => {
   const db = openTestDb()
-  expect((await renderPilotKpis(db)).split('\n')).toEqual([
+  expect((await renderPilotKpis(readPorts(db))).split('\n')).toEqual([
     'Pilot KPIs',
     'Jobs completed: 0 (target >=15)',
     'Distinct repository skills: 0 (target >=3)',

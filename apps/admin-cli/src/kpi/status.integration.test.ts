@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 import { PilotActivity, SessionTimings } from '@learnn/session'
 import { renderPilotKpis } from './render.js'
 import { run } from '../index.js'
+import { readPorts } from '../ports.js'
 import {
   openDb,
   sessionStore,
@@ -24,10 +25,16 @@ it('renders a closed multi-author refinement and switches sample labels at five 
     await new SqlitePublishLedger(db).record('closed', thread)
     const timing = new SessionTimings(sessionStore(db), () => 6000)
     for (const id of ['1', '2', '3', '4']) timing.capture(id, 'progress', 4000)
-    expect(await renderPilotKpis(db)).toContain('Collaborative refinements: 1 (target >=5)')
-    expect(await renderPilotKpis(db)).toContain('First progress p95: 2 s, n=4, low sample')
+    expect(await renderPilotKpis(readPorts(db))).toContain(
+      'Collaborative refinements: 1 (target >=5)',
+    )
+    expect(await renderPilotKpis(readPorts(db))).toContain(
+      'First progress p95: 2 s, n=4, low sample',
+    )
     timing.capture('5', 'progress', 3000)
-    expect(await renderPilotKpis(db)).toContain('First progress p95: 3 s, n=5 (target <=15 s)')
+    expect(await renderPilotKpis(readPorts(db))).toContain(
+      'First progress p95: 3 s, n=5 (target <=15 s)',
+    )
   } finally {
     db.close()
   }

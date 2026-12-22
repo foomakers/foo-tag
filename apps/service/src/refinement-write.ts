@@ -5,7 +5,7 @@ import {
   refinementProposal,
   type SkillRunInvocation,
 } from '@learnn/session'
-import { integrityStore, type Db } from '@learnn/storage-sqlite'
+import type { IntegrityStore } from '@learnn/shared'
 
 export interface SkillTrackers {
   github?: boolean | undefined
@@ -13,11 +13,10 @@ export interface SkillTrackers {
 }
 
 /** Writes a skill's refined result to the repository's declared tracker; never a cross-tracker write. */
-export function refinementWriter(db: Db, repo: string) {
+export function refinementWriter(integrity: IntegrityStore, repo: string) {
   const token = process.env['GITHUB_ISSUES_WRITE_TOKEN']?.trim()
   const linearToken = process.env['LINEAR_ISSUES_WRITE_TOKEN']?.trim()
   const writeApi = githubIssueProxy(repo, token)
-  const integrity = integrityStore(db)
 
   async function viaGithub(inv: SkillRunInvocation, runId: string, output: string) {
     const proposal = refinementProposal(inv, output)

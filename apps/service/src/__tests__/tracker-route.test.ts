@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { trackerRouting } from '../tracker-route.js'
-import { openDb, SqliteQuestions } from '@learnn/storage-sqlite'
+import { openDb, SqliteQuestions, sqlitePorts } from '@learnn/storage-sqlite'
 
 const thread = { teamId: 'T', channelId: 'C', threadTs: '1.0', jobId: 'j', userId: 'U1' }
 const KB = (tool: string) =>
@@ -9,7 +9,7 @@ const KB = (tool: string) =>
 function setup() {
   const db = openDb(':memory:')
   const posts: unknown[] = []
-  const trackers = trackerRouting(db, () => ({
+  const trackers = trackerRouting(sqlitePorts(db), () => ({
     postQuestion: async post => (posts.push(post), '9.9'),
     resolveQuestion: async () => undefined,
     postEphemeral: async () => undefined,
@@ -59,7 +59,7 @@ describe('trackerRouting', () => {
     const db = openDb(':memory:')
     let fail = true
     const posts: unknown[] = []
-    const trackers = trackerRouting(db, () => ({
+    const trackers = trackerRouting(sqlitePorts(db), () => ({
       postQuestion: async post => {
         if (fail) throw new Error('slack down')
         posts.push(post)

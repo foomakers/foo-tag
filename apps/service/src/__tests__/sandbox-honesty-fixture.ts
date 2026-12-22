@@ -5,7 +5,7 @@ import { openSandboxConversation } from '@learnn/session/test-utils'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
 import { type ProgressMessage, recordingProgress } from '@learnn/slack/test-utils'
-import { type Db, openTestDb } from '@learnn/storage-sqlite'
+import { type Db, openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 type Scenario =
   | SandboxJobStatus
@@ -149,7 +149,7 @@ export async function run(
   const db = openTestDb()
   try {
     const publish = publishCompletedRun(
-      db,
+      sqlitePorts(db),
       scenario === 'mismatch' ? new CorruptingStore() : new InMemoryObjectStore(),
     )
     const writes = database(db, scenario)

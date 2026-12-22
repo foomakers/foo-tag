@@ -3,6 +3,7 @@ import { bootstrapConfig } from './bootstrap.js'
 import type { CommandResult } from './check.js'
 import type { Deps } from './probes.js'
 import { runChecks } from './render.js'
+import type { SessionStore } from '@learnn/shared'
 import { openDb, sessionStore, type Db } from '@learnn/storage-sqlite'
 
 const USAGE = `usage:
@@ -23,21 +24,23 @@ function modelName(value: string | undefined): string {
 }
 
 async function updateLimit(
-  db: Db,
+  store: SessionStore,
   scope: string | undefined,
   amount: string | undefined,
 ): Promise<string> {
   if (scope !== 'run' && scope !== 'job' && scope !== 'day') throw new SyntaxError(USAGE)
   const limit = int(amount)
-  await setLimit(sessionStore(db), scope, limit)
+  await setLimit(store, scope, limit)
   return `${scope} limit = ${limit} micro-dollars`
 }
 
 /** Operator-managed budget limits and tariffs (integer micro-dollars). Returns the output line(s). */
-export async function runBudgetCommand(db: Db, argv: readonly string[]): Promise<string> {
-  const store = sessionStore(db)
+export async function runBudgetCommand(
+  store: SessionStore,
+  argv: readonly string[],
+): Promise<string> {
   const [cmd, a, b, c] = argv
-  if (cmd === 'set-limit' && argv.length === 3) return updateLimit(db, a, b)
+  if (cmd === 'set-limit' && argv.length === 3) return updateLimit(store, a, b)
   if (cmd === 'set-tariff' && argv.length === 4) {
     const model = modelName(a)
     const input = int(b)
@@ -60,7 +63,7 @@ export async function budget(
   let db: Db | undefined
   try {
     db = openDb(config.dbPath)
-    return { output: await runBudgetCommand(db, argv), code: 0 }
+    return { output: await runBudgetCommand(sessionStore(db), argv), code: 0 }
   } catch (err) {
     if (err instanceof SyntaxError) return { output: err.message, code: 2 }
     return { output: 'FAIL budget: cannot access database', code: 1 }

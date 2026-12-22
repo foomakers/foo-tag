@@ -5,7 +5,7 @@ import { configuredProvider } from '../sandbox.js'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
 import { recordingProgress } from '@learnn/slack/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 const config = makeTestConfig()
 const { channelId, repo } = boundChannel(config)
@@ -234,7 +234,7 @@ function pageResponse(
 function feedback(options: Options) {
   const db = openTestDb()
   onTestFinished(() => db.close())
-  const publish = publishCompletedRun(db, new InMemoryObjectStore())
+  const publish = publishCompletedRun(sqlitePorts(db), new InMemoryObjectStore())
   const publications: Parameters<typeof publish>[] = []
   const publishCompleted: typeof publish = (...args) => {
     publications.push(args)
