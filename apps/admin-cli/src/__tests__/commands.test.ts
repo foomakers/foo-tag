@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Admission } from '@learnn/session'
 import { RunTracker } from '@learnn/execution'
-import { openDb, runMigrations } from '@learnn/shared'
 import { runIntegrityMigrations } from '@learnn/integrity'
 import { runAllowlistMigration, SqliteInputStore } from '@learnn/collaboration'
 import { createBudget, getLimits, getTariff, setLimit, setTariff } from '@learnn/session'
@@ -12,6 +11,7 @@ import { exitCode, renderChecks } from '../render.js'
 import { run } from '../index.js'
 import { migrationsCurrent } from '../bootstrap.js'
 import type { Deps, Fetch } from '../probes.js'
+import { openDb, runMigrations } from '@learnn/storage-sqlite'
 
 const okFetch: Fetch = async url => ({
   status: 200,

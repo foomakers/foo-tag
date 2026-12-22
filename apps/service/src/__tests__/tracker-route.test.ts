@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { SqliteQuestions } from '@learnn/collaboration'
-import { openDb } from '@learnn/shared'
 import { trackerRouting } from '../tracker-route.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const thread = { teamId: 'T', channelId: 'C', threadTs: '1.0', jobId: 'j', userId: 'U1' }
 const KB = (tool: string) =>

@@ -2,9 +2,10 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { presentBudgetBlock } from '@learnn/collaboration'
 import { applyBudgetSchema, setLimit, setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
-import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import type { SlackTransportDeps } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent, recordingProgress } from '@learnn/slack/test-utils'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const base = makeTestConfig()
 const config = makeTestConfig({ channels: [{ ...boundChannel(base), allowlist: ['U_HUMAN'] }] })
@@ -50,9 +51,12 @@ async function setup(
     vi.unstubAllGlobals()
     db.close()
   })
+  vi.doMock('@learnn/storage-sqlite', async original => ({
+    ...(await original<typeof import('@learnn/storage-sqlite')>()),
+    openDb: () => db,
+  }))
   vi.doMock('@learnn/shared', async original => ({
     ...(await original<typeof import('@learnn/shared')>()),
-    openDb: () => db,
     loadConfig: () => config,
     createLogger: () => recordingLogger().logger,
   }))

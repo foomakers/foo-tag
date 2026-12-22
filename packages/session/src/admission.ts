@@ -1,7 +1,8 @@
 import { statfsSync } from 'node:fs'
 import { freemem } from 'node:os'
 import type { RunKind, RunTracker } from '@learnn/execution'
-import { createLogger, type Db, type Logger } from '@learnn/shared'
+import { createLogger, type Logger } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** At most this many concurrent skill runs; the coordinator run has its own budget. */
 export const SKILL_RUN_CAP = 4

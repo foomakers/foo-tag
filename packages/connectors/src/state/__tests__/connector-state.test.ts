@@ -2,9 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { ConnectorStateStore, runConnectorMigrations } from '../connector-state.js'
+import { openDb, openTestDb } from '@learnn/storage-sqlite'
 
 describe('ConnectorStateStore', () => {
   it('unknown connectors are available and unblocked', () => {

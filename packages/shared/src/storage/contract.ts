@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest'
+import type { StorageFactory } from './index.js'
+
+/**
+ * Port contract suite. Any adapter reuses it unchanged: pass a factory that
+ * returns a fresh, empty adapter. Suites assert outcomes, never SQL.
+ * Exposed through the `@learnn/shared/storage/contract` subpath so core
+ * production code never pulls `vitest`.
+ */
+export function describeStorageContract(factory: StorageFactory): void {
+  describe('storage contract', () => {
+    it('hands out a fresh handle each time and closes idempotently', async () => {
+      const a = await factory()
+      const b = await factory()
+      expect(a).not.toBe(b)
+      await a.close()
+      await a.close()
+      await b.close()
+    })
+  })
+}

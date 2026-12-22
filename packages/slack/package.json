@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@learnn/shared": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*",
     "@slack/bolt": "catalog:"
   },
   "devDependencies": {

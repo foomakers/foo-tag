@@ -1,6 +1,6 @@
 import { refinementUpdate, type WrittenIssue } from '@learnn/connectors'
 import { runOnce } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 interface RefinementWriteDeps {
   db: Db

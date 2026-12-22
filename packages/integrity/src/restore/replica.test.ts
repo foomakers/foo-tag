@@ -1,10 +1,10 @@
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openExistingDb } from '@learnn/shared'
 import { describe, expect, it } from 'vitest'
 import { FakeReplica } from './fakes.js'
 import { readReplicaAgeMs, restoreFromReplica, selectReplicaPoint } from './replica.js'
+import { openExistingDb } from '@learnn/storage-sqlite'
 
 const at = (iso: string) => new Date(iso)
 const p = (id: string, iso: string) => ({ id, at: at(iso) })

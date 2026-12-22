@@ -9,9 +9,9 @@ import {
   SqliteInputStore,
   SqlitePendingInputs,
 } from '@learnn/collaboration'
-import { openDb } from '@learnn/shared'
 import type { SlackTransportDeps, ThreadReply } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
+import { openDb } from '@learnn/storage-sqlite'
 
 let publisher = new FakeSlackPublisher()
 let slack: SlackTransportDeps

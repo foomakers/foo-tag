@@ -1,6 +1,6 @@
 import { QUEUED_PARTICIPANTS_SCHEMA } from '../participants.js'
 import type { ConversationKey } from '../input.js'
-import { tableColumns, type Db } from '@learnn/shared'
+import { tableColumns, type Db } from '@learnn/storage-sqlite'
 
 /**
  * The post-once ledger: a run's final result is accepted once (collaboration

@@ -1,5 +1,5 @@
-import type { Db } from '@learnn/shared'
 import { toAuditRecord, type AuditRecord, type AuditSink } from './audit.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** SQLite-backed audit sink. Table has no body column. */
 export class SqliteAuditSink implements AuditSink {

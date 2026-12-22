@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { runIntegrityMigrations } from '../save/schema.js'
 import {
   readLastBackupAgeMs,
   readUncertainOperationList,
   readUncertainOperations,
 } from './status.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('integrity read helpers', () => {
   it('unavailable on an empty database', () => {

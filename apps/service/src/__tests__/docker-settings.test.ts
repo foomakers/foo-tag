@@ -8,8 +8,9 @@ import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { buildCreateArgs, type DockerPiProviderDeps } from '@learnn/execution'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
-import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { startCommands } from '../skills.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const dockerDeps = vi.hoisted(() => [] as DockerPiProviderDeps[])
 vi.mock('@learnn/execution', async importOriginal => {

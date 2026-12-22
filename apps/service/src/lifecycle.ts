@@ -16,8 +16,8 @@ import {
   type ObjectStore,
 } from '@learnn/integrity'
 import { archiveThread, type LifecycleDeps, type QuestionBroker } from '@learnn/session'
-import type { Db } from '@learnn/shared'
 import { objectStoreFromEnv } from './sandbox-result.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 type Jobs = Parameters<typeof archiveThread>[0]['jobs']
 

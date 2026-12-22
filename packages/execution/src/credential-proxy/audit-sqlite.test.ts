@@ -2,8 +2,8 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb, type Db } from '@learnn/shared'
 import { SqliteAuditSink } from './audit-sqlite.js'
+import { openDb, type Db } from '@learnn/storage-sqlite'
 
 const dirs: string[] = []
 const open: Db[] = []

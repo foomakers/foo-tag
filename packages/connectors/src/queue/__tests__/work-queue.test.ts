@@ -2,10 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { runConnectorMigrations } from '../../state/connector-state.js'
 import { WorkQueue } from '../work-queue.js'
+import { openDb, openTestDb } from '@learnn/storage-sqlite'
 
 describe('WorkQueue', () => {
   it('is FIFO per connector; an item stays queued until marked done', () => {

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createSlackApp } from '../transport.js'
 import { SqliteRawEventStore } from '../event-log.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 type ActionHandler = (args: { ack: () => Promise<void>; body: unknown }) => Promise<void>
 const registered: Array<{ pattern: RegExp; handler: ActionHandler }> = []

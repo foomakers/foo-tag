@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -26,6 +26,7 @@ import {
 import type { SaveResult } from '../lifecycle.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 class NullSink implements ProgressSink {
   async open(): Promise<string> {

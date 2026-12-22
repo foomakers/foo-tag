@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { runIntegrityMigrations } from './schema.js'
 import { operationsForRun, recordOperation } from './operations.js'
 import { runOnce } from './once.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function freshDb() {
   const db = openTestDb()

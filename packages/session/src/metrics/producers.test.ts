@@ -3,13 +3,14 @@ import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { makeMentionEvent, FakeSlackPublisher } from '@learnn/slack/test-utils'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { handleMention } from '../pipeline.js'
 import { openSandboxConversation } from '../sandbox-conversation.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { recordingLogger, scriptCoordinator } from '../test-utils/index.js'
 import { SessionTimings, readTimings } from './latency.js'
 import { PilotActivity, readPilotActivity } from './activity.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 it('counts posted answers, excluding deferrals, failures, retries and notes', async () => {
   const db = openTestDb()

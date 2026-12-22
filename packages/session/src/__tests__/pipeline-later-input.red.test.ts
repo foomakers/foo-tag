@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, isClassifyPrompt } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // r0-1: an input registered in the same thread while a mention's triage call is
 // pending must not appear in that mention's answer context (only PRIOR inputs).

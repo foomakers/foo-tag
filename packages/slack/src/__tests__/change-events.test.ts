@@ -1,9 +1,10 @@
 import { describe, it, expect, onTestFinished, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createSlackApp, normalizeChange } from '../transport.js'
 import { SqliteRawEventStore } from '../event-log.js'
 import { receiveChange } from '../receive.js'
 import type { SlackMessageChange, SlackMessageEvent } from '../events.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 type Handler = (args: { event: unknown; body: unknown }) => Promise<void>
 // Intercept Bolt registration to exercise the real listeners without a Slack connection.

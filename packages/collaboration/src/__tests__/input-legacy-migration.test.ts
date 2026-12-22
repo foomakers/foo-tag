@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import Database from 'better-sqlite3'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SqliteInputStore } from '../input.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const LEGACY = `CREATE TABLE inputs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

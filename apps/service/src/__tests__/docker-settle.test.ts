@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { hasVerifiedManifest, InMemoryObjectStore, runIntegrityMigrations } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { archiveOutput, objectStoreFromEnv } from '../sandbox-result.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 /** docker-pi `settle` (#34 → #33): the workspace goes only after this save verifies. */
 describe('archiveOutput (docker-pi settleWorkspace saver)', () => {

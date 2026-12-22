@@ -1,4 +1,5 @@
-import { readIfPresent, type Db, type Readable } from '@learnn/shared'
+import { type Readable } from '@learnn/shared'
+import { readIfPresent, type Db } from '@learnn/storage-sqlite'
 
 /** Operations left in the `uncertain` state. */
 export function readUncertainOperations(db: Db): Readable<number> {

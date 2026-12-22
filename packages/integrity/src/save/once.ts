@@ -1,5 +1,5 @@
-import type { Db } from '@learnn/shared'
 import { beginOperation } from './operations.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 export type OnceOutcome<T> =
   | { executed: true; value: T }

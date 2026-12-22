@@ -1,5 +1,5 @@
-import type { Db } from '@learnn/shared'
 import { aggregate } from './aggregate.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 export const KPI_UNAVAILABLE = 'Pilot KPIs: unavailable'
 

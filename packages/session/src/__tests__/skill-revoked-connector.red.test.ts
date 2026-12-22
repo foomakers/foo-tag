@@ -1,11 +1,11 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
 import type { SkillSet } from '@learnn/execution'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { ConnectorStateStore, runConnectorMigrations } from '@learnn/connectors'
 import { handleSkillCommand } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // r1-g3 / r0-4 (AC-4): a skill declaring an unavailable connector is blocked before executor.run.
 const skill = (name: string, connectors: string[]) => ({

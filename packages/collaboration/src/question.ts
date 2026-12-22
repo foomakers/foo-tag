@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 export interface RaiseQuestion {
   teamId: string

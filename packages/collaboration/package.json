@@ -22,6 +22,7 @@
   "dependencies": {
     "@learnn/shared": "workspace:*",
     "@learnn/slack": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*",
     "better-sqlite3": "catalog:"
   },
   "devDependencies": {

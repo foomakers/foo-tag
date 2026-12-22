@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SqliteInputStore } from '../input.js'
 import { readQueueDepth } from './queue.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('readQueueDepth', () => {
   it('unavailable before the processed column exists', () => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { RunTracker } from '@learnn/execution'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { Admission } from '../admission.js'
 import { runSkillJob, type SkillJob, type SkillExecutor } from '../skills/dispatch.js'
 import { RecordingPublisher } from '../test-utils/fake-skill-executor.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const ROOMY = { freeDiskBytes: 1e12, freeMemoryBytes: 1e12 }
 const tick = () => new Promise<void>(r => setImmediate(r))

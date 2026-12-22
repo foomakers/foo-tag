@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { SqliteQuestions, type Question } from '@learnn/collaboration'
 import { FakeQuestionPublisher } from '@learnn/slack/test-utils'
 import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
 import { QuestionBroker } from '../question-broker.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const raise = {
   teamId: 'T1',

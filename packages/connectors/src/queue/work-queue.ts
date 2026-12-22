@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 export type QueueStatus = 'queued' | 'running' | 'done' | 'blocked'
 

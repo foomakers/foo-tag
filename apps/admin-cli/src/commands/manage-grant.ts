@@ -1,8 +1,9 @@
 import { manageGrant } from '@learnn/collaboration'
-import { openExistingDb, slackUserIdSchema, type Db } from '@learnn/shared'
+import { slackUserIdSchema } from '@learnn/shared'
 import { z } from 'zod'
 import type { CommandResult } from '../check.js'
 import { slackAuthTest, type Deps, type Fetch } from '../probes.js'
+import { openExistingDb, type Db } from '@learnn/storage-sqlite'
 
 export const GRANT_USAGE = 'allowlist|admin add|remove <channel-id> <slack-user-id>'
 

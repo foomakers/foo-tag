@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { linearIssueProxy } from '@learnn/connectors'
 import { FakeLinear } from '@learnn/connectors/test-utils'
 import { runIntegrityMigrations } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { writeRefinedLinearIssue } from '../refinement/write-linear-issue.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function setup() {
   const db = openTestDb()

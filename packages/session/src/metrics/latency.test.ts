@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SessionTimings, readTimings } from './latency.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 it('retains the first successful observation for each job and timing kind', () => {
   const db = openTestDb()

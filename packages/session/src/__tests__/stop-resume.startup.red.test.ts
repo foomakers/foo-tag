@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -21,6 +21,7 @@ import { handleMention, type JobStore, type MentionPipelineDeps } from '../pipel
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 /**
  * Round 3 findings (real producer + real pipeline):

@@ -1,5 +1,4 @@
 import { QUEUED_PARTICIPANTS_SCHEMA } from './participants.js'
-import type { Db } from '@learnn/shared'
 import {
   newerEdit,
   toCandidate,
@@ -9,6 +8,7 @@ import {
   type MessageKey,
   type Row,
 } from './input.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 type PrepareInput = (text: string, botUserId?: string) => string | undefined
 

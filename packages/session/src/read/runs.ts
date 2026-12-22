@@ -1,4 +1,5 @@
-import { readIfPresent, type Db, type Readable } from '@learnn/shared'
+import { type Readable } from '@learnn/shared'
+import { readIfPresent, type Db } from '@learnn/storage-sqlite'
 
 export interface RunCounts {
   readonly active: number

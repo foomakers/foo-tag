@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SqlitePendingInputs } from '../pending-input.js'
 import { ingestThreadMessage, type IngestDeps, type ThreadMessage } from '../queue-input.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const at = (ts: string, text: string): ThreadMessage => ({
   channelId: 'C1',

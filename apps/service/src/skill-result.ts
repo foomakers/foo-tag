@@ -14,8 +14,8 @@ import {
   type SkillRunInvocation,
 } from '@learnn/session'
 import { refinementWriter, type SkillTrackers } from './refinement-write.js'
-import type { Db } from '@learnn/shared'
 import type { SlackPublisher } from '@learnn/slack'
+import { type Db } from '@learnn/storage-sqlite'
 
 export type { SkillTrackers } from './refinement-write.js'
 

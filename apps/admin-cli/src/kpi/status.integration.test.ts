@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { PilotActivity, SessionTimings } from '@learnn/session'
 import {
   SqliteInputStore,
@@ -11,6 +10,7 @@ import {
 } from '@learnn/collaboration'
 import { renderPilotKpis } from './render.js'
 import { run } from '../index.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 it('renders a closed multi-author refinement and switches sample labels at five observations', () => {
   const db = openDb(':memory:')

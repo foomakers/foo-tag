@@ -1,5 +1,5 @@
-import type { Db } from '@learnn/shared'
 import type { LimitScope, Limits, Tariff } from './arithmetic.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 const assertMicro = (n: number, what: string): void => {
   if (!Number.isSafeInteger(n) || n < 0)

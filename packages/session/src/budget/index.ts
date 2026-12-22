@@ -1,8 +1,8 @@
-import type { Db } from '@learnn/shared'
 import { withinLimits, worstCase, type LimitScope, type Totals } from './arithmetic.js'
 import { getLimits, getTariff } from './config.js'
 import { dayKey, sweepBudgetBlocks } from './reset.js'
 import { applyBudgetSchema } from './schema.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 export interface BudgetRequest {
   readonly runId: string

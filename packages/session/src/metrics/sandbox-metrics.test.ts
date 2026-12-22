@@ -1,16 +1,15 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb } from '@learnn/shared'
 import { expect, it } from 'vitest'
 import { ManagedAgentsSandboxProvider, type ManagedAgentsEvent } from '@learnn/execution'
 import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { openSandboxConversation } from '../sandbox-conversation.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { recordingLogger } from '../test-utils/index.js'
 import { PilotActivity, readPilotActivity } from './activity.js'
 import { SessionTimings, readTimings } from './latency.js'
+import { openDb, openTestDb } from '@learnn/storage-sqlite'
 
 const request = { channelId: 'C', repo: 'o/r', prompt: 'work' }
 const target = { channelId: 'C', threadTs: 'root' }

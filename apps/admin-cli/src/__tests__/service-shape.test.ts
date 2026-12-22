@@ -2,10 +2,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { openDb, openExistingDb, tableColumns } from '@learnn/shared'
 import { runAllowlistMigration, SqliteInputStore } from '@learnn/collaboration'
 import { run } from '../index.js'
 import type { Deps, Fetch } from '../probes.js'
+import { openDb, openExistingDb, tableColumns } from '@learnn/storage-sqlite'
 
 const okFetch: Fetch = async url => ({ status: 200, json: async () => ({ ok: true, url }) })
 const dir = (): string => mkdtempSync(join(tmpdir(), 'agent-svc-'))

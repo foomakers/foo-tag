@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { describe, it, expect } from 'vitest'
-import { openDb, runMigrations } from '../db.js'
-import { tableColumns } from '../read.js'
+import { openDb, runMigrations } from './open.js'
+import { tableColumns } from './read.js'
 
 describe('openDb + migrations', () => {
   it('creates the raw_events and inputs tables on an in-memory database', () => {

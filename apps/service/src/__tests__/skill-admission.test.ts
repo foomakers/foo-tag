@@ -3,7 +3,7 @@ import { ConnectorStateStore } from '@learnn/connectors'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { makeMentionEvent } from '@learnn/slack/test-utils'
-import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { handleMention, handleSkillCommand, type SkillJob } from '@learnn/session'
 import {
   FakeSkillExecutor,
@@ -12,6 +12,7 @@ import {
   RecordingPublisher,
 } from '@learnn/session/test-utils'
 import { startCommands } from '../skills.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const config = makeTestConfig({ commandAllowlist: ['U_HUMAN'] })
 const grants = { connectors: ['github'], levels: ['read'] }

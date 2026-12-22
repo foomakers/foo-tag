@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 const romeDay = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Rome',

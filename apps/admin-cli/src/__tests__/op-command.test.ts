@@ -13,9 +13,9 @@ import {
   runIntegrityMigrations,
   settle,
 } from '@learnn/integrity'
-import { openDb } from '@learnn/shared'
 import { run } from '../index.js'
 import type { Fetch } from '../probes.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const bot = { ok: true, team_id: 'T1', user_id: 'U9', bot_id: 'B9' }
 const slack =

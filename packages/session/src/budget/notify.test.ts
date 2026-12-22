@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { FakeSlackPublisher } from '@learnn/slack/test-utils'
 import { createBudget, setLimit, setTariff } from './index.js'
 import { budgetBlockNotifier } from './notify.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('budget block thread message (AC1)', () => {
   it('a refused request posts one budget block message in the thread', async () => {

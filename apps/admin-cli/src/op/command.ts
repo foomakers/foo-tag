@@ -1,11 +1,11 @@
 import { SqliteAllowlistStore } from '@learnn/collaboration'
 import { getOperation } from '@learnn/integrity'
-import { openExistingDb, type Db } from '@learnn/shared'
 import type { CommandResult } from '../check.js'
 import { authenticate } from '../commands/manage-grant.js'
 import type { Deps } from '../probes.js'
 import { linkOperation } from './link.js'
 import { retryOperation } from './retry.js'
+import { openExistingDb, type Db } from '@learnn/storage-sqlite'
 
 export const OP_USAGE = 'op <id> link <external-ref> | op <id> retry'
 

@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /**
  * Integrity owns its own tables (bounded-context rule): the run manifests and

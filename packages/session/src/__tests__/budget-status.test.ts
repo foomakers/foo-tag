@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
@@ -7,6 +7,7 @@ import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention } from '../pipeline.js'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('status shows budget (AC4)', () => {
   it('posts budget used and the active budget block through the status command', async () => {

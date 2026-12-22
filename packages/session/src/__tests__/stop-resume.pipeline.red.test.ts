@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -15,6 +15,7 @@ import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 /**
  * Finding r0-1 (Critical): the stop/resume kill-switch must be reachable through

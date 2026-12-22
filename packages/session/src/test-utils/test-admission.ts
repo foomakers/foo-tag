@@ -1,8 +1,9 @@
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import type { SlackPublisher } from '@learnn/slack'
 import { startSkillAdmission, type SkillExecutor } from '../skills/dispatch.js'
 import { FakeSkillExecutor } from './fake-skill-executor.js'
 import { recordingLogger } from './recording-logger.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 export function testAdmission(
   publisher: SlackPublisher,

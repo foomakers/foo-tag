@@ -1,11 +1,11 @@
 import { expect } from 'vitest'
 import type { SandboxJobStatus, SandboxProvider } from '@learnn/execution'
-import { createLogger, type Db } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
+import { createLogger } from '@learnn/shared'
 import { openSandboxConversation } from '@learnn/session/test-utils'
 import { recordingProgress, type ProgressMessage } from '@learnn/slack/test-utils'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
+import { type Db, openTestDb } from '@learnn/storage-sqlite'
 
 type Scenario =
   | SandboxJobStatus

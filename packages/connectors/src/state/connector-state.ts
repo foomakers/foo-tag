@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** Why a connector is unavailable. `revoked` never retries; it needs a new key. */
 export type UnavailableReason = 'revoked' | 'transient-timeout'

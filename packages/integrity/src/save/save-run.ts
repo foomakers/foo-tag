@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { Db } from '@learnn/shared'
 import { recordOperation } from './operations.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** A file in the run workspace to persist and fingerprint. */
 export interface WorkspaceFile {

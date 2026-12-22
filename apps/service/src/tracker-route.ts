@@ -8,8 +8,8 @@ import {
   type Question,
 } from '@learnn/collaboration'
 import { resolveTracker, routeRefinement, type RefinementRoute } from '@learnn/session'
-import type { Db } from '@learnn/shared'
 import type { QuestionPublisher } from '@learnn/slack'
+import { type Db } from '@learnn/storage-sqlite'
 
 const TTL_MS = 24 * 60 * 60 * 1000
 

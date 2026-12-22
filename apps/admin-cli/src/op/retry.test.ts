@@ -3,8 +3,8 @@ import { GitHubWriteConnector, SlackPostConnector } from '@learnn/connectors'
 import { FakeGitHubWriteApi, FakeSlackPostApi } from '@learnn/connectors/test-utils'
 import { dispatchOperation } from '@learnn/execution'
 import { getOperation, listAudit, runIntegrityMigrations } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { retryOperation } from './retry.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 async function setup(behavior: 'landed-then-timeout' | 'reject-422' | 'timeout') {
   const db = openTestDb()

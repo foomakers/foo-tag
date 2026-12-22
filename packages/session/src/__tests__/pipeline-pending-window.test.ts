@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { testAdmission } from '../test-utils/test-admission.js'
 import { createLogger } from '@learnn/shared'
 import {
@@ -18,6 +18,7 @@ import { handleMention, handleMessageChange, type MentionPipelineDeps } from '..
 import { composeNextRunInput, ThreadRuns } from '../next-run-input.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { scriptCoordinator } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const botUserId = makeTestConfig().slack.botUserId
 

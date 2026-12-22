@@ -15,13 +15,14 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*",
-    "@learnn/slack": "workspace:*",
     "@learnn/collaboration": "workspace:*",
-    "@learnn/session": "workspace:*",
+    "@learnn/connectors": "workspace:*",
     "@learnn/execution": "workspace:*",
     "@learnn/integrity": "workspace:*",
-    "@learnn/connectors": "workspace:*"
+    "@learnn/session": "workspace:*",
+    "@learnn/shared": "workspace:*",
+    "@learnn/slack": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",

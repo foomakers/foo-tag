@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import type { CoalescedProgress } from '@learnn/collaboration'
 import type { SandboxResult } from '@learnn/execution'
 import { InMemoryObjectStore, type ObjectStore } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { objectStoreFromEnv, publishCompletedRun } from '../sandbox-result.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const result: SandboxResult = { jobId: 'job-34', status: 'completed', output: 'the report' }
 const target = { channelId: 'C1', threadTs: '1.1' }

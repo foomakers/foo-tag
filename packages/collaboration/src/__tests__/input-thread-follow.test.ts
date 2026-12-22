@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SqliteInputStore } from '../input.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const key = { teamId: 'T1', channelId: 'C1', threadTs: '1700000000.000100', authorId: 'U1' }
 

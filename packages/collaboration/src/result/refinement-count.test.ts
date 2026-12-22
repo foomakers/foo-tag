@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SqlitePendingInputs } from '../pending-input.js'
 import { ingestThreadMessage } from '../queue-input.js'
 import { SqliteInputStore } from '../input.js'
@@ -11,6 +10,7 @@ import {
   SqlitePublishLedger,
   readCollaborativeRefinements,
 } from './publish-ledger.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 it('counts distinct authors at verified issue-update publication, once per refinement thread', async () => {
   const db = openTestDb()

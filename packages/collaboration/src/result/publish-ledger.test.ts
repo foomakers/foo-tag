@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function freshLedger(): SqlitePublishLedger {
   const db = openTestDb()

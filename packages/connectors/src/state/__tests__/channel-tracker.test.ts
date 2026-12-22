@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb } from '@learnn/shared'
 import { ChannelTrackerStore } from '../channel-tracker.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 describe('ChannelTrackerStore', () => {
   it('is empty until set, scoped per channel, upserts', () => {

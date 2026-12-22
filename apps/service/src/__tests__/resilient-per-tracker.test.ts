@@ -1,7 +1,7 @@
 import { ConnectorStateStore, WorkQueue } from '@learnn/connectors'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { expect, it, vi } from 'vitest'
 import { resilient, trackerFor } from '../resilient.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const linear = { owner: 'o', name: 'lin' }
 const github = { owner: 'o', name: 'gh' }

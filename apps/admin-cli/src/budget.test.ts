@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { getLimits, getTariff } from '@learnn/session'
 import { runBudgetCommand } from './budget.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('admin CLI budget', () => {
   it('sets limits and tariffs and persists them in micro-dollars', () => {

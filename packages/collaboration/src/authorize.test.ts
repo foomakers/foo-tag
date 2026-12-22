@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { authorize, isAdmin, runAllowlistMigration, SqliteAllowlistStore } from './index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function setup() {
   const db = openTestDb()

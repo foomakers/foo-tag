@@ -1,4 +1,5 @@
-import { tableColumns, type Db, type Logger } from '@learnn/shared'
+import { type Logger } from '@learnn/shared'
+import { tableColumns, type Db } from '@learnn/storage-sqlite'
 
 export type TimingKind = 'reaction' | 'progress' | 'ready'
 export interface TimingSample {

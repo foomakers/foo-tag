@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore, type ProgressSink } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
@@ -12,6 +12,7 @@ import { handleMention } from '../pipeline.js'
 import { openSandboxConversation } from '../sandbox-conversation.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // US-40 F6: a thread `stop` reaches the provider of the job's channel.
 const sink: ProgressSink = { open: async () => 'ts', update: async () => {} }

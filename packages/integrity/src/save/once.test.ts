@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { runIntegrityMigrations } from './schema.js'
 import { runOnce, unblockOperation } from './once.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const meta = { runId: 'r1', type: 'write' }
 function freshDb() {

@@ -7,8 +7,7 @@ export {
   type AppConfig,
   type ChannelBinding,
 } from './config.js'
-export { openDb, openExistingDb, runMigrations, MIGRATIONS, type Db } from './db.js'
-export { UNAVAILABLE, tableColumns, readIfPresent, openDbReadOnly, type Readable } from './read.js'
+export { UNAVAILABLE, type Readable } from './read.js'
 export { createLogger, REDACT_PATHS, type Logger } from './logging.js'
 export {
   SANDBOX_PROVIDERS,
@@ -27,3 +26,11 @@ export {
   type TrackerResolution,
   type UnsupportedTracker,
 } from './tracker.js'
+export {
+  ATOMIC_WRITE_LIMIT,
+  StorageError,
+  type StorageFactory,
+  type StorageHandle,
+  type StoragePorts,
+  type WriteOutcome,
+} from './storage/index.js'

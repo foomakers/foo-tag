@@ -1,7 +1,7 @@
 import type { WriteConnector } from '@learnn/connectors'
 import { appendAudit, getOperation, transitionOperation } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
 import type { CommandResult } from '../check.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 /**
  * `agent op <id> link <ref>`: bind an `uncertain` write to the external artifact the operator

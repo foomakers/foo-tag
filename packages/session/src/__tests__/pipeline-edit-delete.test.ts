@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
@@ -8,6 +8,7 @@ import { receiveChange, SqliteRawEventStore, type SlackMessageChange } from '@le
 import { handleMention, handleMessageChange, type MentionPipelineDeps } from '../pipeline.js'
 import { ThreadRuns } from '../next-run-input.js'
 import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const TS = '10.000002'
 const change = (o: Partial<SlackMessageChange>): SlackMessageChange => ({

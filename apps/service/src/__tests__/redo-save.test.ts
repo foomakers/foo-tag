@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { hasVerifiedManifest, InMemoryObjectStore } from '@learnn/integrity'
 import type { JobState } from '@learnn/session'
 import { lifecycleDeps } from '../lifecycle.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const job: JobState = {
   status: 'open',

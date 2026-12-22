@@ -1,10 +1,11 @@
 import { afterEach, expect, onTestFinished, vi } from 'vitest'
-import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { openSandboxConversation, recordingLogger } from '@learnn/session/test-utils'
 import { recordingProgress } from '@learnn/slack/test-utils'
 import { configuredProvider } from '../sandbox.js'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import { publishCompletedRun } from '../sandbox-result.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const config = makeTestConfig()
 const { channelId, repo } = boundChannel(config)

@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 // source imports: never resolve through the git-ignored integrity dist build
 import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
 import { runOnce } from '../../../../integrity/src/save/once.js'
 import { runConnectorMigrations, ConnectorStateStore } from '../../state/connector-state.js'
 import { WorkQueue } from '../../queue/work-queue.js'
 import { submitWork, type ResumeDeps } from '../resume.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const retry = { sleep: async () => {}, random: () => 0, now: () => 0 }
 const policy = { baseMs: 10, factor: 2, maxAttempts: 3, maxDelayMs: 100 }

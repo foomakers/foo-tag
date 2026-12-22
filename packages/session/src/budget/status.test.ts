@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { createBudget, setLimit, setTariff, budgetStatus } from './index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('budgetStatus (AC4)', () => {
   it('hides an unswept block at Rome midnight without clearing it', () => {

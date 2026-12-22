@@ -1,6 +1,6 @@
 import type { WriteConnector } from '@learnn/connectors'
 import { readUncertainOperationList, reconcileOperation } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /**
  * One reconcile pass: each `uncertain` op is queried (never re-executed) through its

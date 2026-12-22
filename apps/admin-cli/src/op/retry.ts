@@ -1,8 +1,8 @@
 import type { WriteConnector } from '@learnn/connectors'
 import { executeOperation } from '@learnn/execution'
 import { appendAudit, getOperation } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
 import type { CommandResult } from '../check.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 const unsafeRetryMessage = (id: number) =>
   `operation ${id} cannot be retried safely (no proof the write is absent); retry could duplicate it. Use: agent op ${id} link <external-ref>`

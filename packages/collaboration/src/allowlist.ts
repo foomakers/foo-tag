@@ -1,4 +1,5 @@
-import type { AppConfig, Db } from '@learnn/shared'
+import { type AppConfig } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 type ChannelSeed = Pick<AppConfig['channels'][number], 'channelId' | 'allowlist' | 'admins'>
 

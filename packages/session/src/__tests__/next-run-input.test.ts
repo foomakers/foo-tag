@@ -3,9 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { SqliteInputStore, SqlitePendingInputs } from '@learnn/collaboration'
-import { openDb } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { composeNextRunInput } from '../next-run-input.js'
+import { openDb, openTestDb } from '@learnn/storage-sqlite'
 
 function store() {
   const db = openTestDb()

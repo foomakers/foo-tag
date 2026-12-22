@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { readBudgetConsumption, readRunCounts } from './runs.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('run read helpers', () => {
   it('unavailable when no runs table', () => {

@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { describe, it, expect } from 'vitest'
-import { openDb, runMigrations } from '../db.js'
+import { openDb, runMigrations } from './open.js'
 
 // r2-g1 / r1-5: a database created before channel_id/message_ts existed must gain them on open.
 const PRE_PR_TABLE = `CREATE TABLE pending_inputs (

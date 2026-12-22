@@ -1,5 +1,5 @@
-import type { Db } from '@learnn/shared'
 import { getOperation, transitionOperation, type OperationStatus } from './operations.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 export type ReconcileVerdict =
   | { readonly outcome: 'succeeded'; readonly externalRef: string }

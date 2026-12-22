@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { checkOutFiles, type OutFile } from '@learnn/execution'
 import { runIntegrityMigrations, saveRun } from '@learnn/integrity'
 import type { ResultMessage, SlackResultPublisher } from '@learnn/slack'
@@ -8,6 +7,7 @@ import { renderFinalResult } from './render.js'
 import { buildFinalResult } from './result-builder.js'
 import { publishFinalResult, type PublishInput, type ResultSaver } from './publish-coordinator.js'
 import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const result = buildFinalResult({
   summary: 'Refined #29',

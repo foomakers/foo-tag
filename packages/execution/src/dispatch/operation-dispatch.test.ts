@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { GitHubWriteConnector } from '@learnn/connectors'
 import { FakeGitHubWriteApi } from '@learnn/connectors/test-utils'
 import { getOperation, runIntegrityMigrations } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { dispatchOperation, executeOperation } from './operation-dispatch.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const req = { runId: 'r1', op: 'issue.create', input: { repo: 'o/r', title: 't', body: 'b' } }
 

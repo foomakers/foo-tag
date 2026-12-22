@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
 import { RunTracker } from '@learnn/execution'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SandboxQueue } from '../sandbox-queue.js'
 import { startSkillAdmission, type SkillJob } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
 

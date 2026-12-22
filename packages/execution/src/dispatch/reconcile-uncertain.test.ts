@@ -7,8 +7,8 @@ import {
   runIntegrityMigrations,
   settle,
 } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { reconcileUncertain } from './reconcile-uncertain.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function uncertain(db: ReturnType<typeof openTestDb>, type: string): number {
   const id = recordPlanned(db, { runId: 'r1', type, input: {}, idempotencyKey: `k${type}` })

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { applyBudgetSchema } from './schema.js'
 import { dayKey, sweepBudgetBlocks } from './reset.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 describe('dayKey (Europe/Rome)', () => {
   it('rolls at Rome midnight in winter (UTC+1)', () => {

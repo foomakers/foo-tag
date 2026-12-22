@@ -9,8 +9,8 @@ import {
   runIntegrityMigrations,
   settle,
 } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { linkOperation } from './link.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function setup(state: 'uncertain' | 'succeeded' = 'uncertain') {
   const db = openTestDb()

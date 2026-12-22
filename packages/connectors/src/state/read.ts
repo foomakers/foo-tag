@@ -1,5 +1,6 @@
-import { UNAVAILABLE, readIfPresent, tableColumns, type Db, type Readable } from '@learnn/shared'
+import { UNAVAILABLE, type Readable } from '@learnn/shared'
 import type { UnavailableReason } from './connector-state.js'
+import { readIfPresent, tableColumns, type Db } from '@learnn/storage-sqlite'
 
 export interface ConnectorSummary {
   readonly connector: string

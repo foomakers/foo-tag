@@ -5,7 +5,7 @@ import {
   refinementProposal,
   type SkillRunInvocation,
 } from '@learnn/session'
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 export interface SkillTrackers {
   github?: boolean | undefined

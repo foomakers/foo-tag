@@ -2,9 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { openDb } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { SqlitePendingInputs } from '../pending-input.js'
+import { openDb, openTestDb } from '@learnn/storage-sqlite'
 
 describe('SqlitePendingInputs', () => {
   it('lists a job’s inputs in the order appended', () => {

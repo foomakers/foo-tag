@@ -1,6 +1,6 @@
 import { readCollaborativeRefinements } from '@learnn/collaboration'
 import { readPilotActivity, readTimings, type TimingKind } from '@learnn/session'
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 export function aggregate(db: Db) {
   const { jobs, skills, mentions, answers } = readPilotActivity(db)

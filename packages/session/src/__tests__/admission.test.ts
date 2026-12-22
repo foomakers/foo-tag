@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { RunTracker } from '@learnn/execution'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
-import { openTestDb } from '@learnn/shared/test-utils'
 import type { SkillSet } from '@learnn/execution'
 import { Admission, SKILL_RUN_CAP, type Resources } from '../admission.js'
 import {
@@ -13,7 +12,7 @@ import {
 } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
-import type { Db } from '@learnn/shared'
+import { openTestDb, type Db } from '@learnn/storage-sqlite'
 
 const ROOMY: Resources = { freeDiskBytes: 1e12, freeMemoryBytes: 1e12 }
 

@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, CONTEXT_LIMIT, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeAnthropicClient, isClassifyPrompt } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // r1-3: the send-order cutoff applies BEFORE the context limit.
 const verdict = JSON.stringify({ verdict: 'answerable', confidence: 'high' })

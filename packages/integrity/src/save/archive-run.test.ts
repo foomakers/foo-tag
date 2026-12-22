@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
-import type { Db } from '@learnn/shared'
 import { runIntegrityMigrations } from './schema.js'
 import { archiveRun } from './archive-run.js'
 import { InMemoryObjectStore, type ObjectStore } from './storage.js'
 import { readUncertainOperations } from '../read/status.js'
 import type { SaveRunInput } from './save-run.js'
+import { openTestDb, type Db } from '@learnn/storage-sqlite'
 
 function freshDb(): Db {
   const db = openTestDb()

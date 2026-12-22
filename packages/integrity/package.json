@@ -20,7 +20,8 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*"
+    "@learnn/shared": "workspace:*",
+    "@learnn/storage-sqlite": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",

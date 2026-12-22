@@ -1,15 +1,15 @@
-import type { Db } from '@learnn/shared'
 import { readPilotActivity } from '@learnn/session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { readActiveSkillRuns, readQueuedJobs, type SkillJob } from '@learnn/session'
 import { FakeSkillExecutor } from '@learnn/session/test-utils'
+import { type Db, openTestDb } from '@learnn/storage-sqlite'
 
 // Mock exception: main opens a private in-memory database on import. Capture
 // its real connection to check replay credits and close it after each test.
 let db: Db
-vi.mock('@learnn/shared', async importOriginal => {
-  const shared = await importOriginal<typeof import('@learnn/shared')>()
+vi.mock('@learnn/storage-sqlite', async importOriginal => {
+  const shared = await importOriginal<typeof import('@learnn/storage-sqlite')>()
   return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
 })
 

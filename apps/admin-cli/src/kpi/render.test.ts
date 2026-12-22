@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { run } from '../index.js'
 import { renderPilotKpis } from './render.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 it.each(['--unknown', 'extra'])(
   'rejects unexpected status argument %s before accessing the database',

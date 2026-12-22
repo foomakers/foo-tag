@@ -1,12 +1,5 @@
 import { readUncertainOperationList } from '@learnn/integrity'
-import {
-  createLogger,
-  loadConfig,
-  openDb,
-  type AppConfig,
-  type Db,
-  type Logger,
-} from '@learnn/shared'
+import { createLogger, loadConfig, type AppConfig, type Logger } from '@learnn/shared'
 import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
@@ -79,6 +72,7 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
+import { openDb, type Db } from '@learnn/storage-sqlite'
 
 const RECOVERY_INTERVAL_MS = 60_000
 

@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { InMemoryObjectStore, runIntegrityMigrations, saveRun } from '@learnn/integrity'
 import { SqliteQuestions, type Question } from '@learnn/collaboration'
 import { QuestionBroker, type JobState } from '@learnn/session'
@@ -7,6 +6,7 @@ import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
 import { FakeQuestionPublisher } from '@learnn/slack/test-utils'
 import type { SandboxProvider } from '@learnn/execution'
 import { archivingSave, closeClick, lifecycleDeps } from '../lifecycle.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const unused = async (): Promise<never> => {
   throw new Error('unused')

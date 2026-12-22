@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
 import type { SkillRuntime } from '../skills.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // US-40 F2/F3: each channel binding resolves its own repository's mount, catalogue and executor.
 const captured = vi.hoisted(() => ({

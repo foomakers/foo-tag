@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { RunTracker } from '@learnn/execution'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { Admission } from '../admission.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 it.each(['throw', 'reject'])(
   'logs a queued start failure (%s) and drains the next job',

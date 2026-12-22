@@ -3,8 +3,6 @@ import { ConnectorError } from '../../retry/classify.js'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openDb, type Db } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
 // source imports: never resolve through the git-ignored integrity dist build
 import { runIntegrityMigrations } from '../../../../integrity/src/save/schema.js'
 import { runOnce } from '../../../../integrity/src/save/once.js'
@@ -17,6 +15,7 @@ import {
   type ConnectorNotice,
   type ResumeDeps,
 } from '../resume.js'
+import { openDb, type Db, openTestDb } from '@learnn/storage-sqlite'
 
 const retry = { sleep: async () => {}, random: () => 0, now: () => 0 }
 const policy = { baseMs: 10, factor: 2, maxAttempts: 3, maxDelayMs: 100 }

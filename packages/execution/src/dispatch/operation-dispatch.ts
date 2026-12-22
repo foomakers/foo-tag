@@ -7,7 +7,7 @@ import {
   settle,
   type OperationState,
 } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 export interface OperationDispatchDeps {
   db: Db

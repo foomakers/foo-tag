@@ -2,9 +2,9 @@ import { request, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { text } from 'node:stream/consumers'
 import { createModelProxy } from '@learnn/execution'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { expect, it, onTestFinished } from 'vitest'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const config = { socketRoot: tmpdir(), apiKey: 'service-fixture', model: 'claude', ttlMs: 10000 }
 const context = { runId: 'run1', jobId: 'job1', now: new Date('2026-03-10T10:00:00Z') }

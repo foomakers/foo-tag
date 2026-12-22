@@ -1,9 +1,9 @@
 import { readCollaborativeRefinements, type ProgressTarget } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Db } from '@learnn/shared'
 import type { SlackMessageEvent, ThreadReply } from '@learnn/slack'
 import { readPilotActivity, readTimings } from '@learnn/session'
 import { FakeAnthropicClient } from '@learnn/session/test-utils'
+import { type Db } from '@learnn/storage-sqlite'
 
 // Mock exception: importing main constructs its own coordinator. Substitute only
 // the client constructor so the real triage path runs without a model call.
@@ -35,8 +35,8 @@ const manifest = '.agents/skills/refine/SKILL.md'
 
 // Mock exception: main owns a private SQLite connection. Capture that same
 // handle for assertions and teardown while retaining the real migrations.
-vi.mock('@learnn/shared', async importOriginal => {
-  const shared = await importOriginal<typeof import('@learnn/shared')>()
+vi.mock('@learnn/storage-sqlite', async importOriginal => {
+  const shared = await importOriginal<typeof import('@learnn/storage-sqlite')>()
   return { ...shared, openDb: () => (db = shared.openDb(':memory:')) }
 })
 

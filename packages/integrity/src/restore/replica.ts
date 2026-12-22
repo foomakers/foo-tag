@@ -1,6 +1,7 @@
 import { existsSync, renameSync, rmSync } from 'node:fs'
-import { openDbReadOnly, type Readable } from '@learnn/shared'
+import { type Readable } from '@learnn/shared'
 import type { ReplicaPoint, ReplicaPort } from './port.js'
+import { openDbReadOnly } from '@learnn/storage-sqlite'
 
 /** Newest valid replication point; `undefined` when none is usable. */
 export function selectReplicaPoint(points: readonly ReplicaPoint[]): ReplicaPoint | undefined {

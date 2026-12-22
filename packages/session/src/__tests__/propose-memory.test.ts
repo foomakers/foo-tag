@@ -8,8 +8,8 @@ import {
   runPublishLedgerMigration,
   SqlitePublishLedger,
 } from '@learnn/collaboration'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { MemoryProposals } from '@learnn/execution'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const source = { channelId: 'C1', threadTs: '1700000000.123456', authorId: 'U1' }
 const input = { target: 'AGENTS.md', change: 'Use UTC' }

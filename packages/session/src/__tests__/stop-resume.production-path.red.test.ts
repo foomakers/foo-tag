@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { testAdmission } from '../test-utils/test-admission.js'
 import { join } from 'node:path'
 import { describe, it, expect, onTestFinished } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
-import { createLogger, openDb } from '@learnn/shared'
+import { makeTestConfig } from '@learnn/shared/test-utils'
+import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
   SqlitePendingInputs,
@@ -28,6 +28,7 @@ import { openSandboxConversation, type SandboxConversationDeps } from '../sandbo
 import type { JobState } from '../stop-resume.js'
 import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
+import { openTestDb, openDb } from '@learnn/storage-sqlite'
 
 /**
  * Finding r0-1 (Major), round 1: the stop kill-switch must work for a job STARTED

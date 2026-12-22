@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { testAdmission } from '../test-utils/test-admission.js'
 import { createLogger } from '@learnn/shared'
 import {
@@ -17,6 +17,7 @@ import {
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeSkillExecutor, scriptCoordinator } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const logger = createLogger('silent')
 const refusal = expect.stringMatching(/non (sei autorizzat|hai accesso).*canale/i)

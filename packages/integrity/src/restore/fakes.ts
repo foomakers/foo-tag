@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
-import { openDb } from '@learnn/shared'
 import type { ReplicaPoint, ReplicaPort } from './port.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 /** In-memory replica: `fetch` writes a real SQLite file seeded with `rows`. */
 export class FakeReplica implements ReplicaPort {

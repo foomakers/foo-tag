@@ -1,10 +1,6 @@
-import Database from 'better-sqlite3'
-
-export type Db = Database.Database
-
-const INPUT_REFERENCE = 'input_id INTEGER REFERENCES inputs(id) ON DELETE CASCADE'
+export const INPUT_REFERENCE = 'input_id INTEGER REFERENCES inputs(id) ON DELETE CASCADE'
 // Receipts from earlier releases stay deduplicated.
-const CHANGE_PENDING = 'change_pending INTEGER NOT NULL DEFAULT 0'
+export const CHANGE_PENDING = 'change_pending INTEGER NOT NULL DEFAULT 0'
 
 /**
  * Schema and migrations for the raw event log and the registered inputs.
@@ -148,48 +144,3 @@ export const MIGRATIONS: readonly string[] = [
      PRIMARY KEY (team_id, channel_id)
    )`,
 ]
-
-export function runMigrations(db: Db): void {
-  for (const statement of MIGRATIONS) db.exec(statement)
-  // Upgrade existing tables before creating indexes on new columns.
-  for (const [table, columns] of [
-    ['raw_events', [CHANGE_PENDING]],
-    ['inputs', ['message_ts TEXT', 'consumed_at TEXT', 'revoked_at TEXT']],
-    [
-      'pending_inputs',
-      [
-        'channel_id TEXT',
-        'message_ts TEXT',
-        'team_id TEXT',
-        'thread_ts TEXT',
-        'author_id TEXT',
-        'bot_user_id TEXT',
-        'edited_ts TEXT',
-        'prior_text TEXT',
-        INPUT_REFERENCE,
-      ],
-    ],
-  ] as const) {
-    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
-    for (const ddl of columns) {
-      const name = ddl.split(' ')[0]
-      if (!cols.some(c => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`)
-    }
-  }
-  db.exec(
-    'CREATE INDEX IF NOT EXISTS inputs_message ON inputs (team_id, channel_id, thread_ts, message_ts)',
-  )
-}
-
-/** Open the running service's database for writes without creating or migrating it. */
-export function openExistingDb(path: string): Db {
-  return new Database(path, { fileMustExist: true })
-}
-
-/** Open a SQLite database in WAL mode with the schema applied. */
-export function openDb(path: string): Db {
-  const db = new Database(path)
-  db.pragma('journal_mode = WAL')
-  runMigrations(db)
-  return db
-}

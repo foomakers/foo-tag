@@ -14,7 +14,7 @@ import {
   type ObjectStore,
   type SaveOutcome,
 } from '@learnn/integrity'
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** Always an `ObjectStore`: without full `S3_*` env, every write fails so a run is never reported done unarchived. */
 export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore {

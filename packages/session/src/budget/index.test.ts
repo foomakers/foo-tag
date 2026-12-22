@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { createBudget, setLimit, setTariff, budgetStatus, type BudgetBlock } from './index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const T = new Date('2026-03-10T10:00:00Z')
 

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { PilotActivity, SessionTimings } from '@learnn/session'
 import { aggregate } from './aggregate.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 it('aggregates unique completed jobs, repository skills and directly answered mentions', () => {
   const db = openTestDb()

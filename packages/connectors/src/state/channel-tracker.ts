@@ -1,4 +1,5 @@
-import { parseTrackerId, isTrackerId, type Db, type TrackerId } from '@learnn/shared'
+import { parseTrackerId, isTrackerId, type TrackerId } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** The tracker a channel answered in its thread, persisted across restarts. */
 export class ChannelTrackerStore {

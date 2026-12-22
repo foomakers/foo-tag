@@ -1,9 +1,9 @@
-import { openDb, type Db } from '@learnn/shared'
 import { applyBudgetSchema, getLimits, getTariff, setLimit, setTariff } from '@learnn/session'
 import { bootstrapConfig } from './bootstrap.js'
 import type { CommandResult } from './check.js'
 import type { Deps } from './probes.js'
 import { runChecks } from './render.js'
+import { openDb, type Db } from '@learnn/storage-sqlite'
 
 const USAGE = `usage:
   budget set-limit <run|job|day> <micro-dollars>

@@ -1,0 +1,19 @@
+import type { StorageHandle } from '@learnn/shared'
+import { openDb, type Db } from './open.js'
+
+/** SQLite adapter instance: the ports plus the underlying handle for composition roots. */
+export interface SqliteStorage extends StorageHandle {
+  readonly db: Db
+}
+
+/** Open the SQLite adapter at `path` (default `:memory:`) with the production schema applied. */
+export function openSqliteStorage(path = ':memory:'): SqliteStorage {
+  const db = openDb(path)
+  return {
+    db,
+    ports: {},
+    close: async () => {
+      if (db.open) db.close()
+    },
+  }
+}

@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** The fields of a delivered mention that become a registered input. */
 export interface InputCandidate {

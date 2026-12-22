@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openDb } from '../db.js'
+import { openDb } from './open.js'
 
 // r1-g4 / r0-3: production openDb must apply the connector tables (no explicit migration call).
 const tables = (db: ReturnType<typeof openDb>): string[] =>

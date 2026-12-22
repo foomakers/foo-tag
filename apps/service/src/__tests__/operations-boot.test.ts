@@ -7,8 +7,8 @@ import {
   runIntegrityMigrations,
   settle,
 } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { bootOperations, RECONCILE_INTERVAL_MS } from '../operations.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 type Db = ReturnType<typeof openTestDb>
 

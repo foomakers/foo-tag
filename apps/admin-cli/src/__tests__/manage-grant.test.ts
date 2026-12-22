@@ -8,9 +8,9 @@ import {
   runAllowlistMigration,
   SqliteAllowlistStore,
 } from '@learnn/collaboration'
-import { openDb } from '@learnn/shared'
 import { run } from '../index.js'
 import type { Fetch } from '../probes.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const user = { ok: true, team_id: 'T1', user_id: 'U1' }
 const bot = { ok: true, team_id: 'T1', user_id: 'U9', bot_id: 'B9' }

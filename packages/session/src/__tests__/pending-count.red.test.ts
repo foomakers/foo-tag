@@ -1,12 +1,13 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { presentError, SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { scriptCoordinator, FakeAnthropicClient, FakeSkillExecutor } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const wired = (
   executor: FakeSkillExecutor = new FakeSkillExecutor(),

@@ -13,11 +13,12 @@ import {
   readQueuedJobs,
   readRunCounts,
 } from '@learnn/session'
-import type { Db, Readable } from '@learnn/shared'
+import { type Readable } from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
 import type { Deps } from '../probes.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 const NA = 'not available'
 const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =>

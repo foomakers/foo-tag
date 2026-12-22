@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { skillPublication } from '../skill-result.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const invocation = {
   channelId: 'C',

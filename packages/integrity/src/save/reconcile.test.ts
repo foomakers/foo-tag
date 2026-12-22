@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import {
   getOperation,
   markInFlight,
@@ -9,6 +8,7 @@ import {
   settle,
   type Reconciler,
 } from '../index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function uncertainOp() {
   const db = openTestDb()

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   SqliteInputStore,
@@ -14,6 +14,7 @@ import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import type { JobState } from '../stop-resume.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // r7-8: handleMention must be the UNION of origin/main (#17 note gate, #22 status/skills
 // commands, markProcessed) and the story stop/resume dispatch — all with the stop deps wired.

@@ -6,7 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import type { AppConfig, Db, Logger } from '@learnn/shared'
+import { type AppConfig, type Logger } from '@learnn/shared'
 import {
   RunTracker,
   type ProposeMemory,
@@ -50,6 +50,7 @@ import {
   authorize,
   type AllowlistStore,
 } from '@learnn/collaboration'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
 export interface SkillGrants {

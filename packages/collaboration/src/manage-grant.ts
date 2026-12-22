@@ -1,6 +1,6 @@
-import type { Db } from '@learnn/shared'
 import { SqliteAllowlistStore, type AllowlistGrant } from './allowlist.js'
 import { isAdmin } from './authorize.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 export interface GrantChange {
   channelId: string

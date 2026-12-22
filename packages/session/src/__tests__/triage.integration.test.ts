@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
@@ -7,6 +7,7 @@ import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@lear
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '../pipeline.js'
 import { scriptCoordinator, type FakeAnthropicClient } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const logger = createLogger('silent')
 

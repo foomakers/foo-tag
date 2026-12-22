@@ -1,7 +1,7 @@
-import { readIfPresent, type Db } from '@learnn/shared'
 import type { LimitScope } from './arithmetic.js'
 import { getLimits } from './config.js'
 import { dayKey } from './reset.js'
+import { readIfPresent, type Db } from '@learnn/storage-sqlite'
 
 export interface BudgetStatus {
   readonly used: Readonly<Record<LimitScope, number>>

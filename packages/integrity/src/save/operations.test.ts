@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import {
   appendAudit,
   getOperation,
@@ -11,6 +10,7 @@ import {
   settle,
   transitionOperation,
 } from '../index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 function freshDb() {
   const db = openTestDb()

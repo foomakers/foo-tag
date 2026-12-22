@@ -1,6 +1,6 @@
 import { describe, it, expect, onTestFinished } from 'vitest'
 import { createLogger } from '@learnn/shared'
-import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import {
   SqliteInputStore,
   presentStopConfirmed,
@@ -15,6 +15,7 @@ import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import type { JobState } from '../stop-resume.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const threadTs = '123.1'
 

@@ -8,7 +8,8 @@ import {
   uncertainRunIds,
 } from '@learnn/integrity'
 import { recoverOnStartup, type RecoveryResult } from '@learnn/session'
-import type { Db, Logger } from '@learnn/shared'
+import { type Logger } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 export const RECONCILE_INTERVAL_MS = 5 * 60_000
 

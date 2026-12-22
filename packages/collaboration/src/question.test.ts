@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { openDb, type Db } from '@learnn/shared'
 import { SqliteQuestions, isAllowedAnswerer, type RaiseQuestion } from './question.js'
+import { openDb, type Db } from '@learnn/storage-sqlite'
 
 const base: RaiseQuestion = {
   teamId: 'T1',

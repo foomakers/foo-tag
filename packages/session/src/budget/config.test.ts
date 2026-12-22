@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { applyBudgetSchema } from './schema.js'
 import { getLimits, getTariff, setLimit, setTariff } from './config.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const fresh = () => {
   const db = openTestDb()

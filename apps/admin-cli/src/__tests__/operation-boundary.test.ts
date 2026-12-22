@@ -8,9 +8,9 @@ import {
   reconcileOperation,
   runIntegrityMigrations,
 } from '@learnn/integrity'
-import { openTestDb } from '@learnn/shared/test-utils'
 import { linkOperation } from '../op/link.js'
 import { retryOperation } from '../op/retry.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const issue = { runId: 'r', op: 'issue.create', input: { repo: 'o/r', title: 't', body: 'b' } }
 const post = { runId: 'r', op: 'slack.post', input: { channel: 'C1', text: 'hi' } }

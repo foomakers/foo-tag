@@ -13,8 +13,6 @@ import {
   fakeProviderProxies,
   InMemoryFakeSandboxProvider,
 } from '@learnn/execution/test-utils'
-import { openDb } from '@learnn/shared'
-import { openTestDb } from '@learnn/shared/test-utils'
 import type { SlackPublisher } from '@learnn/slack'
 import {
   handleSkillCommand,
@@ -24,6 +22,7 @@ import {
 } from '../skills/dispatch.js'
 import { readActiveSkillRuns } from '../read/runs.js'
 import { FakeSkillExecutor, RecordingPublisher, recordingLogger } from '../test-utils/index.js'
+import { openDb, openTestDb } from '@learnn/storage-sqlite'
 
 function waiting(...refs: string[]) {
   const db = openTestDb()

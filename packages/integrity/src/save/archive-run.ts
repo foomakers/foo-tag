@@ -1,8 +1,8 @@
-import type { Db } from '@learnn/shared'
 import { recordOperation, resolveOperation } from './operations.js'
 import { computeManifest, type SaveOutcome, type SaveRunInput } from './save-run.js'
 import type { ObjectStore } from './storage.js'
 import { fileKey, manifestKey, outputKey, verifyManifest } from './verify.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 /**
  * Archive output + workspace to object storage with a manifest, verify the

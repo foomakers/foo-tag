@@ -3,7 +3,7 @@ import type { SessionCreateParams } from '@anthropic-ai/sdk/resources/beta/sessi
 import { testAdmission } from '../test-utils/test-admission.js'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteInputStore, renderMemoryProposal } from '@learnn/collaboration'
@@ -21,6 +21,7 @@ import { createBudget, setTariff } from '../budget/index.js'
 import { RealAnthropicClient } from '../coordinator.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'
 import { handleMention } from '../pipeline.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // The session package resolves execution through dist. Load the real source module
 // so these wire assertions exercise the adapter under edit even before a rebuild.

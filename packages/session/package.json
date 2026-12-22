@@ -24,12 +24,13 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "catalog:",
     "@learnn/collaboration": "workspace:*",
     "@learnn/connectors": "workspace:*",
     "@learnn/execution": "workspace:*",
     "@learnn/shared": "workspace:*",
     "@learnn/slack": "workspace:*",
-    "@anthropic-ai/sdk": "catalog:"
+    "@learnn/storage-sqlite": "workspace:*"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",

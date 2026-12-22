@@ -13,6 +13,10 @@
     "./test-utils": {
       "types": "./dist/test-utils/index.d.ts",
       "default": "./dist/test-utils/index.js"
+    },
+    "./storage/contract": {
+      "types": "./dist/storage/contract.d.ts",
+      "default": "./dist/storage/contract.js"
     }
   },
   "scripts": {
@@ -24,14 +28,12 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "better-sqlite3": "catalog:",
     "pino": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
     "@learnn/ts-config": "workspace:*",
-    "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { openDb } from '@learnn/shared'
 import { SqliteQuestions } from './question.js'
 import {
   raiseTrackerQuestion,
@@ -7,6 +6,7 @@ import {
   trackerAnswer,
   TRACKER_ACTION,
 } from './tracker-question.js'
+import { openDb } from '@learnn/storage-sqlite'
 
 const ask = {
   teamId: 'T',

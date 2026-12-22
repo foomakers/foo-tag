@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { type Db } from '@learnn/storage-sqlite'
 
 /** Lifecycle of an external write: `planned → in_flight → succeeded | uncertain | failed`. */
 export type OperationState = 'planned' | 'in_flight' | 'succeeded' | 'uncertain' | 'failed'

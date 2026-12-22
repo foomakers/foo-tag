@@ -3,9 +3,10 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { renderPublishFailure, SqliteInputStore } from '@learnn/collaboration'
 import type { ManagedAgentsEvent, SessionDefinition } from '@learnn/execution'
 import { InMemoryObjectStore } from '@learnn/integrity'
-import { makeTestConfig, openTestDb, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { recordingLogger } from '@learnn/session/test-utils'
 import { expectProgressBody } from './progress-body.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 const db = openTestDb()
 const base = makeTestConfig()
@@ -57,9 +58,12 @@ beforeAll(async () => {
     },
     LogLevel: { INFO: 'info' },
   }))
+  vi.doMock('@learnn/storage-sqlite', async original => ({
+    ...(await original<typeof import('@learnn/storage-sqlite')>()),
+    openDb: () => db,
+  }))
   vi.doMock('@learnn/shared', async original => ({
     ...(await original<typeof import('@learnn/shared')>()),
-    openDb: () => db,
     loadConfig: () => config,
     createLogger: () => logger,
   }))

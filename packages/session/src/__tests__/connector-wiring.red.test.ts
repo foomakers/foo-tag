@@ -1,6 +1,6 @@
 import { testAdmission } from '../test-utils/test-admission.js'
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { openTestDb, makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
@@ -15,6 +15,7 @@ import { postStatus, makeConnectorNotifier, startConnectorRecovery } from '../sk
 import { RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
+import { openTestDb } from '@learnn/storage-sqlite'
 
 // r1-g4 / r0-3: production wiring of connector state — status reporting, notify→thread, recovery probe.
 // Helpers migrate explicitly so each witness fails only for its own wiring defect; r1-g4-w9 alone

@@ -23,16 +23,11 @@ import {
   type SkillCommandDeps,
   type SkillExecutor,
 } from '@learnn/session'
-import {
-  loadDockerPiConfig,
-  loadSandboxConfig,
-  type AppConfig,
-  type Db,
-  type Logger,
-} from '@learnn/shared'
+import { loadDockerPiConfig, loadSandboxConfig, type AppConfig, type Logger } from '@learnn/shared'
 import { managedAgentsSdk } from './sandbox.js'
 import type { SlackPublisher } from '@learnn/slack'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
+import { type Db } from '@learnn/storage-sqlite'
 
 export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
