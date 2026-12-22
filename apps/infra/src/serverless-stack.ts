@@ -116,11 +116,16 @@ export class ServerlessStack extends Stack {
       entry: handlerEntry('worker'),
       memorySize: 1024,
       timeout: WORKER_TIMEOUT,
-      environment,
+      environment: {
+        ...environment,
+        QUEUE_URL: queue.queueUrl,
+        MAX_RUN_MINUTES: String(this.node.tryGetContext('maxRunMinutes') ?? 60),
+      },
     })
     grantAccess(ingress, INGRESS_TABLE_ACTIONS, table, parameter)
     grantAccess(worker, WORKER_TABLE_ACTIONS, table, parameter)
     queue.grantSendMessages(ingress)
+    queue.grantSendMessages(worker)
     worker.addEventSource(new sources.SqsEventSource(queue, { batchSize: 1 }))
 
     const url = ingress.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE })
