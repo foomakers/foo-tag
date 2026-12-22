@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter LearnnTag.'
-sourceRevision: 7850b0d42afb
+sourceRevision: 45ec6e4ecf61
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                  |
@@ -16,5 +16,6 @@ sourceRevision: 7850b0d42afb
 | ADR-008 | **Kanal-Ports**: der Kern spricht mit kanalneutralen Ports in `packages/shared`; Slack ist ein Adapter, der in `apps/service` angebunden wird. |
 | ADR-009 | **Storage-Ports in `shared`**: asynchrone Repositories, eine Port-Methode je atomarer Operation, SQLite-Adapter in `storage-sqlite`. |
 | ADR-010 | **DynamoDB-Storage-Adapter**: eine Tabelle `pk`/`sk`, konsistente Lesevorgänge, kein GSI, AWS SDK v3 nur in `storage-dynamodb`; `STORAGE=dynamodb` wählt ihn aus. |
+| ADR-011 | **Serverless-Transport**: Lambda-Function-URL-Ingress, SQS FIFO (Gruppe = Konversation, DLQ), Worker-Lambda auf DynamoDB; Secrets in einem SSM-Parameter. |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.
