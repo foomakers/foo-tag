@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière LearnnTag.'
-sourceRevision: 33307793c73a
+sourceRevision: 1f0dd317b8c5
 ---
 
 | ADR     | Décision                                                                                                                                                                              |
@@ -13,5 +13,6 @@ sourceRevision: 33307793c73a
 | ADR-005 | **Transport de modèle pi** : un listener local au conteneur qui relaie vers un socket Unix par conteneur avec une capability expirante ; le service possède la liste d’autorisation des modèles. |
 | ADR-006 | **Port de backlog agnostique du gestionnaire de tickets** : les issues portent un identifiant texte, GitHub `#123` ou Linear `TEAM-123`.                                              |
 | ADR-007 | **Hôte AWS avec CDK** : `apps/infra`, un stack EC2 par fournisseur de sandbox, secrets lus dans SSM au démarrage. |
+| ADR-009 | **Ports de stockage dans `shared`** : dépôts asynchrones, une méthode de port par opération atomique, adaptateur SQLite dans `storage-sqlite`. |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.
