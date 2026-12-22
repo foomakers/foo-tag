@@ -1,4 +1,4 @@
-# ADR-012 — Managed-agents runs across Lambda invocations; custom tools instead of tunnel
+# ADR-013 — Managed-agents runs across Lambda invocations; custom tools instead of tunnel
 
 ## Status
 

@@ -1,14 +1,22 @@
 import type { Context, SQSEvent } from 'aws-lambda'
 import {
   createLogger,
+  loadSandboxConfig,
   replyThreadTs,
+  type AppConfig,
   type ChannelMessage,
   type Logger,
   type RawEventStore,
 } from '@learnn/shared'
-import { parseThreadCommand, type ProgressSink } from '@learnn/collaboration'
 import { loadSkillSnapshotFromGitHub } from '@learnn/execution'
 import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
+import {
+  isCommandAuthorized,
+  parseThreadCommand,
+  presentStopConfirmed,
+  type ProgressSink,
+} from '@learnn/collaboration'
+import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { routeChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
@@ -21,6 +29,11 @@ import {
   stopCheckpointed,
   type ContinueDeps,
 } from './continue.js'
+import { dynamoDrainMarkerFromEnv } from '../runner/drain.js'
+import { ec2Starter, handoffExecutor } from '../runner/handoff.js'
+import { sqsRunQueue } from '../runner/queue.js'
+import { handoffRuntime } from '../runner/runtime.js'
+import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
 
 export interface WorkerCore {
   dispatch: Dispatch
@@ -36,6 +49,8 @@ export interface WorkerCore {
   continuation?: { control: RunControl; queue: Queue }
   /** The continuation handler's dependencies; set with `continuation`. */
   resume?: Omit<ContinueDeps, 'control' | 'queue' | 'chat'>
+  /** docker-pi runs live on the runner: a thread `stop` is recorded for it to poll. */
+  runner?: { stops: StopStore; isDockerPi: (channelId: string) => boolean; allowlist: string[] }
 }
 
 type WorkerContext = Pick<Context, 'getRemainingTimeInMillis'>
@@ -56,6 +71,25 @@ async function stopCheckpointedRun(core: WorkerCore, message: ChannelMessage): P
     await stopCheckpointed({ control: continuation.control, resume: resume.resume }, message)
 }
 
+/** A docker-pi `stop` is only recorded: the run lives on the runner, which polls for it. */
+async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
+  const { runner } = core
+  if (
+    !runner?.isDockerPi(message.channelId) ||
+    parseThreadCommand(message.text) !== 'stop' ||
+    !isCommandAuthorized(message.userId, runner.allowlist)
+  )
+    return false
+  const threadTs = replyThreadTs(message)
+  await runner.stops.request({ channelId: message.channelId, threadTs })
+  await core.chat.publisher.publishInThread({
+    channelId: message.channelId,
+    threadTs,
+    text: presentStopConfirmed(),
+  })
+  return true
+}
+
 async function runMessage(
   core: WorkerCore,
   m: Extract<QueueMessage, { kind: 'message' }>,
@@ -67,6 +101,7 @@ async function runMessage(
     // The ingress did not store unrelated chat; an active thread's reply is stored here, once.
     await core.rawEvents.persist(message, message, false)
   }
+  if (await recordRunnerStop(core, message)) return
   await stopCheckpointedRun(core, message)
   const marginMs = core.marginMs ?? DEADLINE_MARGIN_MS
   const remainingMs = context.getRemainingTimeInMillis()
@@ -89,9 +124,12 @@ async function runMessage(
       })
     },
   })
-  const handedOver = continuation?.control.yielded
-  if (continuation && handedOver)
-    await scheduleContinuation(continuation.queue, message, handedOver)
+  await scheduleIfYielded(continuation, message)
+}
+
+async function scheduleIfYielded(c: WorkerCore['continuation'], message: ChannelMessage) {
+  const handedOver = c?.control.yielded
+  if (c && handedOver) await scheduleContinuation(c.queue, message, handedOver)
 }
 
 async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerContext) {
@@ -122,6 +160,27 @@ export function createWorker(core: WorkerCore) {
 
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
+/** docker-pi channels hand runs to the on-demand runner, when the stack provides one (#141). */
+function runnerWiring(config: AppConfig) {
+  const queueUrl = process.env['RUNNER_QUEUE_URL']
+  const instanceId = process.env['RUNNER_INSTANCE_ID']
+  if (!queueUrl || !instanceId) return {}
+  const sandbox = loadSandboxConfig()
+  const isDockerPi = (channelId: string) => resolveProviderName(sandbox, channelId) === 'docker-pi'
+  const executor = handoffExecutor({
+    queue: sqsRunQueue(queueUrl),
+    starter: ec2Starter(instanceId, undefined, undefined, dynamoDrainMarkerFromEnv(process.env)),
+  })
+  return {
+    handoff: handoffRuntime(isDockerPi, executor),
+    runner: {
+      stops: dynamoStopStoreFromEnv(process.env),
+      isDockerPi,
+      allowlist: config.commandAllowlist,
+    },
+  }
+}
+
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
 async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const logger = createLogger()
@@ -133,6 +192,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const queueUrl = process.env['QUEUE_URL']
   if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
+  const { handoff, runner } = runnerWiring(config)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const routed = routeChat({ slack: chat })
   const token = config.github.token
@@ -144,6 +204,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       storage: () => ({ ports, dataDir: '/tmp' }),
       recovery: false,
       continuation: control,
+      ...(handoff && { runtime: handoff }),
       checkout: async repo => {
         const { commit, skills, githubTracker, linearTeam, adoption } =
           await loadSkillSnapshotFromGitHub({ repo, ...(token && { token }) })
@@ -159,6 +220,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     logger,
     continuation: { control, queue: sqsQueue(queueUrl) },
     resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
+    ...(runner && { runner }),
   })
 }
 

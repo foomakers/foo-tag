@@ -177,6 +177,16 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 2. `pnpm --filter @learnn/infra exec cdk deploy LearnnTag-serverless` (emulator: `deploy:local`, verified).
 3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified).
 4. Rollback: `cdk destroy LearnnTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
-5. Long runs ([ADR-012](../.pair/adoption/tech/adr/adr-012-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
+5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
 6. Skills on Lambda are read through the GitHub contents API: put a read-only token for the bound repositories in the `/learnn-tag/serverless/env` JSON as `GITHUB_TOKEN`. Never logged. A stuck run: check the checkpoint item for the conversation, then redeliver or delete it.
 7. Unverified: everything in 5–6 on real AWS and against a real Managed Agents session (only fakes and the emulator were exercised).
+
+### 7.1 docker-pi runner ([ADR-012](../.pair/adoption/tech/adr/adr-012-ec2-runner-docker-pi.md))
+
+Only CDK synth and the emulator were exercised; every AWS step below is **unverified**.
+
+1. SSM SecureStrings (unverified): `/learnn-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY` and docker-pi/proxy settings) and `/learnn-tag/serverless/clone-token` (repository read token, used only at first boot).
+2. Optional CDK context: `idleStopMinutes` (default 5), `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
+3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager.
+4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
+5. Rollback: set the provider to managed-agents; `cdk destroy LearnnTag-serverless` removes runner resources (table retained).

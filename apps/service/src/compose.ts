@@ -671,8 +671,8 @@ export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
 
 export interface ComposeOptions {
-  /** A runtime override, as for {@link startCommands}. */
-  runtime?: SkillRuntime | ((channelId: string) => SkillRuntime)
+  /** A runtime override, as for {@link startCommands}; a function also gets the default runtime. */
+  runtime?: SkillRuntime | ((channelId: string, base: SkillRuntime) => SkillRuntime)
   /**
    * The storage to compose over. A function, so SQLite stays synchronous on the host's boot path and
    * the serverless bundle never imports the SQLite adapter.
@@ -686,6 +686,21 @@ export interface ComposeOptions {
   continuation?: Continuation
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
+}
+
+/** Thread `resume` and continuation go to the managed provider of the job's channel. */
+function resumeCore(
+  { managed }: Pick<Parts['jobControl'], 'managed'>,
+  memory: ReturnType<typeof memoryProposals>,
+): ResumeCore {
+  return {
+    resume: (channelId, request) => managed(channelId).resumeJob(request),
+    interrupt: (channelId, sessionId) => managed(channelId).interruptSession(sessionId),
+    proposeMemory: m => {
+      const source = { channelId: m.channelId, threadTs: replyThreadTs(m), authorId: m.userId }
+      return m.userId ? memory.propose.bind(memory, source) : undefined
+    },
+  }
 }
 
 /**
@@ -724,19 +739,16 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
   const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }
-  resolveReady(await bootCommands(commands, o.runtime ?? runtimeFor))
+  const { runtime } = o
+  const resolved =
+    typeof runtime === 'function'
+      ? (id: string) => runtime(id, runtimeFor(id))
+      : (runtime ?? runtimeFor)
+  resolveReady(await bootCommands(commands, resolved))
   refs.publisher = chat.publisher
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   const stop = stopThread(parts)
-  const { managed } = jobControl
-  const resume: ResumeCore = {
-    resume: (channelId, request) => managed(channelId).resumeJob(request),
-    interrupt: (channelId, sessionId) => managed(channelId).interruptSession(sessionId),
-    proposeMemory: m => {
-      const source = { channelId: m.channelId, threadTs: replyThreadTs(m), authorId: m.userId }
-      return m.userId ? memory.propose.bind(memory, source) : undefined
-    },
-  }
-  return { ports, dispatch, hooks, stop, resume }
+  const resume = resumeCore(jobControl, memory)
+  return { ports, dispatch, hooks, stop, runtimeFor, jobControl, resume }
 }

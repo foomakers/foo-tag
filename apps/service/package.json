@@ -15,6 +15,7 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
+    "@aws-sdk/client-ec2": "catalog:",
     "@aws-sdk/client-sqs": "catalog:",
     "@aws-sdk/client-ssm": "catalog:",
     "@learnn/collaboration": "workspace:*",
