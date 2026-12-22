@@ -8,6 +8,20 @@ export { FakeReplica } from './fake-replica.js'
 export * from './storage.js'
 export { sessionStore } from './session.js'
 export {
+  ALLOWLIST_MIGRATION,
+  PUBLISH_LEDGER_MIGRATION,
+  QUEUED_PARTICIPANTS_SCHEMA,
+  SqliteAllowlistStore,
+  SqliteInputStore,
+  SqlitePendingInputs,
+  SqlitePublishLedger,
+  SqliteQuestions,
+  collaborationReads,
+  collaborationStore,
+  runAllowlistMigration,
+  runPublishLedgerMigration,
+} from './collaboration.js'
+export {
   BUDGET_MIGRATIONS,
   PILOT_MIGRATIONS,
   applyBudgetSchema,

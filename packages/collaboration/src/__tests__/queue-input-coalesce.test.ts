@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { SqlitePendingInputs } from '../pending-input.js'
 import { ingestThreadMessage, type IngestDeps, type ThreadMessage } from '../queue-input.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqlitePendingInputs } from '@learnn/storage-sqlite'
 
 const msg: ThreadMessage = { channelId: 'C1', threadTs: '1.1', userId: 'U1', text: 'x' }
 
@@ -25,7 +24,7 @@ describe('queued notice coalescing (T-3, PRD §9)', () => {
       expect(await ingestThreadMessage(deps, { ...msg, text })).toBe('queued')
     }
     expect(notices).toHaveLength(1)
-    expect(pending.listPending('J1')).toEqual(['one', 'two', 'three'])
+    expect(await pending.listPending('J1')).toEqual(['one', 'two', 'three'])
   })
 
   it('W-2: interleaved jobs coalesce per job (J1, J2, J1 → two notices)', async () => {
@@ -34,18 +33,18 @@ describe('queued notice coalescing (T-3, PRD §9)', () => {
     await ingestThreadMessage(deps, { ...msg, threadTs: '2.2', text: 'b' })
     await ingestThreadMessage(deps, { ...msg, text: 'c' })
     expect(notices.map(n => n.threadTs)).toEqual(['1.1', '2.2'])
-    expect(pending.listPending('J1')).toEqual(['a', 'c'])
-    expect(pending.listPending('J2')).toEqual(['b'])
+    expect(await pending.listPending('J1')).toEqual(['a', 'c'])
+    expect(await pending.listPending('J2')).toEqual(['b'])
   })
 
   it('W-3: a message queued after the run drained the queue gets a fresh notice (one per run)', async () => {
     const { deps, pending, notices } = setup()
     await ingestThreadMessage(deps, { ...msg, text: 'a' })
     expect(notices).toHaveLength(1)
-    expect(pending.takePending('J1')).toEqual(['a'])
+    expect(await pending.takePending('J1')).toEqual(['a'])
     await ingestThreadMessage(deps, { ...msg, text: 'b' })
     expect(notices).toHaveLength(2)
-    expect(pending.listPending('J1')).toEqual(['b'])
+    expect(await pending.listPending('J1')).toEqual(['b'])
   })
 
   it('C-1: the first queued message still gets its notice', async () => {

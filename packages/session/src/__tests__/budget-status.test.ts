@@ -4,9 +4,8 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention } from '../pipeline.js'

@@ -1,6 +1,6 @@
+import { type InputCandidate } from '@learnn/shared'
 import { describe, it, expect } from 'vitest'
-import { SqliteInputStore, type InputCandidate } from '../input.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 
 const delivery: InputCandidate = {
   teamId: 'T1',
@@ -16,23 +16,23 @@ const delivery: InputCandidate = {
  * restart between the first delivery and the retry), against the real schema.
  */
 describe('input dedup contract', () => {
-  it('registers one input for a first delivery and its retry', () => {
+  it('registers one input for a first delivery and its retry', async () => {
     const db = openTestDb()
     const first = new SqliteInputStore(db)
-    expect(first.register(delivery).isNew).toBe(true)
+    expect((await first.register(delivery)).isNew).toBe(true)
 
     const afterRestart = new SqliteInputStore(db)
-    expect(afterRestart.register(delivery).isNew).toBe(false)
-    expect(afterRestart.count()).toBe(1)
+    expect((await afterRestart.register(delivery)).isNew).toBe(false)
+    expect(await afterRestart.count()).toBe(1)
     db.close()
   })
 
-  it('keeps distinct events as distinct inputs', () => {
+  it('keeps distinct events as distinct inputs', async () => {
     const db = openTestDb()
     const store = new SqliteInputStore(db)
-    store.register(delivery)
-    store.register({ ...delivery, eventId: 'Ev2' })
-    expect(store.count()).toBe(2)
+    await store.register(delivery)
+    await store.register({ ...delivery, eventId: 'Ev2' })
+    expect(await store.count()).toBe(2)
     db.close()
   })
 })

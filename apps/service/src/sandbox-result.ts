@@ -1,8 +1,6 @@
 import {
   buildFinalResult,
   publishFinalResult,
-  runPublishLedgerMigration,
-  SqlitePublishLedger,
   type CoalescedProgress,
   type ProgressTarget,
 } from '@learnn/collaboration'
@@ -13,7 +11,13 @@ import {
   type ObjectStore,
   type SaveOutcome,
 } from '@learnn/integrity'
-import { type Db, integrityStore, runIntegrityMigrations } from '@learnn/storage-sqlite'
+import {
+  type Db,
+  integrityStore,
+  runIntegrityMigrations,
+  runPublishLedgerMigration,
+  SqlitePublishLedger,
+} from '@learnn/storage-sqlite'
 
 /** Always an `ObjectStore`: without full `S3_*` env, every write fails so a run is never reported done unarchived. */
 export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore {

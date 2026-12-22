@@ -321,14 +321,14 @@ export interface SlackTransportDeps {
   logger?: Logger
   process: (message: ChannelMessage, acknowledge: () => Promise<void>) => Promise<void>
   /** Accept plain replies only in a conversation with an active run, or from an author who already addressed the bot in it. */
-  isActiveThread?: (message: ChannelMessage) => boolean
+  isActiveThread?: (message: ChannelMessage) => boolean | Promise<boolean>
   /** Edits/deletions of earlier messages; absent ⇒ they are not subscribed. */
   processChange?: (change: ChannelChange) => Promise<void>
   /** Question-button clicks; absent ⇒ interactivity is not subscribed. */
   questionActions?: ReceiveActionDeps<unknown>
 }
 
-function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): boolean {
+async function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): Promise<boolean> {
   const { botUserId } = deps.config.slack
   return (
     deps.config.channels.some(binding => binding.channelId === event.channelId) &&
@@ -339,7 +339,7 @@ function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): bool
     !isFromBotOrSelf(event, botUserId) &&
     !detectMention(event.text, botUserId) &&
     !isNote(event.text, botUserId) &&
-    deps.isActiveThread?.(toChannelMessage(event, botUserId)) === true
+    (await deps.isActiveThread?.(toChannelMessage(event, botUserId))) === true
   )
 }
 
@@ -378,7 +378,7 @@ function onMessage(app: App, deps: SlackTransportDeps, incoming: Incoming): void
     const body = args.body as RawBoltBody
     if (raw.subtype === undefined) {
       const event = normalizeEvent(raw, body)
-      if (isThreadReply(deps, event)) {
+      if (await isThreadReply(deps, event)) {
         await receiveEvent(incoming, event, async () => {}, 'thread_reply')
       }
       return

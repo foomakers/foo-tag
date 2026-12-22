@@ -4,9 +4,8 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { scriptCoordinator, type FakeAnthropicClient } from '../test-utils/index.js'
@@ -62,10 +61,10 @@ describe('input lifecycle through the session (AC-3, AC-4)', () => {
   it('a handled mention ends completed; a late one is a new pending input handled once', async () => {
     const { deps, inputs } = setup()
     await handleMention(deps, mention('UA', '10.000001', 'one', 'E1'))
-    expect(inputs.leaseConversation(conv)).toEqual([])
-    expect(inputs.pendingCount('C_LEARNN_TAG', conv.threadTs)).toBe(0)
-    inputs.register({ ...conv, eventId: 'E2', text: 'late', eventTs: '10.000002' })
-    expect(inputs.leaseConversation(conv).map(i => i.eventId)).toEqual(['E2'])
+    expect(await inputs.leaseConversation(conv)).toEqual([])
+    expect(await inputs.pendingCount('C_LEARNN_TAG', conv.threadTs)).toBe(0)
+    await inputs.register({ ...conv, eventId: 'E2', text: 'late', eventTs: '10.000002' })
+    expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E2'])
   })
 
   it('a crash during the attachment notice leaves the input leased for one recovery', async () => {
@@ -74,10 +73,10 @@ describe('input lifecycle through the session (AC-3, AC-4)', () => {
     const event = { ...mention('UA', '10.000001', 'one', 'E1'), hasAttachments: true }
     await expect(handleMention(deps, event)).rejects.toThrow('boom')
     expect(anthropic.prompts).toEqual([])
-    expect(inputs.leaseConversation(conv)).toEqual([])
-    expect(inputs.recoverLeased()).toBe(1)
-    expect(inputs.leaseConversation(conv).map(i => i.eventId)).toEqual(['E1'])
-    expect(inputs.leaseConversation(conv)).toEqual([])
+    expect(await inputs.leaseConversation(conv)).toEqual([])
+    expect(await inputs.recoverLeased()).toBe(1)
+    expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E1'])
+    expect(await inputs.leaseConversation(conv)).toEqual([])
   })
 
   it('keeps a failed post unprocessed without redelivering the input to the model', async () => {
@@ -86,9 +85,11 @@ describe('input lifecycle through the session (AC-3, AC-4)', () => {
     const event = mention('UA', '10.000001', 'one', 'E1')
     await expect(handleMention(deps, event)).rejects.toThrow('boom')
     expect(anthropic.prompts).toHaveLength(2)
-    expect(inputs.pendingCount(conv.channelId, conv.threadTs)).toBe(1)
-    expect(inputs.recoverLeased()).toBe(0)
-    expect(inputs.leaseConversation(conv)).toEqual([])
-    expect(inputs.edit({ ...conv, messageTs: event.ts, userId: 'UA' }, 'new')).toBe('acted-on')
+    expect(await inputs.pendingCount(conv.channelId, conv.threadTs)).toBe(1)
+    expect(await inputs.recoverLeased()).toBe(0)
+    expect(await inputs.leaseConversation(conv)).toEqual([])
+    expect(await inputs.edit({ ...conv, messageTs: event.ts, userId: 'UA' }, 'new')).toBe(
+      'acted-on',
+    )
   })
 })

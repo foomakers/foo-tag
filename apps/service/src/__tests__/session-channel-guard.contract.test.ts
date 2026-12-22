@@ -1,13 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteRawEventStore, receiveEvent, type SlackMessageEvent } from '@learnn/slack'
 import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention } from '@learnn/session'
 import { scriptCoordinator } from '@learnn/session/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 
 const logger = createLogger('silent')
 
@@ -24,7 +23,7 @@ describe('channel guard contract', () => {
     deliver: (event: SlackMessageEvent) => Promise<void>
     publisher: FakeSlackPublisher
     rawEventCount: () => number
-    inputCount: () => number
+    inputCount: () => Promise<number>
     authorizationCount: () => number
     authorized: () => string[]
   } {
@@ -70,7 +69,7 @@ describe('channel guard contract', () => {
     const { deliver, publisher, rawEventCount, inputCount, authorizationCount } = wire()
     await deliver(makeMentionEvent({ channelId: 'C_OTHER', eventId: 'Ev_unbound' }))
     expect(publisher.replies).toEqual([])
-    expect(inputCount()).toBe(0)
+    expect(await inputCount()).toBe(0)
     expect(rawEventCount()).toBe(1)
     expect(authorizationCount()).toBe(0)
   })
@@ -84,7 +83,7 @@ describe('channel guard contract', () => {
     const { deliver, publisher, inputCount, authorizationCount } = wire()
     await deliver(makeMentionEvent(fields))
     expect(authorizationCount()).toBe(0)
-    expect(inputCount()).toBe(0)
+    expect(await inputCount()).toBe(0)
     expect(publisher.replies).toEqual([])
   })
 
@@ -118,7 +117,7 @@ describe('channel guard contract', () => {
       { channelId: 'C1', threadTs: '1.1', text: 'the answer' },
       { channelId: 'C2', threadTs: '2.1', text: 'the answer' },
     ])
-    expect(inputCount()).toBe(2)
+    expect(await inputCount()).toBe(2)
     // AC-3: the unbound mention is persisted raw; AC-4: authorization never crosses channels.
     expect(rawEventCount()).toBe(3)
     expect(authorized()).toEqual(['C1', 'C2'])

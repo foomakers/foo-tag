@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import {
@@ -7,7 +6,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { handleMention } from '../pipeline.js'
 import { openSandboxConversation } from '../sandbox-conversation.js'
 import { SandboxSkillExecutor } from '../skills/dispatch.js'

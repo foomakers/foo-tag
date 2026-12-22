@@ -1,6 +1,5 @@
-import { readCollaborativeRefinements } from '@learnn/collaboration'
 import { readPilotActivity, readTimings, type TimingKind } from '@learnn/session'
-import { sessionStore, type Db } from '@learnn/storage-sqlite'
+import { collaborationReads, sessionStore, type Db } from '@learnn/storage-sqlite'
 
 export async function aggregate(db: Db) {
   const store = sessionStore(db)
@@ -19,7 +18,7 @@ export async function aggregate(db: Db) {
     skills,
     mentions,
     triagePercent: mentions ? (100 * answers) / mentions : null,
-    refinements: readCollaborativeRefinements(db),
+    refinements: await collaborationReads(db).collaborativeRefinements(),
     latency: {
       reaction: percentile('reaction'),
       progress: percentile('progress'),

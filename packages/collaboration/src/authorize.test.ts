@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { authorize, isAdmin, runAllowlistMigration, SqliteAllowlistStore } from './index.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { authorize, isAdmin } from './index.js'
+import { openTestDb, runAllowlistMigration, SqliteAllowlistStore } from '@learnn/storage-sqlite'
 
 function setup() {
   const db = openTestDb()
@@ -17,29 +17,29 @@ describe('channel authorization', () => {
     ['C2', 'U1', true, true],
     ['C2', 'U2', false, false],
     ['C3', 'U1', false, false],
-  ] as const)('checks grants for %s / %s', (channel, user, allowed, admin) => {
+  ] as const)('checks grants for %s / %s', async (channel, user, allowed, admin) => {
     const store = setup()
-    store.add('C1', 'U1', 'allowlist')
-    store.add('C1', 'U2', 'admin')
-    store.add('C1', 'U3', 'allowlist')
-    store.add('C1', 'U3', 'admin')
-    store.add('C2', 'U1', 'admin')
+    await store.add('C1', 'U1', 'allowlist')
+    await store.add('C1', 'U2', 'admin')
+    await store.add('C1', 'U3', 'allowlist')
+    await store.add('C1', 'U3', 'admin')
+    await store.add('C2', 'U1', 'admin')
 
-    expect(authorize(store, channel, user)).toBe(allowed)
-    expect(isAdmin(store, channel, user)).toBe(admin)
+    expect(await authorize(store, channel, user)).toBe(allowed)
+    expect(await isAdmin(store, channel, user)).toBe(admin)
   })
 
-  it('applies revocation on the next decision', () => {
+  it('applies revocation on the next decision', async () => {
     const store = setup()
-    store.add('C1', 'U1', 'admin')
-    expect(isAdmin(store, 'C1', 'U1')).toBe(true)
-    expect(authorize(store, 'C1', 'U1')).toBe(true)
-    store.remove('C1', 'U1', 'admin')
-    expect(isAdmin(store, 'C1', 'U1')).toBe(false)
-    expect(authorize(store, 'C1', 'U1')).toBe(false)
+    await store.add('C1', 'U1', 'admin')
+    expect(await isAdmin(store, 'C1', 'U1')).toBe(true)
+    expect(await authorize(store, 'C1', 'U1')).toBe(true)
+    await store.remove('C1', 'U1', 'admin')
+    expect(await isAdmin(store, 'C1', 'U1')).toBe(false)
+    expect(await authorize(store, 'C1', 'U1')).toBe(false)
   })
 
-  it('reads the store once per decision', () => {
+  it('reads the store once per decision', async () => {
     const reads: string[] = []
     const store = {
       isAllowed() {
@@ -52,9 +52,9 @@ describe('channel authorization', () => {
       },
     }
 
-    expect(authorize(store, 'C1', 'U1')).toBe(true)
+    expect(await authorize(store, 'C1', 'U1')).toBe(true)
     expect(reads).toEqual(['isAllowed'])
-    expect(isAdmin(store, 'C1', 'U1')).toBe(false)
+    expect(await isAdmin(store, 'C1', 'U1')).toBe(false)
     expect(reads).toEqual(['isAllowed', 'isAdmin'])
   })
 })

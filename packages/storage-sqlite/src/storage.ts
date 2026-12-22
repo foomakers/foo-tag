@@ -1,4 +1,5 @@
 import type { StorageHandle } from '@learnn/shared'
+import { collaborationStore } from './collaboration.js'
 import { integrityStore } from './integrity.js'
 import { runIntegrityMigrations } from './integrity-schema.js'
 import { openDb, type Db } from './open.js'
@@ -15,7 +16,11 @@ export function openSqliteStorage(path = ':memory:'): SqliteStorage {
   runIntegrityMigrations(db)
   return {
     db,
-    ports: { integrity: integrityStore(db), session: sessionStore(db) },
+    ports: {
+      integrity: integrityStore(db),
+      session: sessionStore(db),
+      collaboration: collaborationStore(db),
+    },
     close: async () => {
       if (db.open) db.close()
     },

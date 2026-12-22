@@ -1,11 +1,15 @@
-import { SqliteAllowlistStore } from '@learnn/collaboration'
 import { getOperation } from '@learnn/integrity'
 import type { CommandResult } from '../check.js'
 import { authenticate } from '../commands/manage-grant.js'
 import type { Deps } from '../probes.js'
 import { linkOperation } from './link.js'
 import { retryOperation } from './retry.js'
-import { integrityStore, openExistingDb, type Db } from '@learnn/storage-sqlite'
+import {
+  SqliteAllowlistStore,
+  integrityStore,
+  openExistingDb,
+  type Db,
+} from '@learnn/storage-sqlite'
 
 export const OP_USAGE = 'op <id> link <external-ref> | op <id> retry'
 
@@ -50,7 +54,7 @@ export async function opCommand(args: readonly string[], deps: Deps): Promise<Co
   let db: Db | undefined
   try {
     db = openExistingDb(deps.env['DB_PATH'] as string)
-    if (!new SqliteAllowlistStore(db).isAdminAnywhere(operatorId))
+    if (!(await new SqliteAllowlistStore(db).isAdminAnywhere(operatorId)))
       return { code: 1, output: 'Only a channel admin can resolve operations.' }
     return await handle(db, deps, req, operatorId)
   } catch {

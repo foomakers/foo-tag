@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { SqliteQuestions } from './question.js'
 import {
   raiseTrackerQuestion,
   openTrackerQuestion,
   trackerAnswer,
   TRACKER_ACTION,
 } from './tracker-question.js'
-import { openDb } from '@learnn/storage-sqlite'
+import { openDb, SqliteQuestions } from '@learnn/storage-sqlite'
 
 const ask = {
   teamId: 'T',
@@ -19,45 +18,54 @@ const ask = {
 const setup = () => new SqliteQuestions(openDb(':memory:'), () => 0)
 
 describe('tracker question', () => {
-  it('offers the supported trackers as buttons', () => {
-    const q = raiseTrackerQuestion(setup(), ask)
+  it('offers the supported trackers as buttons', async () => {
+    const q = await raiseTrackerQuestion(setup(), ask)
     expect(q).toMatchObject({ action: TRACKER_ACTION, options: ['github', 'linear'] })
   })
 
-  it('authorized click → chosen tracker; unauthorized is refused', () => {
+  it('authorized click → chosen tracker; unauthorized is refused', async () => {
     const qs = setup()
-    const q = raiseTrackerQuestion(qs, ask)
-    expect(qs.answer(q.id, { actorId: 'U9', option: 'linear', actionKey: 'a' }, [])).toMatchObject({
+    const q = await raiseTrackerQuestion(qs, ask)
+    expect(
+      await qs.answer(q.id, { actorId: 'U9', option: 'linear', actionKey: 'a' }, []),
+    ).toMatchObject({
       kind: 'refused',
     })
-    qs.answer(q.id, { actorId: 'U1', option: 'linear', actionKey: 'b' }, [])
-    expect(trackerAnswer(qs, qs.find(q.id)!, ask)).toEqual({ kind: 'chosen', tracker: 'linear' })
+    await qs.answer(q.id, { actorId: 'U1', option: 'linear', actionKey: 'b' }, [])
+    expect(await trackerAnswer(qs, (await qs.find(q.id))!, ask)).toEqual({
+      kind: 'chosen',
+      tracker: 'linear',
+    })
   })
 
-  it('unsupported value → re-ask, thread keeps one open question', () => {
+  it('unsupported value → re-ask, thread keeps one open question', async () => {
     const qs = setup()
-    const q = raiseTrackerQuestion(qs, ask)
+    const q = await raiseTrackerQuestion(qs, ask)
     expect(
-      trackerAnswer(qs, { ...qs.find(q.id)!, status: 'closed', chosenOption: 'jira' }, ask),
+      await trackerAnswer(
+        qs,
+        { ...(await qs.find(q.id))!, status: 'closed', chosenOption: 'jira' },
+        ask,
+      ),
     ).toEqual({
       kind: 'reask',
     })
-    expect(qs.find(q.id + 1)).toBeUndefined()
-    expect(qs.find(q.id)).toMatchObject({ status: 'open' })
+    expect(await qs.find(q.id + 1)).toBeUndefined()
+    expect(await qs.find(q.id)).toMatchObject({ status: 'open' })
   })
 
-  it('open question → pending, no duplicate (F3)', () => {
+  it('open question → pending, no duplicate (F3)', async () => {
     const qs = setup()
-    const q = raiseTrackerQuestion(qs, ask)
-    expect(trackerAnswer(qs, qs.find(q.id)!, ask)).toEqual({ kind: 'pending' })
-    expect(qs.find(q.id + 1)).toBeUndefined()
+    const q = await raiseTrackerQuestion(qs, ask)
+    expect(await trackerAnswer(qs, (await qs.find(q.id))!, ask)).toEqual({ kind: 'pending' })
+    expect(await qs.find(q.id + 1)).toBeUndefined()
   })
 
-  it('raising again while open reuses the thread question (F3)', () => {
+  it('raising again while open reuses the thread question (F3)', async () => {
     const qs = setup()
-    const q = raiseTrackerQuestion(qs, ask)
-    expect(raiseTrackerQuestion(qs, ask).id).toBe(q.id)
-    expect(openTrackerQuestion(qs, ask)?.id).toBe(q.id)
-    expect(openTrackerQuestion(qs, { ...ask, threadTs: '2.0' })).toBeUndefined()
+    const q = await raiseTrackerQuestion(qs, ask)
+    expect((await raiseTrackerQuestion(qs, ask)).id).toBe(q.id)
+    expect((await openTrackerQuestion(qs, ask))?.id).toBe(q.id)
+    expect(await openTrackerQuestion(qs, { ...ask, threadTs: '2.0' })).toBeUndefined()
   })
 })

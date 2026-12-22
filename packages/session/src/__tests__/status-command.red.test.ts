@@ -5,9 +5,8 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
@@ -78,7 +77,7 @@ describe('status command (r0-1, r0-2)', () => {
       skills: { runnable: [], errors: [] },
       admission: await testAdmission(publisher),
     }
-    deps.inputs.register({
+    await deps.inputs.register({
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       eventId: 'EvOther',
@@ -95,7 +94,7 @@ describe('status command (r0-1, r0-2)', () => {
 
   it('r1-g1-w6: production-shaped, status in a thread with one other pending input counts only the other (r0-1+r0-2)', async () => {
     const { deps, publisher } = productionShapedDeps()
-    deps.inputs.register({
+    await deps.inputs.register({
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       eventId: 'EvOther',

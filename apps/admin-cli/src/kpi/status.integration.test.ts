@@ -3,14 +3,15 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
 import { PilotActivity, SessionTimings } from '@learnn/session'
+import { renderPilotKpis } from './render.js'
+import { run } from '../index.js'
 import {
+  openDb,
+  sessionStore,
   SqliteInputStore,
   SqlitePublishLedger,
   runPublishLedgerMigration,
-} from '@learnn/collaboration'
-import { renderPilotKpis } from './render.js'
-import { run } from '../index.js'
-import { openDb, sessionStore } from '@learnn/storage-sqlite'
+} from '@learnn/storage-sqlite'
 
 it('renders a closed multi-author refinement and switches sample labels at five observations', async () => {
   const db = openDb(':memory:')
@@ -18,9 +19,9 @@ it('renders a closed multi-author refinement and switches sample labels at five 
     const thread = { teamId: 'T', channelId: 'C', threadTs: 'thread' }
     const inputs = new SqliteInputStore(db)
     for (const id of ['one', 'two'])
-      inputs.register({ ...thread, eventId: id, authorId: id, text: 'work' })
+      await inputs.register({ ...thread, eventId: id, authorId: id, text: 'work' })
     runPublishLedgerMigration(db)
-    new SqlitePublishLedger(db).record('closed', thread)
+    await new SqlitePublishLedger(db).record('closed', thread)
     const timing = new SessionTimings(sessionStore(db), () => 6000)
     for (const id of ['1', '2', '3', '4']) timing.capture(id, 'progress', 4000)
     expect(await renderPilotKpis(db)).toContain('Collaborative refinements: 1 (target >=5)')

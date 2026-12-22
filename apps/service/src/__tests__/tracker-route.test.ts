@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { SqliteQuestions } from '@learnn/collaboration'
 import { trackerRouting } from '../tracker-route.js'
-import { openDb } from '@learnn/storage-sqlite'
+import { openDb, SqliteQuestions } from '@learnn/storage-sqlite'
 
 const thread = { teamId: 'T', channelId: 'C', threadTs: '1.0', jobId: 'j', userId: 'U1' }
 const KB = (tool: string) =>
@@ -47,8 +46,8 @@ describe('trackerRouting', () => {
     const { trackers, posts, db } = setup()
     await trackers.route(thread, '')
     const questions = new SqliteQuestions(db)
-    questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
-    expect(trackers.answered(questions.find(1)!)).toBe(true)
+    await questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+    expect(await trackers.answered((await questions.find(1))!)).toBe(true)
     expect(await trackers.route({ ...thread, threadTs: '2.0' }, '')).toEqual({
       kind: 'write',
       tracker: 'github',
@@ -81,8 +80,8 @@ describe('trackerRouting', () => {
     const routes: unknown[] = []
     trackers.hold(thread, async r => void routes.push(r))
     const questions = new SqliteQuestions(db)
-    questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
-    trackers.answered(questions.find(1)!)
+    await questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+    await trackers.answered((await questions.find(1))!)
     await new Promise(r => setTimeout(r, 0))
     expect(routes).toEqual([{ kind: 'write', tracker: 'github' }])
   })
@@ -96,8 +95,8 @@ describe('held writes (F8)', () => {
     trackers.hold(thread, async () => void runs.push('first'))
     trackers.hold(thread, async () => void runs.push('second'))
     const questions = new SqliteQuestions(db)
-    questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
-    trackers.answered(questions.find(1)!)
+    await questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+    await trackers.answered((await questions.find(1))!)
     await new Promise(r => setTimeout(r, 0))
     expect(runs).toEqual(['first', 'second'])
   })
@@ -113,8 +112,8 @@ describe('held writes (F8)', () => {
     process.on('unhandledRejection', onUnhandled)
     try {
       const questions = new SqliteQuestions(db)
-      questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
-      trackers.answered(questions.find(1)!)
+      await questions.answer(1, { actorId: 'U1', option: 'github', actionKey: 'k' }, [])
+      await trackers.answered((await questions.find(1))!)
       await new Promise(r => setTimeout(r, 10))
     } finally {
       process.off('unhandledRejection', onUnhandled)

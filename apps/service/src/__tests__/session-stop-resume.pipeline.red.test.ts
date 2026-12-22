@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
-  SqliteInputStore,
   presentStopConfirmed,
   presentResumeConfirmed,
   presentUnauthorizedCommand,
@@ -15,7 +14,7 @@ import { FakeSlackPublisher, makeMentionEvent } from '@learnn/slack/test-utils'
 import { handleMention, type MentionPipelineDeps } from '@learnn/session'
 import type { JobState } from '@learnn/session'
 import { scriptCoordinator } from '@learnn/session/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 
 /**
  * Finding r0-1 (Critical): the stop/resume kill-switch must be reachable through
@@ -158,7 +157,7 @@ it('r8-12 deduplicates raw commands without recording them as conversation input
   await deliver('3', 'resume', 'U_ALICE')
   await deliver('4', 'tell me more', 'U_ALICE')
   expect(anthropic.prompts.at(-1)).toBe('tell me more')
-  const history = deps.inputs.readConversation({
+  const history = await deps.inputs.readConversation({
     teamId: 'T1',
     channelId: 'C_LEARNN_TAG',
     threadTs,
@@ -172,7 +171,7 @@ it('r8-12 also excludes commands stored by earlier versions', async () => {
   const anthropic = scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } })
   deps.anthropic = anthropic
   const old = makeMentionEvent({ userId: 'U_DENIED', text: 'stop', ts: '115.1' })
-  deps.inputs.register({ ...old, threadTs: old.ts, authorId: old.userId, eventTs: old.ts })
+  await deps.inputs.register({ ...old, threadTs: old.ts, authorId: old.userId, eventTs: old.ts })
   await handleMention(
     deps,
     makeMentionEvent({ eventId: 'later', text: 'help', ts: '115.2', threadTs: old.ts }),

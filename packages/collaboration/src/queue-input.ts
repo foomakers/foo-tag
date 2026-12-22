@@ -1,6 +1,5 @@
-import type { PendingInputs } from './pending-input.js'
 import { parseSkillCommand } from './skill-command.js'
-import { type ConversationPublisher } from '@learnn/shared'
+import { type ConversationPublisher, type PendingInputs } from '@learnn/shared'
 
 /** A thread message as ingestion sees it (raw text, mention markup included). */
 export interface ThreadMessage {
@@ -24,11 +23,11 @@ export interface IngestDeps {
   pending: PendingInputs
   runs: ActiveRuns
   /** Existing per-channel authorization, unchanged. */
-  isAuthorized(message: ThreadMessage): boolean
+  isAuthorized(message: ThreadMessage): boolean | Promise<boolean>
   /** Thread queues may still contain inputs being delivered to the active run. */
   firstInRun?: boolean
   /** Transfer responsibility for the input to the queue before waiting for the channel. */
-  onQueued?(): void
+  onQueued?(): void | Promise<void>
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   botUserId: string
 }
@@ -61,14 +60,14 @@ export async function ingestThreadMessage(
   deps: IngestDeps,
   message: ThreadMessage,
 ): Promise<IngestOutcome> {
-  if (!deps.isAuthorized(message)) return 'ignored'
+  if (!(await deps.isAuthorized(message))) return 'ignored'
   const prompt = message.text
   if (!isModelInput(prompt)) return 'ignored'
   const jobId = deps.runs.activeJobId(message.channelId, message.threadTs, message.teamId)
   if (jobId === undefined) return 'direct'
-  const first = deps.firstInRun ?? deps.pending.listPending(jobId).length === 0
-  deps.pending.append(jobId, prompt, origin(message), deps.botUserId)
-  deps.onQueued?.()
+  const first = deps.firstInRun ?? (await deps.pending.listPending(jobId)).length === 0
+  await deps.pending.append(jobId, prompt, origin(message), deps.botUserId)
+  await deps.onQueued?.()
   // One coalesced notice per run: only the first follow-up queued during this run is announced.
   if (first)
     await deps.publisher.publishInThread({

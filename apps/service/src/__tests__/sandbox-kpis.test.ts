@@ -1,9 +1,11 @@
-import { readCollaborativeRefinements, type ProgressTarget } from '@learnn/collaboration'
+import { type ProgressTarget } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readPilotActivity, readTimings } from '@learnn/session'
 import { FakeAnthropicClient } from '@learnn/session/test-utils'
 import { type ChannelMessage, type ThreadReply } from '@learnn/shared'
-import { type Db, sessionStore } from '@learnn/storage-sqlite'
+import { collaborationReads, type Db, sessionStore } from '@learnn/storage-sqlite'
+
+const readCollaborativeRefinements = (db: Db) => collaborationReads(db).collaborativeRefinements()
 
 // Mock exception: importing main constructs its own coordinator. Substitute only
 // the client constructor so the real triage path runs without a model call.
@@ -301,13 +303,13 @@ it('publishes the verified update in the originating workspace and counts the th
       row: { status: 'started' },
     },
   ])
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
   expect(replies.at(-1)?.text).toContain('https://github.com/o/r/issues/7')
   expect(replies.at(-1)?.text).toContain('ready for review')
   expect(db.prepare('SELECT verified FROM manifests WHERE run_id = ?').pluck().get('job-1')).toBe(1)
   expect(JSON.stringify(sessions)).not.toContain('write-only-fixture')
   await say('run refine: #8', 'E3', 'U2')
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
 })
 
 it('rejects stale, uncertain and unrelated tracker evidence for the same thread', async () => {
@@ -320,7 +322,7 @@ it('rejects stale, uncertain and unrelated tracker evidence for the same thread'
   wrongIssue = true
   await say('run refine: #9', 'E4', 'U2')
   expect(patches).toHaveLength(3)
-  expect(readCollaborativeRefinements(db)).toBe(0)
+  expect(await readCollaborativeRefinements(db)).toBe(0)
   expect(
     replies
       .slice(1)
@@ -456,7 +458,7 @@ it('credits only the originating run when identical refinements overlap across t
   await slow
   expect(patches).toHaveLength(1)
   expect(db.prepare('SELECT run_id FROM operation_keys').pluck().all()).toEqual(['job-2'])
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
   expect(replies.filter(r => r.text.includes('github.com')).map(r => r.threadTs)).toEqual([other])
 })
 
@@ -470,7 +472,7 @@ it('issues a receipt for a retry only after a definite rejection', async () => {
   expect(db.prepare('SELECT run_id, status FROM operation_keys').all()).toEqual([
     { run_id: 'job-2', status: 'done' },
   ])
-  expect(readCollaborativeRefinements(db)).toBe(1)
+  expect(await readCollaborativeRefinements(db)).toBe(1)
 })
 
 it('includes repository preparation in the skill ready sample; triaged runs only pin HEAD', async () => {

@@ -67,7 +67,7 @@ export interface SkillRunInvocation {
   readonly manifestPath?: string
   readonly input: string
   /** Claim the current argument at handoff. False withdraws the invocation. */
-  readonly consumeInput?: () => string | false
+  readonly consumeInput?: () => Promise<string | false>
   readonly grants: SkillGrants
 }
 
@@ -112,7 +112,7 @@ export interface SkillCommandContext extends RunContext {
   readonly repo: string
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
   readonly registered?: boolean
-  readonly consumeInput?: () => string | false
+  readonly consumeInput?: () => Promise<string | false>
 }
 
 export interface SkillMetrics {
@@ -174,19 +174,19 @@ interface SkillAdmissionDeps extends SkillRunner {
   readonly allowlist?: Pick<AllowlistStore, 'isAllowed'>
 }
 
-function stillAllowed(deps: SkillAdmissionDeps, job: SkillJob): boolean {
+async function stillAllowed(deps: SkillAdmissionDeps, job: SkillJob): Promise<boolean> {
   if (!deps.allowlist) return true
   try {
-    return !!job.userId && authorize(deps.allowlist, job.channelId, job.userId)
+    return !!job.userId && (await authorize(deps.allowlist, job.channelId, job.userId))
   } catch {
     return false
   }
 }
 
-function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): string | undefined {
+async function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): Promise<string | undefined> {
   const { channels } = deps
   const skills = typeof deps.skills === 'function' ? deps.skills(job.channelId) : deps.skills
-  if (!stillAllowed(deps, job)) return presentUnauthorized()
+  if (!(await stillAllowed(deps, job))) return presentUnauthorized()
   const skill = resolveRun(skills.runnable, job.skill)
   if (!skill || !channels.some(c => c.channelId === job.channelId && c.repo === job.repo)) {
     return presentSkillUnavailable(job.skill)
@@ -246,8 +246,8 @@ export async function startSkillAdmission(
       })
       liveRuns.delete(job.ref)
     },
-    recordRefusal: ({ ref, payload }, atCapacity) => {
-      const text = atCapacity ? presentAtCapacity() : queuedRefusal(deps, payload)
+    recordRefusal: async ({ ref, payload }, atCapacity) => {
+      const text = atCapacity ? presentAtCapacity() : await queuedRefusal(deps, payload)
       if (!text) return
       const { channelId, threadTs } = payload
       return {
@@ -516,11 +516,14 @@ export async function postStatus(
 ): Promise<void> {
   const mentions = Math.max(
     0,
-    deps.inputs.pendingCount(ctx.channelId, ctx.threadTs) - (ctx.registered ? 1 : 0),
+    (await deps.inputs.pendingCount(ctx.channelId, ctx.threadTs)) - (ctx.registered ? 1 : 0),
   )
   const job = ctx.jobs?.get(ctx.threadTs)
   const queued =
-    ctx.pending?.countPending(queueKey(ctx.channelId, ctx.threadTs), previousQueueId(job)) ?? 0
+    (await ctx.pending?.countPending(
+      queueKey(ctx.channelId, ctx.threadTs),
+      previousQueueId(job),
+    )) ?? 0
   const connectors = connectorViews(deps)
   await post(
     deps,

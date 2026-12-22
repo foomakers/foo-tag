@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { boundChannel, makeTestConfig } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
-import { createLogger } from '@learnn/shared'
 import {
+  openTestDb,
   runAllowlistMigration,
   SqliteAllowlistStore,
   SqliteInputStore,
-} from '@learnn/collaboration'
+} from '@learnn/storage-sqlite'
+import { createLogger } from '@learnn/shared'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import {
@@ -22,7 +22,7 @@ async function wire() {
   const config = makeTestConfig({ commandAllowlist: ['U_HUMAN'] })
   runAllowlistMigration(db)
   const allowlist = new SqliteAllowlistStore(db)
-  allowlist.add(boundChannel(config).channelId, 'U_HUMAN', 'allowlist')
+  await allowlist.add(boundChannel(config).channelId, 'U_HUMAN', 'allowlist')
   const executor = new FakeSkillExecutor()
   const deps = {
     config,

@@ -5,9 +5,8 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import {
-  SqliteInputStore,
   presentStopConfirmed,
   presentResumeConfirmed,
   presentResumeStillBlocked,

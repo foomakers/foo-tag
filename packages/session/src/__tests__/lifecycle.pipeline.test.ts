@@ -4,10 +4,9 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
 import {
-  SqliteInputStore,
   presentAlreadyClosed,
   presentCloseNeedsStop,
   presentNotClosed,

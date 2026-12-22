@@ -5,8 +5,7 @@ import {
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
 import { createLogger, plainText, untrusted } from '@learnn/shared'
-import { openTestDb } from '@learnn/storage-sqlite'
-import { SqliteInputStore } from '@learnn/collaboration'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'

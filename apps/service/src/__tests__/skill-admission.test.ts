@@ -1,9 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { ConnectorStateStore } from '@learnn/connectors'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { makeTestConfig, boundChannel, makeChannelMessage } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { handleMention, handleSkillCommand, type SkillJob } from '@learnn/session'
 import {
   FakeSkillExecutor,

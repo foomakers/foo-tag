@@ -1,13 +1,13 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { testAdmission } from '@learnn/session/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
-import { createLogger } from '@learnn/shared'
 import {
+  openTestDb,
   SqliteInputStore,
   SqliteAllowlistStore,
   runAllowlistMigration,
-} from '@learnn/collaboration'
+} from '@learnn/storage-sqlite'
+import { createLogger } from '@learnn/shared'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
   createSlackApp,
@@ -33,7 +33,7 @@ describe('mention→reply flow contract', () => {
     const config = makeTestConfig({ commandAllowlist: ['U1', 'U_HUMAN'] })
     runAllowlistMigration(db)
     const allowlist = new SqliteAllowlistStore(db)
-    allowlist.add(boundChannel(config).channelId, 'U_HUMAN', 'allowlist')
+    await allowlist.add(boundChannel(config).channelId, 'U_HUMAN', 'allowlist')
     const inputs = new SqliteInputStore(db)
     const publisher = new FakeSlackPublisher()
     const anthropic = scriptCoordinator({
@@ -85,7 +85,7 @@ describe('mention→reply flow contract', () => {
   it('posts exactly one reply for a mention', async () => {
     const { deliver, publisher, inputs } = await wire()
     await deliver(makeMentionEvent({ ts: '10.1' }))
-    expect(inputs.count()).toBe(1)
+    expect(await inputs.count()).toBe(1)
     expect(publisher.replies).toEqual([
       { channelId: 'C_LEARNN_TAG', threadTs: '10.1', text: 'the answer' },
     ])
@@ -110,9 +110,9 @@ describe('mention→reply flow contract', () => {
     async grant => {
       const { deliver, allowlist, executor, inputs, publisher, anthropic } = await wire()
       const event = makeMentionEvent({ userId: 'U1', text: '<@U_BOT> run refine: #21' })
-      allowlist.add(event.channelId, event.userId, grant)
+      await allowlist.add(event.channelId, event.userId, grant)
       await deliver(event)
-      expect(inputs.count()).toBe(1)
+      expect(await inputs.count()).toBe(1)
       expect(executor.invocations).toMatchObject([{ skill: 'refine', input: '#21' }])
       expect(publisher.replies).toMatchObject([{ text: 'ran refine with: #21' }])
       expect(anthropic.prompts).toEqual([])
@@ -131,7 +131,7 @@ describe('mention→reply flow contract', () => {
     'refuses "%s" before registration or external work for a user allowed elsewhere',
     async prompt => {
       const { deliver, allowlist, inputs, publisher, anthropic, backlog, executor } = await wire()
-      allowlist.add('C_OTHER', 'U2', 'admin')
+      await allowlist.add('C_OTHER', 'U2', 'admin')
       const event = makeMentionEvent({
         userId: 'U2',
         threadTs: '10.1',
@@ -139,7 +139,7 @@ describe('mention→reply flow contract', () => {
         hasAttachments: prompt === 'help',
       })
       await deliver(event)
-      expect(inputs.count()).toBe(0)
+      expect(await inputs.count()).toBe(0)
       expect(publisher.replies).toEqual([
         { channelId: event.channelId, threadTs: '10.1', text: refusal },
       ])
@@ -153,19 +153,19 @@ describe('mention→reply flow contract', () => {
   it('refuses once on an empty channel even when a grant arrives before a Slack retry', async () => {
     const { deliver, allowlist, publisher, inputs, anthropic } = await wire()
     const event = makeMentionEvent()
-    allowlist.remove(event.channelId, event.userId, 'allowlist')
+    await allowlist.remove(event.channelId, event.userId, 'allowlist')
     await deliver(event)
     await deliver(event)
-    allowlist.add(event.channelId, event.userId, 'allowlist')
+    await allowlist.add(event.channelId, event.userId, 'allowlist')
     await deliver(event)
     expect(publisher.replies).toEqual([
       { channelId: event.channelId, threadTs: event.ts, text: refusal },
     ])
-    expect(inputs.count()).toBe(0)
+    expect(await inputs.count()).toBe(0)
     expect(anthropic.prompts).toEqual([])
     await deliver({ ...event, eventId: 'Ev2', ts: '1700000000.000200' })
     expect(publisher.replies[1]?.text).toBe('the answer')
-    expect(inputs.count()).toBe(1)
+    expect(await inputs.count()).toBe(1)
   })
 
   it('retries only the unsent refusal after a grant, even on concurrent redelivery', async () => {
@@ -181,7 +181,7 @@ describe('mention→reply flow contract', () => {
       throw unsent
     }
     await expect(deliver(event)).rejects.toThrow('before send')
-    allowlist.add(event.channelId, event.userId, 'allowlist')
+    await allowlist.add(event.channelId, event.userId, 'allowlist')
     await expect(deliver(event)).rejects.toThrow('before send')
     publisher.publishInThread = publish
     const retry = { ...event, threadTs: '20.2' }
@@ -190,7 +190,7 @@ describe('mention→reply flow contract', () => {
     expect(publisher.replies).toEqual([
       { channelId: event.channelId, threadTs: '10.1', text: refusal },
     ])
-    expect(inputs.count()).toBe(0)
+    expect(await inputs.count()).toBe(0)
     expect(executor.invocations).toEqual([])
   })
 
@@ -206,7 +206,7 @@ describe('mention→reply flow contract', () => {
     publisher.publishInThread = publish
     await deliver(event)
     expect(publisher.replies).toHaveLength(1)
-    expect(inputs.count()).toBe(0)
+    expect(await inputs.count()).toBe(0)
   })
 
   describe('refusal delivery through Bolt', () => {
@@ -293,7 +293,7 @@ describe('mention→reply flow contract', () => {
       const failed = expect(deliver(event)).rejects.toThrow()
       await vi.runAllTimersAsync()
       await failed
-      allowlist.add(event.channelId, event.userId, 'allowlist')
+      await allowlist.add(event.channelId, event.userId, 'allowlist')
       recovered = true
       const retry = { ...event, threadTs: '20.2' }
       const deliveries = Promise.all([deliver(retry), deliver(retry)])
@@ -309,7 +309,7 @@ describe('mention→reply flow contract', () => {
       expect(rejected).toBe(rejection === 'HTTP 429' ? 2 : 1)
       expect(accepted[0]?.get('thread_ts')).toBe('10.1')
       expect(accepted[0]?.get('text')).toEqual(refusal)
-      expect(inputs.count()).toBe(0)
+      expect(await inputs.count()).toBe(0)
       expect(executor.invocations).toEqual([])
     })
 
@@ -332,7 +332,7 @@ describe('mention→reply flow contract', () => {
         })
         const first = Promise.allSettled([deliver(event)])
         await vi.advanceTimersByTimeAsync(1000)
-        allowlist.add(event.channelId, event.userId, 'allowlist')
+        await allowlist.add(event.channelId, event.userId, 'allowlist')
         const retry = duplicate ? deliver({ ...event, threadTs: '20.2' }) : undefined
         await vi.advanceTimersByTimeAsync(999)
         expect(attempts).toBe(1)
@@ -342,7 +342,7 @@ describe('mention→reply flow contract', () => {
         expect(accepted[0]?.get('thread_ts')).toBe('10.1')
         expect(accepted[0]?.get('text')).toEqual(refusal)
         expect(await first).toMatchObject([{ status: 'fulfilled' }])
-        expect(inputs.count()).toBe(0)
+        expect(await inputs.count()).toBe(0)
         expect(executor.invocations).toEqual([])
       },
     )
@@ -389,7 +389,7 @@ describe('mention→reply flow contract', () => {
         await expect(deliver(event)).rejects.toThrow()
         await Promise.all([deliver(event), deliver(event)])
         expect(attempts).toBe(1)
-        expect(inputs.count()).toBe(0)
+        expect(await inputs.count()).toBe(0)
         expect(executor.invocations).toEqual([])
       },
     )
@@ -409,12 +409,12 @@ describe('mention→reply flow contract', () => {
       const failed = expect(deliver(event)).rejects.toThrow()
       await vi.runAllTimersAsync()
       await failed
-      allowlist.add(event.channelId, event.userId, 'allowlist')
+      await allowlist.add(event.channelId, event.userId, 'allowlist')
       await deliver(event)
       await deliver(event)
       expect.soft(accepted).toEqual([refusal])
       expect(attempts).toBe(1)
-      expect(inputs.count()).toBe(0)
+      expect(await inputs.count()).toBe(0)
       expect(executor.invocations).toEqual([])
     })
   })
@@ -423,7 +423,7 @@ describe('mention→reply flow contract', () => {
     const { deliver, allowlist, inputs, publisher, executor } = await wire()
     const event = makeMentionEvent({ ts: '10.1' })
     await deliver(event)
-    allowlist.remove(event.channelId, event.userId, 'allowlist')
+    await allowlist.remove(event.channelId, event.userId, 'allowlist')
     await deliver(event)
     await deliver({
       ...event,
@@ -437,8 +437,8 @@ describe('mention→reply flow contract', () => {
       { threadTs: event.ts, text: refusal },
     ])
     expect(executor.invocations).toEqual([])
-    expect(inputs.readConversation({ ...event, threadTs: event.ts, limit: 10 })).toMatchObject([
-      { eventId: event.eventId, authorId: event.userId },
-    ])
+    expect(
+      await inputs.readConversation({ ...event, threadTs: event.ts, limit: 10 }),
+    ).toMatchObject([{ eventId: event.eventId, authorId: event.userId }])
   })
 })

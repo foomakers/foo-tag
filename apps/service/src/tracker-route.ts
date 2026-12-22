@@ -1,6 +1,5 @@
 import { ChannelTrackerStore, parseDeclaredTracker } from '@learnn/connectors'
 import {
-  SqliteQuestions,
   openTrackerQuestion,
   raiseTrackerQuestion,
   trackerAnswer,
@@ -8,8 +7,8 @@ import {
   type Question,
 } from '@learnn/collaboration'
 import { resolveTracker, routeRefinement, type RefinementRoute } from '@learnn/session'
-import { type QuestionPublisher } from '@learnn/shared'
-import { type Db } from '@learnn/storage-sqlite'
+import { type QuestionPublisher, type QuestionStore } from '@learnn/shared'
+import { SqliteQuestions, type Db } from '@learnn/storage-sqlite'
 
 const TTL_MS = 24 * 60 * 60 * 1000
 
@@ -41,7 +40,7 @@ function heldWrites() {
 
 /** Post the question; a failed post closes it, so the thread is not blocked by a question nobody can see. */
 function postTrackerQuestion(
-  questions: SqliteQuestions,
+  questions: QuestionStore,
   publisher: QuestionPublisher,
   q: Question,
 ): Promise<void> {
@@ -55,8 +54,8 @@ function postTrackerQuestion(
     })
     .then(
       ts => questions.setMessageTs(q.id, ts),
-      e => {
-        questions.close(q.id)
+      async e => {
+        await questions.close(q.id)
         throw e
       },
     )
@@ -82,9 +81,11 @@ export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
             ...(thread.userId && { requesterId: thread.userId }),
             expiresAt: Date.now() + TTL_MS,
           }
-          if (openTrackerQuestion(questions, ask)) return // already waiting for an answer
-          const q = raiseTrackerQuestion(questions, ask)
-          posted = postTrackerQuestion(questions, publisher(), q)
+          posted = (async () => {
+            if (await openTrackerQuestion(questions, ask)) return // already waiting for an answer
+            const q = await raiseTrackerQuestion(questions, ask)
+            await postTrackerQuestion(questions, publisher(), q)
+          })()
         },
       },
       { teamId: thread.teamId, channelId: thread.channelId, repoRoot: '' },
@@ -93,9 +94,9 @@ export function trackerRouting(db: Db, publisher: () => QuestionPublisher) {
     return routeRefinement(resolution)
   }
   /** A closed tracker question persists the channel's answer; other questions are not ours. */
-  const answered = (q: Question): boolean => {
+  const answered = async (q: Question): Promise<boolean> => {
     if (q.action !== TRACKER_ACTION) return false
-    const a = trackerAnswer(questions, q, { ...q, requesterId: q.allowedAnswerers[0] ?? '' })
+    const a = await trackerAnswer(questions, q, { ...q, requesterId: q.allowedAnswerers[0] ?? '' })
     if (a.kind === 'chosen') {
       store.set(q.teamId, q.channelId, a.tracker)
       // Terminal: a failed late write (and its fallback post) must not become an unhandled rejection.

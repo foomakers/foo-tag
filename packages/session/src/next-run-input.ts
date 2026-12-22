@@ -14,13 +14,21 @@ export class ThreadRuns implements ActiveRuns {
     return this.active.get(JSON.stringify([teamId, channelId, threadTs]))
   }
 
-  run(
+  async run(
     event: ChannelMessage & { inputId: number; botUserId?: string },
     deliver: (e: ChannelMessage) => Promise<void>,
   ): Promise<void> {
     const jobId = JSON.stringify([event.teamId, event.channelId, event.eventId])
-    // Older queued replies precede the mention that restarted the conversation.
-    this.pending.append(jobId, event.text, { inputId: event.inputId }, event.botUserId)
+    const key = JSON.stringify([event.teamId, event.channelId, replyThreadTs(event)])
+    // Claim the thread before the append yields, so a concurrent reply queues behind it.
+    this.active.set(key, jobId)
+    try {
+      // Older queued replies precede the mention that restarted the conversation.
+      await this.pending.append(jobId, event.text, { inputId: event.inputId }, event.botUserId)
+    } catch (error) {
+      this.active.delete(key)
+      throw error
+    }
     return this.drain(event, jobId, deliver)
   }
 
@@ -37,7 +45,7 @@ export class ThreadRuns implements ActiveRuns {
     const failures: unknown[] = []
     try {
       for (;;) {
-        const input = this.pending.takeNext(conversation)
+        const input = await this.pending.takeNext(conversation)
         if (!input) break
         try {
           await deliver({
@@ -51,7 +59,7 @@ export class ThreadRuns implements ActiveRuns {
         } catch (error) {
           failures.push(error)
           // Keep FIFO on startup failure. After dispatch, a failed post cannot block replies.
-          if (this.pending.release(input)) break
+          if (await this.pending.release(input)) break
         }
       }
     } finally {
@@ -76,27 +84,34 @@ interface RunInput {
   id?: number
   text: string
   /** The provider may already hold it: never send it again. */
-  inDoubt?(): boolean
-  begin?(): void
-  release?(): void
-  accept?(): void
-  acknowledge?(): void
+  inDoubt?(): Promise<boolean>
+  begin?(): Promise<void>
+  release?(): Promise<void>
+  accept?(): Promise<void>
+  acknowledge?(): void | Promise<void>
 }
 
-function pendingForRun({ jobs, pending, threadTs }: RunContext, channelId: string): RunInput[] {
+async function pendingForRun(
+  { jobs, pending, threadTs }: RunContext,
+  channelId: string,
+): Promise<RunInput[]> {
   if (!pending) return []
   const key = queueKey(channelId, threadTs)
   const job = jobs?.get(threadTs)
   if (!job?.legacyQueueId) return pending.forDelivery(key)
   const { legacyQueueId, ...migrated } = job
-  const rows = pending.forDelivery(key, legacyQueueId)
+  const rows = await pending.forDelivery(key, legacyQueueId)
   jobs?.set(threadTs, migrated)
   return rows
 }
 
-export function inputsForRun(ctx: RunContext, channelId: string, initial?: string): RunInput[] {
+export async function inputsForRun(
+  ctx: RunContext,
+  channelId: string,
+  initial?: string,
+): Promise<RunInput[]> {
   const { jobs, threadTs } = ctx
-  const rows = pendingForRun(ctx, channelId)
+  const rows = await pendingForRun(ctx, channelId)
   for (const text of jobs?.get(threadTs)?.queuedInputs ?? []) {
     rows.push({
       text,
@@ -114,28 +129,28 @@ export function inputsForRun(ctx: RunContext, channelId: string, initial?: strin
 // Durable rows have stable IDs. Only the head of a thread's in-memory FIFO can be sent.
 const sending = new WeakMap<object, Map<number | string, Promise<boolean>>>()
 
-function skipInDoubt(input: RunInput): boolean {
-  input.acknowledge?.()
+async function skipInDoubt(input: RunInput): Promise<boolean> {
+  await input.acknowledge?.()
   return true
 }
 /** Persist the attempt first. Only a confirmed rejection releases the row for a retry. */
 async function attempt(input: RunInput, send: () => Promise<boolean>): Promise<boolean> {
   // A failed bookkeeping write must not hide the provider's answer: an unreleased claim only
   // makes the row in-doubt, and an unrecorded acceptance is covered by the acknowledgement retry.
-  const quiet = (write?: () => void) => {
+  const quiet = async (write?: () => Promise<void>) => {
     try {
-      write?.()
+      await write?.()
     } catch {
       // Retried through the acknowledgement or resolved as in-doubt.
     }
   }
   try {
-    input.begin?.()
+    await input.begin?.()
     const sent = await send()
-    quiet(sent ? input.accept?.bind(input) : input.release?.bind(input))
+    await quiet(sent ? input.accept?.bind(input) : input.release?.bind(input))
     return sent
   } catch (error) {
-    if (!(error instanceof InputDeliveryUnknownError)) quiet(input.release?.bind(input))
+    if (!(error instanceof InputDeliveryUnknownError)) await quiet(input.release?.bind(input))
     return false
   }
 }
@@ -147,7 +162,7 @@ async function firstAttempt(
   input: RunInput,
   send: () => Promise<boolean>,
 ): Promise<boolean> {
-  if (input.inDoubt?.()) return skipInDoubt(input)
+  if (await input.inDoubt?.()) return skipInDoubt(input)
   const delivery = attempt(input, send)
   rows.set(key, delivery)
   if (await delivery) return true
@@ -172,7 +187,7 @@ export async function deliverInput(
     if (rows.get(key) !== previous) return true
   } else if (!(await firstAttempt(rows, key, input, send))) return false
   // A failed delete leaves the accepted send reserved. Retry only the acknowledgement.
-  input.acknowledge()
+  await input.acknowledge()
   rows.delete(key)
   return true
 }
@@ -182,11 +197,13 @@ export async function deliverInput(
  * through Collaboration's contract) followed by inputs that arrived idle after
  * the previous run ended — overall FIFO. Empty ⇒ the run proceeds with none.
  */
-export function composeNextRunInput(
+export async function composeNextRunInput(
   deps: { pending: Pick<PendingInputs, 'takePending'>; botUserId?: string },
   jobId: string,
   idleInputs: readonly string[] = [],
-): string[] {
-  const queued = deps.pending.takePending(jobId, text => (isModelInput(text) ? text : undefined))
+): Promise<string[]> {
+  const queued = await deps.pending.takePending(jobId, text =>
+    isModelInput(text) ? text : undefined,
+  )
   return [...queued, ...idleInputs]
 }

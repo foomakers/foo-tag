@@ -5,9 +5,8 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue } from '@learnn/connectors'
 import { CONTEXT_LIMIT, handleMention, type MentionPipelineDeps } from '../pipeline.js'
@@ -59,7 +58,7 @@ describe('handleMention pipeline', () => {
       await handleMention(deps, event)
       expect(publisher.replies).toEqual([])
       expect(anthropic.prompts).toEqual([])
-      expect(deps.inputs.register({ ...event, threadTs: event.ts }).isNew).toBe(true)
+      expect((await deps.inputs.register({ ...event, threadTs: event.ts })).isNew).toBe(true)
     },
   )
 

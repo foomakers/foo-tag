@@ -8,9 +8,9 @@ import {
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
 import { createLogger, mention } from '@learnn/shared'
-import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
+import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { SqliteInputStore, renderMemoryProposal } from '@learnn/collaboration'
+import { renderMemoryProposal } from '@learnn/collaboration'
 import {
   MemoryProposals,
   ManagedAgentsSandboxProvider,
@@ -957,7 +957,21 @@ async function runSkill(publicationError: boolean) {
     ...ids,
     apiKey: 'service-secret',
     baseUrl: origin,
-    fetch: transport.fetch,
+    // The fake agent answers as soon as its stream opens; let the startup input have its turn first.
+    fetch: async (url, init) => {
+      const response = await transport.fetch(url, init)
+      if (init?.method !== 'GET' || !url.endsWith('/stream') || !response.body) return response
+      const frames = response.body
+      const afterInput = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (let i = 0; i < 100 && !transport.accepted.includes('input'); i++)
+            await new Promise(resolve => setImmediate(resolve))
+          for await (const chunk of frames) controller.enqueue(chunk)
+          controller.close()
+        },
+      })
+      return new Response(afterInput, { headers: response.headers })
+    },
   })
   const skills = await loadSkills(checkout)
   const executor = new SandboxSkillExecutor(

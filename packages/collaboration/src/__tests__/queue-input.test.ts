@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { SqlitePendingInputs } from '../pending-input.js'
 import { ingestThreadMessage, type IngestDeps, type ThreadMessage } from '../queue-input.js'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqlitePendingInputs } from '@learnn/storage-sqlite'
 
 const msg: ThreadMessage = { channelId: 'C1', threadTs: '1.1', userId: 'U1', text: 'also do X' }
 
@@ -24,7 +23,7 @@ describe('ingestThreadMessage', () => {
   it('AC-1: queues during an active run and does not deliver it', async () => {
     const { deps, pending } = setup()
     expect(await ingestThreadMessage(deps, msg)).toBe('queued')
-    expect(pending.listPending('J1')).toEqual(['also do X'])
+    expect(await pending.listPending('J1')).toEqual(['also do X'])
   })
 
   it('AC-2: tells the user it is queued for the next run', async () => {
@@ -38,14 +37,14 @@ describe('ingestThreadMessage', () => {
   it('AC-4: idle path is direct — nothing queued, no notice', async () => {
     const { deps, pending, notices } = setup({ runs: { activeJobId: () => undefined } })
     expect(await ingestThreadMessage(deps, msg)).toBe('direct')
-    expect(pending.listPending('J1')).toEqual([])
+    expect(await pending.listPending('J1')).toEqual([])
     expect(notices).toEqual([])
   })
 
   it('AC-5: a // note is not queued as input', async () => {
     const { deps, pending, notices } = setup()
     expect(await ingestThreadMessage(deps, { ...msg, text: '// fyi' })).toBe('ignored')
-    expect(pending.listPending('J1')).toEqual([])
+    expect(await pending.listPending('J1')).toEqual([])
     expect(notices).toEqual([])
   })
 
@@ -54,21 +53,21 @@ describe('ingestThreadMessage', () => {
     async text => {
       const { deps, pending } = setup()
       expect(await ingestThreadMessage(deps, { ...msg, text })).toBe('ignored')
-      expect(pending.listPending('J1')).toEqual([])
+      expect(await pending.listPending('J1')).toEqual([])
     },
   )
 
   it('unauthorized users never queue', async () => {
     const { deps, pending, notices } = setup({ isAuthorized: () => false })
     expect(await ingestThreadMessage(deps, msg)).toBe('ignored')
-    expect(pending.listPending('J1')).toEqual([])
+    expect(await pending.listPending('J1')).toEqual([])
     expect(notices).toEqual([])
   })
 
   it('multiple messages in one run keep their order', async () => {
     const { deps, pending } = setup()
     for (const t of ['one', 'two', 'three']) await ingestThreadMessage(deps, { ...msg, text: t })
-    expect(pending.listPending('J1')).toEqual(['one', 'two', 'three'])
+    expect(await pending.listPending('J1')).toEqual(['one', 'two', 'three'])
   })
 
   it('queues under the job of the thread, not another job', async () => {
@@ -76,7 +75,7 @@ describe('ingestThreadMessage', () => {
       runs: { activeJobId: (_c, t) => (t === '1.1' ? 'J1' : 'J2') },
     })
     await ingestThreadMessage(deps, { ...msg, threadTs: '9.9' })
-    expect(pending.listPending('J2')).toEqual(['also do X'])
-    expect(pending.listPending('J1')).toEqual([])
+    expect(await pending.listPending('J2')).toEqual(['also do X'])
+    expect(await pending.listPending('J1')).toEqual([])
   })
 })

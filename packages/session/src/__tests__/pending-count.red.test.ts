@@ -5,9 +5,9 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { openTestDb } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
-import { presentError, SqliteInputStore } from '@learnn/collaboration'
+import { presentError } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { scriptCoordinator, FakeAnthropicClient, FakeSkillExecutor } from '../test-utils/index.js'
@@ -110,7 +110,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
     const pending = () => deps.inputs.pendingCount(event.channelId, T)
     const settled = Promise.allSettled([done])
     await new Promise(resolve => setImmediate(resolve))
-    expect(pending()).toBe(1)
+    expect(await pending()).toBe(1)
     sent.resolve()
     await settled
     await handleMention(deps, event)
@@ -118,7 +118,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
       { channelId: event.channelId, threadTs: T, text: presentError('tagbot') },
     ])
     expect(executor.invocations).toHaveLength(1)
-    expect(pending()).toBe(0)
+    expect(await pending()).toBe(0)
     await expect(done).resolves.toBeUndefined()
   })
 
@@ -149,7 +149,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
   it('r2-g3-i1: answered mention + a still-unhandled input counts only the unhandled one', async () => {
     const { deps, publisher } = await setup('answerable')
     await handleMention(deps, mention('E1', 'what does this repo do?'))
-    deps.inputs.register({
+    await deps.inputs.register({
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       eventId: 'EvUnhandled',
@@ -162,7 +162,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
 
   it('r2-g3-c1: a registered-but-unhandled input is still reported pending', async () => {
     const { deps, publisher } = await setup('answerable')
-    deps.inputs.register({
+    await deps.inputs.register({
       teamId: 'T1',
       channelId: 'C_LEARNN_TAG',
       eventId: 'EvUnhandled',

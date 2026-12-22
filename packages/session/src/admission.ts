@@ -65,7 +65,7 @@ export interface AdmissionDeps<P> {
   readonly recordRefusal?: (
     job: { ref: string; payload: P },
     atCapacity: boolean,
-  ) => Refusal | undefined
+  ) => Promise<Refusal | undefined>
   readonly logger?: Logger
   readonly cap?: number
 }
@@ -192,7 +192,7 @@ export class Admission<P> {
     if (launched) {
       done = this.launch(job, tracker.begin('skill'), claim)
     } else {
-      const refused = this.refuse(job, committed)
+      const refused = await this.refuse(job, committed)
       refusal = refused.refusal
       done = refused.done
     }
@@ -228,7 +228,7 @@ export class Admission<P> {
       async deferStart() {
         state.deferred = true
         if (!(await committed)) return false
-        const refused = recordRefusal?.(job, false)
+        const refused = await recordRefusal?.(job, false)
         const outcome = await store.markOpening(seq, refused?.row)
         if (outcome === 'refused') refused?.notify()
         return outcome === 'opened'
@@ -270,11 +270,11 @@ export class Admission<P> {
     )
   }
 
-  private refuse(
+  private async refuse(
     job: { ref: string; payload: P },
     committed: Promise<boolean>,
-  ): { done: Promise<void>; refusal: RefusalRow | undefined } {
-    const refused = this.deps.recordRefusal?.(job, true)
+  ): Promise<{ done: Promise<void>; refusal: RefusalRow | undefined }> {
+    const refused = await this.deps.recordRefusal?.(job, true)
     const done = committed.then(ok => {
       if (!ok) return
       if (refused) return refused.notify()

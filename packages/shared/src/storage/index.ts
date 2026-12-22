@@ -1,8 +1,10 @@
+import type { CollaborationStore } from './collaboration.js'
 import type { IntegrityStore } from './integrity.js'
 import type { SessionStore } from './session.js'
 
 export * from './integrity.js'
 export * from './session.js'
+export * from './collaboration.js'
 export * from './budget-arithmetic.js'
 
 /**
@@ -41,6 +43,7 @@ export type WriteOutcome<T = void> =
 export interface StoragePorts {
   readonly integrity: IntegrityStore
   readonly session: SessionStore
+  readonly collaboration: CollaborationStore
 }
 
 /** A live adapter instance: its ports and a way to release it. */

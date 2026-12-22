@@ -326,7 +326,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
         presentUnauthorizedCommand(),
         inputs.map(input => `echo: ${input}`).join(''),
       ])
-      expect(deps.pending?.listPending('C_LEARNN_TAG:700.1')).toEqual([])
+      expect(await deps.pending?.listPending('C_LEARNN_TAG:700.1')).toEqual([])
     },
   )
 
@@ -368,7 +368,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       const third = dispatch(say('run refine: next', 'Ev-third'))
       await vi.waitFor(() => expect(sdk.opened).toHaveLength(3))
       const fresh = jobs.get('700.1')!.jobId!
-      const beforeAck = deps.pending!.listPending('C_LEARNN_TAG:700.1')
+      const beforeAck = await deps.pending!.listPending('C_LEARNN_TAG:700.1')
       release.resolve()
       await second
       await vi.waitFor(() => expect(accepted.at(-1)).toEqual([fresh, 'next']))
@@ -381,7 +381,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
         [fresh, 'next'],
       ])
       expect(beforeAck).toEqual(['one', 'two'])
-      expect(deps.pending!.listPending('C_LEARNN_TAG:700.1')).toEqual([])
+      expect(await deps.pending!.listPending('C_LEARNN_TAG:700.1')).toEqual([])
     },
   )
 
@@ -408,8 +408,8 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       await expect(request).resolves.toBeUndefined()
       expect(h.replies.filter(text => /try again|retry/i.test(text))).toHaveLength(1)
       expect(h.replies.join(' ')).not.toContain('private upstream details')
-      expect(deps.inputs.pendingCount(event.channelId, '700.1')).toBe(0)
-      expect(deps.inputs.recoverLeased()).toBe(0)
+      expect(await deps.inputs.pendingCount(event.channelId, '700.1')).toBe(0)
+      expect(await deps.inputs.recoverLeased()).toBe(0)
       expect(sdk.opened).toEqual([])
 
       sdk.openSession = open
@@ -439,8 +439,8 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     await first
     await dispatch(say('status', 'Ev-status'))
     expect(h.replies.at(-1)).toContain('Pending inputs: 2')
-    deps.inputs.register({ ...say('pending', 'Ev-pending'), threadTs: '700.1' })
-    deps.pending!.append('C_LEARNN_TAG:another', 'unrelated')
+    await deps.inputs.register({ ...say('pending', 'Ev-pending'), threadTs: '700.1' })
+    await deps.pending!.append('C_LEARNN_TAG:another', 'unrelated')
     await dispatch(say('status', 'Ev-again'))
     expect(h.replies.at(-1)).toContain('Pending inputs: 3')
 

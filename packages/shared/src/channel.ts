@@ -143,8 +143,8 @@ export interface ResultPublisher {
 export type AckFn = () => Promise<void>
 
 export interface AnswerHandler<Outcome> {
-  /** Synchronous and durable: runs before the ack. */
-  resolve(answer: ChannelAnswer): Outcome
+  /** Durable: settles before the ack. */
+  resolve(answer: ChannelAnswer): Promise<Outcome>
   /** Visible effects (message update, ephemeral refusal) after the ack. */
   respond(answer: ChannelAnswer, outcome: Outcome): Promise<void>
 }

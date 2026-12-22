@@ -2,13 +2,18 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { runAllowlistMigration, SqliteAllowlistStore } from '@learnn/collaboration'
 import { GitHubWriteConnector } from '@learnn/connectors'
 import { FakeGitHubWriteApi } from '@learnn/connectors/test-utils'
 import { getOperation, listAudit, markInFlight, recordPlanned, settle } from '@learnn/integrity'
 import { run } from '../index.js'
 import type { Fetch } from '../probes.js'
-import { openDb, runIntegrityMigrations, integrityStore } from '@learnn/storage-sqlite'
+import {
+  openDb,
+  runIntegrityMigrations,
+  integrityStore,
+  runAllowlistMigration,
+  SqliteAllowlistStore,
+} from '@learnn/storage-sqlite'
 
 const bot = { ok: true, team_id: 'T1', user_id: 'U9', bot_id: 'B9' }
 const slack =
@@ -33,7 +38,7 @@ async function setup(operatorId: string) {
   })
   runAllowlistMigration(db)
   runIntegrityMigrations(db)
-  new SqliteAllowlistStore(db).add('C1', 'U1', 'admin')
+  await new SqliteAllowlistStore(db).add('C1', 'U1', 'admin')
   const id = await recordPlanned(integrityStore(db), {
     runId: 'r',
     type: 'issue.create',

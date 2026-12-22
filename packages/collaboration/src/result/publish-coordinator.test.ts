@@ -2,11 +2,16 @@ import { describe, it, expect } from 'vitest'
 import { checkOutFiles, type OutFile } from '@learnn/execution'
 import { saveRun } from '@learnn/integrity'
 import { FakeResultPublisher } from '@learnn/shared/test-utils'
-import { runIntegrityMigrations, openTestDb, integrityStore } from '@learnn/storage-sqlite'
+import {
+  runIntegrityMigrations,
+  openTestDb,
+  integrityStore,
+  SqlitePublishLedger,
+  runPublishLedgerMigration,
+} from '@learnn/storage-sqlite'
 import { renderFinalResult } from './render.js'
 import { buildFinalResult } from './result-builder.js'
 import { publishFinalResult, type PublishInput, type ResultSaver } from './publish-coordinator.js'
-import { SqlitePublishLedger, runPublishLedgerMigration } from './publish-ledger.js'
 import { type ResultMessage, type ResultPublisher } from '@learnn/shared'
 
 const result = buildFinalResult({
@@ -135,7 +140,7 @@ describe('publishFinalResult — failure injection (AC-4)', () => {
     expect(publisher.published).toHaveLength(1)
     expect(publisher.published[0]?.text).toContain('disk full')
     expect(publisher.published[0]?.files).toEqual([])
-    expect(ledger.has('run-1')).toBe(false)
+    expect(await ledger.has('run-1')).toBe(false)
   })
 
   it('a failed upload claims no "done" and is not marked published', async () => {
@@ -151,7 +156,7 @@ describe('publishFinalResult — failure injection (AC-4)', () => {
 
     expect(outcome).toEqual({ status: 'publish-failed', reason: 'slack 503' })
     expect(publisher.published[0]?.text).toContain('slack 503')
-    expect(ledger.has('run-1')).toBe(false)
+    expect(await ledger.has('run-1')).toBe(false)
   })
 })
 

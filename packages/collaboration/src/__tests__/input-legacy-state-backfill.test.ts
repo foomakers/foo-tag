@@ -1,6 +1,6 @@
+import { SqliteInputStore } from '@learnn/storage-sqlite'
 import { describe, it, expect } from 'vitest'
 import Database from 'better-sqlite3'
-import { SqliteInputStore } from '../input.js'
 
 const conv = { teamId: 'T1', channelId: 'C', threadTs: '1.1' }
 const key = (eventId: string) => ({ teamId: 'T1', channelId: 'C', eventId })
@@ -28,28 +28,28 @@ function processedDb(): Database.Database {
 }
 
 describe('SqliteInputStore legacy state backfill (T-1 / AC-3 exactly-once)', () => {
-  it('r1-g2-w1: processed=1 rows are not leasable after the state column is added', () => {
+  it('r1-g2-w1: processed=1 rows are not leasable after the state column is added', async () => {
     const db = processedDb()
     const store = new SqliteInputStore(db)
-    expect(store.lease(key('E1'))).toBe(false)
-    expect(store.leaseConversation(conv).map(i => i.eventId)).toEqual(['E2'])
+    expect(await store.lease(key('E1'))).toBe(false)
+    expect((await store.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E2'])
     db.close()
   })
 
-  it('r1-g2-w2: a legacy table with only processed=1 rows leases nothing', () => {
+  it('r1-g2-w2: a legacy table with only processed=1 rows leases nothing', async () => {
     const db = processedDb()
     db.exec("DELETE FROM inputs WHERE event_id = 'E2'")
     const store = new SqliteInputStore(db)
-    expect(store.leaseConversation(conv)).toEqual([])
-    expect(store.lease(key('E1'))).toBe(false)
+    expect(await store.leaseConversation(conv)).toEqual([])
+    expect(await store.lease(key('E1'))).toBe(false)
     db.close()
   })
 
-  it('r1-g2-c1: a processed=0 legacy row stays pending and leasable once', () => {
+  it('r1-g2-c1: a processed=0 legacy row stays pending and leasable once', async () => {
     const db = processedDb()
     const store = new SqliteInputStore(db)
-    expect(store.lease(key('E2'))).toBe(true)
-    expect(store.lease(key('E2'))).toBe(false)
+    expect(await store.lease(key('E2'))).toBe(true)
+    expect(await store.lease(key('E2'))).toBe(false)
     db.close()
   })
 })

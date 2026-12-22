@@ -391,15 +391,20 @@ function ignoredText(text: string): boolean {
 }
 
 /** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
-function withContext(deps: MentionPipelineDeps, conv: Conversation, prompt: string): string {
-  const prior = deps.inputs
-    .readConversation({
+async function withContext(
+  deps: MentionPipelineDeps,
+  conv: Conversation,
+  prompt: string,
+): Promise<string> {
+  const prior = (
+    await deps.inputs.readConversation({
       ...conv,
       beforeEventId: conv.eventId,
       limit: Number.MAX_SAFE_INTEGER,
       excludeRevoked: true,
       deliveredOnly: true,
     })
+  )
     .filter(i => sentBefore(i, conv) && isModelInput(i.text))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, i.text))
@@ -415,7 +420,7 @@ async function answerText(
 ): Promise<string | null> {
   const result = await generateReply(
     deps.anthropic,
-    withContext(deps, conv, prompt),
+    await withContext(deps, conv, prompt),
     conv.proposeMemory,
   )
   return result.ok ? result.text : null
@@ -462,12 +467,12 @@ async function routeCommand(
   deps: MentionPipelineDeps,
   ctx: SkillCommandContext,
   prompt: string,
-  claim: () => boolean,
+  claim: () => Promise<boolean>,
 ): Promise<boolean> {
   // A command without a sandbox is acted on when its reply is dispatched.
   const publisher: MentionPipelineDeps['publisher'] = {
     async publishInThread(reply) {
-      if (claim()) await deps.publisher.publishInThread(reply)
+      if (await claim()) await deps.publisher.publishInThread(reply)
     },
   }
   if (deps.commands !== undefined) {
@@ -557,7 +562,7 @@ export async function handleMention(
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (isNote(event.text)) return
   const threadTs = replyThreadTs(event)
-  if (event.retryRefusal || !allowed(deps, event)) {
+  if (event.retryRefusal || !(await allowed(deps, event))) {
     return refuseUnauthorized(deps, event, threadTs)
   }
   const prompt = event.text
@@ -582,7 +587,7 @@ async function registerMention(
   { prompt, queue, onRegistered }: Registration,
 ): Promise<void> {
   const { threadTs } = event
-  const registered = deps.inputs.register({
+  const registered = await deps.inputs.register({
     channelId: event.channelId,
     threadTs,
     teamId: event.teamId,
@@ -650,7 +655,7 @@ async function routeInput(
 ): Promise<void> {
   const { runs } = deps
   if (!runs) {
-    if (deps.inputs.lease(event)) await deliver(deps, event)
+    if (await deps.inputs.lease(event)) await deliver(deps, event)
     return
   }
   const { botUserId } = deps.config.slack
@@ -661,7 +666,7 @@ async function routeInput(
   }
   if (isDeterministicCommand(event.text)) {
     // Reserve the position before a notice or sandbox startup can yield to another reply.
-    runs.pending.append(jobId, event.text, { inputId }, botUserId)
+    await runs.pending.append(jobId, event.text, { inputId }, botUserId)
     return deliverCommand(deps, runs, event, jobId)
   }
   await ingestThreadMessage(
@@ -683,7 +688,7 @@ async function deliverCommand(
   event: ChannelMessage,
   jobId: string,
 ): Promise<void> {
-  if (!deps.inputs.lease(event)) return
+  if (!(await deps.inputs.lease(event))) return
   const { channelId, teamId } = event
   const threadTs = replyThreadTs(event)
   let announce = false
@@ -691,12 +696,12 @@ async function deliverCommand(
     await deliver(deps, event, 'command-only')
   } finally {
     // Dispatch unlinks the row. A failed or edited command keeps its original position.
-    const requeued = runs.pending.release(event)
+    const requeued = await runs.pending.release(event)
     if (!runs.activeJobId(channelId, threadTs, teamId)) {
       // The original run stopped at this lease. Resume even if the command was consumed.
       await runs.drain(event, jobId, next => deliver(deps, next))
     } else {
-      announce = requeued && runs.pending.listPending(jobId).length === 1
+      announce = requeued && (await runs.pending.listPending(jobId)).length === 1
     }
   }
   if (announce) {
@@ -705,13 +710,13 @@ async function deliverCommand(
 }
 
 async function notifyAttachments(deps: MentionPipelineDeps, event: ChannelMessage): Promise<void> {
-  const current = deps.inputs.findByMessageTs({
+  const current = await deps.inputs.findByMessageTs({
     ...event,
     threadTs: replyThreadTs(event),
     messageTs: event.ts,
   })
   if (!current || ignoredText(current.text)) return
-  if (!deps.inputs.takeAttachmentNotice(event)) return
+  if (!(await deps.inputs.takeAttachmentNotice(event))) return
   try {
     await deps.publisher.publishInThread({
       channelId: event.channelId,
@@ -719,7 +724,7 @@ async function notifyAttachments(deps: MentionPipelineDeps, event: ChannelMessag
       text: presentAttachmentsIgnored(),
     })
   } catch (error) {
-    deps.inputs.restoreAttachmentNotice(event)
+    await deps.inputs.restoreAttachmentNotice(event)
     throw error
   }
 }
@@ -761,7 +766,10 @@ function commandContext(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
   command: Command,
-  { latest, claim }: { latest: () => { text: string } | undefined; claim: () => boolean },
+  {
+    latest,
+    claim,
+  }: { latest: () => Promise<{ text: string } | undefined>; claim: () => Promise<boolean> },
 ) {
   const threadTs = replyThreadTs(event)
   const proposeMemory = memoryFor(deps, event, threadTs)
@@ -773,15 +781,15 @@ function commandContext(
     eventId: event.eventId,
     ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
-    consumeInput: () => {
-      const current = latest()
+    consumeInput: async () => {
+      const current = await latest()
       if (!current || command.kind !== 'run') return false
       const argument = skillArgument(current.text, command.skill)
       if (argument === false) {
         reroute = true
         return false
       }
-      return claim() ? argument : false
+      return (await claim()) ? argument : false
     },
   }
   return { ctx, rerouted: () => reroute }
@@ -800,19 +808,19 @@ async function deliver(
   const key = { ...event, threadTs, messageTs: event.ts }
   const latest = () => deps.inputs.findByMessageTs(key)
   let consumed = false
-  const claim = () => (consumed ||= deps.inputs.consume(event))
+  const claim = async () => (consumed ||= await deps.inputs.consume(event))
   if (event.hasAttachments) await notifyAttachments(deps, event)
-  let live: { text: string } | undefined = event.hasAttachments ? latest() : event
+  let live: { text: string } | undefined = event.hasAttachments ? await latest() : event
   while (live) {
     if (ignoredText(live.text)) {
-      deps.inputs.remove(key)
+      await deps.inputs.remove(key)
       return
     }
     const prompt = live.text
     const command = parseSkillCommand(prompt)
     if (!command) {
       if (mode === 'command-only') return
-      if (!claim()) return
+      if (!(await claim())) return
       await processOrRefuse(deps, event, threadTs, prompt)
       break
     }
@@ -821,9 +829,9 @@ async function deliver(
     await runCommand(deps, event, command.kind, route)
     if (!rerouted()) break
     // The old sandbox has stopped. Resolve the latest intent with fresh grants.
-    live = latest()
+    live = await latest()
   }
-  if (consumed) deps.inputs.complete(event)
+  if (consumed) await deps.inputs.complete(event)
 }
 
 /** Skill runs take their slot from Admission's shared budget; a status reply counts as answered. */
@@ -837,9 +845,9 @@ async function runCommand(
   if (kind === 'status') void deps.activity?.answered(event.eventId)
 }
 
-function completeMention(inputs: InputStore, event: ChannelMessage): void {
-  inputs.consume(event)
-  inputs.complete(event)
+async function completeMention(inputs: InputStore, event: ChannelMessage): Promise<void> {
+  await inputs.consume(event)
+  await inputs.complete(event)
 }
 
 /** A reply while a sandbox job is open joins the next run's FIFO. */
@@ -849,13 +857,18 @@ async function queueMention(
   prompt: string,
   pending: PendingInputs,
 ): Promise<void> {
-  if (!deps.inputs.lease(event)) return
+  if (!(await deps.inputs.lease(event))) return
   if (event.hasAttachments) await notifyAttachments(deps, event)
   const job = deps.jobs?.get(event.threadTs)
   const { botUserId } = deps.config.slack
   // Idle inputs join the same FIFO without a queued-during-run notice.
   if (!job?.activeRunId) {
-    pending.append(queueKey(event.channelId, event.threadTs), prompt, standalone(event), botUserId)
+    await pending.append(
+      queueKey(event.channelId, event.threadTs),
+      prompt,
+      standalone(event),
+      botUserId,
+    )
     return completeMention(deps.inputs, event)
   }
   const firstInRun = !job.hasQueuedFollowUp
@@ -865,7 +878,7 @@ async function queueMention(
       firstInRun,
       onQueued() {
         if (firstInRun) deps.jobs?.set(event.threadTs, { ...job, hasQueuedFollowUp: true })
-        completeMention(deps.inputs, event)
+        return completeMention(deps.inputs, event)
       },
       runs: { activeJobId: queueKey },
       isAuthorized: message => authorized(deps, message.userId),
@@ -995,16 +1008,16 @@ async function runSandbox(
     })
   } catch (error) {
     // The sandbox has already handled this input. Recovery must not start another run.
-    inputs.consume(event)
-    inputs.complete(event)
+    await inputs.consume(event)
+    await inputs.complete(event)
     throw error
   }
 }
 
 /** A policy store that cannot answer denies: access is never granted by default. */
-function allowed(deps: MentionPipelineDeps, event: ChannelMessage): boolean {
+async function allowed(deps: MentionPipelineDeps, event: ChannelMessage): Promise<boolean> {
   try {
-    return authorize(deps.allowlist, event.channelId, event.userId)
+    return await authorize(deps.allowlist, event.channelId, event.userId)
   } catch {
     deps.logger.warn({ event: 'allowlist.unavailable' }, 'channel policy unavailable')
     return false
@@ -1019,7 +1032,7 @@ async function inSandboxSlot(
 ): Promise<void> {
   if (!deps.sandboxQueue) return run()
   await deps.sandboxQueue.run(async () => {
-    if (allowed(deps, event)) return run()
+    if (await allowed(deps, event)) return run()
     await deps.publisher.publishInThread({
       channelId: event.channelId,
       threadTs: replyThreadTs(event),
@@ -1033,13 +1046,13 @@ type ChangeDeps = Pick<
   'config' | 'allowlist' | 'inputs' | 'pending' | 'publisher'
 >
 
-function applyEdit(deps: ChangeDeps, change: ChannelChange) {
+async function applyEdit(deps: ChangeDeps, change: ChannelChange) {
   const { channelId, messageTs, text = '' } = change
   const key = { ...change, botUserId: deps.config.slack.botUserId }
   const prompt = text
   // A command or note may be edited back into a question before dispatch.
-  if (deps.pending?.edit(channelId, messageTs, prompt, key) === 'replaced') {
-    return 'replaced'
+  if ((await deps.pending?.edit(channelId, messageTs, prompt, key)) === 'replaced') {
+    return 'replaced' as const
   }
   return deps.inputs.edit(key, text)
 }
@@ -1053,14 +1066,14 @@ export async function handleMessageChange(deps: ChangeDeps, change: ChannelChang
   if (!isBoundChannel(deps.config, change.channelId)) return
   const { channelId, messageTs } = change
   if (change.kind === 'deleted') {
-    if (deps.pending?.remove(channelId, messageTs, change) === 'removed') return
-    deps.inputs.remove(change)
+    if ((await deps.pending?.remove(channelId, messageTs, change)) === 'removed') return
+    await deps.inputs.remove(change)
     return
   }
   // An edit is new content: a revoked author cannot rewrite a pending input (#21).
-  if (!authorize(deps.allowlist, channelId, change.userId)) return
+  if (!(await authorize(deps.allowlist, channelId, change.userId))) return
   const threadTs = change.threadTs ?? messageTs
-  if (applyEdit(deps, { ...change, threadTs }) !== 'acted-on') return
+  if ((await applyEdit(deps, { ...change, threadTs })) !== 'acted-on') return
   await deps.publisher.publishInThread({
     channelId,
     threadTs,

@@ -6,8 +6,8 @@ import {
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
 import { createLogger, plainText } from '@learnn/shared'
-import { openTestDb } from '@learnn/storage-sqlite'
-import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
+import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
+import { presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorStateStore,
   WorkQueue,

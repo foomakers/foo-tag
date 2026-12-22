@@ -10,20 +10,21 @@ import {
   type QuestionPublisher,
   replyThreadTs,
 } from '@learnn/shared'
-import { openDb, type Db, integrityStore, sessionStore } from '@learnn/storage-sqlite'
+import {
+  openDb,
+  type Db,
+  integrityStore,
+  sessionStore,
+  SqliteAllowlistStore,
+  SqliteInputStore,
+  SqlitePendingInputs,
+  SqlitePublishLedger,
+  runAllowlistMigration,
+} from '@learnn/storage-sqlite'
 import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
-import {
-  SqliteAllowlistStore,
-  SqliteInputStore,
-  CLOSE_ACTION,
-  SqlitePendingInputs,
-  runAllowlistMigration,
-  renderMemoryProposal,
-  SqlitePublishLedger,
-  presentConnectorNotice,
-} from '@learnn/collaboration'
+import { CLOSE_ACTION, renderMemoryProposal, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
   ConnectorStateStore,
@@ -158,9 +159,9 @@ function notifier(refs: Refs) {
       .catch(() => undefined)
   }
 }
-function openThreadInputs(db: Db) {
+async function openThreadInputs(db: Db) {
   const inputs = new SqliteInputStore(db)
-  inputs.recoverLeased()
+  await inputs.recoverLeased()
   return { inputs, runs: new ThreadRuns(new SqlitePendingInputs(db)) }
 }
 
@@ -178,10 +179,10 @@ function threadHooks(
         { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
         change,
       ),
-    isActiveThread: ({ teamId, channelId, threadTs, userId }: ChannelMessage) =>
+    isActiveThread: async ({ teamId, channelId, threadTs, userId }: ChannelMessage) =>
       threadTs !== undefined &&
       (runs.activeJobId(channelId, threadTs, teamId) !== undefined ||
-        inputs.hasAddressed({ teamId, channelId, threadTs, authorId: userId })),
+        (await inputs.hasAddressed({ teamId, channelId, threadTs, authorId: userId }))),
   }
 }
 
@@ -189,7 +190,7 @@ type Stores = { db: Db; trackers: ReturnType<typeof trackerRouting> }
 
 function slackHooks(
   stores: Stores,
-  mentionDeps: ReturnType<typeof mentionBase>,
+  mentionDeps: Awaited<ReturnType<typeof mentionBase>>,
   jobControl: Pick<
     ReturnType<typeof wireJobControl>,
     'pending' | 'jobs' | 'commandAllowlist' | 'provider'
@@ -254,16 +255,13 @@ function questionBroker(
       resolveQuestion: (...args) => publisher().resolveQuestion(...args),
       postEphemeral: (...args) => publisher().postEphemeral(...args),
     },
-    admins: channelId =>
-      allowlist
-        .list(channelId)
-        .filter(e => e.isAdmin)
-        .map(e => e.slackUserId),
+    admins: async channelId =>
+      (await allowlist.list(channelId)).filter(e => e.isAdmin).map(e => e.slackUserId),
     permit: close.permit,
-    handBack: q => {
+    handBack: async q => {
       if (q.action === CLOSE_ACTION) void close.handBack(q)
-      else if (!trackers.answered(q))
-        pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
+      else if (!(await trackers.answered(q)))
+        return pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
     ttlMs: QUESTION_TTL_MS,
   })
@@ -308,33 +306,33 @@ function runScope(
   }
 }
 
-function channelAllowlist(db: Db, { channels }: AppConfig): SqliteAllowlistStore {
+async function channelAllowlist(db: Db, { channels }: AppConfig): Promise<SqliteAllowlistStore> {
   runAllowlistMigration(db)
   const allowlist = new SqliteAllowlistStore(db)
-  for (const binding of channels) allowlist.seedFromConfig(binding)
+  for (const binding of channels) await allowlist.seedFromConfig(binding)
   return allowlist
 }
 
-function pilotState(db: Db, config: AppConfig, logger: Logger) {
+async function pilotState(db: Db, config: AppConfig, logger: Logger) {
   const tracker = new RunTracker()
   return {
     tracker,
-    allowlist: channelAllowlist(db, config),
+    allowlist: await channelAllowlist(db, config),
     timings: new SessionTimings(sessionStore(db), Date.now, logger),
     activity: new PilotActivity(sessionStore(db), logger),
     sandboxQueue: new SandboxQueue(tracker),
   }
 }
 
-function mentionBase(
+async function mentionBase(
   db: Db,
   config: AppConfig,
   logger: Logger,
-  extras: { connectors: Connectors } & ReturnType<typeof pilotState>,
+  extras: { connectors: Connectors } & Awaited<ReturnType<typeof pilotState>>,
 ) {
   return {
     config,
-    ...openThreadInputs(db),
+    ...(await openThreadInputs(db)),
     logger,
     ...extras,
     uncertainOperations: async () => {
@@ -588,8 +586,8 @@ export async function main(
   const { runtimeFor, ...jobControl } = wiring.jobControl
   const strictApi = strictBacklog(config)
   const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
-  const pilot = pilotState(db, config, logger)
-  const mentionDeps = mentionBase(db, config, logger, { connectors, ...pilot })
+  const pilot = await pilotState(db, config, logger)
+  const mentionDeps = await mentionBase(db, config, logger, { connectors, ...pilot })
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
   const dispatch: SlackTransportDeps['process'] = async (event, acknowledge) => {
     const scope = runScope(coordinator, wiring.sandbox, () => slack.progress)
