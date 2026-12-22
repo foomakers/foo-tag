@@ -1,0 +1,73 @@
+import type {
+  ExecutionStore,
+  ModelProxyAudit,
+  ProxyAuditRecord,
+  ProxyAuditSink,
+  ProxyCallMetadata,
+} from '@learnn/shared'
+import type { Table } from './client.js'
+import { P, pad } from './keys.js'
+
+/** Appends are chained per process so concurrent calls keep call order; `seq` orders across processes. */
+class Appender {
+  private tail: Promise<unknown> = Promise.resolve()
+  constructor(
+    private readonly t: Table,
+    private readonly pk: string,
+    private readonly counter: string,
+  ) {}
+
+  append(row: Record<string, unknown>): Promise<void> {
+    const run = async (): Promise<void> => {
+      const seq = await this.t.nextSeq(this.counter)
+      await this.t.put({ pk: this.pk, sk: pad(seq), ...row })
+    }
+    const done = this.tail.then(run, run)
+    this.tail = done.catch(() => undefined)
+    return done
+  }
+}
+
+class DynamoAuditSink implements ProxyAuditSink {
+  private readonly log: Appender
+  constructor(t: Table) {
+    this.log = new Appender(t, P.proxyAudit, 'proxyAudit')
+  }
+  record(e: ProxyAuditRecord): Promise<void> {
+    return this.log.append({
+      method: e.method,
+      path: e.path,
+      outcome: e.outcome,
+      ...(e.bytes === undefined ? {} : { bytes: e.bytes }),
+    })
+  }
+}
+
+class DynamoModelAudit implements ModelProxyAudit {
+  private readonly log: Appender
+  constructor(private readonly t: Table) {
+    this.log = new Appender(t, P.modelAudit, 'modelAudit')
+  }
+  append(r: ProxyCallMetadata): Promise<void> {
+    return this.log.append({
+      job: r.job,
+      run: r.run,
+      generation: r.generation,
+      method: r.method,
+      path: r.path,
+      outcome: r.outcome,
+      bytes: r.bytes,
+      timestamp: r.timestamp,
+    })
+  }
+  async rows(): Promise<ProxyCallMetadata[]> {
+    return (await this.t.query(P.modelAudit)).map(
+      ({ pk: _pk, sk: _sk, ...row }) => row as unknown as ProxyCallMetadata,
+    )
+  }
+}
+
+export const executionStore = (t: Table): ExecutionStore => ({
+  proxyAudit: new DynamoAuditSink(t),
+  modelAudit: new DynamoModelAudit(t),
+})

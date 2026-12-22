@@ -1,5 +1,8 @@
 import type { StorageHandle, StoragePorts } from '@learnn/shared'
 import { collaborationStore } from './collaboration.js'
+import { connectorsStore } from './connectors.js'
+import { executionStore } from './execution.js'
+import { telegramStore } from './telegram.js'
 import { integrityStore } from './integrity.js'
 import { sessionStore } from './session.js'
 import { slackStore } from './slack.js'
@@ -11,14 +14,17 @@ export * from './client.js'
 export * from './keys.js'
 export { configStore, seedFromConfig } from './config.js'
 
-/** Ports over an existing table. Grows per bounded context (T-3..T-6). */
-export function createStoragePorts(table: Table): Partial<StoragePorts> {
+/** Every storage port over an existing table. */
+export function createStoragePorts(table: Table): StoragePorts {
   return {
     collaboration: collaborationStore(table),
     config: configStore(table),
+    connectors: connectorsStore(table),
+    execution: executionStore(table),
     integrity: integrityStore(table),
     session: sessionStore(table),
     slack: slackStore(table),
+    telegram: telegramStore(table),
   }
 }
 
