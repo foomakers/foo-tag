@@ -1,0 +1,101 @@
+import type { ChannelMessage, RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
+import type { Continuation } from '@learnn/execution'
+import { conversationGroup, type Queue } from './queue.js'
+
+export interface RunControlDeps {
+  checkpoints: RunCheckpointRepository
+  now?: () => number
+  sleep?: (ms: number) => Promise<void>
+  pollMs?: number
+}
+
+export interface Invocation {
+  /** The message whose thread the run serves. */
+  message: ChannelMessage
+  /** When this invocation must hand the run over. */
+  deadlineAt: number
+  /** Continuing run: what the previous invocations stored. */
+  resumed?: RunCheckpoint
+}
+
+/**
+ * The provider's view of one invocation (batch 1, one at a time per container): when to hand the
+ * run over, which tools are already answered, and where the checkpoint goes. A yield is recorded in
+ * `yielded` so the worker enqueues the continuation once the invocation's own work is done.
+ */
+export class RunControl implements Continuation {
+  readonly pollMs?: number
+  readonly sleep?: (ms: number) => Promise<void>
+  /** The run's progress message, so a later invocation updates it in place. */
+  progressTs: string | undefined
+  /** Set when the run handed over during this invocation. */
+  yielded: RunCheckpoint | undefined
+  private readonly now: () => number
+  private current: Invocation | undefined
+  private startedAt = 0
+
+  constructor(private readonly deps: RunControlDeps) {
+    this.now = deps.now ?? Date.now
+    if (deps.pollMs !== undefined) this.pollMs = deps.pollMs
+    if (deps.sleep) this.sleep = deps.sleep
+  }
+
+  get checkpoints(): RunCheckpointRepository {
+    return this.deps.checkpoints
+  }
+
+  begin(invocation: Invocation): void {
+    this.current = invocation
+    this.yielded = undefined
+    this.progressTs = invocation.resumed?.progressTs
+    this.startedAt = invocation.resumed?.startedAt ?? this.now()
+  }
+
+  shouldYield(): boolean {
+    return this.current !== undefined && this.now() >= this.current.deadlineAt
+  }
+
+  answered(): readonly string[] {
+    return this.current?.resumed?.answeredToolIds ?? []
+  }
+
+  async save(state: {
+    sessionId: string
+    cursor?: string
+    answeredToolIds: readonly string[]
+    progressText?: string
+    yielded: boolean
+  }): Promise<void> {
+    const { current } = this
+    if (!current) return
+    const previous = current.resumed
+    const checkpoint: RunCheckpoint = {
+      conversation: conversationGroup(current.message),
+      runId: `run-${state.sessionId}`,
+      sessionId: state.sessionId,
+      ...(state.cursor !== undefined && { cursor: state.cursor }),
+      ...(this.progressTs !== undefined && { progressTs: this.progressTs }),
+      ...(state.progressText !== undefined && { progressText: state.progressText }),
+      startedAt: this.startedAt,
+      continuation: (previous?.continuation ?? 0) + (state.yielded ? 1 : 0),
+      answeredToolIds: state.answeredToolIds,
+      posted: false,
+    }
+    await this.deps.checkpoints.put(checkpoint)
+    if (state.yielded) this.yielded = checkpoint
+  }
+}
+
+/** One continuation per hand-over: FIFO group = the conversation, dedup id per (run, n). */
+export async function scheduleContinuation(
+  queue: Queue,
+  message: ChannelMessage,
+  checkpoint: RunCheckpoint,
+): Promise<void> {
+  const { runId, continuation: n } = checkpoint
+  await queue.send({
+    message: { kind: 'continue', message, runId, n },
+    groupId: conversationGroup(message),
+    deduplicationId: `continue:${runId}:${n}`,
+  })
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ExecutionStore, ProxyCallMetadata, StorageFactory } from './index.js'
+import type { ExecutionStore, ProxyCallMetadata, RunCheckpoint, StorageFactory } from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<ExecutionStore> =>
   (await factory()).ports.execution
@@ -13,6 +13,19 @@ const call = (n: number): ProxyCallMetadata => ({
   outcome: 'forward',
   bytes: n,
   timestamp: n,
+})
+
+const checkpoint = (over: Partial<RunCheckpoint> = {}): RunCheckpoint => ({
+  conversation: 'C1:1.1',
+  runId: 'run-1',
+  sessionId: 'sess-1',
+  cursor: 'c1',
+  progressTs: '2.2',
+  startedAt: 1000,
+  continuation: 1,
+  answeredToolIds: ['t1'],
+  posted: false,
+  ...over,
 })
 
 /** Execution port contract: append-only audit logs, in order, metadata only. */
@@ -34,6 +47,51 @@ export function describeExecutionContract(factory: StorageFactory): void {
           proxyAudit.record({ method: 'GET', path: '/b', outcome: 'rejected-grant' }),
         ]),
       ).resolves.toEqual([undefined, undefined])
+    })
+    describeCheckpoints(factory)
+  })
+}
+
+function describeCheckpoints(factory: StorageFactory): void {
+  describe('run checkpoints', () => {
+    it('round-trips, overwrites and deletes idempotently', async () => {
+      const { runCheckpoints } = await fresh(factory)
+      expect(await runCheckpoints.get('C1:1.1', 'run-1')).toBeUndefined()
+      await runCheckpoints.put(checkpoint())
+      expect(await runCheckpoints.get('C1:1.1', 'run-1')).toEqual(checkpoint())
+      const next = checkpoint({ cursor: 'c2', continuation: 2, answeredToolIds: ['t1', 't2'] })
+      await runCheckpoints.put(next)
+      expect(await runCheckpoints.get('C1:1.1', 'run-1')).toEqual(next)
+      await runCheckpoints.delete('C1:1.1', 'run-1')
+      await runCheckpoints.delete('C1:1.1', 'run-1')
+      expect(await runCheckpoints.get('C1:1.1', 'run-1')).toBeUndefined()
+    })
+
+    it('keeps conversations and runs apart; optional fields stay absent', async () => {
+      const { runCheckpoints } = await fresh(factory)
+      const rest: RunCheckpoint = {
+        conversation: 'C2:9.9',
+        runId: 'run-1',
+        sessionId: 'sess-1',
+        startedAt: 1,
+        continuation: 0,
+        answeredToolIds: [],
+        posted: false,
+      }
+      await runCheckpoints.put(rest)
+      await runCheckpoints.put(checkpoint())
+      expect(await runCheckpoints.get('C2:9.9', 'run-1')).toEqual(rest)
+      expect(await runCheckpoints.get('C1:1.1', 'run-2')).toBeUndefined()
+    })
+
+    it('lists the checkpoints of one conversation only', async () => {
+      const { runCheckpoints } = await fresh(factory)
+      await runCheckpoints.put(checkpoint())
+      await runCheckpoints.put(checkpoint({ runId: 'run-2' }))
+      await runCheckpoints.put(checkpoint({ conversation: 'C1:1.10' }))
+      const runs = (await runCheckpoints.forConversation('C1:1.1')).map(c => c.runId).sort()
+      expect(runs).toEqual(['run-1', 'run-2'])
+      expect(await runCheckpoints.forConversation('C9:9.9')).toEqual([])
     })
   })
 }

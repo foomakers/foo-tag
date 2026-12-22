@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest'
+import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
+import type { RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
+import type { ResumeOutcome, ResumeRequest } from '@learnn/execution'
+import { RunControl } from '../continuation.js'
+import { conversationGroup, type QueueEnvelope } from '../queue.js'
+import { continueRun, RUN_CAP_TEXT, RUN_FAILED_TEXT, stopCheckpointed } from '../continue.js'
+
+class MemoryCheckpoints implements RunCheckpointRepository {
+  readonly items = new Map<string, RunCheckpoint>()
+  async get(conversation: string, runId: string) {
+    return this.items.get(`${conversation}#${runId}`)
+  }
+  async put(c: RunCheckpoint) {
+    this.items.set(`${c.conversation}#${c.runId}`, c)
+  }
+  async delete(conversation: string, runId: string) {
+    this.items.delete(`${conversation}#${runId}`)
+  }
+  async forConversation(conversation: string) {
+    return [...this.items.values()].filter(c => c.conversation === conversation)
+  }
+}
+
+const message = makeChannelMessage({ eventId: 'Ev1', threadTs: '1.1' })
+const group = conversationGroup(message)
+const q = (n: number) => ({ kind: 'continue' as const, message, runId: 'run-s', n })
+const checkpoint = (over: Partial<RunCheckpoint> = {}): RunCheckpoint => ({
+  conversation: group,
+  runId: 'run-s',
+  sessionId: 's',
+  cursor: 'e1',
+  startedAt: 0,
+  continuation: 1,
+  answeredToolIds: [],
+  posted: false,
+  ...over,
+})
+
+function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = checkpoint()) {
+  const checkpoints = new MemoryCheckpoints()
+  if (cp) checkpoints.items.set(`${group}#${cp.runId}`, cp)
+  const publisher = new FakeConversationPublisher()
+  const updates: string[] = []
+  const sent: QueueEnvelope[] = []
+  const interrupted: string[] = []
+  const requests: ResumeRequest[] = []
+  const control = new RunControl({ checkpoints, now: () => now })
+  const deps = {
+    control,
+    queue: { send: async (e: QueueEnvelope) => void sent.push(e) },
+    resume: {
+      resume: async (_: string, r: ResumeRequest) => {
+        requests.push(r)
+        await r.onOutput?.('hi')
+        return outcome
+      },
+      interrupt: async (_: string, id: string) => void interrupted.push(id),
+      proposeMemory: () => undefined,
+    },
+    chat: {
+      publisher,
+      progress: {
+        open: async () => 'p1',
+        update: async (_: unknown, __: string, text: string) => void updates.push(text),
+      },
+    },
+    maxRunMs: 10_000,
+    now: () => now,
+    marginMs: 0,
+  }
+  return { deps, checkpoints, publisher, updates, sent, interrupted, requests }
+}
+
+const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
+
+describe('continueRun', () => {
+  it('replies once with the result in the progress message and clears the checkpoint (AC2)', async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1' }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.updates.at(-1)).toContain('answer')
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('relays output on the progress message while resuming (F3)', async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1' }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.updates[0]).toBe('hi')
+  })
+
+  it("keeps earlier invocations' text when a later one streams (F5)", async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1', progressText: 'earlier ' }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.updates[0]).toBe('earlier hi')
+  })
+
+  it('saves the streamed text on yield so the next invocation continues it (F5)', async () => {
+    const t = setup(
+      { status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] },
+      1000,
+      checkpoint({ progressTs: 'p1', progressText: 'earlier ' }),
+    )
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.checkpoints.items.get(`${group}#run-s`)).toMatchObject({ progressText: 'earlier hi' })
+  })
+
+  it('keeps streamed text in a mid-run checkpoint so a retry does not wipe it (F6)', async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1', progressText: 'earlier ' }))
+    t.deps.resume.resume = async (_, r) => {
+      await r.onOutput?.('hi')
+      await r.onCheckpoint?.({ cursor: 'e2', answeredToolIds: ['t1'] })
+      throw new Error('boom')
+    }
+    await continueRun(t.deps, q(1), 5000).catch(() => {})
+    expect(t.checkpoints.items.get(`${group}#run-s`)).toMatchObject({ progressText: 'earlier hi' })
+  })
+
+  it('stops editing the progress message once it is gone (F5)', async () => {
+    const t = setup(done, 1000, checkpoint({ progressTs: 'p1' }))
+    let calls = 0
+    t.deps.resume.resume = async (_, r) => {
+      await r.onOutput?.('a')
+      await r.onOutput?.('b')
+      return done
+    }
+    t.deps.chat.progress.update = async () => (++calls, false) as never
+    await continueRun(t.deps, q(1), 5000)
+    expect(calls).toBe(2) // 'a' fails; 'b' skipped; final reply tries update once, then posts
+    expect(t.publisher.replies.map(r => r.text)).toEqual([expect.stringContaining('answer')])
+  })
+
+  it('yields again: saves a checkpoint and enqueues one continuation', async () => {
+    const t = setup({ status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] })
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.sent).toEqual([
+      {
+        message: { kind: 'continue', message, runId: 'run-s', n: 2 },
+        groupId: group,
+        deduplicationId: 'continue:run-s:2',
+      },
+    ])
+    expect(t.checkpoints.items.get(`${group}#run-s`)).toMatchObject({
+      continuation: 2,
+      cursor: 'e2',
+    })
+  })
+
+  it('stops a run over its cap: interrupts, says so, deletes the checkpoint (AC6)', async () => {
+    const t = setup(done, 20_000)
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.interrupted).toEqual(['s'])
+    expect(t.publisher.replies.map(r => r.text)).toEqual([RUN_CAP_TEXT])
+    expect(t.checkpoints.items.size).toBe(0)
+    expect(t.requests).toEqual([])
+  })
+
+  it('reports a failed run', async () => {
+    const t = setup({ status: 'failed', output: '', answeredToolIds: [] })
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.publisher.replies.map(r => r.text)).toEqual([RUN_FAILED_TEXT])
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('is a no-op on a stale redelivery or a missing checkpoint', async () => {
+    const stale = setup(done)
+    await continueRun(stale.deps, q(0), 5000)
+    expect(stale.requests).toEqual([])
+    expect(stale.checkpoints.items.size).toBe(1)
+    const gone = setup(done, 1000, null)
+    await continueRun(gone.deps, q(1), 5000)
+    expect(gone.requests).toEqual([])
+  })
+
+  it('does not post again when the result was already posted', async () => {
+    const t = setup(done, 1000, checkpoint({ posted: true }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.requests).toEqual([])
+    expect(t.publisher.replies).toEqual([])
+    expect(t.updates).toEqual([])
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+})
+
+describe('stopCheckpointed', () => {
+  it('interrupts the session and deletes the checkpoint', async () => {
+    const t = setup(done)
+    await stopCheckpointed(t.deps, message)
+    expect(t.interrupted).toEqual(['s'])
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('deletes the checkpoint even when the interrupt fails', async () => {
+    const t = setup(done)
+    t.deps.resume.interrupt = async () => {
+      throw new Error('boom')
+    }
+    await stopCheckpointed(t.deps, message)
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+})

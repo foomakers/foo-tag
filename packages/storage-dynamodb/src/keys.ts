@@ -46,6 +46,7 @@ export const P = {
   collaborative: 'COLLABORATIVE',
   proxyAudit: 'PROXY_AUDIT',
   modelAudit: 'MODEL_AUDIT',
+  runCheckpoints: 'RUN_CHECKPOINTS',
   connState: 'CONN_STATE',
   connQueue: 'CONN_QUEUE',
   connRunning: 'CONN_RUNNING',

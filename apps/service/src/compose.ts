@@ -15,6 +15,7 @@ import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
+import type { ResumeCore } from './lambda/continue.js'
 import { CLOSE_ACTION, renderMemoryProposal, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorError,
@@ -27,6 +28,7 @@ import {
 } from '@learnn/connectors'
 import {
   checkoutSkills,
+  type Continuation,
   ManagedAgentsSandboxProvider,
   nodeGitRunner,
   type SandboxProvider,
@@ -263,12 +265,17 @@ function questionBroker(
 }
 
 function jobWiring(
-  config: AppConfig,
-  logger: Logger,
+  { config, logger }: { config: AppConfig; logger: Logger },
   stores: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
+  o: Pick<ComposeOptions, 'checkout' | 'continuation'>,
 ) {
-  const { sandbox: shared, ...jobControl } = wireJobControl(config, logger, stores, publisher)
+  const { sandbox: shared, ...jobControl } = wireJobControl(
+    { config, logger },
+    stores,
+    publisher,
+    o,
+  )
   return { sandbox: sandboxFor(stores.ports, logger, shared), jobControl }
 }
 
@@ -370,14 +377,22 @@ function checkedProvider(
   logger: Logger,
   /** The checkout of a bound repository; `null` for a repository no channel is bound to. */
   load: (repo: string) => ReturnType<typeof checkoutSkills> | null,
+  continuation?: Continuation,
 ) {
-  const provider = configuredProvider(config, repo => {
-    const checkout = load(repo)
-    return (
-      checkout &&
-      checkout.then(({ commit, skills }) => ({ commit, skills: skills.runnable.map(s => s.name) }))
-    )
-  })
+  const provider = configuredProvider(
+    config,
+    repo => {
+      const checkout = load(repo)
+      return (
+        checkout &&
+        checkout.then(({ commit, skills }) => ({
+          commit,
+          skills: skills.runnable.map(s => s.name),
+        }))
+      )
+    },
+    continuation,
+  )
   for (const { channelId } of config.channels) {
     try {
       provider(channelId)
@@ -435,13 +450,16 @@ function publishSkillVia(
 type Checkout = { load: () => ReturnType<typeof checkoutSkills>; reset: () => void }
 
 /** One lazy checkout per bound repository. */
-function checkoutsFor({ channels }: AppConfig): Map<string, Checkout> {
+function checkoutsFor(
+  { channels }: AppConfig,
+  read: (repo: string) => ReturnType<typeof checkoutSkills>,
+): Map<string, Checkout> {
   const checkouts = new Map<string, Checkout>()
   for (const { repo } of channels) {
     if (checkouts.has(repo)) continue
     let checkout: ReturnType<typeof checkoutSkills> | undefined
     checkouts.set(repo, {
-      load: () => (checkout ??= checkoutSkills(repo, nodeGitRunner)),
+      load: () => (checkout ??= read(repo)),
       reset: () => {
         checkout = undefined
       },
@@ -487,19 +505,33 @@ function bindingRuntime(
   }
 }
 
+function managedOnly(p: unknown): ManagedAgentsSandboxProvider {
+  if (!(p instanceof ManagedAgentsSandboxProvider))
+    throw new Error('Continuation needs the managed-agents sandbox')
+  return p
+}
+
 /**
  * Thread `stop`/`resume` and skills share the channel's provider, so a stop reaches the session a
  * later mention started. Each binding has its own repository checkout, catalogue and publication.
  * Resolved lazily: an unavailable sandbox must not disable read-only replies.
  */
 function wireJobControl(
-  config: AppConfig,
-  logger: Logger,
+  { config, logger }: { config: AppConfig; logger: Logger },
   { ports, trackers }: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
+  o: Pick<ComposeOptions, 'checkout' | 'continuation'>,
 ) {
-  const checkouts = checkoutsFor(config)
-  const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.load() ?? null)
+  const checkouts = checkoutsFor(
+    config,
+    o.checkout ?? (repo => checkoutSkills(repo, nodeGitRunner)),
+  )
+  const provider = checkedProvider(
+    config,
+    logger,
+    repo => checkouts.get(repo)?.load() ?? null,
+    o.continuation,
+  )
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
@@ -529,6 +561,7 @@ function wireJobControl(
       result: (jobId: string, channelId: string) => provider(channelId).result(jobId),
     },
     runtimeFor: (channelId: string) => runtimes.get(channelId) ?? UNBOUND,
+    managed: (channelId: string) => managedOnly(provider(channelId)),
   }
 }
 
@@ -591,7 +624,7 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: Pick<ComposeOptions, 'storage'>,
+  o: Pick<ComposeOptions, 'storage' | 'checkout' | 'continuation'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
@@ -600,7 +633,7 @@ async function pipelineParts(
   const refs: Refs = {}
   const trackers = trackerRouting(ports, () => chat.publisher)
   const stores = { ports, trackers, dataDir }
-  const wiring = jobWiring(config, logger, stores, () => chat.publisher)
+  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, o)
   const { runtimeFor, ...jobControl } = wiring.jobControl
   const strictApi = strictBacklog(config)
   const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
@@ -647,8 +680,27 @@ export interface ComposeOptions {
   storage: () => Selected | Promise<Selected>
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
+  /** The bound repository's revision and skills; default: the local git checkout (the host). */
+  checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
+  /** Serverless: runs are read from history and may continue in a later invocation. */
+  continuation?: Continuation
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
+}
+
+/** Thread `resume` and continuation go to the managed provider of the job's channel. */
+function resumeCore(
+  { managed }: Pick<Parts['jobControl'], 'managed'>,
+  memory: ReturnType<typeof memoryProposals>,
+): ResumeCore {
+  return {
+    resume: (channelId, request) => managed(channelId).resumeJob(request),
+    interrupt: (channelId, sessionId) => managed(channelId).interruptSession(sessionId),
+    proposeMemory: m => {
+      const source = { channelId: m.channelId, threadTs: replyThreadTs(m), authorId: m.userId }
+      return m.userId ? memory.propose.bind(memory, source) : undefined
+    },
+  }
 }
 
 /**
@@ -697,5 +749,6 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   const stop = stopThread(parts)
-  return { ports, dispatch, hooks, stop, runtimeFor, jobControl }
+  const resume = resumeCore(jobControl, memory)
+  return { ports, dispatch, hooks, stop, runtimeFor, jobControl, resume }
 }

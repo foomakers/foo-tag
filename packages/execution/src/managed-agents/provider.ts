@@ -15,7 +15,12 @@ import {
 } from '../sandbox-provider.js'
 import { ManagedAgentsSessionError } from './sdk.js'
 import { AsyncQueue } from './async-queue.js'
-import type { ManagedAgentsEvent, ManagedAgentsSdk, SessionDefinition } from './sdk.js'
+import type {
+  HistoryEntry,
+  ManagedAgentsEvent,
+  ManagedAgentsSdk,
+  SessionDefinition,
+} from './sdk.js'
 
 const builtinToolset = { type: 'agent_toolset_20260401' } as const
 
@@ -32,6 +37,30 @@ export interface SessionMount {
  */
 export type MountResolver = (repo: string) => Promise<SessionMount>
 
+/**
+ * Continuation mode (serverless): no live stream and no credential proxy. A run is read from the
+ * session's recorded history and may outlive the invocation: at the deadline it yields, saving
+ * where it stands, and a later invocation resumes it (`resumeJob`).
+ */
+export interface Continuation {
+  /** True once this invocation must hand the run over. */
+  shouldYield(): boolean
+  /** Tool calls already answered for the session, from the run's checkpoint. */
+  answered?(sessionId: string): readonly string[]
+  /** Persist where the run stands: on each answered tool call and when it yields. */
+  save(state: {
+    sessionId: string
+    cursor?: string
+    answeredToolIds: readonly string[]
+    /** Output relayed so far, kept for the next invocation's progress message. */
+    progressText?: string
+    /** The run handed over: a continuation must be scheduled. False for a mid-run progress save. */
+    yielded: boolean
+  }): Promise<void>
+  readonly pollMs?: number
+  readonly sleep?: (ms: number) => Promise<void>
+}
+
 export interface ManagedAgentsProviderDeps {
   readonly sdk: ManagedAgentsSdk & {
     /** For transports that deliver the prompt separately from session creation. */
@@ -42,9 +71,42 @@ export interface ManagedAgentsProviderDeps {
     ): Promise<AsyncIterable<ManagedAgentsEvent>>
   }
   readonly resolveMount: MountResolver
+  readonly continuation?: Continuation
   /** Per-job credential-proxy access (#55): endpoint + capability token only. */
   readonly provisionProxy?: () => ProxyAccess | Promise<ProxyAccess>
 }
+
+/** A run continued in a new invocation: where it stands and how to hand control back. */
+export interface ResumeRequest {
+  readonly sessionId: string
+  /** Id of the last history event already consumed; absent on a first read. */
+  readonly cursor?: string
+  /** `custom_tool_use_id`s already answered; never answered again. */
+  readonly answeredToolIds: readonly string[]
+  readonly proposeMemory?: ProposeMemory
+  /** Output after the cursor, in order. */
+  readonly onOutput?: (text: string) => Promise<void>
+  /** After each answered tool call, so a crash resumes without repeating it. */
+  readonly onCheckpoint?: (state: {
+    cursor?: string
+    answeredToolIds: readonly string[]
+  }) => Promise<void>
+  /** True once the invocation must hand over (the deadline guard). */
+  readonly shouldYield: () => boolean
+  readonly pollMs?: number
+  readonly sleep?: (ms: number) => Promise<void>
+}
+
+export interface ResumeOutcome {
+  /** `yielded`: the session still runs; continue from `cursor`. */
+  readonly status: SandboxJobStatus | 'yielded'
+  /** Every output of the session so far, not only what this invocation relayed. */
+  readonly output: string
+  readonly cursor?: string
+  readonly answeredToolIds: readonly string[]
+}
+
+const POLL_MS = 3000
 
 interface JobState {
   readonly stream: AbortController
@@ -57,6 +119,8 @@ interface JobState {
   terminal: boolean
   stopping: boolean
   revoked: boolean
+  /** Continuation mode: the events are produced from history on first read. */
+  history?: { propose: ProposeMemory | undefined; started: boolean }
 }
 
 /**
@@ -75,6 +139,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   constructor(private readonly deps: ManagedAgentsProviderDeps) {}
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
+    if (this.deps.continuation) return this.startHistoryJob(request)
     const mount = await this.deps.resolveMount(request.repo)
     const proxy = await this.deps.provisionProxy?.()
     const definition: SessionDefinition = {
@@ -110,6 +175,99 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     return {
       jobId: session.sessionId,
       ...(sdk.startTurn && request.initialInput && { initialInputSent: true }),
+    }
+  }
+
+  /** Opens the session and delivers the prompt; the run itself is read later, from history. */
+  private async startHistoryJob(request: StartJobRequest): Promise<SandboxJob> {
+    const { sdk } = this.deps
+    const mount = await this.deps.resolveMount(request.repo)
+    const session = await this.openSession(
+      {
+        agent: {
+          prompt: request.prompt,
+          skills: mount.skills,
+          ...(request.proposeMemory
+            ? { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }
+            : {}),
+        },
+        environment: { repo: request.repo, commit: mount.commit },
+      },
+      undefined,
+    )
+    const prompt = request.initialInput
+      ? [request.prompt, request.initialInput].join('\n\n')
+      : request.prompt
+    try {
+      await sdk.sendEvent(session.sessionId, prompt)
+    } catch (error) {
+      // An interrupt request cannot confirm the turn stopped, even if accepted.
+      await sdk.closeSession(session.sessionId).catch(() => {})
+      throw error instanceof ManagedAgentsSessionError
+        ? error
+        : new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
+    }
+    this.jobs.set(session.sessionId, {
+      stream: new AbortController(),
+      sessionId: session.sessionId,
+      events: new AsyncQueue<SandboxEvent>(),
+      outputs: [],
+      proxy: undefined,
+      status: undefined,
+      close: undefined,
+      terminal: false,
+      stopping: false,
+      revoked: false,
+      history: { propose: request.proposeMemory, started: false },
+    })
+    return { jobId: session.sessionId, ...(request.initialInput && { initialInputSent: true }) }
+  }
+
+  /** Reads the run from history on behalf of `events`, translating the outcome. */
+  private async driveHistory(jobId: string, state: JobState): Promise<void> {
+    const c = this.deps.continuation
+    if (!c || !state.history) return
+    try {
+      const outcome = await this.resumeJob({
+        sessionId: state.sessionId,
+        answeredToolIds: c.answered?.(state.sessionId) ?? [],
+        ...(state.history.propose && { proposeMemory: state.history.propose }),
+        onOutput: async text => void state.events.push({ type: 'output', jobId, text }),
+        onCheckpoint: s => c.save({ sessionId: state.sessionId, ...s, yielded: false }),
+        shouldYield: () => c.shouldYield(),
+        ...(c.pollMs !== undefined && { pollMs: c.pollMs }),
+        ...(c.sleep && { sleep: c.sleep }),
+      })
+      state.outputs.push(outcome.output)
+      await this.settleHistory(jobId, state, outcome)
+    } catch {
+      // History unreadable: the remote session is uncertain, so the result stays disconnected.
+      state.terminal = true
+    }
+    state.events.end()
+  }
+
+  private async settleHistory(
+    jobId: string,
+    state: JobState,
+    outcome: ResumeOutcome,
+  ): Promise<void> {
+    const { status } = outcome
+    if (status === 'yielded') {
+      await this.deps.continuation?.save({
+        sessionId: state.sessionId,
+        answeredToolIds: outcome.answeredToolIds,
+        yielded: true,
+        progressText: outcome.output,
+        ...(outcome.cursor !== undefined && { cursor: outcome.cursor }),
+      })
+      this.markTerminal(state, 'stopped')
+    } else {
+      this.translate(
+        jobId,
+        state,
+        status === 'failed' ? { type: 'failed', reason: 'session failed' } : { type: status },
+      )
     }
   }
 
@@ -160,7 +318,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   events(jobId: string): AsyncIterable<SandboxEvent> {
-    return this.require(jobId).events
+    const state = this.require(jobId)
+    if (state.history && !state.history.started) {
+      state.history.started = true
+      void this.driveHistory(jobId, state)
+    }
+    return state.events
+  }
+
+  /** Interrupts a session by id, for a run this process holds no job for (a continuation). */
+  async interruptSession(sessionId: string): Promise<void> {
+    await this.deps.sdk.closeSession(sessionId)
   }
 
   async stop(jobId: string): Promise<void> {
@@ -191,6 +359,82 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state.revoked) return
     state.revoked = true
     state.proxy?.revoke()
+  }
+
+  /**
+   * Continue a session from its history (never from this process's memory). Only events after
+   * `cursor` act: output is relayed and tool calls answered, each tool once.
+   */
+  async resumeJob(request: ResumeRequest): Promise<ResumeOutcome> {
+    const { sdk } = this.deps
+    if (!sdk.readHistory) throw new Error('Managed Agents history is unavailable')
+    const answered = new Set(request.answeredToolIds)
+    const sleep = request.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)))
+    let current = request
+    for (;;) {
+      const entries = await sdk.readHistory(request.sessionId)
+      const pass = await this.resumePass(current, entries, answered)
+      if (pass.status !== 'running') return pass
+      if (pass.cursor !== undefined) current = { ...current, cursor: pass.cursor }
+      if (request.shouldYield()) return { ...pass, status: 'yielded' }
+      await sleep(request.pollMs ?? POLL_MS)
+    }
+  }
+
+  private async resumePass(
+    request: ResumeRequest,
+    entries: readonly HistoryEntry[],
+    answered: Set<string>,
+  ): Promise<ResumeOutcome | (Omit<ResumeOutcome, 'status'> & { status: 'running' })> {
+    const { cursor } = request
+    const seen = cursor === undefined ? -1 : entries.findIndex(entry => entry.id === cursor)
+    if (cursor !== undefined && seen < 0) throw new Error('Resume cursor not found in history')
+    const outputs = entries.flatMap(({ event }) => (event?.type === 'output' ? [event.text] : []))
+    let last = cursor
+    for (const { id, event } of entries.slice(seen + 1)) {
+      last = id
+      if (event === null) continue
+      if (event.type === 'output') await request.onOutput?.(event.text)
+      if (event.type === 'memory-proposal') await this.answerTool(request, event, answered, id)
+      const status = terminalStatus(event)
+      if (status) return this.outcome(status, outputs, last, answered)
+    }
+    return this.outcome('running', outputs, last, answered)
+  }
+
+  private outcome(
+    status: SandboxJobStatus | 'running',
+    outputs: readonly string[],
+    cursor: string | undefined,
+    answered: ReadonlySet<string>,
+  ) {
+    return {
+      status,
+      output: outputs.join(''),
+      ...(cursor !== undefined && { cursor }),
+      answeredToolIds: [...answered],
+    }
+  }
+
+  private async answerTool(
+    request: ResumeRequest,
+    call: Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>,
+    answered: Set<string>,
+    entryId: string,
+  ): Promise<void> {
+    if (answered.has(call.id)) return
+    const { sdk } = this.deps
+    if (!request.proposeMemory) throw new Error('Memory tool is unavailable for this job')
+    let receipt
+    try {
+      receipt = await request.proposeMemory(call.input)
+    } catch (error) {
+      await sdk.sendToolResult(request.sessionId, call.id, 'Channel publication failed.', true)
+      throw error
+    }
+    await sdk.sendToolResult(request.sessionId, call.id, receipt)
+    answered.add(call.id)
+    await request.onCheckpoint?.({ cursor: entryId, answeredToolIds: [...answered] })
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -284,4 +528,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
   }
+}
+
+function terminalStatus(event: ManagedAgentsEvent): SandboxJobStatus | undefined {
+  if (event.type === 'completed') return 'completed'
+  if (event.type === 'stopped') return 'stopped'
+  if (event.type === 'failed') return 'failed'
+  return undefined
 }

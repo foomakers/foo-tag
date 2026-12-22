@@ -4,6 +4,8 @@ import type {
   ProxyAuditRecord,
   ProxyAuditSink,
   ProxyCallMetadata,
+  RunCheckpoint,
+  RunCheckpointRepository,
 } from '@learnn/shared'
 import type { Db } from './open.js'
 
@@ -52,7 +54,49 @@ export class ProxyAuditStore implements ModelProxyAudit {
   }
 }
 
+/** Run checkpoints as one JSON document per (conversation, run). */
+export class SqliteRunCheckpoints implements RunCheckpointRepository {
+  constructor(private readonly db: Db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS run_checkpoints (
+      conversation TEXT NOT NULL, run_id TEXT NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY (conversation, run_id)
+    )`)
+  }
+
+  async get(conversation: string, runId: string): Promise<RunCheckpoint | undefined> {
+    const row = this.db
+      .prepare('SELECT body FROM run_checkpoints WHERE conversation = ? AND run_id = ?')
+      .get(conversation, runId) as { body: string } | undefined
+    return row && (JSON.parse(row.body) as RunCheckpoint)
+  }
+
+  async put(c: RunCheckpoint): Promise<void> {
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO run_checkpoints (conversation, run_id, body) VALUES (?, ?, ?)',
+      )
+      .run(c.conversation, c.runId, JSON.stringify(c))
+  }
+
+  async forConversation(conversation: string): Promise<RunCheckpoint[]> {
+    const rows = this.db
+      .prepare('SELECT body FROM run_checkpoints WHERE conversation = ?')
+      .all(conversation) as { body: string }[]
+    return rows.map(r => JSON.parse(r.body) as RunCheckpoint)
+  }
+
+  async delete(conversation: string, runId: string): Promise<void> {
+    this.db
+      .prepare('DELETE FROM run_checkpoints WHERE conversation = ? AND run_id = ?')
+      .run(conversation, runId)
+  }
+}
+
 /** The execution ports over one database, with their tables applied. */
 export function executionStore(db: Db): ExecutionStore {
-  return { proxyAudit: new SqliteAuditSink(db), modelAudit: new ProxyAuditStore(db) }
+  return {
+    proxyAudit: new SqliteAuditSink(db),
+    modelAudit: new ProxyAuditStore(db),
+    runCheckpoints: new SqliteRunCheckpoints(db),
+  }
 }

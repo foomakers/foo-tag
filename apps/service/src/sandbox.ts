@@ -4,6 +4,7 @@ import {
   AnthropicManagedAgentsSdk,
   type AnthropicManagedAgentsOptions,
   createProviderResolver,
+  type Continuation,
   ManagedAgentsSandboxProvider,
 } from '@learnn/execution'
 import { parseRepo } from '@learnn/session'
@@ -44,6 +45,8 @@ export function configuredProvider(
    * `null` refuses a repository no channel is bound to.
    */
   checkedOut?: (repo: string) => Promise<{ commit: string; skills: readonly string[] }> | null,
+  /** Serverless: runs are read from history and continue across invocations. */
+  continuation?: Continuation,
 ) {
   const github = new RestGitHubReadApi(config.github.token ? { token: config.github.token } : {})
   // One instance keeps its sessions, so a later `stop` reaches a run an earlier mention started.
@@ -53,6 +56,7 @@ export function configuredProvider(
       'managed-agents': () =>
         (managed ??= new ManagedAgentsSandboxProvider({
           sdk: managedAgentsSdk(config),
+          ...(continuation && { continuation }),
           resolveMount: async repo => {
             const checkout = checkedOut?.(repo)
             if (checkout === null) throw new Error('Unbound repository')

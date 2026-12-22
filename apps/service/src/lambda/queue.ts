@@ -1,11 +1,26 @@
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs'
-import type { ChannelAnswer, ChannelChange, ChannelMessage } from '@learnn/shared'
+import {
+  conversationKey,
+  type ChannelAnswer,
+  type ChannelChange,
+  type ChannelMessage,
+} from '@learnn/shared'
 
 /** What the ingress queues for the worker: one normalized input per message. */
 export type QueueMessage =
   | { kind: 'message'; source: 'app_mention' | 'thread_reply'; message: ChannelMessage }
   | { kind: 'change'; change: ChannelChange }
   | { kind: 'answer'; answer: ChannelAnswer }
+  /** A managed-agents run that outlived its invocation: the nth hand-over of `runId`. */
+  | { kind: 'continue'; message: ChannelMessage; runId: string; n: number }
+
+/** SQS FIFO group of a conversation: its messages are served in order, one at a time. */
+export function conversationGroup(
+  m: Pick<ChannelMessage, 'teamId' | 'channelId' | 'ts' | 'threadTs'>,
+): string {
+  const k = conversationKey(m)
+  return `${k.workspace}:${k.channel}:${k.thread}`
+}
 
 export interface QueueEnvelope {
   message: QueueMessage

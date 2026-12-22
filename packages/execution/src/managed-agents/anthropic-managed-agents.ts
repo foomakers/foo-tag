@@ -3,6 +3,7 @@ import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
 import {
   ManagedAgentsSessionError,
+  type HistoryEntry,
   type ManagedAgentsEvent,
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
@@ -351,20 +352,28 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       yield failure
       return
     }
-    const pending = new Map<string, ProposalEvent>()
-    let sawCall = false
-    for await (const raw of parseSseData(body)) {
-      sawCall ||= field(raw, 'type') === 'agent.custom_tool_use'
-      let dispatched = false
-      for (const call of pendingCalls(raw, pending)) {
-        dispatched = true
-        yield call
+    const decoder = rawDecoder()
+    for await (const raw of parseSseData(body)) yield* decoder(raw)
+  }
+
+  async readHistory(sessionId: string): Promise<readonly HistoryEntry[]> {
+    const path = eventsPath(sessionId)
+    const decoder = rawDecoder()
+    const entries: HistoryEntry[] = []
+    const query = new URLSearchParams()
+    const seen = new Set<string>()
+    for (;;) {
+      const page = await this.historyPage(query.size ? `${path}?${query}` : path)
+      const data = field(page, 'data')
+      if (!Array.isArray(data)) throw new ManagedAgentsSessionError('invalid session history')
+      for (const raw of data) entries.push(...historyEntries(raw, decoder))
+      const next = field(page, 'next_page')
+      if (next === null || next === undefined) return entries
+      if (typeof next !== 'string' || !next || seen.has(next)) {
+        throw new ManagedAgentsSessionError('invalid session history cursor')
       }
-      // An idle that only waits on a dispatched tool result is not a failure.
-      if (dispatched) continue
-      const event = toManagedAgentsEvent(raw)
-      if (event !== null) yield event
-      else if (!sawCall && waitsOnAction(raw)) yield { type: 'failed', reason: 'requires_action' }
+      seen.add(next)
+      query.set('page', next)
     }
   }
 
@@ -386,6 +395,35 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     }
     return response
   }
+}
+
+/**
+ * One decoder per read: tool calls without a permission are matched to the idle event that
+ * requests their results, and a requires_action with no tool call at all is a failure.
+ */
+function rawDecoder(): (raw: unknown) => ManagedAgentsEvent[] {
+  const pending = new Map<string, ProposalEvent>()
+  let sawCall = false
+  return raw => {
+    sawCall ||= field(raw, 'type') === 'agent.custom_tool_use'
+    const calls = [...pendingCalls(raw, pending)]
+    // An idle that only waits on a dispatched tool result is not a failure.
+    if (calls.length) return calls
+    const event = toManagedAgentsEvent(raw)
+    if (event !== null) return [event]
+    return !sawCall && waitsOnAction(raw) ? [{ type: 'failed', reason: 'requires_action' }] : []
+  }
+}
+
+/** A raw event may carry several tool calls; each gets a deterministic id (`<id>`, `<id>#1`...). */
+function historyEntries(raw: unknown, decode: (raw: unknown) => ManagedAgentsEvent[]) {
+  const id = field(raw, 'id')
+  if (typeof id !== 'string' || !id) {
+    throw new ManagedAgentsSessionError('invalid session history entry')
+  }
+  const events = decode(raw)
+  if (!events.length) return [{ id, event: null }]
+  return events.map((event, index) => ({ id: index ? `${id}#${index}` : id, event }))
 }
 
 function historyError(raw: unknown): ManagedAgentsEvent | null {

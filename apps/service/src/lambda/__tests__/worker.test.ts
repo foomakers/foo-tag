@@ -1,3 +1,4 @@
+import type { SkillRuntime } from '../../skills.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
 import { setTariff } from '@learnn/session'
@@ -12,7 +13,6 @@ import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
 import { compose } from '../../compose.js'
 import { routeChat } from '../../chat.js'
-import { unavailableSkills } from '../runtime.js'
 import { createWorker } from '../worker.js'
 import type { QueueMessage } from '../queue.js'
 
@@ -24,6 +24,10 @@ const config = makeTestConfig({
 const { channelId } = boundChannel(config)
 const { model } = config.anthropic
 const context = { getRemainingTimeInMillis: () => 600_000 }
+const noSkills: SkillRuntime = {
+  skills: { runnable: [], errors: [] },
+  executor: { run: async () => ({ status: 'failed', output: '', reason: 'open_failed' }) },
+}
 
 const sqs = (...messages: QueueMessage[]) => ({
   Records: messages.map(m => ({ body: JSON.stringify(m) })) as never,
@@ -71,7 +75,7 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
     const chat = { publisher, progress: recordingProgress().progress }
     const core = await compose(config, recordingLogger().logger, routeChat({ slack: chat }), {
       storage: () => ({ ports, dataDir: '/tmp' }),
-      runtime: () => unavailableSkills,
+      runtime: () => noSkills,
       recovery: false,
     })
     worker = createWorker({ ...core, rawEvents: ports.slack.rawEvents, chat })

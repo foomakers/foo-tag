@@ -122,6 +122,20 @@ describe('ServerlessStack', () => {
     expect(flat(ingress?.[1])).not.toContain('sqs:ReceiveMessage')
   })
 
+  it('lets the worker send to its own queue only, and tells it the queue and the run cap', () => {
+    const worker = Object.entries(template.findResources('AWS::IAM::Policy')).find(([id]) =>
+      /Worker/.test(id),
+    )
+    expect(flat(worker?.[1])).toContain('sqs:SendMessage')
+    const env = (c = {}) =>
+      Object.values(synth(c).findResources('AWS::Lambda::Function'))
+        .map(f => f.Properties.Environment?.Variables ?? {})
+        .find(v => v.MAX_RUN_MINUTES !== undefined)
+    expect(env()?.QUEUE_URL).toBeDefined()
+    expect(env()?.MAX_RUN_MINUTES).toBe('60')
+    expect(env({ maxRunMinutes: '30' })?.MAX_RUN_MINUTES).toBe('30')
+  })
+
   it('gives the ingress no write access to anything but its queue and table items', () => {
     const ingress = Object.entries(template.findResources('AWS::IAM::Policy')).find(([id]) =>
       /Ingress/.test(id),

@@ -66,6 +66,13 @@ export type ManagedAgentsEvent =
   | { readonly type: 'completed' }
   | { readonly type: 'failed'; readonly reason: string }
 
+/** One event of a session's recorded history: a stable id (the resume cursor) and its mapping. */
+export interface HistoryEntry {
+  readonly id: string
+  /** `null` when the raw event has no meaning for a run (it still advances the cursor). */
+  readonly event: ManagedAgentsEvent | null
+}
+
 /** Raised when the Managed Agents beta API rejects a session open (AC-1 edge case). */
 export class ManagedAgentsSessionError extends Error {
   constructor(
@@ -91,4 +98,9 @@ export interface ManagedAgentsSdk {
   events(sessionId: string): AsyncIterable<ManagedAgentsEvent>
   /** Close the session cleanly (AC-4). */
   closeSession(sessionId: string): Promise<void>
+  /**
+   * The whole recorded history, oldest first. A run continued in a later invocation reads it
+   * instead of a live stream: an event id is the cursor, so nothing depends on a connection.
+   */
+  readHistory?(sessionId: string): Promise<readonly HistoryEntry[]>
 }

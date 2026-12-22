@@ -55,6 +55,7 @@ export {
 export { MANAGED_AGENTS_BETA_HEADER, ANTHROPIC_BETA_HEADER_NAME } from './managed-agents/beta.js'
 export {
   ManagedAgentsSessionError,
+  type HistoryEntry,
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
   type ManagedAgentsEvent,
@@ -64,7 +65,10 @@ export {
 } from './managed-agents/sdk.js'
 export {
   ManagedAgentsSandboxProvider,
+  type Continuation,
   type ManagedAgentsProviderDeps,
+  type ResumeOutcome,
+  type ResumeRequest,
   type MountResolver,
   type SessionMount,
 } from './managed-agents/provider.js'
@@ -182,6 +186,11 @@ export {
 } from './docker-pi/node-docker-runtime.js'
 export { writeRefinedIssue } from './refinement/write-issue.js'
 export { loadSkillSnapshot } from './repository-workspace/skill-snapshot.js'
+export {
+  loadSkillSnapshotFromGitHub,
+  type GitHubFetch,
+  type GitHubSkillSource,
+} from './repository-workspace/skill-github.js'
 export {
   MemoryProposals,
   memoryTool,
