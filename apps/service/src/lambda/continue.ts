@@ -61,7 +61,12 @@ async function settle(
 ): Promise<void> {
   const { checkpoints } = d.control
   if (outcome.status === 'yielded') {
-    await d.control.save({ sessionId: cp.sessionId, ...withCursor(outcome), progressText, yielded: true })
+    await d.control.save({
+      sessionId: cp.sessionId,
+      ...withCursor(outcome),
+      progressText,
+      yielded: true,
+    })
     if (d.control.yielded) await scheduleContinuation(d.queue, m, d.control.yielded)
     return
   }

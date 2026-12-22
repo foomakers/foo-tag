@@ -88,14 +88,18 @@ describe('continueRun', () => {
     expect(t.updates[0]).toBe('hi')
   })
 
-  it('keeps earlier invocations\' text when a later one streams (F5)', async () => {
+  it("keeps earlier invocations' text when a later one streams (F5)", async () => {
     const t = setup(done, 1000, checkpoint({ progressTs: 'p1', progressText: 'earlier ' }))
     await continueRun(t.deps, q(1), 5000)
     expect(t.updates[0]).toBe('earlier hi')
   })
 
   it('saves the streamed text on yield so the next invocation continues it (F5)', async () => {
-    const t = setup({ status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] }, 1000, checkpoint({ progressTs: 'p1', progressText: 'earlier ' }))
+    const t = setup(
+      { status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] },
+      1000,
+      checkpoint({ progressTs: 'p1', progressText: 'earlier ' }),
+    )
     await continueRun(t.deps, q(1), 5000)
     expect(t.checkpoints.items.get(`${group}#run-s`)).toMatchObject({ progressText: 'earlier hi' })
   })
