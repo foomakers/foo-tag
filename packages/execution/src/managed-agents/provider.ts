@@ -52,6 +52,8 @@ export interface Continuation {
     sessionId: string
     cursor?: string
     answeredToolIds: readonly string[]
+    /** Output relayed so far, kept for the next invocation's progress message. */
+    progressText?: string
     /** The run handed over: a continuation must be scheduled. False for a mid-run progress save. */
     yielded: boolean
   }): Promise<void>
@@ -256,6 +258,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         sessionId: state.sessionId,
         answeredToolIds: outcome.answeredToolIds,
         yielded: true,
+        progressText: outcome.output,
         ...(outcome.cursor !== undefined && { cursor: outcome.cursor }),
       })
       this.markTerminal(state, 'stopped')

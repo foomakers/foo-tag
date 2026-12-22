@@ -57,11 +57,11 @@ async function settle(
   d: ContinueDeps,
   m: ChannelMessage,
   cp: RunCheckpoint,
-  outcome: ResumeOutcome,
+  { outcome, progressText }: { outcome: ResumeOutcome; progressText: string },
 ): Promise<void> {
   const { checkpoints } = d.control
   if (outcome.status === 'yielded') {
-    await d.control.save({ sessionId: cp.sessionId, ...withCursor(outcome), yielded: true })
+    await d.control.save({ sessionId: cp.sessionId, ...withCursor(outcome), progressText, yielded: true })
     if (d.control.yielded) await scheduleContinuation(d.queue, m, d.control.yielded)
     return
   }
@@ -77,18 +77,24 @@ const withCursor = (o: ResumeOutcome) => ({
   answeredToolIds: o.answeredToolIds,
 })
 
-function resumeRequest(d: ContinueDeps, message: ChannelMessage, cp: RunCheckpoint): ResumeRequest {
+function resumeRequest(
+  d: ContinueDeps,
+  message: ChannelMessage,
+  cp: RunCheckpoint,
+  stream: { text: string },
+): ResumeRequest {
   const proposeMemory = d.resume.proposeMemory(message)
   const target = { channelId: message.channelId, threadTs: replyThreadTs(message) }
-  let preview = ''
+  let live = cp.progressTs !== undefined
   return {
     sessionId: cp.sessionId,
     ...(cp.cursor !== undefined && { cursor: cp.cursor }),
     answeredToolIds: cp.answeredToolIds,
     ...(proposeMemory && { proposeMemory }),
     onOutput: async text => {
-      preview += text
-      if (cp.progressTs !== undefined) await d.chat.progress.update(target, cp.progressTs, preview)
+      stream.text += text
+      if (live && cp.progressTs !== undefined)
+        live = (await d.chat.progress.update(target, cp.progressTs, stream.text)) !== false
     },
     onCheckpoint: s => d.control.save({ sessionId: cp.sessionId, ...s, yielded: false }),
     shouldYield: () => d.control.shouldYield(),
@@ -122,6 +128,7 @@ export async function continueRun(
     deadlineAt: now + remainingMs - (d.marginMs ?? DEADLINE_MARGIN_MS),
     resumed: cp,
   })
-  const outcome = await d.resume.resume(message.channelId, resumeRequest(d, message, cp))
-  await settle(d, message, cp, outcome)
+  const stream = { text: cp.progressText ?? '' }
+  const outcome = await d.resume.resume(message.channelId, resumeRequest(d, message, cp, stream))
+  await settle(d, message, cp, { outcome, progressText: stream.text })
 }

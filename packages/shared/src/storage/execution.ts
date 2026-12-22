@@ -56,6 +56,8 @@ export interface RunCheckpoint {
   readonly cursor?: string
   /** Timestamp of the progress message updated in place across invocations. */
   readonly progressTs?: string
+  /** Text shown on the progress message so far; a continuation appends to it. */
+  readonly progressText?: string
   readonly startedAt: number
   /** Number of continuations enqueued so far (dedup id `continue:<runId>:<n>`). */
   readonly continuation: number

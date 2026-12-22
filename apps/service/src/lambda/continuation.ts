@@ -63,6 +63,7 @@ export class RunControl implements Continuation {
     sessionId: string
     cursor?: string
     answeredToolIds: readonly string[]
+    progressText?: string
     yielded: boolean
   }): Promise<void> {
     const { current } = this
@@ -74,6 +75,7 @@ export class RunControl implements Continuation {
       sessionId: state.sessionId,
       ...(state.cursor !== undefined && { cursor: state.cursor }),
       ...(this.progressTs !== undefined && { progressTs: this.progressTs }),
+      ...(state.progressText !== undefined && { progressText: state.progressText }),
       startedAt: this.startedAt,
       continuation: (previous?.continuation ?? 0) + (state.yielded ? 1 : 0),
       answeredToolIds: state.answeredToolIds,
