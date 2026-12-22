@@ -45,8 +45,14 @@ export class ThreadRuns implements ActiveRuns {
     const failures: unknown[] = []
     try {
       for (;;) {
-        const input = await this.pending.takeNext(conversation)
-        if (!input) break
+        let input = await this.pending.takeNext(conversation)
+        if (!input) {
+          // A reply may have queued behind us while that read was in flight: close, then re-check.
+          this.active.delete(key)
+          input = await this.pending.takeNext(conversation)
+          if (!input) break
+          this.active.set(key, jobId)
+        }
         try {
           await deliver({
             ...conversation,

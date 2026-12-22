@@ -13,7 +13,7 @@ describe('ThreadRuns drain (F-2)', () => {
         calls++
         if (calls === 1) {
           // reply sees the live run and queues behind it, after this empty read
-          expect(runs?.activeJobId('C', '1.0', 'T')).toBeDefined()
+          expect(runs.activeJobId('C', '1.0', 'T')).toBeDefined()
           await Promise.resolve()
           return undefined
         }
