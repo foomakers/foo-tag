@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ec2Starter, handoffExecutor } from '../handoff.js'
+import { InMemoryDrainMarker } from '../drain.js'
 import { InMemoryRunQueue } from '../queue.js'
 
 const invocation = {
@@ -86,5 +87,30 @@ describe('ec2Starter', () => {
       },
     }
     await expect(ec2Starter('i-1', client as never, async () => {}).start()).rejects.toThrow()
+  })
+
+  it('waits for stopped, then starts, when running but draining', async () => {
+    const marker = new InMemoryDrainMarker()
+    await marker.set()
+    const states = ['running', 'stopping', 'stopped']
+    const sent: string[] = []
+    const client = {
+      send: async (cmd: { constructor: { name: string } }) => {
+        sent.push(cmd.constructor.name)
+        if (cmd.constructor.name === 'DescribeInstancesCommand')
+          return { Reservations: [{ Instances: [{ State: { Name: states.shift() } }] }] }
+      },
+    }
+    await ec2Starter('i-1', client as never, async () => {}, marker).start()
+    expect(sent.at(-1)).toBe('StartInstancesCommand')
+    expect(sent.filter(n => n === 'StartInstancesCommand')).toHaveLength(1)
+    expect(states).toEqual([])
+  })
+
+  it('starts at once when not draining', async () => {
+    const sent: string[] = []
+    const client = { send: async (cmd: object) => void sent.push(cmd.constructor.name) }
+    await ec2Starter('i-1', client as never, async () => {}, new InMemoryDrainMarker()).start()
+    expect(sent).toEqual(['StartInstancesCommand'])
   })
 })
