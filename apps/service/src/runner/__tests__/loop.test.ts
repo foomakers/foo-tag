@@ -144,4 +144,20 @@ describe('runner loop', () => {
     await loop
     expect(shutdown).toHaveBeenCalledTimes(1)
   })
+
+  it('stops receiving once the idle power-off fired', async () => {
+    let now = 0
+    const shutdown = vi.fn()
+    const h = harness({ now: () => now, idle: new IdleStop(60_000, shutdown, () => now) })
+    now += 61_000
+    await h.until(
+      () => shutdown.mock.calls.length > 0,
+      async () => {
+        await h.queue.send(request('late'))
+        for (let i = 0; i < 20; i++) await tick()
+      },
+    )
+    expect(h.executed).toEqual([])
+    expect(h.queue.size).toBe(1)
+  })
 })

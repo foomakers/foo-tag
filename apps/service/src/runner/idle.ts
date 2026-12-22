@@ -15,6 +15,11 @@ export class IdleStop {
     this.idleSince = now()
   }
 
+  /** True once the power-off was requested: no further work may be taken. */
+  get hasFired(): boolean {
+    return this.fired
+  }
+
   begin(): void {
     this.active++
   }

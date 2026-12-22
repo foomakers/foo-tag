@@ -66,7 +66,7 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
   }
   const running = new Set<Promise<void>>()
   let lastStopPoll = Number.NEGATIVE_INFINITY
-  while (!deps.signal?.aborted) {
+  while (!deps.signal?.aborted && !deps.idle.hasFired) {
     if (o.now() - lastStopPoll >= o.stopPollMs) {
       lastStopPoll = o.now()
       await safePollStops(deps)

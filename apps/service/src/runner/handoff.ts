@@ -8,17 +8,29 @@ export interface InstanceStarter {
   start(): Promise<void>
 }
 
+const START_RETRIES = 24
+const START_RETRY_MS = 5_000
+
+/**
+ * `StartInstances` succeeds on a running/pending instance; `IncorrectInstanceState` means it is
+ * stopping (idle power-off in flight): wait for `stopped`, then start again.
+ */
 export function ec2Starter(
   instanceId: string,
   client: EC2Client = new EC2Client({}),
+  sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
 ): InstanceStarter {
   return {
     start: async () => {
-      try {
-        await client.send(new StartInstancesCommand({ InstanceIds: [instanceId] }))
-      } catch (error) {
-        // Already running (or pending): the request is only queued, no second instance exists.
-        if ((error as { name?: string }).name !== 'IncorrectInstanceState') throw error
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await client.send(new StartInstancesCommand({ InstanceIds: [instanceId] }))
+          return
+        } catch (error) {
+          if ((error as { name?: string }).name !== 'IncorrectInstanceState') throw error
+          if (attempt >= START_RETRIES) throw error
+          await sleep(START_RETRY_MS)
+        }
       }
     },
   }

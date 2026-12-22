@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { handoffExecutor } from '../handoff.js'
+import { ec2Starter, handoffExecutor } from '../handoff.js'
 import { InMemoryRunQueue } from '../queue.js'
 
 const invocation = {
@@ -62,5 +62,29 @@ describe('handoff executor', () => {
     const result = await executor.run(invocation, { threadTs: '1.1' })
     expect(result).toEqual({ status: 'failed', output: '', reason: 'open_failed' })
     expect(queue.size).toBe(0)
+  })
+})
+
+describe('ec2Starter', () => {
+  const stopping = () => Object.assign(new Error('stopping'), { name: 'IncorrectInstanceState' })
+
+  it('retries while the instance is stopping, then starts it', async () => {
+    let n = 0
+    const client = {
+      send: async () => {
+        if (n++ < 2) throw stopping()
+      },
+    }
+    await ec2Starter('i-1', client as never, async () => {}).start()
+    expect(n).toBe(3)
+  })
+
+  it('throws when the instance never becomes startable', async () => {
+    const client = {
+      send: async () => {
+        throw stopping()
+      },
+    }
+    await expect(ec2Starter('i-1', client as never, async () => {}).start()).rejects.toThrow()
   })
 })
