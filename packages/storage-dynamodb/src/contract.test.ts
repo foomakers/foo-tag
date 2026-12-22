@@ -1,6 +1,7 @@
 import {
   describeConfigContract,
   describeIntegrityContract,
+  describeSessionContract,
   describeSlackContract,
 } from '@learnn/shared/storage/contract'
 import type { StorageHandle, StoragePorts } from '@learnn/shared'
@@ -17,5 +18,6 @@ export async function dynamoHandle(): Promise<StorageHandle> {
 describe.skipIf(!testEndpoint())('dynamodb contract', () => {
   describeConfigContract(dynamoHandle)
   describeIntegrityContract(dynamoHandle)
+  describeSessionContract(dynamoHandle)
   describeSlackContract(dynamoHandle)
 })

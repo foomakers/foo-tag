@@ -1,5 +1,6 @@
 import type { StorageHandle, StoragePorts } from '@learnn/shared'
 import { integrityStore } from './integrity.js'
+import { sessionStore } from './session.js'
 import { slackStore } from './slack.js'
 import { configStore } from './config.js'
 import { createDocClient, Table, type DynamoConfig } from './client.js'
@@ -14,6 +15,7 @@ export function createStoragePorts(table: Table): Partial<StoragePorts> {
   return {
     config: configStore(table),
     integrity: integrityStore(table),
+    session: sessionStore(table),
     slack: slackStore(table),
   }
 }
