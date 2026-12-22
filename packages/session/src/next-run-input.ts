@@ -32,6 +32,10 @@ export class ThreadRuns implements ActiveRuns {
     return this.drain(event, jobId, deliver)
   }
 
+  private release(key: string, jobId: string): void {
+    if (this.active.get(key) === jobId) this.active.delete(key)
+  }
+
   async drain(
     event: ChannelMessage,
     jobId: string,
@@ -48,9 +52,11 @@ export class ThreadRuns implements ActiveRuns {
         let input = await this.pending.takeNext(conversation)
         if (!input) {
           // A reply may have queued behind us while that read was in flight: close, then re-check.
-          this.active.delete(key)
+          this.release(key, jobId)
           input = await this.pending.takeNext(conversation)
           if (!input) break
+          // Another run may have claimed the thread meanwhile: it drains this input.
+          if (this.active.get(key) !== undefined) break
           this.active.set(key, jobId)
         }
         try {
@@ -69,7 +75,7 @@ export class ThreadRuns implements ActiveRuns {
         }
       }
     } finally {
-      this.active.delete(key)
+      this.release(key, jobId)
     }
     throwDeliveryFailures(failures)
   }
