@@ -10,7 +10,7 @@ Accepted (decision taken in story #141; human approval at PR review, risk:red)
 
 ## Context
 
-Skills never run in Lambda: docker-pi needs a Docker host, per-generation Unix sockets for the model proxy ([ADR-005](./adr-005-model-traffic-proxy.md)) and a credential proxy on the same host. The worker Lambda ([ADR-011](./adr-011-lambda-sqs-fifo-transport.md)) must return before the run ends. State is DynamoDB only, no GSI ([ADR-010](./adr-010-dynamodb-storage-adapter.md)).
+Skills never run in Lambda: docker-pi needs a Docker host, per-generation Unix sockets for the model proxy ([ADR-005](./adr-005-pi-model-transport.md)) and a credential proxy on the same host. The worker Lambda ([ADR-011](./adr-011-lambda-sqs-fifo-transport.md)) must return before the run ends. State is DynamoDB only, no GSI ([ADR-010](./adr-010-dynamodb-storage-adapter.md)).
 
 ## Options Considered
 
@@ -22,7 +22,7 @@ Skills never run in Lambda: docker-pi needs a Docker host, per-generation Unix s
 ## Decision
 
 - **Handoff**: for docker-pi channels the worker enqueues a `RunRequest` on a standard SQS queue (+ DLQ, 3 receives), then calls `ec2:StartInstances`; an already-running instance is only queued. Start failure → "sandbox unavailable" reply, run marked failed.
-- **Runner**: `apps/service/src/runner` (`compose()` on DynamoDB ports, Slack Web API, docker-pi provider, local model/credential proxies). Long-polls the queue, claims each request once (`runOnce`, conditional write; SQS may redeliver), one container per job, ≤ 4 concurrent, replies in the thread. Isolation self-test fails → no job starts, failed reply (fail-closed, [ADR-003](./adr-003-docker-pi-sandbox.md)).
+- **Runner**: `apps/service/src/runner` (`compose()` on DynamoDB ports, Slack Web API, docker-pi provider, local model/credential proxies). Long-polls the queue, claims each request once (`runOnce`, conditional write; SQS may redeliver), one container per job, ≤ 4 concurrent, replies in the thread. Isolation self-test fails → no job starts, failed reply (fail-closed, [ADR-003](./adr-003-sandbox-isolation.md)).
 - **Stop**: worker records the stop in DynamoDB; the runner polls (≤ 15 s) and calls provider `stop`.
 - **Idle**: no active run and empty queue for `idleStopMinutes` (default 5, CDK context) → OS power-off; `InstanceInitiatedShutdownBehavior=stop`. Crash → systemd `OnFailure` powers off; the request is redelivered at next start.
 - **CDK** (`apps/infra/src/runner.ts`): Graviton instance, IMDSv2 required, encrypted EBS, no ingress rules, public subnet without NAT. Runner role: table actions, queue consume, `ssm:GetParameter` on the env parameter and the clone token. Worker role: `ec2:StartInstances` on the runner ARN + `sqs:SendMessage` on the runner queue only. No wildcards.
