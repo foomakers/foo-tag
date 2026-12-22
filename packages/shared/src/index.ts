@@ -47,3 +47,12 @@ export {
   type AckFn,
   type AnswerHandler,
 } from './channel.js'
+export {
+  untrusted,
+  mention,
+  link,
+  threadLink,
+  renderMarkup,
+  plainText,
+  type MarkupRenderer,
+} from './markup.js'

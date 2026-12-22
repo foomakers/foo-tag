@@ -6,7 +6,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { createLogger } from '@learnn/shared'
+import { createLogger, plainText } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
@@ -71,7 +71,7 @@ describe('skills command with production-shaped deps (r0-1)', () => {
     await handleMention(deps, makeChannelMessage({ ts: '912.1', text: 'skills' }))
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toContain('Runnable skills:')
-    expect(publisher.replies[0]?.text).toContain('connectors: github')
+    expect(plainText(publisher.replies[0]?.text ?? '')).toContain('connectors: github')
   })
 
   it('r2-g1-c2: free text mentioning skills is not a command and reaches triage', async () => {

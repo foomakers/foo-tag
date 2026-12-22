@@ -1,4 +1,4 @@
-import type { Db } from '@learnn/shared'
+import { plainText, type Db } from '@learnn/shared'
 import { readPilotActivity } from '@learnn/session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestConfig, openTestDb } from '@learnn/shared/test-utils'
@@ -83,7 +83,7 @@ async function say(text: string, advanceMs: number, userId = 'U1'): Promise<void
   await vi.advanceTimersByTimeAsync(0)
 }
 
-const texts = (): string[] => slack.replies.map(r => r.text)
+const texts = (): string[] => slack.replies.map(r => plainText(r.text))
 const unavailableNotices = (): string[] =>
   texts().filter(t => t.includes('`github` is unavailable'))
 

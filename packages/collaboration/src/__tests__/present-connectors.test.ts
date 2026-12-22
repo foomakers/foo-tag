@@ -1,13 +1,16 @@
 import { describe, it, expect } from 'vitest'
+import { plainText, untrusted } from '@learnn/shared'
 import { presentConnectorNotice, presentStatus } from '../present.js'
 
 describe('presentConnectorNotice', () => {
   it('outage: says unavailable and that work is kept', () => {
-    const t = presentConnectorNotice({
-      connector: 'github',
-      event: 'unavailable',
-      reason: 'transient-timeout',
-    })
+    const t = plainText(
+      presentConnectorNotice({
+        connector: 'github',
+        event: 'unavailable',
+        reason: 'transient-timeout',
+      }),
+    )
     expect(t).toContain('`github` is unavailable')
     expect(t).toContain('kept')
   })
@@ -23,9 +26,9 @@ describe('presentConnectorNotice', () => {
   it('recovery', () => {
     expect(presentConnectorNotice({ connector: 'github', event: 'recovered' })).toContain('is back')
   })
-  it('escapes the connector name', () => {
+  it('marks the connector name as untrusted', () => {
     expect(presentConnectorNotice({ connector: '<@U1>', event: 'recovered' })).toContain(
-      '&lt;@U1&gt;',
+      untrusted('<@U1>'),
     )
   })
 })
@@ -36,13 +39,15 @@ describe('presentStatus connectors', () => {
     expect(presentStatus(base)).not.toContain('Connector')
   })
   it('lists state, queue depth and blocks', () => {
-    const t = presentStatus({
-      ...base,
-      connectors: [
-        { name: 'github', status: 'unavailable', reason: 'revoked', queued: 2 },
-        { name: 'linear', status: 'available', queued: 0 },
-      ],
-    })
+    const t = plainText(
+      presentStatus({
+        ...base,
+        connectors: [
+          { name: 'github', status: 'unavailable', reason: 'revoked', queued: 2 },
+          { name: 'linear', status: 'available', queued: 0 },
+        ],
+      }),
+    )
     expect(t).toContain(
       '`github`: unavailable (key revoked — a new key is needed), queued: 2, skills blocked',
     )

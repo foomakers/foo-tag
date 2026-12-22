@@ -237,7 +237,13 @@ describe('lifecycle commands through handleMention', () => {
     t.jobs.set('9.1', job())
     await handleMention(
       t.deps,
-      makeChannelMessage({ userId: 'U_MALLORY', ts: '9.1', eventId: 'E-9', text: 'close', addressed: false }),
+      makeChannelMessage({
+        userId: 'U_MALLORY',
+        ts: '9.1',
+        eventId: 'E-9',
+        text: 'close',
+        addressed: false,
+      }),
     )
     expect(t.publisher.replies).toEqual([])
   })

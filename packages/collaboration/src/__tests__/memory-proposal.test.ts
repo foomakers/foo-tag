@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { mention, threadLink, untrusted } from '@learnn/shared'
 import { renderMemoryProposal } from '../memory-proposal.js'
 
 const source = { channelId: 'C1', threadTs: '1740000000.123456', authorId: 'U1' }
@@ -12,9 +13,8 @@ describe('repository memory proposal', () => {
         target,
         'Use UTC for reports.',
         'pull request',
-        'U1',
-        'C1',
-        '1740000000123456',
+        mention('U1'),
+        threadLink('source thread', 'C1', '1740000000.123456'),
       ]) {
         expect(text?.text).toContain(part)
       }
@@ -50,9 +50,11 @@ describe('repository memory proposal', () => {
     expect(result?.text).toContain(change)
   })
 
-  it('quotes Slack control sequences in the suggestion', () => {
-    expect(renderMemoryProposal({ change: '<!channel> & wait' }, source)?.text).toContain(
-      '&lt;!channel&gt; &amp; wait',
+  it('marks the suggestion untrusted; the dedup suggestion stays plain', () => {
+    const proposal = renderMemoryProposal({ change: '<!channel> & wait' }, source)
+    expect(proposal?.text).toContain(untrusted('<!channel> & wait'))
+    expect(proposal?.suggestion).toBe(
+      'Suggested change to AGENTS.md or a file under .pair/adoption/:\n<!channel> & wait',
     )
   })
 })

@@ -8,6 +8,7 @@ import {
   SqlitePublishLedger,
 } from '@learnn/collaboration'
 import { openTestDb, FakeConversationPublisher } from '@learnn/shared/test-utils'
+import { mention } from '@learnn/shared'
 import { MemoryProposals } from '@learnn/execution'
 
 const source = { channelId: 'C1', threadTs: '1700000000.123456', authorId: 'U1' }
@@ -28,7 +29,7 @@ describe('propose_memory', () => {
         text: expect.stringContaining('pull request'),
       },
     ])
-    expect(slack.replies[0]?.text).toContain('<@U1>')
+    expect(slack.replies[0]?.text).toContain(mention('U1'))
     expect(slack.replies[0]?.text).not.toContain('fake')
   })
 

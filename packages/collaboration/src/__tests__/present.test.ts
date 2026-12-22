@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { plainText } from '@learnn/shared'
 import {
   presentAnswer,
   presentUncertainOperations,
@@ -113,10 +114,12 @@ describe('budget presentation (AC1, AC4)', () => {
 
 describe('presentSkillList connectors (AC-3)', () => {
   it('lists each skill with its declared connectors', () => {
-    const text = presentSkillList([
-      { name: 'refine', connectors: ['github', 'slack'] },
-      { name: 'deploy', connectors: [] },
-    ])
+    const text = plainText(
+      presentSkillList([
+        { name: 'refine', connectors: ['github', 'slack'] },
+        { name: 'deploy', connectors: [] },
+      ]),
+    )
     expect(text).toContain('`refine` — connectors: github, slack')
     expect(text).toContain('`deploy`')
     expect(text).not.toContain('`deploy` —')
@@ -132,10 +135,12 @@ describe('presentUncertainOperations', () => {
     expect(presentUncertainOperations([])).toBe('No uncertain operations.')
   })
   it('lists id, type and the resolution path (keyed → retry or link; key-less → link only)', () => {
-    const out = presentUncertainOperations([
-      { id: 4, type: 'github.issue.create', keyed: true },
-      { id: 7, type: 'slack.post', keyed: false },
-    ])
+    const out = plainText(
+      presentUncertainOperations([
+        { id: 4, type: 'github.issue.create', keyed: true },
+        { id: 7, type: 'slack.post', keyed: false },
+      ]),
+    )
     expect(out).toContain('2 uncertain operations')
     expect(out).toContain(
       '#4 `github.issue.create` — `agent op 4 retry` or `agent op 4 link <external-ref>`',

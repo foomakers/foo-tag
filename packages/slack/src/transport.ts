@@ -1,6 +1,7 @@
 import { App, LogLevel, webApi } from '@slack/bolt'
 import {
   createLogger,
+  plainText,
   type AppConfig,
   type ChannelChange,
   type ChannelMessage,
@@ -13,7 +14,7 @@ import {
 import { toChannelMessage, type SlackMessageChange, type SlackMessageEvent } from './events.js'
 import type { ChangeEventStore } from './event-log.js'
 import { detectMention, isFromBotOrSelf, isNote } from './mention.js'
-import { toBlocks } from './publish.js'
+import { toBlocks, toMrkdwn } from './publish.js'
 import { BoltProgressSink } from './publish/progress-sink.js'
 import { receiveChange, receiveEvent } from './receive.js'
 import { normalizeBlockAction, receiveBlockAction, type ReceiveActionDeps } from './interactions.js'
@@ -223,8 +224,8 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
     const res = await this.app.client.chat.postMessage({
       channel: post.channelId,
       thread_ts: post.threadTs,
-      text: post.prompt,
-      blocks: questionBlocks(post.questionId, post.prompt, post.options),
+      text: toMrkdwn(post.prompt),
+      blocks: questionBlocks(post.questionId, toMrkdwn(post.prompt), post.options.map(plainText)),
     })
     return res.ts ?? ''
   }
@@ -238,8 +239,8 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
     await this.app.client.chat.update({
       channel: channelId,
       ts: messageTs,
-      text: `${prompt} Answered: ${chosen}`,
-      blocks: resolvedBlocks(prompt, chosen),
+      text: toMrkdwn(`${prompt} Answered: ${chosen}`),
+      blocks: resolvedBlocks(toMrkdwn(prompt), toMrkdwn(chosen)),
     })
   }
 
@@ -253,7 +254,7 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
       channel: channelId,
       user: userId,
       thread_ts: threadTs,
-      text,
+      text: toMrkdwn(text),
     })
   }
 
@@ -273,15 +274,16 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
     while (this.retryAt > Date.now()) {
       await new Promise(resolve => setTimeout(resolve, this.retryAt - Date.now()))
     }
+    const text = toMrkdwn(reply.text)
     try {
       await client.chat.postMessage({
         channel: reply.channelId,
         thread_ts: reply.threadTs,
         reply_broadcast: reply.broadcast ?? false,
-        text: reply.text,
+        text,
         ...(reply.broadcast
           ? { unfurl_links: false, unfurl_media: false }
-          : { blocks: toBlocks(reply.text) }),
+          : { blocks: toBlocks(text) }),
       })
     } catch (error) {
       this.recordRejection(error)

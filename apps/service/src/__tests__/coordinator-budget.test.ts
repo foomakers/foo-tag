@@ -9,7 +9,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { type SlackTransportDeps } from '@learnn/slack'
+import { toMrkdwn, type SlackTransportDeps } from '@learnn/slack'
 import { recordingProgress } from '@learnn/slack/test-utils'
 
 const base = makeTestConfig()
@@ -233,7 +233,7 @@ it.each(['day', 'run', 'job'] as const)(
       reason,
     ])
     expect(posts).toMatchObject([
-      { channel: channelId, thread_ts: '1.1', text: presentBudgetBlock({ reason }) },
+      { channel: channelId, thread_ts: '1.1', text: toMrkdwn(presentBudgetBlock({ reason })) },
     ])
     expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
   },

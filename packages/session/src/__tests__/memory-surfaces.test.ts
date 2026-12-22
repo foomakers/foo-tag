@@ -8,7 +8,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { createLogger } from '@learnn/shared'
+import { createLogger, mention } from '@learnn/shared'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { SqliteInputStore, renderMemoryProposal } from '@learnn/collaboration'
 import {
@@ -606,7 +606,7 @@ describe('repository memory tool surfaces', () => {
       expect(payloads[1]?.tools).toEqual([expect.objectContaining({ name: 'propose_memory' })])
       const proposals = deps.publisher.replies.filter(r => r.broadcast)
       expect(proposals).toHaveLength(called ? 1 : 0)
-      if (called) expect(proposals[0]?.text).toContain('<@U_HUMAN>')
+      if (called) expect(proposals[0]?.text).toContain(mention('U_HUMAN'))
       else expect(deps.publisher.replies.map(r => r.text)).toEqual(['A normal answer'])
     },
   )
@@ -945,7 +945,7 @@ describe('repository memory tool surfaces', () => {
         channelId: 'C_LEARNN_TAG',
         threadTs: '123.000001',
         broadcast: true,
-        text: expect.stringContaining('<@U_HUMAN>'),
+        text: expect.stringContaining(mention('U_HUMAN')),
       },
     ])
   })

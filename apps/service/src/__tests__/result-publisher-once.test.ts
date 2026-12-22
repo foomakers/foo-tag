@@ -9,7 +9,7 @@ import {
   type PublishInput,
   type ResultSaver,
 } from '@learnn/collaboration'
-import { BoltSlackResultPublisher } from '@learnn/slack'
+import { BoltSlackResultPublisher, toMrkdwn } from '@learnn/slack'
 
 /**
  * These witnesses drive the REAL {@link BoltSlackResultPublisher} (not the test
@@ -26,7 +26,7 @@ const result = buildFinalResult({
   writes: [{ summary: 'Updated #29', issue: { title: 'Story', url: 'https://x/29' } }],
 })
 
-const finalText = renderFinalResult(result, [])
+const finalText = toMrkdwn(renderFinalResult(result, []))
 
 function baseInput(): PublishInput {
   return {

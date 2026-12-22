@@ -5,7 +5,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { createLogger } from '@learnn/shared'
+import { createLogger, plainText, untrusted } from '@learnn/shared'
 import { SqliteInputStore } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { FakeAnthropicClient } from '../test-utils/index.js'
@@ -31,14 +31,13 @@ function productionShapedDeps(): {
   return { deps, publisher, anthropic }
 }
 
-describe('unwired run <skill> escapes the echoed skill name (r2-5)', () => {
+describe('unwired run <skill> marks the echoed skill name untrusted (r2-5)', () => {
   it('r3-g1-w3: a backtick name cannot expose a channel mention in the reply', async () => {
     const { deps, publisher, anthropic } = productionShapedDeps()
     await handleMention(deps, makeChannelMessage({ ts: '920.1', text: 'run x`<!channel>`y: hi' }))
     expect(publisher.replies).toHaveLength(1)
     const text = publisher.replies[0]?.text ?? ''
-    expect(text).toContain('&lt;!channel&gt;')
-    expect(text).not.toContain('<!channel>')
+    expect(text).toContain(`\`${untrusted('x`<!channel>`y')}\``)
     expect(anthropic.prompts).toEqual([])
   })
 
@@ -46,6 +45,6 @@ describe('unwired run <skill> escapes the echoed skill name (r2-5)', () => {
     const { deps, publisher } = productionShapedDeps()
     await handleMention(deps, makeChannelMessage({ ts: '921.1', text: 'run triage: x' }))
     expect(publisher.replies).toHaveLength(1)
-    expect(publisher.replies[0]?.text).toContain('Skill `triage` isn')
+    expect(plainText(publisher.replies[0]?.text ?? '')).toContain('Skill `triage` isn')
   })
 })

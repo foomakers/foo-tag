@@ -6,7 +6,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
 } from '@learnn/shared/test-utils'
-import { createLogger } from '@learnn/shared'
+import { createLogger, plainText } from '@learnn/shared'
 import { SqliteInputStore, presentConnectorNotice } from '@learnn/collaboration'
 import {
   ConnectorStateStore,
@@ -43,7 +43,7 @@ describe('status reports connector state (AC-2/AC-4, T-7)', () => {
       { inputs: { pendingCount: () => 0 }, publisher, connectors: { state, queue } },
       ctx,
     )
-    const text = publisher.replies[0]?.text ?? ''
+    const text = plainText(publisher.replies[0]?.text ?? '')
     expect(text).toContain('Connector `github`')
     expect(text).toContain('unavailable')
     expect(text).toContain('key revoked')
@@ -60,7 +60,7 @@ describe('status reports connector state (AC-2/AC-4, T-7)', () => {
       { inputs: { pendingCount: () => 0 }, publisher, connectors: { state, queue } },
       ctx,
     )
-    const text = publisher.replies[0]?.text ?? ''
+    const text = plainText(publisher.replies[0]?.text ?? '')
     expect(text).toContain('Connector `github`: unavailable')
     expect(text).toContain('queued: 1')
     expect(text).not.toContain('skills blocked')
@@ -80,7 +80,9 @@ describe('status reports connector state (AC-2/AC-4, T-7)', () => {
       { inputs: { pendingCount: () => 0 }, publisher, connectors: { state, queue } },
       ctx,
     )
-    expect(publisher.replies[0]?.text).toContain('Connector `github`: available, queued: 0')
+    expect(plainText(publisher.replies[0]?.text ?? '')).toContain(
+      'Connector `github`: available, queued: 0',
+    )
   })
 })
 
@@ -112,7 +114,7 @@ describe('agent status mention carries the connector line (r0-3, T-7)', () => {
     const { deps, publisher } = pipelineDeps(false)
     await handleMention(deps, makeChannelMessage({ ts: '910.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
-    const text = publisher.replies[0]?.text ?? ''
+    const text = plainText(publisher.replies[0]?.text ?? '')
     expect(text).toContain('Connector `github`')
     expect(text).toContain('key revoked')
     expect(text).toContain('queued: 1')
@@ -122,7 +124,7 @@ describe('agent status mention carries the connector line (r0-3, T-7)', () => {
     const { deps, publisher } = pipelineDeps(true)
     await handleMention(deps, makeChannelMessage({ ts: '911.1', text: 'status' }))
     expect(publisher.replies).toHaveLength(1)
-    expect(publisher.replies[0]?.text).toContain('Connector `github`')
+    expect(plainText(publisher.replies[0]?.text ?? '')).toContain('Connector `github`')
     expect(publisher.replies[0]?.text).toContain('skills blocked')
   })
 })

@@ -1,12 +1,12 @@
 import type { App } from '@slack/bolt'
 import type { ResultMessage, ResultPublisher } from '@learnn/shared'
-import { toBlocks } from '../publish.js'
+import { toBlocks, toMrkdwn } from '../publish.js'
 
 /** Render the result text as a Block Kit section (the message body). */
 export function toResultBlocks(
   text: string,
 ): Array<{ type: 'section'; text: { type: 'mrkdwn'; text: string } }> {
-  return toBlocks(text)
+  return toBlocks(toMrkdwn(text))
 }
 
 /** Publishes the final result + file attachments through the Bolt web client. */
@@ -17,7 +17,7 @@ export class BoltSlackResultPublisher implements ResultPublisher {
     await this.app.client.chat.postMessage({
       channel: message.channelId,
       thread_ts: message.threadTs,
-      text: message.text,
+      text: toMrkdwn(message.text),
       blocks: toResultBlocks(message.text),
     })
     // The final-result message is now posted. Any upload failure happens AFTER

@@ -8,7 +8,12 @@ const CORE = ['session', 'collaboration', 'execution']
 const ADAPTER = '@learnn/slack'
 const IS_TEST = /(\.test\.ts|\/__tests__\/)/
 
-/** Violations in one source file: adapter import, or Slack naming (identifiers; any word outside tests). */
+/** Client markup in core source: entity escaping, mentions, links, client URLs (render via shared markers). */
+const MARKUP = /&(?:amp|lt|gt);|<[@!#]|<https?:|<\$\{|\|[^|`'"\n]*>`|slack\.com/
+/** The model-facing author tag (never posted) is the only mention syntax core may build. */
+const MODEL_TAG = ['packages/session/src/pipeline.ts', '`<@${authorId}>: ${text}`']
+
+/** Violations in one source file: adapter import, Slack naming (identifiers; any word outside tests), client markup. */
 export function violations(path: string, source: string): string[] {
   const found: string[] = []
   if (source.includes(ADAPTER)) found.push(`${path}: imports ${ADAPTER}`)
@@ -17,6 +22,9 @@ export function violations(path: string, source: string): string[] {
     : /\bSlack\b|\w+Slack\w*|Slack\w+/
   const hit = pattern.exec(source)
   if (hit) found.push(`${path}: names ${hit[0]}`)
+  const scanned = path === MODEL_TAG[0] ? source.replace(MODEL_TAG[1]!, '') : source
+  const markup = IS_TEST.test(path) ? null : MARKUP.exec(scanned)
+  if (markup) found.push(`${path}: client markup ${markup[0]}`)
   return found
 }
 
@@ -49,5 +57,16 @@ describe('core is channel-neutral (AC1)', () => {
     expect(violations('packages/session/src/x.ts', 'let p: SlackPublisher')).not.toEqual([])
     expect(violations('packages/session/src/x.test.ts', 'new FakeSlackPublisher()')).not.toEqual([])
     expect(violations('packages/session/src/x.ts', 'const ok: ChannelMessage')).toEqual([])
+    for (const planted of [
+      "t.replace(/</g, '&lt;')",
+      "replaceAll('&', '&amp;')",
+      'const m = `<@${id}>`',
+      'const l = `<${url}|${title}>`',
+      "'<!channel>'",
+      'const u = `https://app.slack.com/archives/${c}`',
+    ])
+      expect(violations('packages/collaboration/src/x.ts', planted)).not.toEqual([])
+    expect(violations('packages/session/src/pipeline.ts', "'&lt;'")).not.toEqual([])
+    expect(violations('packages/collaboration/src/x.ts', 'untrusted(name)')).toEqual([])
   })
 })
