@@ -50,7 +50,7 @@ Option 2.
 
 - Untrusted text in `collaboration/present.ts` is still escaped there (`& < >`); moving all rendering into the adapter is left to a later step to avoid output drift.
 - Queued inputs stored before this change may still contain the bot mention markup; they are delivered as stored.
-- `config.slack` (bot token, bot user id, bot name) remains in `shared` config.
+- `config.slack` (bot token, bot user id, bot name) remains in `shared` config: it is the composition-root schema (env keys, admin-cli probes); renaming it touches every consumer. Core reads only bot name and id from it. Rename to a neutral `channel` key is deferred to the second-adapter step (#129).
 
 ## Adoption Impact
 
