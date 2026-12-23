@@ -1,0 +1,518 @@
+/* LearnnTag brand design tokens - CSS custom properties. Values mirror colors.ts. */
+
+:root {
+  /* Light mode (default) */
+  --tag-primary: #6d28d9;
+  --tag-primary-fg: #ffffff;
+  --tag-secondary: #047857;
+  --tag-secondary-fg: #ffffff;
+  --tag-bg: #fafafc;
+  --tag-text: #16131f;
+  --tag-muted: #5b5670;
+  --tag-border: #e4e1ee;
+
+  /* Typography */
+  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+
+  /* Transitions */
+  --ease-elastic: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Spacing */
+  --tag-gap: 1rem;
+  --tag-radius: 1rem;
+}
+
+/* Dark mode */
+.dark {
+  --tag-primary: #c4b5fd;
+  --tag-primary-fg: #16131f;
+  --tag-secondary: #6ee7b7;
+  --tag-secondary-fg: #022c22;
+  --tag-bg: #121019;
+  --tag-text: #f4f2fa;
+  --tag-muted: #a9a3bc;
+  --tag-border: #2f2a3d;
+}
+
+@font-face {
+  font-family: Manrope;
+  src: url(fonts/manrope.woff2);
+  font-weight: 200 800;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url(fonts/ibm-plex-mono.woff2);
+}
+:root {
+  --ink: var(--tag-text);
+  --violet: var(--tag-primary);
+  --green: var(--tag-secondary);
+  --line: var(--tag-border);
+  --muted: var(--tag-muted);
+  --paper: var(--tag-primary-fg);
+  --wash: color-mix(in srgb, var(--violet) 7%, var(--paper));
+  --mint: color-mix(in srgb, var(--green) 8%, var(--paper));
+  --edge: color-mix(in srgb, var(--muted) 78%, var(--paper));
+}
+.dark {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--tag-bg);
+  color: var(--ink);
+  font: 500 14px/1.55 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+p,
+dd {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(28px, 3vw, 32px);
+  line-height: 1.25;
+  letter-spacing: -0.04em;
+  font-weight: 800;
+}
+h2 {
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+p {
+  margin-top: 5px;
+  max-width: 74ch;
+}
+p,
+small,
+label,
+#review {
+  color: var(--muted);
+}
+small,
+label,
+#review {
+  font-size: 13px;
+}
+small {
+  display: block;
+}
+strong,
+b,
+label {
+  font-weight: 750;
+}
+code {
+  font: 400 13px/1.55 var(--font-mono);
+}
+svg {
+  flex: none;
+}
+button,
+select {
+  cursor: pointer;
+  font: 700 14px/1.4 var(--font-sans);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 0.5rem;
+  padding: 9px 12px;
+  max-width: 100%;
+  min-height: 40px;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-color: var(--line);
+}
+button:hover {
+  background: var(--wash);
+  color: var(--violet);
+  border-color: currentColor;
+}
+.primary,
+.rail [aria-current] {
+  color: var(--paper);
+  background: var(--violet);
+  border-color: var(--violet);
+}
+.primary:hover {
+  background: color-mix(in srgb, var(--violet) 88%, var(--ink));
+  color: var(--paper);
+}
+.link,
+#theme {
+  color: var(--violet);
+  border: none;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 3px solid var(--violet);
+  outline-offset: 3px;
+}
+.skip {
+  position: fixed;
+  top: -10rem;
+  left: 1rem;
+  padding: 12px;
+  color: var(--violet);
+  background: var(--paper);
+}
+.skip:focus {
+  top: 1rem;
+}
+.row,
+.rail span,
+#review label,
+dl div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.row {
+  flex-wrap: wrap;
+}
+.split,
+dl div {
+  justify-content: space-between;
+}
+#review {
+  min-height: 54px;
+  padding: 8px 2vw;
+  gap: 4px 16px;
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+}
+#review strong,
+.brand,
+.brand b,
+.crumb,
+#source,
+li::marker {
+  color: var(--violet);
+}
+#review label {
+  margin-left: auto;
+}
+#review select {
+  min-height: 34px;
+  padding: 5px 8px;
+  font-size: inherit;
+  font-weight: 600;
+}
+#shell {
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+}
+aside {
+  background: var(--paper);
+  min-height: calc(100vh - 54px);
+  border-right: 1px solid var(--line);
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+}
+aside > .row:first-child {
+  display: contents;
+}
+.brand {
+  gap: 4px;
+  padding: 0 6px;
+  font-size: 25px;
+  letter-spacing: -0.05em;
+}
+.brand span,
+.brand b {
+  font-weight: 800;
+}
+.brand span {
+  color: var(--ink);
+}
+.rail {
+  margin: 32px 0;
+  display: grid;
+  gap: 5px;
+}
+.rail span {
+  border-radius: 0.5rem;
+  padding: 12px 14px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.rail :is(span:nth-child(2), span:nth-child(4), span:last-child) {
+  margin-top: 12px;
+}
+#theme {
+  order: 1;
+  align-self: flex-start;
+  margin-top: auto;
+  color: var(--muted);
+  text-decoration: none;
+}
+.person {
+  order: 2;
+  padding: 12px;
+}
+.person b {
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: var(--violet);
+  background: var(--wash);
+}
+main {
+  width: 100%;
+  max-width: 1300px;
+  margin: 0 auto;
+  padding: clamp(24px, 3vw, 48px);
+}
+.crumb {
+  font-weight: 700;
+  margin-bottom: 16px;
+}
+.crumb span {
+  color: var(--muted);
+  margin: 0 5px;
+}
+main > p {
+  margin-bottom: 26px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: var(--tag-gap);
+  align-items: start;
+}
+.card,
+dialog {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--tag-radius);
+  padding: 22px;
+  color: var(--ink);
+}
+#identity,
+#notice {
+  margin-bottom: var(--tag-gap);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 1rem;
+  background: var(--wash);
+  color: var(--violet);
+}
+.good {
+  color: var(--green);
+  background: var(--mint);
+}
+.neutral {
+  background: var(--tag-bg);
+  color: var(--muted);
+}
+ul {
+  padding: 0;
+  list-style: none;
+  margin: 18px 0;
+}
+ul li {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+ul li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+ul .row {
+  gap: 4px 10px;
+}
+ul small {
+  margin-top: 4px;
+}
+ol {
+  padding-left: 1.25rem;
+  margin: 18px 0;
+}
+ol li {
+  padding-left: 4px;
+  margin-top: 12px;
+}
+li::marker {
+  font-weight: 800;
+}
+dl {
+  margin: 10px 0;
+  padding: 8px 12px;
+  background: var(--tag-bg);
+  border-radius: 0.5rem;
+  font-size: 13px;
+}
+dl div {
+  padding: 3px 0;
+}
+dd {
+  font-weight: 700;
+  text-align: right;
+}
+.timing {
+  margin: 18px 0;
+  color: var(--muted);
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  font-size: 13px;
+  gap: 8px;
+}
+.timing p {
+  margin: 0;
+  max-width: none;
+}
+.callout {
+  background: var(--wash);
+  border-left: 4px solid var(--violet);
+  padding: 14px 16px;
+  border-radius: 0.5rem;
+}
+#editor label,
+#error {
+  display: block;
+  margin-top: 18px;
+}
+#editor select {
+  display: block;
+  font-weight: 500;
+  width: 100%;
+  margin-top: 6px;
+}
+#hint {
+  margin-top: 8px;
+}
+.actions {
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+dialog {
+  width: min(460px, 92%);
+}
+dialog::backdrop {
+  background: color-mix(in srgb, var(--tag-text) 32%, transparent);
+}
+@media (max-width: 1160px) {
+  #shell {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    min-height: auto;
+    padding: 16px 3vw;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  aside > .row:first-child {
+    display: flex;
+  }
+  #theme {
+    margin: 0;
+  }
+  .rail,
+  .person {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  main {
+    max-width: 680px;
+    padding: 24px 16px;
+  }
+  #review {
+    padding: 10px 16px;
+  }
+  #review label {
+    margin: 4px 0 0;
+  }
+  #manage {
+    gap: 4px;
+  }
+  .card {
+    padding: 18px;
+  }
+  #identity {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  button,
+  select,
+  #review select {
+    min-height: 44px;
+  }
+  #theme {
+    padding-inline: 8px;
+  }
+  .title {
+    gap: 6px 12px;
+  }
+}
+@media (max-width: 460px) {
+  #manage,
+  .actions,
+  #install,
+  .actions button {
+    width: 100%;
+  }
+  #manage {
+    justify-content: space-between;
+  }
+  ul small {
+    margin-top: 8px;
+  }
+  .brand {
+    font-size: 22px;
+    padding: 0;
+  }
+  #theme {
+    font-size: 13px;
+    gap: 4px;
+    padding: 0 4px;
+  }
+  #review label {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+.columns:has(#guide[hidden]) {
+  grid-template-columns: 1fr;
+}
+#rollback p {
+  max-width: none;
+}
+.card .timing {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 380px) {
+  #review label {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  #review select {
+    width: 100%;
+  }
+}

@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; connect-src 'none'; form-action 'none'; base-uri 'none'" />
+    <title>GitHub App · Connectors · LearnnTag — Proposta #177</title>
+    <link rel="stylesheet" href="app.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Vai al contenuto</a>
+    <header id="review" class="row">
+      <strong>Proposta #177 · Da approvare</strong>
+      <span>Admin org · Testi e dati fittizi · Azioni simulate offline</span>
+      <label
+        >Scenario iniziale
+        <select id="scene">
+          <option value="partial">Accesso parziale</option>
+          <option value="empty">Non configurata</option>
+          <option value="error">Sostituzione rifiutata</option>
+          <option value="remove">Ritorno all’ambiente</option>
+          <option value="env">Fonte ambiente</option>
+        </select>
+      </label>
+    </header>
+    <div id="shell">
+      <aside>
+        <div class="row split">
+          <div class="brand row">
+            <svg
+              width="38"
+              height="38"
+              viewBox="0 0 64 64"
+              aria-hidden="true"
+              fill-rule="evenodd"
+              fill="currentColor">
+              <path
+                d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" /></svg
+            ><span>Learnn<b>Tag</b></span>
+          </div>
+          <button id="theme">
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12" /></svg
+            ><span>Tema scuro</span>
+          </button>
+        </div>
+        <div class="rail">
+          <span
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7h-7z M14 14h7v7h-7z" /></svg
+            >Dashboard</span
+          >
+          <span
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M5 8h16M3 16h16M10 3L6 21M18 3l-4 18" /></svg
+            >Canali</span
+          >
+          <span
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path
+                d="M3 20v-2a6 5 0 0 1 12 0v2 M9 3a4 4 0 1 0 .1 0 M16 3a4 4 0 0 1 0 8 M18 14q4 1 4 6" /></svg
+            >Utenti e ruoli</span
+          >
+          <span
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M10 3Q10 11 2 12Q10 13 10 21Q11 13 19 12Q11 11 10 3M19 2v6m-3-3h6" /></svg
+            >Provider AI</span
+          >
+          <span aria-current="page"
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M9 5V2m6 3V2M6 6h12v4a6 6 0 0 1-12 0zM12 16v5" /></svg
+            >Connectors</span
+          >
+          <span
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10" /></svg
+            >Ambienti</span
+          >
+          <span
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path
+                d="M4 4h6a3 3 0 1 1 6 0h4v6a3 3 0 0 0 0 6v4h-6a3 3 0 0 0-6 0H4v-6a3 3 0 0 1 0-6z" /></svg
+            >Plugins e Agents</span
+          >
+          <span
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M4 5h16M4 12h16M4 19h16 M8 3v4M16 10v4M10 17v4" /></svg
+            >Setup</span
+          >
+        </div>
+        <div class="person row">
+          <b>ER</b>
+          <div><strong>Elena Riva</strong><small>Admin org</small></div>
+        </div>
+      </aside>
+      <main id="main" tabindex="-1">
+        <div class="crumb">Connectors <span aria-hidden="true">/</span> GitHub App</div>
+        <div class="row title">
+          <h1>GitHub App</h1>
+          <strong class="badge" id="status"></strong>
+        </div>
+        <p>
+          Gestisci l’accesso ai repository. Gli strumenti aziendali restano nel Connector GitHub.
+        </p>
+        <noscript>Attiva JavaScript per esplorare gli scenari offline.</noscript>
+
+        <div id="notice" class="callout" role="status" tabindex="-1" hidden></div>
+
+        <section id="identity" class="card row split" aria-label="Configurazione attiva" hidden>
+          <div class="row">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path
+                d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
+            </svg>
+            <div>
+              <h2 id="name"></h2>
+              <small>App ID <code id="id"></code></small>
+            </div>
+          </div>
+          <div>
+            <strong>Fonte attiva · <span id="source"></span></strong><small id="priority"></small>
+          </div>
+          <div class="row" id="manage">
+            <button id="edit">Sostituisci credenziali</button>
+            <button class="link" id="remove">Rimuovi</button>
+          </div>
+        </section>
+
+        <div class="columns">
+          <section class="card" id="editor" hidden>
+            <h2 id="heading"></h2>
+            <p id="intro"></p>
+            <div class="callout" id="error" tabindex="-1" role="alert" hidden></div>
+            <label
+              >App ID · esempio
+              <select id="app">
+                <option value="81042">81042 — Atlante Demo</option>
+                <option value="81095">81095 — Faro Demo</option>
+                <option value="81016">81016 — Levante Demo</option>
+              </select>
+            </label>
+            <label
+              >Nuova chiave privata · simulazione
+              <select id="key" aria-describedby="hint">
+                <option value="">Scegli un esito di prova</option>
+                <option value="valid">Coppia valida</option>
+                <option value="invalid">Coppia rifiutata</option>
+                <option value="timeout">Tempo scaduto</option>
+                <option value="failed">Salvataggio fallito</option>
+              </select>
+            </label>
+            <small id="hint"
+              >La chiave salvata non è mai visibile. Per ruotarla, mantieni lo stesso App ID e usa
+              una nuova chiave.</small
+            >
+            <div class="row actions">
+              <button id="cancel">Annulla</button>
+              <button class="primary" id="save">Salva e verifica</button>
+            </div>
+          </section>
+
+          <section class="card" id="rollback" hidden>
+            <h2 tabindex="-1">Rimuovere le credenziali dalla console?</h2>
+            <p id="fallback"></p>
+            <p>
+              La rimozione non cambia le variabili d’ambiente e non disinstalla l’App da GitHub.
+            </p>
+            <div class="row actions">
+              <button id="keep">Annulla</button>
+              <button class="primary" id="confirm">Conferma rimozione</button>
+            </div>
+          </section>
+
+          <section class="card" id="access" hidden>
+            <div class="row split">
+              <div>
+                <h2>Repository collegati</h2>
+                <p id="count"></p>
+              </div>
+              <button id="retry">
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true">
+                  <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
+                </svg>
+                Riprova
+              </button>
+            </div>
+            <ul id="repos"></ul>
+            <small
+              >Se le credenziali attive sono illeggibili, i nuovi accessi si bloccano. La fonte non
+              cambia.</small
+            >
+          </section>
+
+          <section class="card" id="guide">
+            <h2>Installazione su GitHub</h2>
+            <p>
+              L’owner dell’organizzazione GitHub può installare l’App. Un admin del repository può
+              farlo se le regole lo consentono. Altrimenti, chiedi l’approvazione all’owner.
+            </p>
+            <ol>
+              <li>Seleziona l’organizzazione e solo i repository da collegare.</li>
+              <li>
+                Controlla i permessi e conferma su GitHub.
+                <dl>
+                  <div>
+                    <dt>Contents</dt>
+                    <dd>Lettura</dd>
+                  </div>
+                  <div>
+                    <dt>Metadata</dt>
+                    <dd>Lettura</dd>
+                  </div>
+                  <div>
+                    <dt>Issues</dt>
+                    <dd>Lettura e scrittura</dd>
+                  </div>
+                </dl>
+              </li>
+              <li>Torna qui e seleziona <strong>Riprova</strong> per verificare l’accesso.</li>
+            </ol>
+            <button class="primary" id="install" hidden>
+              Installa su GitHub
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true">
+                <path d="M14 4h6v6M20 4 10 14M10 5H5v14h14v-5" />
+              </svg>
+            </button>
+          </section>
+        </div>
+        <div class="timing row">
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2" />
+          </svg>
+          <p>
+            Entro <strong>60 secondi</strong> dal cambio, i nuovi lavori usano solo le nuove
+            credenziali. I lavori in corso possono terminare con quelle precedenti.
+          </p>
+        </div>
+      </main>
+    </div>
+    <dialog aria-labelledby="dialog-title">
+      <h2 id="dialog-title">Installazione simulata</h2>
+      <p>
+        In produzione si aprirebbe GitHub per scegliere i repository. Qui puoi simulare il rientro
+        dopo la selezione di tutti e tre.
+      </p>
+      <p>Gli esiti restano invariati fino alla nuova verifica.</p>
+      <div class="row actions">
+        <button id="close">Annulla</button>
+        <button class="primary" id="back">Simula il rientro</button>
+      </div>
+    </dialog>
+  </body>
+</html>
