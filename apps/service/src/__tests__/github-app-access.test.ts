@@ -21,7 +21,7 @@ import {
 import { recordingProgress } from '@learnn/slack/test-utils'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { routeChat } from '../chat.js'
-import { compose } from '../compose.js'
+import { compose, type ComposeOptions } from '../compose.js'
 
 const app = { id: '123', privateKey: 'fixture-private-key' }
 const installUrl = 'https://github.com/apps/learnn-test/installations/new'
@@ -33,6 +33,22 @@ const channels = {
   telegram: { ...binding, channelId: '-123', repo: 'org/telegram-project' },
 }
 
+const refinementCatalog = {
+  runnable: [
+    {
+      name: 'refine',
+      path: '.agents/skills/refine/SKILL.md',
+      frontmatter: {
+        name: 'refine',
+        description: 'Refine an issue',
+        connectors: ['github'],
+        levels: ['read', 'write'],
+      },
+    },
+  ],
+  errors: [],
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
@@ -42,8 +58,10 @@ async function wire(
   githubTokens: InstallationTokenProvider,
   github: AppConfig['github'] = { app },
   beforePublish?: () => void,
+  checkout?: ComposeOptions['checkout'],
 ) {
   const db = openTestDb()
+  const ports = sqlitePorts(db)
   onTestFinished(() => {
     db.close()
   })
@@ -93,25 +111,14 @@ async function wire(
     }),
     {
       githubTokens,
-      storage: () => ({ ports: sqlitePorts(db), dataDir: '/tmp' }),
-      runtime: {
-        skills: {
-          runnable: [
-            {
-              name: 'refine',
-              path: '.agents/skills/refine/SKILL.md',
-              frontmatter: {
-                name: 'refine',
-                description: 'Refine an issue',
-                connectors: ['github'],
-                levels: ['read', 'write'],
-              },
-            },
-          ],
-          errors: [],
-        },
-        executor,
-      },
+      storage: () => ({ ports, dataDir: '/tmp' }),
+      ...(checkout && { checkout }),
+      runtime: checkout
+        ? (_id, base) => ({ ...base, executor })
+        : {
+            skills: refinementCatalog,
+            executor,
+          },
       recovery: false,
     },
   )
@@ -136,7 +143,16 @@ async function wire(
     expect.soft(core.jobControl.jobs.get(threadTs)).toBeNull()
     expect.soft(db.prepare('SELECT type FROM operations').all()).toEqual([])
   }
-  return { deliver, publishers, start, jobs: core.jobControl.jobs, assertNoJob }
+  return {
+    core,
+    ports,
+    deliver,
+    publishers,
+    start,
+    executor,
+    jobs: core.jobControl.jobs,
+    assertNoJob,
+  }
 }
 
 it.each([
@@ -347,3 +363,28 @@ it.each(['confirmed rejection', 'interrupted before post'])(
     ])
   },
 )
+
+it('R179-02 refuses the resolved refinement after checkout recovers', async () => {
+  const tokens: InstallationTokenProvider = {
+    token: async (_repo, use) =>
+      use === 'issue-write'
+        ? { ok: false, reason: 'app-missing', cause: 'permission-not-granted', installUrl }
+        : { ok: true, value: 'read-fixture' },
+  }
+  let checkouts = 0
+  const run = await wire(tokens, { app }, undefined, async () => {
+    if (++checkouts === 1) throw new Error('temporary snapshot failure')
+    return {
+      commit: 'a'.repeat(40),
+      skills: refinementCatalog,
+      githubTracker: true,
+      adoption: '',
+    }
+  })
+
+  await run.deliver('slack', { text: 'run refine: #42' })
+
+  run.assertNoJob()
+  expect.soft(checkouts).toBe(2)
+  expect(run.publishers.slack.replies[0]?.text).toContain(installUrl)
+})
