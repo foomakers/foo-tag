@@ -153,23 +153,23 @@ describe('chat-only channel pipeline', () => {
     expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
   })
 
-  it.each([
-    'What is the status of #12?',
-    'Can you summarize #12?',
-    'Give me an update on #12',
-  ])('asks which repository for "%s"', async prompt => {
-    const anthropic = scriptCoordinator({
-      verdict: '{"verdict":"needs-sandbox","confidence":"high","deferred":"read #12","backlog":true}',
-    })
-    const { say, publisher, calls } = setup(anthropic)
-    await say(prompt)
+  it.each(['What is the status of #12?', 'Can you summarize #12?', 'Give me an update on #12'])(
+    'asks which repository for "%s"',
+    async prompt => {
+      const anthropic = scriptCoordinator({
+        verdict:
+          '{"verdict":"needs-sandbox","confidence":"high","deferred":"read #12","backlog":true}',
+      })
+      const { say, publisher, calls } = setup(anthropic)
+      await say(prompt)
 
-    expect(publisher.replies).toEqual([
-      { channelId, threadTs, text: expect.stringMatching(repositoryQuestion) },
-    ])
-    expect(anthropic.prompts).toHaveLength(1)
-    expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
-  })
+      expect(publisher.replies).toEqual([
+        { channelId, threadTs, text: expect.stringMatching(repositoryQuestion) },
+      ])
+      expect(anthropic.prompts).toHaveLength(1)
+      expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
+    },
+  )
 
   it('leaves unknown channels silent without checking the allowlist', async () => {
     const { say, publisher, calls } = setup()
