@@ -17,7 +17,8 @@ existing `FOO_TAG_CHANNELS` JSON array, keeping current bindings; do not use the
 FOO_TAG_CHANNELS=[...existing, {"channelId":"<id of #learnn-channel>","repo":"learnn-com/learnn","tracker":"linear","admins":["<admin Slack member IDs>"],"allowlist":["<user Slack member IDs>"]}]
 LINEAR_API_TOKEN=<Linear API token>
 LINEAR_TEAM_KEY=<Linear team key>
-GITHUB_TOKEN=<token with read access to learnn-com/learnn>
+GITHUB_APP_ID=<numeric app id>
+GITHUB_APP_PRIVATE_KEY='<PEM with \n for line breaks>'
 COMMAND_ALLOWLIST=<IDs allowed run/stop/resume>
 ```
 
@@ -45,17 +46,22 @@ Without it, smoke step 4 asks the tracker in thread instead of writing to Linear
 
 ## 2. GitHub App (least privilege)
 
-Install on **`learnn-com/learnn` only** (not org-wide). Permissions checklist:
+1. As an organization owner, open **Settings → Developer settings → GitHub Apps → New GitHub App**.
+   Register a private App for the organization and turn off webhooks. Under repository permissions,
+   set **Contents** to **Read-only** and **Issues** to **Read and write**. GitHub adds Metadata read.
+   [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+2. From the App settings, select **Install App → Only select repositories**, then select
+   `learnn-com/learnn`. Add other repositories as you bind them. [Installing your own GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app)
+3. Copy the numeric App ID and generate a private key. Set the two App variables in the service
+   `.env` or the AWS SSM env parameter and restart. Keep the PEM in the service secret configuration.
 
-- [ ] Repository contents: **Read-only**
-- [ ] Issues: **Read-only**
-- [ ] No other permission (no write, no admin, no org scope)
-- [ ] Repository access: selected repo `learnn-com/learnn` only
-- [ ] Credentials stay in `.env`; never in the sandbox (credential proxy, #55)
+The service mints one-repository grants for reads, issue writes and mounts. The Managed Agents
+mount grant carries Contents read. Issue writes use a separate grant. The service refreshes grants
+on use when five minutes or less remain.
 
-Least privilege is enforced by this checklist, not by code. `agent init`/`doctor` connector check
-only verifies that `GITHUB_TOKEN` reads `GET /repos/learnn-com/learnn` (HTTP 200); it does not detect
-over-privilege.
+For legacy mode, unset **both** App variables, restore `GITHUB_TOKEN`, `GITHUB_ISSUES_WRITE_TOKEN`
+and `ANTHROPIC_GITHUB_READ_TOKEN` as applicable, and restart. The App configuration takes precedence
+over all three legacy tokens. The runner bootstrap `clone-token` keeps its existing purpose.
 
 ## 3. Verify
 
@@ -64,20 +70,42 @@ agent init     # config, slack, binding, connectors, storage, sandbox → exit 0
 agent doctor   # config, database, migrations, slack, connectors, storage → exit 0
 ```
 
-Expected: `init` reports 6 rows OK, `doctor` 6 rows OK, exit code 0. Any failure → non-zero exit with the failing
-surface named; fix and re-run (idempotent).
+In App mode, both commands report one connector result per bound repository. Each installed repo
+should pass, and an inaccessible repo should report the cause and installation link. Fix any
+reported failure and re-run. Successful checks exit 0.
 
 ## 4. Verifica live (pre-release)
 
 | #   | Step                                                        | Expected                                   | Status      |
 | --- | ----------------------------------------------------------- | ------------------------------------------ | ----------- |
 | 0   | Declaration above present in `learnn-com/learnn` default branch | Refinement routes to Linear, no thread question | **PENDING** |
-| 1   | Install GitHub App on `learnn-com/learnn` per § 2           | Read-only contents+issues, bound repo only | **PENDING** |
+| 1   | Install GitHub App on `learnn-com/learnn` per § 2           | Contents read and Issues read/write on selected repositories | **PENDING** |
 | 2   | Seed binding, admins and allowlist in production DB/service | Channel bound, isolated from others        | **PENDING** |
 | 3   | `agent init` then `agent doctor` against live Slack/Linear  | Exit 0, all rows OK                        | **PENDING** |
 | 4   | Smoke refinement in `#learnn-channel` (no tracker question) | Result on Linear issue with thread link    | **PENDING** |
 | 5   | Mention from a non-allowlisted user                         | Refused, no job created                    | **PENDING** |
 | 6   | Re-run seed/`agent init`                                    | No duplicate state (idempotent)            | **PENDING** |
+
+### GitHub App owner smoke check
+
+Use a test App, two bound test repositories and a Managed Agents test environment. Install the App
+on one repository and leave the other out of the installation. Set a GitHub tracker declaration
+and prepare a disposable issue on the installed repository.
+
+1. Set both App variables, unset the three legacy variables and start the service. Run `agent doctor`.
+   Compare the pass for the installed repository with the cause and remedy for the other.
+2. Ask the bot about code and an issue on the installed repository. Start a Managed Agents run
+   that reads the mounted repository at the pinned revision.
+3. Refine the disposable issue and confirm the GitHub App applies the update. Confirm the mount
+   has Contents read and the issue write uses its own grant.
+4. Mention the bot in the channel bound to the inaccessible repository. Confirm one thread reply
+   gives the cause and install link and no job starts.
+5. Unset both App variables, restore the legacy variables and restart. Repeat the doctor and read
+   checks in legacy mode. Record the observed results without credentials or authenticated URLs.
+
+For the opt-in grant contract, set `GITHUB_TEST_APP_ID`, `GITHUB_TEST_APP_PRIVATE_KEY` and
+`GITHUB_TEST_APP_REPO` in the test environment. Run
+`pnpm --filter @learnn/connectors test src/github/app-token-provider.contract.test.ts`.
 
 ## 5. Second repo: `learnn-com/website` (#48)
 
@@ -89,7 +117,7 @@ Same procedure as above, nothing repo-specific in code. Differences:
   {"channelId":"<id of #website-channel>","repo":"learnn-com/website","tracker":"linear","admins":["<admin Slack member IDs>"],"allowlist":["<pilot user Slack member IDs>"]}
   ```
 
-- `GITHUB_TOKEN` must read both `learnn-com/learnn` and `learnn-com/website` (App installed on those repos only).
+- Add `learnn-com/website` to the App's selected repositories alongside `learnn-com/learnn`. In legacy mode, the read token needs access to both.
 - Tracker declaration (§ 1 "Required in `learnn-com/learnn` (adoption)") goes in **`learnn-com/website`**
   `.pair/adoption/tech/way-of-working.md`. Undeclared → the bot asks in thread, never guesses.
 - Least-privilege checklist (§ 2) applies with repo `learnn-com/website`; GitHub App selected repos = both bound repos, nothing else.
@@ -101,7 +129,7 @@ Same procedure as above, nothing repo-specific in code. Differences:
 
 | #   | Step                                                              | Expected                                        | Status      |
 | --- | ----------------------------------------------------------------- | ----------------------------------------------- | ----------- |
-| 1   | Install GitHub App on `learnn-com/website` per § 2                | Read-only contents+issues, bound repos only     | **PENDING** |
+| 1   | Add `learnn-com/website` to the App installation per § 2          | Contents read and Issues read/write on selected repositories | **PENDING** |
 | 2   | Declare tracker in `learnn-com/website` adoption                  | Refinement routes to tracker, no thread question | **PENDING** |
 | 3   | Seed `#website-channel` binding, admins, allowlist                | Channel bound, isolated from `#learnn-channel`  | **PENDING** |
 | 4   | `agent init` then `agent doctor` against live services            | Exit 0, all rows OK                             | **PENDING** |

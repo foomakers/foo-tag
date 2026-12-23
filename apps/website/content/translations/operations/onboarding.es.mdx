@@ -1,7 +1,7 @@
 ---
 title: 'Vincular un repositorio'
 description: 'Vincula un canal a un repositorio con mínimo privilegio y verifica.'
-sourceRevision: 5ac26e2e17ac
+sourceRevision: 909406f68538
 ---
 
 Vincular es configuración: nada en el código nombra un repositorio ni un canal. ¿Primera instalación? Haz antes [Configuración desde cero](/docs/getting-started/setup). Claves: [referencia de configuración](/docs/operations/configuration).
@@ -34,10 +34,9 @@ Sin ella, el agente pregunta en el hilo en lugar de adivinar.
 
 ## 3. Instala la GitHub App con mínimo privilegio
 
-- Contenido del repositorio: solo lectura.
-- Incidencias: solo lectura.
-- Ningún otro permiso; solo repositorios seleccionados.
-- Las credenciales se quedan en `.env`, nunca en el sandbox.
+En los ajustes de desarrollador de la organización, registra una GitHub App privada y desactiva los webhooks. Configura **Contents** como **Read-only** e **Issues** como **Read and write**. GitHub añade lectura de metadatos. Instala la App con **Only select repositories** y elige los repositorios vinculados.
+
+Genera una clave privada y guarda `GITHUB_APP_ID` y `GITHUB_APP_PRIVATE_KEY` en el `.env` del servicio o en su parámetro SSM. [Configuración de GitHub](/docs/operations/configuration#github)
 
 ## 4. Verifica
 
@@ -47,3 +46,5 @@ agent doctor   # config, database, migrations, slack, connectors, storage
 ```
 
 Ambos terminan con código 0 cuando todas las filas están OK, y si no, nombran la superficie que falla. Ambos son idempotentes.
+
+Comprueba el estado de la App en cada repositorio vinculado. En un repositorio de prueba, lee código y una incidencia, verifica el montaje de solo lectura con Managed Agents y confirma una actualización de la incidencia. Menciona al bot en un canal vinculado a un repositorio fuera de la instalación. Debe indicar la causa y el enlace de instalación sin iniciar un trabajo. Para comprobar la reversión, elimina ambas variables de la App, recupera los tokens anteriores, reinicia y ejecuta `agent doctor`.

@@ -33,10 +33,12 @@ Without it, the agent asks in the thread instead of guessing.
 
 ## 3. Install the GitHub App with least privilege
 
-- Repository contents: read-only.
-- Issues: read-only.
-- No other permission; selected repositories only.
-- Credentials stay in `.env`, never in the sandbox.
+In the organization's developer settings, register a private GitHub App and turn off webhooks.
+Set **Contents** to **Read-only** and **Issues** to **Read and write**. GitHub adds Metadata read.
+Install the App on **Only select repositories** and choose the bound repositories.
+
+Generate a private key and set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` in the service `.env`
+or its SSM env parameter. [GitHub configuration](/docs/operations/configuration#github)
 
 ## 4. Verify
 
@@ -46,3 +48,9 @@ agent doctor   # config, database, migrations, slack, connectors, storage
 ```
 
 Both exit 0 when every row is OK, and name the failing surface otherwise. Both are idempotent.
+
+Check the App status for each bound repository. On a test repository, read code and an issue, run
+a Managed Agents job to verify the read-only mount, and confirm a refinement updates the test
+issue. Mention the bot in a channel bound to a repository outside the installation and confirm it
+posts the cause and install link without starting a job. To verify rollback, unset both App fields,
+restore the legacy tokens, restart and repeat the doctor check.

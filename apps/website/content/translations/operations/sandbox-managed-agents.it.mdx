@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Esegui ogni job in una sessione cloud gestita da Anthropic, senza infrastruttura sandbox da gestire.'
-sourceRevision: 715502cb7f73
+sourceRevision: 891605193b98
 ---
 
 Con `SANDBOX_PROVIDER=managed-agents` ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
@@ -10,7 +10,7 @@ Con `SANDBOX_PROVIDER=managed-agents` ogni job è una sessione Claude Managed Ag
 
 - Una chiave API Anthropic con accesso a Managed Agents (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`).
 - Un **agent** e un **environment** Managed Agents creati nel tuo account Anthropic. Copia i loro ID.
-- Per un repository privato, un token di sola lettura limitato al repository per la sessione.
+- Una GitHub App installata sui repository collegati o un token di lettura limitato al repository in modalità legacy.
 - Internet in uscita dall'host verso `api.anthropic.com` e `github.com`.
 
 ## Passi
@@ -25,11 +25,11 @@ ANTHROPIC_API_KEY=sk-ant-<key>
 ANTHROPIC_MODEL=replace-with-a-model-id
 ANTHROPIC_AGENT_ID=replace-me
 ANTHROPIC_ENVIRONMENT_ID=replace-me
-# solo repository privati; limitato al repository, sola lettura, diverso da ogni altro segreto
-ANTHROPIC_GITHUB_READ_TOKEN=replace-me
+# Solo modalità legacy, per repository privati
+# ANTHROPIC_GITHUB_READ_TOKEN=replace-me
 ```
 
-Se il token di lettura è uguale a un altro segreto del servizio viene ignorato: un clone privato fallisce invece di far trapelare il segreto.
+Configura entrambe le variabili dell’App nell’ambiente del servizio. Il servizio emette un permesso separato di lettura dei contenuti per ogni mount e lo rinnova quando restano cinque minuti o meno. La chiave privata e il permesso di scrittura delle issue restano nel servizio. In modalità legacy usa un token di mount separato. [Configurazione GitHub](/docs/operations/configuration#github)
 
 **3. Avvia il servizio.**
 
@@ -51,7 +51,7 @@ Per `pnpm deploy`, il preflight si aspetta anche che esista il file indicato da 
 | --- | --- |
 | `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` o `ANTHROPIC_ENVIRONMENT_ID` è vuoto. |
 | Esecuzione bloccata: `Managed Agents cannot enforce the <scope> budget limit` | C'è un limite per esecuzione, job o giorno (`<scope>`). Rimuovilo, vedi Limiti. |
-| Repository non disponibile nella sessione | Repository privato senza un `ANTHROPIC_GITHUB_READ_TOKEN` valido, oppure il token è uguale a un altro segreto. |
+| Repository non disponibile nella sessione | Controlla l’installazione dell’App con `agent doctor`. In modalità legacy verifica il token separato `ANTHROPIC_GITHUB_READ_TOKEN` del repository privato. |
 | Provider segnalato non disponibile nel thread | Chiave o ID mancanti o errati, oppure niente accesso alla beta. Il servizio resta attivo; le risposte in sola lettura funzionano. |
 | `checkpoint_failed` | `S3_*` mancanti: il risultato è archiviato e verificato prima di essere dato per concluso. |
 | Rifiuto pre-deploy | `CREDENTIAL_PROXY_SOCKET` non esiste. |

@@ -56,9 +56,9 @@ Then:
 
 ## 3. GitHub access
 
-Give the service a token that reads the bound repository: contents read-only, issues read-only, selected repositories only. A GitHub App installation token or a fine-grained token both work. Installation tokens expire after about an hour, so on a long-running host prefer a fine-grained token or rotate and restart. Put it in `GITHUB_TOKEN`.
+Create a GitHub App with Contents read and Issues read/write, then install it on the selected repositories. Put its numeric App ID and private key in the service environment as `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`. [GitHub App installation steps](/docs/operations/onboarding#3-install-the-github-app-with-least-privilege)
 
-To let refinements write back to GitHub Issues, add `GITHUB_ISSUES_WRITE_TOKEN`: a separate token scoped to that repository. It must differ from every other secret.
+The service issues separate grants for reads, issue writes and Contents-only mounts. To use the legacy tokens, unset both App variables and restart. [GitHub configuration](/docs/operations/configuration#github)
 
 ## 4. Tracker
 
@@ -93,7 +93,8 @@ SLACK_BOT_NAME=FooTag
 ANTHROPIC_API_KEY=sk-ant-<key>
 ANTHROPIC_MODEL=replace-with-a-model-id
 DB_PATH=./data/foo-tag.db
-GITHUB_TOKEN=replace-me
+GITHUB_APP_ID=<numeric app id>
+GITHUB_APP_PRIVATE_KEY='<PEM with \n for line breaks>'
 SANDBOX_PROVIDER=docker-pi   # or managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
