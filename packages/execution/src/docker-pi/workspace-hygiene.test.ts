@@ -143,3 +143,36 @@ describe('workspace disposed with the job (r0-2, story edge cases)', () => {
     await vi.waitFor(() => expect(readdirSync(root)).toEqual([]))
   })
 })
+
+it('R179-01 keeps the grant out of both clone commands and in-progress Git config', async () => {
+  const cleanUrl = 'https://github.com/o/r.git'
+  const configs: string[] = []
+  const urls: string[] = []
+  const inspectClone: GitRunner = async (args, cwd) => {
+    if (args[0] !== 'clone') return nodeGitRunner(args, cwd)
+    const dir = args.at(-1)!
+    const url = args.at(-2)!
+    urls.push(url)
+    const result = await nodeGitRunner([...args.slice(0, -2), pathToFileURL(source).href, dir], cwd)
+    await nodeGitRunner(['remote', 'set-url', 'origin', url], dir)
+    configs.push(readFileSync(join(dir, args.includes('--bare') ? 'config' : '.git/config'), 'utf8'))
+    return result
+  }
+  await loadSkillSnapshot(AUTH_URL, inspectClone)
+  await gitWorkspace({ root, cloneUrl: () => AUTH_URL, branch: 'main', git: inspectClone })(
+    'o/r',
+    commit,
+  )
+  expect(urls).toEqual([cleanUrl, cleanUrl])
+  expect(configs).toHaveLength(2)
+  for (const config of configs) expect(config).not.toContain(SECRET)
+})
+
+it('R179-01 drops credential-bearing stderr on a workspace clone failure', async () => {
+  const fail: GitRunner = async () => ({ exitCode: 1, stdout: '', stderr: AUTH_URL })
+  const workspace = gitWorkspace({ root, cloneUrl: () => AUTH_URL, branch: 'main', git: fail })
+  const failure: unknown = await workspace('o/r', commit).catch((error: unknown) => error)
+  expect(failure).toBeInstanceOf(Error)
+  expect(String(failure)).not.toContain(SECRET)
+  expect(JSON.stringify(failure)).not.toContain(SECRET)
+})
