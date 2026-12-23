@@ -9,7 +9,7 @@ One core, three replaceable edges: the **chat channel** (Slack or Telegram), the
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a bound channel]) --> slack[Slack adapter]
+  team([Team in a configured channel]) --> slack[Slack adapter]
   team --> telegram[Telegram adapter]
   slack --> core
   telegram --> core
@@ -25,9 +25,9 @@ One core, three replaceable edges: the **chat channel** (Slack or Telegram), the
   proxy --> trackers[Linear and GitHub]`}
 />
 
-## Channel per repository
+## Configured channels
 
-An operator binds each chat channel to exactly one GitHub repository. One bot and one service serve many channels; each binding is isolated from the others. The bot name and handle are configuration.
+An operator can bind a configured Slack or Telegram channel to one GitHub repository. Without a binding, the channel supports chat only. Channels keep separate access lists. One bot and one service serve many channels.
 
 ## Channel adapters
 
@@ -66,7 +66,7 @@ On AWS the first hop is split: the ingress Lambda verifies the Slack signature a
 
 ## Triage
 
-A coordinator reads every mention. Simple questions get an answer without a sandbox; work on the repository opens a job. An explicit `run <skill>:` always opens a job.
+The coordinator answers general questions without a sandbox. Repository work and `run <skill>:` require an authorized repository. Without one, the bot asks which repository to use for backlog questions and gives setup guidance for code or skill requests. A mixed request also gets an answer to its general part.
 
 ## A sandbox per job
 

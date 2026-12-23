@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 231d1149b39e
+sourceRevision: 360a7caa9f0c
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -23,11 +23,19 @@ Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen
 
 | Schlüssel | Pflicht | Standard | Bedeutung |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Keine Anbindung: Der Bot handelt nirgends. |
+| `FOO_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Lass `repo` für reine Chat-Kanäle weg. Ein leeres Array konfiguriert keine Kanäle. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | nein | keiner | Veraltete einzelne Anbindung, nur genutzt, wenn `FOO_TAG_CHANNELS` nicht gesetzt ist. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | nein | keiner | Veraltete Seeds für diese Anbindung, kommagetrennte Member-IDs. |
 
 Der erste nicht leere Seed initialisiert einen Kanal einmalig; danach gilt die Datenbank.
+
+Für Chat bleiben die Zugriffs-Seeds gleich. Lass `repo` weg. Füge den Eintrag bei vorhandenen Kanälen zum bestehenden Array hinzu.
+
+```dotenv
+LEARNN_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+```
+
+Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `LEARNN_TAG_REPO`.
 
 ## Slack
 
@@ -46,7 +54,7 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | nein (ja für `agent init`/`doctor` und private Repos) | Lesezugriff auf die angebundenen Repositorys: Backlog lesen, Skill-Checkout, Konnektor-Prüfungen. |
+| `GITHUB_TOKEN` | nein (für `agent init`/`doctor` bei angebundenen Repositorys und für private Repositorys erforderlich) | Lesezugriff auf die angebundenen Repositorys: Backlog lesen, Skill-Checkout, Konnektor-Prüfungen. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | nein | Auf das Repository beschränktes Token, um Verfeinerungen in GitHub Issues zu schreiben. Nicht gesetzt: keine GitHub-Schreibzugriffe. Bleibt auf dem Host. |
 | `GITHUB_CREATOR_LOGIN` | nein | Login, der Issues anlegt; schränkt die Suche ein, mit der ein unsicherer Issue-Schreibzugriff abgeglichen wird. |
 

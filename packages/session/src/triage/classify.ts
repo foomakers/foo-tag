@@ -17,13 +17,23 @@ export type Classification =
 const DEFAULT_DEFERRED =
   'work beyond read-only answering (e.g. code changes, running a repository skill, or writes to external tools)'
 
-const CLASSIFY_PROMPT = (mention: string): string =>
+const CLASSIFY_PROMPT = (mention: string, chatOnly: boolean): string =>
   [
     'You are the triage step of a read-only assistant. Classify the request as one of:',
-    '- "answerable": fully answerable read-only from the GitHub API, the PM tool, or a local repository copy;',
-    'Suggesting a repository memory change for human review is answerable. Applying it requires a sandbox.',
-    '- "needs-sandbox": needs work beyond read-only answering (code changes, running a skill, writes to external tools);',
-    '- "mixed": one part is answerable read-only and another part needs a sandbox.',
+    ...(chatOnly
+      ? [
+          'This channel has no repository, backlog access, sandbox, skills, or memory tools.',
+          '- "answerable": fully answerable using general knowledge or text supplied in the conversation;',
+          '- "needs-sandbox": needs repository access, backlog data, skills, code changes, or other tools;',
+          '- "mixed": has a general question you can answer and a separate part that needs unavailable access or tools.',
+          'Include the word "backlog" in the deferred phrase if that part asks about the backlog.',
+        ]
+      : [
+          '- "answerable": fully answerable read-only from the GitHub API, the PM tool, or a local repository copy;',
+          'Suggesting a repository memory change for human review is answerable. Applying it requires a sandbox.',
+          '- "needs-sandbox": needs work beyond read-only answering (code changes, running a skill, writes to external tools);',
+          '- "mixed": one part is answerable read-only and another part needs a sandbox.',
+        ]),
     'Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"}.',
     'If you cannot classify confidently, use confidence "low".',
     '',
@@ -41,13 +51,14 @@ export async function classifyMention(
   client: AnthropicClient,
   mention: string,
   timeoutMs = 10_000,
+  chatOnly = false,
 ): Promise<Classification> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   timer.unref()
   try {
     // Keep the coordinator occupied through cancellation, even for a late reply.
-    const raw = await client.complete(CLASSIFY_PROMPT(mention), controller.signal)
+    const raw = await client.complete(CLASSIFY_PROMPT(mention, chatOnly), controller.signal)
     return controller.signal.aborted ? { kind: 'error' } : parseVerdict(raw)
   } catch (error) {
     if (error instanceof BudgetRefusal) throw error

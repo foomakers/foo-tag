@@ -1,23 +1,29 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 16ec6edebbe2
+sourceRevision: 9fd42a0e71c3
 ---
 
 ## Erst erwähnen, dann Thread
 
-**Erwähne** den Bot in einem Kanal, der mit einem Repository verbunden ist. Er bestätigt innerhalb von Sekunden, dass er die Nachricht erhalten hat, und dann:
+Erwähne den Bot in einem konfigurierten Kanal. Er bestätigt den Empfang innerhalb von Sekunden und reagiert je nach Anfrage.
 
 - beantwortet er **einfache Anfragen** direkt, ohne Sandbox;
-- öffnet **Arbeit am Repository** einen **Job** und einen **Thread**. Der Job bekommt eine Sandbox mit einem Klon des Repositorys und seinen Skills.
+- öffnet **Arbeit am Repository** in einem angebundenen Kanal einen **Job**. Er erhält eine Sandbox mit einem Klon des Repositorys und seinen Skills.
 
-Eine berechtigte Erwähnung im ersten Beitrag oder in einer Antwort startet oder verlängert das Zeitfenster standardmäßig auf **24 Stunden**. In dieser Zeit prüft der Bot gewöhnliche Antworten aller Personen auf der Zulassungsliste des Kanals mit bis zu zehn früheren geeigneten Beiträgen in Sendereihenfolge. Eine nützliche Antwort, Korrektur oder Empfehlung erscheint einmal im Thread. Bei Dank, Plauderei oder fehlgeschlagener Prüfung bleiben Nachricht, Reaktion und Fortschrittsanzeige aus. Der Bot überspringt `//`-Notizen. Nach Ablauf ignoriert er gewöhnliche Antworten bis zur nächsten berechtigten Erwähnung.
+In einem Kanal mit Repository startet oder verlängert eine berechtigte Erwähnung im ersten Beitrag oder in einer Antwort das Zeitfenster standardmäßig auf **24 Stunden**. In dieser Zeit prüft der Bot gewöhnliche Antworten aller Personen auf der Zulassungsliste des Kanals mit bis zu zehn früheren geeigneten Beiträgen in Sendereihenfolge. Eine nützliche Antwort, Korrektur oder Empfehlung erscheint einmal im Thread. Bei Dank, Plauderei oder fehlgeschlagener Prüfung bleiben Nachricht, Reaktion und Fortschrittsanzeige aus. Der Bot überspringt `//`-Notizen. Nach Ablauf ignoriert er gewöhnliche Antworten bis zur nächsten berechtigten Erwähnung.
 
 Befehle und Eingaben für aktive Jobs werden wie gewohnt verarbeitet. Passive Prüfungen nutzen das gemeinsame Budget des Threads, auch wenn der Modellaufruf zu keiner Antwort führt. Sie verwenden weder Tools noch eine Sandbox.
 
 In diesem nachgestellten Verlauf bleibt Beas Dank unbeantwortet und FooTag korrigiert einmal den HTTPS-Port. Die Erwähnung um 10:05 Uhr hält das Zeitfenster bis 10:05 Uhr am nächsten Tag offen.
 
 ![Nachgestellter Slack-Thread mit unbeantwortetem Dank, einer Korrektur auf Port 443, Ablauf am Folgetag um 10:05 Uhr und Neustart durch eine neue Erwähnung.](/images/slack-follow-replay.png)
+
+### Einen Chat-Thread ausprobieren
+
+[Konfiguriere einen Kanal ohne `repo`](/docs/operations/onboarding). Frage LearnnTag mit einem berechtigten Konto, wie ihr einen Teamworkshop beginnen könnt. Die Antwort kommt ohne Sandbox im Thread. Frage danach, was im Backlog steht. Der Bot fragt nach dem Repository. Ein Admin kann ein autorisiertes Repository zuordnen. Wiederhole die Frage danach. Dann gelten die Tracker-Regeln des Repositorys. Bei gemischten Anfragen beantwortet der Bot auch den allgemeinen Teil.
+
+![Synthetische Wiedergabe eines Slack-Threads mit Workshop-Antwort und einer Repository-Frage zum Backlog](/images/chat-only/slack-thread.png)
 
 ## Befehle
 
@@ -33,7 +39,7 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 | `redo`                   | Wiederholt den letzten Schritt                      |
 | `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
 
-`run`, `stop` und `resume` brauchen eine ausdrückliche Berechtigung durch einen Operator.
+`run`, `stop` und `resume` brauchen eine ausdrückliche Berechtigung durch einen Operator. `run` und `skills` erklären in einem reinen Chat-Kanal, wie ein Repository eingerichtet wird.
 
 ## Wohin die Ergebnisse gehen
 

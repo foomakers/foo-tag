@@ -1,4 +1,4 @@
-export { isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
+export { isKnownChannel, isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   isAllowedAnswerer,
@@ -68,6 +68,8 @@ export {
   presentUnauthorizedCommand,
   presentSandboxNeeded,
   presentMixed,
+  presentRepositorySetup,
+  presentBacklogRepositoryQuestion,
   presentClarification,
   presentSessionOpenFailed,
   presentSessionNotReady,

@@ -88,8 +88,10 @@ function strict(raw: BacklogApi): BacklogApi {
 
 /** A query replays on the repository it was asked of (a payload queued before bindings: its thread's channel). */
 function replayRepo(q: Queued, channels: AppConfig['channels']): RepoRef | undefined {
-  const bound = channels.find(b => b.channelId === q.thread?.channelId)
-  return q.repo ?? (bound && parseRepo(bound.repo))
+  const binding = channels.find(b => b.channelId === q.thread?.channelId)
+  if (!binding) return q.repo
+  if (binding.repo === undefined) return undefined
+  return q.repo ?? parseRepo(binding.repo)
 }
 
 function replayQuery(q: Queued) {
@@ -104,6 +106,7 @@ function scheduleRecovery(o: {
   connectors: Connectors
   strictApi: BacklogApi
   channels: AppConfig['channels']
+  repos: RepoRef[]
   trackerOf: (repo: RepoRef) => string
   botName: string
   activity: PilotActivity
@@ -112,7 +115,6 @@ function scheduleRecovery(o: {
   notify: (n: ConnectorNotice) => void
 }): void {
   const { connectors, strictApi, channels, trackerOf, botName, activity, logger, refs, notify } = o
-  const repos = [...new Set(channels.map(b => b.repo))].map(parseRepo)
   const recovery = {
     ...connectors,
     handler: async (payload: string): Promise<void> => {
@@ -132,7 +134,7 @@ function scheduleRecovery(o: {
     notify,
   }
   const probe = async (connector: string): Promise<void> => {
-    for (const repo of repos.filter(r => trackerOf(r) === connector))
+    for (const repo of o.repos.filter(r => trackerOf(r) === connector))
       await strictApi.listIssues(repo, { state: 'open' })
   }
   setInterval(() => {
@@ -399,7 +401,8 @@ function checkedProvider(
     },
     continuation,
   )
-  for (const { channelId } of config.channels) {
+  for (const { channelId, repo } of config.channels) {
+    if (repo === undefined) continue
     try {
       provider(channelId)
     } catch {
@@ -462,7 +465,7 @@ function checkoutsFor(
 ): Map<string, Checkout> {
   const checkouts = new Map<string, Checkout>()
   for (const { repo } of channels) {
-    if (checkouts.has(repo)) continue
+    if (repo === undefined || checkouts.has(repo)) continue
     let checkout: ReturnType<typeof checkoutSkills> | undefined
     checkouts.set(repo, {
       load: () => (checkout ??= read(repo)),
@@ -476,7 +479,7 @@ function checkoutsFor(
 
 /** The binding's own repository catalogue, provider executor and publication. */
 function bindingRuntime(
-  { channelId, repo }: AppConfig['channels'][number],
+  { channelId, repo }: { channelId: string; repo: string },
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
@@ -541,19 +544,14 @@ function wireJobControl(
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
-  const runtimes = new Map(
-    config.channels.flatMap(b => {
-      const checkout = checkouts.get(b.repo)
-      return checkout
-        ? [
-            [
-              b.channelId,
-              bindingRuntime(b, checkout, { provider, logger, ports, trackers, publisher }),
-            ] as const,
-          ]
-        : []
-    }),
-  )
+  const runtimes = new Map<string, SkillRuntime>()
+  const runtimeDeps = { provider, logger, ports, trackers, publisher }
+  for (const { channelId, repo } of config.channels) {
+    if (repo === undefined) continue
+    const checkout = checkouts.get(repo)
+    if (checkout)
+      runtimes.set(channelId, bindingRuntime({ channelId, repo }, checkout, runtimeDeps))
+  }
   return {
     /** What the sandbox conversation shares with the thread controls. */
     sandbox: { provider, execution, jobs, pending },
@@ -590,10 +588,14 @@ function recover(deps: {
   refs: Refs
 }): void {
   const { config, connectors, strictApi, activity, logger, refs } = deps
+  const repos = [...new Set(config.channels.map(b => b.repo))]
+    .filter(repo => repo !== undefined)
+    .map(parseRepo)
   scheduleRecovery({
     connectors,
     strictApi,
     channels: config.channels,
+    repos,
     trackerOf: trackerFor(config),
     botName: config.channel.botName,
     activity,

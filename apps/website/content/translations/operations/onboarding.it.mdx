@@ -1,7 +1,7 @@
 ---
 title: 'Collegare un repository'
 description: 'Collega un canale a un repository con il minimo privilegio, poi verifica.'
-sourceRevision: 5ac26e2e17ac
+sourceRevision: bc83b58d89fe
 ---
 
 Il collegamento è configurazione: nel codice nessun repository o canale è scritto per nome. Prima installazione? Fai prima [Setup da zero](/docs/getting-started/setup). Le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -21,6 +21,18 @@ Aggiungi una voce all'array JSON `FOO_TAG_CHANNELS` nel `.env` del servizio, man
 ```
 
 Imposta `LINEAR_API_TOKEN` e `LINEAR_TEAM_KEY` quando un collegamento usa Linear. Il primo seed non vuoto inizializza un canale una sola volta; le modifiche successive passano da `agent allowlist` e `agent admin`.
+
+### Configura un canale solo chat
+
+Aggiungi una voce senza `repo` allo stesso array. Mantieni un amministratore e la lista di accesso come in ogni canale configurato.
+
+```json
+{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
+```
+
+I membri autorizzati possono [provare un thread solo chat](/docs/getting-started/slack). Per il backlog, aggiungi un repository autorizzato e segui le regole del suo tracker. Rimuovi la voce per disabilitare il canale.
+
+![Replay offline di agent init e agent doctor che mostrano un canale senza repository](/images/chat-only/onboarding.png)
 
 ## 2. Dichiara il tracker nel repository
 
@@ -43,7 +55,7 @@ Senza questa riga l'agente lo chiede nel thread invece di indovinare.
 
 ```bash
 agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, slack, connectors, storage
+agent doctor   # config, database, migrations, binding, slack, connectors, storage
 ```
 
 Entrambi escono con 0 quando ogni riga è OK e indicano la parte che fallisce altrimenti. Sono idempotenti.

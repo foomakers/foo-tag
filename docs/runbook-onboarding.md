@@ -32,6 +32,20 @@ COMMAND_ALLOWLIST=<IDs allowed run/stop/resume>
   nonempty seed initializes the channel once; later changes go through `agent allowlist|admin`
   (README § Channel access).
 
+### Chat-only channel
+
+Add a channel entry without `repo` and keep existing entries in the array.
+
+```json
+[
+  {"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
+]
+```
+
+Use the same admins and allowlist. Mention the bot from an allowed account and ask how to start a team workshop. The reply stays in the thread and uses no sandbox. Follow up with “What is on the backlog?” The bot asks which repository to use. An admin can configure a repository the channel is authorized to use. Repeat the question once it is configured and the repository’s tracker rules apply. Until then, general chat continues and repository work and skills wait. Remove the entry to disable the channel.
+
+![Offline onboarding replay showing chat-only channel output in agent init and agent doctor](../apps/website/public/images/chat-only/onboarding.png)
+
 ### Required in `learnn-com/learnn` (adoption)
 
 `.pair/adoption/tech/way-of-working.md`, under `## Project Management`, a line:
@@ -61,11 +75,10 @@ over-privilege.
 
 ```bash
 agent init     # config, slack, binding, connectors, storage, sandbox → exit 0
-agent doctor   # config, database, migrations, slack, connectors, storage → exit 0
+agent doctor   # config, database, migrations, binding, slack, connectors, storage → exit 0
 ```
 
-Expected: `init` reports 6 rows OK, `doctor` 6 rows OK, exit code 0. Any failure → non-zero exit with the failing
-surface named; fix and re-run (idempotent).
+Both commands exit 0 when their checks pass and show `channel -> (no repository)` for a chat-only entry. A failure names the failing surface and returns a non-zero exit code.
 
 ## 4. Verifica live (pre-release)
 

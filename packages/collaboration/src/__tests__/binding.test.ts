@@ -1,9 +1,31 @@
 import { describe, it, expect } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { isBoundChannel, boundRepo, trackerOf } from '../binding.js'
+import { isKnownChannel } from '../index.js'
 
 describe('channel binding', () => {
   const config = makeTestConfig()
+  const withChatOnly = makeTestConfig({
+    channels: [...config.channels, { channelId: 'C_CHAT', allowlist: [], admins: [] }],
+  })
+
+  it.each([
+    ['C_LEARNN_TAG', true],
+    ['C_CHAT', true],
+    ['C_UNKNOWN', false],
+    ['c_learnn_tag', false],
+    ['', false],
+  ])('checks whether channel %j is configured (%s)', (channelId, known) => {
+    expect(isKnownChannel(withChatOnly, channelId)).toBe(known)
+  })
+
+  it('does not count a chat-only channel as bound', () => {
+    expect(isBoundChannel(withChatOnly, 'C_CHAT')).toBe(false)
+  })
+
+  it('returns no repository for a chat-only channel', () => {
+    expect(boundRepo(withChatOnly, 'C_CHAT')).toBeUndefined()
+  })
 
   it('actions only the bound channel', () => {
     expect(isBoundChannel(config, 'C_FOO_TAG')).toBe(true)

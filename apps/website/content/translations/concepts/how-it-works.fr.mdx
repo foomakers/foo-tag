@@ -1,7 +1,7 @@
 ---
 title: 'Fonctionnement'
 description: 'Adaptateurs de canal, triage, un sandbox par job, skills du dépôt, stockage interchangeable.'
-sourceRevision: a7182ace7dcf
+sourceRevision: 4e6118cf1ae1
 ---
 
 ## Vue d’ensemble du système
@@ -10,7 +10,7 @@ Un seul cœur, trois bords interchangeables : le **canal de discussion** (Slack 
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a bound channel]) --> slack[Slack adapter]
+  team([Team in a configured channel]) --> slack[Slack adapter]
   team --> telegram[Telegram adapter]
   slack --> core
   telegram --> core
@@ -26,9 +26,9 @@ Un seul cœur, trois bords interchangeables : le **canal de discussion** (Slack 
   proxy --> trackers[Linear and GitHub]`}
 />
 
-## Un canal par dépôt
+## Canaux configurés
 
-Un opérateur lie chaque canal Slack à exactement un dépôt GitHub. Un bot et un service servent de nombreux canaux ; chaque liaison est isolée des autres. Le nom et le handle du bot sont de la configuration.
+Un opérateur peut lier un canal Slack ou Telegram configuré à un dépôt GitHub. Sans dépôt, le canal sert à discuter. Chaque canal garde sa propre liste d’accès. Un bot et un service desservent plusieurs canaux.
 
 ## Adaptateurs de canal
 
@@ -67,7 +67,7 @@ Sur AWS, le premier saut se scinde : la Lambda d’entrée vérifie la signature
 
 ## Triage
 
-Un coordinateur lit chaque mention. Les questions simples reçoivent une réponse sans sandbox ; le travail sur le dépôt ouvre un job. Un `run <skill>:` explicite ouvre toujours un job.
+Le coordinateur répond aux questions générales sans sandbox. Le travail sur le dépôt et `run <skill>:` demandent un dépôt autorisé. Pour le backlog, le bot demande quel dépôt utiliser. Pour le code ou les skills, il explique la configuration. Pour une demande mixte, il répond aussi à la partie générale.
 
 ## Un sandbox par job
 

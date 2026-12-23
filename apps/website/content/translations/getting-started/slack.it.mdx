@@ -1,23 +1,29 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 16ec6edebbe2
+sourceRevision: 9fd42a0e71c3
 ---
 
 ## Menzione, poi thread
 
-**Menziona** il bot in un canale collegato a un repository. Reagisce in pochi secondi per farti sapere che ha ricevuto il messaggio, poi:
+Menziona il bot in un canale configurato. Conferma la ricezione in pochi secondi e agisce in base alla richiesta.
 
 - alle **richieste semplici** risponde direttamente, senza sandbox;
-- il **lavoro sul repository** apre un **job** e un **thread**. Il job riceve una sandbox con un clone del repository e le sue skill.
+- il **lavoro sul repository** in un canale collegato apre un **job**. Il job ottiene una sandbox con un clone del repository e le sue skill.
 
-Una menzione autorizzata nel messaggio iniziale o in una risposta avvia o rinnova il monitoraggio di **24 ore** per impostazione predefinita. In questo periodo il bot valuta le normali risposte di chiunque sia autorizzato nel canale, usando fino a dieci messaggi precedenti idonei in ordine di invio. Pubblica una sola volta nel thread se può aggiungere una risposta, una correzione o un suggerimento utile. Ringraziamenti, chiacchiere e verifiche fallite non generano messaggi, reazioni o avvisi di avanzamento. Il bot salta le note che iniziano con `//`. Alla scadenza ignora le normali risposte fino alla prossima menzione autorizzata.
+In un canale collegato a un repository, una menzione autorizzata nel messaggio iniziale o in una risposta avvia o rinnova il monitoraggio di **24 ore** per impostazione predefinita. In questo periodo il bot valuta le normali risposte di chiunque sia autorizzato nel canale, usando fino a dieci messaggi precedenti idonei in ordine di invio. Pubblica una sola volta nel thread se può aggiungere una risposta, una correzione o un suggerimento utile. Ringraziamenti, chiacchiere e verifiche fallite non generano messaggi, reazioni o avvisi di avanzamento. Il bot salta le note che iniziano con `//`. Alla scadenza ignora le normali risposte fino alla prossima menzione autorizzata.
 
 I comandi e i messaggi destinati a un job attivo seguono il flusso abituale. Le verifiche passive usano il budget condiviso del thread, anche quando il modello decide di restare in silenzio. Non usano strumenti o sandbox.
 
 In questa simulazione, il ringraziamento di Bea resta senza risposta e FooTag corregge una sola volta la porta HTTPS. La menzione delle 10:05 mantiene attivo il monitoraggio fino alle 10:05 del giorno dopo.
 
 ![Simulazione di un thread Slack con un ringraziamento senza risposta, una correzione alla porta 443, la scadenza alle 10:05 del giorno dopo e la riattivazione con una nuova menzione.](/images/slack-follow-replay.png)
+
+### Prova un thread solo chat
+
+[Configura un canale senza `repo`](/docs/operations/onboarding). Da un account autorizzato, chiedi a LearnnTag come iniziare un workshop di squadra. Risponde nel thread senza sandbox. Poi chiedi cosa c’è nel backlog. Il bot chiede quale repository usare. Un amministratore può configurare un repository autorizzato. Ripeti la domanda quando è disponibile. A quel punto si applicano le regole del tracker del repository. In una richiesta mista, il bot risponde anche alla parte generale.
+
+![Replay sintetico di un thread Slack con una risposta sul workshop e una domanda sul repository da usare per il backlog](/images/chat-only/slack-thread.png)
 
 ## Comandi
 
@@ -33,7 +39,7 @@ Scrivili nel thread (o dopo una menzione):
 | `redo`                     | Ripete l'ultimo passo                          |
 | `close` / `reopen`         | Chiude il job del thread, o lo riapre          |
 
-`run`, `stop` e `resume` richiedono un permesso esplicito assegnato da un operatore.
+`run`, `stop` e `resume` richiedono un permesso esplicito assegnato da un operatore. `run` e `skills` spiegano come configurare un repository in un canale solo chat.
 
 ## Dove finiscono i risultati
 

@@ -1,7 +1,7 @@
 ---
 title: 'So funktioniert es'
 description: 'Kanal-Adapter, Triage, eine Sandbox pro Job, Repository-Skills, austauschbarer Storage.'
-sourceRevision: a7182ace7dcf
+sourceRevision: 4e6118cf1ae1
 ---
 
 ## Systemüberblick
@@ -10,7 +10,7 @@ Ein Kern, drei austauschbare Ränder: der **Chat-Kanal** (Slack oder Telegram), 
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a bound channel]) --> slack[Slack adapter]
+  team([Team in a configured channel]) --> slack[Slack adapter]
   team --> telegram[Telegram adapter]
   slack --> core
   telegram --> core
@@ -26,9 +26,9 @@ Ein Kern, drei austauschbare Ränder: der **Chat-Kanal** (Slack oder Telegram), 
   proxy --> trackers[Linear and GitHub]`}
 />
 
-## Ein Kanal pro Repository
+## Konfigurierte Kanäle
 
-Ein Operator bindet jeden Slack-Kanal an genau ein GitHub-Repository. Ein Bot und ein Dienst bedienen viele Kanäle; jede Anbindung ist von den anderen isoliert. Name und Handle des Bots sind Konfiguration.
+Ein Operator kann einen konfigurierten Slack- oder Telegram-Kanal an ein GitHub-Repository binden. Ohne Repository ist der Kanal für Chat verfügbar. Jeder Kanal hat eine eigene Zugriffsliste. Ein Bot und ein Dienst bedienen viele Kanäle.
 
 ## Kanal-Adapter
 
@@ -67,7 +67,7 @@ Auf AWS teilt sich der erste Schritt: Die Ingress-Lambda prüft die Slack-Signat
 
 ## Triage
 
-Ein Koordinator liest jede Erwähnung. Einfache Fragen werden ohne Sandbox beantwortet; Arbeit am Repository öffnet einen Job. Ein explizites `run <skill>:` öffnet immer einen Job.
+Der Koordinator beantwortet allgemeine Fragen ohne Sandbox. Repository-Arbeit und `run <skill>:` brauchen ein autorisiertes Repository. Für Backlog-Fragen fragt der Bot danach. Für Code oder Skills erklärt er die Einrichtung. Bei gemischten Anfragen beantwortet er auch den allgemeinen Teil.
 
 ## Eine Sandbox pro Job
 

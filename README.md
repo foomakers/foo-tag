@@ -7,15 +7,15 @@
 
 > A chat channel (Slack or Telegram) as the collaborative frontend of a sandboxed coding agent.
 
-FooTag binds each Slack or Telegram channel to a GitHub repository. Mentioning the bot opens a job that, when needed, starts a sandbox with a clone of that repository and its own skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
+In a configured Slack or Telegram channel, FooTag can answer in a thread without a repository. A channel can also have a repository binding. For repository work, the bot can start a sandbox with a clone and the repository’s skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
 
 **Status:** POC (increment 1), 6-week timebox. See the [PRD](.pair/adoption/product/PRD.md).
 
 ## How it works
 
-- **Channel per repository** — the admin binds a channel (Slack or Telegram, via channel adapters) to one GitHub repository.
-- **Mention + triage** — a direct mention starts normal handling. Simple requests get an answer in the thread. Repository work can open a job with a sandbox.
-- **Slack thread following** — an allowlisted member’s mention starts or renews a 24-hour window. Any allowlisted member’s ordinary replies can be checked against up to ten earlier eligible inputs. The bot posts once in the thread when it can add a useful answer, correction, or suggestion. Chatter, `//` notes, and failed checks get no feedback. Set `SLACK_THREAD_FOLLOW_HOURS` to change the window or `off` to restore author-specific routing.
+- **Configured channels** can optionally bind to a GitHub repository. The bot stays silent in unknown channels.
+- **Mention + triage** — a direct mention starts normal handling. Simple requests get an answer in the thread without a sandbox. Repository work can open a job when a repository is bound.
+- **Slack thread following** — in a repository-bound channel, an allowlisted member’s mention starts or renews a 24-hour window. Any allowlisted member’s ordinary replies can be checked against up to ten earlier eligible inputs. The bot posts once in the thread when it can add a useful answer, correction, or suggestion. Chatter, `//` notes, and failed checks get no feedback. Set `SLACK_THREAD_FOLLOW_HOURS` to change the window or `off` to restore author-specific routing.
 - **Sandbox per job** — two providers: Claude Managed Agents, or Docker + pi (one container per job with a clone of the repository at a fixed commit, no network, no secrets); the agent reaches company tools only through a credential proxy.
 - **Repository skills** — skills are loaded from the cloned repository (e.g. `.claude/skills`, `.agents/skills`).
 - **Storage** — SQLite (default, Litestream replica) or DynamoDB (`STORAGE=dynamodb`); **hosting** — one host or serverless on AWS Lambda.
@@ -26,7 +26,7 @@ FooTag binds each Slack or Telegram channel to a GitHub repository. Mentioning t
 
 ```mermaid
 flowchart LR
-  user([Team in a repo channel]) -- "@bot mention / thread" --> chat[Slack or Telegram]
+  user([Team in a configured channel]) -- "@bot mention / thread" --> chat[Slack or Telegram]
   admin([Operator]) --> cli[apps/admin-cli]
 
   subgraph service["FooTag core — apps/service (host process or Lambda)"]
@@ -142,6 +142,18 @@ pnpm quality-gate   # ts:check + test + lint + format:check
 Everything runs on macOS in a `dev` profile with reusable fakes for Slack, Linear, GitHub, Anthropic, Docker and pi — no external account needed. Real integrations are wired at the end of the POC ([development strategy](.pair/adoption/decision-log/2026-10-27-development-strategy.md)).
 
 Tests use Vitest with in-memory SQLite (DynamoDB suites run against DynamoDB Local when `DYNAMODB_ENDPOINT` is set) and hand-written fakes from each package's `src/test-utils/` — no `vi.mock`.
+
+## Chat-only channels
+
+Omit `repo` from a channel entry in `LEARNN_TAG_CHANNELS`. Keep other entries when adding the example to an existing configuration.
+
+```dotenv
+LEARNN_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+```
+
+Mention the bot from an allowed account and ask a general question. It answers in the thread without a sandbox, repository memory or skills. Budget limits still apply. For a backlog question, the bot asks which repository to use. It waits for an authorized repository and uses that repository’s tracker rules when you repeat the question. If one is unavailable, an admin can add `repo` to the entry and apply the updated service environment. Mixed requests get an answer to the general part plus the repository question or setup guidance.
+
+Remove the entry to disable the channel. The legacy single-channel variables still require `LEARNN_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
 
 ## Channel access
 

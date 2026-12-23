@@ -5,18 +5,24 @@ description: Mention the bot, keep working in the thread, steer the job with com
 
 ## Mention, then thread
 
-In a channel bound to a repository, **mention** the bot to start. It reacts within seconds so you know it heard you, then:
+Mention the bot in a configured channel to start a conversation. It reacts within seconds, then follows the request type.
 
 - **simple requests** are answered directly, without a sandbox;
-- **repository work** opens a **job** and a **thread**. The job gets a sandbox with a clone of the repository and its skills.
+- **repository work** in a bound channel opens a **job**. The job gets a sandbox with a clone of the repository and its skills.
 
-An authorized mention at the root or in a reply starts or renews **24 hours of following** by default. During that window, the bot checks ordinary replies from anyone on the channel allowlist using up to ten earlier eligible inputs, in send order. It posts once in the thread when it can add a useful answer, correction, or suggestion. Thanks, chatter, and failed checks get no message, reaction, or progress. The bot skips `//` notes. At expiry, ordinary replies are ignored until the next authorized mention.
+In a repository-bound channel, an authorized mention at the root or in a reply starts or renews **24 hours of following** by default. During that window, the bot checks ordinary replies from anyone on the channel allowlist using up to ten earlier eligible inputs, in send order. It posts once in the thread when it can add a useful answer, correction, or suggestion. Thanks, chatter, and failed checks get no message, reaction, or progress. The bot skips `//` notes. At expiry, ordinary replies are ignored until the next authorized mention.
 
 Commands and active-job inputs keep their normal handling. Passive checks use the shared thread budget, including calls that choose silence, and use no tools or sandbox.
 
 In this synthetic replay, Bea’s thanks get silence and FooTag corrects the HTTPS port once. The 10:05 mention keeps the window open until 10:05 the next day.
 
 ![Synthetic Slack thread replay showing an unanswered thanks, one correction to port 443, expiry at 10:05 the next day, and reactivation by a new mention.](/images/slack-follow-replay.png)
+
+### Try a chat-only thread
+
+[Configure the channel without `repo`](/docs/operations/onboarding#1-bind-the-channel). From an allowed account, mention LearnnTag and ask “How can we start our team workshop?” It replies in the thread without a sandbox. Follow up with “What is on the backlog?” It asks which repository to use. Ask an admin to configure an authorized repository and apply the updated service environment, then repeat the question. The repository’s tracker rules apply once the binding is available. If you ask for both general help and backlog or code work, you also get an answer to the general part.
+
+![Synthetic Slack thread replay showing a workshop answer and a repository question for backlog work](/images/chat-only/slack-thread.png)
 
 ## Commands
 
@@ -32,7 +38,7 @@ Type them in the thread (or after a mention):
 | `redo`                   | Run the last step again                 |
 | `close` / `reopen`       | Close the thread's job, or reopen it    |
 
-`run`, `stop` and `resume` need an explicit permission set by an operator.
+`run`, `stop` and `resume` need an explicit permission set by an operator. `run` and `skills` give repository setup guidance in a chat-only channel.
 
 ## Where results go
 
