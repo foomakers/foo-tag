@@ -105,6 +105,44 @@ describe('RestGitHubWriteApi', () => {
     expect(calls[1]?.url).not.toContain('creator=')
   })
 
+  it.each([true, false])(
+    'R179-04 searches all authors after a truncated creator scan (marker: %s)',
+    async markerFound => {
+      const marker = '<!-- idempotency-key:existing -->'
+      const url = 'https://github.com/o/r/issues/9'
+      const filler = Array.from({ length: 100 }, () => ({ body: 'other', html_url: 'u' }))
+      const { fetch, calls } = fakeFetch(call => {
+        if (call.method !== 'GET') return { status: 201, json: { html_url: 'duplicate' } }
+        const filter = new URL(call.url).searchParams.get('creator')
+        return { json: !filter && markerFound ? [{ body: marker, html_url: url }] : filler }
+      })
+      const connector = writeConnectorsFromEnv(
+        { GITHUB_TOKEN: 'legacy-fixture', GITHUB_CREATOR_LOGIN: 'preferred' },
+        fetch,
+      )('issue.create')!
+      const write = {
+        op: 'issue.create',
+        input: { repo: 'o/r', title: 'T', body: 'B' },
+        idempotencyKey: 'existing',
+        plannedAt: '2026-01-01T00:00:00Z',
+      }
+
+      if (markerFound) {
+        expect
+          .soft(await connector.reconcile(write))
+          .toEqual({ outcome: 'succeeded', externalRef: url })
+        expect.soft(await connector.execute(write)).toEqual({ externalRef: url })
+      } else {
+        expect.soft(await connector.reconcile(write)).toEqual({ outcome: 'unresolved' })
+        await expect(connector.execute(write)).rejects.toThrow()
+      }
+      expect
+        .soft(calls.filter(call => !call.url.includes('creator=')))
+        .toHaveLength(markerFound ? 2 : 40)
+      expect(calls.every(call => call.method === 'GET' && call.url.includes('since='))).toBe(true)
+    },
+  )
+
   it('create lookup with no creator is bounded by since: 21 full pages never reached', async () => {
     const filler = Array.from({ length: 100 }, () => ({ body: 'x', html_url: 'u' }))
     const { fetch, calls } = fakeFetch(c => ({ json: c.url.includes('since=') ? [] : filler }))
