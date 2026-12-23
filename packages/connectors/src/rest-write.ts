@@ -16,6 +16,7 @@ const httpError = (status: number | undefined, detail: string): Error =>
   Object.assign(new Error(detail), status === undefined ? {} : { status })
 
 const MAX_PAGES = 20
+class MarkerScanTruncated extends Error {}
 
 /** GitHub REST adapter of the write port. Lookups list recent items (no search-index lag). */
 export class RestGitHubWriteApi implements GitHubWriteApi {
@@ -86,7 +87,11 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
         repo,
         marker,
         `${base}&creator=${encodeURIComponent(creator)}`,
-      )
+      ).catch((error: unknown) => {
+        if (!(error instanceof MarkerScanTruncated)) throw error
+        // A capped author scan is only a hint. The general scan can still find the marker.
+        return undefined
+      })
       if (match) return match
     }
     return this.findMarkerIn(repo, marker, base)
@@ -105,7 +110,7 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
       if (items.length < 100) return undefined
     }
     // Never report absence from a truncated lookup: callers treat it as unresolved.
-    throw new Error(`github findByMarker ${repo}: more than ${MAX_PAGES * 100} items`)
+    throw new MarkerScanTruncated(`github findByMarker ${repo}: more than ${MAX_PAGES * 100} items`)
   }
 
   async exists(repo: string, url: string): Promise<boolean> {
