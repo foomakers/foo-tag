@@ -189,3 +189,20 @@ it('R179-01 drops credential-bearing stderr on a workspace clone failure', async
   expect(String(failure)).not.toContain(SECRET)
   expect(JSON.stringify(failure)).not.toContain(SECRET)
 })
+
+it('R179-01 still scrubs userinfo from legacy workspace remotes', async () => {
+  const legacyUrl = AUTH_URL.replace('https:', 'http:')
+  const legacy: GitRunner = async (args, cwd) => {
+    if (args[0] !== 'clone') return nodeGitRunner(args, cwd)
+    const dir = args.at(-1)!
+    const result = await nodeGitRunner(
+      args.map(arg => (arg === legacyUrl ? pathToFileURL(source).href : arg)),
+      cwd,
+    )
+    await nodeGitRunner(['remote', 'set-url', 'origin', legacyUrl], dir)
+    return result
+  }
+  const workspace = gitWorkspace({ root, cloneUrl: () => legacyUrl, branch: 'main', git: legacy })
+  const checkout = await workspace('o/r', commit)
+  expect(sh(['remote', 'get-url', 'origin'], checkout)).toBe('http://github.com/o/r.git')
+})
