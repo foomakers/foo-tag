@@ -192,8 +192,8 @@ catalogs:
       specifier: 9.39.5
       version: 9.39.5
     '@foomakers/pair-cli':
-      specifier: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz
-      version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz
+      specifier: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.8/pair-cli-0.6.0-pre.8.tgz
+      version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.8/pair-cli-0.6.0-pre.8.tgz
     '@playwright/experimental-ct-react':
       specifier: 1.62.1
       version: 1.62.1
@@ -324,7 +324,7 @@ importers:
         version: 1.4.0(@aws-sdk/credential-provider-node@3.972.88)(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(ws@8.22.0)(zod@4.6.7)
       '@foomakers/pair-cli':
         specifier: 'catalog:'
-        version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz
+        version: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.8/pair-cli-0.6.0-pre.8.tgz
       '@learnn/prettier-config':
         specifier: workspace:*
         version: link:tools/prettier-config
@@ -1709,9 +1709,9 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz':
-    resolution: {integrity: sha512-wN+rODp2Fjr97NUUxQEYOZWTs8WtVNS0UsFXNl9PXHzTicQoyVImdogGRB8CqjOAhRdvlKk1ZkeQBKZB4fknZw==, tarball: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz}
-    version: 0.6.0-pre.7
+  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.8/pair-cli-0.6.0-pre.8.tgz':
+    resolution: {integrity: sha512-DTUq6yYLh41aWfyh+6rZvwirclHhoi3wRd2+T0feLiF+ggElsbAU2oTlbsAZ6w+mrmn7mpB4IUHGnQwgUyhxZA==, tarball: https://github.com/foomakers/pair/releases/download/v0.6.0-pre.8/pair-cli-0.6.0-pre.8.tgz}
+    version: 0.6.0-pre.8
     hasBin: true
 
   '@formatjs/intl-localematcher@0.5.10':
@@ -6512,7 +6512,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.7/pair-cli-0.6.0-pre.7.tgz': {}
+  '@foomakers/pair-cli@https://github.com/foomakers/pair/releases/download/v0.6.0-pre.8/pair-cli-0.6.0-pre.8.tgz': {}
 
   '@formatjs/intl-localematcher@0.5.10':
     dependencies:
