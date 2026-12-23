@@ -2,7 +2,12 @@ import { isModelInput, type ActiveRuns, type PendingInputs } from '@learnn/colla
 import { InputDeliveryUnknownError } from '@learnn/execution'
 import type { RunContext } from './sandbox-run.js'
 import type { JobState } from './stop-resume.js'
-import { type ChannelMessage, replyThreadTs } from '@learnn/shared'
+import {
+  type ChannelMessage,
+  type InputCandidate,
+  type ThreadKey,
+  replyThreadTs,
+} from '@learnn/shared'
 
 /** One in-flight request per conversation, including its queued follow-ups. */
 export class ThreadRuns implements ActiveRuns {
@@ -63,14 +68,7 @@ export class ThreadRuns implements ActiveRuns {
           this.active.set(key, jobId)
         }
         try {
-          await deliver({
-            ...conversation,
-            eventId: input.eventId,
-            userId: input.authorId ?? '',
-            ts: input.messageTs ?? '',
-            text: input.text,
-            ...(input.attachmentNoticePending && { hasAttachments: true }),
-          })
+          await deliver(queuedMessage(conversation, input))
         } catch (error) {
           failures.push(error)
           // Keep FIFO on startup failure. After dispatch, a failed post cannot block replies.
@@ -81,6 +79,18 @@ export class ThreadRuns implements ActiveRuns {
       this.release(key, jobId)
     }
     throwDeliveryFailures(failures)
+  }
+}
+
+function queuedMessage(conversation: ThreadKey, input: InputCandidate): ChannelMessage {
+  return {
+    ...conversation,
+    eventId: input.eventId,
+    userId: input.authorId ?? '',
+    ts: input.messageTs ?? '',
+    text: input.text,
+    ...(input.addressed !== undefined && { addressed: input.addressed }),
+    ...(input.attachmentNoticePending && { hasAttachments: true }),
   }
 }
 

@@ -58,11 +58,12 @@ type Row = {
   event_ts: string
   message_ts: string | null
   attachment_notice_pending: number
+  addressed: number | null
   passive: number
 }
 
 const COLS =
-  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, passive'
+  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, addressed, passive'
 
 const DELIVERED = "revoked_at IS NULL AND state IN ('consumed', 'completed')"
 const SEND_TS = 'CAST(event_ts AS REAL)'
@@ -76,6 +77,7 @@ const toCandidate = (r: Row): InputCandidate => ({
   ...(r.author_id === null ? {} : { authorId: r.author_id }),
   ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
   ...(r.message_ts === null ? {} : { messageTs: r.message_ts }),
+  ...(r.addressed === null ? {} : { addressed: r.addressed === 1 }),
   ...(r.attachment_notice_pending && { attachmentNoticePending: true }),
   ...(r.passive && { passive: true }),
 })
@@ -93,6 +95,7 @@ export class SqliteInputStore implements InputStore {
       'author_id TEXT',
       "event_ts TEXT NOT NULL DEFAULT ''",
       'message_ts TEXT',
+      'addressed INTEGER',
       'attachment_notice_pending INTEGER NOT NULL DEFAULT 0',
       'passive INTEGER NOT NULL DEFAULT 0',
       "state TEXT NOT NULL DEFAULT 'pending'",
@@ -355,7 +358,7 @@ export class SqliteInputStore implements InputStore {
     const result = this.db
       .prepare(
         `INSERT OR IGNORE INTO inputs (${COLS}, state, processed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.teamId,
@@ -367,6 +370,7 @@ export class SqliteInputStore implements InputStore {
         input.eventTs ?? '',
         input.messageTs ?? input.eventTs ?? null,
         Number(input.attachmentNoticePending ?? false),
+        input.addressed === undefined ? null : Number(input.addressed),
         Number(passive),
         passive ? 'completed' : 'pending',
         Number(passive),

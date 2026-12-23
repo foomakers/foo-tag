@@ -295,16 +295,35 @@ export async function handleSkillCommand(
 const skillCatalog = (skills: SkillCommandDeps['skills']) =>
   typeof skills === 'function' ? skills() : skills
 
+async function resolveSkill(deps: SkillCommandDeps, ctx: SkillCommandContext, name: string) {
+  const first = await skillCatalog(deps.skills)
+  // App-mode dispatch can recover once from a transient checkout failure.
+  const set = first.unavailable && ctx.refuseRun ? await skillCatalog(deps.skills) : first
+  return resolveRun(set.runnable, name)
+}
+
+async function refuseBlockedRun(
+  deps: SkillCommandDeps,
+  ctx: SkillCommandContext,
+  name: string,
+  input: string,
+): Promise<boolean> {
+  // An addressed run still gets the repository denial when the thread cannot start.
+  if (ctx.refuseRun) {
+    const skill = await resolveSkill(deps, ctx, name)
+    if (skill && (await ctx.refuseRun(runRequest(ctx, skill, input)))) return true
+  }
+  await post(deps, ctx, blockedRun)
+  return true
+}
+
 async function dispatchRun(
   deps: SkillCommandDeps,
   ctx: SkillCommandContext,
   name: string,
   input: string,
 ): Promise<boolean> {
-  if (!canStartRun(ctx)) {
-    await post(deps, ctx, blockedRun)
-    return true
-  }
+  if (!canStartRun(ctx)) return refuseBlockedRun(deps, ctx, name, input)
   const starting = beginStart(ctx.jobs, ctx.threadTs)
   let cancelled = false
   starting.cancelDiscovery = () => {
@@ -313,10 +332,7 @@ async function dispatchRun(
   }
   let invocation: SkillRunInvocation | undefined
   try {
-    const first = await skillCatalog(deps.skills)
-    // App-mode dispatch can recover once from a transient checkout failure.
-    const set = first.unavailable && ctx.refuseRun ? await skillCatalog(deps.skills) : first
-    const skill = resolveRun(set.runnable, name)
+    const skill = await resolveSkill(deps, ctx, name)
     if (skill) {
       invocation = runRequest(ctx, skill, input)
       if (await ctx.refuseRun?.(invocation)) return true

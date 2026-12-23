@@ -845,6 +845,7 @@ async function registerMention(
     authorId: event.userId,
     eventTs: event.ts,
     messageTs: event.ts,
+    ...(event.addressed !== undefined && { addressed: event.addressed }),
     attachmentNoticePending: !!event.hasAttachments,
   })
   if (!registered.isNew) {

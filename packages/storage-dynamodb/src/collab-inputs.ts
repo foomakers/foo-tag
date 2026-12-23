@@ -55,6 +55,7 @@ export const toCandidate = (i: Item): InputCandidate => ({
   ...(i['authorId'] === undefined ? {} : { authorId: i['authorId'] as string }),
   ...(i['eventTs'] === '' ? {} : { eventTs: i['eventTs'] as string }),
   ...(i['messageTs'] === undefined ? {} : { messageTs: i['messageTs'] as string }),
+  ...(typeof i['addressed'] === 'boolean' && { addressed: i['addressed'] }),
   ...(i['attachmentNoticePending'] === true ? { attachmentNoticePending: true } : {}),
   ...(i['passive'] === true ? { passive: true } : {}),
 })
@@ -372,6 +373,7 @@ export class DynamoInputStore implements InputStore {
           eventTs: input.eventTs ?? '',
           messageTs: input.messageTs ?? input.eventTs,
           attachmentNoticePending: input.attachmentNoticePending ?? false,
+          addressed: input.addressed,
           state: passive ? 'completed' : 'pending',
           handled: passive,
           ...(passive && { passive }),

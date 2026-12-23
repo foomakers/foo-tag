@@ -14,6 +14,8 @@ export interface InputCandidate {
   eventTs?: string
   /** message ts: the target of an edit or deletion. */
   messageTs?: string
+  /** Whether the adapter identified a direct address. Older inputs omit this. */
+  addressed?: boolean
   /** The attachment notice is still due, even if another event resumes delivery. */
   attachmentNoticePending?: boolean
   /** Retained as completed conversation context outside the job input queue. */
