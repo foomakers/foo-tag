@@ -1,0 +1,252 @@
+import { generateKeyPairSync } from 'node:crypto'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  presentConnectorNotice,
+  presentResumeConfirmed,
+  presentStopConfirmed,
+  presentUnauthorized,
+} from '@learnn/collaboration'
+import { GitHubAppTokenProvider, type InstallationTokenProvider } from '@learnn/connectors'
+import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
+import { ManagedAgentsSandboxProvider } from '@learnn/execution'
+import { RealAnthropicClient } from '@learnn/session'
+import { FakeSkillExecutor, scriptCoordinator } from '@learnn/session/test-utils'
+import { createLogger, type AppConfig } from '@learnn/shared'
+import {
+  FakeConversationPublisher,
+  FakeQuestionPublisher,
+  makeChannelMessage,
+  makeTestConfig,
+} from '@learnn/shared/test-utils'
+import { recordingProgress } from '@learnn/slack/test-utils'
+import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
+import { routeChat } from '../chat.js'
+import { compose } from '../compose.js'
+
+const app = { id: '123', privateKey: 'fixture-private-key' }
+const installUrl = 'https://github.com/apps/learnn-test/installations/new'
+const repo = { owner: 'org', name: 'project' }
+const threadTs = '1700000000.000100'
+const binding = { repo: 'org/project', allowlist: ['U_HUMAN'], admins: [] }
+const channels = {
+  slack: { ...binding, channelId: 'C_LEARNN_TAG' },
+  telegram: { ...binding, channelId: '-123', repo: 'org/telegram-project' },
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+async function wire(
+  githubTokens: InstallationTokenProvider,
+  github: AppConfig['github'] = { app },
+) {
+  const db = openTestDb()
+  onTestFinished(() => {
+    db.close()
+  })
+  vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
+  vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', undefined)
+  vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent_test')
+  vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env_test')
+  const coordinator = scriptCoordinator({
+    verdict: { verdict: 'needs-sandbox', confidence: 'high' },
+  })
+  vi.spyOn(RealAnthropicClient.prototype, 'complete').mockImplementation(
+    coordinator.complete.bind(coordinator),
+  )
+  const start = vi
+    .spyOn(ManagedAgentsSandboxProvider.prototype, 'startJob')
+    .mockRejectedValue(new Error('fixture sandbox startup refused'))
+  const publishers = {
+    slack: new FakeConversationPublisher(),
+    telegram: new FakeConversationPublisher(),
+  }
+  const client = (name: keyof typeof channels) => {
+    const publisher = publishers[name]
+    return {
+      publisher: Object.assign(new FakeQuestionPublisher(), {
+        addReaction: publisher.addReaction.bind(publisher),
+        publishInThread: publisher.publishInThread.bind(publisher),
+      }),
+      progress: recordingProgress().progress,
+    }
+  }
+  const config = makeTestConfig({
+    github,
+    channels: Object.values(channels),
+    commandAllowlist: ['U_HUMAN'],
+  })
+  const core = await compose(
+    config,
+    createLogger('silent'),
+    routeChat({
+      slack: client('slack'),
+      telegram: client('telegram'),
+    }),
+    {
+      githubTokens,
+      storage: () => ({ ports: sqlitePorts(db), dataDir: '/tmp' }),
+      runtime: { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() },
+      recovery: false,
+    },
+  )
+  const deliver = (
+    clientName: keyof typeof channels,
+    event: Parameters<typeof makeChannelMessage>[0] = {},
+  ) =>
+    core.dispatch(
+      makeChannelMessage({
+        channelId: channels[clientName].channelId,
+        threadTs,
+        addressed: true,
+        text: 'edit the README',
+        ...event,
+      }),
+    )
+  const assertNoJob = () => {
+    expect.soft(start).not.toHaveBeenCalled()
+    expect.soft(core.jobControl.jobs.get(threadTs)).toBeNull()
+    expect.soft(db.prepare('SELECT type FROM operations').all()).toEqual([])
+  }
+  return { deliver, publishers, start, jobs: core.jobControl.jobs, assertNoJob }
+}
+
+it.each([
+  ['not-installed', 'slack', /not installed/i],
+  ['suspended', 'telegram', /suspended/i],
+  ['permission-not-granted', 'slack', /permission/i],
+] as const)(
+  'explains %s in the %s member thread without starting a job',
+  async (cause, channel, explanation) => {
+    const tokens = new FakeInstallationTokenProvider({
+      ok: false,
+      reason: 'app-missing',
+      cause,
+      installUrl,
+    })
+    const run = await wire(tokens)
+    await run.deliver(channel)
+
+    run.assertNoJob()
+    const binding = channels[channel]
+    expect.soft(tokens.calls).toEqual([{ owner: 'org', name: binding.repo.split('/')[1] }])
+    const replies = run.publishers[channel].replies
+    expect
+      .soft(replies)
+      .toEqual([
+        { channelId: binding.channelId, threadTs, text: expect.stringMatching(explanation) },
+      ])
+    expect(replies[0]?.text ?? '').toContain(installUrl)
+  },
+)
+
+it('reuses the #41 unavailable reply without starting a job', async () => {
+  const tokens = new FakeInstallationTokenProvider({
+    ok: false,
+    reason: 'unavailable',
+    detail: 'fixture-private-key',
+  })
+  const run = await wire(tokens)
+  await run.deliver('slack')
+
+  run.assertNoJob()
+  expect.soft(tokens.calls).toEqual([repo])
+  expect(run.publishers.slack.replies).toEqual([
+    {
+      channelId: channels.slack.channelId,
+      threadTs,
+      text: presentConnectorNotice({
+        connector: 'github',
+        event: 'unavailable',
+        reason: 'transient-timeout',
+      }),
+    },
+  ])
+})
+
+it('rechecks installation after a successful read grant was cached', async () => {
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  })
+  const credentials = { ...app, privateKey }
+  let installed = true
+  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    switch (new URL(String(input)).pathname) {
+      case '/repos/org/project/installation':
+        return installed ? Response.json({ id: 17 }) : Response.json({}, { status: 404 })
+      case '/app/installations/17/access_tokens':
+        return Response.json(
+          {
+            token: 'cached-read',
+            expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+            permissions: { contents: 'read', issues: 'read' },
+          },
+          { status: 201 },
+        )
+      case '/app':
+        return Response.json({ slug: 'learnn-test' })
+      default:
+        return Response.json({}, { status: 404 })
+    }
+  })
+  const tokens = new GitHubAppTokenProvider({ ...credentials, fetch })
+  expect(await tokens.token(repo, 'read')).toEqual({ ok: true, value: 'cached-read' })
+  const run = await wire(tokens, { app: credentials })
+  installed = false
+  fetch.mockClear()
+  await run.deliver('slack')
+
+  run.assertNoJob()
+  expect
+    .soft(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname))
+    .toContain('/repos/org/project/installation')
+  expect(run.publishers.slack.replies).toEqual([
+    {
+      channelId: channels.slack.channelId,
+      threadTs,
+      text: expect.stringMatching(/not installed/i),
+    },
+  ])
+  expect(run.publishers.slack.replies[0]?.text).toContain(installUrl)
+})
+
+it('starts the usual sandbox path without preflighting legacy mode', async () => {
+  const tokens = new FakeInstallationTokenProvider('unavailable')
+  const run = await wire(tokens, { token: 'legacy-read' })
+  await run.deliver('slack')
+
+  expect(tokens.calls).toEqual([])
+  expect(run.start).toHaveBeenCalledOnce()
+})
+
+it('does not disclose App access to a non-member', async () => {
+  const tokens = new FakeInstallationTokenProvider('unavailable')
+  const run = await wire(tokens)
+  await run.deliver('slack', { userId: 'U_OTHER' })
+
+  run.assertNoJob()
+  expect(tokens.calls).toEqual([])
+  expect(run.publishers.slack.replies).toEqual([
+    { channelId: channels.slack.channelId, threadTs, text: presentUnauthorized() },
+  ])
+})
+
+it('preserves stop and resume while App access is unavailable', async () => {
+  const tokens = new FakeInstallationTokenProvider('unavailable')
+  const run = await wire(tokens)
+  run.jobs.set(threadTs, { status: 'open', blocks: [], activeRunId: null, queuedInputs: [] })
+  await run.deliver('slack', { text: 'stop' })
+  await run.deliver('slack', { eventId: 'resume', text: 'resume' })
+
+  expect(tokens.calls).toEqual([])
+  expect(run.start).not.toHaveBeenCalled()
+  expect(run.jobs.get(threadTs)?.blocks).toEqual([])
+  expect(run.publishers.slack.replies.map(r => r.text)).toEqual([
+    presentStopConfirmed(),
+    presentResumeConfirmed(),
+  ])
+})

@@ -5,7 +5,9 @@ import {
   parseRepoName,
   type GitHubTokenSource,
   type InstallationTokenProvider,
+  type RepoRef,
 } from '@learnn/connectors'
+import { presentConnectorNotice, presentGitHubAppMissing } from '@learnn/collaboration'
 import type { AppConfig } from '@learnn/shared'
 
 export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
@@ -17,6 +19,25 @@ export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
     ...(config.github.token && { read: config.github.token }),
     ...(mount && { mount }),
     ...(issueWrite && { issueWrite }),
+  })
+}
+
+export async function githubAccessNotice(tokens: InstallationTokenProvider, repo: RepoRef) {
+  const grant = await tokens
+    .token(repo, 'read', { recheckInstallation: true })
+    .catch(() => undefined)
+  if (grant?.ok && grant.value) return
+  if (
+    grant?.ok === false &&
+    grant.reason === 'app-missing' &&
+    /^https:\/\/github\.com\/apps\/[a-z0-9-]+\/installations\/new$/.test(grant.installUrl)
+  ) {
+    return presentGitHubAppMissing(grant.cause, grant.installUrl)
+  }
+  return presentConnectorNotice({
+    connector: 'github',
+    event: 'unavailable',
+    reason: 'transient-timeout',
   })
 }
 

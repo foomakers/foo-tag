@@ -38,7 +38,11 @@ export async function resolveGitHubToken(
  * credential handling independently of repository content.
  */
 export interface InstallationTokenProvider {
-  token(repo: RepoRef, use: InstallationTokenUse): Promise<InstallationTokenResult>
+  token(
+    repo: RepoRef,
+    use: InstallationTokenUse,
+    options?: { recheckInstallation?: boolean },
+  ): Promise<InstallationTokenResult>
 }
 
 export interface GitHubAppCloneSourceOptions {

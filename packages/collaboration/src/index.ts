@@ -84,6 +84,7 @@ export {
   type UncertainOperationView,
   presentBudgetBlock,
   presentConnectorNotice,
+  presentGitHubAppMissing,
   type ConnectorStatusView,
   type StatusView,
   type BudgetView,

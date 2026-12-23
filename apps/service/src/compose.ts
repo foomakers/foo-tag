@@ -67,7 +67,7 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { repositorySnapshot, startCommands, UNBOUND, type SkillRuntime } from './skills.js'
-import { cloneUrlFor, githubTokensFor } from './github-access.js'
+import { cloneUrlFor, githubAccessNotice, githubTokensFor } from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
 
@@ -737,6 +737,9 @@ function withSlackRouting(
  */
 export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
   const githubTokens = o.githubTokens ?? githubTokensFor(config)
+  const repositoryAccess = config.github.app
+    ? (repo: RepoRef) => githubAccessNotice(githubTokens, repo)
+    : undefined
   const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
   const { strictApi, backlogDeps, pilot, mentionDeps } = parts
@@ -750,6 +753,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
         ...scope(event),
         scope,
         memory,
+        ...(repositoryAccess && { repositoryAccess }),
         backlog: backlogFor(backlogDeps, event, chat.publisher),
         publisher: chat.publisher,
         lifecycle,

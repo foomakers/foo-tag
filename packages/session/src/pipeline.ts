@@ -114,6 +114,8 @@ export interface MentionPipelineDeps {
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
+  /** Fresh repository access check. Resolves to a safe refusal reply when access is denied. */
+  repositoryAccess?: (repo: RepoRef) => Promise<string | undefined>
   sandbox?: SandboxConversationDeps
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
@@ -606,15 +608,19 @@ function authorized(deps: MentionPipelineDeps, userId: string): boolean {
   return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
 }
 
-function dispatchControl(
+async function dispatchControl(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
   control: LifecycleCommand | { kind: ThreadCommand },
   threadTs: string,
 ): Promise<void> {
-  return isStopResume(control)
-    ? dispatchThreadCommand(deps, event, control.kind, threadTs)
-    : dispatchLifecycle(deps, event, control, threadTs)
+  if (isStopResume(control)) return dispatchThreadCommand(deps, event, control.kind, threadTs)
+  if (control.kind === 'redo') {
+    const check = repositoryAccessNotice(deps, event)
+    const text = check && (await check)
+    if (text) return deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+  }
+  return dispatchLifecycle(deps, event, control, threadTs)
 }
 
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
@@ -756,6 +762,12 @@ interface Registration {
   onRegistered?: (() => Promise<void> | void) | undefined
 }
 
+function repositoryAccessNotice(deps: MentionPipelineDeps, event: ChannelMessage) {
+  if (!deps.repositoryAccess || event.addressed === false) return
+  const repo = boundRepo(deps.config, event.channelId)
+  return repo ? deps.repositoryAccess(parseRepo(repo)) : undefined
+}
+
 async function registerMention(
   deps: MentionPipelineDeps,
   event: ChannelMessage & { threadTs: string },
@@ -775,8 +787,18 @@ async function registerMention(
   })
   if (!registered.isNew) return
   void deps.activity?.mention(event.eventId)
-  const route = (d: MentionPipelineDeps) =>
-    queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
+  const route = async (d: MentionPipelineDeps) => {
+    const check = repositoryAccessNotice(d, event)
+    const text = check && (await check)
+    if (text) {
+      if (!(await d.inputs.lease(event)) || !(await d.inputs.consume(event))) return
+      // Retain the deduplication claim and exclude the denied input from conversation history.
+      await d.inputs.remove({ ...event, messageTs: event.ts })
+      await d.inputs.complete(event)
+      return d.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+    }
+    return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
+  }
   if (!onRegistered) return route(deps)
   const reaction = Promise.resolve(onRegistered()).then(() =>
     deps.timings?.capture(event.eventId, 'reaction', Math.round(Number(event.ts) * 1000)),

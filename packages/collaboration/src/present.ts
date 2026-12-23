@@ -144,6 +144,16 @@ export function presentConnectorNotice(
     : `${name} is unavailable: ${REASON_TEXT[n.reason]}. Queued work is kept and resumes when it returns.`
 }
 
+const APP_MISSING_TEXT = {
+  'not-installed': 'The GitHub App is not installed on this repository.',
+  suspended: 'The GitHub App installation for this repository is suspended.',
+  'permission-not-granted': 'The GitHub App is missing required repository permissions.',
+} as const
+
+export function presentGitHubAppMissing(cause: keyof typeof APP_MISSING_TEXT, installUrl: string) {
+  return `${APP_MISSING_TEXT[cause]} Manage the installation at ${installUrl}`
+}
+
 /** In-thread presentation of the conversation state (deterministic, no model). */
 export function presentStatus(view: StatusView): string {
   const b = view.budget

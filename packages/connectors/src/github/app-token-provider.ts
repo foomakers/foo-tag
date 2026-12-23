@@ -50,7 +50,7 @@ function matchesRepositoryScope(
 export class GitHubAppTokenProvider implements InstallationTokenProvider {
   readonly #auth: AppRequest | string
   readonly #now: () => number
-  readonly #tokens = new Map<string, { value: string; expiresAt: number }>()
+  readonly #tokens = new Map<string, { value: string; expiresAt: number; installationId: number }>()
   readonly #pending = new Map<string, Promise<InstallationTokenResult>>()
   #installUrl: Promise<string> | undefined
 
@@ -77,19 +77,22 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
     })
   }
 
-  async token(repo: RepoRef, use: InstallationTokenUse): Promise<InstallationTokenResult> {
+  async token(
+    repo: RepoRef,
+    use: InstallationTokenUse,
+    { recheckInstallation = false } = {},
+  ): Promise<InstallationTokenResult> {
     if (typeof this.#auth === 'string') return { ...unavailable, detail: this.#auth }
 
     const key = JSON.stringify([repo.owner.toLowerCase(), repo.name.toLowerCase(), use])
-    const cached = this.#tokens.get(key)
-    if (cached && cached.expiresAt > this.#now() + REFRESH_MARGIN_MS) {
-      return { ok: true, value: cached.value }
-    }
     const pending = this.#pending.get(key)
     if (pending) return pending
+    const cached = this.#tokens.get(key)
+    if (!recheckInstallation && cached && cached.expiresAt > this.#now() + REFRESH_MARGIN_MS) {
+      return { ok: true, value: cached.value }
+    }
 
-    this.#tokens.delete(key)
-    const request = this.#mint(this.#auth, repo, use, key)
+    const request = this.#resolveToken(this.#auth, repo, use, key)
       .catch((error: unknown) =>
         statusOf(error) === 401
           ? { ...unavailable, detail: 'Check GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY' }
@@ -100,12 +103,14 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
     return request
   }
 
-  async #mint(
+  async #resolveToken(
     request: AppRequest,
     repo: RepoRef,
     use: InstallationTokenUse,
     key: string,
   ): Promise<InstallationTokenResult> {
+    const cached = this.#tokens.get(key)
+    this.#tokens.delete(key)
     const installation = await request('GET /repos/{owner}/{repo}/installation', {
       owner: repo.owner,
       repo: repo.name,
@@ -117,8 +122,36 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
     if (installation.data.suspended_at) return this.#missing(request, 'suspended')
 
     const permissions = PERMISSIONS[use]
+    const { id: installationId } = installation.data
+    const grantedToInstallation: Readonly<Record<string, string | undefined>> | undefined =
+      installation.data.permissions
+    if (
+      grantedToInstallation &&
+      Object.entries(permissions).some(([name, level]) => {
+        const granted = grantedToInstallation[name]
+        return granted !== level && !(level === 'read' && granted === 'write')
+      })
+    ) {
+      return this.#missing(request, 'permission-not-granted')
+    }
+    if (
+      cached?.installationId === installationId &&
+      cached.expiresAt > this.#now() + REFRESH_MARGIN_MS
+    ) {
+      this.#tokens.set(key, cached)
+      return { ok: true, value: cached.value }
+    }
+    return this.#mint(request, { repo, use, key }, installationId)
+  }
+
+  async #mint(
+    request: AppRequest,
+    { repo, use, key }: { repo: RepoRef; use: InstallationTokenUse; key: string },
+    installationId: number,
+  ): Promise<InstallationTokenResult> {
+    const permissions = PERMISSIONS[use]
     const minted = await request('POST /app/installations/{installation_id}/access_tokens', {
-      installation_id: installation.data.id,
+      installation_id: installationId,
       repositories: [repo.name],
       permissions,
     }).catch((error: unknown) => {
@@ -142,7 +175,7 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
     if (!matchesRepositoryScope(repositories, repo)) return unavailable
     const expiresAt = Date.parse(expires_at)
     if (!token || !(expiresAt > this.#now() + REFRESH_MARGIN_MS)) return unavailable
-    this.#tokens.set(key, { value: token, expiresAt })
+    this.#tokens.set(key, { value: token, expiresAt, installationId })
     return { ok: true, value: token }
   }
 
