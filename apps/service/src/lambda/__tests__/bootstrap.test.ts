@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { FakeQuestionPublisher } from '@learnn/shared/test-utils'
+import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
+import { recordingProgress } from '@learnn/slack/test-utils'
+import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
+import { compose } from '../../compose.js'
+import { managedAgentsSdk } from '../../sandbox.js'
 import type { ConfigStore, StoragePorts } from '@learnn/shared'
 import { createBootstrap, PARAMETER_ENV } from '../bootstrap.js'
 
@@ -89,4 +95,92 @@ describe('lambda bootstrap', () => {
     })
     await expect(bootstrap()).rejects.toThrow(PARAMETER_ENV)
   })
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+it('R179-08 restores the worker mount and issue write from the legacy SecureString', async () => {
+  vi.stubEnv('GITHUB_ISSUES_WRITE_TOKEN', undefined)
+  vi.stubEnv('ANTHROPIC_GITHUB_READ_TOKEN', undefined)
+  vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
+  vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent')
+  vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'environment')
+  const { config } = await fixture(
+    JSON.stringify({
+      ...secrets,
+      GITHUB_TOKEN: 'ssm-legacy-read',
+      GITHUB_ISSUES_WRITE_TOKEN: 'ssm-legacy-write',
+      ANTHROPIC_GITHUB_READ_TOKEN: 'ssm-legacy-mount',
+    }),
+  ).bootstrap()
+  const resources: unknown[] = []
+  const sdk = managedAgentsSdk(config, async (_url, init) => {
+    resources.push(JSON.parse(String(init?.body)).resources[0])
+    return Response.json({ id: 'session' })
+  })
+  await sdk.openSession({
+    agent: { prompt: 'run', skills: [] },
+    environment: { repo: 'o/r', commit: 'a'.repeat(40) },
+  })
+  expect.soft(config.github.token).toBe('ssm-legacy-read')
+  expect.soft(resources).toMatchObject([{ authorization_token: 'ssm-legacy-mount' }])
+
+  const url = 'https://github.com/o/r/issues/5'
+  const writes: [string, string | null][] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    writes.push([request.method, request.headers.get('authorization')])
+    return Response.json({
+      number: 5,
+      html_url: url,
+      state: 'open',
+      body: request.method === 'PATCH' ? 'body' : 'old',
+    })
+  })
+  const db = openTestDb()
+  onTestFinished(() => {
+    db.close()
+  })
+  const publisher = new RecordingPublisher()
+  const core = await compose(
+    config,
+    recordingLogger().logger,
+    {
+      publisher: Object.assign(new FakeQuestionPublisher(), {
+        addReaction: vi.fn(),
+        publishInThread: publisher.publishInThread.bind(publisher),
+      }),
+      progress: recordingProgress().progress,
+    },
+    {
+      checkout: async () => ({
+        commit: 'a'.repeat(40),
+        skills: { runnable: [], errors: [] },
+        githubTracker: true,
+        adoption: '## Project Management\n\n- GitHub Projects is adopted for project management.',
+      }),
+      storage: () => ({ ports: sqlitePorts(db), dataDir: '/tmp' }),
+      recovery: false,
+    },
+  )
+  await core.runtimeFor('C1').publishSkill!(
+    { channelId: 'C1', repo: 'o/r', threadTs: '1.0', userId: 'U1' },
+    {
+      channelId: 'C1',
+      repo: 'o/r',
+      skill: 'refine',
+      input: '#5',
+      grants: { connectors: ['github'], levels: ['write'] },
+    },
+    'rollback-run',
+    JSON.stringify({ summary: 'Refined #5', refinedBody: 'body' }),
+  )
+  expect(writes).toEqual([
+    ['GET', 'Bearer ssm-legacy-write'],
+    ['PATCH', 'Bearer ssm-legacy-write'],
+  ])
+  expect(publisher.replies.at(-1)?.text).toContain(url)
 })
