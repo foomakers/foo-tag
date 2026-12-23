@@ -20,3 +20,19 @@ describe('createLogger', () => {
     expect(createLogger('debug').level).toBe('debug')
   })
 })
+
+it('redacts App keys and installation tokens in log records and messages', () => {
+  const lines: string[] = []
+  const logger = createLogger('info', { write: (line: string) => lines.push(line) })
+  const token = 'ghs_' + 'a'.repeat(36) + '.payload.signature'
+  logger.info(
+    { github: { app: { privateKey: 'pem-secret' } }, GITHUB_APP_PRIVATE_KEY: 'raw-secret', token },
+    'failed %s',
+    token,
+  )
+  const out = lines.join('')
+  expect(out).toContain('failed')
+  expect(out).not.toContain('secret')
+  expect(out).not.toContain('payload')
+  expect(out).not.toContain('ghs_')
+})

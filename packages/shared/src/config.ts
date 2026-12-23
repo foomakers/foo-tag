@@ -79,9 +79,21 @@ export const configSchema = z
           seen.add(channelId)
         })
       }),
-    /** GitHub PM-tool access; the token stays in the service environment. */
+    /** GitHub credentials stay in the service environment. */
     github: z.object({
       token: z.string().min(1).optional(),
+      app: z
+        .object({
+          id: z
+            .string('GITHUB_APP_ID is required')
+            .trim()
+            .regex(/^[1-9]\d*$/, 'Invalid GITHUB_APP_ID'),
+          privateKey: z
+            .string('GITHUB_APP_PRIVATE_KEY is required')
+            .trim()
+            .min(1, 'GITHUB_APP_PRIVATE_KEY is required'),
+        })
+        .optional(),
     }),
     dbPath: z.string().min(1),
     slackThreadFollowHours: z
@@ -174,6 +186,8 @@ const ENV_KEYS = {
   allowlist: 'FOO_TAG_ALLOWLIST',
   admins: 'FOO_TAG_ADMINS',
   githubToken: 'GITHUB_TOKEN',
+  githubAppId: 'GITHUB_APP_ID',
+  githubAppPrivateKey: 'GITHUB_APP_PRIVATE_KEY',
   tracker: 'FOO_TAG_TRACKER',
   linearToken: 'LINEAR_API_TOKEN',
   linearTeamKey: 'LINEAR_TEAM_KEY',
@@ -245,9 +259,7 @@ export function loadConfig(
       model: env[ENV_KEYS.anthropicModel],
     },
     channels: loadBindings(env),
-    github: {
-      token: env[ENV_KEYS.githubToken],
-    },
+    github: githubSection(env),
     tracker: effectiveTracker(env[ENV_KEYS.tracker], declaredTracker),
     linear: { token: env[ENV_KEYS.linearToken], teamKey: env[ENV_KEYS.linearTeamKey] },
     dbPath: env[ENV_KEYS.dbPath],
@@ -261,6 +273,17 @@ export function loadConfig(
   const identity = parsed.slack ?? parsed.telegram
   if (!identity) throw new Error('unreachable: a chat client is required by the schema')
   return { ...parsed, channel: { botUserId: identity.botUserId, botName: identity.botName } }
+}
+
+function githubSection(env: NodeJS.ProcessEnv) {
+  if (!present(env, [ENV_KEYS.githubAppId, ENV_KEYS.githubAppPrivateKey]))
+    return { token: env[ENV_KEYS.githubToken] }
+  return {
+    app: {
+      id: env[ENV_KEYS.githubAppId],
+      privateKey: env[ENV_KEYS.githubAppPrivateKey]?.replaceAll('\\n', '\n'),
+    },
+  }
 }
 
 function slackSection(env: NodeJS.ProcessEnv) {
