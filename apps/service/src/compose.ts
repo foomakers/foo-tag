@@ -16,7 +16,12 @@ import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import type { ResumeCore } from './lambda/continue.js'
-import { CLOSE_ACTION, renderMemoryProposal, presentConnectorNotice } from '@learnn/collaboration'
+import {
+  CLOSE_ACTION,
+  renderMemoryProposal,
+  presentConnectorNotice,
+  presentRepositorySetup,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   probeAndResume,
@@ -101,6 +106,11 @@ function replayQuery(q: Queued) {
     : { state: q.state ?? 'open', labels: q.labels ?? [], write }
 }
 
+async function deferReplay(q: Queued, { publisher }: Refs): Promise<void | 'blocked'> {
+  if (!publisher || !q.thread) return 'blocked'
+  await publisher.publishInThread({ ...q.thread, text: presentRepositorySetup() })
+}
+
 /** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
 function scheduleRecovery(o: {
   connectors: Connectors
@@ -117,10 +127,10 @@ function scheduleRecovery(o: {
   const { connectors, strictApi, channels, trackerOf, botName, activity, logger, refs, notify } = o
   const recovery = {
     ...connectors,
-    handler: async (payload: string): Promise<void> => {
+    handler: async (payload: string): Promise<void | 'blocked'> => {
       const q = JSON.parse(payload) as Queued
       const repo = replayRepo(q, channels)
-      if (!repo) return
+      if (!repo) return deferReplay(q, refs)
       const { text, answered } = await readBacklogAnswer(
         { backlog: strictApi, repo, botName },
         replayQuery(q),
