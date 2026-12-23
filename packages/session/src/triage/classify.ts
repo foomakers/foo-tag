@@ -93,9 +93,13 @@ function parseVerdict(raw: string, chatOnly: boolean): Classification {
   if (verdict === 'answerable' && confidence === 'high') return { kind: 'answerable', confidence }
   const deferral = parseDeferral(parsed, chatOnly)
   if (verdict === 'mixed') return { kind: 'mixed', confidence, ...deferral }
-  // Only a standalone JSON object can start a job. Prose extraction is for read-only replies.
-  if (verdict === 'needs-sandbox' && isStandaloneObject(raw))
-    return { kind: 'needs-sandbox', confidence, ...deferral }
+  // Only a standalone JSON object can start a job. Wrapped verdicts can still guide the reply.
+  if (verdict === 'needs-sandbox')
+    return {
+      kind: 'needs-sandbox',
+      confidence: isStandaloneObject(raw) ? confidence : 'low',
+      ...deferral,
+    }
   return { kind: 'needs-sandbox', confidence: 'low', deferred: deferral.deferred }
 }
 
