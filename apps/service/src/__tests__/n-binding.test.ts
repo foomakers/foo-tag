@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { loadConfig } from '@learnn/shared'
 import { type Db } from '@learnn/storage-sqlite'
 
 // US-40 F1: two bound channels, GitHub down then back: each queued backlog query replays on
@@ -120,4 +121,32 @@ it('F1: recovery replays each channel query on its own repository, in its own ch
   // The probe covers every bound repository.
   expect(urls.some(u => u.includes('/org/a/'))).toBe(true)
   expect(urls.some(u => u.includes('/org/b/'))).toBe(true)
+})
+
+it('explains how to retry a queued read after its channel becomes chat-only', async () => {
+  await say('C1', 'U1', 'list open issues', 30_000)
+  const queueStatus = db.prepare('SELECT status FROM connector_queue').pluck()
+  expect(queueStatus.all()).toEqual(['queued'])
+
+  vi.clearAllTimers()
+  down = false
+  urls.length = 0
+  slack.replies.length = 0
+  const { main } = await import('../main.js')
+  const config = loadConfig({
+    ...env,
+    LEARNN_TAG_CHANNELS: JSON.stringify([{ channelId: 'C1', allowlist: ['U1'], admins: [] }]),
+  })
+  await main(config, db)
+  await vi.advanceTimersByTimeAsync(130_000)
+
+  expect(slack.replies).toEqual([
+    {
+      channelId: 'C1',
+      threadTs: '1700000000.100000',
+      text: expect.stringMatching(/configure a repository.*then ask again/i),
+    },
+  ])
+  expect(urls).toEqual([])
+  expect(queueStatus.all()).toEqual(['done'])
 })
