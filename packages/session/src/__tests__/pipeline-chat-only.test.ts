@@ -140,20 +140,35 @@ describe('chat-only channel pipeline', () => {
     expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
   })
 
-  it.each(['#2563eb', '#123'])('answers a CSS color question about %s', async color => {
+  it.each([
+    'How do I use #2563eb as a text color in CSS?',
+    'How do I use #123 as a text color in CSS?',
+    'What are the details of #123 as a CSS color?',
+  ])('answers the general question "%s"', async prompt => {
     const answer = 'Use the color property to set the text color.'
     const { say, publisher, calls } = setup(scriptCoordinator({ verdict: answerable, answer }))
-    await say(`How do I use ${color} as a text color in CSS?`)
+    await say(prompt)
 
     expect(publisher.replies).toEqual([{ channelId, threadTs, text: answer }])
     expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
   })
 
-  it('asks which repository for an issue status question with a numeric reference', async () => {
-    const { say, publisher } = setup()
-    await say('What is the status of #12?')
+  it.each([
+    'What is the status of #12?',
+    'Can you summarize #12?',
+    'Give me an update on #12',
+  ])('asks which repository for "%s"', async prompt => {
+    const anthropic = scriptCoordinator({
+      verdict: '{"verdict":"needs-sandbox","confidence":"high","deferred":"read #12","backlog":true}',
+    })
+    const { say, publisher, calls } = setup(anthropic)
+    await say(prompt)
 
-    expect(publisher.replies[0]?.text).toMatch(repositoryQuestion)
+    expect(publisher.replies).toEqual([
+      { channelId, threadTs, text: expect.stringMatching(repositoryQuestion) },
+    ])
+    expect(anthropic.prompts).toHaveLength(1)
+    expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
   })
 
   it('leaves unknown channels silent without checking the allowlist', async () => {
@@ -180,7 +195,12 @@ describe('chat-only channel pipeline', () => {
   })
 
   it('asks which repository for backlog, waits after naming one, and reads only the configured tracker', async () => {
-    const { say, publisher, calls, tracker, deps } = setup()
+    const anthropic = new FakeAnthropicClient(prompt =>
+      isClassifyPrompt(prompt) && /Request: Show open issues/.test(prompt)
+        ? '{"verdict":"needs-sandbox","confidence":"high","deferred":"list open issues","backlog":true}'
+        : JSON.stringify(answerable),
+    )
+    const { say, publisher, calls, tracker, deps } = setup(anthropic)
     await say('Show open issues')
     await say('private/other-repo')
     await say('Show open issues for private/other-repo')
@@ -210,21 +230,24 @@ describe('chat-only channel pipeline', () => {
   })
 
   it.each([
-    ['change the code', /repositor/i],
-    ['show open backlog issues', repositoryQuestion],
-  ])('answers the general part of a mixed request and defers "%s"', async (deferred, guidance) => {
-    const anthropic = scriptCoordinator({
-      verdict: { verdict: 'mixed', confidence: 'high', deferred },
-      answer: 'A loop repeats a set of instructions.',
-    })
-    const { say, publisher, calls } = setup(anthropic)
-    await say(`Explain loops, and ${deferred}.`)
+    ['change the code', false, /repositor/i],
+    ['summarize #12', true, repositoryQuestion],
+  ] as const)(
+    'answers the general part of a mixed request and defers "%s"',
+    async (deferred, backlog, guidance) => {
+      const anthropic = scriptCoordinator({
+        verdict: JSON.stringify({ verdict: 'mixed', confidence: 'high', deferred, backlog }),
+        answer: 'A loop repeats a set of instructions.',
+      })
+      const { say, publisher, calls } = setup(anthropic)
+      await say(`Explain loops, and ${deferred}.`)
 
-    const reply = publisher.replies.map(message => message.text).join('\n')
-    expect(reply).toContain('A loop repeats a set of instructions.')
-    expect(reply).toMatch(guidance)
-    expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
-  })
+      const reply = publisher.replies.map(message => message.text).join('\n')
+      expect(reply).toContain('A loop repeats a set of instructions.')
+      expect(reply).toMatch(guidance)
+      expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
+    },
+  )
 
   it.each([
     ['Fix the code', { verdict: 'needs-sandbox', confidence: 'high' }],
