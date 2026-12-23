@@ -275,6 +275,35 @@ describe('agent doctor', () => {
     expect(result.code).toBe(1)
   })
 
+  it('R179-06 checks other bindings while the first GitHub reply is stalled', async () => {
+    const { promise: stalled, resolve: release } = Promise.withResolvers<Response>()
+    const { promise: firstStarted, resolve: started } = Promise.withResolvers<void>()
+    const app = appFetch()
+    const visited: string[] = []
+    const result = run(['doctor'], {
+      ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_CHANNELS: bindings })),
+      githubFetch: async (input, init) => {
+        const path = new URL(String(input)).pathname
+        visited.push(path)
+        if (path === '/repos/org/repo/installation') {
+          started()
+          return stalled
+        }
+        return app(input, init)
+      },
+    })
+    await firstStarted
+    try {
+      await vi.waitFor(() => expect(visited).toContain('/repos/org/other/installation'), {
+        timeout: 500,
+      })
+    } finally {
+      release(Response.json({}, { status: 404 }))
+      await result
+    }
+    expect((await result).output).toMatch(/PASS connectors org\/other: GitHub App access confirmed/)
+  })
+
   it('names the App credential variables on rejected authentication without printing secrets', async () => {
     const options = {
       ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_REPO: 'org/other' })),

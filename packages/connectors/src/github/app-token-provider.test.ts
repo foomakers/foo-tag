@@ -282,3 +282,44 @@ it.each(['Validation Failed', 'This endpoint has been spammed'])(
     expect(api.calls).not.toContain('GET /app')
   },
 )
+
+it.each([installationPath, mintPath, '/app'])(
+  'R179-06 bounds a stalled request to %s and aborts the transport',
+  async path => {
+    const api = github(request => {
+      if (path === '/app' && new URL(request.url).pathname === installationPath) {
+        return Response.json({}, { status: 404 })
+      }
+    })
+    let request: Request | undefined
+    const { promise: stalled, resolve: release } = Promise.withResolvers<Response>()
+    const { promise: started, resolve: markStarted } = Promise.withResolvers<void>()
+    const { GitHubAppTokenProvider } = await import('./app-token-provider.js')
+    const tokens = new GitHubAppTokenProvider({
+      id: '12345',
+      privateKey,
+      fetch: async (input, init) => {
+        if (new URL(String(input)).pathname !== path) return api.fetch(input, init)
+        request = new Request(input, init)
+        markStarted()
+        return stalled
+      },
+    })
+    vi.useFakeTimers()
+    try {
+      let result: Awaited<ReturnType<typeof tokens.token>> | undefined
+      const check = tokens.token(repo, 'read', { recheckInstallation: true })
+      void check.then(value => {
+        result = value
+      })
+      await started
+      await vi.advanceTimersByTimeAsync(3000)
+      expect.soft(result).toEqual({ ok: false, reason: 'unavailable' })
+      expect.soft(request?.signal.aborted).toBe(true)
+      release(Response.json({}, { status: 500 }))
+      await check
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
