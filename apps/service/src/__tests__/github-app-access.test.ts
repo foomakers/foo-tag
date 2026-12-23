@@ -11,13 +11,14 @@ import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
 import { ManagedAgentsSandboxProvider } from '@learnn/execution'
 import { RealAnthropicClient } from '@learnn/session'
 import { FakeSkillExecutor, scriptCoordinator } from '@learnn/session/test-utils'
-import { createLogger, type AppConfig } from '@learnn/shared'
+import { createLogger, type AppConfig, type ChannelMessage } from '@learnn/shared'
 import {
   FakeConversationPublisher,
   FakeQuestionPublisher,
   makeChannelMessage,
   makeTestConfig,
 } from '@learnn/shared/test-utils'
+import { receiveEvent } from '@learnn/slack'
 import { recordingProgress } from '@learnn/slack/test-utils'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { routeChat } from '../chat.js'
@@ -388,3 +389,84 @@ it('R179-02 refuses the resolved refinement after checkout recovers', async () =
   expect.soft(checkouts).toBe(2)
   expect(run.publishers.slack.replies[0]?.text).toContain(installUrl)
 })
+
+it('R179-03 recovers a lost storage reply after acquiring the claim', async () => {
+  const tokens = new FakeInstallationTokenProvider({
+    ok: false,
+    reason: 'app-missing',
+    cause: 'not-installed',
+    installUrl,
+  })
+  const run = await wire(tokens)
+  const inputs = run.ports.collaboration.inputs
+  const claim = inputs.claimRepositoryNotice.bind(inputs)
+  let loseReply = true
+  inputs.claimRepositoryNotice = async (...args) => {
+    const result = await claim(...args)
+    if (loseReply) {
+      loseReply = false
+      throw new Error('storage reply lost after commit')
+    }
+    return result
+  }
+
+  await expect(run.deliver('slack')).rejects.toThrow('storage reply lost after commit')
+  await Promise.all([run.deliver('slack'), run.deliver('slack')])
+
+  run.assertNoJob()
+  expect(run.publishers.slack.replies.map(r => r.text)).toEqual([
+    expect.stringContaining(installUrl),
+  ])
+})
+
+it.each(['before post', 'after post'])(
+  'R179-03 handles Socket Mode redelivery after interruption %s',
+  async interruption => {
+    const tokens = new FakeInstallationTokenProvider({
+      ok: false,
+      reason: 'app-missing',
+      cause: 'not-installed',
+      installUrl,
+    })
+    const run = await wire(tokens)
+    const publisher = run.publishers.slack
+    const post = publisher.publishInThread.bind(publisher)
+    if (interruption === 'after post') {
+      publisher.publishInThread = async (...args) => {
+        await post(...args)
+        throw new Error('channel reply lost')
+      }
+    }
+
+    const deps = {
+      rawEvents: run.ports.slack.rawEvents,
+      botUserId: 'U_BOT',
+      process: (event: ChannelMessage) =>
+        run.core.dispatch(event, async () => {
+          if (interruption === 'before post') throw new Error('interrupted before post')
+        }),
+      processDuplicate: (event: ChannelMessage) => {
+        const retry = { ...event, repositoryNoticeOnly: true as const }
+        return run.core.dispatch(retry)
+      },
+    }
+    const event = {
+      eventId: 'socket-mode-review-fixture',
+      teamId: 'T1',
+      channelId: channels.slack.channelId,
+      userId: 'U_HUMAN',
+      ts: threadTs,
+      text: '<@U_BOT> edit the README',
+    }
+
+    await expect(receiveEvent(deps, event, async () => {})).rejects.toThrow()
+    expect(publisher.replies).toHaveLength(interruption === 'before post' ? 0 : 1)
+    await Promise.all([
+      receiveEvent(deps, event, async () => {}),
+      receiveEvent(deps, event, async () => {}),
+    ])
+
+    run.assertNoJob()
+    expect(publisher.replies.map(r => r.text)).toEqual([expect.stringContaining(installUrl)])
+  },
+)
