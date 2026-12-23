@@ -144,14 +144,6 @@ const app = makeTestConfig({ github: { app: { id: '123', privateKey: 'fixture' }
 it('uses a current App read grant for the skill snapshot and every host checkout', async () => {
   const { repo } = boundChannel(app)
   const calls: Parameters<InstallationTokenProvider['token']>[] = []
-  vi.stubEnv('GIT_CONFIG_COUNT', '4')
-  for (const index of [1, 2, 3]) {
-    vi.stubEnv(`GIT_CONFIG_KEY_${index}`, `url.${pathToFileURL(dir).href}.insteadOf`)
-    vi.stubEnv(
-      `GIT_CONFIG_VALUE_${index}`,
-      `https://x-access-token:app-${index}@github.com/${repo}.git`,
-    )
-  }
   const socket = join(dir, 'app-proxy.sock')
   const server = createServer().listen(socket)
   try {
@@ -194,7 +186,7 @@ it('keeps App clone URLs out of failures when Git reports the authenticated URL'
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channelId]: 'managed-agents' }))
   const authenticated = `https://x-access-token:app-sensitive@github.com/${repo}.git`
   vi.stubEnv('GIT_CONFIG_KEY_0', `url.${pathToFileURL(join(dir, 'missing')).href}.insteadOf`)
-  vi.stubEnv('GIT_CONFIG_VALUE_0', authenticated)
+  vi.stubEnv('GIT_CONFIG_VALUE_0', `https://github.com/${repo}.git`)
   let requests = 0
   const failure: unknown = await start(app, {
     token: async () => {

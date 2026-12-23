@@ -13,7 +13,11 @@ export interface GitResult {
  * an explicit argv (never a shell string): repository content never reaches a
  * shell, and nothing in the repository is ever executed (AC-3 read-only).
  */
-export type GitRunner = (args: string[], cwd?: string) => Promise<GitResult>
+export type GitRunner = (
+  args: string[],
+  cwd?: string,
+  env?: NodeJS.ProcessEnv,
+) => Promise<GitResult>
 
 /** Thrown when a git command exits non-zero — the input to #10's refresh-failure path (AC-4). */
 export class GitCommandError extends Error {
@@ -28,9 +32,9 @@ export class GitCommandError extends Error {
 }
 
 /** Real git runner over `node:child_process`. */
-export const nodeGitRunner: GitRunner = (args, cwd) =>
+export const nodeGitRunner: GitRunner = (args, cwd, env) =>
   new Promise<GitResult>(resolve => {
-    execFile('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile('git', args, { cwd, env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
       const exitCode =
         error && typeof (error as { code?: unknown }).code === 'number'
           ? ((error as { code: number }).code ?? 1)
@@ -46,4 +50,38 @@ export async function git(runner: GitRunner, args: string[], cwd?: string): Prom
   const result = await runner(args, cwd)
   if (result.exitCode !== 0) throw new GitCommandError(args, result.exitCode, result.stderr)
   return result.stdout.trim()
+}
+
+/** Keep HTTPS credentials out of argv and repository config, even during a clone. */
+export function gitTransport(source: string, runner: GitRunner) {
+  const url = URL.canParse(source) ? new URL(source) : undefined
+  if (url?.protocol !== 'https:' || !url.password) return { url: source, run: runner }
+  const credentials = Buffer.from(
+    `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`,
+  ).toString('base64')
+  url.username = ''
+  url.password = ''
+
+  const run: GitRunner = async (args, cwd) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    for (const key of Object.keys(env)) {
+      if (key.startsWith('GIT_TRACE') || key === 'GIT_CURL_VERBOSE') delete env[key]
+    }
+    const header = `http.${url.href}.extraHeader`
+    const config = [
+      ['credential.helper', ''],
+      [`http.${url.href}.followRedirects`, 'false'],
+      [header, ''],
+      [header, `Authorization: Basic ${credentials}`],
+    ] as const
+    const offset = Number(env['GIT_CONFIG_COUNT'] ?? 0)
+    env['GIT_CONFIG_COUNT'] = String(offset + config.length)
+    for (const [index, [key, value]] of config.entries()) {
+      env[`GIT_CONFIG_KEY_${offset + index}`] = key
+      env[`GIT_CONFIG_VALUE_${offset + index}`] = value
+    }
+    const result = await runner(args, cwd, env)
+    return { exitCode: result.exitCode, stdout: result.stdout, stderr: '' }
+  }
+  return { url: url.href, run }
 }

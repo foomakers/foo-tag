@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { git, nodeGitRunner, type GitRunner } from './git-runner.js'
+import { git, gitTransport, nodeGitRunner, type GitRunner } from './git-runner.js'
 import { SKILL_MANIFEST } from './skill-loader.js'
 import { declaredLinearTeam, declaresGitHubTracker, loadSkills } from './skill-validator.js'
 
@@ -9,7 +9,8 @@ import { declaredLinearTeam, declaresGitHubTracker, loadSkills } from './skill-v
 export async function loadSkillSnapshot(url: string, runner: GitRunner = nodeGitRunner) {
   const dir = await mkdtemp(join(tmpdir(), 'learnn-skills-'))
   try {
-    const clone = await runner(['clone', '--bare', '--depth=1', '--', url, dir])
+    const transport = gitTransport(url, runner)
+    const clone = await transport.run(['clone', '--bare', '--depth=1', '--', transport.url, dir])
     // Never log a clone URL or git stderr, which can include credentials.
     if (clone.exitCode !== 0) throw new Error('Cannot clone the bound repository for skills')
     const commit = await git(runner, ['rev-parse', 'HEAD'], dir)

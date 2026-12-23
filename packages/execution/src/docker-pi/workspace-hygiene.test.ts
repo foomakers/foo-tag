@@ -13,6 +13,7 @@ import { DockerPiSandboxProvider } from './provider.js'
 import { gitWorkspace } from './workspace.js'
 
 const SECRET = 'ghs_SECRETTOKEN'
+const CLEAN_URL = 'https://github.com/o/r.git'
 const AUTH_URL = `https://x-access-token:${SECRET}@github.com/o/r.git`
 
 let tmp: string
@@ -31,9 +32,9 @@ function sh(args: string[], cwd: string): string {
 const runner: GitRunner = async (args, cwd) => {
   if (args[0] !== 'clone') return nodeGitRunner(args, cwd)
   const dir = args.at(-1) as string
-  const local = args.map(a => (a === AUTH_URL ? `file://${source}` : a))
+  const local = args.map(a => (a === CLEAN_URL ? `file://${source}` : a))
   const res = await nodeGitRunner(local, cwd)
-  await nodeGitRunner(['remote', 'set-url', 'origin', AUTH_URL], dir)
+  await nodeGitRunner(['remote', 'set-url', 'origin', CLEAN_URL], dir)
   return res
 }
 
@@ -145,17 +146,29 @@ describe('workspace disposed with the job (r0-2, story edge cases)', () => {
 })
 
 it('R179-01 keeps the grant out of both clone commands and in-progress Git config', async () => {
-  const cleanUrl = 'https://github.com/o/r.git'
   const configs: string[] = []
   const urls: string[] = []
-  const inspectClone: GitRunner = async (args, cwd) => {
+  const inspectClone: GitRunner = async (args, cwd, env) => {
     if (args[0] !== 'clone') return nodeGitRunner(args, cwd)
     const dir = args.at(-1)!
     const url = args.at(-2)!
     urls.push(url)
+    const config = new Map(
+      Array.from({ length: Number(env?.['GIT_CONFIG_COUNT']) }, (_, index) => [
+        env?.[`GIT_CONFIG_KEY_${index}`],
+        env?.[`GIT_CONFIG_VALUE_${index}`],
+      ]),
+    )
+    expect(config.get('credential.helper')).toBe('')
+    expect(config.get(`http.${CLEAN_URL}.followRedirects`)).toBe('false')
+    expect(config.get(`http.${CLEAN_URL}.extraHeader`)).toBe(
+      `Authorization: Basic ${Buffer.from(`x-access-token:${SECRET}`).toString('base64')}`,
+    )
     const result = await nodeGitRunner([...args.slice(0, -2), pathToFileURL(source).href, dir], cwd)
     await nodeGitRunner(['remote', 'set-url', 'origin', url], dir)
-    configs.push(readFileSync(join(dir, args.includes('--bare') ? 'config' : '.git/config'), 'utf8'))
+    configs.push(
+      readFileSync(join(dir, args.includes('--bare') ? 'config' : '.git/config'), 'utf8'),
+    )
     return result
   }
   await loadSkillSnapshot(AUTH_URL, inspectClone)
@@ -163,7 +176,7 @@ it('R179-01 keeps the grant out of both clone commands and in-progress Git confi
     'o/r',
     commit,
   )
-  expect(urls).toEqual([cleanUrl, cleanUrl])
+  expect(urls).toEqual([CLEAN_URL, CLEAN_URL])
   expect(configs).toHaveLength(2)
   for (const config of configs) expect(config).not.toContain(SECRET)
 })

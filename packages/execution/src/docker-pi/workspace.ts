@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GitLocalCopy } from '../repository-workspace/git-local-copy.js'
-import { git, nodeGitRunner, type GitRunner } from '../repository-workspace/git-runner.js'
+import { nodeGitRunner, type GitRunner } from '../repository-workspace/git-runner.js'
 import type { PrepareWorkspace } from './provider.js'
 
 export interface GitWorkspaceOptions {
@@ -28,11 +28,6 @@ export function gitWorkspace(options: GitWorkspaceOptions): PrepareWorkspace {
         git: runner,
       })
       await copy.refresh(commit)
-      // The dir is mounted into the container: no credential may stay in .git/config (ADR-003).
-      const clean = new URL(url)
-      clean.username = ''
-      clean.password = ''
-      await git(runner, ['remote', 'set-url', 'origin', clean.toString()], dir)
     } catch (e) {
       await rm(dir, { recursive: true, force: true })
       throw e

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { LocalCopy } from './local-copy.js'
-import { git, nodeGitRunner, type GitRunner } from './git-runner.js'
+import { git, gitTransport, nodeGitRunner, type GitRunner } from './git-runner.js'
 
 /**
  * A requested path is not in the repository (outside the copy, or absent). Carries
@@ -76,30 +76,27 @@ export class GitLocalCopy implements LocalCopy {
 
   async refresh(remoteHead: string): Promise<void> {
     const depth = String(this.depth)
+    const transport = gitTransport(this.cloneUrl, this.runner)
     if (this.commit === null) {
-      await git(this.runner, [
+      await git(transport.run, [
         'clone',
         '--depth',
         depth,
         '--branch',
         this.branch,
         '--single-branch',
-        this.cloneUrl,
+        transport.url,
         this.dir,
       ])
     } else {
-      // Point origin at the freshly authenticated cloneUrl before fetching: the
-      // origin URL persisted in .git/config carries the clone-time token, which
-      // expires (~1h). A reopened copy must fetch with the CURRENT token or it can
-      // never refresh once the clone-time token lapses (AC-2, r0-1).
-      await git(this.runner, ['remote', 'set-url', 'origin', this.cloneUrl], this.dir)
-      await git(this.runner, ['fetch', '--depth', depth, 'origin', this.branch], this.dir)
+      await git(this.runner, ['remote', 'set-url', 'origin', transport.url], this.dir)
+      await git(transport.run, ['fetch', '--depth', depth, 'origin', this.branch], this.dir)
     }
     // The branch can advance past the pinned skill snapshot before the shallow clone.
     const pinned = await this.runner(['cat-file', '-e', `${remoteHead}^{commit}`], this.dir)
     if (pinned.exitCode !== 0) {
       await git(
-        this.runner,
+        transport.run,
         ['fetch', '--depth', depth, '--no-write-fetch-head', 'origin', remoteHead],
         this.dir,
       )
