@@ -536,9 +536,7 @@ async function replyFor(
     case 'clarify':
       return presentClarification(botName)
     case 'sandbox-needed':
-      return chatOnly
-        ? repositoryGuidance(outcome.deferred)
-        : presentSandboxNeeded(outcome.deferred)
+      return chatOnly ? repositoryGuidance(outcome.backlog) : presentSandboxNeeded(outcome.deferred)
     case 'notice':
       return presentError(botName)
     case 'mixed': {
@@ -548,29 +546,14 @@ async function replyFor(
       const answer = await answerText(deps, conv, request)
       if (answer === null) return presentError(botName)
       return chatOnly
-        ? `${presentAnswer(answer)}\n\n${repositoryGuidance(outcome.deferred)}`
+        ? `${presentAnswer(answer)}\n\n${repositoryGuidance(outcome.backlog)}`
         : presentMixed(answer, outcome.deferred)
     }
   }
 }
 
-const BACKLOG_LOOKUP =
-  /\b(?:show|list|read|fetch|find|check|view)\s+(?:me\s+)?(?:(?:the|all|open|closed)\s+)*(?:backlog|issues?|tickets?)\b|\b(?:on|in)\s+(?:the|our)\s+backlog\b/i
-const NUMBERED_ISSUE_LOOKUP =
-  /\b(?:(?:issue|ticket)\s+#?|(?:status|details)\s+(?:of|for|on)\s+#)\d+\b/i
-
-function isBacklogLookup(prompt: string, teamKey: string | undefined): boolean {
-  return (
-    BACKLOG_LOOKUP.test(prompt) ||
-    NUMBERED_ISSUE_LOOKUP.test(prompt) ||
-    (teamKey !== undefined && typeof parseBacklogQuery(prompt, teamKey).issueNumber === 'string')
-  )
-}
-
-function repositoryGuidance(deferred: string): string {
-  return /\bbacklog\b/i.test(deferred) || BACKLOG_LOOKUP.test(deferred)
-    ? presentBacklogRepositoryQuestion()
-    : presentRepositorySetup()
+function repositoryGuidance(backlog?: true): string {
+  return backlog ? presentBacklogRepositoryQuestion() : presentRepositorySetup()
 }
 
 function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: string) {
@@ -1228,12 +1211,6 @@ async function coordinateMention(
     )
     if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && sandbox && event.userId)
       return SANDBOX
-    if (
-      chatOnly &&
-      (outcome.kind === 'answer' || outcome.kind === 'sandbox-needed') &&
-      isBacklogLookup(prompt, teamKeyOf(deps, event.channelId))
-    )
-      return presentBacklogRepositoryQuestion()
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,

@@ -12,8 +12,8 @@ export type TriageOutcome =
   | { kind: 'bypass' }
   | { kind: 'clarify' }
   | { kind: 'answer' }
-  | { kind: 'sandbox-needed'; deferred: string; deferOnly?: true }
-  | { kind: 'mixed'; deferred: string }
+  | { kind: 'sandbox-needed'; deferred: string; deferOnly?: true; backlog?: true }
+  | { kind: 'mixed'; deferred: string; backlog?: true }
   | { kind: 'notice' }
 
 export interface TriageDeps {
@@ -54,10 +54,15 @@ async function decide({ anthropic, chatOnly }: TriageDeps, text: string): Promis
       return {
         kind: 'sandbox-needed',
         deferred: classification.deferred,
+        ...(classification.backlog && { backlog: classification.backlog }),
         ...(classification.confidence === 'low' && { deferOnly: true as const }),
       }
     case 'mixed':
-      return { kind: 'mixed', deferred: classification.deferred }
+      return {
+        kind: 'mixed',
+        deferred: classification.deferred,
+        ...(classification.backlog && { backlog: classification.backlog }),
+      }
     case 'error':
       return { kind: 'notice' }
   }

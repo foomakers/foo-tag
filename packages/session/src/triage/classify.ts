@@ -9,8 +9,8 @@ export type Confidence = 'high' | 'low'
  */
 export type Classification =
   | { kind: 'answerable'; confidence: Confidence }
-  | { kind: 'needs-sandbox'; confidence: Confidence; deferred: string }
-  | { kind: 'mixed'; confidence: Confidence; deferred: string }
+  | { kind: 'needs-sandbox'; confidence: Confidence; deferred: string; backlog?: true }
+  | { kind: 'mixed'; confidence: Confidence; deferred: string; backlog?: true }
   | { kind: 'error' }
 
 /** What the bot cannot do read-only, when the model names nothing specific. */
@@ -26,7 +26,8 @@ const CLASSIFY_PROMPT = (mention: string, chatOnly: boolean): string =>
           '- "answerable": fully answerable using general knowledge or text supplied in the conversation;',
           '- "needs-sandbox": needs repository access, backlog data, skills, code changes, or other tools;',
           '- "mixed": has a general question you can answer and a separate part that needs unavailable access or tools.',
-          'Include the word "backlog" in the deferred phrase if that part asks about the backlog.',
+          'Set "backlog" to true if the deferred part needs data from the issue tracker. Otherwise omit it.',
+          'Requests to summarize or get an update on an issue (e.g. #12 or TEAM-12) need tracker data even when they do not say "backlog". A CSS color (e.g. #123 or #2563eb) is not an issue reference.',
         ]
       : [
           '- "answerable": fully answerable read-only from the GitHub API, the PM tool, or a local repository copy;',
@@ -34,7 +35,7 @@ const CLASSIFY_PROMPT = (mention: string, chatOnly: boolean): string =>
           '- "needs-sandbox": needs work beyond read-only answering (code changes, running a skill, writes to external tools);',
           '- "mixed": one part is answerable read-only and another part needs a sandbox.',
         ]),
-    'Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"}.',
+    `Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"${chatOnly ? ', "backlog": true' : ''}}.`,
     'If you cannot classify confidently, use confidence "low".',
     '',
     `Request: ${mention}`,
@@ -59,7 +60,7 @@ export async function classifyMention(
   try {
     // Keep the coordinator occupied through cancellation, even for a late reply.
     const raw = await client.complete(CLASSIFY_PROMPT(mention, chatOnly), controller.signal)
-    return controller.signal.aborted ? { kind: 'error' } : parseVerdict(raw)
+    return controller.signal.aborted ? { kind: 'error' } : parseVerdict(raw, chatOnly)
   } catch (error) {
     if (error instanceof BudgetRefusal) throw error
     return { kind: 'error' }
@@ -72,24 +73,30 @@ function label(value: unknown): string {
   return typeof value === 'string' ? value.toLowerCase() : ''
 }
 
-function parseVerdict(raw: string): Classification {
+function parseDeferral(parsed: Record<string, unknown>, chatOnly: boolean) {
+  const named = parsed['deferred']
+  return {
+    deferred: typeof named === 'string' && named.trim() !== '' ? named.trim() : DEFAULT_DEFERRED,
+    ...(chatOnly && parsed['backlog'] === true && { backlog: true as const }),
+  }
+}
+
+function parseVerdict(raw: string, chatOnly: boolean): Classification {
   const parsed = extractJson(raw)
   if (parsed === null)
     return { kind: 'needs-sandbox', confidence: 'low', deferred: DEFAULT_DEFERRED }
 
   const verdict = label(parsed['verdict'])
   const confidence: Confidence = label(parsed['confidence']) === 'high' ? 'high' : 'low'
-  const named = parsed['deferred']
-  const deferred =
-    typeof named === 'string' && named.trim() !== '' ? named.trim() : DEFAULT_DEFERRED
 
   // Answerable holds only at high confidence; anything else fails closed.
   if (verdict === 'answerable' && confidence === 'high') return { kind: 'answerable', confidence }
-  if (verdict === 'mixed') return { kind: 'mixed', confidence, deferred }
+  const deferral = parseDeferral(parsed, chatOnly)
+  if (verdict === 'mixed') return { kind: 'mixed', confidence, ...deferral }
   // Only a standalone JSON object can start a job. Prose extraction is for read-only replies.
   if (verdict === 'needs-sandbox' && isStandaloneObject(raw))
-    return { kind: 'needs-sandbox', confidence, deferred }
-  return { kind: 'needs-sandbox', confidence: 'low', deferred }
+    return { kind: 'needs-sandbox', confidence, ...deferral }
+  return { kind: 'needs-sandbox', confidence: 'low', deferred: deferral.deferred }
 }
 
 function isStandaloneObject(raw: string): boolean {
