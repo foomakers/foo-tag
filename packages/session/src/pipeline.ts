@@ -96,6 +96,7 @@ import {
   type ThreadKey,
   publishRefusal,
   UnsentRefusal,
+  UnsentRepositoryNotice,
   replyThreadTs,
   untrusted,
 } from '@learnn/shared'
@@ -824,8 +825,9 @@ async function deliverRepositoryNotice(deps: MentionPipelineDeps, event: Channel
       text,
     })
   } catch (error) {
-    if (error instanceof UnsentRefusal) await deps.inputs.releaseRepositoryNotice(event, claimId)
-    throw error
+    if (!(error instanceof UnsentRefusal)) throw error
+    await deps.inputs.releaseRepositoryNotice(event, claimId)
+    throw new UnsentRepositoryNotice(error, () => deliverRepositoryNotice(deps, event))
   }
   return true
 }

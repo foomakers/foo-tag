@@ -1,5 +1,6 @@
 import {
   UnsentRefusal,
+  retryRepositoryNotices,
   replyThreadTs,
   type AckFn,
   type ChannelChange,
@@ -61,7 +62,7 @@ async function deliverWithRefusalRetry(
     try {
       return await process(toChannelMessage(event, deps.botUserId))
     } catch (error) {
-      if (!(error instanceof UnsentRefusal)) throw error
+      if (!(error instanceof UnsentRefusal)) return retryRepositoryNotices(error)
       await deps.rawEvents.deferRefusal(event, replyThreadTs(event))
       const { retryAt } = error
       if (attempt > 0 || retryAt === undefined) throw error.cause

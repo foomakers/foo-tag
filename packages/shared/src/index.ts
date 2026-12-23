@@ -133,6 +133,8 @@ export {
   conversationKey,
   isNote,
   UnsentRefusal,
+  UnsentRepositoryNotice,
+  retryRepositoryNotices,
   publishRefusal,
   type ConversationKey,
   type ChannelMessage,
