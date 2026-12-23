@@ -470,3 +470,72 @@ it.each(['before post', 'after post'])(
     expect(publisher.replies.map(r => r.text)).toEqual([expect.stringContaining(installUrl)])
   },
 )
+
+it('R179-09 keeps an unaddressed Slack reply unaddressed through the FIFO', async () => {
+  const tokens: InstallationTokenProvider = {
+    token: vi.fn(async (_repo, use) =>
+      use === 'issue-write'
+        ? { ok: false, reason: 'app-missing', cause: 'permission-not-granted', installUrl }
+        : { ok: true, value: 'read-fixture' },
+    ),
+  }
+  const run = await wire(tokens)
+  await run.deliver('slack', { text: 'skills', eventId: 'earlier-mention' })
+  const raw = {
+    eventId: 'plain-run-fixture',
+    teamId: 'T1',
+    channelId: channels.slack.channelId,
+    userId: 'U_HUMAN',
+    ts: '1700000000.000200',
+    threadTs,
+    text: 'run refine: #42',
+  }
+  expect(await run.core.hooks.isActiveThread({ ...raw, addressed: false })).toBe(true)
+  await receiveEvent(
+    {
+      rawEvents: run.ports.slack.rawEvents,
+      botUserId: 'U_BOT',
+      process: event => {
+        expect(event.addressed).toBe(false)
+        return run.core.dispatch(event)
+      },
+    },
+    raw,
+    async () => {},
+    'thread_reply',
+  )
+
+  expect.soft(vi.mocked(tokens.token).mock.calls.map(call => call[1])).not.toContain('issue-write')
+  expect(run.executor.invocations).toHaveLength(1)
+})
+
+it.each([true, false])(
+  'R179-09 keeps AC4 ahead of a manual stop when the write grant is missing=%s',
+  async denied => {
+    const tokens: InstallationTokenProvider = {
+      token: async (_repo, use) =>
+        use === 'issue-write' && denied
+          ? { ok: false, reason: 'app-missing', cause: 'permission-not-granted', installUrl }
+          : { ok: true, value: 'read-fixture' },
+    }
+    const run = await wire(tokens)
+    run.jobs.set(threadTs, {
+      status: 'open',
+      blocks: ['manual_stop'],
+      activeRunId: null,
+      queuedInputs: [],
+    })
+    await run.deliver('slack', { text: 'run refine: #42' })
+
+    expect.soft(run.start).not.toHaveBeenCalled()
+    expect.soft(run.executor.invocations).toEqual([])
+    expect.soft(run.jobs.get(threadTs)?.blocks).toEqual(['manual_stop'])
+    const reply = run.publishers.slack.replies[0]?.text
+    if (denied) {
+      expect.soft(reply).toContain(installUrl)
+      expect(reply).toMatch(/permission/i)
+    } else {
+      expect(reply).toContain('No skill was started')
+    }
+  },
+)

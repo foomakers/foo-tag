@@ -178,6 +178,27 @@ function repositoryNoticeTest(factory: StorageFactory): void {
   )
 }
 
+function pendingAddressingTest(factory: StorageFactory): void {
+  it('R179-09 retains explicit addressing on queued inputs and accepts legacy rows', async () => {
+    const { inputs, pendingInputs } = await fresh(factory)
+    for (const [n, addressed] of [
+      [1, false],
+      [2, true],
+      [3, undefined],
+    ] as const) {
+      const row = await inputs.register({
+        ...input(n),
+        ...(addressed === undefined ? {} : { addressed }),
+      })
+      if (!row.isNew) throw new Error('test input was already registered')
+      await pendingInputs.append('J1', '', { inputId: row.inputId })
+      const queued = await pendingInputs.takeNext(conv)
+      expect.soft(queued && 'addressed' in queued ? queued.addressed : undefined).toBe(addressed)
+      await inputs.consumeText(key(n))
+    }
+  })
+}
+
 function pendingTests(factory: StorageFactory): void {
   it('pending inputs are FIFO by seq, never by timestamp', async () => {
     const { inputs, pendingInputs } = await fresh(factory)
@@ -320,6 +341,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     passiveInputTests(factory)
     repositoryNoticeTest(factory)
     pendingTests(factory)
+    pendingAddressingTest(factory)
     allowlistTests(factory)
     questionTests(factory)
     ledgerTests(factory)
