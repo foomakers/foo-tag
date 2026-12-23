@@ -16,9 +16,20 @@ export { RestGitHubReadApi, type RestGitHubReadApiOptions } from './github-rest.
 export {
   GitHubAppCloneSource,
   type GitHubAppCloneSourceOptions,
+  type GitHubAppMissingCause,
   type InstallationTokenProvider,
+  type InstallationTokenResult,
+  type InstallationTokenUse,
   type RepositoryCloneSource,
 } from './github/clone-source.js'
+export {
+  GitHubAppTokenProvider,
+  type GitHubAppTokenProviderOptions,
+} from './github/app-token-provider.js'
+export {
+  EnvInstallationTokenProvider,
+  type EnvInstallationTokenProviderOptions,
+} from './github/env-token-provider.js'
 export { RestGitHubBacklogApi, type RestGitHubBacklogApiOptions } from './github-backlog-rest.js'
 export * from './retry/index.js'
 export * from './state/index.js'

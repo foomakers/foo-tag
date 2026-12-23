@@ -1,12 +1,18 @@
 import type { ConnectorRead, RepoRef } from '../github.js'
-import type { InstallationTokenProvider, RepositoryCloneSource } from '../github/clone-source.js'
+import type {
+  InstallationTokenProvider,
+  InstallationTokenResult,
+  InstallationTokenUse,
+  RepositoryCloneSource,
+} from '../github/clone-source.js'
 
-/** In-memory installation-token provider: a fixed token, or `unavailable`. */
+/** In-memory installation-token provider with a fixed result. */
 export class FakeInstallationTokenProvider implements InstallationTokenProvider {
   readonly calls: RepoRef[] = []
-  constructor(private readonly value: string | 'unavailable') {}
-  async token(repo: RepoRef): Promise<ConnectorRead<string>> {
+  constructor(private readonly value: string | InstallationTokenResult) {}
+  async token(repo: RepoRef, _use: InstallationTokenUse): Promise<InstallationTokenResult> {
     this.calls.push(repo)
+    if (typeof this.value !== 'string') return this.value
     if (this.value === 'unavailable') return { ok: false, reason: 'unavailable' }
     return { ok: true, value: this.value }
   }

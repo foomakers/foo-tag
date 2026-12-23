@@ -11,12 +11,20 @@ export interface RepositoryCloneSource {
   cloneUrl(repo: RepoRef): Promise<ConnectorRead<string>>
 }
 
+export type InstallationTokenUse = 'read' | 'mount' | 'issue-write'
+
+export type GitHubAppMissingCause = 'not-installed' | 'suspended' | 'permission-not-granted'
+
+export type InstallationTokenResult =
+  | ConnectorRead<string>
+  | { ok: false; reason: 'app-missing'; cause: GitHubAppMissingCause; installUrl: string }
+
 /**
- * Supplies a short-lived GitHub App installation token for a repository. Kept in
- * the service environment, never derived from or exposed to repository content.
+ * Supplies the token for a repository and its intended use. The provider owns
+ * credential handling independently of repository content.
  */
 export interface InstallationTokenProvider {
-  token(repo: RepoRef): Promise<ConnectorRead<string>>
+  token(repo: RepoRef, use: InstallationTokenUse): Promise<InstallationTokenResult>
 }
 
 export interface GitHubAppCloneSourceOptions {
@@ -42,8 +50,10 @@ export class GitHubAppCloneSource implements RepositoryCloneSource {
   }
 
   async cloneUrl(repo: RepoRef): Promise<ConnectorRead<string>> {
-    const minted = await this.token.token(repo)
-    if (!minted.ok) return minted
+    const minted = await this.token.token(repo, 'read')
+    if (!minted.ok) {
+      return minted.reason === 'app-missing' ? { ok: false, reason: 'unavailable' } : minted
+    }
     const owner = encodeURIComponent(repo.owner)
     const name = encodeURIComponent(repo.name)
     return {

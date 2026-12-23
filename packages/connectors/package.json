@@ -24,7 +24,8 @@
     "lint:fix": "lint-fix"
   },
   "dependencies": {
-    "@learnn/shared": "workspace:*"
+    "@learnn/shared": "workspace:*",
+    "@octokit/app": "catalog:"
   },
   "devDependencies": {
     "@learnn/eslint-config": "workspace:*",
