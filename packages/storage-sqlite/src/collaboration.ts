@@ -102,6 +102,7 @@ export class SqliteInputStore implements InputStore {
       'revoked_at TEXT',
       'repository_notice TEXT',
       'repository_notice_claimed INTEGER NOT NULL DEFAULT 0',
+      'repository_notice_claim_id TEXT',
     ]) {
       const name = ddl.split(' ')[0]
       if (!cols.some(c => c.name === name)) {
@@ -226,16 +227,20 @@ export class SqliteInputStore implements InputStore {
     })()
   }
 
-  async claimRepositoryNotice(input: InputKey): Promise<string | false | undefined> {
+  async claimRepositoryNotice(
+    input: InputKey,
+    claimId: string,
+  ): Promise<string | false | undefined> {
     const key = [input.teamId, input.channelId, input.eventId] as const
     const notice = this.db
-      .prepare<[string, string, string], { repository_notice: string }>(
-        `UPDATE inputs SET repository_notice_claimed = 1
+      .prepare<[string, string, string, string, string], { repository_notice: string }>(
+        `UPDATE inputs SET repository_notice_claimed = 1, repository_notice_claim_id = ?
        WHERE team_id = ? AND channel_id = ? AND event_id = ?
-       AND repository_notice IS NOT NULL AND repository_notice_claimed = 0
+       AND repository_notice IS NOT NULL
+       AND (repository_notice_claimed = 0 OR repository_notice_claim_id = ?)
        RETURNING repository_notice`,
       )
-      .get(...key)
+      .get(claimId, ...key, claimId)
     if (notice) return notice.repository_notice
     const exists = this.db
       .prepare(
@@ -246,13 +251,13 @@ export class SqliteInputStore implements InputStore {
     return exists ? false : undefined
   }
 
-  async releaseRepositoryNotice(input: InputKey): Promise<void> {
+  async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
     this.db
       .prepare(
-        `UPDATE inputs SET repository_notice_claimed = 0
-       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice IS NOT NULL`,
+        `UPDATE inputs SET repository_notice_claimed = 0, repository_notice_claim_id = NULL
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?`,
       )
-      .run(input.teamId, input.channelId, input.eventId)
+      .run(input.teamId, input.channelId, input.eventId, claimId)
   }
 
   async markProcessed(input: InputKey): Promise<void> {

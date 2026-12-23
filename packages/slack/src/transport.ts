@@ -10,14 +10,13 @@ import {
   type MessageRoute,
   type QuestionPost,
   type QuestionPublisher,
-  type RawEventStore,
   type ThreadReply,
 } from '@learnn/shared'
 import { toChannelMessage, type SlackMessageChange, type SlackMessageEvent } from './events.js'
 import { detectMention, isFromBotOrSelf, isNote } from './mention.js'
 import { toBlocks, toMrkdwn } from './publish.js'
 import { BoltProgressSink } from './publish/progress-sink.js'
-import { receiveChange, receiveEvent } from './receive.js'
+import { receiveChange, receiveEvent, type ReceiveDeps } from './receive.js'
 import { normalizeBlockAction, receiveBlockAction, type ReceiveActionDeps } from './interactions.js'
 import { questionBlocks, resolvedBlocks } from './publish/question-blocks.js'
 
@@ -316,9 +315,8 @@ export class BoltSlackPublisher implements ConversationPublisher, QuestionPublis
   }
 }
 
-export interface SlackTransportDeps {
+export interface SlackTransportDeps extends Pick<ReceiveDeps, 'rawEvents' | 'processDuplicate'> {
   config: AppConfig & { slack: NonNullable<AppConfig['slack']> }
-  rawEvents: RawEventStore
   logger?: Logger
   process: (
     message: ChannelMessage,
@@ -370,9 +368,7 @@ async function acknowledge(
   }
 }
 
-type Incoming = {
-  rawEvents: RawEventStore
-  botUserId: string
+type Incoming = Omit<ReceiveDeps, 'process'> & {
   process: (
     message: ChannelMessage,
     route?: Exclude<MessageRoute, { kind: 'ignore' }>,
@@ -443,6 +439,7 @@ export function createSlackApp(deps: SlackTransportDeps) {
     rawEvents,
     botUserId: deps.config.slack.botUserId,
     process: (m, route) => deps.process(m, () => acknowledge(publisher, m, logger), route),
+    processDuplicate: deps.processDuplicate,
   }
   app.event('app_mention', async (args: BoltArgs): Promise<void> => {
     const event = normalizeEvent(args.event as RawBoltEvent, args.body as RawBoltBody)

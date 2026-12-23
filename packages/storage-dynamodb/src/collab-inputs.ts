@@ -228,21 +228,25 @@ export class DynamoInputStore implements InputStore {
     ])
   }
 
-  async claimRepositoryNotice(input: InputKey): Promise<string | false | undefined> {
+  async claimRepositoryNotice(
+    input: InputKey,
+    claimId: string,
+  ): Promise<string | false | undefined> {
     const sk = inputSk(input)
     const claim = await this.t.update(P.inputs, sk, {
       expr: 'SET repositoryNoticeClaimed = :claimed',
-      cond: 'attribute_exists(repositoryNotice) AND attribute_not_exists(repositoryNoticeClaimed)',
-      values: { ':claimed': true },
+      cond: 'attribute_exists(repositoryNotice) AND (attribute_not_exists(repositoryNoticeClaimed) OR repositoryNoticeClaimed = :claimed)',
+      values: { ':claimed': claimId },
     })
     if (claim) return claim['repositoryNotice'] as string
     return (await this.t.get(P.inputs, sk))?.['repositoryNotice'] === undefined ? undefined : false
   }
 
-  async releaseRepositoryNotice(input: InputKey): Promise<void> {
+  async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
     await this.t.update(P.inputs, inputSk(input), {
       expr: 'REMOVE repositoryNoticeClaimed',
-      cond: 'attribute_exists(repositoryNotice)',
+      cond: 'repositoryNoticeClaimed = :claimed',
+      values: { ':claimed': claimId },
     })
   }
 

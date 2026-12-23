@@ -34,6 +34,8 @@ export interface ChannelMessage {
   addressed?: boolean
   /** Set by the adapter only. The original denial is final, even after a grant. */
   retryRefusal?: true
+  /** A raw duplicate may deliver a saved repository notice only. */
+  repositoryNoticeOnly?: true
 }
 
 /** A message's path before any client feedback or job handling starts. */

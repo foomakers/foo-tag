@@ -147,20 +147,35 @@ function passiveInputTests(factory: StorageFactory): void {
 }
 
 function repositoryNoticeTest(factory: StorageFactory): void {
-  it('claims a repository notice once and excludes the denied input from routing', async () => {
-    const { inputs } = await fresh(factory)
-    await inputs.register(input(1))
-    expect(await inputs.claimRepositoryNotice(key(1))).toBeUndefined()
-    expect(await inputs.rejectWithRepositoryNotice(key(1), 'denied')).toBe(true)
-    expect(await inputs.lease(key(1))).toBe(false)
-    expect(await inputs.readConversation({ ...conv, limit: 10, excludeRevoked: true })).toEqual([])
-    expect((await many(5, () => inputs.claimRepositoryNotice(key(1)))).filter(Boolean)).toEqual([
-      'denied',
-    ])
-    await inputs.releaseRepositoryNotice(key(1))
-    expect(await inputs.claimRepositoryNotice(key(1))).toBe('denied')
-    expect(await inputs.claimRepositoryNotice(key(1))).toBe(false)
-  })
+  it.each(['pending', 'leased'])(
+    'claims a repository notice once and excludes the %s input',
+    async state => {
+      const { inputs, pendingInputs } = await fresh(factory)
+      const registered = await inputs.register(input(1))
+      if (!registered.isNew) throw new Error('test input was already registered')
+      if (state === 'leased') {
+        await pendingInputs.append('refusal-job', 't1', { inputId: registered.inputId })
+        expect(await inputs.lease(key(1))).toBe(true)
+      }
+      expect(await inputs.claimRepositoryNotice(key(1), 'probe')).toBeUndefined()
+      expect(await inputs.rejectWithRepositoryNotice(key(1), 'denied')).toBe(true)
+      expect(await inputs.lease(key(1))).toBe(false)
+      expect(await inputs.readConversation({ ...conv, limit: 10, excludeRevoked: true })).toEqual(
+        [],
+      )
+      expect(await pendingInputs.countPending('refusal-job')).toBe(0)
+      const ids = ['one', 'two', 'three']
+      const claims = await Promise.all(ids.map(id => inputs.claimRepositoryNotice(key(1), id)))
+      expect(claims.filter(Boolean)).toEqual(['denied'])
+      const owner = ids[claims.indexOf('denied')]!
+      await inputs.releaseRepositoryNotice(key(1), 'other')
+      expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+      expect(await inputs.claimRepositoryNotice(key(1), owner)).toBe('denied')
+      await inputs.releaseRepositoryNotice(key(1), owner)
+      expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe('denied')
+      expect(await inputs.claimRepositoryNotice(key(1), owner)).toBe(false)
+    },
+  )
 }
 
 function pendingTests(factory: StorageFactory): void {

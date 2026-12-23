@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
@@ -750,6 +751,10 @@ export async function handleMention(
 ): Promise<void> {
   if (!isBoundChannel(deps.config, event.channelId)) return
   if (isNote(event.text)) return
+  if (event.repositoryNoticeOnly) {
+    await deliverRepositoryNotice(deps, event)
+    return
+  }
   const threadTs = replyThreadTs(event)
   if (event.retryRefusal || !(await allowed(deps, event))) {
     return refuseUnauthorized(deps, event, threadTs)
@@ -805,7 +810,12 @@ function repositoryRunRefusal(deps: MentionPipelineDeps, event: ChannelMessage) 
 /** The claim survives an uncertain channel attempt, which cannot safely be repeated. */
 async function deliverRepositoryNotice(deps: MentionPipelineDeps, event: ChannelMessage) {
   await deps.reaction
-  const text = await deps.inputs.claimRepositoryNotice(event)
+  const claimId = randomUUID()
+  const text = await deps.inputs.claimRepositoryNotice(event, claimId).catch(async error => {
+    // The store may have committed the claim before losing its response.
+    await deps.inputs.releaseRepositoryNotice(event, claimId)
+    throw error
+  })
   if (typeof text !== 'string') return text === false
   try {
     await publishRefusal(deps.publisher, {
@@ -814,7 +824,7 @@ async function deliverRepositoryNotice(deps: MentionPipelineDeps, event: Channel
       text,
     })
   } catch (error) {
-    if (error instanceof UnsentRefusal) await deps.inputs.releaseRepositoryNotice(event)
+    if (error instanceof UnsentRefusal) await deps.inputs.releaseRepositoryNotice(event, claimId)
     throw error
   }
   return true
