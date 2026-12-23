@@ -211,11 +211,12 @@ describe('agent doctor', () => {
         return Response.json({ slug: 'learnn-test' })
       }
       if (request.method === 'POST' && pathname === '/app/installations/17/access_tokens') {
+        const { permissions } = (await request.json()) as { permissions: object }
         return Response.json(
           {
             token: appToken,
             expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
-            permissions: { contents: 'read', issues: 'read' },
+            permissions,
           },
           { status: 201 },
         )

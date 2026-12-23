@@ -5,6 +5,7 @@ import {
   parseRepoName,
   type GitHubTokenSource,
   type InstallationTokenProvider,
+  type InstallationTokenUse,
   type RepoRef,
 } from '@learnn/connectors'
 import { presentConnectorNotice, presentGitHubAppMissing } from '@learnn/collaboration'
@@ -22,10 +23,12 @@ export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
   })
 }
 
-export async function githubAccessNotice(tokens: InstallationTokenProvider, repo: RepoRef) {
-  const grant = await tokens
-    .token(repo, 'read', { recheckInstallation: true })
-    .catch(() => undefined)
+export async function githubAccessNotice(
+  tokens: InstallationTokenProvider,
+  repo: RepoRef,
+  use: InstallationTokenUse,
+) {
+  const grant = await tokens.token(repo, use, { recheckInstallation: true }).catch(() => undefined)
   if (grant?.ok && grant.value) return
   if (
     grant?.ok === false &&

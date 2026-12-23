@@ -87,11 +87,14 @@ async function connectorChecks(config: AppConfig, deps: Deps): Promise<Check[]> 
     seen.add(key)
 
     const name = `connectors ${repo}`
-    const grant = await provider.token(parseRepoName(repo), 'read')
+    const ref = parseRepoName(repo)
+    const read = await provider.token(ref, 'read')
+    const grant = read.ok ? await provider.token(ref, 'issue-write') : read
     if (grant.ok) {
-      checks.push(pass(name, 'GitHub App access confirmed'))
+      checks.push(pass(name, 'GitHub App access confirmed (Contents read, Issues read/write)'))
     } else if (grant.reason === 'app-missing') {
-      checks.push(fail(name, presentGitHubAppMissing(grant.cause, grant.installUrl)))
+      const prefix = read.ok ? 'Issues write: ' : ''
+      checks.push(fail(name, prefix + presentGitHubAppMissing(grant.cause, grant.installUrl)))
     } else {
       const detail =
         grant.detail ?? 'Check GitHub connectivity, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY'

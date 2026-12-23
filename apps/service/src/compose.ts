@@ -25,6 +25,7 @@ import {
   type RepoRef,
   type ConnectorNotice,
   type InstallationTokenProvider,
+  type InstallationTokenUse,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
 import {
@@ -738,7 +739,7 @@ function withSlackRouting(
 export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
   const githubTokens = o.githubTokens ?? githubTokensFor(config)
   const repositoryAccess = config.github.app
-    ? (repo: RepoRef) => githubAccessNotice(githubTokens, repo)
+    ? (repo: RepoRef, use: InstallationTokenUse) => githubAccessNotice(githubTokens, repo, use)
     : undefined
   const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts

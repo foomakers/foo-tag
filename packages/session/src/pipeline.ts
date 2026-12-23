@@ -1,7 +1,13 @@
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
-import type { ConnectorStateStore, BacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
+import type {
+  ConnectorStateStore,
+  BacklogApi,
+  InstallationTokenUse,
+  RepoRef,
+  WorkQueue,
+} from '@learnn/connectors'
 import {
   ingestThreadMessage,
   authorize,
@@ -11,6 +17,7 @@ import {
   isModelInput,
   isThreadControl,
   parseSkillCommand,
+  resolveRun,
   presentAnswer,
   presentBudgetBlock,
   presentError,
@@ -55,6 +62,7 @@ import {
   type SkillCommandContext,
   type SkillCommandDeps,
 } from './skills/dispatch.js'
+import { refinementTarget } from './skills/refinement.js'
 import {
   BudgetRefusal,
   decidePassiveReply,
@@ -115,7 +123,7 @@ export interface MentionPipelineDeps {
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
   /** Fresh repository access check. Resolves to a safe refusal reply when access is denied. */
-  repositoryAccess?: (repo: RepoRef) => Promise<string | undefined>
+  repositoryAccess?: (repo: RepoRef, use: InstallationTokenUse) => Promise<string | undefined>
   sandbox?: SandboxConversationDeps
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
@@ -616,8 +624,7 @@ async function dispatchControl(
 ): Promise<void> {
   if (isStopResume(control)) return dispatchThreadCommand(deps, event, control.kind, threadTs)
   if (control.kind === 'redo') {
-    const check = repositoryAccessNotice(deps, event)
-    const text = check && (await check)
+    const text = await repositoryAccessNotice(deps, event)
     if (text) return deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
   }
   return dispatchLifecycle(deps, event, control, threadTs)
@@ -762,10 +769,31 @@ interface Registration {
   onRegistered?: (() => Promise<void> | void) | undefined
 }
 
-function repositoryAccessNotice(deps: MentionPipelineDeps, event: ChannelMessage) {
+async function repositoryAccessNotice(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+): Promise<string | undefined> {
   if (!deps.repositoryAccess || event.addressed === false) return
-  const repo = boundRepo(deps.config, event.channelId)
-  return repo ? deps.repositoryAccess(parseRepo(repo)) : undefined
+  const bound = boundRepo(deps.config, event.channelId)
+  if (!bound) return
+  const repo = parseRepo(bound)
+  const readNotice = await deps.repositoryAccess(repo, 'read')
+  if (readNotice) return readNotice
+  return (await isGitHubRefinement(deps.commands?.skills, event.text))
+    ? deps.repositoryAccess(repo, 'issue-write')
+    : undefined
+}
+
+async function isGitHubRefinement(skills: SkillCommandDeps['skills'] | undefined, text: string) {
+  const command = parseSkillCommand(text)
+  if (command?.kind !== 'run' || !skills) return false
+  const { runnable } = typeof skills === 'function' ? await skills() : skills
+  const skill = resolveRun(runnable, command.skill)
+  return (
+    !!skill &&
+    refinementTarget({ skill: skill.name, grants: skill.frontmatter, input: command.input }) !==
+      undefined
+  )
 }
 
 async function registerMention(
@@ -788,8 +816,7 @@ async function registerMention(
   if (!registered.isNew) return
   void deps.activity?.mention(event.eventId)
   const route = async (d: MentionPipelineDeps) => {
-    const check = repositoryAccessNotice(d, event)
-    const text = check && (await check)
+    const text = await repositoryAccessNotice(d, event)
     if (text) {
       if (!(await d.inputs.lease(event)) || !(await d.inputs.consume(event))) return
       // Retain the deduplication claim and exclude the denied input from conversation history.
