@@ -1,4 +1,5 @@
 import type { AllowlistStore } from '@learnn/collaboration'
+import type { InstallationTokenProvider } from '@learnn/connectors'
 import { tmpdir } from 'node:os'
 import {
   createDockerPiFactory,
@@ -15,7 +16,6 @@ import {
 } from '@learnn/execution'
 import {
   createBudget,
-  parseRepo,
   readQueuedJobs,
   restoreRefusals,
   SandboxSkillExecutor,
@@ -33,6 +33,7 @@ import {
 } from '@learnn/shared'
 import { managedAgentsSdk } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
+import { cloneUrlFor, githubTokensFor } from './github-access.js'
 
 export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
@@ -81,28 +82,22 @@ async function repositoryRuntime(
   config: AppConfig,
   ports: StoragePorts,
   { channelId, repo: boundRepoName }: AppConfig['channels'][number],
+  tokens: InstallationTokenProvider,
 ): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
   const docker =
     resolveProviderName(sandbox, channelId) === 'docker-pi' ? loadDockerPiConfig() : undefined
-  const { owner, name } = parseRepo(boundRepoName)
-  const url = new URL(
-    `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`,
-  )
-  if (config.github.token) {
-    url.username = 'x-access-token'
-    url.password = config.github.token
-  }
-  const { skills, commit, branch } = await loadSkillSnapshot(url.href)
+  const cloneUrl = cloneUrlFor(config, tokens)
+  const { skills, commit, branch } = await repositorySnapshot(cloneUrl, boundRepoName)
   const resolveMount = async (repo: string) => {
     if (repo !== boundRepoName) throw new Error('Unbound repository')
     return { commit, skills: skills.runnable.map(skill => skill.path) }
   }
-  const workspace = gitWorkspace({ root: tmpdir(), cloneUrl: () => url.href, branch })
+  const workspace = gitWorkspace({ root: tmpdir(), cloneUrl, branch })
   const providers = createProviderResolver(sandbox, {
     'managed-agents': () =>
       new ManagedAgentsSandboxProvider({
-        sdk: managedAgentsSdk(config),
+        sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
       }),
     ...(docker && {
@@ -110,6 +105,14 @@ async function repositoryRuntime(
     }),
   })
   return { skills, executor: new SandboxSkillExecutor(providers.resolve(channelId)) }
+}
+
+export async function repositorySnapshot(cloneUrl: ReturnType<typeof cloneUrlFor>, repo: string) {
+  try {
+    return await loadSkillSnapshot(await cloneUrl(repo))
+  } catch {
+    throw new Error('Cannot read the bound repository for skills')
+  }
 }
 
 /** Queued jobs are checked against the latest loaded set; a lazy loader is only awaited to restore a backlog. */
@@ -144,6 +147,7 @@ async function bindingRuntimes(
   config: AppConfig,
   ports: StoragePorts,
   runtime: SkillRuntime | ((channelId: string) => SkillRuntime) | undefined,
+  tokens: InstallationTokenProvider,
 ): Promise<Map<string, SkillRuntime>> {
   const runtimes = new Map<string, SkillRuntime>()
   for (const binding of config.channels) {
@@ -151,7 +155,7 @@ async function bindingRuntimes(
       binding.channelId,
       typeof runtime === 'function'
         ? runtime(binding.channelId)
-        : (runtime ?? (await repositoryRuntime(config, ports, binding))),
+        : (runtime ?? (await repositoryRuntime(config, ports, binding, tokens))),
     )
   }
   return runtimes
@@ -180,21 +184,24 @@ async function catalogues(runtimes: Map<string, SkillRuntime>, ports: StoragePor
   return entries
 }
 
+type StartCommandsDeps = {
+  config: AppConfig
+  ports: StoragePorts
+  /** Host directory for run resources (the database's directory). */
+  dataDir: string
+  publisher: ConversationPublisher
+  logger: Logger
+  tracker?: RunTracker
+  githubTokens?: InstallationTokenProvider
+  allowlist?: Pick<AllowlistStore, 'isAllowed'>
+} & Pick<SkillCommandDeps, 'timings' | 'activity'>
+
 /**
  * Each channel binding runs its own repository's skills. `runtime` overrides the repository
  * runtimes: one shared instance, or a per-channel resolver (which must supply `publishSkill`).
  */
 export async function startCommands(
-  deps: {
-    config: AppConfig
-    ports: StoragePorts
-    /** Host directory for run resources (the database's directory). */
-    dataDir: string
-    publisher: ConversationPublisher
-    logger: Logger
-    tracker?: RunTracker
-    allowlist?: Pick<AllowlistStore, 'isAllowed'>
-  } & Pick<SkillCommandDeps, 'timings' | 'activity'>,
+  deps: StartCommandsDeps,
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ) {
   const { config, ports } = deps
@@ -208,7 +215,12 @@ export async function startCommands(
       return { tracker }
     }
   }
-  const runtimes = await bindingRuntimes(config, ports, runtime)
+  const runtimes = await bindingRuntimes(
+    config,
+    ports,
+    runtime,
+    deps.githubTokens ?? githubTokensFor(config),
+  )
   const routing = routeByChannel(runtimes, typeof runtime === 'function')
   const entries = await catalogues(runtimes, ports)
   const entryFor = (channelId: string) =>

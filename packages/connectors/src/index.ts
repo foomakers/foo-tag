@@ -2,6 +2,7 @@ export {
   GITHUB_READ_OPERATIONS,
   assertReadOperation,
   isReadOperation,
+  parseRepoName,
   type BacklogApi,
   type BacklogIssue,
   type ConnectorRead,
@@ -15,8 +16,10 @@ export {
 export { RestGitHubReadApi, type RestGitHubReadApiOptions } from './github-rest.js'
 export {
   GitHubAppCloneSource,
+  resolveGitHubToken,
   type GitHubAppCloneSourceOptions,
   type GitHubAppMissingCause,
+  type GitHubTokenSource,
   type InstallationTokenProvider,
   type InstallationTokenResult,
   type InstallationTokenUse,

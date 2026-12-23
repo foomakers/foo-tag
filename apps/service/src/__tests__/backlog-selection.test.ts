@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { LinearBacklogApi, RestGitHubBacklogApi } from '@learnn/connectors'
+import {
+  LinearBacklogApi,
+  RestGitHubBacklogApi,
+  type InstallationTokenProvider,
+} from '@learnn/connectors'
 import { routedBacklogApi, selectBacklogApi } from '../backlog-selection.js'
 
 describe('selectBacklogApi', () => {
@@ -59,5 +63,37 @@ describe('routedBacklogApi', () => {
     await api.listIssues({ owner: 'org', name: 'b' })
     expect(urls[0]).toBe('https://api.linear.app/graphql')
     expect(urls[1]).toContain('api.github.com/repos/org/b/issues')
+  })
+
+  it('passes each repository on the shared GitHub tracker to the read grant provider', async () => {
+    const calls: Parameters<InstallationTokenProvider['token']>[] = []
+    const auth: (string | null)[] = []
+    const api = routedBacklogApi(
+      {
+        github: { app: { id: '123', privateKey: 'fixture' } },
+        channels: [
+          { channelId: 'C1', repo: 'org/alpha', allowlist: [], admins: [] },
+          { channelId: 'C2', repo: 'org/beta', allowlist: [], admins: [] },
+        ],
+      },
+      async (_url, init) => {
+        auth.push(new Headers(init?.headers).get('authorization'))
+        return Response.json([])
+      },
+      {
+        token: async (repo, use) => {
+          calls.push([repo, use])
+          return { ok: true, value: repo.name + '-grant' }
+        },
+      },
+    )
+    const repos = [
+      { owner: 'org', name: 'alpha' },
+      { owner: 'org', name: 'beta' },
+    ]
+    for (const repo of repos)
+      await expect(api.listIssues(repo)).resolves.toEqual({ ok: true, value: [] })
+    expect(calls).toEqual(repos.map(repo => [repo, 'read']))
+    expect(auth).toEqual(['Bearer alpha-grant', 'Bearer beta-grant'])
   })
 })

@@ -24,6 +24,7 @@ import {
   type BacklogApi,
   type RepoRef,
   type ConnectorNotice,
+  type InstallationTokenProvider,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
 import {
@@ -65,7 +66,8 @@ import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
-import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
+import { repositorySnapshot, startCommands, UNBOUND, type SkillRuntime } from './skills.js'
+import { cloneUrlFor, githubTokensFor } from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
 
@@ -274,7 +276,7 @@ function jobWiring(
   { config, logger }: { config: AppConfig; logger: Logger },
   stores: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
-  o: Pick<ComposeOptions, 'checkout' | 'continuation'>,
+  o: CheckoutOptions,
 ) {
   const { sandbox: shared, ...jobControl } = wireJobControl(
     { config, logger },
@@ -383,7 +385,7 @@ function checkedProvider(
   logger: Logger,
   /** The checkout of a bound repository; `null` for a repository no channel is bound to. */
   load: (repo: string) => ReturnType<typeof checkoutSkills> | null,
-  continuation?: Continuation,
+  { continuation, githubTokens }: Pick<CheckoutOptions, 'continuation' | 'githubTokens'>,
 ) {
   const provider = configuredProvider(
     config,
@@ -398,6 +400,7 @@ function checkedProvider(
       )
     },
     continuation,
+    githubTokens,
   )
   for (const { channelId } of config.channels) {
     try {
@@ -480,6 +483,7 @@ function bindingRuntime(
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
+      appTokens?: InstallationTokenProvider
     },
 ): SkillRuntime {
   const { provider, logger, ports, trackers, publisher } = o
@@ -504,7 +508,7 @@ function bindingRuntime(
     },
     publishSkill: publishSkillVia(
       checkout.load,
-      skillPublication(ports, repo),
+      skillPublication(ports, repo, o.appTokens),
       publisher,
       trackers,
     ),
@@ -526,33 +530,25 @@ function wireJobControl(
   { config, logger }: { config: AppConfig; logger: Logger },
   { ports, trackers }: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
-  o: Pick<ComposeOptions, 'checkout' | 'continuation'>,
+  o: CheckoutOptions,
 ) {
+  const { githubTokens: tokens } = o
+  const cloneUrl = cloneUrlFor(config, tokens)
+  const appTokens = config.github.app ? tokens : undefined
   const checkouts = checkoutsFor(
     config,
-    o.checkout ?? (repo => checkoutSkills(repo, nodeGitRunner)),
+    o.checkout ??
+      (appTokens
+        ? repo => repositorySnapshot(cloneUrl, repo)
+        : repo => checkoutSkills(repo, nodeGitRunner)),
   )
-  const provider = checkedProvider(
-    config,
-    logger,
-    repo => checkouts.get(repo)?.load() ?? null,
-    o.continuation,
-  )
+  const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.load() ?? null, o)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
+  const deps = { provider, logger, ports, trackers, publisher, ...(appTokens && { appTokens }) }
   const runtimes = new Map(
-    config.channels.flatMap(b => {
-      const checkout = checkouts.get(b.repo)
-      return checkout
-        ? [
-            [
-              b.channelId,
-              bindingRuntime(b, checkout, { provider, logger, ports, trackers, publisher }),
-            ] as const,
-          ]
-        : []
-    }),
+    config.channels.map(b => [b.channelId, bindingRuntime(b, checkouts.get(b.repo)!, deps)]),
   )
   return {
     /** What the sandbox conversation shares with the thread controls. */
@@ -604,7 +600,8 @@ function recover(deps: {
 }
 
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
-const strictBacklog = (config: AppConfig) => strict(routedBacklogApi(config))
+const strictBacklog = (config: AppConfig, tokens: InstallationTokenProvider) =>
+  strict(routedBacklogApi(config, undefined, tokens))
 
 /** Process start: a `running` queue item has no live owner, so it is requeued (in place). */
 async function openConnectors({ state, queue }: StoragePorts['connectors']): Promise<Connectors> {
@@ -619,7 +616,11 @@ async function bootCommands(
 ) {
   await bootOperations({
     integrity: commands.ports.integrity,
-    connectorFor: writeConnectorsFromEnv(process.env, fetch),
+    connectorFor: writeConnectorsFromEnv(
+      process.env,
+      fetch,
+      commands.config.github.app ? commands.githubTokens : undefined,
+    ),
     logger: commands.logger,
   })
   return startCommands(commands, runtime)
@@ -630,7 +631,7 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: Pick<ComposeOptions, 'storage' | 'checkout' | 'continuation'>,
+  o: CheckoutOptions & Pick<ComposeOptions, 'storage'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
@@ -641,7 +642,7 @@ async function pipelineParts(
   const stores = { ports, trackers, dataDir }
   const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, o)
   const { runtimeFor, ...jobControl } = wiring.jobControl
-  const strictApi = strictBacklog(config)
+  const strictApi = strictBacklog(config, o.githubTokens)
   const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
   const pilot = await pilotState(ports, config, logger)
   const mentionDeps = await mentionBase(ports, config, logger, { connectors, ...pilot })
@@ -672,6 +673,9 @@ function stopThread({ mentionDeps, jobControl }: Pick<Parts, 'mentionDeps' | 'jo
 }
 
 type Parts = Awaited<ReturnType<typeof pipelineParts>>
+type CheckoutOptions = Pick<ComposeOptions, 'checkout' | 'continuation'> & {
+  githubTokens: InstallationTokenProvider
+}
 
 export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
@@ -688,6 +692,8 @@ export interface ComposeOptions {
   recovery?: boolean
   /** The bound repository's revision and skills; default: the local git checkout (the host). */
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
+  /** Shared with the platform-specific checkout when it needs repository grants. */
+  githubTokens?: InstallationTokenProvider
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
@@ -730,7 +736,8 @@ function withSlackRouting(
  * booted (recovery of external writes, skill commands) before it returns.
  */
 export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
-  const parts = await pipelineParts(config, logger, chat, o)
+  const githubTokens = o.githubTokens ?? githubTokensFor(config)
+  const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
   const { strictApi, backlogDeps, pilot, mentionDeps } = parts
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
@@ -761,7 +768,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   // Clients attach before the memory store is built and boot awaits storage: the host's start order.
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
-  const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }
+  const commands = { config, ...stores, publisher: chat.publisher, logger, githubTokens, ...pilot }
   const { runtime } = o
   const resolved =
     typeof runtime === 'function'

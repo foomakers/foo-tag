@@ -19,6 +19,20 @@ export type InstallationTokenResult =
   | ConnectorRead<string>
   | { ok: false; reason: 'app-missing'; cause: GitHubAppMissingCause; installUrl: string }
 
+export type GitHubTokenSource = string | ((repo: RepoRef) => Promise<InstallationTokenResult>)
+
+/** An absent grant is anonymous only when the caller explicitly permits it. */
+export async function resolveGitHubToken(
+  source: GitHubTokenSource | undefined,
+  repo: RepoRef,
+): Promise<ConnectorRead<string | undefined>> {
+  if (typeof source !== 'function') return { ok: true, value: source }
+  const grant = await source(repo)
+  if (!grant.ok)
+    return grant.reason === 'app-missing' ? { ok: false, reason: 'unavailable' } : grant
+  return grant.value ? grant : { ok: false, reason: 'unavailable' }
+}
+
 /**
  * Supplies the token for a repository and its intended use. The provider owns
  * credential handling independently of repository content.
@@ -54,11 +68,12 @@ export class GitHubAppCloneSource implements RepositoryCloneSource {
     if (!minted.ok) {
       return minted.reason === 'app-missing' ? { ok: false, reason: 'unavailable' } : minted
     }
+    if (!minted.value) return { ok: false, reason: 'unavailable' }
     const owner = encodeURIComponent(repo.owner)
     const name = encodeURIComponent(repo.name)
     return {
       ok: true,
-      value: `https://x-access-token:${minted.value}@${this.host}/${owner}/${name}.git`,
+      value: `https://x-access-token:${encodeURIComponent(minted.value)}@${this.host}/${owner}/${name}.git`,
     }
   }
 }

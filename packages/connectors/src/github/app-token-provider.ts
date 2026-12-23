@@ -48,7 +48,7 @@ function matchesRepositoryScope(
 }
 
 export class GitHubAppTokenProvider implements InstallationTokenProvider {
-  readonly #request?: AppRequest
+  readonly #auth: AppRequest | string
   readonly #now: () => number
   readonly #tokens = new Map<string, { value: string; expiresAt: number }>()
   readonly #pending = new Map<string, Promise<InstallationTokenResult>>()
@@ -56,7 +56,14 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
 
   constructor(options: GitHubAppTokenProviderOptions) {
     this.#now = options.now ?? Date.now
-    if (!validKey(options.privateKey)) return
+    if (!/^[1-9]\d*$/.test(options.id)) {
+      this.#auth = 'Invalid GITHUB_APP_ID'
+      return
+    }
+    if (!validKey(options.privateKey)) {
+      this.#auth = 'Invalid GITHUB_APP_PRIVATE_KEY'
+      return
+    }
 
     const silent = () => {}
     const app = new App({
@@ -64,14 +71,14 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
       privateKey: options.privateKey,
       log: { debug: silent, info: silent, warn: silent, error: silent },
     })
-    this.#request = app.octokit.request.defaults({
+    this.#auth = app.octokit.request.defaults({
       headers: { 'X-GitHub-Api-Version': '2022-11-28' },
       request: { fetch: options.fetch ?? globalThis.fetch },
     })
   }
 
   async token(repo: RepoRef, use: InstallationTokenUse): Promise<InstallationTokenResult> {
-    if (!this.#request) return { ...unavailable, detail: 'Invalid GITHUB_APP_PRIVATE_KEY' }
+    if (typeof this.#auth === 'string') return { ...unavailable, detail: this.#auth }
 
     const key = JSON.stringify([repo.owner.toLowerCase(), repo.name.toLowerCase(), use])
     const cached = this.#tokens.get(key)
@@ -82,7 +89,7 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
     if (pending) return pending
 
     this.#tokens.delete(key)
-    const request = this.#mint(this.#request, repo, use, key)
+    const request = this.#mint(this.#auth, repo, use, key)
       .catch((error: unknown) =>
         statusOf(error) === 401
           ? { ...unavailable, detail: 'Check GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY' }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { git, nodeGitRunner, type GitRunner } from './git-runner.js'
 import { SKILL_MANIFEST } from './skill-loader.js'
-import { loadSkills } from './skill-validator.js'
+import { declaredLinearTeam, declaresGitHubTracker, loadSkills } from './skill-validator.js'
 
 /** Discover skills and pin the sandbox mount to the same commit, without following clone symlinks. */
 export async function loadSkillSnapshot(url: string, runner: GitRunner = nodeGitRunner) {
@@ -31,7 +31,19 @@ export async function loadSkillSnapshot(url: string, runner: GitRunner = nodeGit
         return result.exitCode === 0 ? result.stdout : null
       },
     })
-    return { commit, branch, skills }
+    const adoption = await git(
+      runner,
+      ['show', `${commit}:.pair/adoption/tech/way-of-working.md`],
+      dir,
+    ).catch(() => '')
+    return {
+      commit,
+      branch,
+      skills,
+      adoption,
+      githubTracker: declaresGitHubTracker(adoption),
+      linearTeam: declaredLinearTeam(adoption),
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

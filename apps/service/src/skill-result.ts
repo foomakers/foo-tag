@@ -1,4 +1,5 @@
 import { buildFinalResult, publishFinalResult, type ConversationKey } from '@learnn/collaboration'
+import type { InstallationTokenProvider } from '@learnn/connectors'
 import { saveRun } from '@learnn/integrity'
 import {
   confirmedWrites,
@@ -41,8 +42,9 @@ async function settleRefinement(
 export function skillPublication(
   { integrity, collaboration }: Pick<StoragePorts, 'integrity' | 'collaboration'>,
   repo: string,
+  tokens?: InstallationTokenProvider,
 ) {
-  const write = refinementWriter(integrity, repo)
+  const write = refinementWriter(integrity, repo, tokens)
   const ledger = collaboration.publishLedger
   return (thread: ConversationKey, publisher: ConversationPublisher) => ({
     publish: async (

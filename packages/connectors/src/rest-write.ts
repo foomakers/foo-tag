@@ -1,4 +1,11 @@
 import { GitHubWriteConnector, type GitHubWriteApi } from './github-write.js'
+import { parseRepoName } from './github.js'
+import { GitHubAppTokenProvider } from './github/app-token-provider.js'
+import {
+  resolveGitHubToken,
+  type GitHubTokenSource,
+  type InstallationTokenProvider,
+} from './github/clone-source.js'
 import { SlackPostConnector, type SlackPostApi } from './slack-post.js'
 import type { WriteConnector } from './write.js'
 
@@ -14,34 +21,52 @@ const MAX_PAGES = 20
 export class RestGitHubWriteApi implements GitHubWriteApi {
   private readonly base: string
   constructor(
-    private readonly opts: { token: string; fetch: Fetch; baseUrl?: string; creator?: string },
+    private readonly opts: {
+      token: GitHubTokenSource
+      fetch: Fetch
+      baseUrl?: string
+      creator?: string
+    },
   ) {
     this.base = (opts.baseUrl ?? 'https://api.github.com').replace(/\/+$/, '')
   }
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await this.opts.fetch(`${this.base}${path}`, {
-      method,
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        Authorization: `Bearer ${this.opts.token}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-    if (!res.ok) throw httpError(res.status, `github ${method} ${path}: HTTP ${res.status}`)
-    return (await res.json()) as T
+  private async call<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+    const ref = parseRepoName(repo)
+    const scoped = typeof this.opts.token === 'function'
+    const grant = await resolveGitHubToken(this.opts.token, ref).catch(() => undefined)
+    if (!grant?.ok || !grant.value) throw httpError(401, 'GitHub token unavailable')
+    const endpoint = `/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}${path}`
+    const res = await this.opts
+      .fetch(`${this.base}${endpoint}`, {
+        method,
+        ...(scoped && { redirect: 'error' }),
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          Authorization: `Bearer ${grant.value}`,
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+      .catch((error: unknown) => {
+        throw scoped ? new Error('GitHub request failed') : error
+      })
+    if (!res.ok) throw httpError(res.status, `github ${method} ${endpoint}: HTTP ${res.status}`)
+    return (await res.json().catch((error: unknown) => {
+      throw scoped ? new Error('Invalid GitHub response') : error
+    })) as T
   }
 
   async createIssue(repo: string, title: string, body: string): Promise<string> {
-    return (await this.call<{ html_url: string }>('POST', `/repos/${repo}/issues`, { title, body }))
+    return (await this.call<{ html_url: string }>(repo, 'POST', '/issues', { title, body }))
       .html_url
   }
 
   async commentIssue(repo: string, number: number, body: string): Promise<string> {
-    const path = `/repos/${repo}/issues/${number}/comments`
-    return (await this.call<{ html_url: string }>('POST', path, { body })).html_url
+    return (
+      await this.call<{ html_url: string }>(repo, 'POST', `/issues/${number}/comments`, { body })
+    ).html_url
   }
 
   async findByMarker(
@@ -57,10 +82,11 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
       (scope.since ? `&since=${encodeURIComponent(scope.since)}` : '')
     const base =
       scope.issueNumber === undefined
-        ? `/repos/${repo}/issues?state=all&sort=created&direction=desc${creator}`
-        : `/repos/${repo}/issues/${scope.issueNumber}/comments`
+        ? `/issues?state=all&sort=created&direction=desc${creator}`
+        : `/issues/${scope.issueNumber}/comments`
     for (let page = 1; page <= MAX_PAGES; page++) {
       const items = await this.call<Item[]>(
+        repo,
         'GET',
         `${base}${base.includes('?') ? '&' : '?'}per_page=100&page=${page}`,
       )
@@ -79,7 +105,7 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
     )?.[1]
     if (!number) return false
     try {
-      await this.call('GET', `/repos/${repo}/issues/${number}`)
+      await this.call(repo, 'GET', `/issues/${number}`)
       return true
     } catch (error) {
       if ((error as { status?: number }).status === 404) return false
@@ -168,12 +194,27 @@ export class RestSlackPostApi implements SlackPostApi {
   }
 }
 
+function githubWriteToken(
+  env: Readonly<Record<string, string | undefined>>,
+  fetch: Fetch,
+  provider?: InstallationTokenProvider,
+): GitHubTokenSource | undefined {
+  if (provider) return repo => provider.token(repo, 'issue-write')
+  const id = env['GITHUB_APP_ID']?.trim()
+  const privateKey = env['GITHUB_APP_PRIVATE_KEY']?.replaceAll('\\n', '\n').trim()
+  if (id === undefined && privateKey === undefined) return env['GITHUB_TOKEN']?.trim()
+  const app = new GitHubAppTokenProvider({ id: id ?? '', privateKey: privateKey ?? '', fetch })
+  return repo => app.token(repo, 'issue-write')
+}
+
 /** Production write connectors by operation type; a tool without its token has none. */
 export function writeConnectorsFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   fetch: Fetch,
+  provider?: InstallationTokenProvider,
 ): (operationType: string) => WriteConnector | undefined {
-  const githubToken = env['GITHUB_TOKEN']?.trim()
+  const githubToken = githubWriteToken(env, fetch, provider)
+  const creator = env['GITHUB_CREATOR_LOGIN']?.trim()
   const slackToken = env['SLACK_BOT_TOKEN']?.trim()
   const connectors: WriteConnector[] = []
   if (githubToken)
@@ -182,9 +223,7 @@ export function writeConnectorsFromEnv(
         new RestGitHubWriteApi({
           token: githubToken,
           fetch,
-          ...(env['GITHUB_CREATOR_LOGIN']?.trim()
-            ? { creator: env['GITHUB_CREATOR_LOGIN'].trim() }
-            : {}),
+          ...(creator && { creator }),
         }),
       ),
     )

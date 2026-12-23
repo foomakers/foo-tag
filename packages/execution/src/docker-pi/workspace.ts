@@ -9,7 +9,7 @@ export interface GitWorkspaceOptions {
   /** Host dir under which each job gets its own clone. */
   readonly root: string
   /** Authenticated read-only clone URL for a repo. */
-  readonly cloneUrl: (repo: string) => string
+  readonly cloneUrl: (repo: string) => string | Promise<string>
   readonly branch: string
   readonly git?: GitRunner
 }
@@ -18,7 +18,7 @@ export interface GitWorkspaceOptions {
 export function gitWorkspace(options: GitWorkspaceOptions): PrepareWorkspace {
   return async (repo, commit) => {
     const dir = join(options.root, randomUUID())
-    const url = options.cloneUrl(repo)
+    const url = await options.cloneUrl(repo)
     const runner = options.git ?? nodeGitRunner
     try {
       const copy = await GitLocalCopy.open({

@@ -19,6 +19,7 @@ import {
 } from '@learnn/collaboration'
 import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
+import { githubTokensFor, readTokenFor } from '../github-access.js'
 import { routeChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
@@ -241,7 +242,8 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const { handoff, runner } = runnerWiring(config)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const routed = routeChat({ slack: chat })
-  const token = config.github.token
+  const githubTokens = githubTokensFor(config)
+  const token = readTokenFor(config, githubTokens)
   const core = await compose(
     config,
     logger,
@@ -250,6 +252,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       storage: () => ({ ports, dataDir: '/tmp' }),
       recovery: false,
       continuation: control,
+      githubTokens,
       ...(handoff && { runtime: handoff }),
       checkout: async repo => {
         const { commit, skills, githubTracker, linearTeam, adoption } =
