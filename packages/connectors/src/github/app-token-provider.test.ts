@@ -265,3 +265,20 @@ describe('GitHubAppTokenProvider', () => {
     }
   })
 })
+
+it.each(['Validation Failed', 'This endpoint has been spammed'])(
+  'R179-05 reports an unexplained mint 422 as unavailable (%s)',
+  async message => {
+    const api = github(request => {
+      if (new URL(request.url).pathname === mintPath) {
+        return Response.json({ message }, { status: 422 })
+      }
+    })
+    const tokens = await provider(api)
+    await expect(tokens.token(repo, 'issue-write')).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    })
+    expect(api.calls).not.toContain('GET /app')
+  },
+)
