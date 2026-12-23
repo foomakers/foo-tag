@@ -1,9 +1,4 @@
-import {
-  githubIssueProxy,
-  linearIssueProxy,
-  type GitHubTokenSource,
-  type InstallationTokenProvider,
-} from '@learnn/connectors'
+import { githubIssueProxy, linearIssueProxy, type GitHubTokenSource } from '@learnn/connectors'
 import { writeRefinedIssue, writeRefinedLinearIssue } from '@learnn/execution'
 import {
   linearRefinementProposal,
@@ -21,19 +16,16 @@ export interface SkillTrackers {
 export function refinementWriter(
   integrity: IntegrityStore,
   repo: string,
-  tokens?: InstallationTokenProvider,
+  githubToken?: GitHubTokenSource,
 ) {
   const linearToken = process.env['LINEAR_ISSUES_WRITE_TOKEN']?.trim()
 
   async function viaGithub(inv: SkillRunInvocation, runId: string, output: string) {
     const proposal = refinementProposal(inv, output)
     if (!proposal) return {}
-    const token: GitHubTokenSource | undefined = tokens
-      ? repo => tokens.token(repo, 'issue-write')
-      : process.env['GITHUB_ISSUES_WRITE_TOKEN']?.trim()
-    const writeApi = githubIssueProxy(repo, token)
+    const writeApi = githubIssueProxy(repo, githubToken)
     const receipt =
-      proposal.repo === repo && token
+      proposal.repo === repo && githubToken
         ? await writeRefinedIssue({ integrity, writeApi }, { ...proposal, runId }).catch(
             () => undefined,
           )

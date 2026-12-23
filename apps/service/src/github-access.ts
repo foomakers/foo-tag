@@ -14,7 +14,7 @@ import type { AppConfig } from '@learnn/shared'
 export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
   if (config.github.app) return new GitHubAppTokenProvider(config.github.app)
 
-  const issueWrite = process.env['GITHUB_ISSUES_WRITE_TOKEN']?.trim()
+  const issueWrite = legacyIssueWriteToken(config)
   const mount = legacyMountToken(config, issueWrite)
   return new EnvInstallationTokenProvider({
     ...(config.github.token && { read: config.github.token }),
@@ -44,9 +44,24 @@ export async function githubAccessNotice(
   })
 }
 
+function legacyIssueWriteToken(config: AppConfig) {
+  return (
+    (config.github.issueWriteToken ?? process.env['GITHUB_ISSUES_WRITE_TOKEN'])?.trim() || undefined
+  )
+}
+
+export function issueWriteTokenFor(
+  config: AppConfig,
+  provider: InstallationTokenProvider,
+): GitHubTokenSource | undefined {
+  return config.github.app
+    ? repo => provider.token(repo, 'issue-write')
+    : legacyIssueWriteToken(config)
+}
+
 /** Mount credentials must stay distinct from service credentials. */
 function legacyMountToken(config: AppConfig, issueWrite: string | undefined) {
-  const mount = process.env['ANTHROPIC_GITHUB_READ_TOKEN']?.trim()
+  const mount = (config.github.mountToken ?? process.env['ANTHROPIC_GITHUB_READ_TOKEN'])?.trim()
   const serviceSecrets = [
     config.github.token,
     issueWrite,

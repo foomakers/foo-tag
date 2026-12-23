@@ -205,9 +205,11 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
 6. Lambda reads skills through the GitHub Contents API with the repository's read grant. To roll
-   back to legacy credentials, remove both App fields from the SecureString, restore the legacy
-   fields and restart the worker with the updated environment. If a run is stuck, check the
-   conversation's checkpoint before redelivery or cleanup.
+   back, remove both App fields from the SecureString and restore `GITHUB_TOKEN` for reads,
+   `ANTHROPIC_GITHUB_READ_TOKEN` for private mounts and `GITHUB_ISSUES_WRITE_TOKEN` for refinement
+   writes. Replace warm worker environments so bootstrap reloads the SecureString. Verify a read,
+   a private mount and an issue update. If a run is stuck, check its checkpoint before redelivery
+   or cleanup.
 7. Unverified: everything in 5–6 on real AWS and against a real Managed Agents session (only fakes and the emulator were exercised).
 
 ### 7.1 docker-pi runner ([ADR-012](../.pair/adoption/tech/adr/adr-012-ec2-runner-docker-pi.md))

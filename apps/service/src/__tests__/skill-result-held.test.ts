@@ -19,7 +19,11 @@ function setup(tokens?: InstallationTokenProvider) {
   const publisher = {
     publishInThread: async (r: { text: string }) => void posts.push(r.text),
   } as never
-  const { publish, late } = skillPublication(sqlitePorts(db), 'o/r', tokens)(thread, publisher)
+  const { publish, late } = skillPublication(
+    sqlitePorts(db),
+    'o/r',
+    tokens && (repo => tokens.token(repo, 'issue-write')),
+  )(thread, publisher)
   return { db, posts, publish, late }
 }
 

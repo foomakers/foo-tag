@@ -26,7 +26,16 @@ it('redacts App keys and installation tokens in log records and messages', () =>
   const logger = createLogger('info', { write: (line: string) => lines.push(line) })
   const token = 'ghs_' + 'a'.repeat(36) + '.payload.signature'
   logger.info(
-    { github: { app: { privateKey: 'pem-secret' } }, GITHUB_APP_PRIVATE_KEY: 'raw-secret', token },
+    {
+      github: {
+        app: { privateKey: 'pem-secret' },
+        token: 'read-secret',
+        mountToken: 'mount-secret',
+        issueWriteToken: 'write-secret',
+      },
+      GITHUB_APP_PRIVATE_KEY: 'raw-secret',
+      token,
+    },
     'failed %s',
     token,
   )

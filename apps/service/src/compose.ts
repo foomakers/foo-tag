@@ -24,6 +24,7 @@ import {
   type BacklogApi,
   type RepoRef,
   type ConnectorNotice,
+  type GitHubTokenSource,
   type InstallationTokenProvider,
   type InstallationTokenUse,
   writeConnectorsFromEnv,
@@ -68,7 +69,12 @@ import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { repositorySnapshot, startCommands, UNBOUND, type SkillRuntime } from './skills.js'
-import { cloneUrlFor, githubAccessNotice, githubTokensFor } from './github-access.js'
+import {
+  cloneUrlFor,
+  githubAccessNotice,
+  githubTokensFor,
+  issueWriteTokenFor,
+} from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
 
@@ -486,7 +492,7 @@ function bindingRuntime(
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
-      appTokens?: InstallationTokenProvider
+      githubWrite: GitHubTokenSource | undefined
     },
 ): SkillRuntime {
   const { provider, logger, ports, trackers, publisher } = o
@@ -510,7 +516,7 @@ function bindingRuntime(
     },
     publishSkill: publishSkillVia(
       checkout,
-      skillPublication(ports, repo, o.appTokens),
+      skillPublication(ports, repo, o.githubWrite),
       publisher,
       trackers,
     ),
@@ -548,7 +554,8 @@ function wireJobControl(
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
-  const deps = { provider, logger, ports, trackers, publisher, ...(appTokens && { appTokens }) }
+  const githubWrite = issueWriteTokenFor(config, tokens)
+  const deps = { provider, logger, ports, trackers, publisher, githubWrite }
   const runtimes = new Map(
     config.channels.map(b => [b.channelId, bindingRuntime(b, checkouts.get(b.repo)!, deps)]),
   )

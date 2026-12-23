@@ -281,7 +281,11 @@ describe('GitHub App configuration', () => {
   }
 
   it('keeps token mode until the app is configured', () => {
-    expect(loadConfig(legacy).github).toEqual({ token: 'legacy' })
+    expect(loadConfig(legacy).github).toEqual({
+      token: 'legacy',
+      mountToken: 'mount',
+      issueWriteToken: 'write',
+    })
     expect(
       loadConfig({
         ...legacy,

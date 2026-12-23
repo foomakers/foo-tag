@@ -82,6 +82,8 @@ export const configSchema = z
     /** GitHub credentials stay in the service environment. */
     github: z.object({
       token: z.string().min(1).optional(),
+      mountToken: z.string().optional(),
+      issueWriteToken: z.string().optional(),
       app: z
         .object({
           id: z
@@ -186,6 +188,8 @@ const ENV_KEYS = {
   allowlist: 'FOO_TAG_ALLOWLIST',
   admins: 'FOO_TAG_ADMINS',
   githubToken: 'GITHUB_TOKEN',
+  githubMountToken: 'ANTHROPIC_GITHUB_READ_TOKEN',
+  githubIssueWriteToken: 'GITHUB_ISSUES_WRITE_TOKEN',
   githubAppId: 'GITHUB_APP_ID',
   githubAppPrivateKey: 'GITHUB_APP_PRIVATE_KEY',
   tracker: 'FOO_TAG_TRACKER',
@@ -276,8 +280,13 @@ export function loadConfig(
 }
 
 function githubSection(env: NodeJS.ProcessEnv) {
-  if (!present(env, [ENV_KEYS.githubAppId, ENV_KEYS.githubAppPrivateKey]))
-    return { token: env[ENV_KEYS.githubToken] }
+  if (!present(env, [ENV_KEYS.githubAppId, ENV_KEYS.githubAppPrivateKey])) {
+    return {
+      token: env[ENV_KEYS.githubToken],
+      mountToken: env[ENV_KEYS.githubMountToken],
+      issueWriteToken: env[ENV_KEYS.githubIssueWriteToken],
+    }
+  }
   return {
     app: {
       id: env[ENV_KEYS.githubAppId],
