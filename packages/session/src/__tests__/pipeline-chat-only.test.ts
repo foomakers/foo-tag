@@ -140,6 +140,22 @@ describe('chat-only channel pipeline', () => {
     expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
   })
 
+  it.each(['#2563eb', '#123'])('answers a CSS color question about %s', async color => {
+    const answer = 'Use the color property to set the text color.'
+    const { say, publisher, calls } = setup(scriptCoordinator({ verdict: answerable, answer }))
+    await say(`How do I use ${color} as a text color in CSS?`)
+
+    expect(publisher.replies).toEqual([{ channelId, threadTs, text: answer }])
+    expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
+  })
+
+  it('asks which repository for an issue status question with a numeric reference', async () => {
+    const { say, publisher } = setup()
+    await say('What is the status of #12?')
+
+    expect(publisher.replies[0]?.text).toMatch(repositoryQuestion)
+  })
+
   it('leaves unknown channels silent without checking the allowlist', async () => {
     const { say, publisher, calls } = setup()
     await say('Show open issues', { channelId: 'C_UNKNOWN' })
