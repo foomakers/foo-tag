@@ -17,7 +17,6 @@ import {
   isModelInput,
   isThreadControl,
   parseSkillCommand,
-  resolveRun,
   presentAnswer,
   presentBudgetBlock,
   presentError,
@@ -61,6 +60,7 @@ import {
   postStatus,
   type SkillCommandContext,
   type SkillCommandDeps,
+  type SkillRunInvocation,
 } from './skills/dispatch.js'
 import { refinementTarget } from './skills/refinement.js'
 import {
@@ -777,24 +777,29 @@ async function repositoryAccessNotice(
   if (!deps.repositoryAccess || event.addressed === false) return
   const bound = boundRepo(deps.config, event.channelId)
   if (!bound) return
-  const repo = parseRepo(bound)
-  const readNotice = await deps.repositoryAccess(repo, 'read')
-  if (readNotice) return readNotice
-  return (await isGitHubRefinement(deps.commands?.skills, event.text))
-    ? deps.repositoryAccess(repo, 'issue-write')
-    : undefined
+  return deps.repositoryAccess(parseRepo(bound), 'read')
 }
 
-async function isGitHubRefinement(skills: SkillCommandDeps['skills'] | undefined, text: string) {
-  const command = parseSkillCommand(text)
-  if (command?.kind !== 'run' || !skills) return false
-  const { runnable } = typeof skills === 'function' ? await skills() : skills
-  const skill = resolveRun(runnable, command.skill)
-  return (
-    !!skill &&
-    refinementTarget({ skill: skill.name, grants: skill.frontmatter, input: command.input }) !==
-      undefined
-  )
+async function refuseRepositoryAccess(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  text: string,
+) {
+  if (await deps.inputs.rejectWithRepositoryNotice(event, text)) {
+    await deliverRepositoryNotice(deps, event)
+  }
+}
+
+function repositoryRunRefusal(deps: MentionPipelineDeps, event: ChannelMessage) {
+  const { repositoryAccess } = deps
+  if (!repositoryAccess || event.addressed === false) return
+  return async (invocation: SkillRunInvocation) => {
+    if (refinementTarget(invocation) === undefined) return false
+    const text = await repositoryAccess(parseRepo(invocation.repo), 'issue-write')
+    if (!text) return false
+    await refuseRepositoryAccess(deps, event, text)
+    return true
+  }
 }
 
 /** The claim survives an uncertain channel attempt, which cannot safely be repeated. */
@@ -839,12 +844,7 @@ async function registerMention(
   void deps.activity?.mention(event.eventId)
   const route = async (d: MentionPipelineDeps) => {
     const text = await repositoryAccessNotice(d, event)
-    if (text) {
-      if (await d.inputs.rejectWithRepositoryNotice(event, text)) {
-        await deliverRepositoryNotice(d, event)
-      }
-      return
-    }
+    if (text) return refuseRepositoryAccess(d, event, text)
     return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   }
   if (!onRegistered) return route(deps)
@@ -1039,6 +1039,7 @@ function commandContext(
     teamId: event.teamId,
     userId: event.userId,
     eventId: event.eventId,
+    refuseRun: repositoryRunRefusal(deps, event),
     ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
     consumeInput: async () => {

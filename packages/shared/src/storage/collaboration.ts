@@ -79,7 +79,7 @@ export interface InputStore {
   remove(key: MessageKey): Promise<RemoveOutcome>
   /** Idempotent claim on (team, channel, event). Passive inputs start completed. */
   register(input: InputCandidate): Promise<RegisterResult>
-  /** Atomically exclude a pending input from routing and save its repository denial. */
+  /** Atomically exclude a pending or leased input from routing and save its repository denial. */
   rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean>
   /** Returns the notice to one sender, false for an existing claim, or undefined if never denied. */
   claimRepositoryNotice(input: InputKey): Promise<string | false | undefined>

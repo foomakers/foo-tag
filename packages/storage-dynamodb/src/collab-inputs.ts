@@ -206,12 +206,26 @@ export class DynamoInputStore implements InputStore {
   }
 
   async rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean> {
-    const row = await this.move(input, {
-      from: 'pending',
-      set: '#s = :c, handled = :t, consumedAt = :now, revokedAt = :now, repositoryNotice = :text',
-      values: { ':c': 'completed', ':t': true, ':now': new Date().toISOString(), ':text': text },
-    })
-    return row !== undefined
+    const row = await this.t.get(P.inputs, inputSk(input))
+    if (!row || (row['state'] !== 'pending' && row['state'] !== 'leased')) return false
+    const links = await pendingLinks(this.t, row['id'] as number)
+    return this.t.transact([
+      {
+        update: { pk: row.pk, sk: row.sk },
+        expr: 'SET #s = :c, handled = :t, consumedAt = :now, revokedAt = :now, repositoryNotice = :text',
+        cond: `#s IN (:p, :l) AND ${LIVE}`,
+        names: S,
+        values: {
+          ':p': 'pending',
+          ':l': 'leased',
+          ':c': 'completed',
+          ':t': true,
+          ':now': new Date().toISOString(),
+          ':text': text,
+        },
+      },
+      ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
+    ])
   }
 
   async claimRepositoryNotice(input: InputKey): Promise<string | false | undefined> {

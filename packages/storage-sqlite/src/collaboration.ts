@@ -211,16 +211,19 @@ export class SqliteInputStore implements InputStore {
 
   async rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean> {
     const now = new Date().toISOString()
-    return (
-      this.db
-        .prepare(
+    return this.db.transaction(() => {
+      const row = this.db
+        .prepare<[string, string, string, string, string, string], { id: number }>(
           `UPDATE inputs SET state = 'completed', processed = 1, consumed_at = ?,
        revoked_at = ?, repository_notice = ?
-       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND state = 'pending'
-       AND revoked_at IS NULL AND consumed_at IS NULL`,
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND state IN ('pending', 'leased')
+       AND revoked_at IS NULL AND consumed_at IS NULL RETURNING id`,
         )
-        .run(now, now, text, input.teamId, input.channelId, input.eventId).changes === 1
-    )
+        .get(now, now, text, input.teamId, input.channelId, input.eventId)
+      if (!row) return false
+      this.db.prepare('DELETE FROM pending_inputs WHERE input_id = ?').run(row.id)
+      return true
+    })()
   }
 
   async claimRepositoryNotice(input: InputKey): Promise<string | false | undefined> {

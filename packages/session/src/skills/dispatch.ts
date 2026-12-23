@@ -11,7 +11,6 @@ import {
   RunTracker,
   type ProposeMemory,
   type SandboxProvider,
-  type Skill,
   type SkillSet,
 } from '@learnn/execution'
 import { randomUUID } from 'node:crypto'
@@ -113,6 +112,8 @@ export interface SkillCommandContext extends RunContext {
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
   readonly registered?: boolean
   readonly consumeInput?: () => Promise<string | false>
+  /** Persist and deliver a repository refusal for this resolved invocation before admission. */
+  readonly refuseRun?: ((invocation: SkillRunInvocation) => Promise<boolean>) | undefined
 }
 
 export interface SkillMetrics {
@@ -284,12 +285,22 @@ export async function handleSkillCommand(
     await postStatus(deps, ctx)
     return true
   }
-  const load = () => (typeof deps.skills === 'function' ? deps.skills() : deps.skills)
   if (command.kind === 'list') {
-    await postList(deps, ctx, await load())
+    await postList(deps, ctx, await skillCatalog(deps.skills))
     return true
   }
+  return dispatchRun(deps, ctx, command.skill, command.input)
+}
 
+const skillCatalog = (skills: SkillCommandDeps['skills']) =>
+  typeof skills === 'function' ? skills() : skills
+
+async function dispatchRun(
+  deps: SkillCommandDeps,
+  ctx: SkillCommandContext,
+  name: string,
+  input: string,
+): Promise<boolean> {
   if (!canStartRun(ctx)) {
     await post(deps, ctx, blockedRun)
     return true
@@ -300,25 +311,32 @@ export async function handleSkillCommand(
     cancelled = true
     endStart(ctx.jobs, ctx.threadTs, starting)
   }
-  let skill: Skill | null
+  let invocation: SkillRunInvocation | undefined
   try {
-    skill = resolveRun((await load()).runnable, command.skill)
-    if (skill && (await postIfBlocked(deps, ctx, skill))) return true
+    const first = await skillCatalog(deps.skills)
+    // App-mode dispatch can recover once from a transient checkout failure.
+    const set = first.unavailable && ctx.refuseRun ? await skillCatalog(deps.skills) : first
+    const skill = resolveRun(set.runnable, name)
+    if (skill) {
+      invocation = runRequest(ctx, skill, input)
+      if (await ctx.refuseRun?.(invocation)) return true
+      if (await postIfBlocked(deps, ctx, skill)) return true
+    }
     await waitForCommands(ctx.jobs, ctx.threadTs)
   } finally {
     endStart(ctx.jobs, ctx.threadTs, starting)
   }
   if (cancelled) return true
-  if (skill === null) {
+  if (!invocation) {
     deps.logger.info(
-      { event: 'skill.unavailable', skill: command.skill },
+      { event: 'skill.unavailable', skill: name },
       'run command named an unavailable skill',
     )
-    await post(deps, ctx, presentSkillUnavailable(command.skill))
+    await post(deps, ctx, presentSkillUnavailable(name))
     return true
   }
 
-  await runSkill(deps, ctx, skill, command.input)
+  await runSkill(deps, ctx, invocation)
   return true
 }
 
@@ -332,19 +350,18 @@ const blockedRun = 'This job is blocked or already running. No skill was started
 async function runSkill(
   deps: SkillCommandDeps,
   ctx: SkillCommandContext,
-  skill: Skill,
-  input: string,
+  invocation: SkillRunInvocation,
 ): Promise<void> {
   if (!canStartRun(ctx)) return post(deps, ctx, blockedRun)
   // A caller without shared admission cannot start runs.
   if (!(deps as Partial<SkillCommandDeps>).admission)
-    return post(deps, ctx, presentSkillUnavailable(skill.name))
+    return post(deps, ctx, presentSkillUnavailable(invocation.skill))
 
   deps.logger.info(
-    { event: 'skill.run', skill: skill.name, channelId: ctx.channelId },
+    { event: 'skill.run', skill: invocation.skill, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
-  await submitSkillJob(deps, ctx, runRequest(ctx, skill, input))
+  await submitSkillJob(deps, ctx, invocation)
 }
 
 function skillFailure(ctx: SkillCommandContext, result: SkillRunResult, botName: string): string {
