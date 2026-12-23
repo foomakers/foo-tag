@@ -78,6 +78,8 @@ async function wire(
     channels: Object.values(channels),
     commandAllowlist: ['U_HUMAN'],
   })
+  const executor = new FakeSkillExecutor()
+  const runSkill = vi.spyOn(executor, 'run')
   const core = await compose(
     config,
     createLogger('silent'),
@@ -88,7 +90,24 @@ async function wire(
     {
       githubTokens,
       storage: () => ({ ports: sqlitePorts(db), dataDir: '/tmp' }),
-      runtime: { skills: { runnable: [], errors: [] }, executor: new FakeSkillExecutor() },
+      runtime: {
+        skills: {
+          runnable: [
+            {
+              name: 'refine',
+              path: '.agents/skills/refine/SKILL.md',
+              frontmatter: {
+                name: 'refine',
+                description: 'Refine an issue',
+                connectors: ['github'],
+                levels: ['read', 'write'],
+              },
+            },
+          ],
+          errors: [],
+        },
+        executor,
+      },
       recovery: false,
     },
   )
@@ -107,6 +126,7 @@ async function wire(
     )
   const assertNoJob = () => {
     expect.soft(start).not.toHaveBeenCalled()
+    expect.soft(runSkill).not.toHaveBeenCalled()
     expect.soft(core.jobControl.jobs.get(threadTs)).toBeNull()
     expect.soft(db.prepare('SELECT type FROM operations').all()).toEqual([])
   }
@@ -249,4 +269,36 @@ it('preserves stop and resume while App access is unavailable', async () => {
     presentStopConfirmed(),
     presentResumeConfirmed(),
   ])
+})
+
+it('R179-02 refuses GitHub refinement when the real provider grants reads only', async () => {
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  })
+  const permissions = { contents: 'read', issues: 'read' }
+  const credentials = { ...app, privateKey }
+  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    switch (new URL(String(input)).pathname) {
+      case '/repos/org/project/installation':
+        return Response.json({ id: 17, permissions })
+      case '/app/installations/17/access_tokens':
+        return Response.json({
+          token: 'fixture-read',
+          expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+          permissions,
+        })
+      case '/app':
+        return Response.json({ slug: 'learnn-test' })
+      default:
+        return Response.json({}, { status: 404 })
+    }
+  })
+  const tokens = new GitHubAppTokenProvider({ ...credentials, fetch })
+  const run = await wire(tokens, { app: credentials })
+  await run.deliver('slack', { text: 'run refine: #42' })
+  run.assertNoJob()
+  expect(run.publishers.slack.replies[0]?.text).toMatch(/permission/i)
+  expect(run.publishers.slack.replies[0]?.text).toContain(installUrl)
 })

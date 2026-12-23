@@ -257,6 +257,23 @@ describe('agent doctor', () => {
     expect(r.code).toBe(1)
   })
 
+  it('R179-02 reports missing Issues write even when App reads succeed', async () => {
+    const readOnly = appFetch()
+    const options = {
+      ...deps(envFor(tmpDb(), appEnv)),
+      githubFetch: (async (input, init) => {
+        if (new URL(String(input)).pathname === '/repos/org/repo/installation') {
+          return Response.json({ id: 17, permissions: { contents: 'read', issues: 'read' } })
+        }
+        return readOnly(input, init)
+      }) satisfies typeof globalThis.fetch,
+    }
+    const result = await run(['doctor'], options)
+    expect(result.output).toMatch(/FAIL connectors org\/repo: .*Issues write/i)
+    expect(result.output).toContain(installUrl)
+    expect(result.code).toBe(1)
+  })
+
   it('names the App credential variables on rejected authentication without printing secrets', async () => {
     const options = {
       ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_REPO: 'org/other' })),
