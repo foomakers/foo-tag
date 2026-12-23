@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GitLocalCopy } from '../repository-workspace/git-local-copy.js'
-import { nodeGitRunner, type GitRunner } from '../repository-workspace/git-runner.js'
+import { git, nodeGitRunner, type GitRunner } from '../repository-workspace/git-runner.js'
 import type { PrepareWorkspace } from './provider.js'
 
 export interface GitWorkspaceOptions {
@@ -28,6 +28,13 @@ export function gitWorkspace(options: GitWorkspaceOptions): PrepareWorkspace {
         git: runner,
       })
       await copy.refresh(commit)
+      // Preserve the workspace's clean remote for legacy transports too.
+      const clean = URL.canParse(url) ? new URL(url) : undefined
+      if (clean && (clean.username || clean.password)) {
+        clean.username = ''
+        clean.password = ''
+        await git(runner, ['remote', 'set-url', 'origin', clean.href], dir)
+      }
     } catch (e) {
       await rm(dir, { recursive: true, force: true })
       throw e
