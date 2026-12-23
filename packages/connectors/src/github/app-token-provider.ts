@@ -154,11 +154,7 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
       installation_id: installationId,
       repositories: [repo.name],
       permissions,
-    }).catch((error: unknown) => {
-      if (statusOf(error) === 422) return null
-      throw error
     })
-    if (!minted) return this.#missing(request, 'permission-not-granted')
 
     const { expires_at, token, repositories } = minted.data
     const granted: Readonly<Record<string, string>> = minted.data.permissions ?? {}

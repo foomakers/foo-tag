@@ -171,7 +171,7 @@ describe('GitHubAppTokenProvider', () => {
     expect(api.calls.some(call => call.startsWith('POST'))).toBe(false)
   })
 
-  it.each([422, 201])('reports ungranted permissions from a mint returning %i', async status => {
+  it('reports ungranted permissions when a successful mint confirms reduced scope', async () => {
     const api = github(request => {
       if (new URL(request.url).pathname === mintPath) {
         return Response.json(
@@ -180,7 +180,7 @@ describe('GitHubAppTokenProvider', () => {
             expires_at: new Date(start + 60 * minute).toISOString(),
             permissions: { issues: 'read' },
           },
-          { status },
+          { status: 201 },
         )
       }
     })
