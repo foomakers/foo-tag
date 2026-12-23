@@ -146,6 +146,23 @@ function passiveInputTests(factory: StorageFactory): void {
   })
 }
 
+function repositoryNoticeTest(factory: StorageFactory): void {
+  it('claims a repository notice once and excludes the denied input from routing', async () => {
+    const { inputs } = await fresh(factory)
+    await inputs.register(input(1))
+    expect(await inputs.claimRepositoryNotice(key(1))).toBeUndefined()
+    expect(await inputs.rejectWithRepositoryNotice(key(1), 'denied')).toBe(true)
+    expect(await inputs.lease(key(1))).toBe(false)
+    expect(await inputs.readConversation({ ...conv, limit: 10, excludeRevoked: true })).toEqual([])
+    expect((await many(5, () => inputs.claimRepositoryNotice(key(1)))).filter(Boolean)).toEqual([
+      'denied',
+    ])
+    await inputs.releaseRepositoryNotice(key(1))
+    expect(await inputs.claimRepositoryNotice(key(1))).toBe('denied')
+    expect(await inputs.claimRepositoryNotice(key(1))).toBe(false)
+  })
+}
+
 function pendingTests(factory: StorageFactory): void {
   it('pending inputs are FIFO by seq, never by timestamp', async () => {
     const { inputs, pendingInputs } = await fresh(factory)
@@ -286,6 +303,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     threadFollowTests(factory)
     inputTests(factory)
     passiveInputTests(factory)
+    repositoryNoticeTest(factory)
     pendingTests(factory)
     allowlistTests(factory)
     questionTests(factory)

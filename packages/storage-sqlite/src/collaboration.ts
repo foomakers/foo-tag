@@ -100,6 +100,8 @@ export class SqliteInputStore implements InputStore {
       'edited_ts TEXT',
       'consumed_at TEXT',
       'revoked_at TEXT',
+      'repository_notice TEXT',
+      'repository_notice_claimed INTEGER NOT NULL DEFAULT 0',
     ]) {
       const name = ddl.split(' ')[0]
       if (!cols.some(c => c.name === name)) {
@@ -205,6 +207,49 @@ export class SqliteInputStore implements InputStore {
         )
         .get(key.teamId, key.channelId, key.threadTs, key.authorId) !== undefined
     )
+  }
+
+  async rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean> {
+    const now = new Date().toISOString()
+    return (
+      this.db
+        .prepare(
+          `UPDATE inputs SET state = 'completed', processed = 1, consumed_at = ?,
+       revoked_at = ?, repository_notice = ?
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND state = 'pending'
+       AND revoked_at IS NULL AND consumed_at IS NULL`,
+        )
+        .run(now, now, text, input.teamId, input.channelId, input.eventId).changes === 1
+    )
+  }
+
+  async claimRepositoryNotice(input: InputKey): Promise<string | false | undefined> {
+    const key = [input.teamId, input.channelId, input.eventId] as const
+    const notice = this.db
+      .prepare<[string, string, string], { repository_notice: string }>(
+        `UPDATE inputs SET repository_notice_claimed = 1
+       WHERE team_id = ? AND channel_id = ? AND event_id = ?
+       AND repository_notice IS NOT NULL AND repository_notice_claimed = 0
+       RETURNING repository_notice`,
+      )
+      .get(...key)
+    if (notice) return notice.repository_notice
+    const exists = this.db
+      .prepare(
+        `SELECT 1 FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?
+       AND repository_notice IS NOT NULL`,
+      )
+      .get(...key)
+    return exists ? false : undefined
+  }
+
+  async releaseRepositoryNotice(input: InputKey): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE inputs SET repository_notice_claimed = 0
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice IS NOT NULL`,
+      )
+      .run(input.teamId, input.channelId, input.eventId)
   }
 
   async markProcessed(input: InputKey): Promise<void> {

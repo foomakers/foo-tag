@@ -205,6 +205,33 @@ export class DynamoInputStore implements InputStore {
     )
   }
 
+  async rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean> {
+    const row = await this.move(input, {
+      from: 'pending',
+      set: '#s = :c, handled = :t, consumedAt = :now, revokedAt = :now, repositoryNotice = :text',
+      values: { ':c': 'completed', ':t': true, ':now': new Date().toISOString(), ':text': text },
+    })
+    return row !== undefined
+  }
+
+  async claimRepositoryNotice(input: InputKey): Promise<string | false | undefined> {
+    const sk = inputSk(input)
+    const claim = await this.t.update(P.inputs, sk, {
+      expr: 'SET repositoryNoticeClaimed = :claimed',
+      cond: 'attribute_exists(repositoryNotice) AND attribute_not_exists(repositoryNoticeClaimed)',
+      values: { ':claimed': true },
+    })
+    if (claim) return claim['repositoryNotice'] as string
+    return (await this.t.get(P.inputs, sk))?.['repositoryNotice'] === undefined ? undefined : false
+  }
+
+  async releaseRepositoryNotice(input: InputKey): Promise<void> {
+    await this.t.update(P.inputs, inputSk(input), {
+      expr: 'REMOVE repositoryNoticeClaimed',
+      cond: 'attribute_exists(repositoryNotice)',
+    })
+  }
+
   async markProcessed(input: InputKey): Promise<void> {
     await this.t.update(P.inputs, inputSk(input), {
       expr: 'SET handled = :t, #s = :c',

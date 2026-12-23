@@ -94,6 +94,7 @@ import {
   type MessageRoute,
   type ThreadKey,
   publishRefusal,
+  UnsentRefusal,
   replyThreadTs,
   untrusted,
 } from '@learnn/shared'
@@ -796,6 +797,24 @@ async function isGitHubRefinement(skills: SkillCommandDeps['skills'] | undefined
   )
 }
 
+/** The claim survives an uncertain channel attempt, which cannot safely be repeated. */
+async function deliverRepositoryNotice(deps: MentionPipelineDeps, event: ChannelMessage) {
+  await deps.reaction
+  const text = await deps.inputs.claimRepositoryNotice(event)
+  if (typeof text !== 'string') return text === false
+  try {
+    await publishRefusal(deps.publisher, {
+      channelId: event.channelId,
+      threadTs: replyThreadTs(event),
+      text,
+    })
+  } catch (error) {
+    if (error instanceof UnsentRefusal) await deps.inputs.releaseRepositoryNotice(event)
+    throw error
+  }
+  return true
+}
+
 async function registerMention(
   deps: MentionPipelineDeps,
   event: ChannelMessage & { threadTs: string },
@@ -813,16 +832,18 @@ async function registerMention(
     messageTs: event.ts,
     attachmentNoticePending: !!event.hasAttachments,
   })
-  if (!registered.isNew) return
+  if (!registered.isNew) {
+    await deliverRepositoryNotice(deps, event)
+    return
+  }
   void deps.activity?.mention(event.eventId)
   const route = async (d: MentionPipelineDeps) => {
     const text = await repositoryAccessNotice(d, event)
     if (text) {
-      if (!(await d.inputs.lease(event)) || !(await d.inputs.consume(event))) return
-      // Retain the deduplication claim and exclude the denied input from conversation history.
-      await d.inputs.remove({ ...event, messageTs: event.ts })
-      await d.inputs.complete(event)
-      return d.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+      if (await d.inputs.rejectWithRepositoryNotice(event, text)) {
+        await deliverRepositoryNotice(d, event)
+      }
+      return
     }
     return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   }
@@ -830,14 +851,14 @@ async function registerMention(
   const reaction = Promise.resolve(onRegistered()).then(() =>
     deps.timings?.capture(event.eventId, 'reaction', Math.round(Number(event.ts) * 1000)),
   )
-  // Nothing becomes visible before the acknowledgement reaction.
+  void reaction.catch(() => {})
   const gated: MentionPipelineDeps = {
     ...deps,
     reaction,
     publisher: {
-      publishInThread: async reply => {
+      publishInThread: async (reply, kind) => {
         await reaction
-        return deps.publisher.publishInThread(reply)
+        return deps.publisher.publishInThread(reply, kind)
       },
     },
   }
@@ -864,6 +885,7 @@ async function refuseUnauthorized(
   event: ChannelMessage,
   threadTs: string,
 ): Promise<void> {
+  if (event.retryRefusal && (await deliverRepositoryNotice(deps, event))) return
   if (!event.retryRefusal && event.addressed === false) return
   await publishRefusal(deps.publisher, {
     channelId: event.channelId,
