@@ -44,7 +44,7 @@ Add a channel entry without `repo` and keep existing entries in the array.
 
 Use the same admins and allowlist. Mention the bot from an allowed account and ask how to start a team workshop. The reply stays in the thread and uses no sandbox. Follow up with “What is on the backlog?” The bot asks which repository to use. An admin can configure a repository the channel is authorized to use. Repeat the question once it is configured and the repository’s tracker rules apply. Until then, general chat continues and repository work and skills wait. Remove the entry to disable the channel.
 
-![Offline onboarding replay showing chat-only channel output in agent init and agent doctor](../apps/website/public/images/chat-only/onboarding.png)
+![Local output from agent init and agent doctor listing C_CHAT_ONLY as “(no repository)” with simulated connectivity checks](../apps/website/public/images/chat-only/onboarding.png)
 
 ### Required in `learnn-com/learnn` (adoption)
 
