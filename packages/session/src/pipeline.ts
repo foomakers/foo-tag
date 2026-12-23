@@ -556,9 +556,15 @@ async function replyFor(
 
 const BACKLOG_LOOKUP =
   /\b(?:show|list|read|fetch|find|check|view)\s+(?:me\s+)?(?:(?:the|all|open|closed)\s+)*(?:backlog|issues?|tickets?)\b|\b(?:on|in)\s+(?:the|our)\s+backlog\b/i
+const NUMBERED_ISSUE_LOOKUP =
+  /\b(?:(?:issue|ticket)\s+#?|(?:status|details)\s+(?:of|for|on)\s+#)\d+\b/i
 
 function isBacklogLookup(prompt: string, teamKey: string | undefined): boolean {
-  return BACKLOG_LOOKUP.test(prompt) || parseBacklogQuery(prompt, teamKey).issueNumber !== undefined
+  return (
+    BACKLOG_LOOKUP.test(prompt) ||
+    NUMBERED_ISSUE_LOOKUP.test(prompt) ||
+    (teamKey !== undefined && typeof parseBacklogQuery(prompt, teamKey).issueNumber === 'string')
+  )
 }
 
 function repositoryGuidance(deferred: string): string {
