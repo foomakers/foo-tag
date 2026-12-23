@@ -457,7 +457,7 @@ function publishSkillVia(
   }
 }
 
-type Checkout = { load: () => ReturnType<typeof checkoutSkills>; reset: () => void }
+type Checkout = () => ReturnType<typeof checkoutSkills>
 
 /** One lazy checkout per bound repository. */
 function checkoutsFor(
@@ -468,12 +468,14 @@ function checkoutsFor(
   for (const { repo } of channels) {
     if (checkouts.has(repo)) continue
     let checkout: ReturnType<typeof checkoutSkills> | undefined
-    checkouts.set(repo, {
-      load: () => (checkout ??= read(repo)),
-      reset: () => {
-        checkout = undefined
-      },
-    })
+    checkouts.set(
+      repo,
+      () =>
+        (checkout ??= read(repo).catch(error => {
+          checkout = undefined
+          throw error
+        })),
+    )
   }
   return checkouts
 }
@@ -491,9 +493,8 @@ function bindingRuntime(
   return {
     skills: async () => {
       try {
-        return (await checkout.load()).skills
+        return (await checkout()).skills
       } catch {
-        checkout.reset()
         logger.error({ event: 'skills.unavailable' }, 'Bound checkout unavailable')
         return { runnable: [], errors: [], unavailable: true }
       }
@@ -508,7 +509,7 @@ function bindingRuntime(
       },
     },
     publishSkill: publishSkillVia(
-      checkout.load,
+      checkout,
       skillPublication(ports, repo, o.appTokens),
       publisher,
       trackers,
@@ -543,7 +544,7 @@ function wireJobControl(
         ? repo => repositorySnapshot(cloneUrl, repo)
         : repo => checkoutSkills(repo, nodeGitRunner)),
   )
-  const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.load() ?? null, o)
+  const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.() ?? null, o)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
