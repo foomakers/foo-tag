@@ -216,3 +216,34 @@ describe('writeConnectorsFromEnv', () => {
     expect(connectorFor('slack.post')).toBeUndefined()
   })
 })
+
+it.each([
+  ['migration', 'legacy-user', 'app-bot[bot]'],
+  ['rollback', 'app-bot[bot]', 'legacy-user'],
+])('R179-04 reconciles and retries across %s', async (mode, creator, author) => {
+  const marker = '<!-- idempotency-key:existing -->'
+  const url = 'https://github.com/o/r/issues/9'
+  const { fetch, calls } = fakeFetch(call => {
+    if (call.method !== 'GET') return { status: 201, json: { html_url: 'duplicate' } }
+    const filter = new URL(call.url).searchParams.get('creator')
+    return { json: !filter || filter === author ? [{ body: marker, html_url: url }] : [] }
+  })
+  const provider =
+    mode === 'migration'
+      ? { token: async () => ({ ok: true as const, value: 'app-fixture' }) }
+      : undefined
+  const connector = writeConnectorsFromEnv(
+    { GITHUB_TOKEN: 'legacy-fixture', GITHUB_CREATOR_LOGIN: creator },
+    fetch,
+    provider,
+  )('issue.create')!
+  const write = {
+    op: 'issue.create',
+    input: { repo: 'o/r', title: 'T', body: 'B' },
+    idempotencyKey: 'existing',
+    plannedAt: '2026-01-01T00:00:00Z',
+  }
+  expect.soft(await connector.reconcile(write)).toEqual({ outcome: 'succeeded', externalRef: url })
+  expect.soft(await connector.execute(write)).toEqual({ externalRef: url })
+  expect(calls.every(call => call.method === 'GET')).toBe(true)
+})
