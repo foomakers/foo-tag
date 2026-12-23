@@ -1,4 +1,5 @@
-import type { WriteConnector } from '@learnn/connectors'
+import { presentGitHubAppMissing } from '@learnn/collaboration'
+import { GitHubAppTokenProvider, parseRepoName, type WriteConnector } from '@learnn/connectors'
 import type { ReplicaPort } from '@learnn/integrity'
 import type { AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
@@ -14,6 +15,7 @@ export type Fetch = (
 export interface Deps {
   readonly env: NodeJS.ProcessEnv
   readonly fetch: Fetch
+  readonly githubFetch?: typeof globalThis.fetch
   readonly now?: Date
   /** Write connector for an operation type; absent when no external write is configured. */
   readonly connectors?: (operationType: string) => WriteConnector | undefined
@@ -70,6 +72,35 @@ export async function connectorCheck(config: AppConfig, fetch: Fetch): Promise<C
   }
 }
 
+async function connectorChecks(config: AppConfig, deps: Deps): Promise<Check[]> {
+  if (!config.github.app) return [await connectorCheck(config, deps.fetch)]
+
+  const provider = new GitHubAppTokenProvider({
+    ...config.github.app,
+    fetch: deps.githubFetch ?? globalThis.fetch,
+  })
+  const checks: Check[] = []
+  const seen = new Set<string>()
+  for (const { repo } of config.channels) {
+    const key = repo.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+
+    const name = `connectors ${repo}`
+    const grant = await provider.token(parseRepoName(repo), 'read')
+    if (grant.ok) {
+      checks.push(pass(name, 'GitHub App access confirmed'))
+    } else if (grant.reason === 'app-missing') {
+      checks.push(fail(name, presentGitHubAppMissing(grant.cause, grant.installUrl)))
+    } else {
+      const detail =
+        grant.detail ?? 'Check GitHub connectivity, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY'
+      checks.push(fail(name, `GitHub App access unavailable. ${detail}`))
+    }
+  }
+  return checks
+}
+
 /** S3-compatible storage endpoint answers (any non-5xx response means reachable). */
 export async function storageCheck(env: NodeJS.ProcessEnv, fetch: Fetch): Promise<Check> {
   const endpoint = env['STORAGE_ENDPOINT']
@@ -84,10 +115,13 @@ export async function storageCheck(env: NodeJS.ProcessEnv, fetch: Fetch): Promis
   }
 }
 
-/** The three external-reachability probes shared by `init` and `doctor`. */
-export const reachability = (config: AppConfig, deps: Deps): Promise<Check[]> =>
+/** External reachability checks shared by `init` and `doctor`. */
+export const reachability = (
+  config: AppConfig,
+  deps: Deps,
+): Promise<[slack: Check, connectors: Check[], storage: Check]> =>
   Promise.all([
     slackCheck(config, deps.fetch),
-    connectorCheck(config, deps.fetch),
+    connectorChecks(config, deps),
     storageCheck(deps.env, deps.fetch),
   ])

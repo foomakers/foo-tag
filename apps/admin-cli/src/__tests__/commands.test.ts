@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -179,6 +180,113 @@ describe('agent init', () => {
 })
 
 describe('agent doctor', () => {
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  })
+  const appEnv = { GITHUB_APP_ID: '123', GITHUB_APP_PRIVATE_KEY: privateKey }
+  const appToken = 'ghs_test_doctor_token'
+  const installUrl = 'https://github.com/apps/learnn-test/installations/new'
+  const bindings = JSON.stringify([
+    { channelId: 'C1', repo: 'org/repo', allowlist: [], admins: [] },
+    { channelId: 'C2', repo: 'org/other', allowlist: [], admins: [] },
+    { channelId: 'C3', repo: 'org/repo', allowlist: [], admins: [] },
+  ])
+
+  function appFetch(installationStatus = 200): typeof globalThis.fetch {
+    return async (input, init) => {
+      const request = new Request(input, init)
+      const { pathname } = new URL(request.url)
+      if (request.method === 'GET' && pathname === '/repos/org/other/installation') {
+        return Response.json(
+          { id: 17, message: 'raw-github-error' },
+          { status: installationStatus },
+        )
+      }
+      if (request.method === 'GET' && pathname === '/repos/org/repo/installation') {
+        return Response.json({ id: 17 })
+      }
+      if (request.method === 'GET' && pathname === '/app') {
+        return Response.json({ slug: 'learnn-test' })
+      }
+      if (request.method === 'POST' && pathname === '/app/installations/17/access_tokens') {
+        return Response.json(
+          {
+            token: appToken,
+            expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+            permissions: { contents: 'read', issues: 'read' },
+          },
+          { status: 201 },
+        )
+      }
+      throw new Error(`Unexpected fake GitHub request ${request.method} ${pathname}`)
+    }
+  }
+
+  it('reports one passing App line per bound repository without a legacy token', async () => {
+    const options = {
+      ...deps(
+        envFor(tmpDb(), { ...appEnv, LEARNN_TAG_CHANNELS: bindings, GITHUB_TOKEN: undefined }),
+      ),
+      githubFetch: appFetch(),
+    }
+    const r = await run(['doctor'], options)
+    const lines = r.output.split('\n')
+    for (const repo of ['org/repo', 'org/other']) {
+      const matching = lines.filter(line => line.includes(repo))
+      expect(matching).toEqual([expect.stringMatching(/^PASS .*\bapp\b/i)])
+    }
+    expect(r.output).not.toContain(appToken)
+    expect(r.code).toBe(0)
+  })
+
+  it('reports the installation remedy alongside passing App access for another repository', async () => {
+    const options = {
+      ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_CHANNELS: bindings })),
+      githubFetch: appFetch(404),
+    }
+    const r = await run(['doctor'], options)
+    const lines = r.output.split('\n')
+    const missing = lines.filter(line => line.includes('org/other'))
+    expect(missing).toEqual([expect.stringMatching(/^FAIL .*not[- ]installed/i)])
+    expect(missing[0]).toContain(installUrl)
+    expect(lines.filter(line => line.includes('org/repo'))).toEqual([
+      expect.stringMatching(/^PASS .*\bapp\b/i),
+    ])
+    expect(r.code).toBe(1)
+  })
+
+  it('names the App credential variables on rejected authentication without printing secrets', async () => {
+    const options = {
+      ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_REPO: 'org/other' })),
+      githubFetch: appFetch(401),
+    }
+    const r = await run(['doctor'], options)
+    const [failure] = r.output.split('\n').filter(line => line.startsWith('FAIL'))
+    expect(failure).toContain('org/other')
+    expect(failure).toMatch(/GITHUB_APP_ID|GITHUB_APP_PRIVATE_KEY/)
+    expect(r.output).not.toMatch(/PRIVATE KEY|raw-github-error|ghp-secret|GITHUB_TOKEN not set/)
+    expect(r.code).toBe(1)
+  })
+
+  it('preserves the legacy repository probe and missing token remedy', async () => {
+    const fetch = vi.fn(okFetch)
+    const r = await run(['doctor'], deps(envFor(tmpDb()), fetch))
+    expect(r.output).toContain('PASS connectors: github reads org/repo')
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.github.com/repos/org/repo',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer ghp-secret' }),
+      }),
+    )
+    expect(r.code).toBe(0)
+
+    const missing = await run(['doctor'], deps(envFor(tmpDb(), { GITHUB_TOKEN: undefined })))
+    expect(missing.output).toContain('FAIL connectors: GITHUB_TOKEN not set')
+    expect(missing.code).toBe(1)
+  })
+
   it('healthy environment exits 0', async () => {
     const r = await run(['doctor'], deps(envFor(tmpDb())))
     expect(r.output).toContain('PASS migrations: current')
