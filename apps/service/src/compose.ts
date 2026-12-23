@@ -106,9 +106,26 @@ function replayQuery(q: Queued) {
     : { state: q.state ?? 'open', labels: q.labels ?? [], write }
 }
 
-async function deferReplay(q: Queued, { publisher }: Refs): Promise<void | 'blocked'> {
+async function deferReplay(
+  q: Queued,
+  { publisher }: Refs,
+  logger: Logger,
+): Promise<void | 'blocked'> {
   if (!publisher || !q.thread) return 'blocked'
-  await publisher.publishInThread({ ...q.thread, text: presentRepositorySetup() })
+  try {
+    await publisher.publishInThread({ ...q.thread, text: presentRepositorySetup() })
+  } catch (error) {
+    logger.warn(
+      {
+        event: 'connector.replay_setup_publish_failed',
+        ...q.thread,
+        eventId: q.eventId,
+        error: error instanceof Error ? error.name : typeof error,
+      },
+      'queued read blocked after repository setup reply failed',
+    )
+    return 'blocked'
+  }
 }
 
 /** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
@@ -130,7 +147,7 @@ function scheduleRecovery(o: {
     handler: async (payload: string): Promise<void | 'blocked'> => {
       const q = JSON.parse(payload) as Queued
       const repo = replayRepo(q, channels)
-      if (!repo) return deferReplay(q, refs)
+      if (!repo) return deferReplay(q, refs, logger)
       const { text, answered } = await readBacklogAnswer(
         { backlog: strictApi, repo, botName },
         replayQuery(q),
