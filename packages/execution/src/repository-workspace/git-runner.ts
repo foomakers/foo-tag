@@ -67,6 +67,8 @@ export function gitTransport(source: string, runner: GitRunner) {
     for (const key of Object.keys(env)) {
       if (key.startsWith('GIT_TRACE') || key === 'GIT_CURL_VERBOSE') delete env[key]
     }
+    // Explicitly override Trace2 targets configured by the host.
+    env['GIT_TRACE2'] = env['GIT_TRACE2_EVENT'] = env['GIT_TRACE2_PERF'] = '0'
     const header = `http.${url.href}.extraHeader`
     const config = [
       ['credential.helper', ''],
