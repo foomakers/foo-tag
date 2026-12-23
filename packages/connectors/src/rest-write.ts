@@ -74,16 +74,26 @@ export class RestGitHubWriteApi implements GitHubWriteApi {
     marker: string,
     scope: { issueNumber?: number | undefined; since?: string | undefined },
   ): Promise<string | undefined> {
+    if (scope.issueNumber !== undefined)
+      return this.findMarkerIn(repo, marker, `/issues/${scope.issueNumber}/comments`)
+
+    const since = scope.since ? `&since=${encodeURIComponent(scope.since)}` : ''
+    const base = `/issues?state=all&sort=created&direction=desc${since}`
+    // The creator is a hint: the App and the legacy token may use different actors.
+    const creator = this.opts.creator
+    if (creator) {
+      const match = await this.findMarkerIn(
+        repo,
+        marker,
+        `${base}&creator=${encodeURIComponent(creator)}`,
+      )
+      if (match) return match
+    }
+    return this.findMarkerIn(repo, marker, base)
+  }
+
+  private async findMarkerIn(repo: string, marker: string, base: string) {
     type Item = { body?: string | null; html_url: string; pull_request?: unknown }
-    // Create lookup bounds: `since` (updated_at >= planned time, zero-config) and optional creator
-    // (no GET /user: installation tokens 403).
-    const creator =
-      (this.opts.creator ? `&creator=${encodeURIComponent(this.opts.creator)}` : '') +
-      (scope.since ? `&since=${encodeURIComponent(scope.since)}` : '')
-    const base =
-      scope.issueNumber === undefined
-        ? `/issues?state=all&sort=created&direction=desc${creator}`
-        : `/issues/${scope.issueNumber}/comments`
     for (let page = 1; page <= MAX_PAGES; page++) {
       const items = await this.call<Item[]>(
         repo,

@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: da51794eed44
+sourceRevision: ea310a3802ac
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -50,7 +50,7 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 | `GITHUB_APP_PRIVATE_KEY` | App-Modus | Privater PEM-Schlüssel. Die Zeichenfolge `\n` wird als Zeilenumbruch erkannt. |
 | `GITHUB_TOKEN` | Legacy-Modus | Lesetoken für angebundene Repositorys. Im Legacy-Modus für `agent init` und `agent doctor` erforderlich. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | Legacy-Modus, optional | Separates Token pro Repository für Änderungen an GitHub Issues. |
-| `GITHUB_CREATOR_LOGIN` | nein | Login, der Issues anlegt; schränkt die Suche ein, mit der ein unsicherer Issue-Schreibzugriff abgeglichen wird. |
+| `GITHUB_CREATOR_LOGIN` | nein | Bevorzugter Autor beim Abgleich von Issues. Fehlt der Marker, werden alle Autoren geprüft, auch nach der App-Migration oder einem Rollback. |
 
 Setze beide App-Variablen gemeinsam. Im App-Modus ignoriert der Dienst die drei bisherigen GitHub-Tokens und erneuert jede Berechtigung bei Verwendung, sobald höchstens fünf Minuten verbleiben. Für ein Rollback entferne beide App-Variablen, stelle die bisherigen Tokens wieder her und starte den Dienst neu.
 

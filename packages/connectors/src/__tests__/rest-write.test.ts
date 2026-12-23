@@ -97,11 +97,12 @@ describe('RestGitHubWriteApi', () => {
     expect(calls[0]?.url).not.toContain('creator=')
   })
 
-  it('create lookup is bounded to the configured creator login', async () => {
+  it('create lookup tries the configured creator before searching all authors', async () => {
     const { fetch, calls } = fakeFetch(() => ({ json: [] }))
     const api = new RestGitHubWriteApi({ token: 't', fetch, creator: 'my-app[bot]' })
     expect(await api.findByMarker('o/r', '<!-- k -->', {})).toBeUndefined()
     expect(calls[0]?.url).toContain('creator=my-app%5Bbot%5D')
+    expect(calls[1]?.url).not.toContain('creator=')
   })
 
   it('create lookup with no creator is bounded by since: 21 full pages never reached', async () => {

@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: da51794eed44
+sourceRevision: ea310a3802ac
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -50,7 +50,7 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 | `GITHUB_APP_PRIVATE_KEY` | modalità App | Chiave privata PEM. Sono supportati gli a capo scritti come `\n`. |
 | `GITHUB_TOKEN` | modalità legacy | Token di lettura per i repository collegati. Necessario per `agent init` e `agent doctor` in modalità legacy. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | modalità legacy, facoltativo | Token separato e limitato al repository per aggiornare le issue GitHub. |
-| `GITHUB_CREATOR_LOGIN` | no | Login che crea le issue; restringe la ricerca usata per riconciliare una scrittura incerta. |
+| `GITHUB_CREATOR_LOGIN` | no | Autore preferito per la riconciliazione delle issue. Se il marker non compare, la ricerca controlla tutti gli autori, anche dopo la migrazione alla App o il rollback. |
 
 Imposta entrambe le variabili dell’App. In modalità App il servizio ignora i tre token GitHub legacy e rinnova ciascun permesso all’uso quando restano cinque minuti o meno. Per il rollback, rimuovi entrambe le variabili dell’App, ripristina i token legacy e riavvia.
 

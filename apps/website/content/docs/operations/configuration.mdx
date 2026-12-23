@@ -49,7 +49,7 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 | `GITHUB_APP_PRIVATE_KEY` | App mode | App private key as PEM. Literal `\n` line breaks are supported. |
 | `GITHUB_TOKEN` | legacy mode | Read token for bound repositories, required by `agent init` and `agent doctor` in legacy mode. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | legacy mode, optional | Separate repository-scoped token for GitHub issue updates. |
-| `GITHUB_CREATOR_LOGIN` | no | Login that creates issues; narrows the lookup used to reconcile an uncertain issue write. |
+| `GITHUB_CREATOR_LOGIN` | no | Preferred author for issue reconciliation. If no marker matches, the lookup checks all authors, including across App migration or rollback. |
 
 Set both App fields or unset both. App mode ignores the three legacy GitHub tokens and refreshes each repository grant on use when five minutes or less remain. For rollback, unset both App fields, restore the legacy tokens and restart.
 
