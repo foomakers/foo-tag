@@ -539,3 +539,79 @@ it.each([true, false])(
     }
   },
 )
+
+function socketDelivery(run: Awaited<ReturnType<typeof wire>>) {
+  return (eventId: string, ts: string, command: string) =>
+    receiveEvent(
+      {
+        rawEvents: run.ports.slack.rawEvents,
+        botUserId: 'U_BOT',
+        process: event => run.core.dispatch(event),
+        processDuplicate: event => run.core.dispatch({ ...event, repositoryNoticeOnly: true }),
+      },
+      {
+        eventId,
+        teamId: 'T1',
+        channelId: channels.slack.channelId,
+        userId: 'U_HUMAN',
+        ts,
+        threadTs,
+        text: `<@U_BOT> ${command}`,
+      },
+      async () => {},
+    )
+}
+
+it.each(['available', 'missing', 'multiple', 'without timer'])(
+  'R179-10 retries the original FIFO refusal only (%s)',
+  async scenario => {
+    const tokens: InstallationTokenProvider = {
+      token: async (_repo, use) =>
+        use === 'issue-write'
+          ? { ok: false, reason: 'app-missing', cause: 'permission-not-granted', installUrl }
+          : { ok: true, value: 'read-fixture' },
+    }
+    const ids = scenario === 'multiple' ? ['41', '42'] : ['41']
+    let attempts = 0
+    const run = await wire(tokens, { app }, () => {
+      if (attempts++ < ids.length)
+        throw Object.assign(new Error('confirmed refusal unsent'), {
+          posted: false,
+          ...(scenario !== 'without timer' && { retryAt: Date.now() }),
+        })
+    })
+    const { inputs, pendingInputs } = run.ports.collaboration
+    const originalClaim = inputs.claimRepositoryNotice.bind(inputs)
+    const claim = vi.spyOn(inputs, 'claimRepositoryNotice')
+    if (scenario === 'missing')
+      claim.mockImplementationOnce(originalClaim).mockResolvedValueOnce(undefined)
+    const defer = vi.spyOn(run.ports.slack.rawEvents, 'deferRefusal')
+    const receive = socketDelivery(run)
+    const older = (id: string) => receive(id, `1700000000.000${id}`, `run refine: #${id}`)
+    const takeNext = vi.spyOn(pendingInputs, 'takeNext')
+    for (const id of ids) {
+      takeNext.mockRejectedValueOnce(new Error('temporary queue read failure'))
+      await expect(older(id)).rejects.toThrow('temporary queue read failure')
+    }
+
+    const list = () => receive('list', '1700000000.000500', 'skills')
+    if (scenario === 'without timer')
+      await expect(list()).rejects.toThrow('confirmed refusal unsent')
+    else await list()
+    const replies = () => run.publishers.slack.replies.map(r => r.text)
+    const denials = () => replies().filter(text => text.includes(installUrl))
+    expect.soft(replies()).not.toContain(presentUnauthorized())
+    expect.soft(replies()).toContainEqual(expect.stringContaining('refine'))
+    expect
+      .soft(denials())
+      .toHaveLength(scenario === 'missing' || scenario === 'without timer' ? 0 : ids.length)
+    expect.soft(defer).not.toHaveBeenCalled()
+    const retried = claim.mock.calls.slice(ids.length).map(([event]) => event.eventId)
+    expect.soft(retried.sort()).toEqual(scenario === 'without timer' ? [] : ids)
+
+    await Promise.all([list(), ...ids.map(older)])
+    expect.soft(replies()).not.toContain(presentUnauthorized())
+    expect(denials()).toHaveLength(ids.length)
+    run.assertNoJob()
+  },
+)
