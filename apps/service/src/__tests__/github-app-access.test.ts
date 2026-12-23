@@ -41,6 +41,7 @@ afterEach(() => {
 async function wire(
   githubTokens: InstallationTokenProvider,
   github: AppConfig['github'] = { app },
+  beforePublish?: () => void,
 ) {
   const db = openTestDb()
   onTestFinished(() => {
@@ -68,7 +69,10 @@ async function wire(
     return {
       publisher: Object.assign(new FakeQuestionPublisher(), {
         addReaction: publisher.addReaction.bind(publisher),
-        publishInThread: publisher.publishInThread.bind(publisher),
+        publishInThread: async (...args: Parameters<typeof publisher.publishInThread>) => {
+          beforePublish?.()
+          await publisher.publishInThread(...args)
+        },
       }),
       progress: recordingProgress().progress,
     }
@@ -114,6 +118,7 @@ async function wire(
   const deliver = (
     clientName: keyof typeof channels,
     event: Parameters<typeof makeChannelMessage>[0] = {},
+    acknowledge?: () => Promise<void>,
   ) =>
     core.dispatch(
       makeChannelMessage({
@@ -123,6 +128,7 @@ async function wire(
         text: 'edit the README',
         ...event,
       }),
+      acknowledge,
     )
   const assertNoJob = () => {
     expect.soft(start).not.toHaveBeenCalled()
@@ -302,3 +308,42 @@ it('R179-02 refuses GitHub refinement when the real provider grants reads only',
   expect(run.publishers.slack.replies[0]?.text).toMatch(/permission/i)
   expect(run.publishers.slack.replies[0]?.text).toContain(installUrl)
 })
+
+it.each(['confirmed rejection', 'interrupted before post'])(
+  'R179-03 delivers the original denial once after %s',
+  async failure => {
+    let denied = true
+    let attempt = 0
+    const tokens: InstallationTokenProvider = {
+      token: async () =>
+        denied
+          ? { ok: false, reason: 'app-missing', cause: 'not-installed', installUrl }
+          : { ok: true, value: 'recovered-read' },
+    }
+    const beforePublish = () => {
+      if (failure === 'confirmed rejection' && attempt++ === 0)
+        throw Object.assign(new Error('confirmed unsent'), { posted: false })
+    }
+    const run = await wire(tokens, { app }, beforePublish)
+    const acknowledge =
+      failure === 'interrupted before post'
+        ? async () => {
+            throw new Error('interrupted before post')
+          }
+        : undefined
+    await expect(run.deliver('slack', {}, acknowledge)).rejects.toThrow()
+    expect(run.publishers.slack.replies).toEqual([])
+
+    denied = false
+    const retryRefusal = failure === 'confirmed rejection'
+    await Promise.all([
+      run.deliver('slack', { retryRefusal }),
+      run.deliver('slack', { retryRefusal }),
+    ])
+    await run.deliver('slack')
+    run.assertNoJob()
+    expect(run.publishers.slack.replies.map(r => r.text)).toEqual([
+      expect.stringContaining(installUrl),
+    ])
+  },
+)
