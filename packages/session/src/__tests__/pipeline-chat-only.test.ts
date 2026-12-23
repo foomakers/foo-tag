@@ -171,6 +171,25 @@ describe('chat-only channel pipeline', () => {
     },
   )
 
+  const backlogVerdict =
+    '{"verdict":"needs-sandbox","confidence":"high","deferred":"read backlog issue #12","backlog":true}'
+
+  it.each([
+    ['Markdown', `\`\`\`json\n${backlogVerdict}\n\`\`\``],
+    ['prose', `Triage result: ${backlogVerdict} End of result.`],
+  ])('asks which repository when the verdict is wrapped in %s', async (_wrapper, verdict) => {
+    const anthropic = scriptCoordinator({ verdict })
+    const { say, publisher, calls } = setup(anthropic)
+    await say('Can you summarize #12?')
+
+    expect(anthropic.prompts).toHaveLength(1)
+    expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
+    expect(publisher.replies).toEqual([
+      { channelId, threadTs, text: expect.stringMatching(repositoryQuestion) },
+    ])
+    expect(publisher.replies[0]?.text).toMatch(setupGuidance)
+  })
+
   it('leaves unknown channels silent without checking the allowlist', async () => {
     const { say, publisher, calls } = setup()
     await say('Show open issues', { channelId: 'C_UNKNOWN' })
