@@ -26,7 +26,7 @@ The service relies on separately provisioned GitHub tokens for reads, issue writ
 
 ## Consequences
 
-Operators install the App with Contents read and Issues read/write on selected repositories and provision its private key through the service secret configuration. GitHub API or credential failures prevent App-authenticated work. `agent doctor` reports each configured repository's read access or remedy.
+Operators install the App with Contents read and Issues read/write on selected repositories and provision its private key through the service secret configuration. Each grant check has a two-second deadline. GitHub API or credential failures prevent App-authenticated work. `agent doctor` checks configured repositories independently and reports Contents read and Issues read/write access or the remedy.
 
 ## Adoption Impact
 

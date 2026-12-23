@@ -79,29 +79,29 @@ async function connectorChecks(config: AppConfig, deps: Deps): Promise<Check[]> 
     ...config.github.app,
     fetch: deps.githubFetch ?? globalThis.fetch,
   })
-  const checks: Check[] = []
-  const seen = new Set<string>()
+  const repos = new Map<string, string>()
   for (const { repo } of config.channels) {
     const key = repo.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-
-    const name = `connectors ${repo}`
-    const ref = parseRepoName(repo)
-    const read = await provider.token(ref, 'read')
-    const grant = read.ok ? await provider.token(ref, 'issue-write') : read
-    if (grant.ok) {
-      checks.push(pass(name, 'GitHub App access confirmed (Contents read, Issues read/write)'))
-    } else if (grant.reason === 'app-missing') {
-      const prefix = read.ok ? 'Issues write: ' : ''
-      checks.push(fail(name, prefix + presentGitHubAppMissing(grant.cause, grant.installUrl)))
-    } else {
-      const detail =
-        grant.detail ?? 'Check GitHub connectivity, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY'
-      checks.push(fail(name, `GitHub App access unavailable. ${detail}`))
-    }
+    if (!repos.has(key)) repos.set(key, repo)
   }
-  return checks
+  return Promise.all([...repos.values()].map(repo => appConnectorCheck(provider, repo)))
+}
+
+async function appConnectorCheck(provider: GitHubAppTokenProvider, repo: string): Promise<Check> {
+  const name = `connectors ${repo}`
+  const ref = parseRepoName(repo)
+  const read = await provider.token(ref, 'read')
+  const grant = read.ok ? await provider.token(ref, 'issue-write') : read
+  if (grant.ok) {
+    return pass(name, 'GitHub App access confirmed (Contents read, Issues read/write)')
+  }
+  if (grant.reason === 'app-missing') {
+    const prefix = read.ok ? 'Issues write: ' : ''
+    return fail(name, prefix + presentGitHubAppMissing(grant.cause, grant.installUrl))
+  }
+  const detail =
+    grant.detail ?? 'Check GitHub connectivity, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY'
+  return fail(name, `GitHub App access unavailable. ${detail}`)
 }
 
 /** S3-compatible storage endpoint answers (any non-5xx response means reachable). */
