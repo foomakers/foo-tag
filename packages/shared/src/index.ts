@@ -43,8 +43,12 @@ export {
   providerSettingsItemSchema,
   threadSettingsPatchSchema,
   providerIds,
+  providerChangeSchema,
+  providerIsOn,
   type Effort,
   type ModelEntry,
+  type ProviderAccess,
+  type ProviderChange,
   type ProviderId,
   type ProviderSettings,
 } from './provider-settings.js'
@@ -235,7 +239,6 @@ export {
   cachedSecrets,
   isSecretRef,
   keyHint,
-  parseNewKey,
   SECRET_TTL_MS,
   type SecretStore,
 } from './storage/secrets.js'

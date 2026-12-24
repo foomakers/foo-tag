@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { InMemorySecrets } from '../test-utils/index.js'
-import { cachedSecrets, isSecretRef, keyHint, parseNewKey, SECRET_TTL_MS } from './secrets.js'
+import { cachedSecrets, isSecretRef, keyHint, newKeySchema, SECRET_TTL_MS } from './secrets.js'
 
 describe('new key', () => {
   it('is trimmed and hinted by its last 4 characters', () => {
-    expect(parseNewKey('  sk-test-12345678 \n')).toBe('sk-test-12345678')
+    expect(newKeySchema.parse('  sk-test-12345678 \n')).toBe('sk-test-12345678')
     expect(keyHint('sk-test-12345678')).toBe('5678')
   })
 
   it.each([undefined, 7, '', 'short', 'two words here', 'newline\ninside-key', 'x'.repeat(4097)])(
     'refuses %j',
-    value => expect(parseNewKey(value)).toBeUndefined(),
+    value => expect(newKeySchema.safeParse(value).success).toBe(false),
   )
 })
 

@@ -22,7 +22,8 @@ export interface SecretStore {
   get(ref: string): Promise<string | undefined>
 }
 
-const newKeySchema = z
+/** A key typed by an admin, trimmed. */
+export const newKeySchema = z
   .string()
   .trim()
   .regex(/^[\x21-\x7e]{8,4096}$/)

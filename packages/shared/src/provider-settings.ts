@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { keyHintSchema, secretRefSchema } from './storage/secrets.js'
+import { keyHintSchema, newKeySchema, secretRefSchema } from './storage/secrets.js'
 
 export const providerIds = ['anthropic', 'openai', 'openrouter'] as const
 export const efforts = ['low', 'medium', 'high'] as const
@@ -67,6 +67,25 @@ export const providerSettingsItemSchema = z
       })
   })
 
+/** What an admin saves about one provider (#157); the resulting settings are checked as a whole. */
+export const providerChangeSchema = z.strictObject({
+  id: z.enum(providerIds),
+  on: z.boolean(),
+  models: z
+    .array(
+      z.strictObject({
+        id: z.string().trim().min(1),
+        inputLimit: z.number().optional(),
+        effort: z.boolean().optional(),
+      }),
+    )
+    .min(1),
+  /** US dollars a month; null is no cap. */
+  capUsd: z.number().min(0.01).max(1_000_000_000).nullable(),
+  key: newKeySchema.optional(),
+})
+export type ProviderChange = z.infer<typeof providerChangeSchema>
+
 /** A change to a thread's settings: an absent field is untouched, `undefined` clears it. Strict. */
 export const threadSettingsPatchSchema = z.strictObject({
   model: z.string().min(1).optional(),
@@ -82,4 +101,14 @@ export type Effort = NonNullable<ProviderSettings['defaultEffort']>
 /** Settings when none are configured: the single `ANTHROPIC_MODEL`, no effort. */
 export function legacyProviderSettings(anthropicModel: string): ProviderSettings {
   return { models: [{ id: anthropicModel, provider: 'anthropic' }], defaultModel: anthropicModel }
+}
+
+/** A provider answers when it is switched on and has a key, saved in the console or in the environment. */
+export function providerIsOn(
+  settings: ProviderSettings,
+  id: ProviderId,
+  hasEnvironmentKey: (p: ProviderId) => boolean,
+): boolean {
+  const access = settings.access?.[id]
+  return (access?.on ?? true) && (access?.keyRef !== undefined || hasEnvironmentKey(id))
 }
