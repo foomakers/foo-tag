@@ -26,6 +26,14 @@ export {
   type ConsoleConfig,
   type LinkConfig,
 } from './console-config.js'
+export {
+  channelPlatform,
+  dashboardSchema,
+  type Dashboard,
+  type DashboardAlert,
+  type DashboardThread,
+} from './dashboard.js'
+export { clientProbes, slackAuthTest, type ClientProbe } from './probes.js'
 export { UNAVAILABLE, type Readable } from './read.js'
 export { createLogger, REDACT_PATHS, type Logger } from './logging.js'
 export {
@@ -80,6 +88,7 @@ export {
   type AuditRecord,
   type AuditEntry,
   type UncertainOperation,
+  type OperationFailure,
   type RecordedOperation,
   type KeyOperation,
   type ClaimOutcome,
@@ -116,9 +125,12 @@ export {
   type TimingSampleKind,
   type PilotCounts,
   type RunCounts,
+  type ThreadRun,
+  type ThreadRunStore,
   isAllowedAnswerer,
   type InputCandidate,
   type InputKey,
+  type InputTrace,
   type ThreadKey,
   type ThreadSettings,
   type ThreadSettingsStore,
@@ -169,6 +181,7 @@ export {
   type ProxyCallMetadata,
   type ModelProxyAudit,
   type ExecutionStore,
+  type ActiveRun,
   type RunCheckpoint,
   type RunCheckpointRepository,
   type UnavailableReason,

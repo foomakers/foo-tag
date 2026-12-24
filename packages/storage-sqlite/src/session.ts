@@ -19,6 +19,8 @@ import {
   type SessionReads,
   type SessionStore,
   type Tariff,
+  type ThreadRun,
+  type ThreadRunStore,
 } from '@learnn/shared'
 import type { Db } from './open.js'
 import { readIfPresent, tableColumns } from './read.js'
@@ -428,6 +430,33 @@ const pilot = (db: Db): PilotStore => {
   }
 }
 
+const threadRuns = (db: Db): ThreadRunStore => ({
+  putThreadRun: run =>
+    guarded(() => {
+      db.prepare(
+        `INSERT OR REPLACE INTO thread_runs (id, team_id, channel_id, thread_ts, state, at)
+         VALUES (@id, @teamId, @channelId, @threadTs, @state, @at)`,
+      ).run(run)
+    }),
+  endThreadRun: id =>
+    guarded(() => {
+      db.prepare('DELETE FROM thread_runs WHERE id = ?').run(id)
+    }),
+  threadRuns: async () =>
+    readIfPresent(
+      db,
+      'thread_runs',
+      ['id'],
+      () =>
+        db
+          .prepare(
+            `SELECT id, team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs, state, at
+             FROM thread_runs ORDER BY id`,
+          )
+          .all() as ThreadRun[],
+    ),
+})
+
 const reads = (db: Db): SessionReads => ({
   runCounts: async () =>
     readIfPresent(db, 'runs', ['status'], () => {
@@ -465,5 +494,5 @@ const reads = (db: Db): SessionReads => ({
 /** SQLite implementation of the session ports. Creates its tables on a writable handle. */
 export function sessionStore(db: Db): SessionStore {
   runSessionMigrations(db)
-  return { ...budget(db), ...admission(db), ...pilot(db), ...reads(db) }
+  return { ...budget(db), ...admission(db), ...pilot(db), ...threadRuns(db), ...reads(db) }
 }

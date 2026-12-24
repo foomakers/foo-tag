@@ -1,4 +1,11 @@
-import { UNAVAILABLE, type PilotStore, type SessionReads, type SessionStore } from '@learnn/shared'
+import {
+  UNAVAILABLE,
+  type PilotStore,
+  type SessionReads,
+  type SessionStore,
+  type ThreadRun,
+  type ThreadRunStore,
+} from '@learnn/shared'
 import type { Table } from './client.js'
 import { P } from './keys.js'
 import { admissionStore } from './session-admission.js'
@@ -37,6 +44,25 @@ const pilot = (t: Table): PilotStore => {
   }
 }
 
+const DAY_SECONDS = 24 * 60 * 60
+
+const threadRuns = (t: Table): ThreadRunStore => ({
+  /** `ttl` (epoch seconds) lets DynamoDB clean up a run whose end was never recorded. */
+  putThreadRun: async run => {
+    const ttl = Math.ceil(Date.parse(run.at) / 1000) + DAY_SECONDS
+    await t.put({ pk: P.threadRuns, sk: run.id, ...run, ttl })
+  },
+  endThreadRun: async id => {
+    await t.delete(P.threadRuns, id)
+  },
+  threadRuns: async () => ({
+    available: true,
+    value: (await t.query(P.threadRuns)).map(
+      ({ pk: _pk, sk: _sk, ttl: _ttl, ...run }) => run as unknown as ThreadRun,
+    ),
+  }),
+})
+
 /** The run ledger is not held in DynamoDB: run counts and consumption are unavailable. */
 const reads = (t: Table): SessionReads => ({
   runCounts: async () => UNAVAILABLE,
@@ -57,5 +83,6 @@ export const sessionStore = (t: Table): SessionStore => ({
   ...budgetStore(t),
   ...admissionStore(t),
   ...pilot(t),
+  ...threadRuns(t),
   ...reads(t),
 })

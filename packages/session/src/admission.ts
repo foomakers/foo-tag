@@ -66,6 +66,8 @@ export interface AdmissionDeps<P> {
     job: { ref: string; payload: P },
     atCapacity: boolean,
   ) => Promise<Refusal | undefined>
+  /** Called once a job waits in the queue, before any handoff of it can start. */
+  readonly onQueued?: (job: { ref: string; payload: P }) => void
   readonly logger?: Logger
   readonly cap?: number
 }
@@ -141,6 +143,7 @@ export class Admission<P> {
         return { kind: 'started', done: this.launch(job, this.deps.tracker.begin(job.kind)) }
       }
       const { position } = await this.deps.store.enqueue(job.ref, JSON.stringify(job.payload))
+      this.deps.onQueued?.(job)
       return { kind: 'queued', position }
     })
   }

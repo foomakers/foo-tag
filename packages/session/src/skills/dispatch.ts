@@ -6,7 +6,7 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import { type AdmissionStore, type AppConfig, type Logger } from '@learnn/shared'
+import { type AdmissionStore, type AppConfig, type Logger, type ThreadRun } from '@learnn/shared'
 import {
   RunTracker,
   type ProposeMemory,
@@ -23,6 +23,7 @@ import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '
 import { legacyThreadQueue, previousQueueId, queueKey } from '../next-run-input.js'
 import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
 import { jobKey } from '../job-key.js'
+import { threadRunRecorder, type ThreadRunWrites } from '../thread-runs.js'
 import {
   probeAndResume,
   type ConnectorNotice,
@@ -160,7 +161,7 @@ interface SkillRunner extends Pick<SkillMetrics, 'timings' | 'activity'> {
 }
 
 interface SkillAdmissionDeps extends SkillRunner {
-  readonly store: AdmissionStore
+  readonly store: AdmissionStore & ThreadRunWrites
   /** Directory whose free disk space gates admission (the data directory). */
   readonly dataDir: string
   /** Connector state consulted when a queued job is dequeued. */
@@ -232,20 +233,29 @@ export async function startSkillAdmission(
   deps: SkillAdmissionDeps,
   resources: () => Resources = hostResources(deps.dataDir),
 ): Promise<Admission<SkillJob>> {
+  const records = threadRunRecorder(deps.store, deps.logger)
+  const record = (job: { ref: string; payload: SkillJob }, state: ThreadRun['state']) =>
+    records.put({ teamId: '', ...job.payload, id: job.ref, state })
   const admission = new Admission<SkillJob>({
     store: deps.store,
     tracker: deps.tracker ?? new RunTracker(),
     limits: deps.limits,
     resources,
     logger: deps.logger,
+    onQueued: job => void record(job, 'queued'),
     start: async (job, queued, claim) => {
       if (claim && !(await claim.deferStart())) return
-      await runSkillJob(deps, job.payload, queued, {
-        started: claim?.acknowledge,
-        finish: job.finish,
-        live: liveRuns.get(job.ref),
-      })
-      liveRuns.delete(job.ref)
+      void record(job, 'running')
+      try {
+        await runSkillJob(deps, job.payload, queued, {
+          started: claim?.acknowledge,
+          finish: job.finish,
+          live: liveRuns.get(job.ref),
+        })
+        liveRuns.delete(job.ref)
+      } finally {
+        await records.end(job.ref)
+      }
     },
     recordRefusal: async ({ ref, payload }, atCapacity) => {
       const text = atCapacity ? presentAtCapacity() : await queuedRefusal(deps, payload)
@@ -253,7 +263,10 @@ export async function startSkillAdmission(
       const { channelId, threadTs } = payload
       return {
         row: { ref, channelId, threadTs, text },
-        notify: () => void deliverRefusal(deps, ref, { channelId, threadTs, text }),
+        notify: () => {
+          void records.end(ref)
+          void deliverRefusal(deps, ref, { channelId, threadTs, text })
+        },
       }
     },
   })

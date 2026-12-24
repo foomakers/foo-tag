@@ -14,6 +14,7 @@ import {
 } from '@learnn/collaboration'
 import {
   createLogger,
+  dashboardSchema,
   allowedModels,
   providerAccess,
   loadConsoleConfig,
@@ -24,6 +25,7 @@ import {
   type ConsoleIdentityStore,
   type ConsoleUser,
   type ConfigStore,
+  type Dashboard,
   type IdentityLinkStore,
   type LinkConfig,
   type Logger,
@@ -32,6 +34,7 @@ import {
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
 import { channelsAnswer, saveChannelAnswer } from './console-channels.js'
+import { dashboardReader } from './console-dashboard.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
@@ -79,6 +82,8 @@ export interface ConsoleDeps {
   link?: LinkConfig | undefined
   /** The chat queue: the worker raises the confirmation question and applies a Tune save. */
   queue?: Queue | undefined
+  /** The dashboard as the account may see it. */
+  dashboard: (accountId: string) => Promise<Dashboard>
   /** Read only: the worker writes them. */
   threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
   tuneScope: TuneDeps['scopeOf']
@@ -90,6 +95,7 @@ const START = 'GET /api/auth/start'
 const CALLBACK = 'GET /api/auth/callback'
 const PREVIEW = 'POST /api/link/preview'
 const CONFIRM = 'POST /api/link/confirm'
+const DASHBOARD = 'GET /api/dashboard'
 const TUNE_VIEW = 'POST /api/tune/view'
 const TUNE_SAVE = 'POST /api/tune/save'
 const USERS = 'GET /api/users'
@@ -256,6 +262,7 @@ async function signedIn(
     }
   }
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
+  if (name === DASHBOARD) return json(200, dashboardSchema.parse(await deps.dashboard(user.id)))
   if (name === TUNE_VIEW || name === TUNE_SAVE) return tune(deps, req, user)
   return adminRoutes(deps, req, user)
 }
@@ -332,11 +339,15 @@ export function createConsoleApi(deps: ConsoleDeps): Handler {
 }
 
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
-export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
+export function createConsoleHandler(
+  bootstrapDeps: BootstrapDeps,
+  fetch: typeof globalThis.fetch = globalThis.fetch,
+): Handler {
   const logger = createLogger()
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
-    const { env, ports, config: chat } = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const booted = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const { env, ports, config: chat } = booted
     const config = loadConsoleConfig(env)
     const { consoleIdentity, orgRoles, allowlist, identityLinks, threadSettings } =
       ports.collaboration
@@ -357,6 +368,7 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
       links: identityLinks,
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
+      dashboard: dashboardReader(booted, fetch, logger),
       threads: threadSettings,
       tuneScope: tuneScopes(chat),
     })

@@ -20,18 +20,8 @@ const NAV = [
   { href: '/utenti', label: 'Utenti e ruoli' },
 ]
 
-function Empty({ label }: { label?: string }) {
-  return (
-    <>
-      <h1 className='text-2xl font-bold'>{label ?? 'Pagina non trovata'}</h1>
-      {label && <p className='mt-1 text-tag-muted'>Nulla da mostrare per ora.</p>}
-    </>
-  )
-}
-
 export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
   const [failed, setFailed] = useState(false)
-  const page = NAV.find(n => n.href === path)
 
   const signOut = async () => {
     setFailed(false)
@@ -50,7 +40,7 @@ export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
         <Logo variant='navbar' />
         <nav aria-label='Principale' className='flex flex-1 flex-col gap-1'>
           {NAV.map(n => (
-            <NavLink key={n.href} href={n.href} current={n === page}>
+            <NavLink key={n.href} href={n.href} current={n.href === path}>
               {n.label}
             </NavLink>
           ))}
@@ -71,7 +61,7 @@ export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
             </Callout>
           </div>
         )}
-        {children || <Empty label={page?.label} />}
+        {children || <h1 className='text-2xl font-bold'>Pagina non trovata</h1>}
       </main>
     </div>
   )

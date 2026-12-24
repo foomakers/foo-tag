@@ -12,7 +12,9 @@ import { NavLink } from './NavLink'
 import { Badge } from './Badge'
 import { Checkbox } from './Checkbox'
 import { FormControls } from './FormControls.story'
+import { Meter } from './Meter'
 import { Select } from './Select'
+import { Stat } from './Stat'
 import { Table } from './Table'
 
 const theme = vi.hoisted(() => ({ value: 'light', resolved: 'light', set: vi.fn() }))
@@ -351,5 +353,39 @@ describe('brand tokens only', () => {
     expect(src).not.toMatch(
       /\b(?:bg|text|border|ring)-(?:white|black|slate|blue|teal|amber|gray)\b|\bdark:/,
     )
+  })
+})
+
+describe('Stat', () => {
+  it('names a value and explains it', () => {
+    render(<Stat label='Costo del mese' value='184,00 USD' detail='Dicembre 2026' />)
+    expect(screen.getByRole('term').textContent).toBe('Costo del mese')
+    const [value, detail] = screen.getAllByRole('definition').map(d => d.textContent)
+    expect([value, detail]).toEqual(['184,00 USD', 'Dicembre 2026'])
+  })
+})
+
+describe('Meter', () => {
+  const meter = () => screen.getByRole('meter', { name: 'Anthropic' })
+  const attributes = () =>
+    ['aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext'].map(a =>
+      meter().getAttribute(a),
+    )
+
+  it('exposes label, value and maximum, and shows them as text', () => {
+    render(<Meter label='Anthropic' value={123} max={150} valueText='123 / 150 USD' />)
+    expect(attributes()).toEqual(['123', '0', '150', '123 / 150 USD'])
+    expect(screen.getByText('Anthropic')).toBeDefined()
+    expect(screen.getByText('123 / 150 USD')).toBeDefined()
+    expect((meter().firstElementChild as HTMLElement).style.width).toBe('82%')
+  })
+
+  it.each([
+    { value: 200, max: 150, now: '150', width: '100%' },
+    { value: 0, max: 0, now: '0', width: '100%' },
+  ])('stays within its track for $value of $max', ({ value, max, now, width }) => {
+    render(<Meter label='Anthropic' value={value} max={max} valueText='x' />)
+    expect(meter().getAttribute('aria-valuenow')).toBe(now)
+    expect((meter().firstElementChild as HTMLElement).style.width).toBe(width)
   })
 })

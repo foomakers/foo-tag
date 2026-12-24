@@ -3,6 +3,7 @@ import { ec2Starter } from '../../lambda/runner-aws.js'
 import { handoffExecutor } from '../handoff.js'
 import { InMemoryDrainMarker } from '../drain.js'
 import { InMemoryRunQueue } from '../queue.js'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 
 const invocation = {
   channelId: 'C1',
@@ -15,6 +16,7 @@ const invocation = {
 function setup(start: () => Promise<void> = async () => {}) {
   const queue = new InMemoryRunQueue()
   const calls: string[] = []
+  const { session } = openSqliteStorage().ports
   const executor = handoffExecutor({
     queue,
     starter: {
@@ -24,8 +26,9 @@ function setup(start: () => Promise<void> = async () => {}) {
       },
     },
     newId: () => 'id-1',
+    runs: session,
   })
-  return { queue, calls, executor }
+  return { queue, calls, executor, session }
 }
 
 describe('handoff executor', () => {
@@ -64,6 +67,42 @@ describe('handoff executor', () => {
     const result = await executor.run(invocation, { threadTs: '1.1' })
     expect(result).toEqual({ status: 'failed', output: '', reason: 'open_failed' })
     expect(queue.size).toBe(0)
+  })
+})
+
+describe('thread run record of a handoff (#160)', () => {
+  const ctx = { teamId: 'T1', threadTs: '1.1', channelId: 'C1', repo: 'o/r' }
+
+  it('shows the thread as queued until the runner takes the request', async () => {
+    const { executor, session } = setup()
+    await executor.run(invocation, ctx)
+    expect(await session.threadRuns()).toEqual({
+      available: true,
+      value: [
+        {
+          id: 'id-1',
+          teamId: 'T1',
+          channelId: 'C1',
+          threadTs: '1.1',
+          state: 'queued',
+          at: expect.any(String),
+        },
+      ],
+    })
+  })
+
+  it('leaves no record when the request was not queued', async () => {
+    const { executor, session, queue } = setup()
+    queue.send = () => Promise.reject(new Error('queue down'))
+    expect((await executor.run(invocation, ctx)).status).toBe('failed')
+    expect(await session.threadRuns()).toEqual({ available: true, value: [] })
+  })
+
+  it('hands the run over when the record cannot be written', async () => {
+    const { executor, session, queue } = setup()
+    session.putThreadRun = () => Promise.reject(new Error('store down'))
+    expect((await executor.run(invocation, ctx)).status).toBe('stopped')
+    expect(queue.size).toBe(1)
   })
 })
 

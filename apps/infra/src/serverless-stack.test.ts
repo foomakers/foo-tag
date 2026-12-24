@@ -244,7 +244,7 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('limits the API to the identity, role and channel default partitions of the table (#155, #156, #158)', () => {
+  it('limits the API to the partitions its pages use (#155, #156, #158, #160)', () => {
     const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
       policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
     const reach = statements
@@ -273,7 +273,35 @@ describe('web console (ADR-015)', () => {
       // Tune reads the thread's settings; only the worker writes them (#159).
       ['dynamodb:GetItem', ['THREAD_SETTINGS']],
       [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],
+      [
+        'dynamodb:Query',
+        [
+          'BLOCKS',
+          'BUDGET_CAP_ALERTS',
+          'BUDGET_PROVIDER_CAPS',
+          'CONN_STATE',
+          'LEDGER#month',
+          'THREAD_RUNS',
+        ],
+      ],
+      ['dynamodb:Query', ['INPUTS', 'OPS', 'RUN_CHECKPOINTS']],
     ])
+  })
+
+  it('lets the API see who wrote where, never a message, an operation input or a run text (#160)', () => {
+    const statements: { Condition?: Record<string, Record<string, string[]>> }[] = policyOf(
+      template,
+      /^ConsoleApi/,
+    )?.Properties.PolicyDocument.Statement
+    const [limited, ...rest] = statements.filter(s => flat(s).includes('"INPUTS"'))
+    expect(rest).toEqual([])
+    expect(limited?.Condition?.['StringEquals']).toEqual({
+      'dynamodb:Select': 'SPECIFIC_ATTRIBUTES',
+    })
+    const readable = limited?.Condition?.['ForAllValues:StringEquals']?.['dynamodb:Attributes']
+    expect(readable).toEqual(expect.arrayContaining(['pk', 'authorId', 'state', 'status']))
+    for (const secret of ['text', 'priorText', 'input', 'detail', 'body', 'repositoryNotice'])
+      expect(readable).not.toContain(secret)
   })
 
   it('hands link confirmations to the chat queue, with no signing key in the template (#155)', () => {

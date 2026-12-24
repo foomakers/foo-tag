@@ -37,3 +37,18 @@ agent budget unset-cap anthropic
 - **Managed Agents**: a cap on `anthropic` blocks it before it starts, like any limit.
 - **Reset**: at midnight on the 1st in Europe/Rome the spend starts from 0 and the old month's blocks clear. The daily reset leaves them in place.
 - **Changes**: a new or removed cap applies to the next request. A refusal already listed in `agent status` stays there until the month ends.
+
+## Dashboard
+
+The home of the [web console](/docs/getting-started/setup) shows what the assistant is doing and spending. It only reads, once per page load: reload to refresh.
+
+![Console dashboard of an org admin: service operational, three threads running, queued and blocked, month spend per provider and alerts](/images/console/dashboard.png)
+
+- **Costs**: USD spent in the current calendar month (Europe/Rome) per provider, with a bar against the cap. A provider without a cap shows the spend only.
+- **Alerts**: caps at 80% or reached, unavailable Connectors, blocked runs, writes that failed or need a check in the last 24 hours. They stay on the page: nothing is sent to chat.
+- **Threads**: running, queued or blocked ones. Org admins see all of them. Everyone else, channel admins included, sees the threads they started or wrote to the bot in, and only those threads' failures.
+- **Same for everyone signed in**: service status, costs, cap and Connector alerts.
+
+![The same dashboard opened by a member: one thread they took part in, the same costs](/images/console/dashboard-member.png)
+
+If you see no threads, link your chat account: write `link` to the bot. "Non disponibile" on a card means that its data could not be read, not that it is zero; the other cards still work. "Degradato" names the chat client that does not answer.

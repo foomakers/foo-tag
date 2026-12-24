@@ -1,9 +1,11 @@
 import type {
+  ActiveRun,
   ExecutionStore,
   ModelProxyAudit,
   ProxyAuditRecord,
   ProxyAuditSink,
   ProxyCallMetadata,
+  Readable,
   RunCheckpoint,
   RunCheckpointRepository,
 } from '@learnn/shared'
@@ -81,6 +83,8 @@ class DynamoRunCheckpoints implements RunCheckpointRepository {
     await this.t.put({
       pk: P.runCheckpoints,
       sk: `${c.conversation}#${c.runId}`,
+      conversation: c.conversation,
+      startedAt: c.startedAt,
       body: JSON.stringify(c),
     })
   }
@@ -88,6 +92,20 @@ class DynamoRunCheckpoints implements RunCheckpointRepository {
   async forConversation(conversation: string): Promise<RunCheckpoint[]> {
     const items = await this.t.query(P.runCheckpoints, `${conversation}#`)
     return items.map(i => JSON.parse(i['body'] as string) as RunCheckpoint)
+  }
+
+  async active(): Promise<Readable<ActiveRun[]>> {
+    const items = await this.t.query(P.runCheckpoints, '', ['conversation', 'startedAt'])
+    return {
+      available: true,
+      value: items
+        // Checkpoints written before these attributes existed carry them only in `body`.
+        .filter(i => i['conversation'] !== undefined)
+        .map(i => ({
+          conversation: i['conversation'] as string,
+          startedAt: i['startedAt'] as number,
+        })),
+    }
   }
 
   async delete(conversation: string, runId: string): Promise<void> {

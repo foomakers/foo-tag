@@ -14,6 +14,26 @@ This document defines the **validated user experience and interface design decis
 - The web console (`apps/console`) is for settings, never a second chat ([ADR-015](./adr/adr-015-web-console-and-identity.md)). Company members sign in with Google. Italian copy, no i18n, desktop layout.
 - The console uses only `packages/brand` tokens and components; a missing primitive is added there. Navigation follows the approved frames (`docs/mockups`) and shows only delivered pages.
 
+## Dashboard
+
+The console home (`/`). Read-only: no control changes anything. It loads once; reload the page to refresh.
+
+| Card                   | Shows                                                                          | Who sees it                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Summary                | Service status, active threads, month cost, errors of the last 24 hours        | Everyone signed in; threads and thread errors as below                                   |
+| Lavoro nei thread      | Threads running, queued or blocked: client, sandbox, repository, last activity | Org admins: all. Members and channel admins: threads they started or wrote to the bot in |
+| Spesa per provider     | USD of the current Europe/Rome month, with a bar only against a cap            | Everyone signed in                                                                       |
+| Avvisi                 | Provider caps at 80% or reached, unavailable Connectors, day limits            | Everyone signed in                                                                       |
+| Avvisi, about a thread | Blocked runs, failed or uncertain writes of the last 24 hours                  | As the thread. Unknown thread: org admins only                                           |
+
+- **Degradato** names what does not answer: Slack, Telegram or the storage.
+- A read that fails marks its own card "Non disponibile"; the other cards render. Unavailable spend is never shown as zero.
+- An account with no linked chat user sees how to link it, not an empty list. No work, no spend and no alerts each have their own text.
+- Work comes before costs. Primitives: Stat, Meter, Table, Badge, Card, Callout ([BRAND.md](../../../packages/brand/BRAND.md)).
+
+![Dashboard of an org admin: every active thread, month spend per provider and alerts](../../../apps/website/public/images/console/dashboard.png)
+![The same moment seen by a member: only the thread they took part in, same costs](../../../apps/website/public/images/console/dashboard-member.png)
+
 ## Commands
 
 Commands are deterministic, handled by code (never by the model), and in **English**:
