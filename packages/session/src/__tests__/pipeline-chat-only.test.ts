@@ -136,7 +136,7 @@ describe('chat-only channel pipeline', () => {
         reply => reply.channelId === channelId && reply.threadTs === threadTs,
       ),
     ).toBe(true)
-    expect(anthropic.prompts.every(prompt => !prompt.includes('learnn-com/learnn-tag'))).toBe(true)
+    expect(anthropic.prompts.every(prompt => !prompt.includes('foomakers/foo-tag'))).toBe(true)
     expect(calls).toMatchObject({ memory: 0, sandbox: 0, backlog: 0 })
   })
 

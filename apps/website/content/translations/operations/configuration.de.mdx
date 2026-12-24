@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 360a7caa9f0c
+sourceRevision: f5108944b618
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -32,10 +32,10 @@ Der erste nicht leere Seed initialisiert einen Kanal einmalig; danach gilt die D
 Für Chat bleiben die Zugriffs-Seeds gleich. Lass `repo` weg. Füge den Eintrag bei vorhandenen Kanälen zum bestehenden Array hinzu.
 
 ```dotenv
-LEARNN_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `LEARNN_TAG_REPO`.
+Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `FOO_TAG_REPO`.
 
 ## Slack
 

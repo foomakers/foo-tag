@@ -31,10 +31,10 @@ The first non-empty seed initializes a channel once; afterwards the database win
 For chat only, keep the same access seeds and omit `repo`. The example configures one channel. Append the entry to the existing array if other channels are already configured.
 
 ```dotenv
-LEARNN_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Remove the entry to disable the channel. The legacy single-channel environment variables still require `LEARNN_TAG_REPO`.
+An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Remove the entry to disable the channel. The legacy single-channel environment variables still require `FOO_TAG_REPO`.
 
 ## Slack
 

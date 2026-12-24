@@ -216,7 +216,7 @@ describe('agent doctor', () => {
 describe.each(['init', 'doctor'])('agent %s with chat-only channels', command => {
   it('passes without a GitHub token and lists the channel', async () => {
     const env = envFor(tmpDb(), {
-      LEARNN_TAG_CHANNELS: JSON.stringify([{ channelId: 'CCHAT' }]),
+      FOO_TAG_CHANNELS: JSON.stringify([{ channelId: 'CCHAT' }]),
       GITHUB_TOKEN: undefined,
     })
     const fetch = vi.fn(okFetch)
@@ -232,7 +232,7 @@ describe.each(['init', 'doctor'])('agent %s with chat-only channels', command =>
 
   it('lists both channels and probes only the bound repository', async () => {
     const env = envFor(tmpDb(), {
-      LEARNN_TAG_CHANNELS: JSON.stringify([
+      FOO_TAG_CHANNELS: JSON.stringify([
         { channelId: 'CCHAT' },
         { channelId: 'C1', repo: 'org/repo' },
       ]),

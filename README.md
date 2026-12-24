@@ -145,15 +145,15 @@ Tests use Vitest with in-memory SQLite (DynamoDB suites run against DynamoDB Loc
 
 ## Chat-only channels
 
-Omit `repo` from a channel entry in `LEARNN_TAG_CHANNELS`. Keep other entries when adding the example to an existing configuration.
+Omit `repo` from a channel entry in `FOO_TAG_CHANNELS`. Keep other entries when adding the example to an existing configuration.
 
 ```dotenv
-LEARNN_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
 Mention the bot from an allowed account and ask a general question. It answers in the thread without a sandbox, repository memory or skills. Budget limits still apply. For a backlog question, the bot asks which repository to use. It waits for an authorized repository and uses that repository’s tracker rules when you repeat the question. If one is unavailable, an admin can add `repo` to the entry and apply the updated service environment. Mixed requests get an answer to the general part plus the repository question or setup guidance.
 
-Remove the entry to disable the channel. The legacy single-channel variables still require `LEARNN_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
+Remove the entry to disable the channel. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
 
 ## Channel access
 

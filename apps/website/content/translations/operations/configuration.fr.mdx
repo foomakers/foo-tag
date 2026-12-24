@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 360a7caa9f0c
+sourceRevision: f5108944b618
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -32,10 +32,10 @@ Le premier seed non vide initialise un canal une seule fois ; ensuite, la base d
 Pour la discussion sans dépôt, conservez les mêmes seeds d’accès et omettez `repo`. Si des canaux existent déjà, ajoutez l’entrée au tableau existant.
 
 ```dotenv
-LEARNN_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Les membres autorisés reçoivent des réponses dans le fil sans sandbox. Pour le backlog, configurez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimez l’entrée pour désactiver le canal. Les anciennes variables de canal unique exigent toujours `LEARNN_TAG_REPO`.
+Les membres autorisés reçoivent des réponses dans le fil sans sandbox. Pour le backlog, configurez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimez l’entrée pour désactiver le canal. Les anciennes variables de canal unique exigent toujours `FOO_TAG_REPO`.
 
 ## Slack
 

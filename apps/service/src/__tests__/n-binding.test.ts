@@ -138,7 +138,7 @@ it('explains how to retry a queued read after its channel becomes chat-only', as
   const { main } = await import('../main.js')
   const config = loadConfig({
     ...env,
-    LEARNN_TAG_CHANNELS: JSON.stringify([{ channelId: 'C1', allowlist: ['U1'], admins: [] }]),
+    FOO_TAG_CHANNELS: JSON.stringify([{ channelId: 'C1', allowlist: ['U1'], admins: [] }]),
   })
   await main(config, db)
   await vi.advanceTimersByTimeAsync(130_000)
@@ -171,7 +171,7 @@ it('blocks only the chat-only replay when its setup reply cannot be published', 
   const { main } = await import('../main.js')
   const config = loadConfig({
     ...env,
-    LEARNN_TAG_CHANNELS: JSON.stringify([
+    FOO_TAG_CHANNELS: JSON.stringify([
       { channelId: 'C1', allowlist: ['U1'], admins: [] },
       bindings[1],
     ]),

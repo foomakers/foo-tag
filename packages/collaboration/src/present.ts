@@ -29,7 +29,7 @@ export function presentMixed(answer: string, deferred: string): string {
 }
 
 export function presentRepositorySetup(): string {
-  return 'Ask an operator to configure a repository for this channel using `repo` in `LEARNN_TAG_CHANNELS`, then ask again.'
+  return 'Ask an operator to configure a repository for this channel using `repo` in `FOO_TAG_CHANNELS`, then ask again.'
 }
 
 export function presentBacklogRepositoryQuestion(): string {
