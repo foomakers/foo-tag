@@ -22,6 +22,7 @@ const req = (promptTokens: number, maxOutputTokens: number, runId = 'r1', jobId 
   runId,
   jobId,
   model: 'm',
+  provider: 'anthropic',
   promptTokens,
   maxOutputTokens,
 })
@@ -53,18 +54,33 @@ describe('budget check/record (AC1, AC2)', () => {
         runId: 'r1',
         jobId: 'j1',
         model: 'm',
+        provider: 'anthropic',
         inputTokens: 10,
         outputTokens: 2,
       }),
     ).toBe(60)
-    await budget.record({ runId: 'r2', jobId: 'j1', model: 'm', inputTokens: 1, outputTokens: 0 })
+    await budget.record({
+      runId: 'r2',
+      jobId: 'j1',
+      model: 'm',
+      provider: 'anthropic',
+      inputTokens: 1,
+      outputTokens: 0,
+    })
     const s = await budgetStatus(sessionStore(db), { runId: 'r1', jobId: 'j1', now: T })
     expect(s.used).toEqual({ run: 60, job: 63, day: 63 })
   })
 
   it('recorded spend counts against later checks on the shared job/day, not other runs', async () => {
     const { budget } = await setup({ job: 100 })
-    await budget.record({ runId: 'r1', jobId: 'j1', model: 'm', inputTokens: 30, outputTokens: 0 }) // 90
+    await budget.record({
+      runId: 'r1',
+      jobId: 'j1',
+      model: 'm',
+      provider: 'anthropic',
+      inputTokens: 30,
+      outputTokens: 0,
+    }) // 90
     expect((await budget.check(req(4, 0, 'r2', 'j1'))).allowed).toBe(false) // 12 > 10 left
     expect((await budget.check(req(3, 0, 'r2', 'j1'))).allowed).toBe(true)
     expect((await budget.check(req(4, 0, 'r3', 'j2'))).allowed).toBe(true)
@@ -80,7 +96,14 @@ describe('budget check/record (AC1, AC2)', () => {
   it('record on an unpriced model throws rather than recording zero', async () => {
     const { budget } = await setup()
     await expect(
-      budget.record({ runId: 'r', jobId: 'j', model: 'x', inputTokens: 1, outputTokens: 1 }),
+      budget.record({
+        runId: 'r',
+        jobId: 'j',
+        model: 'x',
+        provider: 'anthropic',
+        inputTokens: 1,
+        outputTokens: 1,
+      }),
     ).rejects.toThrow()
   })
 })
@@ -99,7 +122,14 @@ describe('day rollover (AC3)', () => {
 
   it('daily totals roll to the new Europe/Rome day; a run continues under the new day budget', async () => {
     const { budget, db, setClock } = await setup({ day: 100 })
-    await budget.record({ runId: 'r1', jobId: 'j1', model: 'm', inputTokens: 30, outputTokens: 0 })
+    await budget.record({
+      runId: 'r1',
+      jobId: 'j1',
+      model: 'm',
+      provider: 'anthropic',
+      inputTokens: 30,
+      outputTokens: 0,
+    })
     expect((await budget.check(req(10, 0))).allowed).toBe(false)
     setClock(new Date('2026-03-11T10:00:00Z'))
     expect((await budget.check(req(10, 0))).allowed).toBe(true)
