@@ -18,6 +18,8 @@ export const P = {
   config: 'CONFIG',
   limits: 'BUDGET_LIMITS',
   tariffs: 'BUDGET_TARIFFS',
+  providerCaps: 'BUDGET_PROVIDER_CAPS',
+  capAlerts: 'BUDGET_CAP_ALERTS',
   ledger: (scope: string): string => `LEDGER#${scope}`,
   blocks: 'BLOCKS',
   blockActive: 'BLOCK_ACTIVE',
