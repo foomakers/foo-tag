@@ -56,4 +56,40 @@ describe.skipIf(!testEndpoint())('dynamodb contract', () => {
     })
     expect((await table.get(P.consoleSessions, 'h'))?.['ttl']).toBe(1_700_000_001)
   })
+
+  it('serves the dashboard from Query and Get only, never reading chat or operation text (#160)', async () => {
+    const { table, drop } = await openTestTable()
+    onTestFinished(drop)
+    const { collaboration, session, execution, integrity, connectors } = createStoragePorts(table)
+    const sent: { command: string; input: string }[] = []
+    table.doc.middlewareStack.add(
+      (next, context) => args => {
+        sent.push({ command: String(context['commandName']), input: JSON.stringify(args.input) })
+        return next(args)
+      },
+      { step: 'initialize' },
+    )
+    const at = new Date('2026-12-24T10:00:00Z')
+    await collaboration.reads.inputTraces()
+    await collaboration.identityLinks.listLinks()
+    await collaboration.orgRoles.isOrgAdmin('g-1')
+    await session.threadRuns()
+    await session.providerMonths('2026-12')
+    await session.capAlerts('2026-12')
+    await session.activeBlocks('2026-12-24')
+    await execution.runCheckpoints.active()
+    await integrity.failuresSince(at)
+    await connectors.state.list()
+
+    expect(sent.length).toBeGreaterThanOrEqual(10)
+    expect([...new Set(sent.map(s => s.command))].sort()).toEqual(['GetItemCommand', 'QueryCommand'])
+    const textOf = { INPUTS: 'text', OPS: 'input', RUN_CHECKPOINTS: 'body' }
+    for (const [partition, attribute] of Object.entries(textOf)) {
+      const read = sent.filter(s => s.input.includes(`"${partition}"`))
+      expect(read).toHaveLength(1)
+      expect(read[0]?.input).toContain('"Select":"SPECIFIC_ATTRIBUTES"')
+      expect(read[0]?.input).toContain('ProjectionExpression')
+      expect(read[0]?.input).not.toContain(`"${attribute}"`)
+    }
+  })
 })

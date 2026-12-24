@@ -6,6 +6,7 @@ import {
   type IntegrityStore,
   type KeyOperation,
   type Operation,
+  type OperationFailure,
   type OperationRow,
   type OperationStatus,
   type RecordedOperation,
@@ -316,6 +317,20 @@ const reads = (t: Table) => ({
     value: (await allOperations(t))
       .filter(o => o.state === 'uncertain')
       .map(o => ({ id: o.id, type: o.type, keyed: o.idempotencyKey !== null })),
+  }),
+  failuresSince: async (since: Date) => ({
+    available: true as const,
+    value: (await t.query(P.ops, '', ['runId', 'type', 'status', 'plannedAt']))
+      .map(i => ({
+        runId: i['runId'] as string,
+        type: i['type'] as string,
+        state: i['status'] as OperationStatus,
+        at: i['plannedAt'] as string,
+      }))
+      .filter(
+        (o): o is OperationFailure =>
+          (o.state === 'failed' || o.state === 'uncertain') && o.at >= since.toISOString(),
+      ),
   }),
 })
 
