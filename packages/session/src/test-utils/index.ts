@@ -9,3 +9,8 @@ export { FakeSkillExecutor, RecordingPublisher } from './fake-skill-executor.js'
 export { testAdmission } from './test-admission.js'
 export { openSandboxConversation } from '../sandbox-conversation.js'
 export { InMemoryChannel } from './in-memory-channel.js'
+export {
+  fakeModelTransport,
+  type TransportScript,
+  type RecordedRequest,
+} from './fake-model-transport.js'
