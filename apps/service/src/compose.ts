@@ -13,7 +13,7 @@ import {
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
-import { connectorToolsFor, type ConnectorKey } from './connector-tools.js'
+import { connectorToolsFor, lookupMarker, type ConnectorKey } from './connector-tools.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import type { ResumeCore } from './lambda/continue.js'
@@ -385,7 +385,7 @@ async function mentionBase(
     ...extras,
     uncertainOperations: async () => {
       const list = await readUncertainOperationList(ports.integrity)
-      return list.available ? list.value : []
+      return list.available ? list.value.map(lookupMarker(config)) : []
     },
   }
 }
