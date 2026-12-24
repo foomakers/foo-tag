@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const providerIds = ['anthropic', 'openai', 'openrouter'] as const
+export const providerIds = ['anthropic', 'openai', 'openrouter'] as const
 export const efforts = ['low', 'medium', 'high'] as const
 
 /**

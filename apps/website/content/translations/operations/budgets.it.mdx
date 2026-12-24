@@ -1,7 +1,7 @@
 ---
 title: 'Budget del modello'
-description: 'Limita la spesa sul modello per esecuzione, job e giorno tramite il model proxy.'
-sourceRevision: 7a3c19d95a01
+description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
+sourceRevision: 8edfdf052242
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
@@ -17,3 +17,24 @@ agent budget show
 ```
 
 I valori sono esempi. I limiti omessi non hanno tetto. Un rifiuto lascia il saldo disponibile per una richiesta più piccola. Il totale giornaliero riparte a mezzanotte (Europe/Rome); i totali per esecuzione e job restano.
+
+## Tetto mensile per provider
+
+Un tetto limita quanto un provider (`anthropic`, `openai` o `openrouter`) può spendere in un mese di calendario, in micro-dollari interi. Senza tetto, per quel provider non cambia nulla.
+
+```sh
+agent budget set-cap anthropic 50000000
+agent budget show
+agent status
+agent budget unset-cap anthropic
+```
+
+`agent budget show` e `agent status` mostrano la spesa del mese accanto al tetto. La spesa è il costo registrato di tutti i modelli del provider, dalle risposte in chat e dalle esecuzioni di pi in Docker. Il conteggio parte dalla prima richiesta dopo il rilascio di questa funzione.
+
+![Terminale con un tetto mensile di 50 dollari per anthropic, la spesa del mese e il rifiuto mostrati da agent status, e il tetto rimosso.](/images/providers/monthly-cap.png)
+
+- **Rifiuto**: una richiesta è rifiutata quando la spesa del mese più il suo caso peggiore supera il tetto. Se lo raggiunge esattamente è ammessa. La risposta indica il provider e la data di azzeramento. Nessun altro provider risponde al suo posto. I limiti per esecuzione, job e giorno valgono comunque.
+- **Avviso**: quando la spesa raggiunge l'80% del tetto, il servizio salva un solo avviso per quel provider e quel mese e registra `budget.cap_alert` nel log come warning.
+- **Managed Agents**: un tetto su `anthropic` lo blocca prima dell'avvio, come ogni limite.
+- **Azzeramento**: alla mezzanotte del giorno 1 (Europe/Rome) la spesa riparte da 0 e i blocchi del mese precedente si cancellano. L'azzeramento giornaliero non li tocca.
+- **Modifiche**: un tetto nuovo o rimosso vale dalla richiesta successiva. Un rifiuto già elencato in `agent status` resta visibile fino a fine mese.

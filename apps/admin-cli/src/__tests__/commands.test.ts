@@ -426,11 +426,13 @@ describe('agent status', () => {
       await setLimit(store, 'run', 15)
       await setLimit(store, 'job', 40)
       await setLimit(store, 'day', 60)
-      const scope = { runId: 'r1', jobId: 'j1', model: 'm' }
+      await store.setProviderCap('anthropic', 90)
+      const scope = { runId: 'r1', jobId: 'j1', model: 'm', provider: 'anthropic' }
       await budget.record({ ...scope, inputTokens: 13, outputTokens: 0 })
       await budget.record({ ...scope, runId: 'r2', inputTokens: 7, outputTokens: 0 })
       await budget.record({ ...scope, runId: 'r3', jobId: 'j2', inputTokens: 9, outputTokens: 0 })
       await budget.check({ ...scope, promptTokens: 3, maxOutputTokens: 0 })
+      await budget.record({ ...scope, provider: 'openai', inputTokens: 0, outputTokens: 0 })
       db.close()
     }
     const before = readFileSync(path)
@@ -442,6 +444,8 @@ describe('agent status', () => {
     expect(today.output).toMatch(/run.*r1.*\b13\b.*\b15\b/)
     expect(today.output).toMatch(/job.*j1.*\b20\b.*\b40\b/)
     expect(today.output).toMatch(/day.*2026-03-10.*\b29\b.*\b60\b/)
+    expect(today.output).toContain('month 2026-03 anthropic: 29 / 90')
+    expect(today.output).toContain('month 2026-03 openai: 0 / unlimited')
     expect(today.output).toMatch(/micro-dollars|µUSD/i)
     expect(today.output).toContain('run budget limit would be exceeded')
     expect(tomorrow.code).toBe(0)

@@ -35,6 +35,7 @@ export {
   legacyProviderSettings,
   providerSettingsItemSchema,
   threadSettingsPatchSchema,
+  providerIds,
   type Effort,
   type ModelEntry,
   type ProviderId,

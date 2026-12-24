@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Exécutez chaque job dans une session cloud gérée par Anthropic, sans infrastructure de sandbox de votre côté.'
-sourceRevision: 5d22ae76c960
+sourceRevision: 159900e3a8be
 ---
 
 Avec `SANDBOX_PROVIDER=managed-agents`, chaque job est une session Claude Managed Agents (bêta, header `managed-agents-2026-04-01`) dans un environnement cloud Anthropic, avec le dépôt monté à un commit fixe. Le **service lui-même tourne toujours sur votre hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui, et vous n’avez pas besoin de Docker.
@@ -58,7 +58,7 @@ Pour `pnpm deploy`, le preflight attend aussi que le fichier à `CREDENTIAL_PROX
 
 ## Limites
 
-- **Pas de contrôle de la dépense.** La boucle de modèle tourne hors du service, donc les [budgets](/docs/operations/budgets) ne peuvent pas la mesurer. Toute limite de run, de job ou de jour bloque chaque run Managed Agents. Sans limites, la dépense distante n’est pas mesurée.
+- **Pas de contrôle de la dépense.** La boucle de modèle tourne hors du service, donc les [budgets](/docs/operations/budgets) ne peuvent pas la mesurer. Toute limite de run, de job ou de jour, ou un plafond mensuel sur `anthropic`, bloque chaque run Managed Agents. Sans limites, la dépense distante n’est pas mesurée.
 - Claude uniquement : pas de multi-modèle.
 - Le sandbox et ses règles réseau sont ceux d’Anthropic, pas les vôtres ; le service n’envoie aucune clé API dans la session.
 - API bêta : le header est figé, attendez-vous à des changements.
