@@ -3,6 +3,7 @@ import {
   GitHubAppCloneSource,
   GitHubAppTokenProvider,
   parseRepoName,
+  RestGitHubReadApi,
   type GitHubTokenSource,
   type InstallationTokenProvider,
   type InstallationTokenUse,
@@ -81,6 +82,15 @@ export function readTokenFor(
   if (!github.app) return github.token
   const provider = tokens ?? new GitHubAppTokenProvider(github.app)
   return repo => provider.token(repo, 'read')
+}
+
+export function remoteHeadFor(config: AppConfig, tokens: InstallationTokenProvider) {
+  const token = readTokenFor(config, tokens)
+  const github = new RestGitHubReadApi(token ? { token } : {})
+  return async (repo: string) => {
+    const head = await github.getRemoteHead(parseRepoName(repo))
+    return head.ok ? head.value : undefined
+  }
 }
 
 export function cloneUrlFor(config: AppConfig, tokens: InstallationTokenProvider) {

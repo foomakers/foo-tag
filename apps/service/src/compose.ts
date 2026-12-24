@@ -81,6 +81,7 @@ import {
   githubAccessNotice,
   githubTokensFor,
   issueWriteTokenFor,
+  remoteHeadFor,
 } from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
@@ -495,23 +496,28 @@ function publishSkillVia(
 
 type Checkout = () => ReturnType<typeof checkoutSkills>
 
-/** One lazy checkout per bound repository. */
+/** One lazy checkout per bound repository, read again when `remoteHead` reports another commit. */
 function checkoutsFor(
   { channels }: AppConfig,
   read: (repo: string) => ReturnType<typeof checkoutSkills>,
+  remoteHead?: (repo: string) => Promise<string | undefined>,
 ): Map<string, Checkout> {
   const checkouts = new Map<string, Checkout>()
   for (const { repo } of channels) {
     if (repo === undefined || checkouts.has(repo)) continue
-    let checkout: ReturnType<typeof checkoutSkills> | undefined
-    checkouts.set(
-      repo,
-      () =>
-        (checkout ??= read(repo).catch(error => {
-          checkout = undefined
-          throw error
-        })),
-    )
+    let snapshot: Awaited<ReturnType<Checkout>> | undefined
+    let pending: ReturnType<Checkout> | undefined
+    checkouts.set(repo, async () => {
+      if (snapshot && !pending) {
+        const head = await remoteHead?.(repo)
+        // An unreadable head keeps the last snapshot.
+        if (!head || head === snapshot.commit) return snapshot
+      }
+      pending ??= read(repo)
+        .then(fresh => (snapshot = fresh))
+        .finally(() => (pending = undefined))
+      return pending
+    })
   }
   return checkouts
 }
@@ -579,6 +585,7 @@ function wireJobControl(
       (appTokens
         ? repo => repositorySnapshot(cloneUrl, repo)
         : repo => checkoutSkills(repo, nodeGitRunner)),
+    appTokens && remoteHeadFor(config, appTokens),
   )
   const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.() ?? null, o)
   const execution = new InMemoryRunCapabilityStore()
