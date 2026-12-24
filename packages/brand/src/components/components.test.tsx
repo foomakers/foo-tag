@@ -194,6 +194,7 @@ describe('Badge', () => {
   it.each([
     [undefined, 'border-tag-border'],
     ['primary', 'bg-tag-primary'],
+    ['secondary', 'text-tag-secondary'],
   ] as const)('%s variant', (variant, cls) => {
     render(<Badge variant={variant}>Admin</Badge>)
     expect(screen.getByText('Admin').className).toContain(cls)
