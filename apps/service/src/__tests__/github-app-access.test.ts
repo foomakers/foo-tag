@@ -31,7 +31,7 @@ const repo = { owner: 'org', name: 'project' }
 const threadTs = '1700000000.000100'
 const binding = { repo: 'org/project', allowlist: ['U_HUMAN'], admins: [] }
 const channels = {
-  slack: { ...binding, channelId: 'C_LEARNN_TAG' },
+  slack: { ...binding, channelId: 'C_FOO_TAG' },
   telegram: {
     ...binding,
     channelId: '-123',
