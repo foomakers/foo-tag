@@ -1,7 +1,7 @@
 ---
 title: 'Setup da zero'
 description: 'Checklist end to end per far girare FooTag su un host, con Docker o Claude Managed Agents.'
-sourceRevision: fe89249ceee8
+sourceRevision: 83a9fdfcb737
 ---
 
 Questa pagina configura la **modalità host** con Slack. Per Telegram, DynamoDB o lo stack serverless su AWS Lambda vedi [Infrastruttura](/docs/operations/infrastructure) e il [riferimento configurazione](/docs/operations/configuration). Il servizio è un processo Node che gira **sul tuo host**. Non esiste un Dockerfile né un'immagine del servizio. Docker serve solo al provider `docker-pi`, per i container sandbox dei singoli job. Tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -138,5 +138,29 @@ Nel canale collegato, da admin:
 1. `@FooTag skills`: elenca le skill del repository. Compare una reazione entro pochi secondi, poi la risposta nel thread.
 2. `@FooTag run <skill>: <richiesta>`: apre un job, avvia la sandbox e pubblica l'avanzamento nel thread.
 3. Fai menzionare il bot da chi non è in allowlist: deve essere rifiutato senza creare un job.
+
+## 11. Console web e accesso con Google (solo stack serverless)
+
+La console web fa parte dello [stack serverless](/docs/operations/infrastructure); la modalità host non ce l'ha. I membri dell'azienda accedono con Google. Oggi offre l'accesso e una dashboard vuota. AWS reale e un accesso Google dal vivo **non sono verificati**.
+
+1. Esegui il deploy di `FooTag-serverless` e leggi l'output `ConsoleUrl`.
+2. In Google Cloud imposta la schermata di consenso OAuth su **Interno** e crea un ID client OAuth di tipo **Applicazione web**.
+3. Aggiungi un solo URI di reindirizzamento autorizzato: `<ConsoleUrl>/api/auth/callback`.
+4. Aggiungi le [chiavi `CONSOLE_*`](/docs/operations/configuration) al parametro SSM `/foo-tag/serverless/env`. Finché mancano, nessuno può accedere.
+5. Apri `ConsoleUrl` e scegli **Continua con Google**.
+
+![Pagina di accesso della console con il logo FooTag e un solo pulsante, “Continua con Google”](/images/console/sign-in.png)
+
+Entrano solo gli account verificati del dominio aziendale. Ogni altro account è rifiutato e può riprovare con uno diverso:
+
+![Pagina “Accesso rifiutato” della console: l’account è fuori dal dominio aziendale; pulsante “Usa un altro account”](/images/console/access-refused.png)
+
+Dopo l'accesso la console mostra la navigazione, il nome della persona, il cambio tema ed **Esci**:
+
+![Struttura della console con la voce Dashboard nella barra laterale, l’utente fittizio Ada Rossi e il pulsante “Esci”](/images/console/shell.png)
+
+**Esci** chiude la sessione su questo dispositivo, non quella di Google. Altrimenti una sessione dura 8 ore. Senza una sessione valida una pagina apre l'accesso e poi torna al link richiesto, mentre l'API risponde 401. Se un accesso non riesce, riprovare è sicuro. Rimuovere la console dallo stack non tocca la chat.
+
+![Pagina di accesso della console dopo l’uscita, con l’avviso “Sei uscito dalla console.”](/images/console/signed-out.png)
 
 Poi: [Riferimento configurazione](/docs/operations/configuration), [Budget del modello](/docs/operations/budgets), [Deploy e ripristino](/docs/operations/deploy).

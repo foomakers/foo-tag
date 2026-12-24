@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: fe89249ceee8
+sourceRevision: 83a9fdfcb737
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -138,5 +138,29 @@ Im angebundenen Kanal, als Admin:
 1. `@FooTag skills`: listet die Skills des Repositorys auf. Innerhalb weniger Sekunden erscheint eine Reaktion, dann eine Antwort im Thread.
 2. `@FooTag run <skill>: <anfrage>`: öffnet einen Job, startet die Sandbox und postet den Fortschritt im Thread.
 3. Bitte jemanden außerhalb der Allowlist, den Bot zu erwähnen: Er muss abgelehnt werden, ohne dass ein Job angelegt wird.
+
+## 11. Webkonsole und Google-Anmeldung (nur Serverless-Stack)
+
+Die Webkonsole gehört zum [Serverless-Stack](/docs/operations/infrastructure); im Host-Modus gibt es sie nicht. Mitglieder des Unternehmens melden sich mit Google an. Derzeit bietet sie die Anmeldung und ein leeres Dashboard. Echtes AWS und eine echte Google-Anmeldung sind **nicht verifiziert**.
+
+1. Stelle `FooTag-serverless` bereit und lies die Ausgabe `ConsoleUrl`.
+2. Setze in Google Cloud den OAuth-Zustimmungsbildschirm auf **Intern** und erstelle eine OAuth-Client-ID vom Typ **Webanwendung**.
+3. Füge genau einen autorisierten Weiterleitungs-URI hinzu: `<ConsoleUrl>/api/auth/callback`.
+4. Füge die [`CONSOLE_*`-Schlüssel](/docs/operations/configuration) zum SSM-Parameter `/foo-tag/serverless/env` hinzu. Solange sie fehlen, kann sich niemand anmelden.
+5. Öffne `ConsoleUrl` und wähle **Continua con Google** (die Konsole ist auf Italienisch).
+
+![Anmeldeseite der Konsole mit dem FooTag-Logo und einer einzigen Schaltfläche, „Continua con Google“](/images/console/sign-in.png)
+
+Nur verifizierte Konten der Unternehmensdomain kommen hinein. Jedes andere Konto wird abgelehnt und kann es mit einem anderen erneut versuchen:
+
+![Konsolenseite „Accesso rifiutato“: Das Konto gehört nicht zur Unternehmensdomain; Schaltfläche „Usa un altro account“](/images/console/access-refused.png)
+
+Nach der Anmeldung zeigt die Konsole die Navigation, den Namen der Person, den Themenwechsel und **Esci** (abmelden):
+
+![Grundgerüst der Konsole mit dem Eintrag Dashboard in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
+
+**Esci** beendet die Sitzung auf diesem Gerät, nicht die Google-Sitzung. Andernfalls dauert eine Sitzung 8 Stunden. Ohne gültige Sitzung öffnet eine Seite die Anmeldung und kehrt danach zum angeforderten Link zurück, während die API mit 401 antwortet. Schlägt eine Anmeldung fehl, ist ein neuer Versuch unbedenklich. Das Entfernen der Konsole aus dem Stack berührt den Chat nicht.
+
+![Anmeldeseite der Konsole nach dem Abmelden mit dem Hinweis „Sei uscito dalla console.“](/images/console/signed-out.png)
 
 Weiter: [Konfigurationsreferenz](/docs/operations/configuration), [Modellbudgets](/docs/operations/budgets), [Deployment und Wiederherstellung](/docs/operations/deploy).

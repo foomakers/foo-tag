@@ -1,7 +1,7 @@
 ---
 title: 'Infrastructure'
 description: 'L’application CDK dans apps/infra : deux piles hôte et une pile serverless sur Lambda.'
-sourceRevision: 1ef84ef70e06
+sourceRevision: 0159d1aae780
 ---
 
 `apps/infra` est une application AWS CDK avec deux modes de déploiement. Seuls la synthèse CDK et un émulateur local ont été éprouvés ; rien de ce qui suit n’a été déployé sur un vrai compte AWS, et chaque étape de ce type est marquée **non vérifiée**.
@@ -78,6 +78,7 @@ Pour le supprimer : `pnpm exec cdk destroy FooTag-docker-pi`.
 - L’entrée vérifie d’abord la signature Slack, puis met l’événement en file. Le worker exécute le cœur pour une conversation à la fois, jusqu’à 15 minutes, et, si une exécution managed-agents dépasse une invocation, enregistre un checkpoint dans DynamoDB et la poursuit via la file, jusqu’à `maxRunMinutes` (60 par défaut, `-c maxRunMinutes=<n>`) ; au-delà, elle l’interrompt (ADR-013).
 - La configuration est un unique SecureString SSM, `/foo-tag/serverless/env` : un objet JSON de chaînes avec les clés Slack, modèle et GitHub. Il est lu au démarrage à froid et n’entre jamais dans le modèle.
 - Lambda ne peut pas exécuter une skill elle-même. Pour les canaux `docker-pi`, le worker met une requête en file et démarre l’instance runner arrêtée, qui exécute un conteneur par job (quatre au plus en même temps) puis s’éteint après `idleStopMinutes` d’inactivité (5 par défaut).
+- La console web est un site statique dans un bucket S3 privé derrière CloudFront ; `/api/*` va à une troisième Lambda qui vérifie la connexion Google et la session. Son adresse est la sortie `ConsoleUrl`. Configuration : [guide d’installation](/docs/getting-started/setup) (ADR-014).
 
 | Clé de contexte | Default | Signification |
 | --- | --- | --- |
@@ -98,6 +99,6 @@ Le démarrage à froid du runner (démarrage de l’instance plus démarrage du 
 
 - Mode hôte : au démarrage, l’hôte clone le dépôt, compile le service et exécute `foo-tag.service`. Docker et systemd ne tournent pas dans l’émulateur.
 - Aucun des deux bootstraps n’a été vérifié sur une vraie instance EC2.
-- Aucun bucket S3, sauvegarde ni alerte de budget n’est créé. L’émulateur n’exerce ni Docker ni le runner.
+- Aucune sauvegarde ni alerte de budget n’est créée ; le seul bucket S3 contient le site de la console web. L’émulateur n’exerce ni Docker ni le runner.
 
 L’infrastructure propre à une entreprise va dans un dépôt séparé.

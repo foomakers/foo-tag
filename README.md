@@ -101,6 +101,7 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 | ---- | ---------------- |
 | `apps/service` | Composition root, host daemon, Lambda handlers, docker-pi runner |
 | `apps/infra` | AWS CDK app: host stacks and the serverless stack |
+| `apps/console` | Web console (Vite, React): static site served by the serverless stack, Google sign-in |
 | `apps/admin-cli` | Operator CLI (`agent init`, `status`, `budget`, `doctor`, `allowlist`, `admin`, `restore`) |
 | `packages/*` | One package per bounded context (`collaboration`, `session`, `execution`, `integrity`, `connectors`, `shared`), channel adapters (`slack`, `telegram`) and storage adapters (`storage-sqlite`, `storage-dynamodb`) |
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |

@@ -76,6 +76,7 @@ Remove it with `pnpm exec cdk destroy FooTag-docker-pi`.
 - The ingress verifies the Slack signature before anything else, then queues the event. The worker runs the core for one conversation at a time, up to 15 minutes, and, when a managed-agents run outlasts one invocation, saves a checkpoint in DynamoDB and continues it through the queue, up to `maxRunMinutes` (default 60, `-c maxRunMinutes=<n>`); past that it interrupts the run (ADR-013).
 - Configuration is one SSM SecureString, `/foo-tag/serverless/env`: a JSON object of strings with the Slack, model and GitHub keys. It is read at cold start and never enters the template.
 - Lambda cannot run a skill itself. For `docker-pi` channels the worker queues a request and starts the stopped runner instance, which runs one container per job (at most four at once), then powers itself off after `idleStopMinutes` idle (default 5).
+- The web console is a static site on a private S3 bucket behind CloudFront; `/api/*` goes to a third Lambda that checks the Google sign-in and the session. Its address is the `ConsoleUrl` output. Setup: [Setup from scratch](/docs/getting-started/setup) (ADR-014).
 
 | Context key | Default | Meaning |
 | --- | --- | --- |
@@ -96,6 +97,6 @@ The runner's cold start (instance start plus service boot) may exceed the 60 s j
 
 - Host mode: at boot the host clones the repository, builds the service and runs it as `foo-tag.service`. Docker and systemd do not run in the emulator.
 - Neither bootstrap has been verified on a real EC2 instance.
-- No S3 bucket, backup or budget alert is created. Docker and the runner are not exercised by the emulator.
+- No backup or budget alert is created; the only S3 bucket holds the web console site. Docker and the runner are not exercised by the emulator.
 
 Infrastructure specific to one company belongs in a separate repository.

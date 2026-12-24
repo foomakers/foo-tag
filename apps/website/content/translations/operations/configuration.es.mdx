@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: cf4edd00b2ed
+sourceRevision: 2b028feddc72
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -87,6 +87,20 @@ Telegram se ejecuta junto a Slack o en su lugar; una configuración solo con Tel
 | `TELEGRAM_BOT_TOKEN` | para activar Telegram | Token de @BotFather. Se oculta en los logs. |
 | `TELEGRAM_BOT_USER_ID` | para activar Telegram | Id numérico del bot: la parte del token antes de los dos puntos. |
 | `TELEGRAM_BOT_NAME` | para activar Telegram | Nombre de usuario del bot sin `@`. |
+
+## Consola web
+
+Solo stack serverless: pon estas claves en el parámetro SSM `/foo-tag/serverless/env`. Pasos de configuración: [guía de instalación](/docs/getting-started/setup).
+
+| Clave | Obligatoria | Significado |
+| --- | --- | --- |
+| `CONSOLE_GOOGLE_CLIENT_ID` | para la consola | ID del cliente OAuth de Google (tipo Aplicación web). |
+| `CONSOLE_GOOGLE_CLIENT_SECRET` | para la consola | Su secreto de cliente. Nunca se escribe en los logs. |
+| `CONSOLE_COMPANY_DOMAIN` | para la consola | Dominio de Google Workspace de la empresa, por ejemplo `example.com`. Las cuentas de otros dominios se rechazan. |
+| `CONSOLE_URL` | para la consola | Salida `ConsoleUrl` del stack: `https`, sin ruta ni barra final. |
+| `CONSOLE_SESSION_HOURS` | no | Duración de la sesión en horas enteras (por defecto 8). |
+
+Si una de las cuatro claves obligatorias falta o no es válida, la consola rechaza el inicio de sesión y el chat sigue funcionando. La consola también carga el resto del parámetro, así que una clave de chat no válida detiene también la consola. Los valores ya cargados siguen en uso hasta que se reinicia la Lambda de la consola.
 
 ## Backend de almacenamiento
 

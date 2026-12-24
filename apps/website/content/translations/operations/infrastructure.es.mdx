@@ -1,7 +1,7 @@
 ---
 title: 'Infraestructura'
 description: 'La app CDK en apps/infra: dos stacks de host y un stack serverless en Lambda.'
-sourceRevision: 1ef84ef70e06
+sourceRevision: 0159d1aae780
 ---
 
 `apps/infra` es una app AWS CDK con dos modos de despliegue. Solo se probaron la síntesis de CDK y un emulador local; nada de lo siguiente se desplegó en una cuenta de AWS real, y cada paso de ese tipo se marca como **no verificado**.
@@ -78,6 +78,7 @@ Elimínalo con `pnpm exec cdk destroy FooTag-docker-pi`.
 - La entrada verifica la firma de Slack antes que nada y luego encola el evento. El worker ejecuta el núcleo para una conversación a la vez, hasta 15 minutos, y, si una ejecución managed-agents supera una invocación, guarda un checkpoint en DynamoDB y la continúa por la cola, hasta `maxRunMinutes` (por defecto 60, `-c maxRunMinutes=<n>`); pasado ese límite la interrumpe (ADR-013).
 - La configuración es un único SecureString de SSM, `/foo-tag/serverless/env`: un objeto JSON de cadenas con las claves de Slack, del modelo y de GitHub. Se lee en el arranque en frío y nunca entra en la plantilla.
 - Lambda no puede ejecutar una skill por sí misma. Para los canales `docker-pi`, el worker encola una solicitud e inicia la instancia runner detenida, que ejecuta un contenedor por job (como máximo cuatro a la vez) y se apaga tras `idleStopMinutes` de inactividad (por defecto 5).
+- La consola web es un sitio estático en un bucket S3 privado detrás de CloudFront; `/api/*` va a una tercera Lambda que comprueba el inicio de sesión con Google y la sesión. Su dirección es la salida `ConsoleUrl`. Configuración: [guía de instalación](/docs/getting-started/setup) (ADR-014).
 
 | Clave de contexto | Default | Significado |
 | --- | --- | --- |
@@ -98,6 +99,6 @@ El arranque en frío del runner (inicio de la instancia más arranque del servic
 
 - Modo host: al arrancar, el host clona el repositorio, compila el servicio y ejecuta `foo-tag.service`. Docker y systemd no funcionan en el emulador.
 - Ninguno de los dos bootstraps se ha verificado en una instancia EC2 real.
-- No se crea ningún bucket S3, backup ni alerta de presupuesto. El emulador no ejercita Docker ni el runner.
+- No se crea ningún backup ni alerta de presupuesto; el único bucket S3 contiene el sitio de la consola web. El emulador no ejercita Docker ni el runner.
 
 La infraestructura propia de una empresa va en un repositorio aparte.
