@@ -1166,14 +1166,15 @@ export class SqlitePublishLedger implements PublishLedger {
 
 const THREAD_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS thread_settings (
   team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
-  model TEXT, effort TEXT, connectors TEXT,
+  model TEXT, effort TEXT, connectors TEXT, repo TEXT, repo_locked INTEGER,
   PRIMARY KEY (team_id, channel_id, thread_ts))`
 
 function runThreadSettingsMigration(db: Db): void {
   db.exec(THREAD_SETTINGS_SCHEMA)
   const cols = db.prepare('PRAGMA table_info(thread_settings)').all() as { name: string }[]
-  if (!cols.some(c => c.name === 'connectors'))
-    db.exec('ALTER TABLE thread_settings ADD COLUMN connectors TEXT')
+  for (const added of ['connectors TEXT', 'repo TEXT', 'repo_locked INTEGER'])
+    if (!cols.some(c => added.startsWith(`${c.name} `)))
+      db.exec(`ALTER TABLE thread_settings ADD COLUMN ${added}`)
 }
 
 class SqliteThreadSettings implements ThreadSettingsStore {
@@ -1182,7 +1183,7 @@ class SqliteThreadSettings implements ThreadSettingsStore {
   async getThreadSettings(t: ThreadKey): Promise<ThreadSettings> {
     const row = this.db
       .prepare(
-        'SELECT model, effort, connectors FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
+        'SELECT model, effort, connectors, repo, repo_locked FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
       )
       .get(t.teamId, t.channelId, t.threadTs) as
       | {
@@ -1190,41 +1191,58 @@ class SqliteThreadSettings implements ThreadSettingsStore {
           effort: ThreadSettings['effort'] | null
           /** JSON array. */
           connectors: string | null
+          repo: string | null
+          repo_locked: number | null
         }
       | undefined
+    if (!row) return {}
     return {
-      ...(row?.model != null && { model: row.model }),
-      ...(row?.effort != null && { effort: row.effort }),
-      ...(row?.connectors != null && { connectors: JSON.parse(row.connectors) as string[] }),
+      ...(row.model !== null && { model: row.model }),
+      ...(row.effort && { effort: row.effort }),
+      ...(row.connectors !== null && { connectors: JSON.parse(row.connectors) as string[] }),
+      ...(row.repo !== null && { repo: row.repo }),
+      ...(row.repo_locked && { repoLocked: true as const }),
     }
   }
 
   async setThreadSettings(
     t: ThreadKey,
     patch: Parameters<ThreadSettingsStore['setThreadSettings']>[1],
-  ): Promise<void> {
+  ): Promise<boolean> {
     threadSettingsPatchSchema.parse(patch)
     const key = [t.teamId, t.channelId, t.threadTs]
     const row = { ...patch, connectors: patch.connectors && JSON.stringify(patch.connectors) }
-    this.db.transaction(() => {
+    const thread = 'WHERE team_id = ? AND channel_id = ? AND thread_ts = ?'
+    return this.db.transaction(() => {
+      const locked = `SELECT 1 FROM thread_settings ${thread} AND repo_locked = 1`
+      if ('repo' in patch && this.db.prepare(locked).get(...key)) return false
       this.db
         .prepare(
           'INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts) VALUES (?, ?, ?)',
         )
         .run(...key)
-      for (const f of ['model', 'effort', 'connectors'] as const)
+      for (const f of ['model', 'effort', 'connectors', 'repo'] as const)
         if (f in patch)
           this.db
-            .prepare(
-              `UPDATE thread_settings SET ${f} = ? WHERE team_id = ? AND channel_id = ? AND thread_ts = ?`,
-            )
+            .prepare(`UPDATE thread_settings SET ${f} = ? ${thread}`)
             .run(row[f] ?? null, ...key)
       this.db
         .prepare(
-          'DELETE FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND model IS NULL AND effort IS NULL AND connectors IS NULL',
+          `DELETE FROM thread_settings ${thread} AND model IS NULL AND effort IS NULL AND connectors IS NULL AND repo IS NULL`,
         )
         .run(...key)
+      return true
     })()
+  }
+
+  async lockRepository(t: ThreadKey, repo: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO thread_settings (team_id, channel_id, thread_ts, repo, repo_locked) VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(team_id, channel_id, thread_ts) DO UPDATE SET repo = excluded.repo, repo_locked = 1
+         WHERE repo_locked IS NULL`,
+      )
+      .run(t.teamId, t.channelId, t.threadTs, repo)
   }
 }
 

@@ -177,6 +177,8 @@ export {
   raiseTrackerQuestion,
   openTrackerQuestion,
   trackerAnswer,
+  isTrackerQuestion,
+  trackerRepository,
   TRACKER_ACTION,
   type TrackerAnswer,
 } from './tracker-question.js'

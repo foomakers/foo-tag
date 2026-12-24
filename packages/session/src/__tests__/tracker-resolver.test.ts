@@ -3,16 +3,17 @@ import type { DeclaredTracker } from '@learnn/connectors'
 import type { TrackerId } from '@learnn/shared'
 import { resolveTracker, rememberTracker, routeRefinement } from '../tracker-resolver.js'
 
-const ctx = { teamId: 'T', channelId: 'C', repoRoot: '/r' }
+const ctx = { teamId: 'T', channelId: 'C', repo: 'org/web', repoRoot: '/r' }
 function deps(declared: DeclaredTracker, memory?: TrackerId) {
-  const mem = new Map<string, TrackerId>(memory ? [['T/C', memory]] : [])
+  const mem = new Map<string, TrackerId>(memory ? [['T/C/org/web', memory]] : [])
   let asked = 0
   return {
     d: {
       readDeclared: () => declared,
       remembered: {
-        get: (t: string, c: string) => mem.get(`${t}/${c}`),
-        set: (t: string, c: string, v: TrackerId) => void mem.set(`${t}/${c}`, v),
+        get: async (t: string, c: string, r: string) => mem.get(`${t}/${c}/${r}`),
+        set: async (t: string, c: string, r: string, v: TrackerId) =>
+          void mem.set(`${t}/${c}/${r}`, v),
       },
       ask: () => void asked++,
     },
@@ -42,6 +43,11 @@ describe('resolveTracker', () => {
     await resolveTracker(x.d, ctx)
     await rememberTracker(x.d, ctx, 'linear')
     expect(await resolveTracker(x.d, ctx)).toEqual({ kind: 'remembered', tracker: 'linear' })
+    expect(x.asked()).toBe(1)
+  })
+  it('an answer given for another repository of the channel is not reused', async () => {
+    const x = deps('none', 'github')
+    expect(await resolveTracker(x.d, { ...ctx, repo: 'org/api' })).toEqual({ kind: 'ask' })
     expect(x.asked()).toBe(1)
   })
   it('unreadable falls through to the question, never a guess', async () => {

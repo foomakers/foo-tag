@@ -4,20 +4,23 @@ import type { TrackerId, TrackerResolution } from '@learnn/shared'
 export interface TrackerContext {
   teamId: string
   channelId: string
+  repo: string
   repoRoot: string
 }
 
 export interface TrackerResolverDeps {
   readDeclared(repoRoot: string): DeclaredTracker
   remembered: {
-    get(teamId: string, channelId: string): Promise<TrackerId | undefined>
-    set(teamId: string, channelId: string, tracker: TrackerId): Promise<void>
+    get(teamId: string, channelId: string, repo: string): Promise<TrackerId | undefined>
+    set(teamId: string, channelId: string, repo: string, tracker: TrackerId): Promise<void>
   }
-  /** Raises the thread question; the write is held until it is answered. */
+  /** The tracker the operator configured for this repository. */
+  configured?: TrackerId | undefined
+  /** Raises the thread question; the operation is held until it is answered. */
   ask(ctx: TrackerContext): void
 }
 
-/** Precedence: repository declaration → channel's remembered answer → ask in the thread. */
+/** Precedence: declaration → operator configuration → this repository's remembered answer → ask in the thread. */
 export async function resolveTracker(
   deps: TrackerResolverDeps,
   ctx: TrackerContext,
@@ -25,20 +28,21 @@ export async function resolveTracker(
   const declared = deps.readDeclared(ctx.repoRoot)
   if (declared !== 'none' && declared !== 'unreadable')
     return { kind: 'declared', tracker: declared }
-  // An unreadable declaration is never guessed: the remembered answer or the question decides.
-  const remembered = await deps.remembered.get(ctx.teamId, ctx.channelId)
+  // An unreadable declaration is never guessed: configuration, memory or the question decides.
+  if (deps.configured) return { kind: 'configured', tracker: deps.configured }
+  const remembered = await deps.remembered.get(ctx.teamId, ctx.channelId, ctx.repo)
   if (remembered) return { kind: 'remembered', tracker: remembered }
   deps.ask(ctx)
   return { kind: 'ask' }
 }
 
-/** Persist a valid thread answer so later refinements in the channel skip the question. */
+/** Persist a valid thread answer so later operations on the repository skip the question. */
 export async function rememberTracker(
   deps: TrackerResolverDeps,
   ctx: TrackerContext,
   tracker: TrackerId,
 ) {
-  await deps.remembered.set(ctx.teamId, ctx.channelId, tracker)
+  await deps.remembered.set(ctx.teamId, ctx.channelId, ctx.repo, tracker)
 }
 
 export type RefinementRoute =

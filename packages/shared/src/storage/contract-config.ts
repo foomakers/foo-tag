@@ -42,6 +42,7 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeProviderSeed(factory)
   describeConnectorConfig(factory)
   describeChannelDefaults(factory)
+  describeChannelRepositories(factory)
   describeConnectorWrites(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
@@ -276,6 +277,40 @@ function describeChannelDefaults(factory: StorageFactory): void {
     ])('reject %s, writing nothing', async (_, extra) => {
       const config = await fresh(factory)
       await expect(config.putChannelDefaults({ ...full, ...extra } as never)).rejects.toThrow()
+      expect(await config.getChannelDefaults('C1')).toBeUndefined()
+    })
+  })
+}
+
+function describeChannelRepositories(factory: StorageFactory): void {
+  describe('config port channel repositories (#161)', () => {
+    it('keep the allowed repositories and the optional default, an empty list included', async () => {
+      const config = await fresh(factory)
+      const repos = { channelId: 'C1', repos: ['org/api', 'org/web'], defaultRepo: 'org/web' }
+      await config.putChannelDefaults(repos)
+      expect(await config.getChannelDefaults('C1')).toStrictEqual(repos)
+      await config.putChannelDefaults({ channelId: 'C1', repos: [] })
+      expect(await config.getChannelDefaults('C1')).toStrictEqual({ channelId: 'C1', repos: [] })
+    })
+
+    it('the config seed leaves the saved repositories, and a legacy `repo` binding reads back', async () => {
+      const config = await fresh(factory)
+      await config.putChannelDefaults({ channelId: 'C1', repos: ['org/web'] })
+      await seedFromConfig(config, { channels: [binding] } as never)
+      expect(await config.getChannelDefaults('C1')).toStrictEqual({
+        channelId: 'C1',
+        repos: ['org/web'],
+      })
+      expect((await config.getBinding('C1'))?.repo).toBe('org/repo')
+    })
+
+    it.each([
+      ['a default outside the allowed repositories', { repos: ['org/a'], defaultRepo: 'org/b' }],
+      ['a default without repositories', { defaultRepo: 'org/b' }],
+      ['a repository that is not owner/name', { repos: ['website'] }],
+    ])('reject %s, writing nothing', async (_, extra) => {
+      const config = await fresh(factory)
+      await expect(config.putChannelDefaults({ channelId: 'C1', ...extra })).rejects.toThrow()
       expect(await config.getChannelDefaults('C1')).toBeUndefined()
     })
   })

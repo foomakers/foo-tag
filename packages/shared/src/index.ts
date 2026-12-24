@@ -244,6 +244,7 @@ export {
   workspaceIdentitySchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
+  repositoryNameSchema,
   type ConfigStore,
   type WorkspaceIdentity,
   type ChannelBindingItem,

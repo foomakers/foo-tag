@@ -2,7 +2,14 @@ import { describe, it, expect } from 'vitest'
 import { trackerRouting } from '../tracker-route.js'
 import { openDb, SqliteQuestions, sqlitePorts } from '@learnn/storage-sqlite'
 
-const thread = { teamId: 'T', channelId: 'C', threadTs: '1.0', jobId: 'j', userId: 'U1' }
+const thread = {
+  teamId: 'T',
+  channelId: 'C',
+  threadTs: '1.0',
+  repo: 'org/web',
+  jobId: 'j',
+  userId: 'U1',
+}
 const KB = (tool: string) =>
   `## Project Management\n\n- ${tool} is adopted for project management.\n`
 
@@ -42,7 +49,7 @@ describe('trackerRouting', () => {
     expect(posts).toHaveLength(1)
   })
 
-  it('answer is remembered for the channel: next refinement writes with no question', async () => {
+  it('answer is remembered for the repository: next refinement writes with no question', async () => {
     const { trackers, posts, db } = setup()
     await trackers.route(thread, '')
     const questions = new SqliteQuestions(db)
@@ -53,6 +60,38 @@ describe('trackerRouting', () => {
       tracker: 'github',
     })
     expect(posts).toHaveLength(1)
+  })
+
+  it('another repository of the channel asks its own question, never reusing the answer (AC8)', async () => {
+    const { trackers, posts, db } = setup()
+    await trackers.route(thread, '')
+    const other: unknown[] = []
+    trackers.hold({ ...thread, repo: 'org/api' }, async r => void other.push(r))
+    const questions = new SqliteQuestions(db)
+    await questions.answer(1, { actorId: 'U1', option: 'linear', actionKey: 'k' }, [])
+    await trackers.answered((await questions.find(1))!)
+    expect(await trackers.route({ ...thread, repo: 'org/api' }, '')).toEqual({ kind: 'hold' })
+    expect(posts).toHaveLength(2)
+    expect(posts[1]).toMatchObject({ prompt: expect.stringContaining('org/api') })
+    expect(other).toEqual([])
+  })
+
+  it('two repositories of one channel follow their own declarations (AC8)', async () => {
+    const { trackers, posts } = setup()
+    expect(await trackers.route(thread, KB('Linear'))).toMatchObject({ tracker: 'linear' })
+    expect(await trackers.route({ ...thread, repo: 'org/api' }, KB('GitHub'))).toMatchObject({
+      tracker: 'github',
+    })
+    expect(posts).toEqual([])
+  })
+
+  it('the configured tracker serves an undeclared repository; a declaration wins over it', async () => {
+    const { trackers, posts } = setup()
+    expect(await trackers.route(thread, '', 'linear')).toMatchObject({ tracker: 'linear' })
+    expect(await trackers.route(thread, KB('GitHub'), 'linear')).toMatchObject({
+      tracker: 'github',
+    })
+    expect(posts).toEqual([])
   })
 
   it('failed post: question closed, retry asks again (F7)', async () => {

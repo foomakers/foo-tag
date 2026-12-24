@@ -539,7 +539,7 @@ function publishSkillVia(
   ) => {
     const thread = { teamId: ctx.teamId ?? '', channelId: ctx.channelId, threadTs: ctx.threadTs }
     // Only a refinement write needs a tracker; any other skill result publishes as is.
-    const t = { ...thread, jobId, userId: ctx.userId }
+    const t = { ...thread, repo: invocation.repo, jobId, userId: ctx.userId }
     const checked = await load().catch(() => undefined)
     const linearTeam = checked?.linearTeam
     const route =

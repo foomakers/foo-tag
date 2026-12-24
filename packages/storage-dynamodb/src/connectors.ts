@@ -177,14 +177,15 @@ class DynamoWorkQueue implements WorkQueue {
 class DynamoChannelTrackers implements ChannelTrackerStore {
   constructor(private readonly t: Table) {}
 
-  async get(teamId: string, channelId: string): Promise<TrackerId | undefined> {
-    const raw = (await this.t.get(P.channelTrackers, `${teamId}#${channelId}`))?.['tracker']
+  async get(teamId: string, channelId: string, repo: string): Promise<TrackerId | undefined> {
+    const item = await this.t.get(P.channelTrackers, `${teamId}#${channelId}#${repo}`)
+    const raw = item?.['tracker']
     const id = typeof raw === 'string' ? parseTrackerId(raw) : undefined
     return id && isTrackerId(id) ? id : undefined
   }
 
-  async set(teamId: string, channelId: string, tracker: TrackerId): Promise<void> {
-    await this.t.put({ pk: P.channelTrackers, sk: `${teamId}#${channelId}`, tracker })
+  async set(teamId: string, channelId: string, repo: string, tracker: TrackerId): Promise<void> {
+    await this.t.put({ pk: P.channelTrackers, sk: `${teamId}#${channelId}#${repo}`, tracker })
   }
 }
 
