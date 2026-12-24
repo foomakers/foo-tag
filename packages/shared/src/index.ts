@@ -38,6 +38,7 @@ export {
   type SandboxConfig,
 } from './sandbox-config.js'
 export {
+  allowedModels,
   efforts,
   legacyProviderSettings,
   providerSettingsItemSchema,

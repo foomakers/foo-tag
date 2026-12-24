@@ -70,3 +70,11 @@ export type Effort = NonNullable<ProviderSettings['defaultEffort']>
 export function legacyProviderSettings(anthropicModel: string): ProviderSettings {
   return { models: [{ id: anthropicModel, provider: 'anthropic' }], defaultModel: anthropicModel }
 }
+
+/** Ids of the listed models whose provider is on, in settings order. */
+export function allowedModels(
+  settings: ProviderSettings,
+  isOn: (p: ProviderId) => boolean,
+): string[] {
+  return settings.models.filter(m => isOn(m.provider)).map(m => m.id)
+}

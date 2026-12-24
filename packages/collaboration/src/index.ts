@@ -192,6 +192,7 @@ export {
   type Requester,
 } from './link-command.js'
 export { isTuneCommand, issueTuneLink } from './tune-command.js'
+export { applyTune, type ApplyTuneDeps } from './tune-apply.js'
 export {
   authorizeTune,
   readTune,

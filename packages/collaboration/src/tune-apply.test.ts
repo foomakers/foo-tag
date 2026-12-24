@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest'
+import { plainText, type LinkConfig, type ThreadSettings, type TuneValues } from '@learnn/shared'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import type { TuneScope } from './thread-settings.js'
+import { applyTune, type ApplyTuneDeps } from './tune-apply.js'
+import { issueTuneLink } from './tune-command.js'
+import type { TuneSave } from './tune.js'
+
+const config: LinkConfig = {
+  signingKey: 'k'.repeat(32),
+  consoleUrl: 'https://console.example',
+  ttlMs: 600_000,
+}
+const START = 1_000
+const who = { teamId: 'T1', userId: 'U1', channelId: 'C1', threadTs: '1.0' }
+const user = { teamId: 'T1', userId: 'U1' }
+const ada = { id: 'g-1', email: 'ada@example.com' }
+const none: TuneValues = { model: null, effort: null, connectors: null }
+
+async function setup(before: ThreadSettings = {}) {
+  const ports = openSqliteStorage().ports.collaboration
+  const { identityLinks, allowlist, threadSettings, publishLedger } = ports
+  await allowlist.add('C1', 'U1', 'allowlist')
+  await identityLinks.link({ user, generation: 0, account: ada })
+  await threadSettings.setThreadSettings(who, before)
+  const issue = { store: identityLinks, config, now: () => START }
+  const token = (await issueTuneLink(issue, who))?.split('#')[1] ?? ''
+  const scope: TuneScope = {
+    models: ['m-org', 'm-2', 'm-3'],
+    connectors: ['crm', 'linear'],
+    org: { model: 'm-org' },
+  }
+  const notes: { channelId: string; threadTs: string; text: string }[] = []
+  const deps: ApplyTuneDeps = {
+    links: identityLinks,
+    allowlist,
+    threads: threadSettings,
+    ledger: publishLedger,
+    config,
+    scopeOf: () => scope,
+    publish: async note => void notes.push({ ...note, text: plainText(note.text) }),
+  }
+  let id = 0
+  const saveOf = (values: Partial<TuneValues>, over: Partial<TuneSave> = {}): TuneSave => ({
+    id: `s-${++id}`,
+    token,
+    accountId: ada.id,
+    acceptedAt: START,
+    values: { ...none, ...values },
+    ...over,
+  })
+  const saved = () => threadSettings.getThreadSettings(who)
+  return { deps, scope, notes, saveOf, saved, allowlist, identityLinks, threadSettings }
+}
+
+describe('applyTune (AC3)', () => {
+  it('applies the values and notes in the thread who changed what, old to new', async () => {
+    const { deps, notes, saveOf, saved } = await setup({ effort: 'low' })
+    const values = { model: 'm-2', effort: 'high', connectors: ['crm'] } as const
+    expect(await applyTune(deps, saveOf({ ...values, connectors: ['crm'] }))).toBe('applied')
+    expect(await saved()).toEqual(values)
+    expect(notes).toEqual([
+      {
+        channelId: 'C1',
+        threadTs: '1.0',
+        text: [
+          '@U1 changed the settings of this thread:',
+          'Model: `m-org` (default) → `m-2`',
+          'Effort: `low` → `high`',
+          'Connectors: `crm`, `linear` (default) → `crm`',
+        ].join('\n'),
+      },
+    ])
+  })
+
+  it('names only the fields that changed; a default clears the override', async () => {
+    const { deps, notes, saveOf, saved } = await setup({ model: 'm-2', effort: 'low' })
+    expect(await applyTune(deps, saveOf({ model: 'm-2', connectors: [] }))).toBe('applied')
+    expect(await saved()).toEqual({ model: 'm-2', connectors: [] })
+    expect(notes[0]?.text.split('\n').slice(1)).toEqual([
+      'Effort: `low` → provider default (default)',
+      'Connectors: `crm`, `linear` (default) → none',
+    ])
+  })
+
+  it.each<[string, ThreadSettings, Partial<TuneValues>]>([
+    ['nothing was set', {}, {}],
+    [
+      'the same values',
+      { model: 'm-2', connectors: ['crm'] },
+      { model: 'm-2', connectors: ['crm'] },
+    ],
+    ['only a disabled Connector went', { connectors: ['crm', 'gone'] }, { connectors: ['crm'] }],
+  ])('posts no note when %s', async (_, before, values) => {
+    const { deps, notes, saveOf, saved } = await setup(before)
+    expect(await applyTune(deps, saveOf(values))).toBe('unchanged')
+    expect(notes).toEqual([])
+    expect(await saved()).toEqual(before)
+  })
+
+  it('applies and notes a redelivered save once, whatever was changed since', async () => {
+    const { deps, notes, saveOf, saved, threadSettings } = await setup()
+    const save = saveOf({ model: 'm-2' })
+    await applyTune(deps, save)
+    await threadSettings.setThreadSettings(who, { model: 'm-3' })
+    expect(await applyTune(deps, save)).toBe('unchanged')
+    expect(notes).toHaveLength(1)
+    expect(await saved()).toEqual({ model: 'm-3' })
+  })
+
+  it('keeps the last of two saves', async () => {
+    const { deps, notes, saveOf, saved } = await setup()
+    await applyTune(deps, saveOf({ model: 'm-2' }))
+    await applyTune(deps, saveOf({ model: 'm-3' }))
+    expect(await saved()).toEqual({ model: 'm-3' })
+    expect(notes).toHaveLength(2)
+  })
+})
+
+describe('applyTune refusals and failures (AC4)', () => {
+  type Started = Awaited<ReturnType<typeof setup>>
+  it.each<[string, (s: Started) => unknown, Partial<TuneSave>]>([
+    ['a member removed since', s => s.allowlist.remove('C1', 'U1', 'allowlist'), {}],
+    ['a user unlinked since', s => s.identityLinks.unlink(user, 0), {}],
+    ['a model withdrawn since', s => (s.scope.models = ['m-org']), {}],
+    ['a save after the expiry', () => {}, { acceptedAt: START + config.ttlMs }],
+    ['another account', () => {}, { accountId: 'g-2' }],
+    ['a tampered token', () => {}, { token: 'ftl1.a.b' }],
+  ])('%s changes and posts nothing', async (_, change, over) => {
+    const started = await setup({ effort: 'low' })
+    await change(started)
+    const { deps, notes, saveOf, saved } = started
+    expect(await applyTune(deps, saveOf({ model: 'm-2' }, over))).toBe('refused')
+    expect(notes).toEqual([])
+    expect(await saved()).toEqual({ effort: 'low' })
+  })
+
+  it('a store failure posts nothing and is retried by the queue', async () => {
+    const { deps, notes, saveOf, saved } = await setup()
+    const save = saveOf({ model: 'm-2' })
+    const setThreadSettings = () => Promise.reject(new Error('store down'))
+    const { getThreadSettings } = deps.threads
+    const down = {
+      getThreadSettings: getThreadSettings.bind(deps.threads),
+      setThreadSettings,
+    }
+    await expect(applyTune({ ...deps, threads: down }, save)).rejects.toThrow('store down')
+    expect(notes).toEqual([])
+    expect(await saved()).toEqual({})
+    expect(await applyTune(deps, save)).toBe('applied')
+  })
+
+  it('a note that cannot be posted leaves the previous settings, then a retry does both', async () => {
+    const { deps, notes, saveOf, saved } = await setup({ effort: 'low' })
+    const save = saveOf({ model: 'm-2' })
+    const publish = () => Promise.reject(new Error('chat down'))
+    await expect(applyTune({ ...deps, publish }, save)).rejects.toThrow('chat down')
+    expect(await saved()).toEqual({ effort: 'low' })
+    expect(await applyTune(deps, save)).toBe('applied')
+    expect(notes).toHaveLength(1)
+    expect(await saved()).toEqual({ model: 'm-2' })
+  })
+})

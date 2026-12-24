@@ -918,7 +918,9 @@ function inputRoute(
   // The channel allowlist already authorized the user; no input, triage or model call.
   if (settings) return { settings, requiresAuth: false }
   const thread = parseThreadCommand(prompt)
-  const inConsole: ConsoleCommand | null = isTuneCommand(prompt) ? 'tune' : parseAccountCommand(prompt)
+  const inConsole: ConsoleCommand | null = isTuneCommand(prompt)
+    ? 'tune'
+    : parseAccountCommand(prompt)
   if (inConsole) return { control: { kind: inConsole }, requiresAuth: false }
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)

@@ -8,7 +8,7 @@ import {
 
 export type SettingLevel = 'thread' | 'channel' | 'org'
 
-interface Resolved<T> {
+export interface Resolved<T> {
   value: T
   level: SettingLevel
 }

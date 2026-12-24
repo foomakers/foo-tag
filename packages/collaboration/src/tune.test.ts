@@ -43,7 +43,12 @@ async function setup({ linked = true, by = who } = {}) {
   const token = (await issueTuneLink(issue, by))?.split('#')[1] ?? ''
   const read = (t = token, accountId = ada.id) => readTune(deps, t, accountId)
   const save = (values: unknown, t = token, accountId = ada.id) =>
-    requestTune({ ...deps, handOff: async (save, thread) => void sent.push({ save, thread }) }, t, accountId, values)
+    requestTune(
+      { ...deps, handOff: async (save, thread) => void sent.push({ save, thread }) },
+      t,
+      accountId,
+      values,
+    )
   return { deps, issue, clock, sent, token, read, save, identityLinks, allowlist, threadSettings }
 }
 
