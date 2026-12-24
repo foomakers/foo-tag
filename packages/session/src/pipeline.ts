@@ -1424,7 +1424,9 @@ async function coordinateMention(
   const chatOnly = !isBoundChannel(deps.config, event.channelId)
   const sandbox = chatOnly ? undefined : deps.sandbox
   const coordinate = async () => {
-    const connectors = await enabledConnectors(deps, event.channelId)
+    const answerDeps = await withAnswerModel(deps, prompt)
+    if (typeof answerDeps === 'string') return answerDeps
+    const connectors = await enabledConnectors(answerDeps, event.channelId)
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -1435,8 +1437,6 @@ async function coordinateMention(
       eventTs: event.ts,
       connectors,
     }
-    const answerDeps = await withAnswerModel(deps, prompt)
-    if (typeof answerDeps === 'string') return answerDeps
     const history =
       chatOnly && prompt.trim() && !isDeterministicCommand(prompt)
         ? await conversationHistory(deps, conv)
@@ -1457,11 +1457,12 @@ async function coordinateMention(
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }
 
+/** None when the answer model's client cannot call tools, so triage does not count on them. */
 async function enabledConnectors(
-  { connectorTools }: MentionPipelineDeps,
+  { anthropic, connectorTools }: MentionPipelineDeps,
   channelId: string,
 ): Promise<readonly string[]> {
-  return connectorTools ? connectorTools.enabledFor(channelId) : []
+  return connectorTools && anthropic.toolReply ? connectorTools.enabledFor(channelId) : []
 }
 
 async function postAnswer(

@@ -26,6 +26,7 @@ The coordinator answered with one Anthropic model from the environment. Teams ne
 - Triage uses the organization default model without effort. Docker pi and Managed Agents keep `config.anthropic`.
 - Effort is `low`, `medium` or `high`, sent only to models that declare it. The output cap grows by a reasoning allowance, so the budget covers reasoning tokens.
 - Requests to OpenAI and OpenRouter send `store: false`, refuse redirects, stop after 120 seconds and are not retried.
+- Connector tools and memory proposals work with Anthropic models only. On another model the coordinator answers without them, and triage is not told about the channel's Connectors.
 - Provider errors carry the status and a redacted message. Keys never reach logs, stores or replies.
 
 ## Consequences

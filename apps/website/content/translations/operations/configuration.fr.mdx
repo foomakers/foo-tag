@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 1f2e4ed69b91
+sourceRevision: 6190c2c4e31a
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -88,7 +88,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restreint la liste de lecture ; une écriture reste refusée même si elle y figure. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison. Aucun preset n’a encore été vérifié avec son serveur réel.
+`allowTools` restreint la liste de lecture ; une écriture reste refusée même si elle y figure. Les outils des Connectors ne fonctionnent que si un modèle Anthropic répond dans le fil ; les autres modèles répondent sans eux. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison. Aucun preset n’a encore été vérifié avec son serveur réel.
 
 ![Relecture synthétique d’un fil : un membre demande les tickets ouverts et reçoit le résultat Linear accordé, puis demande une suppression et apprend que l’outil n’est pas disponible](/images/connectors/thread-replay.png)
 

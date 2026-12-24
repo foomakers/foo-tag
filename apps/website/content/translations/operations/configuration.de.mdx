@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 1f2e4ed69b91
+sourceRevision: 6190c2c4e31a
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -88,7 +88,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` schränkt die Leseliste ein; ein Schreibzugriff bleibt abgelehnt, auch wenn er dort steht. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
+`allowTools` schränkt die Leseliste ein; ein Schreibzugriff bleibt abgelehnt, auch wenn er dort steht. Connector-Tools funktionieren nur, wenn ein Anthropic-Modell im Thread antwortet; andere Modelle antworten ohne sie. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
 
 ![Synthetische Wiedergabe eines Threads: Ein Mitglied fragt nach offenen Issues und erhält das freigegebene Linear-Ergebnis, bittet dann um eine Löschung und erfährt, dass das Tool nicht verfügbar ist](/images/connectors/thread-replay.png)
 
