@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière FooTag.'
-sourceRevision: bb7710424cf7
+sourceRevision: 2c6b993863e3
 ---
 
 | ADR     | Décision                                                                                                                                                                              |
@@ -19,5 +19,6 @@ sourceRevision: bb7710424cf7
 | ADR-011 | **Transport serverless** : entrée Lambda Function URL, SQS FIFO (groupe = conversation, DLQ), Lambda worker sur DynamoDB ; secrets dans un paramètre SSM. |
 | ADR-012 | **Runner docker-pi** : une instance EC2 à la demande (arrêtée au repos) alimentée par une file SQS ; le worker se contente de mettre en file et de la démarrer. |
 | ADR-013 | **Exécutions sur plusieurs invocations** : une exécution managed-agents longue enregistre un checkpoint dans DynamoDB et continue via la file, plafonnée par `maxRunMinutes` ; custom tools à la place du tunnel sur Lambda. |
+| ADR-014 | **Console web et identité** : site statique et Lambda d’API sur une seule origine CloudFront ; connexion Google avec PKCE, domaine de l’entreprise vérifié côté serveur ; sessions révocables de 8 heures stockées sous forme de hash. |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.

@@ -18,5 +18,6 @@ description: Summary of the accepted ADRs behind FooTag.
 | ADR-011 | **Serverless transport**: Lambda Function URL ingress, SQS FIFO (group = conversation, DLQ), worker Lambda on DynamoDB; secrets in one SSM parameter. |
 | ADR-012 | **docker-pi runner**: one on-demand EC2 instance (stopped when idle) fed by an SQS queue; the worker only enqueues and starts it. |
 | ADR-013 | **Runs across invocations**: a long managed-agents run checkpoints in DynamoDB and continues through the queue, capped by `maxRunMinutes`; custom tools instead of a tunnel on Lambda. |
+| ADR-014 | **Web console and identity**: static site and API Lambda on one CloudFront origin; Google sign-in with PKCE, company domain checked server-side; revocable 8-hour sessions stored as hashes. |
 
 The website itself is a static export on Cloudflare Pages, recorded as a decision-log entry.

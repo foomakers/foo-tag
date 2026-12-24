@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Active (revisited 2026-12-23: a web console for settings is added, [ADR-014](../tech/adr/adr-014-web-console-and-identity.md); chat stays the only place for commands and work)
 
 ## Category
 

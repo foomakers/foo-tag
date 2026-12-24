@@ -10,7 +10,9 @@ This document defines the **validated user experience and interface design decis
 
 ## Interface
 
-- Slack is the only user interface; the thread is the session with the sandbox. No web UI in the POC; operators use the `agent` CLI.
+- Chat is where work happens: the thread is the session with the sandbox. Operators use the `agent` CLI.
+- The web console (`apps/console`) is for settings, never a second chat ([ADR-014](./adr/adr-014-web-console-and-identity.md)). Company members sign in with Google. Italian copy, no i18n, desktop layout.
+- The console uses only `packages/brand` tokens and components; a missing primitive is added there. Navigation follows the approved frames (`docs/mockups`) and shows only delivered pages.
 
 ## Commands
 
@@ -42,4 +44,4 @@ Channel admins use `agent allowlist add|remove` and `agent admin add|remove` wit
 
 ## Accessibility
 
-- WCAG 2.1 AA applies only if a web UI is introduced (v2).
+- WCAG 2.1 AA applies to the web console: contrast and axe checks run in the browser CI job, light and dark.
