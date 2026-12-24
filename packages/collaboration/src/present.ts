@@ -1,4 +1,4 @@
-import { untrusted } from '@learnn/shared'
+import { link, untrusted } from '@learnn/shared'
 
 /** In-thread presentation of a generated answer. */
 export function presentAnswer(text: string): string {
@@ -387,4 +387,94 @@ export function presentSetting(view: SettingView): string {
   const note = view.notSent ? ' The current model takes no effort, so it is not sent.' : ''
   const choices = action === 'show' ? ` Allowed: ${allowedList(allowed)}.` : ''
   return `${prefix}${field === 'model' ? 'Model' : 'Effort'}: ${current}.${note}${choices}`
+}
+
+/** The signed console link; single use. */
+export function presentLinkIssued(url: string, minutes: number): string {
+  return `Open ${link('this link', url)} to link your Google account. It works once, for ${minutes} minutes. Then confirm here in the thread.`
+}
+
+export function presentLinked(email: string): string {
+  return `You are already linked to ${untrusted(email)}.`
+}
+
+export function presentLinkDisabled(): string {
+  return 'Linking is not configured here. Ask an operator to set it up.'
+}
+
+/** The question in the thread: only the link's chat user may confirm. */
+export function presentLinkPrompt(email: string): string {
+  return `Link this chat user to the Google account ${untrusted(email)}? Confirm only if it is yours.`
+}
+
+export function presentLinkConfirmed(email: string): string {
+  return `Linked to ${untrusted(email)}.`
+}
+
+export function presentLinkCancelled(): string {
+  return 'Nothing was linked. Send `link` to start again.'
+}
+
+/** Expired or already used confirmation. */
+export function presentLinkExpired(): string {
+  return 'This link confirmation expired or was already used, so nothing was linked. Send `link` again.'
+}
+
+export function presentLinkAlreadyLinked(): string {
+  return 'Nothing was linked: this user or that Google account is already linked. Send `unlink` first, then `link` again.'
+}
+
+/** The chat user was unlinked since the link was issued. */
+export function presentLinkStale(): string {
+  return 'Nothing was linked: the link is out of date. Send `link` again.'
+}
+
+export function presentLinkFailed(): string {
+  return 'Nothing was linked: something went wrong. Send `link` again.'
+}
+
+/** Notice for a click by anyone but the link's chat user (≤ 200 characters; no mention of admins). */
+export function presentLinkRefused(): string {
+  return 'Only the chat user this link was issued for can answer this. Send `link` to link your own account.'
+}
+
+export function presentNotLinked(): string {
+  return 'Nothing to unlink: this user is not linked. Send `link` to link a Google account.'
+}
+
+/** The question in the thread: only the linked chat user may confirm. */
+export function presentUnlinkPrompt(email: string): string {
+  return `Unlink this chat user from the Google account ${untrusted(email)}?`
+}
+
+export function presentUnlinked(): string {
+  return 'Unlinked. Send `link` to link a Google account again.'
+}
+
+export function presentUnlinkCancelled(): string {
+  return 'Nothing was unlinked.'
+}
+
+/** The link changed since the question was asked. */
+export function presentUnlinkStale(): string {
+  return 'Nothing was changed: this user is not linked any more. Send `link` to link again.'
+}
+
+export function presentUnlinkFailed(): string {
+  return 'Nothing was unlinked: something went wrong. Send `unlink` again.'
+}
+
+/** Notice for a click by anyone but the linked chat user (≤ 200 characters). */
+export function presentUnlinkRefused(): string {
+  return 'Only the linked chat user can answer this. Send `unlink` to unlink your own account.'
+}
+
+/** Notice after an expired unlink confirmation was clicked. */
+export function presentUnlinkClickExpired(): string {
+  return 'This confirmation has expired, so nothing was unlinked. Send `unlink` again.'
+}
+
+/** Notice after an expired confirmation was clicked. */
+export function presentLinkClickExpired(): string {
+  return 'This confirmation has expired, so nothing was linked. Send `link` again.'
 }

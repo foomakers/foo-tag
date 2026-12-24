@@ -149,8 +149,12 @@ Serverless stack only: put these keys in the SSM parameter `/foo-tag/serverless/
 | `CONSOLE_COMPANY_DOMAIN` | for the console | Company Google Workspace domain, for example `example.com`. Accounts of any other domain are refused. |
 | `CONSOLE_URL` | for the console | `ConsoleUrl` output of the stack: `https`, no path or trailing slash. |
 | `CONSOLE_SESSION_HOURS` | no | Session length in whole hours (default 8). |
+| `LINK_SIGNING_KEY` | for `link` | Signs the addresses that [link a chat user to a Google account](/docs/getting-started/slack#link-your-google-account). At least 32 random characters. Never logged. |
+| `LINK_TTL_MINUTES` | no | How long such an address, then its confirmation, can be used, in whole minutes (default 10). |
 
 If one of the four required keys is missing or invalid, the console refuses sign-in and chat keeps working. The console also loads the rest of the parameter, so an invalid chat key stops the console too. Values already loaded stay in use until the console Lambda restarts.
+
+Without a valid `LINK_SIGNING_KEY`, `link` answers that linking is not configured; existing links stay and `unlink` still works. A service host outside the stack, such as the one that polls Telegram, needs the same `LINK_SIGNING_KEY` and `CONSOLE_URL` and the stack's DynamoDB table.
 
 ## Storage backend
 

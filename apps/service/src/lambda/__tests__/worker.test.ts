@@ -5,6 +5,7 @@ import { setTariff } from '@learnn/session'
 import {
   boundChannel,
   FakeConversationPublisher,
+  FakeQuestionPublisher,
   makeChannelMessage,
   makeTestConfig,
 } from '@learnn/shared/test-utils'
@@ -45,6 +46,7 @@ const mention = (eventId: string, text = 'hello'): QueueMessage => ({
 describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
   let drop: () => Promise<void>
   let publisher: FakeConversationPublisher
+  let questions: FakeQuestionPublisher
   let worker: ReturnType<typeof createWorker>
   let stops: InMemoryStopStore
 
@@ -76,7 +78,12 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
       inputMicroPerToken: 10_000,
       outputMicroPerToken: 20_000,
     })
-    publisher = new FakeConversationPublisher()
+    questions = new FakeQuestionPublisher()
+    publisher = Object.assign(new FakeConversationPublisher(), {
+      postQuestion: questions.postQuestion.bind(questions),
+      resolveQuestion: questions.resolveQuestion.bind(questions),
+      postEphemeral: questions.postEphemeral.bind(questions),
+    })
     const chat = { publisher, progress: recordingProgress().progress }
     const core = await compose(config, recordingLogger().logger, routeChat({ slack: chat }), {
       storage: () => ({ ports, dataDir: '/tmp' }),
@@ -142,5 +149,22 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
     await worker(sqs(mention('Ev4', 'run nothing: x')), context)
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toMatch(/isn't available/)
+  })
+
+  it('asks the chat user of a console handoff in their thread (#155 AC2)', async () => {
+    const expiresAt = Date.now() + 60_000
+    const confirmation = {
+      teamId: 'T1',
+      userId: 'U_HUMAN',
+      channelId,
+      threadTs: '1.1',
+      tokenId: 't-1',
+      email: 'ada@example.com',
+      expiresAt,
+    }
+    await worker(sqs({ kind: 'link-confirmation', confirmation }), context)
+    expect(questions.posts).toHaveLength(1)
+    expect(questions.posts[0]).toMatchObject({ channelId, threadTs: '1.1' })
+    expect(questions.posts[0]?.prompt).toContain('ada@example.com')
   })
 })

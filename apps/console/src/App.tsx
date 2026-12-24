@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LinkPage } from './LinkPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
 
@@ -31,5 +32,17 @@ export function App({ path, fetch, navigate }: AppProps) {
   if (url.pathname === '/access-refused') return <AccessRefused />
   if (session === 'loading') return null
   if (session === 'unavailable') return <Unavailable />
-  return <Shell user={session} path={url.pathname} fetch={fetch} navigate={navigate} />
+  return (
+    <Shell user={session} path={url.pathname} fetch={fetch} navigate={navigate}>
+      {url.pathname === '/link' && (
+        <LinkPage
+          email={session.email}
+          path={path}
+          token={url.hash.slice(1)}
+          fetch={fetch}
+          navigate={navigate}
+        />
+      )}
+    </Shell>
+  )
 }

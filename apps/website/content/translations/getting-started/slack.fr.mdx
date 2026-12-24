@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: f300bbb75491
+sourceRevision: 95eec0dbba85
 ---
 
 ## D’abord la mention, puis le fil
@@ -43,6 +43,7 @@ Tapez-les dans le fil (ou après une mention) :
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
 | `model` / `effort`       | Affiche ou change ce qui répond dans le fil|
+| `link` / `unlink`        | Lie votre compte Google, ou le délie     |
 
 `run`, `stop`, `resume`, `redo`, `close` et `reopen` exigent une autorisation donnée par un opérateur. Dans un canal de discussion sans dépôt, ces commandes et `skills` expliquent comment configurer un dépôt.
 
@@ -63,6 +64,36 @@ Toute personne de l’allowlist du canal peut choisir le modèle et l’effort d
 - Si le modèle du fil est retiré de la configuration, le bot refuse la question suivante et liste les modèles autorisés. Aucun autre modèle ne répond à sa place. Choisissez-en un ou envoyez `model default`.
 
 Ces commandes ne changent que les réponses du chat. Les [jobs en sandbox](https://github.com/foomakers/foo-tag/issues/163) gardent le modèle défini par l’opérateur et les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
+
+## Lier votre compte Google
+
+`link` lie votre utilisateur Slack ou Telegram au compte Google que vous utilisez pour la [console web](/docs/operations/configuration). Toute personne de l’allowlist du canal peut l’utiliser, pour son propre utilisateur seulement. Le lien ne donne aucun droit supplémentaire.
+
+1. Écrivez `link` dans le fil (mentionnez le bot si besoin). Il répond avec une adresse personnelle, valable une seule fois et pendant 10 minutes par défaut.
+2. Ouvrez-la, connectez-vous avec Google et vérifiez l’utilisateur de chat et le compte affichés. Choisissez **Conferma utente chat** (confirmer) ou **Annulla** (annuler).
+3. Revenez dans le fil et choisissez **Confirm**. Vous seul pouvez répondre, pas même les admins du canal. **Cancel** ne lie rien.
+
+![Page de la console qui demande de lier l’utilisateur Slack U0123 à ada@example.com, avec un bouton de confirmation et un lien d’annulation](/images/console/link.png)
+
+Si l’adresse ou la question a expiré, ou si quelqu’un d’autre a utilisé l’adresse, rien n’est lié : écrivez `link` à nouveau. Dans chaque workspace, un utilisateur de chat correspond à un seul compte Google. Si vous en avez déjà un, `link` l’affiche.
+
+Pour changer de compte, écrivez `unlink`, choisissez **Unlink** dans le fil, puis recommencez avec `link`. Les adresses et les questions antérieures à `unlink` ne fonctionnent plus.
+
+Le même échange dans le fil, avec des données synthétiques :
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
 
 ## Où vont les résultats
 

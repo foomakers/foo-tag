@@ -1,7 +1,13 @@
 import {
   CLOSE_ACTION,
+  LINK_ACTION,
   presentCloseExpired,
+  presentLinkClickExpired,
+  presentLinkRefused,
+  presentUnlinkClickExpired,
+  presentUnlinkRefused,
   presentUnauthorizedCommand,
+  UNLINK_ACTION,
 } from '@learnn/collaboration'
 import {
   type AnswerHandler,
@@ -33,18 +39,28 @@ const NOTICES = {
   unknown: 'This question is no longer available.',
 } as const
 
-function refusalNotice(asked: Question | undefined, kind: keyof typeof NOTICES): string {
-  if (asked?.action !== CLOSE_ACTION || kind === 'unknown') return NOTICES[kind]
-  return kind === 'expired' ? presentCloseExpired() : presentUnauthorizedCommand()
+const ACTION_NOTICES: Record<string, Record<'refused' | 'expired', () => string>> = {
+  [LINK_ACTION]: { refused: presentLinkRefused, expired: presentLinkClickExpired },
+  [UNLINK_ACTION]: { refused: presentUnlinkRefused, expired: presentUnlinkClickExpired },
+  [CLOSE_ACTION]: { refused: presentUnauthorizedCommand, expired: presentCloseExpired },
 }
+
+function refusalNotice(asked: Question | undefined, kind: keyof typeof NOTICES): string {
+  if (kind === 'unknown') return NOTICES[kind]
+  return ACTION_NOTICES[asked?.action ?? '']?.[kind]() ?? NOTICES[kind]
+}
+
+/** Account confirmations are the requester's alone: channel admins do not count. */
+const requesterOnly = (asked: Question | undefined): boolean =>
+  asked?.action === LINK_ACTION || asked?.action === UNLINK_ACTION
 
 /** Session side of a question: a run or the coordinator raises it and gets the chosen option back. */
 export class QuestionBroker implements AnswerHandler<Outcome> {
   constructor(private readonly deps: QuestionBrokerDeps) {}
 
-  async raise(input: Omit<RaiseQuestion, 'expiresAt'>): Promise<Question> {
+  async raise(input: Omit<RaiseQuestion, 'expiresAt'> & { expiresAt?: number }): Promise<Question> {
     const { questions, publisher, now = Date.now, ttlMs } = this.deps
-    const q = await questions.raise({ ...input, expiresAt: now() + ttlMs })
+    const q = await questions.raise({ ...input, expiresAt: input.expiresAt ?? now() + ttlMs })
     const ts = await publisher.postQuestion({
       channelId: q.channelId,
       threadTs: q.threadTs,
@@ -64,7 +80,7 @@ export class QuestionBroker implements AnswerHandler<Outcome> {
     const outcome = await questions.answer(
       action.questionId,
       { actorId: action.userId, option: action.option, actionKey: action.actionKey },
-      await admins(action.channelId),
+      requesterOnly(asked) ? [] : await admins(action.channelId),
     )
     if (outcome.kind === 'closed') await handBack(outcome.question)
     return outcome

@@ -25,6 +25,9 @@ export const REDACT_PATHS: readonly string[] = [
   'appToken',
   'signingSecret',
   'apiKey',
+  'link.signingKey',
+  'signingKey',
+  'LINK_SIGNING_KEY',
 ]
 
 export function createLogger(
@@ -40,6 +43,7 @@ export function createLogger(
         streamWrite: line =>
           line
             .replace(/ghs_[\w.-]+/g, '[redacted]')
+            .replace(/ftl1\.[\w.-]+/g, '[redacted]')
             .replace(
               /-----BEGIN (?:RSA )?PRIVATE KEY-----[^"]*?-----END (?:RSA )?PRIVATE KEY-----/g,
               '[redacted]',

@@ -8,7 +8,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider attribute='class' defaultTheme='system'>
       <App
-        path={location.pathname + location.search}
+        path={location.pathname + location.search + location.hash}
         fetch={window.fetch.bind(window)}
         navigate={url => location.replace(url)}
       />

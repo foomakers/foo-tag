@@ -234,8 +234,38 @@ describe('web console (ADR-015)', () => {
       'dynamodb:DescribeTable',
       'dynamodb:GetItem',
       'dynamodb:PutItem',
+      'sqs:GetQueueAttributes',
+      'sqs:GetQueueUrl',
+      'sqs:SendMessage',
       'ssm:GetParameter',
     ])
+  })
+
+  it('limits the API to the identity partitions of the table (#155)', () => {
+    const items = policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement.filter(
+      (s: { Action: string | string[] }) => /dynamodb:\w+Item/.test(flat(s.Action)),
+    )
+    expect(items).toHaveLength(1)
+    expect(items[0].Condition).toEqual({
+      'ForAllValues:StringEquals': {
+        'dynamodb:LeadingKeys': [
+          'CONSOLE_USERS',
+          'CONSOLE_SESSIONS',
+          'IDLINK_USERS',
+          'IDLINK_ACCOUNTS',
+          'IDLINK_REDEEMED',
+        ],
+      },
+    })
+  })
+
+  it('hands link confirmations to the chat queue, with no signing key in the template (#155)', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: Match.objectLike({ QUEUE_URL: Match.anyValue() }) },
+      ReservedConcurrentExecutions: 10,
+      Role: { 'Fn::GetAtt': [Match.stringLikeRegexp('^ConsoleApi'), 'Arn'] },
+    })
+    expect(flat(template.toJSON())).not.toContain('LINK_SIGNING_KEY')
   })
 
   it('lets the table collect expired sessions', () => {

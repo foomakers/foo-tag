@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 6190c2c4e31a
+sourceRevision: 8653ab0084ff
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -150,8 +150,12 @@ Nur Serverless-Stack: Lege diese Schlüssel im SSM-Parameter `/foo-tag/serverles
 | `CONSOLE_COMPANY_DOMAIN` | für die Konsole | Google-Workspace-Domain des Unternehmens, zum Beispiel `example.com`. Konten anderer Domains werden abgelehnt. |
 | `CONSOLE_URL` | für die Konsole | Ausgabe `ConsoleUrl` des Stacks: `https`, ohne Pfad und ohne abschließenden Schrägstrich. |
 | `CONSOLE_SESSION_HOURS` | nein | Sitzungsdauer in ganzen Stunden (Standard 8). |
+| `LINK_SIGNING_KEY` | für `link` | Signiert die Adressen, die [einen Chat-Benutzer mit einem Google-Konto verknüpfen](/docs/getting-started/slack). Mindestens 32 zufällige Zeichen. Nie in den Logs. |
+| `LINK_TTL_MINUTES` | nein | Wie lange die Adresse und danach ihre Bestätigung nutzbar sind, in ganzen Minuten (Standard 10). |
 
 Fehlt einer der vier Pflichtschlüssel oder ist er ungültig, lehnt die Konsole die Anmeldung ab und der Chat läuft weiter. Die Konsole lädt auch den Rest des Parameters; ein ungültiger Chat-Schlüssel legt daher auch die Konsole lahm. Bereits geladene Werte bleiben in Gebrauch, bis die Lambda der Konsole neu startet.
+
+Ohne gültigen `LINK_SIGNING_KEY` antwortet `link`, dass die Verknüpfung nicht eingerichtet ist; bestehende Verknüpfungen bleiben und `unlink` funktioniert weiter. Ein Service-Host außerhalb des Stacks, etwa der, der Telegram abfragt, braucht denselben `LINK_SIGNING_KEY`, dieselbe `CONSOLE_URL` und die DynamoDB-Tabelle des Stacks.
 
 ## Storage-Backend
 

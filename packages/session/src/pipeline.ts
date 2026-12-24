@@ -33,6 +33,14 @@ import {
   parseLifecycleCommand,
   parseSettingsCommand,
   isCommandAuthorized,
+  issueLink,
+  unlinkQuestion,
+  parseAccountCommand,
+  presentLinkDisabled,
+  presentLinkIssued,
+  presentLinked,
+  presentNotLinked,
+  type AccountCommand,
   type LifecycleCommand,
   presentStopConfirmed,
   presentAlreadyStopped,
@@ -111,9 +119,13 @@ import {
   UnsentRepositoryNotice,
   replyThreadTs,
   untrusted,
+  type IdentityLinkStore,
+  type RaiseQuestion,
 } from '@learnn/shared'
 
 export type { LifecycleDeps }
+
+const UNLINK_TTL_MS = 10 * 60_000
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
@@ -171,6 +183,10 @@ export interface MentionPipelineDeps {
   execution?: RunIssuer
   /** Per-thread job state the `stop`/`resume` dispatch reads and writes. */
   jobs?: JobStore
+  /** Chat user ↔ Google account links; absent ⇒ `link` says linking is disabled. */
+  identityLinks?: IdentityLinkStore
+  /** Raises the `unlink` confirmation question; absent ⇒ `unlink` says linking is disabled. */
+  confirmUnlink?: (question: RaiseQuestion) => Promise<void>
   /** user ids allowed to run thread commands (authorization is by id). */
   commandAllowlist?: readonly string[]
   /** Sandbox provider; a `stop` stops the job's run through it after revoking. */
@@ -710,9 +726,10 @@ async function dispatchSettings(
 async function dispatchControl(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  control: LifecycleCommand | { kind: ThreadCommand },
+  control: LifecycleCommand | { kind: ThreadCommand } | { kind: AccountCommand },
   threadTs: string,
 ): Promise<void> {
+  if (isAccountCommand(control)) return dispatchAccount(deps, event, control.kind, threadTs)
   // Closing needs no repository: a refusal outlives its channel's binding.
   if (control.kind === 'close-refusal') {
     return closeRefusals(deps, event, control.declaration, threadTs)
@@ -737,6 +754,57 @@ async function dispatchControl(
   return dispatchLifecycle(deps, event, control, threadTs)
 }
 
+const dispatchAccount = (
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  kind: AccountCommand,
+  threadTs: string,
+) => (kind === 'link' ? dispatchLink : dispatchUnlink)(deps, event, threadTs)
+
+/** Needs channel access only: no allowlist of commands, no repository. */
+async function dispatchLink(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  threadTs: string,
+): Promise<void> {
+  const { teamId, userId, channelId } = event
+  const reply = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
+  const { identityLinks: store } = deps
+  const { link } = deps.config
+  if (!store) return reply(presentLinkDisabled())
+  try {
+    const issued = await issueLink({ store, config: link }, { teamId, userId, channelId, threadTs })
+    if (issued.kind === 'linked') return reply(presentLinked(issued.account.email))
+    if (issued.kind === 'disabled' || !link) return reply(presentLinkDisabled())
+    return reply(presentLinkIssued(issued.url, Math.round(link.ttlMs / 60_000)))
+  } catch (error) {
+    deps.logger.error({ event: 'link.failed', err: error }, 'link failed')
+    return reply(presentError(deps.config.channel.botName))
+  }
+}
+
+/** The linked requester is asked to confirm; works without a signing key. */
+async function dispatchUnlink(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  threadTs: string,
+): Promise<void> {
+  const { teamId, userId, channelId } = event
+  const reply = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
+  const { identityLinks: store, confirmUnlink } = deps
+  if (!store || !confirmUnlink) return reply(presentLinkDisabled())
+  try {
+    const { generation, account } = await store.findByChatUser({ teamId, userId })
+    if (!account) return reply(presentNotLinked())
+    const ttlMs = deps.config.link?.ttlMs ?? UNLINK_TTL_MS
+    const where = { teamId, userId, channelId, threadTs }
+    return await confirmUnlink(unlinkQuestion(where, generation, account.email, Date.now() + ttlMs))
+  } catch (error) {
+    deps.logger.error({ event: 'unlink.failed', err: error }, 'unlink failed')
+    return reply(presentError(deps.config.channel.botName))
+  }
+}
+
 /** Only a channel admin settles uncertain refusals; the declaration is audited, nothing is resent. */
 async function closeRefusals(
   deps: MentionPipelineDeps,
@@ -754,6 +822,9 @@ async function closeRefusals(
   )
   return reply(closed.length ? presentRefusalsClosed(closed.length) : presentNoUnconfirmedRefusal())
 }
+
+const isAccountCommand = (c: { kind: string }): c is { kind: AccountCommand } =>
+  c.kind === 'link' || c.kind === 'unlink'
 
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
@@ -773,6 +844,8 @@ function inputRoute(
   // The channel allowlist already authorized the user; no input, triage or model call.
   if (settings) return { settings, requiresAuth: false }
   const thread = parseThreadCommand(prompt)
+  const account = parseAccountCommand(prompt)
+  if (account) return { control: { kind: account }, requiresAuth: false }
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
   if (control || skill) {

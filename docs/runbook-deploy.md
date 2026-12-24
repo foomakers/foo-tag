@@ -331,3 +331,28 @@ The console ships with `FooTag-serverless`. Exercised: CDK synth, deploy on the 
 - Someone who leaves the company keeps an open session until it expires (at most 8 hours by default).
 - Rollback: redeploy a version without the console. Its resources are removed; chat, table and queues stay.
 - Emulator: `deploy:local` runs a real Lambda to upload the site, so the emulator container needs the Docker socket (`-v /var/run/docker.sock:/var/run/docker.sock`).
+
+### 7.3 Link chat users to Google accounts ([ADL](../.pair/adoption/decision-log/2026-12-24-account-link-confirmation.md))
+
+Needs the console of §7.2. **Unverified**: real AWS, live Slack and Telegram.
+
+1. Generate a key: `openssl rand -base64 48`.
+2. Add it to the `/foo-tag/serverless/env` JSON, keeping the other keys. Any other service host that answers `link` needs the same values in its env file, plus the stack's table (`STORAGE=dynamodb`).
+
+   | Key | Value |
+   | --- | --- |
+   | `LINK_SIGNING_KEY` | the key, at least 32 characters |
+   | `CONSOLE_URL` | already set in §7.2 |
+   | `LINK_TTL_MINUTES` | optional, whole minutes, default `10` |
+
+3. Restart what already loaded the parameter: worker and console Lambdas (§7.2, step 4), hosts.
+4. Owner check: `link` in a thread → open the address → **Conferma utente chat** → **Confirm** in the thread. `link` again names the account. `unlink` → confirm → `link` offers a new address.
+
+![Console page asking to link a Slack user to the signed-in Google account](../apps/website/public/images/console/link.png)
+![Console page after the web confirmation, sending the user back to the chat](../apps/website/public/images/console/link-sent.png)
+
+- `link` says linking is not configured: the key is missing or shorter than 32 characters, or `CONSOLE_URL` or `LINK_TTL_MINUTES` is invalid. Chat keeps working.
+- No question appears in the thread after the web confirmation: check the worker log and the DLQ. The address is spent: ask for a new one with `link`.
+- Rotating the key voids the addresses not yet used; existing links stay.
+- Disable: remove `LINK_SIGNING_KEY` and restart. Links stay stored and `unlink` still works.
+- Rollback: a version without the feature ignores the stored links; no data migration to undo.

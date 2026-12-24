@@ -2,6 +2,8 @@ import type { Context, SQSEvent } from 'aws-lambda'
 import {
   createLogger,
   loadSandboxConfig,
+  type AppConfig,
+  type StoragePorts,
   replyThreadTs,
   type ChannelMessage,
   type Logger,
@@ -10,7 +12,13 @@ import {
 } from '@learnn/shared'
 import { loadSkillSnapshotFromGitHub } from '@learnn/execution'
 import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
-import { parseThreadCommand, presentStopConfirmed, type ProgressSink } from '@learnn/collaboration'
+import {
+  linkQuestion,
+  parseThreadCommand,
+  presentStopConfirmed,
+  type ProgressSink,
+} from '@learnn/collaboration'
+import { createTelegramClient } from '@learnn/telegram'
 import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { githubTokensFor, readTokenFor } from '../github-access.js'
@@ -182,6 +190,10 @@ async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerConte
       context.getRemainingTimeInMillis(),
     )
   }
+  if (q.kind === 'link-confirmation') {
+    await core.hooks.questionActions.raise(linkQuestion(q.confirmation))
+    return
+  }
   return receiveBlockAction(core.hooks.questionActions, q.answer, async () => {})
 }
 
@@ -218,6 +230,14 @@ function runnerWiring() {
   }
 }
 
+/** Only to post (link confirmations): never started, the host's polling answers the click. */
+function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logger) {
+  return (
+    telegram &&
+    createTelegramClient({ config: telegram, ...ports.telegram, logger, process: async () => {} })
+  )
+}
+
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
 async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const logger = createLogger()
@@ -231,7 +251,8 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
   const { handoff, runner } = runnerWiring()
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
-  const routed = routeChat({ slack: chat })
+  const telegram = telegramChat(config, ports, logger)
+  const routed = routeChat({ slack: chat, ...(telegram && { telegram }) })
   const githubTokens = githubTokensFor(config)
   const token = readTokenFor(config, githubTokens)
   const core = await compose(

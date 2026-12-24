@@ -35,3 +35,25 @@ function isHttpsOrigin(value: string): boolean {
   const { protocol, href, origin } = new URL(value)
   return protocol === 'https:' && href === `${origin}/`
 }
+
+const linkConfigSchema = z
+  .object({
+    LINK_SIGNING_KEY: z.string().min(32),
+    CONSOLE_URL: required
+      .refine(isHttpsOrigin, 'must be an https origin without a path')
+      .transform(url => new URL(url).origin),
+    LINK_TTL_MINUTES: z.coerce.number<string>().int().positive().default(10),
+  })
+  .transform(env => ({
+    signingKey: env.LINK_SIGNING_KEY,
+    consoleUrl: env.CONSOLE_URL,
+    ttlMs: env.LINK_TTL_MINUTES * 60_000,
+  }))
+
+export type LinkConfig = z.output<typeof linkConfigSchema>
+
+/** Chat identity linking (#155). Missing or invalid ⇒ undefined: linking off, chat unaffected. */
+export function loadLinkConfig(env: Record<string, string | undefined>): LinkConfig | undefined {
+  const parsed = linkConfigSchema.safeParse(env)
+  return parsed.success ? parsed.data : undefined
+}

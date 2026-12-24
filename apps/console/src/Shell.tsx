@@ -1,5 +1,5 @@
 import { Button, Callout, Logo, NavLink, ThemeToggle } from '@learnn/brand'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 
 export interface User {
   email: string
@@ -11,11 +11,21 @@ interface ShellProps {
   path: string
   fetch: typeof fetch
   navigate: (url: string) => void
+  children?: ReactNode
 }
 
 const NAV = [{ href: '/', label: 'Dashboard' }]
 
-export function Shell({ user, path, fetch, navigate }: ShellProps) {
+function Empty({ label }: { label?: string }) {
+  return (
+    <>
+      <h1 className='text-2xl font-bold'>{label ?? 'Pagina non trovata'}</h1>
+      {label && <p className='mt-1 text-tag-muted'>Nulla da mostrare per ora.</p>}
+    </>
+  )
+}
+
+export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
   const [failed, setFailed] = useState(false)
   const page = NAV.find(n => n.href === path)
 
@@ -57,8 +67,7 @@ export function Shell({ user, path, fetch, navigate }: ShellProps) {
             </Callout>
           </div>
         )}
-        <h1 className='text-2xl font-bold'>{page ? page.label : 'Pagina non trovata'}</h1>
-        {page && <p className='mt-1 text-tag-muted'>Nulla da mostrare per ora.</p>}
+        {children || <Empty label={page?.label} />}
       </main>
     </div>
   )
