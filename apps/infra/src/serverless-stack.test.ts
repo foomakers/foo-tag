@@ -229,11 +229,14 @@ describe('web console (ADR-015)', () => {
     const actions = policy?.Properties.PolicyDocument.Statement.flatMap(
       (s: { Action: string | string[] }) => s.Action,
     )
-    expect(actions.sort()).toEqual([
+    expect([...new Set(actions)].sort()).toEqual([
+      'dynamodb:ConditionCheckItem',
       'dynamodb:DeleteItem',
       'dynamodb:DescribeTable',
       'dynamodb:GetItem',
       'dynamodb:PutItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
       'sqs:GetQueueAttributes',
       'sqs:GetQueueUrl',
       'sqs:SendMessage',
@@ -241,22 +244,33 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('limits the API to the identity partitions of the table (#155)', () => {
-    const items = policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement.filter(
-      (s: { Action: string | string[] }) => /dynamodb:\w+Item/.test(flat(s.Action)),
-    )
-    expect(items).toHaveLength(1)
-    expect(items[0].Condition).toEqual({
-      'ForAllValues:StringEquals': {
-        'dynamodb:LeadingKeys': [
-          'CONSOLE_USERS',
-          'CONSOLE_SESSIONS',
-          'IDLINK_USERS',
-          'IDLINK_ACCOUNTS',
-          'IDLINK_REDEEMED',
+  it('limits the API to the identity and role partitions of the table (#155, #156)', () => {
+    const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
+      policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
+    const reach = statements
+      .filter(s => /dynamodb:(\w+Item|Query)/.test(flat(s.Action)))
+      .map(s => [
+        s.Action,
+        (s.Condition?.['ForAllValues:StringEquals'] as Record<string, string[]>)[
+          'dynamodb:LeadingKeys'
         ],
-      },
-    })
+      ])
+    expect(reach).toEqual([
+      [
+        ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+        ['CONSOLE_USERS', 'CONSOLE_SESSIONS', 'IDLINK_USERS', 'IDLINK_ACCOUNTS', 'IDLINK_REDEEMED'],
+      ],
+      [
+        [
+          'dynamodb:GetItem',
+          'dynamodb:UpdateItem',
+          'dynamodb:DeleteItem',
+          'dynamodb:ConditionCheckItem',
+        ],
+        ['ORG_ROLES', 'ALLOWLIST'],
+      ],
+      ['dynamodb:Query', ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST']],
+    ])
   })
 
   it('hands link confirmations to the chat queue, with no signing key in the template (#155)', () => {

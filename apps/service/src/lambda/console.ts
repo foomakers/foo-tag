@@ -16,6 +16,7 @@ import {
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
+  type AllowlistStore,
   type ConsoleConfig,
   type ConsoleIdentityStore,
   type ConsoleUser,
@@ -25,6 +26,7 @@ import {
   type OrgRoleStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
+import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
@@ -51,6 +53,9 @@ export interface ConsoleDeps {
   config: ConsoleConfig
   store: ConsoleIdentityStore
   orgRoles: OrgRoleStore
+  allowlist: AllowlistStore
+  /** Ids of the configured channels. */
+  channels: string[]
   google: GooglePort
   /** Epoch ms. */
   now: () => number
@@ -68,6 +73,8 @@ const START = 'GET /api/auth/start'
 const CALLBACK = 'GET /api/auth/callback'
 const PREVIEW = 'POST /api/link/preview'
 const CONFIRM = 'POST /api/link/confirm'
+const USERS = 'GET /api/users'
+const ROLES = 'POST /api/roles'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -146,18 +153,19 @@ async function callback(deps: ConsoleDeps, req: ConsoleRequest): Promise<Console
   ])
 }
 
-function linkToken(req: ConsoleRequest): string | undefined {
+function jsonBody(req: ConsoleRequest): unknown {
   try {
     const raw = req.isBase64Encoded ? Buffer.from(req.body ?? '', 'base64').toString() : req.body
-    const { token } = JSON.parse(raw ?? '') as { token?: unknown }
-    return typeof token === 'string' ? token : undefined
+    return JSON.parse(raw ?? '')
   } catch {
     return undefined
   }
 }
 
-/** Telegram's workspace id is this literal; Slack's are team ids. */
-const platformOf = (teamId: string) => (teamId === 'telegram' ? 'Telegram' : 'Slack')
+function linkToken(req: ConsoleRequest): string | undefined {
+  const { token } = (jsonBody(req) ?? {}) as { token?: unknown }
+  return typeof token === 'string' ? token : undefined
+}
 
 const linkAnswer = (page: LinkPage): ConsoleResponse => {
   if (page.status !== 'refused') {
@@ -211,6 +219,10 @@ async function signedIn(
     }
   }
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
+  const { orgRoles, allowlist, links: identityLinks, channels } = deps
+  const roles = { stores: { orgRoles, allowlist, identityLinks }, channels }
+  if (name === USERS) return json(...(await usersAnswer(roles, user)))
+  if (name === ROLES) return json(...(await rolesAnswer(roles, user, jsonBody(req))))
   return json(404, { error: 'not found' })
 }
 
@@ -254,15 +266,17 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
   const logger = createLogger()
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
-    const { env, ports } = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const { env, ports, config: chat } = await createBootstrap({ ...bootstrapDeps, seed: false })()
     const config = loadConsoleConfig(env)
-    const { consoleIdentity, orgRoles, identityLinks } = ports.collaboration
+    const { consoleIdentity, orgRoles, allowlist, identityLinks } = ports.collaboration
     await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
     const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
       store: consoleIdentity,
       orgRoles,
+      allowlist,
+      channels: chat.channels.map(c => c.channelId),
       google: googleOverFetch(config),
       now: Date.now,
       logger,
