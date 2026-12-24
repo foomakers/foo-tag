@@ -1,7 +1,7 @@
 ---
 title: 'Modello di sicurezza'
 description: 'Niente rete e niente segreti nella sandbox, scritture registrate prima che avvengano.'
-sourceRevision: b64311b3bc29
+sourceRevision: 345fc6bca5f2
 ---
 
 La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
@@ -16,6 +16,17 @@ La sandbox è considerata non fidata: i contenuti degli strumenti possono conten
 ## Credential proxy
 
 Gli strumenti aziendali si raggiungono solo tramite il credential proxy, su un socket Unix montato in sola lettura nel container. Il proxy custodisce le chiavi, applica i permessi per skill e per utente e inoltra solo le chiamate consentite. Per scrivere le issue viene concesso solo il connettore del tracker risolto per il repository.
+
+Fuori dalla sandbox, il coordinator legge i [Connector](/docs/operations/configuration#connectors) tramite un gateway:
+
+- **Accesso condiviso**: ogni membro ammesso nel canale legge ciò che può leggere la chiave di servizio condivisa.
+- **Prima il permesso, poi la chiave**: uno strumento fuori dall'elenco di lettura del canale è rifiutato prima di cercare la chiave. Il modello non vede mai la chiave e un risultato che la contiene viene scartato.
+- **Audit senza contenuti**: ogni chiamata registra canale, thread, utente, Connector, strumento ed esito; mai argomenti o risultati.
+- **Limiti**: 10 secondi per chiamata, 16 KB per risultato, cinque giri di strumenti per risposta. I budget valgono per ogni giro.
+- **Revoca**: un HTTP 401 dallo strumento segna il Connector come revocato e ferma le sue chiamate finché una nuova chiave non è accettata all'avvio. Non è un rifiuto, che riguarda il permesso di un solo canale.
+- **Disattivazione**: togli l'id del Connector dalla voce del canale.
+
+![Record di audit di un replay sintetico: ok, rejected-grant per uno strumento non concesso, upstream-error all'HTTP 401, poi rejected-no-key finché è revocato](/images/connectors/audit-replay.png)
 
 ## Model proxy
 

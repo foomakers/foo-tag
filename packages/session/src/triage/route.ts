@@ -21,6 +21,7 @@ export interface TriageDeps {
   logger: Logger
   chatOnly?: boolean
   history?: readonly string[] | undefined
+  connectors?: readonly string[] | undefined
 }
 
 /**
@@ -43,14 +44,18 @@ export async function triageMention(
 }
 
 async function decide(
-  { anthropic, chatOnly, history }: TriageDeps,
+  { anthropic, chatOnly, history, connectors }: TriageDeps,
   text: string,
 ): Promise<TriageOutcome> {
   const trimmed = text.trim()
   if (trimmed === '') return { kind: 'clarify' }
   if (isDeterministicCommand(trimmed)) return { kind: 'bypass' }
 
-  const classification = await classifyMention(anthropic, trimmed, undefined, { chatOnly, history })
+  const classification = await classifyMention(anthropic, trimmed, undefined, {
+    chatOnly,
+    history,
+    connectors,
+  })
   switch (classification.kind) {
     case 'answerable':
       return { kind: 'answer' }

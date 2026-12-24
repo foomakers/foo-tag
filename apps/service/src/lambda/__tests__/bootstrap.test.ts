@@ -69,6 +69,21 @@ describe('lambda bootstrap', () => {
     expect(f.reads).toHaveLength(1)
   })
 
+  it('reads Connector keys by name from the merged SSM secrets', async () => {
+    const connector = { id: 'linear', preset: 'linear', keyRef: 'LINEAR_MCP_KEY' }
+    const f = fixture(
+      JSON.stringify({
+        ...secrets,
+        FOO_TAG_CONNECTORS: JSON.stringify([connector]),
+        LINEAR_MCP_KEY: 'lin-1',
+      }),
+      false,
+    )
+    const { config, env } = await f.bootstrap()
+    expect(config.connectors).toEqual([connector])
+    expect(env['LINEAR_MCP_KEY']).toBe('lin-1')
+  })
+
   it('hands the secrets to the storage opener beside the table env', async () => {
     const f = fixture()
     await f.bootstrap()

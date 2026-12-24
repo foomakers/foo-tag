@@ -9,7 +9,7 @@
 
 ## Business Scope and Purpose
 
-Owns the connector model and clients for Linear and GitHub (then Notion, PostHog, Stripe): configuration, explicit operation lists, reconciliation rules.
+Owns the Connector model: a Connector is one MCP server with a shared service key and an explicit read list. Owns the gateway that calls it, the default catalog (Linear, GitHub, Notion, PostHog, Stripe) and the call audit. Also owns the tracker connectors for Linear and GitHub (backlog, sandbox writes) and their reconciliation rules.
 
 ## Relationships Between Bounded Context and Sub Domains
 
@@ -23,16 +23,19 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | --- | --- | --- | --- | --- | --- | --- |
 | execution | contract | low | High | balanced | contract | contract tests expected |
 | integrity | contract | low | Medium | balanced | contract | contract tests expected |
+| session | contract | low | High | balanced | contract (tools offered to a channel, guarded calls) | session declares the executor type and never imports the gateway; the service wires them; contract tests expected |
 
 ## Integration Patterns
 
 - Anti-corruption: each tool API is wrapped; GraphQL query vs mutation decided from the body.
 - The GitHub App provider mints separate repository-scoped read, issue-write and Contents-only mount grants. It keeps grants in memory and refreshes on use when at most five minutes remain. [ADR-014](../adr/adr-014-github-app-installation-tokens.md)
+- Connector gateway: channel grant → availability → key → call → audit. MCP results are untrusted, capped and never widen a grant. [ADR-016](../adr/adr-016-connector-gateway.md)
 
 ## Data Ownership
 
 - Persisted through `ConnectorsStore` (`packages/shared/src/storage/connectors.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
-- connector registry, operation lists (keys stay in the service environment).
+- connector availability, work queue, Connector call audit (no arguments, bodies or keys). Definitions and channel enabling are configuration (`ConfigStore`).
+- keys stay in the service environment; a definition holds only the variable name.
 - GitHub App credentials and installation grants stay outside persisted connector state.
 
 ## Team Alignment
@@ -43,8 +46,11 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 | Term | Definition |
 | ---- | ---------- |
-| Connector | Configuration of one external tool |
-| Operation list | Explicit allowed reads and writes; everything else is rejected |
+| Connector | One external tool reached as an MCP server: definition, key reference, read list |
+| Tracker connector | Direct client for a repository's issue tracker (Linear, GitHub); not an MCP Connector |
+| Operation list | Connector read list ∩ admin-allowed tools; everything else is rejected. Tracker connectors list their reads and writes |
+| Enabled | A channel names the Connector id in its binding |
+| Revoked | The server answered HTTP 401; calls stop until a key is accepted |
 
 ## Quality Attributes
 

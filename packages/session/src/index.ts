@@ -19,6 +19,8 @@ export {
   generateReply,
   RealAnthropicClient,
   type AnthropicClient,
+  type AnswerTool,
+  type AnswerTools,
   type ReplyResult,
 } from './coordinator.js'
 export { SandboxQueue } from './sandbox-queue.js'
@@ -28,6 +30,7 @@ export {
   handlePassiveReply,
   routeFollowingMessage,
   parseRepo,
+  type ConnectorTools,
   type MentionPipelineDeps,
   type LifecycleDeps,
   type JobStore,

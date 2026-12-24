@@ -532,8 +532,10 @@ async function connectorBlock(
 async function connectorViews(deps: Pick<SkillCommandDeps, 'connectors'>) {
   const { connectors } = deps
   if (!connectors) return undefined
+  // `mcp:` rows are the gateway's: they block no skill and belong to no thread (ADR-016).
+  const trackers = (await connectors.state.list()).filter(c => !c.connector.startsWith('mcp:'))
   return Promise.all(
-    (await connectors.state.list()).map(async c => ({
+    trackers.map(async c => ({
       name: c.connector,
       status: c.status,
       ...(c.reason ? { reason: c.reason } : {}),

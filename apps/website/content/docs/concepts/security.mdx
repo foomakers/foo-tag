@@ -16,6 +16,17 @@ The sandbox is treated as untrusted: tool content can carry hostile instructions
 
 Company tools are reached only through the credential proxy, over a Unix socket mounted read-only into the container. The proxy holds the keys, applies the per-skill and per-user grants and forwards only allowed calls. Only the connector of the repository's resolved tracker is granted for issue writes.
 
+Outside the sandbox, the coordinator reads [Connectors](/docs/operations/configuration#connectors) through a gateway:
+
+- **Shared access**: every member allowed in the channel reads what the shared service key can read.
+- **Grant before key**: a tool outside the channel's read list is refused before the key is looked up. The model never sees the key, and a result containing it is dropped.
+- **Audit without bodies**: each call records channel, thread, user, Connector, tool and outcome; never arguments or results.
+- **Limits**: 10 seconds per call, 16 KB per result, five tool rounds per answer. Budgets apply to every round.
+- **Revocation**: HTTP 401 from the tool marks the Connector revoked and stops its calls until a new key is accepted at start. It is not a denial, which concerns one channel's grant.
+- **Disable**: remove the Connector id from the channel entry.
+
+![Audit records of a synthetic replay: ok, rejected-grant for a tool not granted, upstream-error at the HTTP 401, then rejected-no-key while revoked](/images/connectors/audit-replay.png)
+
 ## Model proxy
 
 The agent reaches the model only through a second Unix socket. Each container gets its own socket and an expiring capability bound to the job, run and generation. The service owns the model allowlist, authentication and budgets.

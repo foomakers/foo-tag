@@ -1,4 +1,9 @@
-import { channelBindingItemSchema, workspaceIdentitySchema, type ConfigStore } from '@learnn/shared'
+import {
+  channelBindingItemSchema,
+  connectorDefinitionSchema,
+  workspaceIdentitySchema,
+  type ConfigStore,
+} from '@learnn/shared'
 import type { Db } from './open.js'
 
 /** Additive: one JSON document per (kind, id); strict schemas keep secrets out. */
@@ -48,4 +53,18 @@ export const configStore = (db: Db): ConfigStore => ({
         json: string
       }[]
     ).map(r => channelBindingItemSchema.parse(JSON.parse(r.json))),
+  putConnector: async definition => {
+    const doc = connectorDefinitionSchema.parse(definition)
+    upsert(db, 'connector', doc.id, doc)
+  },
+  getConnector: async id => {
+    const doc = read(db, 'connector', id)
+    return doc === undefined ? undefined : connectorDefinitionSchema.parse(doc)
+  },
+  listConnectors: async () =>
+    (
+      db.prepare(`SELECT json FROM config_items WHERE kind = 'connector' ORDER BY id`).all() as {
+        json: string
+      }[]
+    ).map(r => connectorDefinitionSchema.parse(JSON.parse(r.json))),
 })

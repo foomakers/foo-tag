@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { ConnectorDefinition } from '../connector-config.js'
 import { seedFromConfig, type ChannelBindingItem, type WorkspaceIdentity } from './config.js'
 import type { StorageFactory } from './index.js'
 
@@ -12,9 +13,22 @@ const binding: ChannelBindingItem = {
   admins: ['U2'],
   tracker: 'linear',
 }
+const connector: ConnectorDefinition = {
+  id: 'linear',
+  preset: 'linear',
+  keyRef: 'LINEAR_MCP_KEY',
+  allowTools: ['ListIssues'],
+}
+const custom: ConnectorDefinition = {
+  id: 'crm',
+  url: 'https://mcp.example.com/mcp',
+  keyRef: 'CRM_KEY',
+  readTools: ['get_account'],
+}
 
 export function describeConfigContract(factory: StorageFactory): void {
   describeConfigSecrets(factory)
+  describeConnectorConfig(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -89,6 +103,52 @@ function describeConfigSecrets(factory: StorageFactory): void {
       ])
       expect(second).toBe(first)
       expect(first).not.toMatch(/xoxb|secret|signingSecret/)
+    })
+  })
+}
+
+function describeConnectorConfig(factory: StorageFactory): void {
+  describe('config port connectors', () => {
+    it('reads definitions back equal, ordered by id; a change replaces one', async () => {
+      const config = await fresh(factory)
+      await config.putConnector(connector)
+      await config.putConnector(custom)
+      expect(await config.getConnector('linear')).toStrictEqual(connector)
+      expect(await config.getConnector('nope')).toBeUndefined()
+      expect(await config.listConnectors()).toStrictEqual([custom, connector])
+      await config.putConnector({ ...connector, allowTools: [] })
+      expect((await config.getConnector('linear'))?.allowTools).toEqual([])
+    })
+
+    it('keeps the Connectors a channel enables; re-putting without them disables all', async () => {
+      const config = await fresh(factory)
+      await config.putBinding({ ...binding, connectors: ['linear'] })
+      expect(await config.getBinding('C1')).toStrictEqual({ ...binding, connectors: ['linear'] })
+      await config.putBinding(binding)
+      expect(await config.getBinding('C1')).toStrictEqual(binding)
+    })
+
+    it.each(['key', 'token', 'secret', 'apiKey'])(
+      'rejects a definition with a %s field and writes nothing',
+      async field => {
+        const config = await fresh(factory)
+        await expect(
+          config.putConnector({ ...connector, [field]: 'sentinel' } as never),
+        ).rejects.toThrow()
+        expect(await config.listConnectors()).toEqual([])
+      },
+    )
+
+    it('seeds definitions and channel enabling idempotently', async () => {
+      const config = await fresh(factory)
+      const app = {
+        connectors: [connector, custom],
+        channels: [{ channelId: 'C9', allowlist: [], admins: [], connectors: ['crm'] }],
+      } as never
+      await seedFromConfig(config, app)
+      await seedFromConfig(config, app)
+      expect(await config.listConnectors()).toStrictEqual([custom, connector])
+      expect((await config.getBinding('C9'))?.connectors).toEqual(['crm'])
     })
   })
 }

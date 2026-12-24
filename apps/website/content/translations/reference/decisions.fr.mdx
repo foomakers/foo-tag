@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière FooTag.'
-sourceRevision: edc6c368997d
+sourceRevision: a8263133a3ca
 ---
 
 | ADR     | Décision                                                                                                                                                                              |
@@ -21,5 +21,6 @@ sourceRevision: edc6c368997d
 | ADR-013 | **Exécutions sur plusieurs invocations** : une exécution managed-agents longue enregistre un checkpoint dans DynamoDB et continue via la file, plafonnée par `maxRunMinutes` ; custom tools à la place du tunnel sur Lambda. |
 | ADR-014 | **Autorisations d’installation GitHub App** limitées à un dépôt et un usage. Le service renouvelle séparément les lectures, les modifications d’issues et les montages en lecture seule. |
 | ADR-015 | **Console web et identité** : site statique et Lambda d’API sur une seule origine CloudFront ; connexion Google avec PKCE, domaine de l’entreprise vérifié côté serveur ; sessions révocables de 8 heures stockées sous forme de hash. |
+| ADR-016 | **Gateway des Connectors** : un Connector est un serveur MCP avec une clé de service partagée ; le coordinator appelle les outils de lecture accordés via un gateway unique, qui vérifie l’autorisation avant la clé et audite chaque appel sans son contenu. |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.

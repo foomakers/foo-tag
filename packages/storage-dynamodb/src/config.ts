@@ -1,4 +1,9 @@
-import { channelBindingItemSchema, workspaceIdentitySchema, type ConfigStore } from '@learnn/shared'
+import {
+  channelBindingItemSchema,
+  connectorDefinitionSchema,
+  workspaceIdentitySchema,
+  type ConfigStore,
+} from '@learnn/shared'
 import type { Table } from './client.js'
 import { P } from './keys.js'
 
@@ -6,6 +11,7 @@ export { seedFromConfig } from '@learnn/shared'
 
 const WS = 'WORKSPACE#'
 const CH = 'CHANNEL#'
+const CN = 'CONNECTOR#'
 
 /**
  * Each document is one item (`doc` holds the JSON); `ConsistentRead` throughout.
@@ -30,4 +36,14 @@ export const configStore = (t: Table): ConfigStore => ({
   },
   listBindings: async () =>
     (await t.query(P.config, CH)).map(i => channelBindingItemSchema.parse(i['doc'])),
+  putConnector: async definition => {
+    const doc = connectorDefinitionSchema.parse(definition)
+    await t.put({ pk: P.config, sk: CN + doc.id, doc })
+  },
+  getConnector: async id => {
+    const item = await t.get(P.config, CN + id)
+    return item && connectorDefinitionSchema.parse(item['doc'])
+  },
+  listConnectors: async () =>
+    (await t.query(P.config, CN)).map(i => connectorDefinitionSchema.parse(i['doc'])),
 })

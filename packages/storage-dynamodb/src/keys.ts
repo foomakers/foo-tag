@@ -54,6 +54,7 @@ export const P = {
   connState: 'CONN_STATE',
   connQueue: 'CONN_QUEUE',
   connRunning: 'CONN_RUNNING',
+  connAudit: 'CONN_AUDIT',
   channelTrackers: 'CHANNEL_TRACKERS',
   tgThreads: 'TG_THREADS',
   tgUpdates: 'TG_UPDATES',

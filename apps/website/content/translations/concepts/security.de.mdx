@@ -1,7 +1,7 @@
 ---
 title: 'Sicherheitsmodell'
 description: 'Kein Netzwerk und keine Secrets in der Sandbox, Schreibzugriffe werden protokolliert, bevor sie passieren.'
-sourceRevision: b64311b3bc29
+sourceRevision: 345fc6bca5f2
 ---
 
 Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindliche Anweisungen enthalten, daher verlässt sich das Design nie darauf, dass sich der Agent gut verhält.
@@ -16,6 +16,17 @@ Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindlic
 ## Credential Proxy
 
 Firmen-Tools werden nur über den Credential Proxy erreicht, über einen Unix-Socket, der schreibgeschützt in den Container eingebunden ist. Der Proxy hält die Schlüssel, wendet die Freigaben pro Skill und pro Person an und leitet nur erlaubte Aufrufe weiter. Für Issue-Schreibzugriffe wird nur der Konnektor des aufgelösten Trackers des Repositorys freigegeben.
+
+Außerhalb der Sandbox liest der Coordinator [Connectors](/docs/operations/configuration#connectors) über ein Gateway:
+
+- **Gemeinsamer Zugriff**: Jedes im Kanal zugelassene Mitglied liest, was der gemeinsame Dienstschlüssel lesen darf.
+- **Erst Freigabe, dann Schlüssel**: Ein Tool außerhalb der Leseliste des Kanals wird abgelehnt, bevor der Schlüssel gesucht wird. Das Modell sieht den Schlüssel nie, und ein Ergebnis, das ihn enthält, wird verworfen.
+- **Audit ohne Inhalte**: Jeder Aufruf protokolliert Kanal, Thread, Person, Connector, Tool und Ausgang; nie Argumente oder Ergebnisse.
+- **Grenzen**: 10 Sekunden pro Aufruf, 16 KB pro Ergebnis, fünf Tool-Runden pro Antwort. Budgets gelten für jede Runde.
+- **Widerruf**: HTTP 401 vom Tool markiert den Connector als widerrufen und stoppt seine Aufrufe, bis beim Start ein neuer Schlüssel akzeptiert wird. Das ist keine Ablehnung; diese betrifft die Freigabe eines einzelnen Kanals.
+- **Deaktivieren**: Entferne die ID des Connectors aus dem Kanaleintrag.
+
+![Audit-Einträge einer synthetischen Wiedergabe: ok, rejected-grant für ein nicht freigegebenes Tool, upstream-error beim HTTP 401, danach rejected-no-key, solange er widerrufen ist](/images/connectors/audit-replay.png)
 
 ## Modell-Proxy
 

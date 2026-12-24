@@ -20,9 +20,13 @@ const DEFAULT_DEFERRED =
 interface ClassificationContext {
   chatOnly?: boolean | undefined
   history?: readonly string[] | undefined
+  connectors?: readonly string[] | undefined
 }
 
-const CLASSIFY_PROMPT = (mention: string, { chatOnly, history }: ClassificationContext): string =>
+const CLASSIFY_PROMPT = (
+  mention: string,
+  { chatOnly, history, connectors }: ClassificationContext,
+): string =>
   [
     'You are the triage step of a read-only assistant. Classify the request as one of:',
     ...(chatOnly
@@ -40,6 +44,11 @@ const CLASSIFY_PROMPT = (mention: string, { chatOnly, history }: ClassificationC
           '- "needs-sandbox": needs work beyond read-only answering (code changes, running a skill, writes to external tools);',
           '- "mixed": one part is answerable read-only and another part needs a sandbox.',
         ]),
+    ...(connectors?.length
+      ? [
+          `Read-only Connectors enabled for this channel: ${connectors.join(', ')}. A request to read data those tools hold is "answerable", also when a rule above says otherwise; writes to them are not.`,
+        ]
+      : []),
     `Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"${chatOnly ? ', "backlog": true' : ''}}.`,
     'If you cannot classify confidently, use confidence "low".',
     '',

@@ -4,6 +4,7 @@ export {
   isClassifyPrompt,
   type FakeBehavior,
 } from './fake-anthropic.js'
+export { FakeToolClient } from './fake-tool-client.js'
 export { recordingLogger, type RecordedLog } from './recording-logger.js'
 export { FakeSkillExecutor, RecordingPublisher } from './fake-skill-executor.js'
 export { testAdmission } from './test-admission.js'

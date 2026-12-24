@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { Readable } from '../read.js'
 import type { TrackerId } from '../tracker.js'
 
@@ -79,10 +80,30 @@ export interface ConnectorReads {
   states(): Promise<Readable<ConnectorSummary[]>>
 }
 
+/** One audited Connector tool call: names and outcome only, never arguments, bodies or keys. */
+export const connectorCallRecordSchema = z.strictObject({
+  channelId: z.string().min(1),
+  threadTs: z.string().min(1),
+  userId: z.string().min(1),
+  connector: z.string().min(1),
+  tool: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  outcome: z.enum(['ok', 'rejected-grant', 'rejected-no-key', 'upstream-error']),
+  at: z.iso.datetime(),
+})
+export type ConnectorCallRecord = z.infer<typeof connectorCallRecordSchema>
+
+export interface ConnectorAuditLog {
+  /** Rejects (nothing written) a record failing the schema. */
+  append(record: ConnectorCallRecord): Promise<void>
+  /** Records in append order. */
+  list(): Promise<ConnectorCallRecord[]>
+}
+
 /** Connector ports: availability, durable work queue, channel tracker answers, reads. */
 export interface ConnectorsStore {
   readonly state: ConnectorStateStore
   readonly queue: WorkQueue
   readonly channelTrackers: ChannelTrackerStore
   readonly reads: ConnectorReads
+  readonly audit: ConnectorAuditLog
 }

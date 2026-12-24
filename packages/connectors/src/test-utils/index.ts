@@ -8,3 +8,10 @@ export {
   type FakeLinearBehavior,
   type FakeLinearIssue,
 } from './fake-linear-backlog.js'
+export {
+  FakeMcpServer,
+  textResult,
+  type FakeMcpOptions,
+  type FakeMcpRequest,
+  type FakeMcpTool,
+} from './fake-mcp-server.js'

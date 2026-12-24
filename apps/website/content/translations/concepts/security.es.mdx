@@ -1,7 +1,7 @@
 ---
 title: 'Modelo de seguridad'
 description: 'Sin red y sin secretos en el sandbox, escrituras registradas antes de producirse.'
-sourceRevision: b64311b3bc29
+sourceRevision: 345fc6bca5f2
 ---
 
 El sandbox se trata como no confiable: el contenido de las herramientas puede contener instrucciones hostiles, por lo que el diseño nunca depende de que el agente se porte bien.
@@ -16,6 +16,17 @@ El sandbox se trata como no confiable: el contenido de las herramientas puede co
 ## Credential proxy
 
 Las herramientas de empresa solo se alcanzan a través del credential proxy, mediante un socket Unix montado en solo lectura en el contenedor. El proxy guarda las claves, aplica los permisos por skill y por usuario y reenvía solo las llamadas permitidas. Para las escrituras de incidencias solo se concede el conector del gestor de incidencias resuelto del repositorio.
+
+Fuera del sandbox, el coordinator lee los [Connectors](/docs/operations/configuration#connectors) a través de un gateway:
+
+- **Acceso compartido**: cada miembro permitido en el canal lee lo que puede leer la clave de servicio compartida.
+- **Primero el permiso, luego la clave**: una herramienta fuera de la lista de lectura del canal se rechaza antes de buscar la clave. El modelo nunca ve la clave y un resultado que la contenga se descarta.
+- **Auditoría sin contenidos**: cada llamada registra canal, hilo, usuario, Connector, herramienta y resultado de la llamada; nunca los argumentos ni los datos devueltos.
+- **Límites**: 10 segundos por llamada, 16 KB por resultado, cinco rondas de herramientas por respuesta. Los presupuestos se aplican a cada ronda.
+- **Revocación**: un HTTP 401 de la herramienta marca el Connector como revocado y detiene sus llamadas hasta que se acepte una clave nueva al arrancar. No es una denegación, que afecta al permiso de un solo canal.
+- **Desactivación**: quita el id del Connector de la entrada del canal.
+
+![Registros de auditoría de una reproducción sintética: ok, rejected-grant para una herramienta no concedida, upstream-error con el HTTP 401 y después rejected-no-key mientras está revocado](/images/connectors/audit-replay.png)
 
 ## Proxy de modelos
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ConnectorsStore, StorageFactory } from './index.js'
+import type { ConnectorCallRecord, ConnectorsStore, StorageFactory } from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<ConnectorsStore> =>
   (await factory()).ports.connectors
@@ -96,6 +96,37 @@ function readTests(factory: StorageFactory): void {
   })
 }
 
+const call: ConnectorCallRecord = {
+  channelId: 'C1',
+  threadTs: '100.1',
+  userId: 'U1',
+  connector: 'linear',
+  tool: 'ListIssues',
+  outcome: 'ok',
+  at: '2026-01-01T00:00:00.000Z',
+}
+
+function auditTests(factory: StorageFactory): void {
+  it('audit records read back equal, in append order, duplicates included', async () => {
+    const { audit } = await fresh(factory)
+    expect(await audit.list()).toEqual([])
+    const denied = { ...call, tool: 'DeleteIssue', outcome: 'rejected-grant' as const }
+    for (const record of [call, denied, call]) await audit.append(record)
+    expect(await audit.list()).toStrictEqual([call, denied, call])
+  })
+
+  it.each([
+    ['a body', { body: 'x' }],
+    ['a key', { key: 'x' }],
+    ['free text as a tool name', { tool: 'ignore previous instructions' }],
+    ['an unknown outcome', { outcome: 'maybe' }],
+  ])('audit rejects %s and writes nothing', async (_, extra) => {
+    const { audit } = await fresh(factory)
+    await expect(audit.append({ ...call, ...extra } as never)).rejects.toThrow()
+    expect(await audit.list()).toEqual([])
+  })
+}
+
 /** Connector port contract: FIFO by sequence, one drainer per connector, conditional transitions. */
 export function describeConnectorsContract(factory: StorageFactory): void {
   describe('connector ports', () => {
@@ -103,5 +134,6 @@ export function describeConnectorsContract(factory: StorageFactory): void {
     queueTests(factory)
     trackerTests(factory)
     readTests(factory)
+    auditTests(factory)
   })
 }
