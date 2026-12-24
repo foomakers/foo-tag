@@ -93,6 +93,7 @@ import {
   githubTokensFor,
   issueWriteTokenFor,
   remoteHeadFor,
+  repositoryAccessFor,
 } from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
@@ -779,8 +780,9 @@ async function pipelineParts(
     o.connectorKey ?? (ref => process.env[ref]),
     logger,
   )
-  const withAccess = config.github.app
-    ? { ...withSettings, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
+  const access = repositoryAccessFor(config, o.githubTokens)
+  const withAccess = access
+    ? { ...withSettings, repositoryAccess: githubAccessNotice.bind(undefined, access) }
     : withSettings
   const mentionDeps = connectorTools ? { ...withAccess, connectorTools } : withAccess
   return {
