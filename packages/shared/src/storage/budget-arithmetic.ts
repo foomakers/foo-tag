@@ -34,8 +34,8 @@ export function worstCase(
 
 /**
  * Allowed iff spent + worst-case ≤ every configured limit (equal is allowed,
- * one micro-dollar over blocks). The binding limit is the one with the least
- * remaining headroom; an unset limit (or provider cap) does not bind.
+ * one micro-dollar over blocks). An exceeded provider cap binds first, then the
+ * limit with the least remaining headroom; an unset limit or cap does not bind.
  */
 export function withinLimits(
   worst: number | undefined,
@@ -44,16 +44,17 @@ export function withinLimits(
   month?: { readonly spent: number; readonly cap: number | undefined },
 ): Verdict {
   if (worst === undefined) return { ok: false, binding: 'tariff' }
-  const headrooms: [LimitScope | 'month', number][] = []
+  if (month?.cap !== undefined && month.spent + worst > month.cap)
+    return { ok: false, binding: 'month' }
+  const headrooms: [LimitScope, number][] = []
   for (const scope of ['run', 'job', 'day'] as const) {
     const limit = limits[scope]
     if (limit !== undefined) headrooms.push([scope, limit - totals[scope] - worst])
   }
-  if (month?.cap !== undefined) headrooms.push(['month', month.cap - month.spent - worst])
-  let binding: LimitScope | 'month' | undefined
-  let tightest = Number.POSITIVE_INFINITY
+  let binding: LimitScope | undefined
+  let tightest = 0
   for (const [scope, headroom] of headrooms) {
-    if (headroom < 0 && headroom < tightest) {
+    if (headroom < tightest) {
       tightest = headroom
       binding = scope
     }

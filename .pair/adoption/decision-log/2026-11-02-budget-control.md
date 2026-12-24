@@ -32,7 +32,7 @@ The service checks the resolved sandbox provider after triage. Managed Agents ca
 
 A provider can have a monthly cap in integer micro-dollars. An unset cap changes nothing. The month is the Europe/Rome calendar month. Spend is the ledger cost of every coordinator and proxy request to that provider's models, keyed `<YYYY-MM>:<provider>` and written with the run, job and day rows. Callers pass the provider with the model. A request without a provider is refused, like a missing tariff.
 
-The cap is one more limit in the same check: month spend plus worst case must fit, equality allowed, and the tightest limit binds. The refusal names the provider and the reset date. No other provider takes over. A month block survives the daily sweep and clears when the Rome month changes.
+The cap is one more limit in the same check: month spend plus worst case must fit, equality allowed. An exceeded cap binds before any run, job or day limit; among those the tightest binds. The refusal names the provider and the reset date. No other provider takes over. A month block survives the daily sweep and clears when the Rome month changes.
 
 At 80% of the cap the service stores one alert per provider and month and logs `budget.cap_alert`. It evaluates the alert after recording usage and on each check, so a cap lowered below the spend also alerts. A failed alert write never fails the request. The dashboard (#160) reads the stored alerts. Operators set caps with `agent budget set-cap` and `unset-cap`.
 
