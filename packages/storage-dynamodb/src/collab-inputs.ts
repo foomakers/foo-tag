@@ -18,6 +18,9 @@ export const inputSk = (k: InputKey): string => `${k.teamId}#${k.channelId}#${k.
 const followSk = (thread: ThreadKey): string =>
   JSON.stringify([thread.teamId, thread.channelId, thread.threadTs])
 
+const followPartition = (thread: ThreadKey): string => `${P.threadFollows}#${followSk(thread)}`
+const mentionSk = (ms: number): string => String(ms).padStart(16, '0')
+
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
 
@@ -154,14 +157,20 @@ export class DynamoInputStore implements InputStore {
   }
 
   async recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void> {
-    await this.t.update(P.threadFollows, followSk(thread), {
-      expr: 'SET mentionedAtMs = :mention',
-      cond: 'attribute_not_exists(mentionedAtMs) OR mentionedAtMs < :mention',
-      values: { ':mention': mentionedAtMs },
-    })
+    await this.t.put({ pk: followPartition(thread), sk: mentionSk(mentionedAtMs) })
   }
 
   async isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean> {
+    const first = Math.max(0, Math.floor(atMs - durationMs) + 1)
+    const last = Math.floor(atMs)
+    if (first > last) return false
+    const page = await this.t.rangePage(
+      followPartition(thread),
+      { first: mentionSk(first), last: mentionSk(last) },
+      { limit: 1 },
+    )
+    if (page.items.length > 0) return true
+    // Keep windows recorded by the previous single-timestamp layout.
     const row = await this.t.get<Item & { mentionedAtMs: number }>(
       P.threadFollows,
       followSk(thread),

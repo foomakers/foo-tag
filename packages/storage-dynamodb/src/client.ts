@@ -264,6 +264,28 @@ export class Table {
     return items
   }
 
+  /** One consistent page of items within an inclusive sort-key range. */
+  async rangePage(
+    pk: string,
+    range: { first: string; last: string },
+    opts: { limit: number; newestFirst?: boolean; start?: Record<string, unknown> },
+  ) {
+    const out = await this.run(() =>
+      this.doc.send(
+        new QueryCommand({
+          TableName: this.name,
+          KeyConditionExpression: 'pk = :pk AND sk BETWEEN :first AND :last',
+          ExpressionAttributeValues: { ':pk': pk, ':first': range.first, ':last': range.last },
+          ConsistentRead: true,
+          Limit: opts.limit,
+          ScanIndexForward: !opts.newestFirst,
+          ExclusiveStartKey: opts.start,
+        }),
+      ),
+    )
+    return { items: (out.Items ?? []) as Item[], next: out.LastEvaluatedKey }
+  }
+
   /**
    * All-or-nothing write of ≤ {@link ATOMIC_WRITE_LIMIT} items. False (nothing written) when a
    * condition fails; throws `StorageError` otherwise.

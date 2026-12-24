@@ -63,9 +63,9 @@ export type RemoveOutcome = 'removed' | 'revoked' | 'unknown'
 
 /** Registers mention inputs, collapsing delivery retries via the idempotency key. */
 export interface InputStore {
-  /** Conditional write: remember an authorized mention only if its epoch ms are newer. */
+  /** Idempotently remember the send time of an authorized mention. */
   recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void>
-  /** True from the most recent mention until the duration elapses. */
+  /** True if a mention at or before atMs started a window covering atMs. */
   isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean>
   /** Conditional write: replace text on a newer edit of a pending, leased or live passive input. */
   edit(key: MessageKey, text: string): Promise<EditOutcome>
