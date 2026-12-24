@@ -300,6 +300,29 @@ it('preserves stop and resume while App access is unavailable', async () => {
   ])
 })
 
+it('keeps an uncertain App refusal for redo claimed across redelivery', async () => {
+  const tokens = new FakeInstallationTokenProvider({
+    ok: false,
+    reason: 'app-missing',
+    cause: 'not-installed',
+    installUrl,
+  })
+  const run = await wire(tokens)
+  const publisher = run.publishers.slack
+  const post = publisher.publishInThread.bind(publisher)
+  publisher.publishInThread = async (...args) => {
+    await post(...args)
+    throw new Error('delivery response lost')
+  }
+  const redo = { eventId: 'refused-redo', text: 'redo: repeat the job' }
+  await expect(run.deliver('slack', redo)).rejects.toThrow('delivery response lost')
+  await run.deliver('slack', redo)
+
+  run.assertNoJob()
+  expect(tokens.calls).toEqual([repo])
+  expect(publisher.replies.map(r => r.text)).toEqual([expect.stringContaining(installUrl)])
+})
+
 it('R179-02 refuses GitHub refinement when the real provider grants reads only', async () => {
   const { privateKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,

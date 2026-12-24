@@ -626,9 +626,14 @@ async function dispatchControl(
   threadTs: string,
 ): Promise<void> {
   if (isStopResume(control)) return dispatchThreadCommand(deps, event, control.kind, threadTs)
-  if (control.kind === 'redo') {
+  if (control.kind === 'redo' && deps.repositoryAccess && event.addressed !== false) {
+    if (await deliverRepositoryNotice(deps, event)) return
     const text = await repositoryAccessNotice(deps, event)
-    if (text) return deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+    if (text) {
+      const input = { ...event, threadTs }
+      await registerInput(deps, input)
+      return refuseRepositoryAccess(deps, input, text)
+    }
   }
   return dispatchLifecycle(deps, event, control, threadTs)
 }
@@ -832,15 +837,10 @@ async function deliverRepositoryNotice(deps: MentionPipelineDeps, event: Channel
   return true
 }
 
-async function registerMention(
-  deps: MentionPipelineDeps,
-  event: ChannelMessage & { threadTs: string },
-  { prompt, queue, onRegistered }: Registration,
-): Promise<void> {
-  const { threadTs } = event
-  const registered = await deps.inputs.register({
+function registerInput(deps: MentionPipelineDeps, event: ChannelMessage & { threadTs: string }) {
+  return deps.inputs.register({
     channelId: event.channelId,
-    threadTs,
+    threadTs: event.threadTs,
     teamId: event.teamId,
     eventId: event.eventId,
     text: event.text,
@@ -850,6 +850,14 @@ async function registerMention(
     ...(event.addressed !== undefined && { addressed: event.addressed }),
     attachmentNoticePending: !!event.hasAttachments,
   })
+}
+
+async function registerMention(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage & { threadTs: string },
+  { prompt, queue, onRegistered }: Registration,
+): Promise<void> {
+  const registered = await registerInput(deps, event)
   if (!registered.isNew) {
     await deliverRepositoryNotice(deps, event)
     return
