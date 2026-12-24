@@ -3,6 +3,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
@@ -19,7 +20,7 @@ function setup() {
   })
   const inputs = new SqliteInputStore(openTestDb())
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs,
     anthropic,

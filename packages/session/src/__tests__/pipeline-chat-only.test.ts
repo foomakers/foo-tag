@@ -12,6 +12,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
 import { BudgetRefusal } from '../coordinator.js'
@@ -55,10 +56,10 @@ function setup(
     ],
   })
   const deps: MentionPipelineDeps = {
-    config: {
+    ...withChannels({
       ...config,
       channels: [...config.channels, { channelId, allowlist: [], admins: [] }],
-    },
+    }),
     allowlist: {
       isAllowed: () => {
         calls.allowlist++

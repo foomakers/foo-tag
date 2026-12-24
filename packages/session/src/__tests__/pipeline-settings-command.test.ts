@@ -6,6 +6,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import {
   collaborationStore,
@@ -43,7 +44,7 @@ function setup(answer: () => string | Promise<string> = () => 'Answer') {
   const pending = new SqlitePendingInputs(db)
   const { threadSettings: threads } = collaborationStore(db)
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs,
     runs: new ThreadRuns(pending),

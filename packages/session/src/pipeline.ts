@@ -14,7 +14,6 @@ import {
   authorize,
   isAdmin,
   isBoundChannel,
-  isKnownChannel,
   boundRepo,
   trackerOf,
   isModelInput,
@@ -64,6 +63,7 @@ import {
   presentUncertainOperations,
   type UncertainOperationView,
   type AllowlistStore,
+  type BindingReader,
   type InputStore,
   type PendingInputs,
   type ThreadCommand,
@@ -158,6 +158,8 @@ export interface ConnectorTools {
 
 export interface MentionPipelineDeps {
   config: AppConfig
+  /** The channel gate: messages of any other channel are ignored. */
+  channels: BindingReader
   connectorTools?: ConnectorTools
   /** Uncertain external writes, listed by `status`. */
   uncertainOperations?: SkillCommandDeps['uncertainOperations']
@@ -961,7 +963,7 @@ function activeSandboxJob(
 
 type FollowRoutingDeps = Pick<
   MentionPipelineDeps,
-  'config' | 'allowlist' | 'inputs' | 'runs' | 'jobs' | 'logger'
+  'config' | 'channels' | 'allowlist' | 'inputs' | 'runs' | 'jobs' | 'logger'
 > & { followHours: number | 'off' }
 
 const ignore = { kind: 'ignore' } as const
@@ -1038,10 +1040,10 @@ export async function routeFollowingMessage(
   const { config } = deps
   const { teamId, channelId, userId, ts, text, addressed, retryRefusal } = event
   if (
-    !isKnownChannel(config, channelId) ||
     !userId ||
     userId === config.channel.botUserId ||
-    isNote(text.trim())
+    isNote(text.trim()) ||
+    !(await deps.channels.isKnown(channelId))
   )
     return ignore
 
@@ -1065,7 +1067,7 @@ export async function handleMention(
   event: ChannelMessage,
   onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
-  if (!isKnownChannel(deps.config, event.channelId)) return
+  if (!(await deps.channels.isKnown(event.channelId))) return
   if (isNote(event.text)) return
   if (event.repositoryNoticeOnly) {
     await deliverRepositoryNotice(deps, event)
@@ -1260,7 +1262,7 @@ async function routeInput(
       runs,
       publisher: deps.publisher,
       botUserId,
-      isAuthorized: message => isKnownChannel(deps.config, message.channelId),
+      isAuthorized: message => deps.channels.isKnown(message.channelId),
     },
     { ...event, threadTs, inputId },
   )
@@ -1736,7 +1738,7 @@ async function inSandboxSlot(
 
 type ChangeDeps = Pick<
   MentionPipelineDeps,
-  'config' | 'allowlist' | 'inputs' | 'pending' | 'publisher'
+  'config' | 'channels' | 'allowlist' | 'inputs' | 'pending' | 'publisher'
 >
 
 async function applyEdit(deps: ChangeDeps, change: ChannelChange) {
@@ -1756,7 +1758,7 @@ async function applyEdit(deps: ChangeDeps, change: ChannelChange) {
  * delete → revoked). Messages that were never inputs are no-ops.
  */
 export async function handleMessageChange(deps: ChangeDeps, change: ChannelChange): Promise<void> {
-  if (!isKnownChannel(deps.config, change.channelId)) return
+  if (!(await deps.channels.isKnown(change.channelId))) return
   const { channelId, messageTs } = change
   if (change.kind === 'deleted') {
     if ((await deps.pending?.remove(channelId, messageTs, change)) === 'removed') return

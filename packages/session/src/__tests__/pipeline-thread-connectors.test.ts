@@ -4,6 +4,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import {
   collaborationStore,
@@ -31,7 +32,7 @@ async function ask(saved: ThreadSettings, during?: ThreadSettings) {
   const callers: Parameters<ConnectorTools['toolsFor']>[0][] = []
   const anthropic = new FakeToolClient({ verdict: 'answerable', confidence: 'high' }, [])
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig({ channels: [{ channelId, allowlist: [], admins: [] }] }),
+    ...withChannels(makeTestConfig({ channels: [{ channelId, allowlist: [], admins: [] }] })),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     inputs: new SqliteInputStore(db),
     anthropic,

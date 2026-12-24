@@ -1,4 +1,11 @@
-export { isKnownChannel, isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
+export {
+  bindingReader,
+  isBoundChannel,
+  boundRepo,
+  findBinding,
+  trackerOf,
+  type BindingReader,
+} from './binding.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   can,

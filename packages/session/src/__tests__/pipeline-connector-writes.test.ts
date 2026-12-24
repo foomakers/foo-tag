@@ -4,6 +4,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -36,7 +37,7 @@ async function reply({
   const publisher = new FakeConversationPublisher()
   const done: typeof uncertain = []
   const deps = {
-    config: makeTestConfig({ channels: [{ channelId, allowlist: [], admins: [] }] }),
+    ...withChannels(makeTestConfig({ channels: [{ channelId, allowlist: [], admins: [] }] })),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     inputs: new SqliteInputStore(db),
     anthropic,
