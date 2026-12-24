@@ -27,3 +27,4 @@ export { BoltSlackResultPublisher, toResultBlocks } from './publish/result-publi
 export { normalizeBlockAction, receiveBlockAction, type ReceiveActionDeps } from './interactions.js'
 export { questionBlocks, resolvedBlocks, parseQuestionAction } from './publish/question-blocks.js'
 export { verifySlackRequest, type SignatureResult, type SignedRequest } from './signature.js'
+export { slackChannelLookup } from './lookup.js'
