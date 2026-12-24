@@ -5,12 +5,18 @@ description: Mention the bot, keep working in the thread, steer the job with com
 
 ## Mention, then thread
 
-In a channel bound to a repository, the bot acts only when **mentioned**. It reacts within seconds so you know it heard you, then:
+In a channel bound to a repository, **mention** the bot to start. It reacts within seconds so you know it heard you, then:
 
 - **simple requests** are answered directly, without a sandbox;
 - **repository work** opens a **job** and a **thread**. The job gets a sandbox with a clone of the repository and its skills.
 
-Everyone allowed in the channel can continue in the thread: add context, answer the agent's questions (buttons when there are choices), review the draft. Follow-ups keep the conversation context.
+An authorized mention at the root or in a reply starts or renews **24 hours of following** by default. During that window, the bot checks ordinary replies from anyone on the channel allowlist using up to ten earlier eligible inputs, in send order. It posts once in the thread when it can add a useful answer, correction, or suggestion. Thanks, chatter, and failed checks get no message, reaction, or progress. The bot skips `//` notes. At expiry, ordinary replies are ignored until the next authorized mention.
+
+Commands and active-job inputs keep their normal handling. Passive checks use the shared thread budget, including calls that choose silence, and use no tools or sandbox.
+
+In this synthetic replay, Bea’s thanks get silence and FooTag corrects the HTTPS port once. The 10:05 mention keeps the window open until 10:05 the next day.
+
+![Synthetic Slack thread replay showing an unanswered thanks, one correction to port 443, expiry at 10:05 the next day, and reactivation by a new mention.](/images/slack-follow-replay.png)
 
 ## Commands
 

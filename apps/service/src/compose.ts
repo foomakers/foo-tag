@@ -37,6 +37,8 @@ import {
   createBudget,
   handleMention,
   handleMessageChange,
+  handlePassiveReply,
+  routeFollowingMessage,
   type MentionPipelineDeps,
   managedBudgetBlock,
   type SkillCommandContext,
@@ -163,23 +165,27 @@ async function openThreadInputs({ inputs, pendingInputs }: StoragePorts['collabo
 }
 
 function threadHooks(
-  deps: Pick<MentionPipelineDeps, 'config' | 'allowlist' | 'inputs' | 'pending'> & {
+  deps: Pick<
+    MentionPipelineDeps,
+    'config' | 'allowlist' | 'inputs' | 'pending' | 'jobs' | 'logger'
+  > & {
     runs: ThreadRuns
     inputs: InputStore
   },
   publisher: () => ConversationPublisher,
 ) {
-  const { config, allowlist, inputs, pending, runs } = deps
+  const { config, allowlist, inputs, pending } = deps
+  const routing = { ...deps, followHours: config.slackThreadFollowHours }
+  const route = (message: ChannelMessage) => routeFollowingMessage(routing, message)
   return {
     processChange: (change: ChannelChange) =>
       handleMessageChange(
         { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
         change,
       ),
-    isActiveThread: async ({ teamId, channelId, threadTs, userId }: ChannelMessage) =>
-      threadTs !== undefined &&
-      (runs.activeJobId(channelId, threadTs, teamId) !== undefined ||
-        (await inputs.hasAddressed({ teamId, channelId, threadTs, authorId: userId }))),
+    routeSlackMessage: route,
+    isActiveThread: async (message: ChannelMessage) =>
+      (await route({ ...message, addressed: false })).kind !== 'ignore',
   }
 }
 
@@ -196,7 +202,7 @@ export function slackHooks(
 ) {
   const { pending } = jobControl
   return {
-    ...threadHooks({ ...mentionDeps, pending }, publisher),
+    ...threadHooks({ ...mentionDeps, pending, jobs: jobControl.jobs }, publisher),
     questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, {
       publisher,
       logger: mentionDeps.logger,
@@ -703,6 +709,22 @@ function resumeCore(
   }
 }
 
+function withSlackRouting(
+  normal: Dispatch,
+  { coordinator, mentionDeps }: Pick<Parts, 'coordinator' | 'mentionDeps'>,
+  routeSlackMessage: ClientHooks['routeSlackMessage'],
+  publisher: ConversationPublisher,
+): Dispatch {
+  return async (event, acknowledge, routed) => {
+    const route =
+      routed ?? (event.addressed === undefined ? undefined : await routeSlackMessage(event))
+    if (route?.kind === 'ignore') return
+    if (route?.kind !== 'passive') return normal(event, acknowledge)
+    const { anthropic } = coordinator(event, replyThreadTs(event))
+    return handlePassiveReply({ ...mentionDeps, anthropic, publisher }, event, route.signal)
+  }
+}
+
 /**
  * The shared wiring of host and worker: the pipeline over whichever chat clients `chat` routes to,
  * booted (recovery of external writes, skill commands) before it returns.
@@ -712,7 +734,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
   const { strictApi, backlogDeps, pilot, mentionDeps } = parts
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
-  const dispatch: Dispatch = async (event, acknowledge) => {
+  const normal: Dispatch = async (event, acknowledge) => {
     const scope = runScope(coordinator, wiring.sandbox, () => chat.progress)
     const started = await ready
     return handleMention(
@@ -733,6 +755,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
     )
   }
   const hooks = slackHooks(stores, mentionDeps, jobControl, () => chat.publisher)
+  const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, chat.publisher)
   const { ports } = stores
   const lifecycle = lifecycleDeps(ports.integrity, () => hooks.questionActions, jobControl.provider)
   // Clients attach before the memory store is built and boot awaits storage: the host's start order.

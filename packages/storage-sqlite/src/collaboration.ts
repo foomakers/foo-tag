@@ -8,6 +8,7 @@ import {
   type CollaborationReads,
   type CollaborationStore,
   type ConversationQuery,
+  type DeliveredHistoryQuery,
   type DeliveryRow,
   type EditOutcome,
   type GrantChange,
@@ -57,10 +58,14 @@ type Row = {
   event_ts: string
   message_ts: string | null
   attachment_notice_pending: number
+  passive: number
 }
 
 const COLS =
-  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending'
+  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, passive'
+
+const DELIVERED = "revoked_at IS NULL AND state IN ('consumed', 'completed')"
+const SEND_TS = 'CAST(event_ts AS REAL)'
 
 const toCandidate = (r: Row): InputCandidate => ({
   teamId: r.team_id,
@@ -72,6 +77,7 @@ const toCandidate = (r: Row): InputCandidate => ({
   ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
   ...(r.message_ts === null ? {} : { messageTs: r.message_ts }),
   ...(r.attachment_notice_pending && { attachmentNoticePending: true }),
+  ...(r.passive && { passive: true }),
 })
 
 /** Registers mention inputs, collapsing delivery retries via the idempotency key. */
@@ -88,6 +94,7 @@ export class SqliteInputStore implements InputStore {
       "event_ts TEXT NOT NULL DEFAULT ''",
       'message_ts TEXT',
       'attachment_notice_pending INTEGER NOT NULL DEFAULT 0',
+      'passive INTEGER NOT NULL DEFAULT 0',
       "state TEXT NOT NULL DEFAULT 'pending'",
       'prior_text TEXT',
       'edited_ts TEXT',
@@ -102,6 +109,8 @@ export class SqliteInputStore implements InputStore {
     }
     // Older releases stored the message ts in event_ts alone.
     db.exec("UPDATE inputs SET message_ts = event_ts WHERE message_ts IS NULL AND event_ts != ''")
+    db.exec(`CREATE INDEX IF NOT EXISTS inputs_delivered_history
+      ON inputs (team_id, channel_id, thread_ts, ${SEND_TS}, event_id) WHERE ${DELIVERED}`)
   }
 
   private find(key: MessageKey) {
@@ -128,19 +137,21 @@ export class SqliteInputStore implements InputStore {
     if (!row || (row.author_id && row.author_id !== key.userId)) return undefined
     const delivered =
       row.consumed_at !== null || (row.state !== 'pending' && row.state !== 'leased')
-    return { id: row.id, editedTs: row.edited_ts, delivered }
+    return { id: row.id, editedTs: row.edited_ts, delivered, passive: row.passive === 1 }
   }
 
   async edit(key: MessageKey, text: string): Promise<EditOutcome> {
     return this.db.transaction((): EditOutcome => {
       const row = this.findForChange(key)
       if (!row) return 'unknown'
-      if (row.delivered) return 'acted-on'
+      if (row.delivered && !row.passive) return 'acted-on'
       if (!newerEdit(row.editedTs, key.editedTs)) return 'unknown'
       this.db
-        .prepare('UPDATE inputs SET prior_text = text, text = ?, edited_ts = ? WHERE id = ?')
+        .prepare(
+          'UPDATE inputs SET prior_text = CASE WHEN passive = 0 THEN text END, text = ?, edited_ts = ? WHERE id = ?',
+        )
         .run(text, key.editedTs ?? null, row.id)
-      if (key.botUserId) {
+      if (!row.passive && key.botUserId) {
         this.db
           .prepare('UPDATE pending_inputs SET bot_user_id = ? WHERE input_id = ?')
           .run(key.botUserId, row.id)
@@ -162,13 +173,35 @@ export class SqliteInputStore implements InputStore {
     })()
   }
 
+  async recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO thread_follow_mentions (team_id, channel_id, thread_ts, mentioned_at_ms)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(thread.teamId, thread.channelId, thread.threadTs, mentionedAtMs)
+  }
+
+  async isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean> {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM thread_follow_mentions
+           WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+             AND mentioned_at_ms <= ? AND mentioned_at_ms > ? LIMIT 1`,
+        )
+        .get(thread.teamId, thread.channelId, thread.threadTs, atMs, atMs - durationMs) !==
+      undefined
+    )
+  }
+
   /** Whether this author already addressed the bot in this thread. */
   async hasAddressed(key: ThreadKey & { authorId: string }): Promise<boolean> {
     return (
       this.db
         .prepare(
           `SELECT 1 FROM inputs WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
-           AND author_id = ? AND revoked_at IS NULL LIMIT 1`,
+           AND author_id = ? AND revoked_at IS NULL AND passive = 0 LIMIT 1`,
         )
         .get(key.teamId, key.channelId, key.threadTs, key.authorId) !== undefined
     )
@@ -265,8 +298,12 @@ export class SqliteInputStore implements InputStore {
   }
 
   async register(input: InputCandidate): Promise<RegisterResult> {
+    const passive = input.passive === true
     const result = this.db
-      .prepare(`INSERT OR IGNORE INTO inputs (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(
+        `INSERT OR IGNORE INTO inputs (${COLS}, state, processed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
       .run(
         input.teamId,
         input.channelId,
@@ -277,6 +314,9 @@ export class SqliteInputStore implements InputStore {
         input.eventTs ?? '',
         input.messageTs ?? input.eventTs ?? null,
         Number(input.attachmentNoticePending ?? false),
+        Number(passive),
+        passive ? 'completed' : 'pending',
+        Number(passive),
       )
     return result.changes === 1
       ? { isNew: true, inputId: Number(result.lastInsertRowid) }
@@ -326,6 +366,30 @@ export class SqliteInputStore implements InputStore {
         Math.max(0, q.limit),
       ) as Row[]
     return rows.map(toCandidate)
+  }
+
+  async *readDeliveredHistory(q: DeliveredHistoryQuery): AsyncIterable<InputCandidate> {
+    const statement = this.db.prepare(
+      `SELECT ${COLS} FROM inputs
+       WHERE team_id = @teamId AND channel_id = @channelId AND thread_ts = @threadTs
+         AND ${DELIVERED} AND id < @inputId
+         AND (${SEND_TS}, event_id) < (@ts, @eventId)
+       ORDER BY ${SEND_TS} DESC, event_id DESC LIMIT @pageSize`,
+    )
+    let { eventTs, eventId } = q.before
+    for (;;) {
+      const rows = statement.all({
+        ...q,
+        inputId: q.before.inputId,
+        ts: Number(eventTs),
+        eventId,
+      }) as Row[]
+      yield* rows.map(toCandidate)
+      const last = rows.at(-1)
+      if (!last || rows.length < q.pageSize) return
+      eventTs = last.event_ts
+      eventId = last.event_id
+    }
   }
 
   async count(): Promise<number> {

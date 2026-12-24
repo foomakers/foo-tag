@@ -7,6 +7,7 @@ import {
   type ChannelMessage,
   type ConversationPublisher,
   type Logger,
+  type MessageRoute,
   type QuestionPost,
   type QuestionPublisher,
   type RawEventStore,
@@ -319,8 +320,14 @@ export interface SlackTransportDeps {
   config: AppConfig & { slack: NonNullable<AppConfig['slack']> }
   rawEvents: RawEventStore
   logger?: Logger
-  process: (message: ChannelMessage, acknowledge: () => Promise<void>) => Promise<void>
-  /** Accept plain replies only in a conversation with an active run, or from an author who already addressed the bot in it. */
+  process: (
+    message: ChannelMessage,
+    acknowledge: () => Promise<void>,
+    route?: Exclude<MessageRoute, { kind: 'ignore' }>,
+  ) => Promise<void>
+  /** Classify plain thread replies before persistence and visible feedback. */
+  routeSlackMessage?: (message: ChannelMessage) => Promise<MessageRoute>
+  /** Eligibility check for callers that do not provide routing. */
   isActiveThread?: (message: ChannelMessage) => boolean | Promise<boolean>
   /** Edits/deletions of earlier messages; absent ⇒ they are not subscribed. */
   processChange?: (change: ChannelChange) => Promise<void>
@@ -328,7 +335,7 @@ export interface SlackTransportDeps {
   questionActions?: ReceiveActionDeps<unknown>
 }
 
-async function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): Promise<boolean> {
+function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): boolean {
   const { botUserId } = deps.config.slack
   return (
     deps.config.channels.some(binding => binding.channelId === event.channelId) &&
@@ -338,8 +345,7 @@ async function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent)
     !!event.text.trim() &&
     !isFromBotOrSelf(event, botUserId) &&
     !detectMention(event.text, botUserId) &&
-    !isNote(event.text, botUserId) &&
-    (await deps.isActiveThread?.(toChannelMessage(event, botUserId))) === true
+    !isNote(event.text, botUserId)
   )
 }
 
@@ -367,7 +373,28 @@ async function acknowledge(
 type Incoming = {
   rawEvents: RawEventStore
   botUserId: string
-  process: (message: ChannelMessage) => Promise<void>
+  process: (
+    message: ChannelMessage,
+    route?: Exclude<MessageRoute, { kind: 'ignore' }>,
+  ) => Promise<void>
+}
+
+async function receiveThreadReply(
+  deps: SlackTransportDeps,
+  incoming: Incoming,
+  event: SlackMessageEvent,
+): Promise<void> {
+  if (!isThreadReply(deps, event)) return
+  const message = toChannelMessage(event, incoming.botUserId)
+  const route = await deps.routeSlackMessage?.(message)
+  if (route?.kind === 'ignore') return
+  if (!route && !(await deps.isActiveThread?.(message))) return
+  await receiveEvent(
+    { ...incoming, process: m => incoming.process(m, route) },
+    event,
+    async () => {},
+    'thread_reply',
+  )
 }
 
 /** Plain thread replies and edits/deletions arrive through the `message` listener. */
@@ -376,13 +403,8 @@ function onMessage(app: App, deps: SlackTransportDeps, incoming: Incoming): void
   app.event('message', async (args: BoltArgs): Promise<void> => {
     const raw = args.event as RawBoltEvent
     const body = args.body as RawBoltBody
-    if (raw.subtype === undefined) {
-      const event = normalizeEvent(raw, body)
-      if (await isThreadReply(deps, event)) {
-        await receiveEvent(incoming, event, async () => {}, 'thread_reply')
-      }
-      return
-    }
+    if (raw.subtype === undefined)
+      return receiveThreadReply(deps, incoming, normalizeEvent(raw, body))
     if (!processChange) return
     const change = normalizeChange(raw, body)
     if (change === null || change.userId === incoming.botUserId) return
@@ -414,19 +436,19 @@ export function createSlackApp(deps: SlackTransportDeps) {
     socketMode: true,
     logLevel: LogLevel.INFO,
   })
-  const { rawEvents, processChange, isActiveThread } = deps
+  const { rawEvents, processChange, isActiveThread, routeSlackMessage } = deps
   const publisher = new BoltSlackPublisher(app)
   const logger = deps.logger ?? createLogger()
-  const incoming = {
+  const incoming: Incoming = {
     rawEvents,
     botUserId: deps.config.slack.botUserId,
-    process: (m: ChannelMessage) => deps.process(m, () => acknowledge(publisher, m, logger)),
+    process: (m, route) => deps.process(m, () => acknowledge(publisher, m, logger), route),
   }
   app.event('app_mention', async (args: BoltArgs): Promise<void> => {
     const event = normalizeEvent(args.event as RawBoltEvent, args.body as RawBoltBody)
     await receiveEvent(incoming, event, async () => {})
   })
-  if (processChange || isActiveThread) onMessage(app, deps, incoming)
+  if (processChange || isActiveThread || routeSlackMessage) onMessage(app, deps, incoming)
   if (deps.questionActions) {
     const actions = deps.questionActions
     app.action(/^question:/, async ({ ack, body }) => {

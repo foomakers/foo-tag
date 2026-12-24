@@ -49,6 +49,7 @@ Optional. Add this key to the host `.env`; the service reads it at start-up.
 | Key | Effect when unset |
 | --- | --- |
 | `GITHUB_ISSUES_WRITE_TOKEN` | Refinements are not written to GitHub. Use a repository-scoped token. It stays on the host and never enters a sandbox. |
+| `SLACK_THREAD_FOLLOW_HOURS` | Follow for 24 hours after the latest authorized Slack mention. Set a positive number of hours to change the window or `off` to restore author-specific reply routing. |
 
 - **Distinct secrets.** `GITHUB_ISSUES_WRITE_TOKEN` must differ from `ANTHROPIC_GITHUB_READ_TOKEN`
   and every other service secret.
@@ -103,6 +104,12 @@ pnpm deploy:rollback
 
 Verify: confirm the bot answers from the restored (previous) build.
 
+### Restore prior Slack reply routing
+
+On the host, set `SLACK_THREAD_FOLLOW_HOURS=off` in `.env` and restart the service. On Lambda, set `"SLACK_THREAD_FOLLOW_HOURS": "off"` in `/foo-tag/serverless/env`. Apply the same value to the Worker function’s environment configuration, preserving its other variables, and wait for `LastUpdateStatus` to report `Successful`. The configuration update starts new Worker execution environments so they reload the SSM JSON. [AWS Lambda configuration updates](https://docs.aws.amazon.com/lambda/latest/api/API_UpdateFunctionConfiguration.html)
+
+The current build keeps stored passive exchanges out of direct prompts and author-specific routing. Use the setting before considering a binary rollback, since an older build can interpret those records as direct conversation history. Verify an authorized mention still gets normal handling and an ordinary reply from a different allowlisted member stays quiet while no job is active. To re-enable following, remove the override or set a positive duration and restart or refresh the Worker again. Passive checks use the existing thread budget, including model calls that choose silence. They use no tools or sandbox.
+
 ## 5. Backup and restore on an empty host
 
 No IaC for the POC (infrastructure.md § IaC). Targets: **RPO ≤ 15 min** (continuous replication,
@@ -149,6 +156,15 @@ Record each drill (epic #7 AC / gate B). A restore is done only when the service
 ### Storage selection
 
 SQLite is the default. To run on DynamoDB set `STORAGE=dynamodb` and `DYNAMODB_TABLE=<table>` (single table, `pk`/`sk` strings, provisioned outside the service); `DYNAMODB_ENDPOINT` points at DynamoDB Local for dev and CI, and AWS credentials/region come from the standard SDK chain (`AWS_REGION`). The service refuses to start, naming the table, if it does not exist. Litestream backup applies to SQLite only; on DynamoDB `lastBackupAt`, run counts and budget consumption read as "not available". Design: [ADR-010](../.pair/adoption/tech/adr/adr-010-dynamodb-storage-adapter.md).
+
+When upgrading an existing DynamoDB table to Slack thread following, backfill its thread history after the previous writer has drained and before enabling passive replies. With `DYNAMODB_TABLE` set to the existing table and AWS credentials for that table:
+
+```bash
+pnpm exec turbo run build --filter=@learnn/storage-dynamodb
+node packages/storage-dynamodb/dist/backfill-input-history.js
+```
+
+The command is safe to rerun. Fresh tables index all inputs as they arrive.
 
 ## 6. EC2 host via CDK (`apps/infra`)
 

@@ -55,7 +55,12 @@ import {
   type SkillCommandContext,
   type SkillCommandDeps,
 } from './skills/dispatch.js'
-import { BudgetRefusal, generateReply, type AnthropicClient } from './coordinator.js'
+import {
+  BudgetRefusal,
+  decidePassiveReply,
+  generateReply,
+  type AnthropicClient,
+} from './coordinator.js'
 import type { ThreadRuns } from './next-run-input.js'
 import type { SandboxQueue } from './sandbox-queue.js'
 import type { PilotActivity } from './metrics/activity.js'
@@ -78,8 +83,11 @@ import {
   type ChannelChange,
   type ChannelMessage,
   type ConversationPublisher,
+  type MessageRoute,
+  type ThreadKey,
   publishRefusal,
   replyThreadTs,
+  untrusted,
 } from '@learnn/shared'
 
 export type { LifecycleDeps }
@@ -396,20 +404,100 @@ async function withContext(
   conv: Conversation,
   prompt: string,
 ): Promise<string> {
-  const prior = (
-    await deps.inputs.readConversation({
-      ...conv,
-      beforeEventId: conv.eventId,
-      limit: Number.MAX_SAFE_INTEGER,
-      excludeRevoked: true,
-      deliveredOnly: true,
-    })
-  )
-    .filter(i => sentBefore(i, conv) && isModelInput(i.text))
+  const prior = (await precedingInputs(deps.inputs, conv))
+    .filter(i => !i.passive && isModelInput(i.text))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, i.text))
   if (prior.length === 0) return prompt
   return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
+}
+
+async function precedingInputs(inputs: InputStore, conv: Conversation) {
+  const { teamId, channelId, threadTs, eventId } = conv
+  const rows = await inputs.readConversation({
+    teamId,
+    channelId,
+    threadTs,
+    beforeEventId: eventId,
+    limit: Number.MAX_SAFE_INTEGER,
+    excludeRevoked: true,
+    deliveredOnly: true,
+  })
+  return rows.filter(row => sentBefore(row, conv))
+}
+
+interface PassiveTurn {
+  authorId: string
+  text: string
+}
+
+export interface PassiveContext {
+  current: PassiveTurn
+  prior: PassiveTurn[]
+}
+
+function isPassiveText(text: string): boolean {
+  return text.trim() !== '' && isModelInput(text) && parseLifecycleCommand(text) === null
+}
+
+async function passiveHistory(
+  deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs'>,
+  conv: Conversation,
+  inputId: number,
+): Promise<PassiveTurn[]> {
+  const { teamId, channelId, threadTs, eventTs, eventId } = conv
+  const history = deps.inputs.readDeliveredHistory({
+    teamId,
+    channelId,
+    threadTs,
+    before: { eventTs, eventId, inputId },
+    pageSize: CONTEXT_LIMIT,
+  })
+  const prior: PassiveTurn[] = []
+  for await (const row of history) {
+    if (!row.authorId || !isPassiveText(row.text)) continue
+    if (!(await authorize(deps.allowlist, conv.channelId, row.authorId))) continue
+    prior.push({ authorId: row.authorId, text: row.text })
+    if (prior.length === CONTEXT_LIMIT) break
+  }
+  return prior.reverse()
+}
+
+/** Claim a passive reply once, retaining it even if context is unavailable. */
+export async function retainPassiveInput(
+  deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs' | 'logger'>,
+  event: ChannelMessage,
+): Promise<PassiveContext | undefined> {
+  const { teamId, channelId, eventId, userId: authorId, ts: eventTs, text } = event
+  if (!authorId || !isPassiveText(text)) return undefined
+  const conv = { teamId, channelId, threadTs: replyThreadTs(event), eventId, authorId, eventTs }
+  try {
+    if (!(await authorize(deps.allowlist, channelId, authorId))) return undefined
+    const claim = await deps.inputs.register({ ...conv, text, messageTs: eventTs, passive: true })
+    if (!claim.isNew) return undefined
+
+    return { current: { authorId, text }, prior: await passiveHistory(deps, conv, claim.inputId) }
+  } catch {
+    deps.logger.warn({ event: 'passive.context.unavailable' }, 'passive context unavailable')
+    return undefined
+  }
+}
+
+export async function handlePassiveReply(
+  deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs' | 'logger' | 'anthropic' | 'publisher'>,
+  event: ChannelMessage,
+  signal?: AbortSignal,
+): Promise<void> {
+  const context = await retainPassiveInput(deps, event)
+  if (!context) return
+  const reply = await decidePassiveReply(deps.anthropic, context, signal)
+  if (!reply || signal?.aborted) return
+  if (!(await allowed(deps, event)) || signal?.aborted) return
+  await deps.publisher.publishInThread({
+    channelId: event.channelId,
+    threadTs: replyThreadTs(event),
+    text: untrusted(reply),
+  })
 }
 
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
@@ -532,6 +620,10 @@ function dispatchControl(
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
 
+function openJob(jobs: JobStore | undefined, threadTs: string) {
+  return jobs && (jobs.get(threadTs)?.status === 'open' || startingRun(jobs, threadTs))
+}
+
 function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string) {
   const thread = parseThreadCommand(prompt)
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
@@ -539,13 +631,96 @@ function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string)
   if (control || skill) {
     return { control, requiresAuth: control !== null || skill?.kind === 'run' }
   }
-  const { jobs } = deps
-  const queue =
-    jobs && (jobs.get(threadTs)?.status === 'open' || startingRun(jobs, threadTs))
-      ? deps.pending
-      : undefined
+  const queue = openJob(deps.jobs, threadTs) ? deps.pending : undefined
   return { queue, requiresAuth: !!queue }
 }
+
+type FollowRoutingDeps = Pick<
+  MentionPipelineDeps,
+  'config' | 'allowlist' | 'inputs' | 'runs' | 'jobs' | 'logger'
+> & { followHours: number | 'off' }
+
+const ignore = { kind: 'ignore' } as const
+const normal = { kind: 'normal', authorized: true } as const
+
+function sentAtMillis(ts: string): number {
+  const [seconds, micros] = tsKey(ts)
+  return seconds * 1000 + Math.floor(micros / 1000)
+}
+
+async function renewFollow(deps: FollowRoutingDeps, thread: ThreadKey, ts: string) {
+  const sentAtMs = sentAtMillis(ts)
+  if (deps.followHours === 'off' || !Number.isFinite(sentAtMs)) return
+  try {
+    await deps.inputs.recordMention(thread, sentAtMs)
+  } catch {
+    deps.logger.warn({ event: 'thread.follow.unavailable' }, 'thread follow window unavailable')
+  }
+}
+
+async function routePlainReply(
+  deps: FollowRoutingDeps,
+  event: ChannelMessage,
+  thread: ThreadKey,
+): Promise<MessageRoute> {
+  const { runs } = deps
+  const { teamId, channelId, threadTs } = thread
+  if (threadTs === event.ts || !event.text.trim()) return ignore
+  if (runs?.activeJobId(channelId, threadTs, teamId) !== undefined) return normal
+
+  try {
+    return await routeStoredReply(deps, event, thread)
+  } catch {
+    deps.logger.warn({ event: 'thread.follow.unavailable' }, 'thread follow window unavailable')
+    return ignore
+  }
+}
+
+async function routeStoredReply(
+  deps: FollowRoutingDeps,
+  event: ChannelMessage,
+  thread: ThreadKey,
+): Promise<MessageRoute> {
+  const { followHours: hours, inputs, jobs } = deps
+  const passiveText = isPassiveText(event.text)
+  // The job store is keyed by root ts. Keep legacy author eligibility for this fallback.
+  const legacy = hours === 'off' || !passiveText || openJob(jobs, thread.threadTs)
+  if (legacy && (await inputs.hasAddressed({ ...thread, authorId: event.userId }))) return normal
+  if (hours === 'off') return ignore
+
+  const sentAtMs = sentAtMillis(event.ts)
+  const durationMs = hours * 3_600_000
+  if (
+    !Number.isFinite(sentAtMs) ||
+    !(await inputs.isFollowing(thread, Date.now(), durationMs)) ||
+    !(await inputs.isFollowing(thread, sentAtMs, durationMs))
+  )
+    return ignore
+  return passiveText ? { kind: 'passive' } : normal
+}
+
+/** Classify before the adapter starts feedback or run bookkeeping. */
+export async function routeFollowingMessage(
+  deps: FollowRoutingDeps,
+  event: ChannelMessage,
+): Promise<MessageRoute> {
+  const { config } = deps
+  const { teamId, channelId, userId, ts, text, addressed, retryRefusal } = event
+  if (
+    !isBoundChannel(config, channelId) ||
+    !userId ||
+    userId === config.channel.botUserId ||
+    isNote(text.trim())
+  )
+    return ignore
+
+  const authorized = !retryRefusal && (await allowed(deps, event))
+  const thread = { teamId, channelId, threadTs: replyThreadTs(event) }
+  if (addressed === false) return authorized ? routePlainReply(deps, event, thread) : ignore
+  if (authorized && addressed === true) await renewFollow(deps, thread, ts)
+  return { kind: 'normal', authorized }
+}
+
 /**
  * The mention→triage→reply pipeline: bound-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
@@ -1037,7 +1212,10 @@ async function runSandbox(
 }
 
 /** A policy store that cannot answer denies: access is never granted by default. */
-async function allowed(deps: MentionPipelineDeps, event: ChannelMessage): Promise<boolean> {
+async function allowed(
+  deps: Pick<MentionPipelineDeps, 'allowlist' | 'logger'>,
+  event: ChannelMessage,
+): Promise<boolean> {
   try {
     return await authorize(deps.allowlist, event.channelId, event.userId)
   } catch {

@@ -16,6 +16,8 @@ export interface InputCandidate {
   messageTs?: string
   /** The attachment notice is still due, even if another event resumes delivery. */
   attachmentNoticePending?: boolean
+  /** Retained as completed conversation context outside the job input queue. */
+  passive?: boolean
 }
 
 /** Identifies one registered input. */
@@ -42,6 +44,12 @@ export interface ConversationQuery {
   deliveredOnly?: boolean
 }
 
+export interface DeliveredHistoryQuery extends ThreadKey {
+  /** Exclude the current input and anything sent or registered after it. */
+  before: { eventTs: string; eventId: string; inputId: number }
+  pageSize: number
+}
+
 /** Identifies a registered input by its message ts (what edit/delete events carry). */
 export interface MessageKey {
   teamId: string
@@ -61,11 +69,15 @@ export type RemoveOutcome = 'removed' | 'revoked' | 'unknown'
 
 /** Registers mention inputs, collapsing delivery retries via the idempotency key. */
 export interface InputStore {
-  /** Conditional write: pending or leased (and a newer edit) → replace text, keeping the prior text until delivery. */
+  /** Idempotently remember the send time of an authorized mention. */
+  recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void>
+  /** True if a mention at or before atMs started a window covering atMs. */
+  isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean>
+  /** Conditional write: replace text on a newer edit of a pending, leased or live passive input. */
   edit(key: MessageKey, text: string): Promise<EditOutcome>
   /** Conditional write: pending or leased → delete; consumed or completed → revoke and keep for audit. */
   remove(key: MessageKey): Promise<RemoveOutcome>
-  /** Idempotent claim on (team, channel, event): of N concurrent registrations exactly one is new. */
+  /** Idempotent claim on (team, channel, event). Passive inputs start completed. */
   register(input: InputCandidate): Promise<RegisterResult>
   /** Idempotent claim: the notice is taken once across immediate and queued delivery. */
   takeAttachmentNotice(input: InputKey): Promise<boolean>
@@ -73,6 +85,8 @@ export interface InputStore {
   findByMessageTs(key: MessageKey): Promise<InputCandidate | undefined>
   /** A conversation's registered inputs in send order (event ts, then event_id), bounded to the most recent `limit`. */
   readConversation(query: ConversationQuery): Promise<InputCandidate[]>
+  /** Unrevoked, delivered predecessors from newest to oldest, loaded on demand. */
+  readDeliveredHistory(query: DeliveredHistoryQuery): AsyncIterable<InputCandidate>
   /** Unprocessed inputs registered for one thread (read-only). */
   pendingCount(channelId: string, threadTs: string): Promise<number>
   /** Mark an input processed once its reply was posted. */

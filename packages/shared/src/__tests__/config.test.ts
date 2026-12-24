@@ -15,6 +15,22 @@ const validEnv = {
 } satisfies NodeJS.ProcessEnv
 
 describe('loadConfig', () => {
+  it('defaults the Slack follow window to 24 hours and accepts an override', () => {
+    expect(loadConfig(validEnv).slackThreadFollowHours).toBe(24)
+    expect(loadConfig({ ...validEnv, SLACK_THREAD_FOLLOW_HOURS: '2' }).slackThreadFollowHours).toBe(
+      2,
+    )
+  })
+
+  it.each(['', ' ', '0', '-1', 'Infinity', 'abc'])(
+    'rejects invalid Slack follow duration %j',
+    duration => {
+      expect(() => loadConfig({ ...validEnv, SLACK_THREAD_FOLLOW_HOURS: duration })).toThrow(
+        /slackThreadFollowHours/,
+      )
+    },
+  )
+
   it('accepts Foo Tag configuration and prefers it over legacy keys', () => {
     const cfg = loadConfig({
       ...validEnv,

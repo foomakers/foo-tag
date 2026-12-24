@@ -18,6 +18,38 @@ const key = (n: number) => ({ ...conv, eventId: `E${n}` })
 const many = <T>(n: number, call: () => Promise<T>): Promise<T[]> =>
   Promise.all(Array.from({ length: n }, call))
 
+function threadFollowTests(factory: StorageFactory): void {
+  it('follows each thread only until the last authorized mention expires', async () => {
+    const { inputs } = await fresh(factory)
+    const duration = 60_000
+    const start = 1_000_000
+    expect(await inputs.isFollowing(conv, start, duration)).toBe(false)
+    await inputs.recordMention(conv, start)
+    expect(await inputs.isFollowing(conv, start, duration)).toBe(true)
+    expect(await inputs.isFollowing(conv, start + duration - 1, duration)).toBe(true)
+    expect(await inputs.isFollowing(conv, start + duration, duration)).toBe(false)
+
+    const renewed = start + duration + 1
+    await Promise.all([
+      inputs.recordMention(conv, renewed),
+      inputs.recordMention(conv, start),
+      inputs.recordMention(conv, renewed),
+    ])
+    expect(await inputs.isFollowing(conv, start + duration - 1, duration)).toBe(true)
+    expect(await inputs.isFollowing(conv, start + duration, duration)).toBe(false)
+    expect(await inputs.isFollowing(conv, renewed, duration)).toBe(true)
+    await inputs.register(input(1))
+    expect(await inputs.isFollowing(conv, renewed + duration, duration)).toBe(false)
+    for (const other of [
+      { ...conv, teamId: 'T2' },
+      { ...conv, channelId: 'C2' },
+      { ...conv, threadTs: '102.0' },
+    ]) {
+      expect(await inputs.isFollowing(other, renewed, duration)).toBe(false)
+    }
+  })
+}
+
 function inputTests(factory: StorageFactory): void {
   it('register is an idempotent claim: of N parallel registrations exactly one is new', async () => {
     const { inputs } = await fresh(factory)
@@ -66,6 +98,51 @@ function inputTests(factory: StorageFactory): void {
     await inputs.consumeText(key(1))
     expect(await inputs.edit(message, 'changed')).toBe('acted-on')
     expect((await inputs.findByMessageTs(message))?.text).toBe('t1')
+  })
+}
+
+function passiveInputTests(factory: StorageFactory): void {
+  it('claims passive inputs once in completed history outside the recoverable queue', async () => {
+    const { ports, close } = await factory()
+    const { inputs, reads } = ports.collaboration
+    try {
+      const passive = { ...input(1), passive: true }
+      const claims = await many(5, () => inputs.register(passive))
+      expect(claims.filter(claim => claim.isNew)).toHaveLength(1)
+      expect(await inputs.recoverLeased()).toBe(0)
+      expect.soft(await inputs.leaseConversation(conv)).toEqual([])
+      expect.soft(await inputs.pendingCount(conv.channelId, conv.threadTs)).toBe(0)
+      expect.soft(await reads.queueDepth()).toEqual({ available: true, value: 0 })
+      expect.soft(await inputs.hasAddressed({ ...conv, authorId: 'U1' })).toBe(false)
+      expect.soft(await inputs.register(input(1))).toEqual({ isNew: false })
+      expect(await inputs.readConversation({ ...conv, limit: 5, deliveredOnly: true })).toEqual([
+        expect.objectContaining({ eventId: 'E1', text: 't1', authorId: 'U1' }),
+      ])
+    } finally {
+      await close()
+    }
+  })
+
+  it('edits completed passive inputs by the original author and excludes deleted text', async () => {
+    const { ports, close } = await factory()
+    const { inputs } = ports.collaboration
+    try {
+      const passive = { ...input(1), passive: true }
+      await inputs.register(passive)
+      const message = { ...conv, messageTs: '101.0', userId: 'U1', editedTs: '202.0' }
+      const query = { ...conv, limit: 5, excludeRevoked: true, deliveredOnly: true }
+      expect(await inputs.edit(message, 'updated')).toBe('replaced')
+      expect(await inputs.edit({ ...message, editedTs: '201.0' }, 'stale')).toBe('unknown')
+      expect(await inputs.edit({ ...message, userId: 'U2' }, 'foreign')).toBe('unknown')
+      expect(await inputs.readConversation(query)).toEqual([
+        expect.objectContaining({ eventId: 'E1', text: 'updated', authorId: 'U1' }),
+      ])
+      expect(await inputs.remove(message)).toBe('revoked')
+      expect(await inputs.readConversation(query)).toEqual([])
+      expect(await inputs.register(passive)).toEqual({ isNew: false })
+    } finally {
+      await close()
+    }
   })
 }
 
@@ -206,7 +283,9 @@ function ledgerTests(factory: StorageFactory): void {
 /** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
+    threadFollowTests(factory)
     inputTests(factory)
+    passiveInputTests(factory)
     pendingTests(factory)
     allowlistTests(factory)
     questionTests(factory)

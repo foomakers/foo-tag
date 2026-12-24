@@ -81,6 +81,28 @@ export interface Update {
   readonly values?: Record<string, unknown>
 }
 
+type SortKeyQuery = { prefix: string } | { first: string; last: string } | { before: string }
+
+function queryCondition(pk: string, sort?: SortKeyQuery) {
+  const partition = 'pk = :pk'
+  const values = { ':pk': pk }
+  if (!sort) return { expression: partition, values }
+  if ('prefix' in sort)
+    return {
+      expression: `${partition} AND begins_with(sk, :prefix)`,
+      values: { ...values, ':prefix': sort.prefix },
+    }
+  if ('before' in sort)
+    return {
+      expression: `${partition} AND sk < :before`,
+      values: { ...values, ':before': sort.before },
+    }
+  return {
+    expression: `${partition} AND sk BETWEEN :first AND :last`,
+    values: { ...values, ':first': sort.first, ':last': sort.last },
+  }
+}
+
 export type TxOp =
   | { put: Item; cond?: string; names?: Record<string, string>; values?: Record<string, unknown> }
   | ({ update: { pk: string; sk: string } } & Update)
@@ -247,21 +269,38 @@ export class Table {
     const items: T[] = []
     let start: Record<string, unknown> | undefined
     do {
-      const out = await this.run(() =>
-        this.doc.send(
-          new QueryCommand({
-            TableName: this.name,
-            KeyConditionExpression: prefix ? 'pk = :pk AND begins_with(sk, :p)' : 'pk = :pk',
-            ExpressionAttributeValues: prefix ? { ':pk': pk, ':p': prefix } : { ':pk': pk },
-            ConsistentRead: true,
-            ExclusiveStartKey: start,
-          }),
-        ),
-      )
-      items.push(...(out.Items as T[]))
-      start = out.LastEvaluatedKey
+      const page = await this.queryPage<T>(pk, { sort: prefix ? { prefix } : undefined, start })
+      items.push(...page.items)
+      start = page.next
     } while (start)
     return items
+  }
+
+  /** One consistent page of a partition, optionally limited by sort key and item count. */
+  async queryPage<T extends Item = Item>(
+    pk: string,
+    opts: {
+      sort?: SortKeyQuery | undefined
+      limit?: number
+      newestFirst?: boolean
+      start?: Record<string, unknown> | undefined
+    },
+  ) {
+    const { expression, values } = queryCondition(pk, opts.sort)
+    const out = await this.run(() =>
+      this.doc.send(
+        new QueryCommand({
+          TableName: this.name,
+          KeyConditionExpression: expression,
+          ExpressionAttributeValues: values,
+          ConsistentRead: true,
+          Limit: opts.limit,
+          ScanIndexForward: !opts.newestFirst,
+          ExclusiveStartKey: opts.start,
+        }),
+      ),
+    )
+    return { items: (out.Items ?? []) as T[], next: out.LastEvaluatedKey }
   }
 
   /**
