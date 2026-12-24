@@ -10,7 +10,7 @@
 
 ## Business Scope and Purpose
 
-Owns the agent's work: triage (answer directly with read-only tools, or open a job with a sandbox), jobs, generations, runs, resume after crash, and budget limits. Decides state; never runs agent code.
+Owns the agent's work: triage (answer directly with read-only tools, or open a job with a sandbox), jobs, generations, runs, resume after crash, budget limits, and the model and effort that answer each thread. Decides state; never runs agent code.
 
 ## Relationships Between Bounded Context and Sub Domains
 
@@ -31,7 +31,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 - Synchronous: starts and stops runs through `execution`'s public API and consumes run events.
 - Inputs and commands arrive from `collaboration`; results and questions go back to it for presentation.
-- No external system is called directly.
+- Chat answers and triage call the model providers directly (Anthropic, OpenAI, OpenRouter) behind the `ModelClient` seam and the budget check ([ADR-016](../adr/adr-016-multi-provider-model-access.md)). No other external system is called directly.
 
 ## Data Ownership
 

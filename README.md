@@ -61,6 +61,8 @@ flowchart LR
   connectors --> github[(GitHub)]
   execution -- clone via GitHub App --> github
   mproxy --> anthropic[(Anthropic API)]
+  session -- chat answers --> anthropic
+  session -- chat answers --> others[(OpenAI, OpenRouter<br/>optional)]
   cproxy -- writes recorded first --> integrity
   session --> ports
   integrity --> ports
@@ -106,13 +108,17 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 | `tools/*` | Shared configs: `@learnn/ts-config`, `@learnn/eslint-config`, `@learnn/prettier-config` |
 
 
+## AI providers and models
+
+Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPENROUTER_API_KEY` turn their provider on. `FOO_TAG_PROVIDERS` lists the allowed models with the default model and effort. Without it, `ANTHROPIC_MODEL` is the only model. In a thread, `model` and `effort` show, set or clear the choice for its next answers. Sandbox runs keep using Anthropic. See the [configuration reference](https://tag.foomakers.com/docs/operations/configuration#model-and-budget) and the [deploy runbook](docs/runbook-deploy.md#ai-providers-and-models).
+
 ## Model budgets
 
 The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit is configured. Without limits, remote spend remains unmetered.
 
 Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
 
-For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. Only actual usage is charged.
+For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
 
 The following values are examples. Replace them with your model prices and spending limits.
 

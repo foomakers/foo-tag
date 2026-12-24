@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted
+Accepted (amended 2026-12-24 — chat answers can use other providers, [ADR-016](./adr-016-multi-provider-model-access.md))
 
 ## Date
 
-2026-12-11
+2026-12-11 (amended 2026-12-24)
 
 ## Context
 
@@ -18,7 +18,7 @@ A pi provider extension could implement a Unix-socket transport and maintain its
 
 ## Decision
 
-Use a container-local loopback listener with a single Unix-socket destination. Give each container a separate socket and an expiring local capability. Bind it to the Docker job ID, run ID and generation before attaching pi. The service owns the model allowlist and upstream SDK authentication.
+Use a container-local loopback listener with a single Unix-socket destination. Give each container a separate socket and an expiring local capability. Bind it to the Docker job ID, run ID and generation before attaching pi. The service owns the model allowlist and upstream SDK authentication. This transport reaches Anthropic only. Coordinator answers follow [ADR-016](./adr-016-multi-provider-model-access.md).
 
 ## Consequences
 

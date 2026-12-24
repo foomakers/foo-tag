@@ -57,6 +57,8 @@ The `execution` context exposes one sandbox-provider interface (start job, send 
 
 Docker pi model traffic crosses the sandbox boundary on a per-generation Unix socket. A container-local HTTP listener connects pi to the socket, and the service authenticates to Anthropic. [ADR-005](./adr/adr-005-pi-model-transport.md)
 
+Chat answers do not cross that boundary: the service calls Anthropic, OpenAI or OpenRouter with the thread's model and effort. [ADR-016](./adr/adr-016-multi-provider-model-access.md)
+
 The execution proxy and coordinator check each model request against the [session budget](../decision-log/2026-11-02-budget-control.md) and report actual usage. Session owns the budget ledger (`SessionStore`) and block lifecycle. Execution receives the budget contract through dependency injection.
 
 Invariants for both: company-tool writes only through our credential proxy (no keys in any sandbox), an `operations` row before every external write, job state and budget in our service.
