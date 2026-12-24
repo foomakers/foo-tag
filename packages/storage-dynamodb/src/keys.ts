@@ -12,6 +12,8 @@ export const P = {
   ops: 'OPS',
   audit: (id: number): string => `AUDIT#${pad(id)}`,
   keys: 'OPKEYS',
+  /** Per call key: `RUN#<runId>` pointers and `LATEST`, each holding an operation id. */
+  callKey: (key: string): string => `CALLKEY#${key}`,
   manifests: 'MANIFESTS',
   rawEvents: 'RAWEVENTS',
   refusals: 'REFUSALS',

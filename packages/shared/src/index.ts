@@ -49,6 +49,8 @@ export {
   type OperationStatus,
   type OperationRow,
   type PlannedOperation,
+  type PlannedCall,
+  type CallPlan,
   type Operation,
   type TransitionExtras,
   type AuditRecord,

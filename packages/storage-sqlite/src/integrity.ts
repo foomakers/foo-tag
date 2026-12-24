@@ -1,5 +1,6 @@
 import type {
   AuditEntry,
+  CallPlan,
   IntegrityStore,
   KeyOperation,
   Operation,
@@ -15,6 +16,7 @@ type Ledger = Pick<
   IntegrityStore,
   | 'recordOperation'
   | 'recordPlanned'
+  | 'planCall'
   | 'getOperation'
   | 'transitionOperation'
   | 'setOperationStatus'
@@ -64,7 +66,30 @@ function selectOperation(db: Db, id: number): Operation | undefined {
   )
 }
 
+/** Plan under an IMMEDIATE lock: the service and the CLI are separate processes. */
+const planCall = (db: Db) =>
+  db.transaction((c: Parameters<IntegrityStore['planCall']>[0]): CallPlan => {
+    const existing = db
+      .prepare(
+        `SELECT id, status, run_id FROM operations WHERE call_key = ? AND (run_id = ? OR status IN ('planned', 'in_flight', 'uncertain'))
+         ORDER BY run_id = ? DESC, id LIMIT 1`,
+      )
+      .get(c.callKey, c.runId, c.runId) as
+      | { id: number; status: OperationStatus; run_id: string }
+      | undefined
+    if (existing)
+      return { planned: false, id: existing.id, state: existing.status, runId: existing.run_id }
+    const result = db
+      .prepare(
+        `INSERT INTO operations (run_id, type, status, idempotency_key, input_json, call_key)
+       VALUES (?, ?, 'planned', ?, ?, ?)`,
+      )
+      .run(c.runId, c.type, c.idempotencyKey ?? null, JSON.stringify(c.input ?? {}), c.callKey)
+    return { planned: true, id: Number(result.lastInsertRowid) }
+  })
+
 const ledger = (db: Db): Ledger => ({
+  planCall: async c => planCall(db).immediate(c),
   recordOperation: async row => insertOperation(db, row),
   recordPlanned: async op => {
     const result = db

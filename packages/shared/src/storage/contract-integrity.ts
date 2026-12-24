@@ -66,10 +66,96 @@ function atomicTests(factory: StorageFactory): void {
   })
 }
 
+const call = (runId: string, callKey = 'c1') => ({
+  runId,
+  callKey,
+  type: 'crm.create_account',
+  input: { name: 'Acme' },
+})
+
+/** Plan a call and move it to `state`, as the gateway does around the upstream call. */
+async function settled(
+  store: IntegrityStore,
+  runId: string,
+  state: 'succeeded' | 'failed' | 'uncertain',
+): Promise<number> {
+  const { id } = await store.planCall(call(runId))
+  await store.transitionOperation(id, { from: 'planned', to: 'in_flight' })
+  await store.transitionOperation(id, { from: 'in_flight', to: state })
+  return id
+}
+
+function planTests(factory: StorageFactory): void {
+  it('planCall: of N parallel plans for one key exactly one wins, the rest see its row', async () => {
+    const store = await fresh(factory)
+    const plans = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => store.planCall(call(`r${i}`))),
+    )
+    const won = plans.filter(p => p.planned)
+    expect(won).toHaveLength(1)
+    expect(new Set(plans.map(p => p.id))).toEqual(new Set([won[0]!.id]))
+  })
+
+  it('planCall records the row as planned; another key is another operation', async () => {
+    const store = await fresh(factory)
+    const first = await store.planCall({ ...call('r1'), idempotencyKey: 'c1' })
+    expect(await store.getOperation(first.id)).toMatchObject({
+      runId: 'r1',
+      type: 'crm.create_account',
+      state: 'planned',
+      input: { name: 'Acme' },
+      idempotencyKey: 'c1',
+    })
+    const second = await store.planCall(call('r1', 'c2'))
+    expect(second.planned).toBe(true)
+    expect(second.id).not.toBe(first.id)
+    expect((await store.getOperation(second.id))?.idempotencyKey).toBeNull()
+  })
+
+  it.each(['succeeded', 'failed'] as const)(
+    'a call settled %s is returned to its own run for good, and planned again by another',
+    async state => {
+      const store = await fresh(factory)
+      const id = await settled(store, 'r1', state)
+      const own = { planned: false, id, state, runId: 'r1' }
+      expect(await store.planCall(call('r1'))).toEqual(own)
+      const again = await store.planCall(call('r2'))
+      expect(again).toEqual({ planned: true, id: expect.any(Number) })
+      expect(again.id).not.toBe(id)
+      expect(await store.planCall(call('r1'))).toEqual(own)
+    },
+  )
+}
+
+function unsettledTests(factory: StorageFactory): void {
+  it('an uncertain call blocks every run until it is resolved', async () => {
+    const store = await fresh(factory)
+    const id = await settled(store, 'r1', 'uncertain')
+    const blocked = { planned: false, id, state: 'uncertain', runId: 'r1' }
+    expect(await store.planCall(call('r1'))).toEqual(blocked)
+    expect(await store.planCall(call('r2'))).toEqual(blocked)
+    await store.transitionOperation(id, { from: 'uncertain', to: 'succeeded' })
+    expect((await store.planCall(call('r2'))).planned).toBe(true)
+  })
+
+  it('crash before settle: the in-flight row blocks, and is listed for recovery', async () => {
+    const store = await fresh(factory)
+    const { id } = await store.planCall(call('r1'))
+    await store.transitionOperation(id, { from: 'planned', to: 'in_flight' })
+    expect(await store.planCall(call('r1'))).toMatchObject({ planned: false, state: 'in_flight' })
+    expect(await store.planCall(call('r2'))).toMatchObject({ planned: false, id })
+    expect(await store.inFlightOperationIds()).toEqual([id])
+    await store.transitionOperation(id, { from: 'in_flight', to: 'uncertain' })
+    expect(await store.planCall(call('r2'))).toMatchObject({ id, state: 'uncertain' })
+  })
+}
+
 /** Integrity port contract: atomic claim, all-or-nothing settle, compare-and-set transition. */
 export function describeIntegrityContract(factory: StorageFactory): void {
   describe('integrity ports', () => {
     claimTests(factory)
     atomicTests(factory)
+    planTests(factory)
+    unsettledTests(factory)
   })
 }
