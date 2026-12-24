@@ -121,7 +121,13 @@ export interface JobStore {
 /** Read tools of the Connectors enabled per channel, gathered only when an answer is generated. */
 export interface ConnectorTools {
   enabledFor(channelId: string): Promise<readonly string[]>
-  toolsFor(caller: { channelId: string; threadTs: string; userId: string }): Promise<AnswerTools>
+  toolsFor(caller: {
+    channelId: string
+    threadTs: string
+    userId: string
+    /** Ledger run id of the turn: stable across redeliveries of the same event. */
+    turnId: string
+  }): Promise<AnswerTools>
 }
 
 export interface MentionPipelineDeps {
@@ -544,9 +550,10 @@ async function answerText(
   const request = prior.length
     ? `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
     : prompt
-  const { channelId, threadTs, authorId: userId } = conv
+  const { teamId, channelId, threadTs, eventId, authorId: userId } = conv
+  const turnId = JSON.stringify([teamId, channelId, eventId])
   const tools = conv.connectors?.length
-    ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId })
+    ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId, turnId })
     : undefined
   const result = await generateReply(deps.anthropic, request, conv.proposeMemory, tools)
   if (!result.ok) return null

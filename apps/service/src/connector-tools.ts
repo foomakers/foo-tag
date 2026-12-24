@@ -12,7 +12,7 @@ export interface ConnectorToolsWiring extends ConnectorTools {
 /** The Connector gateway over the configured definitions; undefined when no channel enables one. */
 export function connectorToolsFor(
   config: AppConfig,
-  ports: Pick<StoragePorts, 'connectors'>,
+  ports: Pick<StoragePorts, 'connectors' | 'integrity'>,
   key: ConnectorKey,
   logger: Logger,
 ): ConnectorToolsWiring | undefined {
@@ -26,6 +26,7 @@ export function connectorToolsFor(
     config: store,
     state: ports.connectors.state,
     audit: ports.connectors.audit,
+    ledger: ports.integrity,
     key,
     logger,
   })

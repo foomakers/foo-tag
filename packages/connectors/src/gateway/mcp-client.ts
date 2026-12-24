@@ -5,6 +5,8 @@ export class McpError extends Error {
   constructor(
     readonly kind: McpErrorKind,
     readonly status?: number,
+    /** The server answered with a JSON-RPC error: it refused the call. */
+    readonly rejected = false,
   ) {
     super(`MCP ${kind} error`)
     this.name = 'McpError'
@@ -167,7 +169,8 @@ export class HttpMcpClient implements McpClient {
       if (session) headers['mcp-session-id'] = session
       if (id === undefined) return void (await response.body?.cancel())
       const message = await readMessage(response, id)
-      if (message.error !== undefined || message.result === undefined) throw upstream()
+      if (message.error !== undefined) throw new McpError('upstream', undefined, true)
+      if (message.result === undefined) throw upstream()
       return message.result
     }
     const request = (method: string, params: Obj) => send({ method, params }, nextId++)
