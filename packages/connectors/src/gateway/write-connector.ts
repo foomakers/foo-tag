@@ -19,6 +19,30 @@ const withRef = (value: unknown, ref: string): unknown =>
         ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withRef(v, ref)]))
         : value
 
+const ID_FIELD = /^(id|identifier|short_id|url)$/
+const ID_LINE = /^\s*"?(?:id|identifier|short_id|url)"?:\s*"?([^"\s,]+)"?,?\s*$/gm
+
+/** A UUID, dashed or not, and a page URL that ends with it name the same item. */
+const canonical = (id: string) =>
+  /[0-9a-f]{32}$/i.exec(id.replace(/[?#].*$/, '').replaceAll('-', ''))?.[0].toLowerCase() ?? id
+
+function idsIn(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(idsIn)
+  if (value === null || typeof value !== 'object' || 'error' in value) return []
+  return Object.entries(value).flatMap(([k, v]) =>
+    ID_FIELD.test(k) && typeof v !== 'object' ? [String(v)] : idsIn(v),
+  )
+}
+
+/** Ids a lookup answer states as fields, in JSON or in `id: value` lines; prose never counts. */
+function idsOf(text: string): string[] {
+  try {
+    return idsIn(JSON.parse(text))
+  } catch {
+    return [...text.matchAll(ID_LINE)].map(m => m[1]!)
+  }
+}
+
 /** Re-sends and looks up writes the gateway left behind, with the Connector's own server settings. */
 function connectorFor(
   def: ConnectorDefinition,
@@ -53,7 +77,7 @@ function connectorFor(
       const s = server()
       if (!lookup || !s) return false
       const result = await client.callTool(s, lookup.tool, withRef(lookup.args, ref))
-      return !result.isError && result.text.includes(ref)
+      return !result.isError && idsOf(result.text).map(canonical).includes(canonical(ref))
     },
   }
 }

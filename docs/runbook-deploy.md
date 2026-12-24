@@ -112,7 +112,7 @@ A [Connector write](../README.md#enable-a-write) that was sent but not confirmed
 
 1. `agent status` lists the operation, its id and the commands it accepts.
 2. Look in the tool for the issue, page or comment.
-3. If it is there: `agent op <id> link <ref>`, with its id (`ENG-12`, a page or dashboard id). The tool's lookup must return that reference, otherwise nothing changes.
+3. If it is there: `agent op <id> link <ref>`, with its id (`ENG-12`, a page or dashboard id). The tool's lookup must return an item with exactly that id, otherwise nothing changes.
 4. If it is not there and the tool is idempotent: `agent op <id> retry` sends the recorded input again on the same row. It is refused for every other tool: ask again in chat with different wording or another thread.
 
 `agent op` reads `FOO_TAG_CONNECTORS` and the keys from its shell, plus `DB_PATH`, `SLACK_BOT_TOKEN` and your `SLACK_USER_TOKEN`. Only a channel admin can use it.
