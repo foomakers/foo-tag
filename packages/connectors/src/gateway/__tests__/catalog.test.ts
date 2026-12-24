@@ -69,6 +69,13 @@ describe.each(CONNECTOR_PRESETS)('catalog writes %s', preset => {
   })
 })
 
+const notionUpdate = () => {
+  const name = 'notion-update-page'
+  const preset = 'notion' as const
+  const definition = { id: 'linear', preset, keyRef: 'CRM_KEY', enabledWrites: [name] }
+  return setup({ tools: [{ name }] }, { definition })
+}
+
 describe('catalog', () => {
   it.each([
     ['linear', 'CreateIssue', 'https://mcp.linear.app/mcp'],
@@ -86,6 +93,22 @@ describe('catalog', () => {
       null,
     ])
     if (preset === 'posthog') expect(headers.get('x-posthog-mcp-mode')).toBe('tools')
+  })
+
+  it.each([true, 'true'])('refuses a Notion update that may delete pages (%j)', async flag => {
+    const { gateway, server, audit, events } = await notionUpdate()
+    const input = { page_id: 'p', command: 'replace_content', allow_deleting_content: flag }
+    const result = await gateway.call(caller, 'linear__notion-update-page', input)
+    expect(result).toEqual({ ok: false, content: expect.stringContaining('allow_deleting_content') })
+    expect([server.calls, events]).toEqual([[], []])
+    expect((await audit.list()).map(r => r.outcome)).toEqual(['rejected-grant'])
+  })
+
+  it.each([{}, { allow_deleting_content: false }])('sends a Notion update with %j', async more => {
+    const { gateway, server } = await notionUpdate()
+    const input = { page_id: 'p', command: 'replace_content', ...more }
+    expect((await gateway.call(caller, 'linear__notion-update-page', input)).ok).toBe(true)
+    expect(server.calls).toEqual(['notion-update-page'])
   })
 
   it('has no Stripe write: its one write tool also deletes', () => {
