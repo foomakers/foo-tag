@@ -4,6 +4,12 @@ import {
   type ChannelDefaults,
   type ConfigStore,
 } from '@learnn/shared'
+import {
+  readEnvironments,
+  type EnvironmentAccess,
+  type EnvironmentOption,
+  type EnvironmentView,
+} from './effective-environment.js'
 import { can } from './roles.js'
 
 type RoleStores = Parameters<typeof can>[0]
@@ -15,6 +21,7 @@ export interface ChannelDefaultsDeps {
   channels: { channelId: string; connectors?: string[] | undefined }[]
   /** The models the org allows. */
   models: string[]
+  environments: EnvironmentAccess
   logger: { info(entry: object, message: string): void }
 }
 
@@ -22,6 +29,7 @@ export interface AllowedValues {
   models: string[]
   efforts: string[]
   connectors: string[]
+  environments: EnvironmentOption[]
 }
 
 export interface ChannelDefaultsRow {
@@ -30,20 +38,28 @@ export interface ChannelDefaultsRow {
   allowed: AllowedValues
   editable: boolean
   staleModel: boolean
+  /** The effective one, the org's when the channel has none. */
+  environment?: EnvironmentView | undefined
 }
 
 export type SaveChannelDefaultsOutcome =
   | { status: 'saved' | 'admin-required' | 'unknown' }
   | { status: 'not-allowed'; allowed: AllowedValues }
 
-const fields = ['model', 'effort', 'connectors'] as const
+const fields = ['model', 'effort', 'connectors', 'environmentId'] as const
 
-function allowedFor(deps: ChannelDefaultsDeps, connectors: string[] = []): AllowedValues {
-  return { models: deps.models, efforts: [...efforts], connectors }
+function allowedFor(
+  deps: ChannelDefaultsDeps,
+  environments: EnvironmentOption[],
+  connectors: string[] = [],
+): AllowedValues {
+  return { models: deps.models, efforts: [...efforts], connectors, environments }
 }
 
 const allows = (allowed: AllowedValues, item: ChannelDefaults) =>
   (item.model === undefined || allowed.models.includes(item.model)) &&
+  (item.environmentId === undefined ||
+    allowed.environments.some(e => e.id === item.environmentId)) &&
   (item.connectors ?? []).every(c => allowed.connectors.includes(c))
 
 /** The role is read after the channel is known and before the write, on every save. */
@@ -60,7 +76,8 @@ export async function saveChannelDefaults(
     !(await can(deps.roles, actorId, { action: 'channel-defaults', channelId: channel.channelId }))
   )
     return { status: 'admin-required' }
-  const allowed = allowedFor(deps, channel.connectors)
+  const { options } = await readEnvironments(deps.environments)
+  const allowed = allowedFor(deps, options, channel.connectors)
   const parsed = channelDefaultsSchema.safeParse(input)
   const item = parsed.success ? parsed.data : undefined
   if (!item || !allows(allowed, item)) return { status: 'not-allowed', allowed }
@@ -79,13 +96,17 @@ export async function listChannelDefaults(
   deps: ChannelDefaultsDeps,
   actorId: string,
 ): Promise<ChannelDefaultsRow[]> {
-  const stored = await deps.defaults.listChannelDefaults()
+  const [stored, environments] = await Promise.all([
+    deps.defaults.listChannelDefaults(),
+    readEnvironments(deps.environments),
+  ])
   return Promise.all(
     deps.channels.map(async ({ channelId, connectors = [] }) => {
       const {
         model,
         effort,
         connectors: chosen,
+        environmentId,
       } = stored.find(d => d.channelId === channelId) ?? {}
       return {
         channelId,
@@ -93,11 +114,13 @@ export async function listChannelDefaults(
           ...(model !== undefined && { model }),
           ...(effort !== undefined && { effort }),
           ...(chosen && { connectors: chosen.filter(c => connectors.includes(c)) }),
+          ...(environmentId !== undefined && { environmentId }),
         },
-        allowed: allowedFor(deps, connectors),
+        allowed: allowedFor(deps, environments.options, connectors),
         editable: await can(deps.roles, actorId, { action: 'channel-defaults', channelId }),
         /** The stored model is no longer one the org allows. */
         staleModel: model !== undefined && !deps.models.includes(model),
+        environment: environments.effective({}, { environmentId }),
       }
     }),
   )

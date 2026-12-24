@@ -1,7 +1,9 @@
 import { openSession } from '@learnn/collaboration'
 import type { Logger } from '@learnn/shared'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it } from 'vitest'
+import { environmentDeps } from '../../environments.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 
 const URL_ = 'https://console.example'
@@ -38,6 +40,7 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     channels: [{ channelId: 'C1' }, { channelId: 'C2' }, { channelId: '-1001' }],
     channelDefaults: config,
     models: [],
+    environments: environmentDeps(makeTestConfig(), config),
     google: { exchangeCode: () => Promise.reject(new Error('unused')) },
     now: () => NOW,
     logger: { info() {}, warn() {}, error() {}, debug() {} } as unknown as Logger,

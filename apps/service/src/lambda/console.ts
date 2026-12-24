@@ -35,9 +35,15 @@ import {
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
 import { channelsAnswer, saveChannelAnswer } from './console-channels.js'
 import { dashboardReader } from './console-dashboard.js'
+import {
+  defaultEnvironmentAnswer,
+  environmentsAnswer,
+  saveEnvironmentAnswer,
+} from './console-environments.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { environmentDeps, type EnvironmentConfig } from '../environments.js'
 import { tuneScopes } from '../tune-scope.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
@@ -73,6 +79,7 @@ export interface ConsoleDeps {
   >
   /** The models the org allows. */
   models: string[]
+  environments: EnvironmentConfig
   google: GooglePort
   /** Epoch ms. */
   now: () => number
@@ -102,6 +109,9 @@ const USERS = 'GET /api/users'
 const ROLES = 'POST /api/roles'
 const CHANNELS = 'GET /api/channels'
 const CHANNEL_SAVE = 'PUT /api/channels'
+const ENVIRONMENTS = 'GET /api/environments'
+const ENVIRONMENT_SAVE = 'PUT /api/environments'
+const ENVIRONMENT_DEFAULT = 'PUT /api/environments/default'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -235,13 +245,35 @@ async function tune(
 ): Promise<ConsoleResponse> {
   const { links, allowlist, link: config, queue, now, threads, tuneScope: scopeOf } = deps
   if (!config || !queue) return json(503, { error: 'unavailable' })
-  const access = { links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf }
+  const access = {
+    links,
+    allowlist,
+    config,
+    now,
+    threads,
+    channels: deps.channelDefaults,
+    scopeOf,
+    environments: deps.environments,
+  }
   const body = jsonBody(req)
   return json(
     ...(routeOf(req) === TUNE_VIEW
       ? await tuneViewAnswer(access, user, body)
       : await tuneSaveAnswer(access, queue, user, body)),
   )
+}
+
+async function environments(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const { orgRoles, allowlist, links: identityLinks, logger } = deps
+  const access = { ...deps.environments, roles: { orgRoles, allowlist, identityLinks }, logger }
+  const name = routeOf(req)
+  if (name === ENVIRONMENTS) return json(...(await environmentsAnswer(access, user)))
+  const answer = name === ENVIRONMENT_SAVE ? saveEnvironmentAnswer : defaultEnvironmentAnswer
+  return json(...(await answer(access, user, jsonBody(req))))
 }
 
 async function signedIn(
@@ -280,6 +312,7 @@ async function adminRoutes(
       defaults: deps.channelDefaults,
       channels,
       models: deps.models,
+      environments: deps.environments,
       logger: deps.logger,
     }
     return json(
@@ -300,6 +333,8 @@ async function adminRoutes(
         : await rolesAnswer(roles, user, jsonBody(req))),
     )
   }
+  if ([ENVIRONMENTS, ENVIRONMENT_SAVE, ENVIRONMENT_DEFAULT].includes(name))
+    return environments(deps, req, user)
   return json(404, { error: 'not found' })
 }
 
@@ -362,6 +397,7 @@ export function createConsoleHandler(
       channels: chat.channels,
       channelDefaults: ports.config,
       models: allowedModels(settings, isOn),
+      environments: environmentDeps(chat, ports.config),
       google: googleOverFetch(config),
       now: Date.now,
       logger,

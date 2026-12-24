@@ -83,6 +83,7 @@ import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { linkClick } from './account-links.js'
+import { environmentDeps } from './environments.js'
 import { tuneScopes } from './tune-scope.js'
 import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
@@ -364,6 +365,7 @@ function tuneApplier(config: AppConfig, ports: StoragePorts, publisher: Conversa
     ledger: publishLedger,
     config: config.link,
     scopeOf: tuneScopes(config),
+    environments: environmentDeps(config, ports.config),
     publish: note => publisher.publishInThread(note),
   }
   return (save: TuneSave) => applyTune(deps, save)

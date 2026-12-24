@@ -59,7 +59,21 @@ export {
   type TuneAllowedValues,
   type TuneScope,
 } from './thread-settings.js'
-export { resolveEffectiveEnvironment, type EffectiveEnvironment } from './effective-environment.js'
+export {
+  resolveEffectiveEnvironment,
+  type EffectiveEnvironment,
+  type EnvironmentAccess,
+  type EnvironmentOption,
+  type EnvironmentView,
+} from './effective-environment.js'
+export {
+  listEnvironments,
+  saveEnvironment,
+  setOrgDefault,
+  type EnvironmentList,
+  type EnvironmentOutcome,
+  type EnvironmentsDeps,
+} from './environments.js'
 export {
   ingestThreadMessage,
   isModelInput,
@@ -210,6 +224,7 @@ export {
   type TuneDenied,
   type TuneDeps,
   type TuneSave,
+  type TuneSettings,
   type TuneView,
 } from './tune.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'

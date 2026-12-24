@@ -244,7 +244,7 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('limits the API to the partitions its pages use (#155, #156, #158, #160)', () => {
+  it('limits the API to the partitions its pages use (#155, #156, #158, #160, #162)', () => {
     const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
       policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
     const reach = statements
@@ -273,6 +273,16 @@ describe('web console (ADR-015)', () => {
       // Tune reads the thread's settings; only the worker writes them (#159).
       ['dynamodb:GetItem', ['THREAD_SETTINGS']],
       [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],
+      [
+        [
+          'dynamodb:GetItem',
+          'dynamodb:PutItem',
+          'dynamodb:DeleteItem',
+          'dynamodb:ConditionCheckItem',
+          'dynamodb:Query',
+        ],
+        ['ENVIRONMENTS'],
+      ],
       [
         'dynamodb:Query',
         [
