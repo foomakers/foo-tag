@@ -32,7 +32,7 @@ agent budget unset-cap anthropic
 
 ![Terminal with a 50 dollar monthly cap set for anthropic, the month spend and the refusal shown by agent status, and the cap removed.](/images/providers/monthly-cap.png)
 
-- **Refusal**: a request is refused when the month spend plus its worst case is over the cap. An exact fit is allowed. The reply names the provider and the reset date. No other provider answers in its place. Run, job and day limits still apply.
+- **Refusal**: a request is refused when the month spend plus its worst case is over the cap. An exact fit is allowed. In chat, the reply names the provider and the reset date. No other provider answers in its place. Run, job and day limits still apply.
 - **Alert**: when the spend reaches 80% of the cap, the service stores one alert for that provider and month and logs `budget.cap_alert` as a warning.
 - **Managed Agents**: a cap on `anthropic` blocks it before it starts, like any limit.
 - **Reset**: at midnight on the 1st in Europe/Rome the spend starts from 0 and the old month's blocks clear. The daily reset leaves them in place.

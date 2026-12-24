@@ -1,7 +1,7 @@
 ---
 title: 'Presupuestos del modelo'
 description: 'Limita el gasto del modelo por ejecución, job, día y mes del proveedor.'
-sourceRevision: 8edfdf052242
+sourceRevision: e7eab1caa4af
 ---
 
 El servicio mide las peticiones del coordinador y las de Docker pi que pasan por su proxy de modelos. Un evento de Slack es una ejecución del coordinador; su hilo es el job. Managed Agents ejecuta su propio bucle de modelo fuera del proxy, por lo que el servicio se niega a iniciarlo siempre que haya un límite configurado.
@@ -33,7 +33,7 @@ agent budget unset-cap anthropic
 
 ![Terminal con un tope mensual de 50 dólares para anthropic, el gasto del mes y el rechazo mostrados por agent status, y el tope eliminado.](/images/providers/monthly-cap.png)
 
-- **Rechazo**: una solicitud se rechaza cuando el gasto del mes más su peor caso supera el tope. Si lo alcanza exactamente, se admite. La respuesta indica el proveedor y la fecha de reinicio. Ningún otro proveedor responde en su lugar. Los límites por ejecución, job y día siguen aplicándose.
+- **Rechazo**: una solicitud se rechaza cuando el gasto del mes más su peor caso supera el tope. Si lo alcanza exactamente, se admite. En el chat, la respuesta indica el proveedor y la fecha de reinicio. Ningún otro proveedor responde en su lugar. Los límites por ejecución, job y día siguen aplicándose.
 - **Aviso**: cuando el gasto llega al 80 % del tope, el servicio guarda un único aviso para ese proveedor y mes y registra `budget.cap_alert` como advertencia.
 - **Managed Agents**: un tope de `anthropic` lo bloquea antes de arrancar, como cualquier límite.
 - **Reinicio**: a medianoche del día 1 (Europe/Rome) el gasto vuelve a 0 y se borran los bloqueos del mes anterior. El reinicio diario no los toca.

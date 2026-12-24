@@ -148,7 +148,7 @@ agent budget unset-cap anthropic
 
 `agent budget show` and `agent status` print the month spend next to the cap. Spend is the recorded cost of all the provider's models, from chat answers and Docker pi runs. It counts from the first request after this feature is deployed.
 
-- **Refusal**: a request is refused when the month spend plus its worst case is over the cap. An exact fit is allowed. The reply names the provider and the reset date. No other provider answers in its place. Run, job and day limits still apply.
+- **Refusal**: a request is refused when the month spend plus its worst case is over the cap. An exact fit is allowed. In chat, the reply names the provider and the reset date. No other provider answers in its place. Run, job and day limits still apply.
 - **Alert**: when the spend reaches 80% of the cap, the service stores one alert for that provider and month and logs `budget.cap_alert` as a warning.
 - **Reset**: at midnight on the 1st in Europe/Rome the spend starts from 0 and the old month's blocks clear. The daily reset leaves them in place.
 - **Changes**: a new or removed cap applies to the next request. A refusal already listed in `agent status` stays there until the month ends.

@@ -1,7 +1,7 @@
 ---
 title: 'Modellbudgets'
 description: 'Begrenze die Modellausgaben pro Lauf, Job, Tag und Anbietermonat.'
-sourceRevision: 8edfdf052242
+sourceRevision: e7eab1caa4af
 ---
 
 Der Dienst misst Anfragen des Koordinators und Anfragen von Docker-pi, die über seinen Modell-Proxy laufen. Ein Slack-Ereignis ist ein Lauf des Koordinators; sein Thread ist der Job. Managed Agents führt seine eigene Modellschleife außerhalb des Proxys aus, deshalb weigert sich der Dienst, es zu starten, sobald ein Limit konfiguriert ist.
@@ -33,7 +33,7 @@ agent budget unset-cap anthropic
 
 ![Terminal mit einer Monatsobergrenze von 50 Dollar für anthropic, den Monatsausgaben und der Ablehnung in agent status sowie der entfernten Obergrenze.](/images/providers/monthly-cap.png)
 
-- **Ablehnung**: Eine Anfrage wird abgelehnt, wenn die Monatsausgaben plus ihr ungünstigster Fall über der Obergrenze liegen. Genau bis zur Obergrenze ist sie erlaubt. Die Antwort nennt den Anbieter und das Datum der Rücksetzung. Kein anderer Anbieter antwortet stattdessen. Lauf-, Job- und Tageslimits gelten weiterhin.
+- **Ablehnung**: Eine Anfrage wird abgelehnt, wenn die Monatsausgaben plus ihr ungünstigster Fall über der Obergrenze liegen. Genau bis zur Obergrenze ist sie erlaubt. Im Chat nennt die Antwort den Anbieter und das Datum der Rücksetzung. Kein anderer Anbieter antwortet stattdessen. Lauf-, Job- und Tageslimits gelten weiterhin.
 - **Warnung**: Erreichen die Ausgaben 80 % der Obergrenze, speichert der Dienst eine einzige Warnung für diesen Anbieter und Monat und protokolliert `budget.cap_alert` als Warnung.
 - **Managed Agents**: Eine Obergrenze für `anthropic` blockiert den Start, wie jedes Limit.
 - **Rücksetzung**: Um Mitternacht am 1. (Europe/Rome) beginnen die Ausgaben wieder bei 0 und die Sperren des alten Monats werden aufgehoben. Die tägliche Rücksetzung lässt sie bestehen.

@@ -1,7 +1,7 @@
 ---
 title: 'Budgets du modèle'
 description: 'Plafonnez la dépense en modèle par run, job, jour et mois du fournisseur.'
-sourceRevision: 8edfdf052242
+sourceRevision: e7eab1caa4af
 ---
 
 Le service mesure les requêtes du coordinateur et celles de Docker pi qui passent par son proxy de modèle. Un événement Slack est un run du coordinateur ; son fil est le job. Managed Agents exécute sa propre boucle de modèle hors du proxy : le service refuse donc de le démarrer dès qu’une limite est configurée.
@@ -33,7 +33,7 @@ agent budget unset-cap anthropic
 
 ![Terminal avec un plafond mensuel de 50 dollars pour anthropic, la dépense du mois et le refus affichés par agent status, puis le plafond supprimé.](/images/providers/monthly-cap.png)
 
-- **Refus** : une requête est refusée quand la dépense du mois plus son pire cas dépasse le plafond. Si elle l’atteint exactement, elle est admise. La réponse indique le fournisseur et la date de remise à zéro. Aucun autre fournisseur ne répond à sa place. Les limites de run, de job et de jour s’appliquent toujours.
+- **Refus** : une requête est refusée quand la dépense du mois plus son pire cas dépasse le plafond. Si elle l’atteint exactement, elle est admise. Dans le chat, la réponse indique le fournisseur et la date de remise à zéro. Aucun autre fournisseur ne répond à sa place. Les limites de run, de job et de jour s’appliquent toujours.
 - **Alerte** : quand la dépense atteint 80 % du plafond, le service enregistre une seule alerte pour ce fournisseur et ce mois et journalise `budget.cap_alert` en avertissement.
 - **Managed Agents** : un plafond sur `anthropic` le bloque avant son démarrage, comme toute limite.
 - **Remise à zéro** : à minuit le 1er (Europe/Rome), la dépense repart de 0 et les blocages du mois précédent sont levés. La remise à zéro quotidienne n’y touche pas.

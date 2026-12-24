@@ -1,7 +1,7 @@
 ---
 title: 'Budget del modello'
 description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
-sourceRevision: 8edfdf052242
+sourceRevision: e7eab1caa4af
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
@@ -33,7 +33,7 @@ agent budget unset-cap anthropic
 
 ![Terminale con un tetto mensile di 50 dollari per anthropic, la spesa del mese e il rifiuto mostrati da agent status, e il tetto rimosso.](/images/providers/monthly-cap.png)
 
-- **Rifiuto**: una richiesta è rifiutata quando la spesa del mese più il suo caso peggiore supera il tetto. Se lo raggiunge esattamente è ammessa. La risposta indica il provider e la data di azzeramento. Nessun altro provider risponde al suo posto. I limiti per esecuzione, job e giorno valgono comunque.
+- **Rifiuto**: una richiesta è rifiutata quando la spesa del mese più il suo caso peggiore supera il tetto. Se lo raggiunge esattamente è ammessa. In chat, la risposta indica il provider e la data di azzeramento. Nessun altro provider risponde al suo posto. I limiti per esecuzione, job e giorno valgono comunque.
 - **Avviso**: quando la spesa raggiunge l'80% del tetto, il servizio salva un solo avviso per quel provider e quel mese e registra `budget.cap_alert` nel log come warning.
 - **Managed Agents**: un tetto su `anthropic` lo blocca prima dell'avvio, come ogni limite.
 - **Azzeramento**: alla mezzanotte del giorno 1 (Europe/Rome) la spesa riparte da 0 e i blocchi del mese precedente si cancellano. L'azzeramento giornaliero non li tocca.
