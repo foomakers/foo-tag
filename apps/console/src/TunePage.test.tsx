@@ -78,6 +78,21 @@ describe('Tune page (AC2)', () => {
     expect((await select('Modello')).selectedOptions[0]?.text).toBe('gone (non più consentito)')
   })
 
+  it('flags a default model that is no longer allowed while it applies', async () => {
+    const model = { value: 'gone', level: 'channel' }
+    const body = {
+      ...view,
+      settings: { ...view.settings, model },
+      defaults: { ...view.defaults, model },
+    }
+    open({ [VIEW]: { status: 200, body } })
+    const field = await select('Modello')
+    expect(field.selectedOptions[0]?.text).toBe('Default (gone, non più consentito)')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    await change('Modello', 'claude-a')
+    expect(field.getAttribute('aria-invalid')).toBe('false')
+  })
+
   it('says that the effort is not sent while the model takes none', async () => {
     const body = { ...view, allowed: { ...allowed, withoutEffort: ['claude-a'] } }
     open({ [VIEW]: { status: 200, body } })
