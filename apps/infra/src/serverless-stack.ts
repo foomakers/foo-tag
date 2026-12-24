@@ -12,6 +12,8 @@ import { createRunner, grantWorker, readRunnerConfig } from './runner.js'
 
 /** SSM SecureString holding the service env as a JSON object; created by the operator (ADR-007). */
 export const ENV_PARAMETER = '/foo-tag/serverless/env'
+/** One SecureString per key saved in the console (ADR-018). */
+const KEYS_PATH = '/foo-tag/serverless/keys'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const handlerEntry = (name: string) => `${ROOT}apps/service/src/lambda/${name}.ts`
@@ -52,6 +54,16 @@ const CONSOLE_ACCESS = [
     // The users and roles list.
     actions: ['dynamodb:Query'],
     partitions: ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST'],
+  },
+  {
+    // Provider and Connector settings, provider caps, Connector availability (#157).
+    actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'],
+    partitions: ['CONFIG', 'BUDGET_PROVIDER_CAPS', 'CONN_STATE'],
+  },
+  {
+    // An empty cap removes the cap.
+    actions: ['dynamodb:DeleteItem'],
+    partitions: ['BUDGET_PROVIDER_CAPS'],
   },
 ]
 const WORKER_TABLE_ACTIONS = [
@@ -129,23 +141,32 @@ function createTable(scope: Construct): dynamodb.Table {
   })
 }
 
+const parameterArn = (stack: Stack, name: string) =>
+  stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: name.slice(1) })
+
+const grantKeys = (fn: nodejs.NodejsFunction, action: string, keys: string) =>
+  fn.addToRolePolicy(new iam.PolicyStatement({ actions: [action], resources: [keys] }))
+
 interface ConsoleResources {
   environment: Record<string, string>
   table: dynamodb.Table
   parameter: string
+  /** ARN of the parameters holding the keys. */
+  keys: string
   queue: sqs.Queue
 }
 
 function createConsole(
   scope: Construct,
-  { environment, table, parameter, queue }: ConsoleResources,
+  { environment, table, parameter, keys, queue }: ConsoleResources,
 ) {
   const api = createFunction(scope, 'ConsoleApi', {
     entry: handlerEntry('console'),
     memorySize: 512,
-    timeout: Duration.seconds(10),
+    // Saving a key asks the provider or the MCP server first (10 s).
+    timeout: Duration.seconds(25),
     reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
-    environment: { ...environment, QUEUE_URL: queue.queueUrl },
+    environment: { ...environment, QUEUE_URL: queue.queueUrl, KEYS_PATH },
   })
   // DescribeTable has no leading key: it cannot sit under the partition condition.
   grantAccess(api, ['dynamodb:DescribeTable'], table, parameter)
@@ -157,6 +178,8 @@ function createConsole(
         conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': partitions } },
       }),
     )
+  // Write-only: the console can replace a key, never read one back.
+  grantKeys(api, 'ssm:PutParameter', keys)
   queue.grantSendMessages(api)
   createConsoleSite(scope, api.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE }))
 }
@@ -166,11 +189,8 @@ export class ServerlessStack extends Stack {
     super(scope, id, props)
     const table = createTable(this)
     const queue = createQueues(this)
-    const parameter = this.formatArn({
-      service: 'ssm',
-      resource: 'parameter',
-      resourceName: ENV_PARAMETER.slice(1),
-    })
+    const parameter = parameterArn(this, ENV_PARAMETER)
+    const keys = parameterArn(this, `${KEYS_PATH}/*`)
     const environment = { DYNAMODB_TABLE: table.tableName, ENV_PARAMETER }
 
     const ingress = createFunction(this, 'Ingress', {
@@ -194,6 +214,7 @@ export class ServerlessStack extends Stack {
       timeout: WORKER_TIMEOUT,
       environment: {
         ...environment,
+        KEYS_PATH,
         QUEUE_URL: queue.queueUrl,
         MAX_RUN_MINUTES: String(this.node.tryGetContext('maxRunMinutes') ?? 60),
         RUNNER_QUEUE_URL: runner.queue.queueUrl,
@@ -203,6 +224,7 @@ export class ServerlessStack extends Stack {
     grantWorker(runner, worker)
     grantAccess(ingress, INGRESS_TABLE_ACTIONS, table, parameter)
     grantAccess(worker, WORKER_TABLE_ACTIONS, table, parameter)
+    grantKeys(worker, 'ssm:GetParameter', keys)
     queue.grantSendMessages(ingress)
     queue.grantSendMessages(worker)
     worker.addEventSource(new sources.SqsEventSource(queue, { batchSize: 1 }))
@@ -210,6 +232,6 @@ export class ServerlessStack extends Stack {
     const url = ingress.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE })
     new CfnOutput(this, 'IngressUrl', { value: url.url })
 
-    createConsole(this, { environment, table, parameter, queue })
+    createConsole(this, { environment, table, parameter, keys, queue })
   }
 }

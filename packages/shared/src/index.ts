@@ -230,3 +230,11 @@ export {
   type WorkspaceIdentity,
   type ChannelBindingItem,
 } from './storage/config.js'
+export {
+  cachedSecrets,
+  isSecretRef,
+  keyHint,
+  parseNewKey,
+  SECRET_TTL_MS,
+  type SecretStore,
+} from './storage/secrets.js'
