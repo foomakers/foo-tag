@@ -11,7 +11,7 @@ import type { Table } from './client.js'
 import { P, pad } from './keys.js'
 
 /** Appends are chained per process so concurrent calls keep call order; `seq` orders across processes. */
-class Appender {
+export class Appender {
   private tail: Promise<unknown> = Promise.resolve()
   constructor(
     private readonly t: Table,
