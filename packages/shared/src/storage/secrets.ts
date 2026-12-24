@@ -28,10 +28,6 @@ export const newKeySchema = z
   .trim()
   .regex(/^[\x21-\x7e]{8,4096}$/)
 
-/** A key typed by an admin, trimmed; `undefined` when it cannot be one. */
-export const parseNewKey = (value: unknown): string | undefined =>
-  newKeySchema.safeParse(value).data
-
 /** The only part of a key that is ever stored or shown. */
 export const keyHint = (key: string): string => key.slice(-4)
 
