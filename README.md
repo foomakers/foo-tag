@@ -117,7 +117,7 @@ Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPEN
 
 The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit or a monthly `anthropic` cap is configured. Without limits, remote spend remains unmetered.
 
-Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
+Run the admin CLI with the service's environment and `DB_PATH`. With `STORAGE=dynamodb`, `agent budget` writes to `DYNAMODB_TABLE` and needs only AWS credentials and `AWS_REGION`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
 
 For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit or cap must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
 

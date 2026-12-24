@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: e079f846f1d8
+sourceRevision: 27cf44894f84
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -201,7 +201,7 @@ Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-
 - Se il provider rifiuta la chiave o non risponde, non viene salvato nulla e resta in uso la chiave precedente.
 - I worker usano la chiave sostituita entro 60 secondi. Poi revoca quella vecchia presso il provider.
 - Un provider si può spegnere, non eliminare. Se così il modello predefinito non è più utilizzabile, lo diventa il primo modello utilizzabile e la pagina lo segnala.
-- Un modello nuovo ha comunque bisogno della sua [tariffa](/docs/operations/budgets).
+- Un modello nuovo ha comunque bisogno della sua [tariffa](/docs/operations/budgets#stack-serverless), scritta nella tabella dello stack.
 - Le chiavi salvate qui servono per le risposte in chat. Le sandbox continuano a usare `ANTHROPIC_API_KEY`.
 - Dopo il primo salvataggio nella console, `FOO_TAG_PROVIDERS` non viene più applicato.
 

@@ -1,7 +1,7 @@
 ---
 title: 'Budget del modello'
 description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
-sourceRevision: e7eab1caa4af
+sourceRevision: bbadf6b6fa0d
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
@@ -17,6 +17,16 @@ agent budget show
 ```
 
 I valori sono esempi. I limiti omessi non hanno tetto. Un rifiuto lascia il saldo disponibile per una richiesta più piccola. Il totale giornaliero riparte a mezzanotte (Europe/Rome); i totali per esecuzione e job restano.
+
+## Stack serverless
+
+`agent budget` scrive nello store scelto da `STORAGE`, SQLite se non impostato. Lo stack serverless legge la sua tabella DynamoDB: indica quella tabella e usa credenziali AWS che possano leggerla e scriverla. Non serve nessuna chiave del servizio.
+
+```sh
+STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff gpt-example 3 15
+```
+
+`agent status` legge solo SQLite: qui controlla i valori con `agent budget show`.
 
 ## Tetto mensile per provider
 

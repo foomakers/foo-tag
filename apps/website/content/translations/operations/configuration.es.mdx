@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: e079f846f1d8
+sourceRevision: 27cf44894f84
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -201,7 +201,7 @@ En la pila serverless, un [administrador de la organización](/docs/getting-star
 - Si el proveedor rechaza la clave o no responde, no se guarda nada y sigue en uso la clave anterior.
 - Los workers usan la clave sustituida en un máximo de 60 segundos. Después, revoca la antigua en el proveedor.
 - Un proveedor se puede apagar, no eliminar. Si el modelo predeterminado deja de poder usarse, pasa a serlo el primer modelo utilizable y la página lo indica.
-- Un modelo nuevo sigue necesitando su [tarifa](/docs/operations/budgets).
+- Un modelo nuevo sigue necesitando su [tarifa](/docs/operations/budgets#stack-serverless), escrita en la tabla del stack.
 - Las claves guardadas aquí sirven para las respuestas del chat. Los sandboxes siguen usando `ANTHROPIC_API_KEY`.
 - Tras el primer guardado en la consola, `FOO_TAG_PROVIDERS` deja de aplicarse.
 

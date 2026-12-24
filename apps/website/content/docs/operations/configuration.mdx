@@ -200,7 +200,7 @@ On the serverless stack, an [org admin](/docs/getting-started/setup#organization
 - If the provider refuses the key or does not answer, nothing is saved and the previous key stays in use.
 - Workers use a replaced key within 60 seconds. Then revoke the old one at the provider.
 - A provider can be switched off, not deleted. If that leaves the default model unusable, the first usable model becomes the default and the page says so.
-- A new model still needs its [tariff](/docs/operations/budgets).
+- A new model still needs its [tariff](/docs/operations/budgets#serverless-stack), written to the table of the stack.
 - Keys saved here serve chat answers. Sandboxes keep using `ANTHROPIC_API_KEY`.
 - After the first save in the console, `FOO_TAG_PROVIDERS` is no longer applied.
 

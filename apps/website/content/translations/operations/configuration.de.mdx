@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: e079f846f1d8
+sourceRevision: 27cf44894f84
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -201,7 +201,7 @@ Im Serverless-Stack ändert ein [Organisationsadmin](/docs/getting-started/setup
 - Lehnt der Anbieter den Schlüssel ab oder antwortet er nicht, wird nichts gespeichert und der bisherige Schlüssel bleibt in Gebrauch.
 - Worker verwenden einen ersetzten Schlüssel innerhalb von 60 Sekunden. Widerrufe danach den alten beim Anbieter.
 - Ein Anbieter lässt sich ausschalten, nicht löschen. Ist das Standardmodell dadurch nicht mehr nutzbar, wird das erste nutzbare Modell zum Standard und die Seite weist darauf hin.
-- Ein neues Modell braucht weiterhin seinen [Tarif](/docs/operations/budgets).
+- Ein neues Modell braucht weiterhin seinen [Tarif](/docs/operations/budgets#serverless-stack), geschrieben in die Tabelle des Stacks.
 - Hier gespeicherte Schlüssel gelten für Chat-Antworten. Sandboxes verwenden weiterhin `ANTHROPIC_API_KEY`.
 - Nach dem ersten Speichern in der Konsole wird `FOO_TAG_PROVIDERS` nicht mehr angewendet.
 

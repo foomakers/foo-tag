@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: e079f846f1d8
+sourceRevision: 27cf44894f84
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -201,7 +201,7 @@ Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-st
 - Si le fournisseur refuse la clé ou ne répond pas, rien n’est enregistré et la clé précédente reste utilisée.
 - Les workers utilisent une clé remplacée dans les 60 secondes. Révoquez ensuite l’ancienne chez le fournisseur.
 - Un fournisseur peut être désactivé, pas supprimé. Si le modèle par défaut devient inutilisable, le premier modèle utilisable le remplace et la page l’indique.
-- Un nouveau modèle a toujours besoin de son [tarif](/docs/operations/budgets).
+- Un nouveau modèle a toujours besoin de son [tarif](/docs/operations/budgets#stack-serverless), écrit dans la table de la stack.
 - Les clés enregistrées ici servent aux réponses du chat. Les sandboxes continuent d’utiliser `ANTHROPIC_API_KEY`.
 - Après le premier enregistrement dans la console, `FOO_TAG_PROVIDERS` n’est plus appliqué.
 

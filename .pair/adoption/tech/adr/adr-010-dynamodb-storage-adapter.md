@@ -28,7 +28,7 @@ Accepted (decision taken in story #132; human approval at PR review, risk:red)
 - **Errors**: items over 400 KB raise `StorageError`; throttling and `TransactionConflict` map to a transient `StorageError`.
 - **Unavailable on DynamoDB**: `runCounts`, `budgetConsumption`, `lastBackupAt` read as `UNAVAILABLE` (cross-partition aggregates / no Litestream); `retryMeasurement` is omitted.
 - **Config items** (`ConfigStore`): workspace identity and channel bindings are JSON items validated by strict zod schemas; no secret is stored (secrets stay in env/Secrets Manager; amended by [ADR-018](./adr-018-console-managed-secrets.md): provider and Connector settings may hold a key reference and its last 4 characters). `seedFromConfig` is idempotent.
-- **Selection**: `STORAGE=dynamodb` + `DYNAMODB_TABLE` (+ optional `DYNAMODB_ENDPOINT`) composes the DynamoDB adapter in `apps/service`; unset or `sqlite` composes SQLite. A missing table fails fast naming the table.
+- **Selection**: `STORAGE=dynamodb` + `DYNAMODB_TABLE` (+ optional `DYNAMODB_ENDPOINT`) composes the DynamoDB adapter in `apps/service` and, since #157, in `agent budget`; unset or `sqlite` composes SQLite. A missing table fails fast naming the table.
 - `describeStorageContract` passes unchanged on both adapters; CI runs it against DynamoDB Local. The table itself is provisioned by #133.
 
 ## Consequences

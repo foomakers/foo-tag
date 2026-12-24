@@ -412,7 +412,8 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 2. Owner check on `ConsoleUrl/provider-ai`:
    - add a provider key: the page shows `••••` and its last 4 characters;
    - replace it with a wrong key: the form says that it was refused and that the previous one stays in use;
-   - set the price of each new model (`agent budget set-tariff`), then a cap, and ask something in a thread.
+   - set the price of each new model in the stack's table: `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff <model id> <input> <output>`, with AWS credentials that can read and write the table. Without `STORAGE=dynamodb` the command writes SQLite, which the worker never reads;
+   - set a cap on the page, then ask something in a thread.
 3. Owner check on `ConsoleUrl/connectors`: enable Linear with one read tool for one channel. A thread there uses it; a thread in another channel does not.
 
 ![Form after a refused key replacement: the previous key, shown by its last 4 characters, stays in use](../apps/website/public/images/console/provider-refused.png)
@@ -423,4 +424,4 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 - **After a replacement**, revoke the old key at its vendor: SSM keeps earlier versions of a parameter.
 - **Service host outside the stack** on the same table (for example the one that polls Telegram): it follows the saved settings but cannot read the saved keys. It needs its own provider keys in the environment; Connectors with a saved key answer that no key is configured.
 - **Changes** are logged as `console setting saved` with actor, target and field names.
-- **Rollback**: remove the four routes (`/api/providers`, `/api/connectors`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `agent budget set-cap`.
+- **Rollback**: remove the four routes (`/api/providers`, `/api/connectors`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-cap <provider> <micro-dollars>`.
