@@ -4,7 +4,7 @@ import {
   createLogger,
   type ChannelChange,
   type ChannelMessage,
-  type ConversationQuery,
+  type DeliveredHistoryQuery,
   type InputCandidate,
 } from '@learnn/shared'
 import {
@@ -91,9 +91,9 @@ class FailingInputStore extends SqliteInputStore {
     return super.register(input)
   }
 
-  override async readConversation(query: ConversationQuery) {
+  override readDeliveredHistory(query: DeliveredHistoryQuery) {
     if (this.fault === 'history') throw new Error('history unavailable')
-    return super.readConversation(query)
+    return super.readDeliveredHistory(query)
   }
 }
 

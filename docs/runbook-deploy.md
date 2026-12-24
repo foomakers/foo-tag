@@ -157,6 +157,15 @@ Record each drill (epic #7 AC / gate B). A restore is done only when the service
 
 SQLite is the default. To run on DynamoDB set `STORAGE=dynamodb` and `DYNAMODB_TABLE=<table>` (single table, `pk`/`sk` strings, provisioned outside the service); `DYNAMODB_ENDPOINT` points at DynamoDB Local for dev and CI, and AWS credentials/region come from the standard SDK chain (`AWS_REGION`). The service refuses to start, naming the table, if it does not exist. Litestream backup applies to SQLite only; on DynamoDB `lastBackupAt`, run counts and budget consumption read as "not available". Design: [ADR-010](../.pair/adoption/tech/adr/adr-010-dynamodb-storage-adapter.md).
 
+When upgrading an existing DynamoDB table to Slack thread following, backfill its thread history after the previous writer has drained and before enabling passive replies. With `DYNAMODB_TABLE` set to the existing table and AWS credentials for that table:
+
+```bash
+pnpm exec turbo run build --filter=@learnn/storage-dynamodb
+node packages/storage-dynamodb/dist/backfill-input-history.js
+```
+
+The command is safe to rerun. Fresh tables index all inputs as they arrive.
+
 ## 6. EC2 host via CDK (`apps/infra`)
 
 One stack per provider: `FooTag-docker-pi`, `FooTag-managed-agents`. No inbound ports, no NAT.

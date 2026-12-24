@@ -8,6 +8,7 @@ import {
   type CollaborationReads,
   type CollaborationStore,
   type ConversationQuery,
+  type DeliveredHistoryQuery,
   type DeliveryRow,
   type EditOutcome,
   type GrantChange,
@@ -63,6 +64,9 @@ type Row = {
 const COLS =
   'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, passive'
 
+const DELIVERED = "revoked_at IS NULL AND state IN ('consumed', 'completed')"
+const SEND_TS = 'CAST(event_ts AS REAL)'
+
 const toCandidate = (r: Row): InputCandidate => ({
   teamId: r.team_id,
   channelId: r.channel_id,
@@ -105,6 +109,8 @@ export class SqliteInputStore implements InputStore {
     }
     // Older releases stored the message ts in event_ts alone.
     db.exec("UPDATE inputs SET message_ts = event_ts WHERE message_ts IS NULL AND event_ts != ''")
+    db.exec(`CREATE INDEX IF NOT EXISTS inputs_delivered_history
+      ON inputs (team_id, channel_id, thread_ts, ${SEND_TS}, event_id) WHERE ${DELIVERED}`)
   }
 
   private find(key: MessageKey) {
@@ -360,6 +366,30 @@ export class SqliteInputStore implements InputStore {
         Math.max(0, q.limit),
       ) as Row[]
     return rows.map(toCandidate)
+  }
+
+  async *readDeliveredHistory(q: DeliveredHistoryQuery): AsyncIterable<InputCandidate> {
+    const statement = this.db.prepare(
+      `SELECT ${COLS} FROM inputs
+       WHERE team_id = @teamId AND channel_id = @channelId AND thread_ts = @threadTs
+         AND ${DELIVERED} AND id < @inputId
+         AND (${SEND_TS}, event_id) < (@ts, @eventId)
+       ORDER BY ${SEND_TS} DESC, event_id DESC LIMIT @pageSize`,
+    )
+    let { eventTs, eventId } = q.before
+    for (;;) {
+      const rows = statement.all({
+        ...q,
+        inputId: q.before.inputId,
+        ts: Number(eventTs),
+        eventId,
+      }) as Row[]
+      yield* rows.map(toCandidate)
+      const last = rows.at(-1)
+      if (!last || rows.length < q.pageSize) return
+      eventTs = last.event_ts
+      eventId = last.event_id
+    }
   }
 
   async count(): Promise<number> {

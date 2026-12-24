@@ -44,6 +44,12 @@ export interface ConversationQuery {
   deliveredOnly?: boolean
 }
 
+export interface DeliveredHistoryQuery extends ThreadKey {
+  /** Exclude the current input and anything sent or registered after it. */
+  before: { eventTs: string; eventId: string; inputId: number }
+  pageSize: number
+}
+
 /** Identifies a registered input by its message ts (what edit/delete events carry). */
 export interface MessageKey {
   teamId: string
@@ -79,6 +85,8 @@ export interface InputStore {
   findByMessageTs(key: MessageKey): Promise<InputCandidate | undefined>
   /** A conversation's registered inputs in send order (event ts, then event_id), bounded to the most recent `limit`. */
   readConversation(query: ConversationQuery): Promise<InputCandidate[]>
+  /** Unrevoked, delivered predecessors from newest to oldest, loaded on demand. */
+  readDeliveredHistory(query: DeliveredHistoryQuery): AsyncIterable<InputCandidate>
   /** Unprocessed inputs registered for one thread (read-only). */
   pendingCount(channelId: string, threadTs: string): Promise<number>
   /** Mark an input processed once its reply was posted. */

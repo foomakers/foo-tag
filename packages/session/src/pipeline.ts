@@ -443,9 +443,18 @@ function isPassiveText(text: string): boolean {
 async function passiveHistory(
   deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs'>,
   conv: Conversation,
+  inputId: number,
 ): Promise<PassiveTurn[]> {
+  const { teamId, channelId, threadTs, eventTs, eventId } = conv
+  const history = deps.inputs.readDeliveredHistory({
+    teamId,
+    channelId,
+    threadTs,
+    before: { eventTs, eventId, inputId },
+    pageSize: CONTEXT_LIMIT,
+  })
   const prior: PassiveTurn[] = []
-  for (const row of (await precedingInputs(deps.inputs, conv)).reverse()) {
+  for await (const row of history) {
     if (!row.authorId || !isPassiveText(row.text)) continue
     if (!(await authorize(deps.allowlist, conv.channelId, row.authorId))) continue
     prior.push({ authorId: row.authorId, text: row.text })
@@ -467,7 +476,7 @@ export async function retainPassiveInput(
     const claim = await deps.inputs.register({ ...conv, text, messageTs: eventTs, passive: true })
     if (!claim.isNew) return undefined
 
-    return { current: { authorId, text }, prior: await passiveHistory(deps, conv) }
+    return { current: { authorId, text }, prior: await passiveHistory(deps, conv, claim.inputId) }
   } catch {
     deps.logger.warn({ event: 'passive.context.unavailable' }, 'passive context unavailable')
     return undefined

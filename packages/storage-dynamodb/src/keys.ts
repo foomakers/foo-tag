@@ -32,6 +32,7 @@ export const P = {
   pilotAnswers: 'PILOT_ANSWERS',
   timings: 'TIMINGS',
   inputs: 'INPUTS',
+  inputHistory: 'INPUT_HISTORY',
   threadFollows: 'THREAD_FOLLOWS',
   inputIndex: 'INPUT_INDEX',
   pending: 'PENDING',

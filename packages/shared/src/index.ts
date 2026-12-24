@@ -77,6 +77,7 @@ export {
   type ThreadKey,
   type RegisterResult,
   type ConversationQuery,
+  type DeliveredHistoryQuery,
   type MessageKey,
   type EditOutcome,
   type RemoveOutcome,

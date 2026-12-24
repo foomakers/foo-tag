@@ -1,5 +1,6 @@
 import type {
   ConversationQuery,
+  DeliveredHistoryQuery,
   EditOutcome,
   InputCandidate,
   InputKey,
@@ -15,11 +16,27 @@ import { P, pad } from './keys.js'
 
 export const inputSk = (k: InputKey): string => `${k.teamId}#${k.channelId}#${k.eventId}`
 
-const followSk = (thread: ThreadKey): string =>
+const threadKey = (thread: ThreadKey): string =>
   JSON.stringify([thread.teamId, thread.channelId, thread.threadTs])
 
-const followPartition = (thread: ThreadKey): string => `${P.threadFollows}#${followSk(thread)}`
+const followPartition = (thread: ThreadKey): string => `${P.threadFollows}#${threadKey(thread)}`
 const mentionSk = (ms: number): string => String(ms).padStart(16, '0')
+
+const historyPartition = (thread: ThreadKey): string => `${P.inputHistory}#${threadKey(thread)}`
+
+function historySk({ eventTs, eventId }: Pick<InputCandidate, 'eventTs' | 'eventId'>): string {
+  const [seconds = '0', micros = ''] = (eventTs || '0').split('.')
+  return `${seconds.padStart(16, '0')}.${micros.padEnd(6, '0')}#${eventId}`
+}
+
+function historyPointer(input: InputCandidate, id: number) {
+  return { pk: historyPartition(input), sk: historySk(input), inputSk: inputSk(input), id }
+}
+
+export function dropHistory(row: Item): TxOp {
+  const input = toCandidate(row)
+  return { del: { pk: historyPartition(input), sk: historySk(input) } }
+}
 
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
@@ -151,6 +168,7 @@ export class DynamoInputStore implements InputStore {
     await this.t.transact([
       { del: { pk: row.pk, sk: row.sk } },
       { del: { pk: P.inputIndex, sk: pad(row['id'] as number) } },
+      dropHistory(row),
       ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
     ])
     return 'removed'
@@ -164,16 +182,15 @@ export class DynamoInputStore implements InputStore {
     const first = Math.max(0, Math.floor(atMs - durationMs) + 1)
     const last = Math.floor(atMs)
     if (first > last) return false
-    const page = await this.t.rangePage(
-      followPartition(thread),
-      { first: mentionSk(first), last: mentionSk(last) },
-      { limit: 1 },
-    )
+    const page = await this.t.queryPage(followPartition(thread), {
+      sort: { first: mentionSk(first), last: mentionSk(last) },
+      limit: 1,
+    })
     if (page.items.length > 0) return true
     // Keep windows recorded by the previous single-timestamp layout.
     const row = await this.t.get<Item & { mentionedAtMs: number }>(
       P.threadFollows,
-      followSk(thread),
+      threadKey(thread),
     )
     return row !== undefined && atMs >= row.mentionedAtMs && atMs - row.mentionedAtMs < durationMs
   }
@@ -317,6 +334,7 @@ export class DynamoInputStore implements InputStore {
         cond: 'attribute_not_exists(pk)',
       },
       { put: { pk: P.inputIndex, sk: pad(id), inputSk: sk } },
+      { put: historyPointer(input, id) },
     ])
     return ok ? { isNew: true, inputId: id } : { isNew: false }
   }
@@ -362,6 +380,38 @@ export class DynamoInputStore implements InputStore {
       .slice(0, Math.max(0, q.limit))
       .sort(byEvent)
       .map(toCandidate)
+  }
+
+  async *readDeliveredHistory(q: DeliveredHistoryQuery): AsyncIterable<InputCandidate> {
+    let start: Record<string, unknown> | undefined
+    do {
+      const page = await this.t.queryPage<{ pk: string; sk: string; inputSk: string; id: number }>(
+        historyPartition(q),
+        { sort: { before: historySk(q.before) }, newestFirst: true, limit: q.pageSize, start },
+      )
+      for (const pointer of page.items) {
+        if (pointer.id >= q.before.inputId) continue
+        const row = await this.t.get(P.inputs, pointer.inputSk)
+        if (row?.['id'] !== pointer.id || row['revokedAt'] !== undefined) continue
+        if (row['state'] === 'consumed' || row['state'] === 'completed') yield toCandidate(row)
+      }
+      start = page.next
+    } while (start)
+  }
+
+  /** Index existing canonical rows during deployment. New registrations already write both items. */
+  async backfillHistory(): Promise<void> {
+    let start: Record<string, unknown> | undefined
+    do {
+      const page = await this.t.queryPage(P.inputs, { start })
+      for (const row of page.items) {
+        await this.t.put(
+          historyPointer(toCandidate(row), row['id'] as number),
+          'attribute_not_exists(pk)',
+        )
+      }
+      start = page.next
+    } while (start)
   }
 
   async count(): Promise<number> {
