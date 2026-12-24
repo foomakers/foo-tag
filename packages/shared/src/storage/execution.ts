@@ -1,3 +1,5 @@
+import type { Readable } from '../read.js'
+
 export type ProxyAuditOutcome =
   | 'ok'
   | 'rejected-auth'
@@ -67,6 +69,9 @@ export interface RunCheckpoint {
   readonly posted: boolean
 }
 
+/** A checkpointed run as the dashboard reads it. Never its text. */
+export type ActiveRun = Pick<RunCheckpoint, 'conversation' | 'startedAt'>
+
 /** Run checkpoints, one per conversation and run. */
 export interface RunCheckpointRepository {
   get(conversation: string, runId: string): Promise<RunCheckpoint | undefined>
@@ -76,6 +81,8 @@ export interface RunCheckpointRepository {
   delete(conversation: string, runId: string): Promise<void>
   /** The runs of one conversation that are still checkpointed. */
   forConversation(conversation: string): Promise<RunCheckpoint[]>
+  /** The runs of every conversation that are still checkpointed. */
+  active(): Promise<Readable<ActiveRun[]>>
 }
 
 /** Execution ports: the proxies' audit logs and the run checkpoints. */

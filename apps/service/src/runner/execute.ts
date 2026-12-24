@@ -1,5 +1,10 @@
 import { presentAnswer, presentError } from '@learnn/collaboration'
-import { jobKey, type SkillCommandContext } from '@learnn/session'
+import {
+  jobKey,
+  threadRunRecorder,
+  type SkillCommandContext,
+  type ThreadRunWrites,
+} from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { ConversationPublisher } from '@learnn/shared'
 import type { SkillRuntime } from '../skills.js'
@@ -17,6 +22,8 @@ export interface ExecuteDeps {
   provider: { stop: (jobId: string, channelId: string) => Promise<void> }
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   botName: string
+  /** Shows the thread as running until the request ends. */
+  runs: ThreadRunWrites
   logger?: Logger
 }
 
@@ -25,6 +32,17 @@ export interface ExecuteDeps {
  * result in the thread exactly as the single-process host publishes it.
  */
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
+  const { id, teamId = '', threadTs, invocation } = request
+  const records = threadRunRecorder(deps.runs, deps.logger)
+  await records.put({ id, teamId, channelId: invocation.channelId, threadTs, state: 'running' })
+  try {
+    await runRequest(deps, request)
+  } finally {
+    await records.end(id)
+  }
+}
+
+async function runRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
   const { invocation, threadTs, teamId } = request
   const { channelId, repo } = invocation
   const runtime = deps.runtimeFor(channelId)

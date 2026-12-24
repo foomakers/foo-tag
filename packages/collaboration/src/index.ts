@@ -19,6 +19,7 @@ export {
   type ChannelDefaultsRow,
   type SaveChannelDefaultsOutcome,
 } from './channel-defaults.js'
+export { readDashboard, type DashboardDeps } from './dashboard.js'
 export {
   isAllowedAnswerer,
   type AllowlistEntry,

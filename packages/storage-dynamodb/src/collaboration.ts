@@ -1,11 +1,12 @@
 import type {
   CollaborationReads,
   CollaborationStore,
+  InputTrace,
   PublishLedger,
   ThreadKey,
   UncertainRepositoryNotice,
 } from '@learnn/shared'
-import type { Table } from './client.js'
+import type { Item, Table } from './client.js'
 import { DynamoAllowlistStore } from './collab-allowlist.js'
 import { DynamoConsoleIdentity } from './collab-console.js'
 import { DynamoIdentityLinks } from './collab-identity-links.js'
@@ -53,10 +54,41 @@ export class DynamoPublishLedger implements PublishLedger {
   }
 }
 
+/** What `inputTraces` reads; the console role may read no other attribute of an input. */
+const TRACE_ATTRIBUTES = [
+  'teamId',
+  'channelId',
+  'eventId',
+  'threadTs',
+  'authorId',
+  'eventTs',
+  'state',
+  'consumedAt',
+  'revokedAt',
+  'passive',
+]
+
+const toTrace = (i: Item): InputTrace => ({
+  teamId: i['teamId'] as string,
+  channelId: i['channelId'] as string,
+  eventId: i['eventId'] as string,
+  threadTs: i['threadTs'] as string,
+  ...(i['authorId'] === undefined ? {} : { authorId: i['authorId'] as string }),
+  ...(i['eventTs'] === '' ? {} : { eventTs: i['eventTs'] as string }),
+  state: i['state'] as InputTrace['state'],
+  ...(i['consumedAt'] === undefined ? {} : { consumedAt: i['consumedAt'] as string }),
+})
+
 const reads = (t: Table): CollaborationReads => ({
   queueDepth: async () => ({
     available: true,
     value: (await t.query(P.inputs)).filter(i => i['handled'] === false).length,
+  }),
+  inputTraces: async () => ({
+    available: true,
+    value: (await t.query(P.inputs, '', TRACE_ATTRIBUTES))
+      .filter(i => i['revokedAt'] === undefined && i['passive'] !== true)
+      .map(toTrace),
   }),
   collaborativeRefinements: async () => (await t.query(P.collaborative)).length,
   uncertainRepositoryNotices: async () => ({

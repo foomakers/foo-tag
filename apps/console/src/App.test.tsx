@@ -26,7 +26,7 @@ const href = (name: string) => screen.getByRole('link', { name }).getAttribute('
 const noShell = () => expect(screen.queryByRole('navigation')).toBeNull()
 
 describe('shell', () => {
-  it('shows logo, navigation, theme toggle, user name, sign-out and an empty home', async () => {
+  it('shows logo, navigation, theme toggle, user name, sign-out and the dashboard', async () => {
     open('/', { 'GET /api/session': ada })
     expect(await screen.findByText('Ada Rossi')).toBeDefined()
     expect(screen.getByRole('img', { name: 'FooTag' })).toBeDefined()
@@ -114,7 +114,7 @@ describe('access-refused screen', () => {
 
 describe('sign-out', () => {
   const signOut = async (answer: Answer) => {
-    const app = open('/', { 'GET /api/session': ada, 'POST /api/auth/sign-out': answer })
+    const app = open('/nessuna', { 'GET /api/session': ada, 'POST /api/auth/sign-out': answer })
     fireEvent.click(await screen.findByRole('button', { name: 'Esci' }))
     return app
   }

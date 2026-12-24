@@ -6,6 +6,8 @@ import { Callout } from './Callout'
 import { Checkbox, Select, Switch, TextField } from './index'
 import { OpenDialog } from './Dialog.story'
 import { FormControls } from './FormControls.story'
+import { Meter } from './Meter'
+import { Stat } from './Stat'
 import { ThemeToggleDark, ThemeToggleLight } from './ThemeToggle.story'
 import { LanguageSelectDark, LanguageSelectLight } from './LanguageSelect.story'
 
@@ -154,6 +156,25 @@ for (const [mode, palette] of modes) {
       await page.keyboard.press('Tab')
       await expect(box).toBeFocused()
       await expect(box).not.toHaveCSS('box-shadow', 'none')
+      await checkA11y()
+    })
+
+    test('Stat and Meter use brand tokens and pass axe', async ({ mount, setMode, checkA11y }) => {
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <dl>
+            <Stat label='Threads' value='3' detail='Whole organization' />
+          </dl>
+          <Meter label='Anthropic' value={75} max={150} valueText='75 / 150 USD' />
+        </div>,
+      )
+      await setMode(mode)
+      await expect(component.getByText('Threads')).toHaveCSS('color', rgb(palette.muted))
+      const track = component.getByRole('meter', { name: 'Anthropic' })
+      const bar = track.locator('> *')
+      await expect(bar).toHaveCSS('background-color', rgb(palette.primary))
+      const [whole, part] = [await track.boundingBox(), await bar.boundingBox()]
+      expect((part?.width ?? 0) / (whole?.width ?? 1)).toBeCloseTo(0.5, 1)
       await checkA11y()
     })
   })

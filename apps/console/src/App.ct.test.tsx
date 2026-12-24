@@ -20,7 +20,7 @@ const screens: { name: string; path: string; heading: string; preview?: object }
   { name: 'sign-in retry', path: '/sign-in?error=retry', heading: 'Accedi alla console' },
   { name: 'signed out', path: '/sign-in?signed-out=1', heading: 'Accedi alla console' },
   { name: 'access refused', path: '/access-refused', heading: 'Accesso rifiutato' },
-  { name: 'shell', path: '/', heading: 'Dashboard' },
+  { name: 'shell', path: '/nessuna', heading: 'Pagina non trovata' },
   {
     name: 'link',
     path: '/link#t',
@@ -159,6 +159,62 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+const ok = (value: unknown) => ({ available: true, value })
+const missing = { available: false }
+const thread = {
+  channelId: 'C1',
+  threadTs: '1.0',
+  platform: 'Slack',
+  repo: 'learnn/website',
+  sandbox: 'docker-pi',
+  lastActivityAt: '2026-12-24T09:42:00.000Z',
+}
+const operational = { state: 'operational', clients: ['Slack', 'Telegram'], down: [] }
+const dashboards: { name: string; shows: string; body: object }[] = [
+  {
+    name: 'filled',
+    shows: 'Bloccato',
+    body: {
+      status: operational,
+      work: {
+        scope: 'all',
+        threads: ok(['running', 'queued', 'blocked'].map(state => ({ ...thread, state }))),
+      },
+      costs: ok({
+        month: '2026-12',
+        providers: [
+          { provider: 'anthropic', usedUsd: 123, capUsd: 150 },
+          { provider: 'openrouter', usedUsd: 14 },
+        ],
+      }),
+      alerts: ok([
+        { kind: 'cap', provider: 'anthropic', reached: false, spentUsd: 123, capUsd: 150 },
+        { kind: 'connector', connector: 'linear', reason: 'revoked' },
+      ]),
+    },
+  },
+  {
+    name: 'empty and unlinked',
+    shows: 'Account chat non collegato',
+    body: {
+      status: operational,
+      work: { scope: 'unlinked', threads: ok([]) },
+      costs: ok({ month: '2026-12', providers: [] }),
+      alerts: ok([]),
+    },
+  },
+  {
+    name: 'degraded and unavailable',
+    shows: 'Degradato',
+    body: {
+      status: { ...operational, state: 'degraded', down: ['Telegram', 'storage'] },
+      work: { scope: 'all', threads: missing },
+      costs: missing,
+      alerts: missing,
+    },
+  },
+]
+
 const tuneView = {
   settings: {
     model: { value: 'claude-opus', level: 'thread' },
@@ -196,6 +252,18 @@ const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[]
 ]
 
 for (const theme of ['light', 'dark'] as const) {
+  for (const { name, shows, body } of dashboards) {
+    test(`dashboard ${name} passes axe in ${theme}`, async ({ mount, page }) => {
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/dashboard', route => route.fulfill({ json: body }))
+      const app = await mount(<ConsoleApp path='/' theme={theme} />)
+      await expect(app.getByRole('main')).toContainText(shows)
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
   for (const { name, view, save, shows } of tuneStates) {
     test(`Tune ${name} passes axe, contrast included, in ${theme}`, async ({ mount, page }) => {
       await page.route('**/api/session', route => route.fulfill({ json: { user } }))

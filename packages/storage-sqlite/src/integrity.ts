@@ -4,13 +4,14 @@ import type {
   IntegrityStore,
   KeyOperation,
   Operation,
+  OperationFailure,
   OperationRow,
   OperationStatus,
   RecordedOperation,
   UncertainOperation,
 } from '@learnn/shared'
 import type { Db } from './open.js'
-import { readIfPresent } from './read.js'
+import { isoUtc, readIfPresent } from './read.js'
 
 type Ledger = Pick<
   IntegrityStore,
@@ -28,7 +29,10 @@ type Manifests = Pick<
   IntegrityStore,
   'insertManifest' | 'getManifestJson' | 'markManifestVerified' | 'hasVerifiedManifest'
 >
-type Reads = Pick<IntegrityStore, 'uncertainCount' | 'lastBackupAt' | 'uncertainList'>
+type Reads = Pick<
+  IntegrityStore,
+  'uncertainCount' | 'lastBackupAt' | 'uncertainList' | 'failuresSince'
+>
 
 interface RawOperation {
   id: number
@@ -61,7 +65,7 @@ function selectOperation(db: Db, id: number): Operation | undefined {
       input: JSON.parse(r.input_json ?? '{}') as Record<string, unknown>,
       externalRef: r.external_ref,
       detail: r.detail,
-      plannedAt: `${r.created_at.replace(' ', 'T')}Z`,
+      plannedAt: isoUtc(r.created_at),
     }
   )
 }
@@ -272,6 +276,17 @@ const reads = (db: Db): Reads => ({
           )
           .all() as { id: number; type: string; keyed: number }[]
       ).map((r): UncertainOperation => ({ id: r.id, type: r.type, keyed: r.keyed === 1 })),
+    ),
+  failuresSince: async since =>
+    readIfPresent(db, 'operations', ['run_id', 'type', 'status', 'created_at'], () =>
+      (
+        db
+          .prepare(
+            `SELECT run_id AS runId, type, status AS state, created_at AS at FROM operations
+             WHERE status IN ('failed', 'uncertain') AND created_at >= datetime(?) ORDER BY id`,
+          )
+          .all(since.toISOString()) as OperationFailure[]
+      ).map(r => ({ ...r, at: isoUtc(r.at) })),
     ),
 })
 

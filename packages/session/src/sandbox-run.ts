@@ -59,6 +59,10 @@ export function canStartRun(ctx: RunContext): boolean {
   )
 }
 
+/** The thread as the budget ledger names it. */
+const budgetThread = ({ teamId, channelId, threadTs }: JobConversation) =>
+  teamId && threadTs ? `${teamId}/${channelId}/${threadTs}` : undefined
+
 type StartStatus = 'started' | 'stopped' | 'failed' | 'withdrawn'
 
 /** Conversation and skill runs share registration and startup cancellation. */
@@ -80,7 +84,8 @@ export async function startSandboxRun(
   const starting = beginStart(jobs, key)
   let opened: SandboxJob | { error: unknown }
   try {
-    opened = await provider.startJob(request)
+    const thread = budgetThread(ctx)
+    opened = await provider.startJob(thread ? { ...request, thread } : request)
   } catch (error) {
     opened = { error }
   }

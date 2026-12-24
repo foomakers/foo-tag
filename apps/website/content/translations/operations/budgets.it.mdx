@@ -1,7 +1,7 @@
 ---
 title: 'Budget del modello'
 description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
-sourceRevision: bbadf6b6fa0d
+sourceRevision: 64eba69076dd
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
@@ -48,3 +48,18 @@ agent budget unset-cap anthropic
 - **Managed Agents**: un tetto su `anthropic` lo blocca prima dell'avvio, come ogni limite.
 - **Azzeramento**: alla mezzanotte del giorno 1 (Europe/Rome) la spesa riparte da 0 e i blocchi del mese precedente si cancellano. L'azzeramento giornaliero non li tocca.
 - **Modifiche**: un tetto nuovo o rimosso vale dalla richiesta successiva. Un rifiuto già elencato in `agent status` resta visibile fino a fine mese.
+
+## Dashboard
+
+La home della [console web](/docs/getting-started/setup) mostra che cosa sta facendo e spendendo l'assistente. Legge soltanto, una volta per caricamento: ricarica la pagina per aggiornarla.
+
+![Dashboard della console di un admin org: servizio operativo, tre thread in corso, in coda e bloccato, spesa del mese per provider e avvisi](/images/console/dashboard.png)
+
+- **Costi**: dollari spesi nel mese di calendario corrente (Europe/Rome) per provider, con una barra rispetto al tetto. Un provider senza tetto mostra solo la spesa.
+- **Avvisi**: tetti all'80% o raggiunti, Connectors non disponibili, esecuzioni bloccate, scritture non riuscite o da controllare nelle ultime 24 ore. Restano sulla pagina: in chat non arriva nulla.
+- **Thread**: quelli in corso, in coda o bloccati. Gli admin org li vedono tutti. Tutti gli altri, admin di canale compresi, vedono i thread che hanno avviato o in cui hanno scritto al bot, e solo gli errori di quei thread.
+- **Uguale per chiunque abbia eseguito l'accesso**: stato del servizio, costi, avvisi su tetti e Connectors.
+
+![La stessa dashboard aperta da un membro: un thread a cui ha partecipato, gli stessi costi](/images/console/dashboard-member.png)
+
+Se non vedi thread, collega il tuo account chat: scrivi `link` al bot. "Non disponibile" su una scheda significa che i dati non si sono potuti leggere, non che valgono zero; le altre schede funzionano. "Degradato" indica il client di chat che non risponde.

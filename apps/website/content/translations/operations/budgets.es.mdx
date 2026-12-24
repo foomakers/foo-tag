@@ -1,7 +1,7 @@
 ---
 title: 'Presupuestos del modelo'
 description: 'Limita el gasto del modelo por ejecución, job, día y mes del proveedor.'
-sourceRevision: bbadf6b6fa0d
+sourceRevision: 64eba69076dd
 ---
 
 El servicio mide las peticiones del coordinador y las de Docker pi que pasan por su proxy de modelos. Un evento de Slack es una ejecución del coordinador; su hilo es el job. Managed Agents ejecuta su propio bucle de modelo fuera del proxy, por lo que el servicio se niega a iniciarlo siempre que haya un límite configurado.
@@ -48,3 +48,18 @@ agent budget unset-cap anthropic
 - **Managed Agents**: un tope de `anthropic` lo bloquea antes de arrancar, como cualquier límite.
 - **Reinicio**: a medianoche del día 1 (Europe/Rome) el gasto vuelve a 0 y se borran los bloqueos del mes anterior. El reinicio diario no los toca.
 - **Cambios**: un tope nuevo o eliminado se aplica a la siguiente solicitud. Un rechazo que ya aparece en `agent status` sigue ahí hasta fin de mes.
+
+## Dashboard
+
+El inicio de la [consola web](/docs/getting-started/setup) muestra qué está haciendo y gastando el asistente. Solo lee, una vez por carga: recarga la página para actualizarla.
+
+![Dashboard de la consola de un admin org: servicio operativo, tres hilos en curso, en cola y bloqueado, gasto del mes por proveedor y avisos](/images/console/dashboard.png)
+
+- **Costes**: dólares gastados en el mes natural en curso (Europe/Rome) por proveedor, con una barra respecto al tope. Un proveedor sin tope muestra solo el gasto.
+- **Avisos**: topes al 80 % o alcanzados, Connectors no disponibles, ejecuciones bloqueadas, escrituras fallidas o por revisar de las últimas 24 horas. Se quedan en la página: no se envía nada al chat.
+- **Hilos**: en curso, en cola o bloqueados. Los admins org los ven todos. Los demás, incluidos los admins de canal, ven los hilos que iniciaron o en los que escribieron al bot, y solo los errores de esos hilos.
+- **Igual para toda persona con sesión iniciada**: estado del servicio, costes, avisos de topes y de Connectors.
+
+![El mismo dashboard abierto por un miembro: un hilo en el que participó, los mismos costes](/images/console/dashboard-member.png)
+
+Si no ves hilos, vincula tu cuenta de chat: escribe `link` al bot. «Non disponibile» en una tarjeta significa que no se pudieron leer sus datos, no que valgan cero; las demás tarjetas siguen funcionando. «Degradato» indica el cliente de chat que no responde.

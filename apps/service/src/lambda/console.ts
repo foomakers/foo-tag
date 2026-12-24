@@ -14,6 +14,7 @@ import {
 } from '@learnn/collaboration'
 import {
   createLogger,
+  dashboardSchema,
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
@@ -22,6 +23,7 @@ import {
   type ConsoleIdentityStore,
   type ConsoleUser,
   type ConfigStore,
+  type Dashboard,
   type IdentityLinkStore,
   type LinkConfig,
   type Logger,
@@ -31,6 +33,7 @@ import {
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
 import { channelsAnswer, offeredNow, saveChannelAnswer, type Offered } from './console-channels.js'
+import { dashboardReader } from './console-dashboard.js'
 import {
   isSettingsRoute,
   settingsAnswer,
@@ -87,6 +90,8 @@ export interface ConsoleDeps {
   queue?: Queue | undefined
   /** Missing ⇒ the stack has no path for keys: both settings pages are unavailable. */
   settings?: SettingsDeps | undefined
+  /** The dashboard as the account may see it. */
+  dashboard: (accountId: string) => Promise<Dashboard>
   /** Read only: the worker writes them. */
   threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
   tuneScope: TuneDeps['scopeOf']
@@ -98,6 +103,7 @@ const START = 'GET /api/auth/start'
 const CALLBACK = 'GET /api/auth/callback'
 const PREVIEW = 'POST /api/link/preview'
 const CONFIRM = 'POST /api/link/confirm'
+const DASHBOARD = 'GET /api/dashboard'
 const TUNE_VIEW = 'POST /api/tune/view'
 const TUNE_SAVE = 'POST /api/tune/save'
 const USERS = 'GET /api/users'
@@ -264,6 +270,7 @@ async function signedIn(
     }
   }
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
+  if (name === DASHBOARD) return json(200, dashboardSchema.parse(await deps.dashboard(user.id)))
   if (name === TUNE_VIEW || name === TUNE_SAVE) return tune(deps, req, user)
   return adminRoutes(deps, req, user)
 }
@@ -342,7 +349,11 @@ export function createConsoleApi(deps: ConsoleDeps): Handler {
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
 export function createConsoleHandler(
   bootstrapDeps: BootstrapDeps,
-  { keys, logger = createLogger() }: { keys?: SecretStore | undefined; logger?: Logger } = {},
+  {
+    keys,
+    logger = createLogger(),
+    fetch = globalThis.fetch,
+  }: { keys?: SecretStore | undefined; logger?: Logger; fetch?: typeof globalThis.fetch } = {},
 ): Handler {
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
@@ -370,6 +381,7 @@ export function createConsoleHandler(
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
       settings: keys && settingsDeps(boot, keys, logger),
+      dashboard: dashboardReader(boot, fetch, logger),
       threads: threadSettings,
       tuneScope: tuneScopes(chat, ports.config),
     })
