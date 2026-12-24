@@ -1,7 +1,7 @@
 ---
 title: 'Installation de zéro'
 description: 'Checklist de bout en bout pour faire tourner FooTag sur un hôte, avec Docker ou Claude Managed Agents.'
-sourceRevision: 0a560f42857e
+sourceRevision: 23348aa9a6f4
 ---
 
 Cette page met en place le **mode hôte** avec Slack. Pour Telegram, DynamoDB ou la pile serverless sur AWS Lambda, voir [Infrastructure](/docs/operations/infrastructure) et la [référence de configuration](/docs/operations/configuration). Le service est un processus Node qui tourne **sur votre hôte**. Il n’existe ni Dockerfile ni image pour le service. Docker ne sert qu’au fournisseur `docker-pi`, pour les conteneurs sandbox de chaque job. Toutes les clés sont listées dans la [référence de configuration](/docs/operations/configuration).
@@ -142,7 +142,7 @@ Dans le canal lié, en tant qu’admin :
 
 ## 11. Console web et connexion avec Google (pile serverless uniquement)
 
-La console web fait partie de la [pile serverless](/docs/operations/infrastructure) ; le mode hôte ne l’inclut pas. Les membres de l’entreprise se connectent avec Google. Aujourd’hui, elle offre la connexion et un tableau de bord vide. AWS réel et une vraie connexion Google **ne sont pas vérifiés**.
+La console web fait partie de la [pile serverless](/docs/operations/infrastructure) ; le mode hôte ne l’inclut pas. Les membres de l’entreprise se connectent avec Google. Elle offre la connexion, les utilisateurs et rôles, et un tableau de bord vide. AWS réel et une vraie connexion Google **ne sont pas vérifiés**.
 
 1. Déployez `FooTag-serverless` et relevez la sortie `ConsoleUrl`.
 2. Dans Google Cloud, réglez l’écran de consentement OAuth sur **Interne** et créez un ID client OAuth de type **Application Web**.
@@ -158,10 +158,26 @@ Seuls les comptes vérifiés du domaine de l’entreprise entrent. Tout autre co
 
 Après la connexion, la console affiche la navigation, le nom de la personne, le changement de thème et **Esci** (se déconnecter) :
 
-![Structure de la console avec l’entrée Dashboard dans la barre latérale, l’utilisateur fictif Ada Rossi et le bouton « Esci »](/images/console/shell.png)
+![Structure de la console avec les entrées Dashboard et Utenti e ruoli dans la barre latérale, l’utilisateur fictif Ada Rossi et le bouton « Esci »](/images/console/shell.png)
 
 **Esci** ferme la session sur cet appareil, pas celle de Google. Sinon, une session dure 8 heures. Sans session valide, une page ouvre la connexion puis revient au lien demandé, tandis que l’API répond 401. Si une connexion échoue, réessayer est sans risque. Retirer la console de la pile ne touche pas au chat.
 
 ![Page de connexion de la console après la déconnexion, avec l’avis « Sei uscito dalla console. »](/images/console/signed-out.png)
+
+### Administrateurs de l’organisation
+
+Toute personne qui se connecte apparaît dans la liste comme membre. Désignez les premiers administrateurs de l’organisation avant leur connexion :
+
+1. Ajoutez `FOO_TAG_ORG_ADMINS` à `/foo-tag/serverless/env` : une ou plusieurs adresses e-mail du domaine de l’entreprise, séparées par des virgules, par exemple `ada@example.com,bruno@example.com`. Si la console tourne déjà, redémarrez sa Lambda.
+2. Ces personnes se connectent ; celles déjà connectées se déconnectent puis se reconnectent. Chaque adresse de la liste rend un seul compte administrateur, une seule fois.
+3. Un administrateur de l’organisation ouvre **Utenti e ruoli** (utilisateurs et rôles), choisit un rôle à côté d’une personne et clique sur **Assegna** (attribuer) ou **Rimuovi** (retirer).
+
+![Page « Utenti e ruoli » de la console : trois utilisateurs fictifs avec comptes de chat, rôle et commande pour le changer, au-dessus du tableau de ce que chaque rôle peut faire](/images/console/users.png)
+
+La première liste est enregistrée une seule fois. Redémarrer, ou modifier la variable ensuite, n’attribue ni ne rétablit rien : dès lors, les rôles ne changent que sur cette page. Un changement s’applique dès la requête suivante de cette personne, même si elle est déjà connectée.
+
+Un administrateur de canal a besoin d’un compte de chat [lié](/docs/getting-started/slack#lier-votre-compte-google) sur le client de ce canal ; sans lui, le changement est refusé. Le dernier administrateur de l’organisation ne peut pas être retiré : désignez d’abord une autre personne.
+
+![La même page après une tentative de retrait du seul administrateur de l’organisation, avec l’avis « Deve restare almeno un admin org. » (il doit en rester au moins un)](/images/console/last-org-admin.png)
 
 Ensuite : [Référence de configuration](/docs/operations/configuration), [Budgets du modèle](/docs/operations/budgets), [Déploiement et reprise](/docs/operations/deploy).

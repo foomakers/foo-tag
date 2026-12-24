@@ -15,6 +15,8 @@ Also owns who may enter the web console: Google sign-in rules, console users and
 
 Also owns the link between a chat user and a Google account: signed tokens, the two confirmations, unlink ([ADL](../../decision-log/2026-12-24-account-link-confirmation.md)). Linking grants no role.
 
+Also owns console roles ([ADL](../../decision-log/2026-12-24-org-admin-and-roles.md)): member (any signed-in account, tunes the threads of the channels that allow its chat user), channel admin (the admin grant of the linked chat user, also that channel's defaults), org admin (a grant on the Google account: everything, roles included). `can` is the one permission guard, evaluated on the stores at every request.
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Channel Collaboration** — conversation rules, channel configuration, questions and presentation
@@ -40,6 +42,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 - Channel bindings and configuration, channel allowlists, thread inputs, questions and button bindings.
 - Console users (keyed by Google `sub`) and console sessions (token hash, user, expiry), through `CollaborationStore.consoleIdentity`.
 - Identity links (chat user ↔ Google account per workspace, generation) and redeemed link tokens until they expire, through `CollaborationStore.identityLinks`.
+- Org admins (Google account ids) and the seeded emails not used yet, through `CollaborationStore.orgRoles`.
 - [Queued replies](../../decision-log/2026-12-12-slack-input-delivery.md) reference the registered input. Its author can edit or remove it until delivery. A later deletion revokes the retained row.
 
 ## Team Alignment
@@ -58,6 +61,8 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Console user | Company member recorded at the first Google sign-in to the console |
 | Console session | Server-side proof of a sign-in, ends at sign-out or after 8 hours |
 | Identity link | One chat user and one Google account of the same workspace, each confirmed by its owner |
+| Org admin | Google account that owns every setting and role; one always remains |
+| Channel admin | Chat user with the admin grant of a channel, given in chat, by the CLI or by an org admin |
 | Generation | Count of a chat user's unlinks; tokens and confirmations of an earlier one are void |
 
 ## Quality Attributes
@@ -68,7 +73,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Encapsulated Knowledge
 
-Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules, identity link rules.
+Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules, identity link rules, roles and their permissions.
 
 ## Change Vectors
 

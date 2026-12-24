@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import type { ConsoleIdentityStore, ConsoleUser } from '@learnn/shared'
+import type { ConsoleIdentityStore, ConsoleUser, OrgRoleStore } from '@learnn/shared'
 import type { GooglePort } from './google.js'
 import { openSession, type OpenedSession } from './session.js'
 
@@ -29,6 +29,7 @@ export interface SignInDeps {
   config: SignInConfig
   google: GooglePort
   store: ConsoleIdentityStore
+  orgRoles: Pick<OrgRoleStore, 'claimSeed'>
   now: number
 }
 
@@ -58,7 +59,7 @@ export function startSignIn(config: SignInConfig): { attempt: SignInAttempt; url
 
 /** Google and store failures throw; no session is open then. */
 export async function completeSignIn(
-  { config, google, store, now }: SignInDeps,
+  { config, google, store, orgRoles, now }: SignInDeps,
   attempt: SignInAttempt | undefined,
   { state, code, error }: SignInCallback,
 ): Promise<SignInResult> {
@@ -76,6 +77,7 @@ export async function completeSignIn(
   if (hd !== config.companyDomain || emailVerified !== true)
     return { kind: 'refused', reason: 'access-refused' }
   await store.recordUser(user)
+  await orgRoles.claimSeed(user)
   return { kind: 'signed-in', ...(await openSession(store, user.id, { now, ...config })) }
 }
 

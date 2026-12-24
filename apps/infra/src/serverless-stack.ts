@@ -25,15 +25,34 @@ const INGRESS_TABLE_ACTIONS = [
   'dynamodb:PutItem',
   'dynamodb:UpdateItem',
 ]
-/** Console users and sessions, identity links: no query, no update. */
-const CONSOLE_ITEM_ACTIONS = ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem']
-/** The partitions the console reads: the rest of the table (chat data) stays out of its reach. */
-const CONSOLE_PARTITIONS = [
-  'CONSOLE_USERS',
-  'CONSOLE_SESSIONS',
-  'IDLINK_USERS',
-  'IDLINK_ACCOUNTS',
-  'IDLINK_REDEEMED',
+/** What the console does on which partitions: the rest of the table (chat data) stays out of its reach. */
+const CONSOLE_ACCESS = [
+  {
+    // Console users and sessions, identity links.
+    actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+    partitions: [
+      'CONSOLE_USERS',
+      'CONSOLE_SESSIONS',
+      'IDLINK_USERS',
+      'IDLINK_ACCOUNTS',
+      'IDLINK_REDEEMED',
+    ],
+  },
+  {
+    // Org admins and channel admin grants.
+    actions: [
+      'dynamodb:GetItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:ConditionCheckItem',
+    ],
+    partitions: ['ORG_ROLES', 'ALLOWLIST'],
+  },
+  {
+    // The users and roles list.
+    actions: ['dynamodb:Query'],
+    partitions: ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST'],
+  },
 ]
 const WORKER_TABLE_ACTIONS = [
   ...INGRESS_TABLE_ACTIONS,
@@ -130,15 +149,14 @@ function createConsole(
   })
   // DescribeTable has no leading key: it cannot sit under the partition condition.
   grantAccess(api, ['dynamodb:DescribeTable'], table, parameter)
-  api.addToRolePolicy(
-    new iam.PolicyStatement({
-      actions: CONSOLE_ITEM_ACTIONS,
-      resources: [table.tableArn],
-      conditions: {
-        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': CONSOLE_PARTITIONS },
-      },
-    }),
-  )
+  for (const { actions, partitions } of CONSOLE_ACCESS)
+    api.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions,
+        resources: [table.tableArn],
+        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': partitions } },
+      }),
+    )
   queue.grantSendMessages(api)
   createConsoleSite(scope, api.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE }))
 }

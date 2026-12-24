@@ -12,6 +12,7 @@ import { DynamoIdentityLinks } from './collab-identity-links.js'
 import { DynamoInputStore, isUncertainNotice } from './collab-inputs.js'
 import { DynamoPendingInputs } from './collab-pending.js'
 import { DynamoQuestions } from './collab-questions.js'
+import { DynamoOrgRoles } from './collab-org-roles.js'
 import { DynamoThreadSettings } from './collab-settings.js'
 import { P } from './keys.js'
 
@@ -83,6 +84,7 @@ export const collaborationStore = (t: Table): CollaborationStore => ({
   publishLedger: new DynamoPublishLedger(t),
   consoleIdentity: new DynamoConsoleIdentity(t),
   identityLinks: new DynamoIdentityLinks(t),
+  orgRoles: new DynamoOrgRoles(t),
   reads: reads(t),
   threadSettings: new DynamoThreadSettings(t),
 })

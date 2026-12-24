@@ -15,7 +15,7 @@ const config = {
 
 /** Google's token endpoint: each code works once. */
 function fixture(over: Record<string, unknown> = {}) {
-  const store = openSqliteStorage().ports.collaboration.consoleIdentity
+  const { consoleIdentity: store, orgRoles } = openSqliteStorage().ports.collaboration
   const { attempt, url } = startSignIn(config)
   const exchanged: { code: string; verifier: string; redirectUri: string }[] = []
   const google: GooglePort = {
@@ -51,8 +51,8 @@ function fixture(over: Record<string, unknown> = {}) {
     findSessionUser: store.findSessionUser.bind(store),
     deleteSession: store.deleteSession.bind(store),
   }
-  const deps = { config, google, store: spied, now: NOW }
-  return { deps, store, attempt, url: new URL(url), exchanged, recorded, sessions }
+  const deps = { config, google, store: spied, orgRoles, now: NOW }
+  return { deps, store, orgRoles, attempt, url: new URL(url), exchanged, recorded, sessions }
 }
 type Fixture = ReturnType<typeof fixture>
 const callback = (f: Fixture) => ({ state: f.attempt.state, code: 'code-1' })
@@ -180,6 +180,35 @@ describe('completeSignIn', () => {
     const store = { ...f.deps.store, recordUser: () => Promise.reject(new Error('down')) }
     await expect(completeSignIn({ ...f.deps, store }, f.attempt, callback(f))).rejects.toThrow(
       'down',
+    )
+    expect(f.sessions).toEqual([])
+  })
+})
+
+describe('org admin seed (#156)', () => {
+  it('makes a seeded email org admin at its first sign-in', async () => {
+    const f = fixture({ email: 'Ada@example.com' })
+    await f.orgRoles.seedOrgAdmins(['ada@example.com'])
+    await completeSignIn(f.deps, f.attempt, callback(f))
+    expect(await f.orgRoles.listOrgAdmins()).toEqual(['g-1'])
+  })
+
+  it.each([
+    ['another domain', { hd: 'other.example' }],
+    ['an unverified email', { email_verified: false }],
+    ['another email', { email: 'eve@example.com' }],
+  ])('grants nothing to %s', async (_, claims) => {
+    const f = fixture(claims)
+    await f.orgRoles.seedOrgAdmins(['ada@example.com'])
+    await completeSignIn(f.deps, f.attempt, callback(f))
+    expect(await f.orgRoles.listOrgAdmins()).toEqual([])
+  })
+
+  it('opens no session when the seed cannot be read', async () => {
+    const f = fixture()
+    const orgRoles = { claimSeed: () => Promise.reject(new Error('store down')) }
+    await expect(completeSignIn({ ...f.deps, orgRoles }, f.attempt, callback(f))).rejects.toThrow(
+      'store down',
     )
     expect(f.sessions).toEqual([])
   })

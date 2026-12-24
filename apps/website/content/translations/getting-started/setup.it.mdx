@@ -1,7 +1,7 @@
 ---
 title: 'Setup da zero'
 description: 'Checklist end to end per far girare FooTag su un host, con Docker o Claude Managed Agents.'
-sourceRevision: 0a560f42857e
+sourceRevision: 23348aa9a6f4
 ---
 
 Questa pagina configura la **modalità host** con Slack. Per Telegram, DynamoDB o lo stack serverless su AWS Lambda vedi [Infrastruttura](/docs/operations/infrastructure) e il [riferimento configurazione](/docs/operations/configuration). Il servizio è un processo Node che gira **sul tuo host**. Non esiste un Dockerfile né un'immagine del servizio. Docker serve solo al provider `docker-pi`, per i container sandbox dei singoli job. Tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -142,7 +142,7 @@ Nel canale collegato, da admin:
 
 ## 11. Console web e accesso con Google (solo stack serverless)
 
-La console web fa parte dello [stack serverless](/docs/operations/infrastructure); la modalità host non ce l'ha. I membri dell'azienda accedono con Google. Oggi offre l'accesso e una dashboard vuota. AWS reale e un accesso Google dal vivo **non sono verificati**.
+La console web fa parte dello [stack serverless](/docs/operations/infrastructure); la modalità host non ce l'ha. I membri dell'azienda accedono con Google. Offre l'accesso, utenti e ruoli e una dashboard vuota. AWS reale e un accesso Google dal vivo **non sono verificati**.
 
 1. Esegui il deploy di `FooTag-serverless` e leggi l'output `ConsoleUrl`.
 2. In Google Cloud imposta la schermata di consenso OAuth su **Interno** e crea un ID client OAuth di tipo **Applicazione web**.
@@ -158,10 +158,26 @@ Entrano solo gli account verificati del dominio aziendale. Ogni altro account è
 
 Dopo l'accesso la console mostra la navigazione, il nome della persona, il cambio tema ed **Esci**:
 
-![Struttura della console con la voce Dashboard nella barra laterale, l’utente fittizio Ada Rossi e il pulsante “Esci”](/images/console/shell.png)
+![Struttura della console con le voci Dashboard e Utenti e ruoli nella barra laterale, l’utente fittizio Ada Rossi e il pulsante “Esci”](/images/console/shell.png)
 
 **Esci** chiude la sessione su questo dispositivo, non quella di Google. Altrimenti una sessione dura 8 ore. Senza una sessione valida una pagina apre l'accesso e poi torna al link richiesto, mentre l'API risponde 401. Se un accesso non riesce, riprovare è sicuro. Rimuovere la console dallo stack non tocca la chat.
 
 ![Pagina di accesso della console dopo l’uscita, con l’avviso “Sei uscito dalla console.”](/images/console/signed-out.png)
+
+### Amministratori dell'organizzazione
+
+Chi accede compare nell'elenco come membro. Indica i primi admin org prima che accedano:
+
+1. Aggiungi `FOO_TAG_ORG_ADMINS` a `/foo-tag/serverless/env`: una o più email del dominio aziendale, separate da virgola, per esempio `ada@example.com,bruno@example.com`. Se la console è già attiva, riavvia la sua Lambda.
+2. Quelle persone accedono; chi è già dentro esce e rientra. Ogni email in elenco rende admin org un solo account, una volta sola.
+3. Un admin org apre **Utenti e ruoli**, sceglie un ruolo accanto a una persona e preme **Assegna** o **Rimuovi**.
+
+![Pagina “Utenti e ruoli” della console: tre utenti fittizi con account chat, ruolo e controllo per cambiarlo, sopra la tabella di cosa può fare ogni ruolo](/images/console/users.png)
+
+Il primo elenco è salvato una volta sola. Riavviare, o cambiare la variabile in seguito, non assegna né ripristina nulla: da lì in poi i ruoli cambiano solo da questa pagina. Una modifica vale dalla richiesta successiva di quella persona, anche se ha già effettuato l'accesso.
+
+Un admin di canale ha bisogno di un account chat [collegato](/docs/getting-started/slack#collega-il-tuo-account-google) sul client di quel canale; senza, la modifica è rifiutata. L'ultimo admin org non si può rimuovere: prima rendi admin org un'altra persona.
+
+![La stessa pagina dopo il tentativo di rimuovere l’unico admin org, con l’avviso “Deve restare almeno un admin org.”](/images/console/last-org-admin.png)
 
 Poi: [Riferimento configurazione](/docs/operations/configuration), [Budget del modello](/docs/operations/budgets), [Deploy e ripristino](/docs/operations/deploy).

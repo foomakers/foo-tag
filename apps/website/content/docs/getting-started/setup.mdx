@@ -141,7 +141,7 @@ In the bound channel, as an admin:
 
 ## 11. Web console and Google sign-in (serverless stack only)
 
-The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. Today it offers sign-in and an empty dashboard. Real AWS and a live Google sign-in are **unverified**.
+The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. It offers sign-in, users and roles, and an empty dashboard. Real AWS and a live Google sign-in are **unverified**.
 
 1. Deploy `FooTag-serverless` and read the `ConsoleUrl` output.
 2. In Google Cloud, set the OAuth consent screen to **Internal** and create an OAuth client ID of type **Web application**.
@@ -157,10 +157,26 @@ Only verified accounts of the company domain enter. Any other account is refused
 
 After sign-in the console shows the navigation, the person’s name, the theme switch and **Esci** (sign out):
 
-![Console shell with the Dashboard entry in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
+![Console shell with the Dashboard and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
 
 **Esci** ends the session on this device, not the Google session. Otherwise a session lasts 8 hours. Without a valid session a page opens the sign-in and then returns to the requested link, while the API answers 401. If a sign-in fails, retrying is safe. Removing the console from the stack does not touch chat.
 
 ![Console sign-in page after signing out, with the notice “Sei uscito dalla console.”](/images/console/signed-out.png)
+
+### Organization administrators
+
+Everyone who signs in is listed as a member. Name the first org admins before they sign in:
+
+1. Add `FOO_TAG_ORG_ADMINS` to `/foo-tag/serverless/env`: one or more emails of the company domain, comma-separated, for example `ada@example.com,bruno@example.com`. If the console already runs, restart its Lambda.
+2. Those people sign in; anyone already signed in signs out and in again. Each listed email makes one account org admin, once.
+3. An org admin opens **Utenti e ruoli** (users and roles), chooses a role next to a person and presses **Assegna** (give) or **Rimuovi** (remove).
+
+![Console page “Utenti e ruoli”: three synthetic users with chat accounts, role and a control to change it, above the table of what each role can do](/images/console/users.png)
+
+The first list is stored once. Restarting, or changing the variable later, gives and restores nothing: from then on roles change only on this page. A change applies from that person’s next request, also when they are signed in.
+
+A channel admin needs a chat account [linked](/docs/getting-started/slack#link-your-google-account) on that channel’s client; without it the change is refused. The last org admin cannot be removed: make someone else org admin first.
+
+![The same page after trying to remove the only org admin, with the notice “Deve restare almeno un admin org.” (at least one org admin must remain)](/images/console/last-org-admin.png)
 
 Next: [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).
