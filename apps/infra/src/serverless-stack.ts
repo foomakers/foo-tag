@@ -58,7 +58,49 @@ const CONSOLE_ACCESS = [
     actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'],
     partitions: ['CHANNEL_DEFAULTS'],
   },
+  {
+    // The dashboard: costs, alerts and running work.
+    actions: ['dynamodb:Query'],
+    partitions: [
+      'BLOCKS',
+      'BUDGET_CAP_ALERTS',
+      'BUDGET_PROVIDER_CAPS',
+      'CONN_STATE',
+      'LEDGER#month',
+      'THREAD_RUNS',
+    ],
+  },
 ]
+/**
+ * Partitions holding message text, operation inputs and run texts: the dashboard reads who, where
+ * and when. The attributes are the keys plus those the DynamoDB adapter projects.
+ */
+const CONSOLE_PROJECTED = {
+  partitions: ['INPUTS', 'OPS', 'RUN_CHECKPOINTS'],
+  attributes: [
+    'pk',
+    'sk',
+    // INPUTS
+    'teamId',
+    'channelId',
+    'eventId',
+    'threadTs',
+    'authorId',
+    'eventTs',
+    'state',
+    'consumedAt',
+    'revokedAt',
+    'passive',
+    // OPS
+    'runId',
+    'type',
+    'status',
+    'plannedAt',
+    // RUN_CHECKPOINTS
+    'conversation',
+    'startedAt',
+  ],
+}
 const WORKER_TABLE_ACTIONS = [
   ...INGRESS_TABLE_ACTIONS,
   'dynamodb:DeleteItem',
@@ -162,6 +204,20 @@ function createConsole(
         conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': partitions } },
       }),
     )
+  api.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions: ['dynamodb:Query'],
+      resources: [table.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': {
+          'dynamodb:LeadingKeys': CONSOLE_PROJECTED.partitions,
+          'dynamodb:Attributes': CONSOLE_PROJECTED.attributes,
+        },
+        // Without it a query that names no attribute would return them all.
+        StringEquals: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+      },
+    }),
+  )
   queue.grantSendMessages(api)
   createConsoleSite(scope, api.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE }))
 }

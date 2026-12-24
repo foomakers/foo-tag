@@ -30,7 +30,7 @@ const threads = [
 const alerts = [
   { kind: 'cap', provider: 'anthropic', reached: false, spentUsd: 123, capUsd: 150 },
   { kind: 'cap', provider: 'openai', reached: true },
-  { kind: 'connector', connector: 'linear', reason: 'revoked' },
+  { kind: 'connector', connector: 'mcp:linear', reason: 'revoked' },
   { kind: 'blocked', limit: 'run', channelId: 'C2', threadTs: '1798099200.000200' },
   { kind: 'blocked', limit: 'day' },
   {

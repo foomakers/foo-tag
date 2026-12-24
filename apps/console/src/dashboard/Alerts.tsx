@@ -24,7 +24,8 @@ function describe(alert: AlertItem): { title: string; detail: string } {
           }
     case 'connector':
       return {
-        title: `${alert.connector} non disponibile`,
+        // The gateway stores its Connectors as `mcp:<id>`.
+        title: `${alert.connector.replace(/^mcp:/, '')} non disponibile`,
         detail:
           alert.reason === 'revoked' ? 'La chiave è stata revocata' : 'Il servizio non risponde',
       }
