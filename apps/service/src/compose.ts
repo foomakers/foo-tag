@@ -20,6 +20,7 @@ import type { ResumeCore } from './lambda/continue.js'
 import {
   CLOSE_ACTION,
   LINK_ACTION,
+  UNLINK_ACTION,
   authorize,
   isBoundChannel,
   isCommandAuthorized,
@@ -310,7 +311,7 @@ function questionBroker(
       (await allowlist.list(channelId)).filter(e => e.isAdmin).map(e => e.slackUserId),
     permit: close.permit,
     handBack: async q => {
-      if (q.action === LINK_ACTION) await link(q)
+      if (q.action === LINK_ACTION || q.action === UNLINK_ACTION) await link(q)
       else if (q.action === CLOSE_ACTION) void close.handBack(q)
       else if (!(await trackers.answered(q)))
         await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
@@ -839,6 +840,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
         backlog: backlogFor(backlogDeps, event, chat.publisher),
         publisher: chat.publisher,
         lifecycle,
+        confirmUnlink: async q => void (await hooks.questionActions.raise(q)),
         ...jobControl,
         ...started,
         ...(started.commandsFor && { commands: started.commandsFor(event.channelId) }),

@@ -437,6 +437,8 @@ export interface IdentityLinkStore {
   takeRedeemed(tokenId: string, now: number): Promise<LinkAttempt | undefined>
   /** One conditional write: of N concurrent calls one wins. `stale` when the generation changed. */
   link(attempt: Pick<LinkAttempt, 'user' | 'generation' | 'account'>): Promise<LinkOutcome>
+  /** Removes both sides and moves to the next generation, voiding what started before. `stale` when the generation changed or nothing is linked. */
+  unlink(user: ChatUser, generation: number): Promise<'unlinked' | 'stale'>
 }
 
 /** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, console identity, reads. */

@@ -14,6 +14,10 @@ import {
   presentLinkExpired,
   presentLinkPrompt,
   presentLinkStale,
+  presentUnlinkCancelled,
+  presentUnlinked,
+  presentUnlinkPrompt,
+  presentUnlinkStale,
 } from './present.js'
 
 /** Option labels of the link confirmation and its question action. */
@@ -132,4 +136,38 @@ export async function completeLink(
   const outcome = await store.link(attempt)
   if (outcome === 'linked') return presentLinkConfirmed(attempt.account.email)
   return outcome === 'stale' ? presentLinkStale() : presentLinkAlreadyLinked()
+}
+
+export const UNLINK_ACTION = 'unlink'
+export const UNLINK_CONFIRM = 'Unlink'
+export const UNLINK_CANCEL = 'Cancel'
+
+/** The question for the linked chat user only; `jobId` carries the generation it unlinks. */
+export function unlinkQuestion(
+  where: { teamId: string; userId: string; channelId: string; threadTs: string },
+  generation: number,
+  email: string,
+  expiresAt: number,
+): RaiseQuestion {
+  const { userId, ...thread } = where
+  return {
+    ...thread,
+    jobId: String(generation),
+    requesterId: userId,
+    action: UNLINK_ACTION,
+    prompt: presentUnlinkPrompt(email),
+    options: [UNLINK_CONFIRM, UNLINK_CANCEL],
+    expiresAt,
+  }
+}
+
+/** The answered question → the thread's text; unlinks the generation the question was asked for. */
+export async function completeUnlink(
+  store: Pick<IdentityLinkStore, 'unlink'>,
+  question: Question,
+): Promise<string> {
+  if (question.chosenOption !== UNLINK_CONFIRM) return presentUnlinkCancelled()
+  const user = { teamId: question.teamId, userId: question.allowedAnswerers[0] ?? '' }
+  const outcome = await store.unlink(user, Number(question.jobId))
+  return outcome === 'unlinked' ? presentUnlinked() : presentUnlinkStale()
 }

@@ -1354,6 +1354,22 @@ export class SqliteIdentityLinks implements IdentityLinkStore {
       })
       .immediate()
   }
+
+  async unlink(user: ChatUser, generation: number) {
+    return this.db
+      .transaction((): 'unlinked' | 'stale' => {
+        const r = this.row(user)
+        if (!r?.account_id || r.generation !== generation) return 'stale'
+        this.db
+          .prepare(
+            `UPDATE identity_links SET generation = generation + 1, account_id = NULL, account_email = NULL
+             WHERE team_id = ? AND user_id = ?`,
+          )
+          .run(user.teamId, user.userId)
+        return 'unlinked'
+      })
+      .immediate()
+  }
 }
 
 /** The collaboration ports over one database, with their tables applied. */

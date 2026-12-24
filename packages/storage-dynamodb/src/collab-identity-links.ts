@@ -100,4 +100,26 @@ export class DynamoIdentityLinks implements IdentityLinkStore {
       }
     }
   }
+
+  async unlink(user: ChatUser, generation: number): Promise<'unlinked' | 'stale'> {
+    for (let n = 0; ; n++) {
+      const { generation: current, account } = await this.findByChatUser(user)
+      if (current !== generation || !account) return 'stale'
+      try {
+        const won = await this.t.transact([
+          {
+            put: { pk: P.identityUsers, sk: userKey(user), generation: generation + 1 },
+            cond: 'generation = :g AND #a.id = :id',
+            names: { '#a': 'account' },
+            values: { ':g': generation, ':id': account.id },
+          },
+          { del: { pk: P.identityAccounts, sk: `${user.teamId}#${account.id}` } },
+        ])
+        // A lost condition means the generation moved on: nothing left to unlink.
+        return won ? 'unlinked' : 'stale'
+      } catch (e) {
+        if (!(e instanceof StorageError && e.transient) || n >= MAX_CONFLICTS) throw e
+      }
+    }
+  }
 }

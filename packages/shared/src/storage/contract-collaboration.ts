@@ -499,6 +499,48 @@ function identityLinkRaceTests(factory: StorageFactory): void {
   })
 }
 
+function identityUnlinkTests(factory: StorageFactory): void {
+  it('unlinks one generation once; nothing started before it can link or unlink again', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.unlink(user, 0)).toBe('stale')
+    await identityLinks.link(attempt)
+    expect(await identityLinks.unlink(user, 1)).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    const outcomes = await many(5, () => identityLinks.unlink(user, 0))
+    expect(outcomes.sort()).toEqual([...Array(4).fill('stale'), 'unlinked'])
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+
+    expect(await identityLinks.link(attempt)).toBe('stale')
+    expect(await identityLinks.link({ ...attempt, generation: 1, account: bob })).toBe('linked')
+    expect(await identityLinks.unlink(user, 0)).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1, account: bob })
+    expect(await identityLinks.link({ ...attempt, user: { teamId: 'T1', userId: 'U2' } })).toBe(
+      'linked',
+    )
+  })
+
+  it('leaves no link when an old confirmation races the unlink', async () => {
+    const { identityLinks } = await fresh(factory)
+    await identityLinks.link(attempt)
+    await Promise.all([
+      identityLinks.unlink(user, 0),
+      ...[1, 2, 3].map(() => identityLinks.link({ ...attempt, account: bob })),
+    ])
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1 })
+    expect(await identityLinks.findByAccount('T1', bob.id)).toBeUndefined()
+  })
+
+  it('unlinks in one workspace only', async () => {
+    const { identityLinks } = await fresh(factory)
+    const elsewhere = { teamId: 'T2', userId: 'U1' }
+    await identityLinks.link(attempt)
+    await identityLinks.link({ ...attempt, user: elsewhere })
+    await identityLinks.unlink(user, 0)
+    expect(await identityLinks.findByChatUser(elsewhere)).toEqual({ generation: 0, account: ada })
+  })
+}
+
 function linkTokenTests(factory: StorageFactory): void {
   it('redeems a token once and hands the redemption out once', async () => {
     const { identityLinks } = await fresh(factory)
@@ -536,6 +578,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     consoleIdentityTests(factory)
     identityLinkTests(factory)
     identityLinkRaceTests(factory)
+    identityUnlinkTests(factory)
     linkTokenTests(factory)
   })
 }

@@ -101,6 +101,8 @@ describe('`link` in a thread (AC1, AC4)', () => {
 
   it('is never model input, whatever thread it is written in', () => {
     expect(isModelInput('link')).toBe(false)
+    expect(isModelInput('unlink')).toBe(false)
+    expect(isModelInput('unlink the module')).toBe(true)
     expect(isModelInput('link to the docs')).toBe(true)
   })
 })

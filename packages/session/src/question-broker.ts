@@ -4,7 +4,10 @@ import {
   presentCloseExpired,
   presentLinkClickExpired,
   presentLinkRefused,
+  presentUnlinkClickExpired,
+  presentUnlinkRefused,
   presentUnauthorizedCommand,
+  UNLINK_ACTION,
 } from '@learnn/collaboration'
 import {
   type AnswerHandler,
@@ -36,13 +39,20 @@ const NOTICES = {
   unknown: 'This question is no longer available.',
 } as const
 
+const ACTION_NOTICES: Record<string, Record<'refused' | 'expired', () => string>> = {
+  [LINK_ACTION]: { refused: presentLinkRefused, expired: presentLinkClickExpired },
+  [UNLINK_ACTION]: { refused: presentUnlinkRefused, expired: presentUnlinkClickExpired },
+  [CLOSE_ACTION]: { refused: presentUnauthorizedCommand, expired: presentCloseExpired },
+}
+
 function refusalNotice(asked: Question | undefined, kind: keyof typeof NOTICES): string {
   if (kind === 'unknown') return NOTICES[kind]
-  if (asked?.action === LINK_ACTION)
-    return kind === 'expired' ? presentLinkClickExpired() : presentLinkRefused()
-  if (asked?.action !== CLOSE_ACTION) return NOTICES[kind]
-  return kind === 'expired' ? presentCloseExpired() : presentUnauthorizedCommand()
+  return ACTION_NOTICES[asked?.action ?? '']?.[kind]() ?? NOTICES[kind]
 }
+
+/** Account confirmations are the requester's alone: channel admins do not count. */
+const requesterOnly = (asked: Question | undefined): boolean =>
+  asked?.action === LINK_ACTION || asked?.action === UNLINK_ACTION
 
 /** Session side of a question: a run or the coordinator raises it and gets the chosen option back. */
 export class QuestionBroker implements AnswerHandler<Outcome> {
@@ -70,7 +80,7 @@ export class QuestionBroker implements AnswerHandler<Outcome> {
     const outcome = await questions.answer(
       action.questionId,
       { actorId: action.userId, option: action.option, actionKey: action.actionKey },
-      asked?.action === LINK_ACTION ? [] : await admins(action.channelId),
+      requesterOnly(asked) ? [] : await admins(action.channelId),
     )
     if (outcome.kind === 'closed') await handBack(outcome.question)
     return outcome

@@ -17,7 +17,10 @@ describe('parseAccountCommand', () => {
   it.each(['link', ' LINK '])('reads %j', text => {
     expect(parseAccountCommand(text)).toBe('link')
   })
-  it.each(['link me', 'the link', 'links', '//link', ''])('ignores %j', text => {
+  it.each(['unlink', ' Unlink '])('reads %j', text => {
+    expect(parseAccountCommand(text)).toBe('unlink')
+  })
+  it.each(['unlink me', 'link me', 'the link', 'links', '//link', ''])('ignores %j', text => {
     expect(parseAccountCommand(text)).toBeNull()
   })
 })

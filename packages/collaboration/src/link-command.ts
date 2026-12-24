@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto'
 import type { GoogleAccount, IdentityLinkStore, LinkConfig } from '@learnn/shared'
 import { mintLinkToken } from './link-token.js'
 
-export type AccountCommand = 'link'
+export type AccountCommand = 'link' | 'unlink'
 
-export const parseAccountCommand = (text: string): AccountCommand | null =>
-  text.trim().toLowerCase() === 'link' ? 'link' : null
+export const parseAccountCommand = (text: string): AccountCommand | null => {
+  const word = text.trim().toLowerCase()
+  return word === 'link' || word === 'unlink' ? word : null
+}
 
 export interface IssueLinkDeps {
   store: Pick<IdentityLinkStore, 'findByChatUser'>

@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { LINK_CANCEL, LINK_CONFIRM, linkQuestion } from '@learnn/collaboration'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  LINK_CANCEL,
+  LINK_CONFIRM,
+  linkQuestion,
+  requestLinkConfirmation,
+  UNLINK_CANCEL,
+  UNLINK_CONFIRM,
+} from '@learnn/collaboration'
 import { plainText, type ChannelAnswer } from '@learnn/shared'
 import {
   boundChannel,
@@ -136,4 +143,132 @@ it('keeps the link when the thread cannot be told', async () => {
   talk.nextError = new Error('chat down')
   await click('U1', LINK_CONFIRM)
   expect(await linked()).toEqual(ada)
+})
+
+describe.each([
+  ['Slack', 'T1', slackChannel],
+  ['Telegram', 'telegram', '-1001'],
+])('unlink and relink on %s (AC5)', (_, teamId, channelId) => {
+  const bob = { id: 'g-2', email: 'bob@example.com' }
+
+  async function open() {
+    const s = await start(teamId, channelId)
+    let events = 0
+    /** One message of the chat user; gives back what the bot answered. */
+    const say = async (text: string) => {
+      const before = s.talk.replies.length
+      const n = ++events
+      const message = { teamId, channelId, userId: 'U1', eventId: `E${n}`, ts: `2.${n}`, text }
+      await s.core.dispatch({ ...message, threadTs: '1.0', addressed: true }, async () => {})
+      return s.said().slice(before).join('\n')
+    }
+    /** `link`, the console page confirmed as `account`, up to the question in the thread. */
+    const request = async (account: typeof ada) => {
+      const token = /#([\w.-]+)/.exec(await say('link'))?.[1] ?? ''
+      return confirmOnPage(token, account)
+    }
+    const confirmOnPage = (token: string, account: typeof ada) =>
+      requestLinkConfirmation(
+        {
+          store: s.identityLinks,
+          config: link,
+          now: Date.now,
+          handOff: async c => void (await s.core.hooks.questionActions.raise(linkQuestion(c))),
+        },
+        token,
+        account,
+      )
+    const asked = () => s.ask.posts.at(-1)
+    return { ...s, say, request, confirmOnPage, asked }
+  }
+  const linkedTo = async (account: typeof ada) => {
+    const s = await open()
+    await s.request(account)
+    await s.click('U1', LINK_CONFIRM)
+    expect(await s.linked()).toEqual(account)
+    return s
+  }
+
+  it('unlinks when the requester confirms, then links another account from scratch', async () => {
+    const s = await linkedTo(ada)
+    const grants = await s.allowlist.list(channelId)
+    await s.say('unlink')
+    expect(s.asked()).toMatchObject({ threadTs: '1.0', options: [UNLINK_CONFIRM, UNLINK_CANCEL] })
+    expect(s.asked()?.prompt).toContain(ada.email)
+    expect(await s.linked()).toEqual(ada)
+    await s.click('U1', UNLINK_CONFIRM)
+    expect(await s.linked()).toBeUndefined()
+    expect(s.said().at(-1)).toMatch(/`link`/)
+
+    expect(await s.request(bob)).toMatchObject({ status: 'sent' })
+    expect(await s.linked()).toBeUndefined()
+    await s.click('U1', LINK_CONFIRM)
+    expect(await s.linked()).toEqual(bob)
+    expect(await s.allowlist.list(channelId)).toEqual(grants)
+  })
+
+  it.each(['U2', 'U_ADM'])('refuses a confirmation by %s', async actor => {
+    const s = await linkedTo(ada)
+    await s.say('unlink')
+    await s.click(actor, UNLINK_CONFIRM)
+    expect(await s.linked()).toEqual(ada)
+    expect(s.ask.ephemerals).toMatchObject([{ userId: actor }])
+  })
+
+  it('keeps the link on Cancel, on expiry and on a store failure', async () => {
+    const realNow = Date.now
+    let skew = 0
+    // Before the core starts: its stores keep the clock they are built with.
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew)
+    onTestFinished(() => clock.mockRestore())
+    const s = await linkedTo(ada)
+    await s.say('unlink')
+    await s.click('U1', UNLINK_CANCEL)
+    expect(await s.linked()).toEqual(ada)
+
+    await s.say('unlink')
+    skew = 600_001
+    await s.click('U1', UNLINK_CONFIRM)
+    expect(await s.linked()).toEqual(ada)
+    expect(s.ask.ephemerals.at(-1)?.text).toMatch(/expired.*`unlink`/)
+    skew = 0
+
+    await s.say('unlink')
+    const { unlink } = s.identityLinks
+    s.identityLinks.unlink = async () => {
+      throw new Error('down')
+    }
+    await s.click('U1', UNLINK_CONFIRM)
+    s.identityLinks.unlink = unlink
+    expect(await s.linked()).toEqual(ada)
+    expect(s.said().at(-1)).toMatch(/`unlink`/)
+  })
+
+  it('voids links and confirmations started before the unlink', async () => {
+    const s = await open()
+    const early = /#([\w.-]+)/.exec(await s.say('link'))?.[1] ?? ''
+    await s.request(ada)
+    const pending = s.asked()!.questionId
+    await s.request(ada)
+    await s.click('U1', LINK_CONFIRM)
+    await s.say('unlink')
+    const first = s.asked()!.questionId
+    await s.say('unlink')
+    await s.click('U1', UNLINK_CONFIRM)
+
+    expect(await s.confirmOnPage(early, ada)).toMatchObject({ status: 'refused' })
+    await s.click('U1', LINK_CONFIRM, pending)
+    expect(await s.linked()).toBeUndefined()
+
+    await s.request(bob)
+    await s.click('U1', LINK_CONFIRM)
+    await s.click('U1', UNLINK_CONFIRM, first)
+    expect(await s.linked()).toEqual(bob)
+  })
+
+  it('asks nothing when there is no link', async () => {
+    const s = await open()
+    expect(await s.say('unlink')).toMatch(/`link`/)
+    expect(s.ask.posts).toEqual([])
+  })
 })
