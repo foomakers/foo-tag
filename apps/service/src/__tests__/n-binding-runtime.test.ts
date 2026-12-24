@@ -155,6 +155,72 @@ it('R179-07 mounts the recovered snapshot without an explicit skills refresh', a
   expect(checkout).toHaveBeenCalledTimes(2)
 })
 
+it('R179-12 refreshes the App snapshot when the remote head changes', async () => {
+  vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
+  vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent')
+  vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env')
+  let head = sha('a')
+  let reachable = true
+  vi.stubGlobal('fetch', async () =>
+    reachable ? Response.json({ sha: head }) : new Response(null, { status: 503 }),
+  )
+  const config = makeTestConfig({ github: { app: { id: '123', privateKey: 'fixture' } } })
+  const { repo, channelId } = boundChannel(config)
+  const checkout = vi.fn<NonNullable<ComposeOptions['checkout']>>(async () => ({
+    commit: head,
+    skills: {
+      runnable: [
+        {
+          name: `skill-${head[0]}`,
+          path: '.agents/skills/refine/SKILL.md',
+          frontmatter: { name: 'refine', description: 'Refine', connectors: [], levels: [] },
+        },
+      ],
+      errors: [],
+    },
+    githubTracker: true,
+    adoption: '',
+  }))
+  const db = openTestDb()
+  onTestFinished(() => {
+    db.close()
+  })
+  const { runtimeFor } = await compose(
+    config,
+    recordingLogger().logger,
+    {
+      publisher: Object.assign(new FakeQuestionPublisher(), {
+        addReaction: vi.fn(),
+        publishInThread: vi.fn(),
+      }),
+      progress: recordingProgress().progress,
+    },
+    {
+      checkout,
+      githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'read-fixture' }),
+      storage: () => ({ ports: sqlitePorts(db), dataDir: dirname(db.name) }),
+      recovery: false,
+    },
+  )
+  const { resolveMount } = captured.options!
+  const first = { commit: sha('a'), skills: ['skill-a'] }
+  expect(await resolveMount(repo)).toEqual(first)
+  expect(await resolveMount(repo)).toEqual(first)
+  expect(checkout).toHaveBeenCalledTimes(1)
+
+  head = sha('b')
+  const second = { commit: sha('b'), skills: ['skill-b'] }
+  expect(await Promise.all([resolveMount(repo), resolveMount(repo)])).toEqual([second, second])
+  const { skills } = runtimeFor(channelId)
+  const catalogue = typeof skills === 'function' ? await skills() : skills
+  expect(catalogue.runnable.map(s => s.name)).toEqual(['skill-b'])
+  expect(checkout).toHaveBeenCalledTimes(2)
+
+  reachable = false
+  expect(await resolveMount(repo)).toEqual(second)
+  expect(checkout).toHaveBeenCalledTimes(2)
+})
+
 it('resolves skill runtimes only for repository bindings', async () => {
   const { startCommands, UNBOUND } = await import('../skills.js')
   const config = makeTestConfig({
