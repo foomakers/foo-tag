@@ -347,3 +347,72 @@ it.skipIf(!testEndpoint())(
     await replay(createStoragePorts(table.table), fifoReplay)
   },
 )
+
+it.skipIf(!testEndpoint())(
+  'reads only enough DynamoDB thread pages for ten eligible turns',
+  async () => {
+    const { table, drop } = await openTestTable()
+    onTestFinished(async () => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      await drop()
+    })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(origin + 30 * minute)
+    const ports = createStoragePorts(table)
+    await setTariff(ports.session, config.anthropic.model, {
+      inputMicroPerToken: 1,
+      outputMicroPerToken: 2,
+    })
+    const { inputs } = ports.collaboration
+    await inputs.recordMention(thread, origin)
+    const turns = Array.from({ length: 22 }, (_, i) => turn(alex, `History ${i + 1}`))
+    for (const [i, prior] of turns.entries()) {
+      await inputs.register({
+        ...thread,
+        ...prior,
+        eventId: `History-${i}`,
+        eventTs: ts(i + 1),
+        passive: true,
+      })
+    }
+    for (const i of [23, 24, 25, 26]) {
+      await inputs.register({
+        ...thread,
+        authorId: i === 26 ? alex : 'U_REVOKED',
+        text: i === 26 ? '// private note' : 'Lost access',
+        eventId: `History-${i}`,
+        eventTs: ts(i),
+        passive: true,
+      })
+    }
+    await inputs.register({
+      ...thread,
+      ...turn(alex, 'Other thread'),
+      threadTs: ts(27),
+      eventId: 'other-thread',
+      eventTs: ts(28),
+      passive: true,
+    })
+    const model = scriptModel()
+    const deliver = await fifoReplay(ports, safeRuntime())
+    const send = vi.spyOn(table.doc, 'send')
+    const current = turn(bea, 'Checking history.')
+    await deliver(delivery(30, current, thread.threadTs), false)
+
+    expect(model.generate).toHaveLength(1)
+    expect(JSON.parse(model.generate[0]!.messages[0]!.content)).toEqual({
+      current,
+      prior: turns.slice(-10),
+    })
+    const queries = send.mock.calls
+      .map(([command]) => command)
+      .filter(command => command.constructor.name === 'QueryCommand')
+      .map(
+        command =>
+          command.input as { ExpressionAttributeValues?: { ':pk'?: string }; Limit?: number },
+      )
+    expect(queries.map(query => query.ExpressionAttributeValues?.[':pk'])).not.toContain('INPUTS')
+    expect(queries.filter(query => query.Limit === 10)).toHaveLength(2)
+  },
+)
