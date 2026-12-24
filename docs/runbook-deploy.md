@@ -112,7 +112,7 @@ The current build keeps stored passive exchanges out of direct prompts and autho
 
 ### AI providers and models
 
-[ADR-016](../.pair/adoption/tech/adr/adr-016-multi-provider-model-access.md). Not yet exercised against the real OpenAI and OpenRouter APIs.
+[ADR-017](../.pair/adoption/tech/adr/adr-017-multi-provider-model-access.md). Not yet exercised against the real OpenAI and OpenRouter APIs.
 
 **Turn on**
 

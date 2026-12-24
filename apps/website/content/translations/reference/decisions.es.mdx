@@ -1,7 +1,7 @@
 ---
 title: 'Decisiones de arquitectura'
 description: 'Resumen de los ADR aceptados detrás de FooTag.'
-sourceRevision: 804b409c955c
+sourceRevision: 33abd1bb7022
 ---
 
 | ADR     | Decisión                                                                                                                                                                    |
@@ -22,6 +22,6 @@ sourceRevision: 804b409c955c
 | ADR-014 | **Permisos de instalación de GitHub App** limitados a un repositorio y un propósito. El servicio renueva por separado el acceso de lectura, la escritura de incidencias y el montaje de contenido. |
 | ADR-015 | **Consola web e identidad**: sitio estático y Lambda de API en un único origen CloudFront; acceso con Google y PKCE, dominio de la empresa verificado en el servidor; sesiones revocables de 8 horas guardadas como hash. |
 | ADR-016 | **Gateway de Connectors**: un Connector es un servidor MCP con una clave de servicio compartida; el coordinator llama a las herramientas de lectura concedidas a través de un único gateway, que comprueba el permiso antes que la clave y audita cada llamada sin su contenido. |
-| ADR-016 | **Varios proveedores de IA para las respuestas del chat**: SDK de Anthropic más un único adaptador para OpenAI y OpenRouter, modelo y effort por hilo, sin modelo alternativo; las ejecuciones en sandbox siguen en Anthropic (modifica ADR-005). |
+| ADR-017 | **Varios proveedores de IA para las respuestas del chat**: SDK de Anthropic más un único adaptador para OpenAI y OpenRouter, modelo y effort por hilo, sin modelo alternativo; las ejecuciones en sandbox siguen en Anthropic (modifica ADR-005). |
 
 El propio sitio web es una exportación estática en Cloudflare Pages, registrada como una entrada del decision log.
