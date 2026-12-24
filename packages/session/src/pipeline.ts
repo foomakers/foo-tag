@@ -75,6 +75,7 @@ import {
   BudgetRefusal,
   decidePassiveReply,
   generateReply,
+  type AnswerTools,
   type AnthropicClient,
 } from './coordinator.js'
 import type { ThreadRuns } from './next-run-input.js'
@@ -117,8 +118,15 @@ export interface JobStore {
   set(key: string, job: JobState): void
 }
 
+/** Read tools of the Connectors enabled per channel, gathered only when an answer is generated. */
+export interface ConnectorTools {
+  enabledFor(channelId: string): Promise<readonly string[]>
+  toolsFor(caller: { channelId: string; threadTs: string; userId: string }): Promise<AnswerTools>
+}
+
 export interface MentionPipelineDeps {
   config: AppConfig
+  connectorTools?: ConnectorTools
   allowlist: Pick<AllowlistStore, 'isAllowed' | 'isAdmin'>
   memory?: MemoryProposals
   inputs: InputStore
@@ -406,6 +414,8 @@ interface Conversation {
   authorId: string
   /** message ts of the live event: context only lists inputs sent before it. */
   eventTs: string
+  /** Connectors enabled for the channel; unset for passive context. */
+  connectors?: readonly string[]
 }
 
 /** message ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
@@ -534,7 +544,11 @@ async function answerText(
   const request = prior.length
     ? `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
     : prompt
-  const result = await generateReply(deps.anthropic, request, conv.proposeMemory)
+  const { channelId, threadTs, authorId: userId } = conv
+  const tools = conv.connectors?.length
+    ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId })
+    : undefined
+  const result = await generateReply(deps.anthropic, request, conv.proposeMemory, tools)
   return result.ok ? result.text : null
 }
 
@@ -560,9 +574,7 @@ async function replyFor(
     case 'notice':
       return presentError(botName)
     case 'mixed': {
-      const request = chatOnly
-        ? `Answer only the parts that can be answered without repository access or tools.\n\n${prompt}`
-        : prompt
+      const request = chatOnly ? chatOnlyPart(prompt, conv) : prompt
       const answer = await answerText(deps, conv, request, history)
       if (answer === null) return presentError(botName)
       return chatOnly
@@ -570,6 +582,11 @@ async function replyFor(
         : presentMixed(answer, outcome.deferred)
     }
   }
+}
+
+function chatOnlyPart(prompt: string, { connectors }: Conversation): string {
+  const missing = connectors?.length ? 'repository access' : 'repository access or tools'
+  return `Answer only the parts that can be answered without ${missing}.\n\n${prompt}`
 }
 
 function repositoryGuidance(backlog?: true): string {
@@ -1339,6 +1356,7 @@ async function coordinateMention(
   const chatOnly = !isBoundChannel(deps.config, event.channelId)
   const sandbox = chatOnly ? undefined : deps.sandbox
   const coordinate = async () => {
+    const connectors = await enabledConnectors(deps, event.channelId)
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -1347,13 +1365,14 @@ async function coordinateMention(
       proposeMemory,
       authorId: event.userId,
       eventTs: event.ts,
+      connectors,
     }
     const history =
       chatOnly && prompt.trim() && !isDeterministicCommand(prompt)
         ? await conversationHistory(deps, conv)
         : undefined
     const outcome = await triageMention(
-      { anthropic: deps.anthropic, logger: deps.logger, chatOnly, history },
+      { anthropic: deps.anthropic, logger: deps.logger, chatOnly, history, connectors },
       prompt,
       { eventId: event.eventId },
     )
@@ -1366,6 +1385,13 @@ async function coordinateMention(
     return replyFor(deps, outcome, conv, { prompt, chatOnly, history })
   }
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
+}
+
+async function enabledConnectors(
+  { connectorTools }: MentionPipelineDeps,
+  channelId: string,
+): Promise<readonly string[]> {
+  return connectorTools ? connectorTools.enabledFor(channelId) : []
 }
 
 async function postAnswer(

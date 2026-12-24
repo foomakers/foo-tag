@@ -12,7 +12,7 @@ import { HttpMcpClient, McpError, type McpClient, type McpTool } from './mcp-cli
 export interface GatewayTool {
   name: string
   description: string
-  inputSchema: Record<string, unknown>
+  inputSchema: Record<string, unknown> & { type: 'object' }
 }
 
 export interface GatewayCaller {
@@ -86,7 +86,7 @@ function toTool(id: string, op: string, found?: McpTool): GatewayTool {
   return {
     name: `${id}__${op}`,
     description: found?.description ?? '',
-    inputSchema: schema?.['type'] === 'object' ? schema : { type: 'object' },
+    inputSchema: { ...(schema?.['type'] === 'object' && schema), type: 'object' },
   }
 }
 
