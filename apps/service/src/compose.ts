@@ -26,7 +26,6 @@ import {
   type ConnectorNotice,
   type GitHubTokenSource,
   type InstallationTokenProvider,
-  type InstallationTokenUse,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
 import {
@@ -654,7 +653,10 @@ async function pipelineParts(
   const strictApi = strictBacklog(config, o.githubTokens)
   const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
   const pilot = await pilotState(ports, config, logger)
-  const mentionDeps = await mentionBase(ports, config, logger, { connectors, ...pilot })
+  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
+  const mentionDeps = config.github.app
+    ? { ...base, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
+    : base
   return {
     coordinator,
     connectors,
@@ -746,9 +748,6 @@ function withSlackRouting(
  */
 export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
   const githubTokens = o.githubTokens ?? githubTokensFor(config)
-  const repositoryAccess = config.github.app
-    ? (repo: RepoRef, use: InstallationTokenUse) => githubAccessNotice(githubTokens, repo, use)
-    : undefined
   const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
   const { strictApi, backlogDeps, pilot, mentionDeps } = parts
@@ -762,7 +761,6 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
         ...scope(event),
         scope,
         memory,
-        ...(repositoryAccess && { repositoryAccess }),
         backlog: backlogFor(backlogDeps, event, chat.publisher),
         publisher: chat.publisher,
         lifecycle,

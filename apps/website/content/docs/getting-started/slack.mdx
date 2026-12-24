@@ -14,6 +14,8 @@ An authorized mention at the root or in a reply starts or renews **24 hours of f
 
 Commands and active-job inputs keep their normal handling. Passive checks use the shared thread budget, including calls that choose silence, and use no tools or sandbox.
 
+With a GitHub App configured, an authorized mention can start following even if the App cannot access the repository. The bot explains the missing access in the thread and starts no job. Passive replies use eligible thread messages and exclude the refused request.
+
 In this synthetic replay, Bea’s thanks get silence and FooTag corrects the HTTPS port once. The 10:05 mention keeps the window open until 10:05 the next day.
 
 ![Synthetic Slack thread replay showing an unanswered thanks, one correction to port 443, expiry at 10:05 the next day, and reactivation by a new mention.](/images/slack-follow-replay.png)

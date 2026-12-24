@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 16ec6edebbe2
+sourceRevision: 0f0ce3be42ea
 ---
 
 ## Menzione, poi thread
@@ -14,6 +14,8 @@ sourceRevision: 16ec6edebbe2
 Una menzione autorizzata nel messaggio iniziale o in una risposta avvia o rinnova il monitoraggio di **24 ore** per impostazione predefinita. In questo periodo il bot valuta le normali risposte di chiunque sia autorizzato nel canale, usando fino a dieci messaggi precedenti idonei in ordine di invio. Pubblica una sola volta nel thread se può aggiungere una risposta, una correzione o un suggerimento utile. Ringraziamenti, chiacchiere e verifiche fallite non generano messaggi, reazioni o avvisi di avanzamento. Il bot salta le note che iniziano con `//`. Alla scadenza ignora le normali risposte fino alla prossima menzione autorizzata.
 
 I comandi e i messaggi destinati a un job attivo seguono il flusso abituale. Le verifiche passive usano il budget condiviso del thread, anche quando il modello decide di restare in silenzio. Non usano strumenti o sandbox.
+
+Se è configurata una GitHub App, una menzione autorizzata può avviare il monitoraggio anche se l’app non può accedere al repository. Il bot spiega nel thread perché manca l’accesso e non avvia alcun job. Le risposte passive usano i messaggi idonei del thread ed escludono la richiesta rifiutata.
 
 In questa simulazione, il ringraziamento di Bea resta senza risposta e FooTag corregge una sola volta la porta HTTPS. La menzione delle 10:05 mantiene attivo il monitoraggio fino alle 10:05 del giorno dopo.
 
