@@ -21,6 +21,7 @@ import {
 import { receiveEvent } from '@learnn/slack'
 import { recordingProgress } from '@learnn/slack/test-utils'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
+import { createUpdateHandler } from '@learnn/telegram'
 import { routeChat } from '../chat.js'
 import { compose, type ComposeOptions } from '../compose.js'
 
@@ -31,7 +32,12 @@ const threadTs = '1700000000.000100'
 const binding = { repo: 'org/project', allowlist: ['U_HUMAN'], admins: [] }
 const channels = {
   slack: { ...binding, channelId: 'C_LEARNN_TAG' },
-  telegram: { ...binding, channelId: '-123', repo: 'org/telegram-project' },
+  telegram: {
+    ...binding,
+    channelId: '-123',
+    repo: 'org/telegram-project',
+    allowlist: ['U_HUMAN', '7'],
+  },
 }
 
 const refinementCatalog = {
@@ -99,7 +105,7 @@ async function wire(
   const config = makeTestConfig({
     github,
     channels: Object.values(channels),
-    commandAllowlist: ['U_HUMAN'],
+    commandAllowlist: ['U_HUMAN', '7'],
   })
   const executor = new FakeSkillExecutor()
   const runSkill = vi.spyOn(executor, 'run')
@@ -561,6 +567,77 @@ function socketDelivery(run: Awaited<ReturnType<typeof wire>>) {
       async () => {},
     )
 }
+
+function telegramDelivery(run: Awaited<ReturnType<typeof wire>>) {
+  const handle = createUpdateHandler({
+    bot: { botUserId: '99', botName: 'bot' },
+    threads: run.ports.telegram.threads,
+    process: run.core.dispatch,
+    acknowledge: async () => {},
+  })
+  return (id: number, command: string) =>
+    handle({
+      update_id: id,
+      message: {
+        message_id: id,
+        chat: { id: -123, is_forum: true },
+        from: { id: 7 },
+        message_thread_id: 10,
+        text: `@bot ${command}`,
+        entities: [{ type: 'mention', offset: 0, length: 4 }],
+      },
+    })
+}
+
+it.each(['slack', 'telegram'] as const)(
+  'retries a confirmed-unsent FIFO refusal after a later queue read fails on %s',
+  async channel => {
+    const tokens: InstallationTokenProvider = {
+      token: async (_repo, use) =>
+        use === 'issue-write'
+          ? { ok: false, reason: 'app-missing', cause: 'permission-not-granted', installUrl }
+          : { ok: true, value: 'read-fixture' },
+    }
+    let attempts = 0
+    const run = await wire(tokens, { app }, () => {
+      if (attempts++ === 0)
+        throw Object.assign(new Error('confirmed refusal unsent'), {
+          posted: false,
+          retryAt: Date.now(),
+        })
+    })
+    const deliver =
+      channel === 'slack'
+        ? (id: number, command: string) =>
+            socketDelivery(run)(String(id), `${threadTs}${id}`, command)
+        : telegramDelivery(run)
+    const older = () => deliver(41, 'run refine: #41')
+    const { pendingInputs } = run.ports.collaboration
+    const originalTake = pendingInputs.takeNext.bind(pendingInputs)
+    const take = vi.spyOn(pendingInputs, 'takeNext')
+    take.mockRejectedValueOnce(new Error('initial queue read failed'))
+    await expect(older()).rejects.toThrow('initial queue read failed')
+
+    const later = new Error('later queue read failed')
+    take.mockImplementationOnce(originalTake).mockRejectedValueOnce(later)
+    const failure = await deliver(42, 'skills').catch((error: unknown) => error)
+    const replies = run.publishers[channel].replies
+    const expected = [
+      {
+        channelId: channels[channel].channelId,
+        threadTs: channel === 'slack' ? threadTs : '10',
+        text: expect.stringContaining(installUrl),
+      },
+    ]
+    run.assertNoJob()
+    expect(replies).toEqual(expected)
+    expect(failure).toMatchObject({ errors: [later] })
+    await Promise.all([older(), older()])
+    expect(replies).toEqual(expected)
+    expect(attempts).toBe(2)
+    run.assertNoJob()
+  },
+)
 
 it.each(['available', 'missing', 'multiple', 'without timer'])(
   'R179-10 retries the original FIFO refusal only (%s)',
