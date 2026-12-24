@@ -19,39 +19,43 @@ describe('agent budget storage', () => {
     expect(r.output).toContain('STORAGE must be')
   })
 
-  it.skipIf(!testEndpoint())('writes tariffs and caps to the DynamoDB table', async () => {
-    const t = await openTestTable()
-    try {
-      const env = {
-        ANTHROPIC_API_KEY: 'sk-secret',
-        ANTHROPIC_MODEL: 'm',
-        SANDBOX_PROVIDER: 'managed-agents',
-        SLACK_BOT_TOKEN: 'xoxb-secret',
-        SLACK_APP_TOKEN: 'xapp-secret',
-        SLACK_SIGNING_SECRET: 'sign-secret',
-        SLACK_BOT_USER_ID: 'U1',
-        SLACK_BOT_NAME: 'bot',
-        FOO_TAG_CHANNEL_ID: 'C1',
-        FOO_TAG_REPO: 'org/repo',
-        GITHUB_TOKEN: 'ghp-secret',
-        DB_PATH: ':memory:',
-        STORAGE: 'dynamodb',
-        DYNAMODB_TABLE: t.table.name,
-        DYNAMODB_ENDPOINT: testEndpoint(),
+  it.skipIf(!testEndpoint())(
+    'writes tariffs and caps to the DynamoDB table',
+    async () => {
+      const t = await openTestTable()
+      try {
+        const env = {
+          ANTHROPIC_API_KEY: 'sk-secret',
+          ANTHROPIC_MODEL: 'm',
+          SANDBOX_PROVIDER: 'managed-agents',
+          SLACK_BOT_TOKEN: 'xoxb-secret',
+          SLACK_APP_TOKEN: 'xapp-secret',
+          SLACK_SIGNING_SECRET: 'sign-secret',
+          SLACK_BOT_USER_ID: 'U1',
+          SLACK_BOT_NAME: 'bot',
+          FOO_TAG_CHANNEL_ID: 'C1',
+          FOO_TAG_REPO: 'org/repo',
+          GITHUB_TOKEN: 'ghp-secret',
+          DB_PATH: ':memory:',
+          STORAGE: 'dynamodb',
+          DYNAMODB_TABLE: t.table.name,
+          DYNAMODB_ENDPOINT: testEndpoint(),
+        }
+        const { session } = createStoragePorts(t.table)
+        expect((await budget(env, 'set-tariff', 'new-model', '3', '15')).code).toBe(0)
+        expect(await session.getTariff('new-model')).toEqual({
+          inputMicroPerToken: 3,
+          outputMicroPerToken: 15,
+        })
+        expect((await budget(env, 'set-cap', 'openai', '50000000')).code).toBe(0)
+        expect(await session.getProviderCaps()).toEqual({ openai: 50_000_000 })
+        expect((await budget(env, 'unset-cap', 'openai')).code).toBe(0)
+        expect(await session.getProviderCaps()).toEqual({})
+        expect((await budget(env, 'set-tariff', 'new-model', '1.5', '15')).code).toBe(2)
+      } finally {
+        await t.drop()
       }
-      const { session } = createStoragePorts(t.table)
-      expect((await budget(env, 'set-tariff', 'new-model', '3', '15')).code).toBe(0)
-      expect(await session.getTariff('new-model')).toEqual({
-        inputMicroPerToken: 3,
-        outputMicroPerToken: 15,
-      })
-      expect((await budget(env, 'set-cap', 'openai', '50000000')).code).toBe(0)
-      expect(await session.getProviderCaps()).toEqual({ openai: 50_000_000 })
-      expect((await budget(env, 'unset-cap', 'openai')).code).toBe(0)
-      expect(await session.getProviderCaps()).toEqual({})
-      expect((await budget(env, 'set-tariff', 'new-model', '1.5', '15')).code).toBe(2)
-    } finally {
-      await t.drop()
-    }
-  }, 20_000)
+    },
+    20_000,
+  )
 })
