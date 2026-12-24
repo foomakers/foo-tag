@@ -24,10 +24,18 @@ import {
   type LinkConfig,
   type Logger,
   type OrgRoleStore,
+  type SecretStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
+import {
+  isSettingsRoute,
+  settingsAnswer,
+  settingsDeps,
+  type SettingsDeps,
+} from './console-settings.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
 export interface ConsoleRequest {
@@ -65,6 +73,8 @@ export interface ConsoleDeps {
   link?: LinkConfig | undefined
   /** The chat queue: the confirmation question is raised by the worker. */
   queue?: Queue | undefined
+  /** Missing ⇒ the stack has no path for keys: both settings pages are unavailable. */
+  settings?: SettingsDeps | undefined
 }
 
 type Handler = (req: ConsoleRequest) => Promise<ConsoleResponse>
@@ -221,6 +231,10 @@ async function signedIn(
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
   const { orgRoles, allowlist, links: identityLinks, channels } = deps
   const roles = { stores: { orgRoles, allowlist, identityLinks }, channels }
+  if (isSettingsRoute(name)) {
+    const request = { route: name, body: jsonBody(req) }
+    return json(...(await settingsAnswer(roles.stores, deps.settings, user, request)))
+  }
   if (name === USERS) return json(...(await usersAnswer(roles, user)))
   if (name === ROLES) return json(...(await rolesAnswer(roles, user, jsonBody(req))))
   return json(404, { error: 'not found' })
@@ -262,14 +276,19 @@ export function createConsoleApi(deps: ConsoleDeps): Handler {
 }
 
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
-export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
-  const logger = createLogger()
+export function createConsoleHandler(
+  bootstrapDeps: BootstrapDeps,
+  { keys, logger = createLogger() }: { keys?: SecretStore | undefined; logger?: Logger } = {},
+): Handler {
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
-    const { env, ports, config: chat } = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const boot = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const { env, ports, config: chat } = boot
     const config = loadConsoleConfig(env)
     const { consoleIdentity, orgRoles, allowlist, identityLinks } = ports.collaboration
     await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
+    // Shown before any worker started; what the console saved stays.
+    for (const definition of chat.connectors ?? []) await ports.config.seedConnector(definition)
     const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
@@ -283,6 +302,7 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
       links: identityLinks,
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
+      settings: keys && settingsDeps(boot, keys, logger),
     })
   }
   return async req => {
@@ -295,5 +315,10 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
   }
 }
 
+const keysPath = process.env[KEYS_PATH_ENV]
+
 /** Lambda Function URL entry. */
-export const handler = createConsoleHandler({ env: process.env, secrets: ssmSecrets() })
+export const handler = createConsoleHandler(
+  { env: process.env, secrets: ssmSecrets() },
+  { keys: keysPath ? ssmKeys(keysPath) : undefined },
+)

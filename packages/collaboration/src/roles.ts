@@ -7,11 +7,11 @@ import {
 } from '@learnn/shared'
 import { authorize, isAdmin } from './authorize.js'
 
-type Stores = Pick<CollaborationStore, 'orgRoles' | 'identityLinks' | 'allowlist'>
+export type RolesStores = Pick<CollaborationStore, 'orgRoles' | 'identityLinks' | 'allowlist'>
 
 export type Permission =
   | { action: 'tune' | 'channel-defaults'; channelId: string }
-  | { action: 'org-defaults' | 'roles' }
+  | { action: 'org-defaults' | 'roles' | 'keys' }
 
 export type Role = { kind: 'org-admin' } | { kind: 'channel-admin'; channelId: string }
 
@@ -51,7 +51,7 @@ function chatUserIn(
 
 /** The one permission check of the console, on the roles stored now: call it on every request. */
 export async function can(
-  stores: Stores,
+  stores: RolesStores,
   accountId: string,
   permission: Permission,
 ): Promise<boolean> {
@@ -64,7 +64,7 @@ export async function can(
 }
 
 /** Every recorded account with its roles in the given channels. */
-export async function listUsers(stores: Stores, channelIds: string[]): Promise<UserRoles[]> {
+export async function listUsers(stores: RolesStores, channelIds: string[]): Promise<UserRoles[]> {
   const [accounts, orgAdmins, links, channels] = await Promise.all([
     stores.orgRoles.listAccounts(),
     stores.orgRoles.listOrgAdmins(),
@@ -88,7 +88,7 @@ async function channelAdmins(allowlist: AllowlistStore, id: string) {
 
 /** `channelIds` are the configured channels. The stores check the actor again in the write. */
 export async function changeRole(
-  stores: Stores,
+  stores: RolesStores,
   channelIds: string[],
   { role, ...change }: RoleChange,
 ): Promise<RoleChangeOutcome> {
