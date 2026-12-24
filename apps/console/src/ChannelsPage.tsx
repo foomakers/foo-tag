@@ -186,14 +186,14 @@ function useDraft(channel: Channel) {
 function Panel({ channel, sending, save }: { channel: Channel; sending: boolean; save: Save }) {
   const { draft, change } = useDraft(channel)
   const { channelId, platform, allowed, editable, staleModel } = channel
-  const disabled = !editable
+  const disabled = !editable || sending
   return (
     <Card className='mt-6 flex flex-col items-start gap-4'>
       <h2 className='text-lg font-semibold'>Risposte in chat</h2>
       <p className='text-sm text-tag-muted'>
         {channelId} · {platform}
       </p>
-      {disabled && <Badge>Sola lettura</Badge>}
+      {!editable && <Badge>Sola lettura</Badge>}
       {staleModel && (
         <Alert>
           Il modello scelto non è più disponibile: il canale non risponde finché non ne viene scelto

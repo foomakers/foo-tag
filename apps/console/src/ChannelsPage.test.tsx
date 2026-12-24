@@ -29,7 +29,7 @@ const listed = (...channels: object[]): Answer => ({ status: 200, body: { channe
 const saved: Answer = { status: 200, body: { status: 'saved' } }
 
 /** Lists answer in turn, the last one again; every save gets the same answer. */
-function open(lists: Answer[], save: Answer = saved) {
+function open(lists: Answer[], save: Answer = saved, hold?: Promise<void>) {
   const sent: unknown[] = []
   const visited: string[] = []
   const answerOf = (url: string, init?: RequestInit): Answer => {
@@ -41,6 +41,7 @@ function open(lists: Answer[], save: Answer = saved) {
   }
   const fetch = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const answer = answerOf(String(url), init)
+    if (init?.method === 'PUT') await hold
     if (answer === 'network error') throw new TypeError('Failed to fetch')
     return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status })
   }
@@ -80,6 +81,18 @@ describe('channels page', () => {
     expect(chosen('Modello')).toBe('gpt-b')
     expect(chosen('Effort')).toMatch(/^Default org/)
     expect(boxes().map(b => b.checked)).toEqual([false, true])
+  })
+
+  it('disables the fields while saving', async () => {
+    let release = () => {}
+    open([listed(eng)], saved, new Promise<void>(r => (release = r)))
+    await panel(/C1/)
+    saveIt()
+    await waitFor(() => expect(select('Modello').disabled).toBe(true))
+    for (const c of [select('Effort'), ...boxes()]) expect(c.disabled).toBe(true)
+    expect(screen.queryByText('Sola lettura')).toBeNull()
+    release()
+    await waitFor(() => expect(select('Modello').disabled).toBe(false))
   })
 
   it('saves the whole choice, then shows what the server has', async () => {
