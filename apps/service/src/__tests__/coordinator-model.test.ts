@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { presentBudgetBlock } from '@learnn/collaboration'
 import { setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
-import { untrusted, type ProviderSettings } from '@learnn/shared'
+import { untrusted, type ChannelDefaults, type ProviderSettings } from '@learnn/shared'
 import {
   boundChannel,
   FakeConversationPublisher,
@@ -98,7 +98,9 @@ async function setup(settings?: ProviderSettings, priced = [claude, 'gpt-x']) {
     )
   const { threadSettings } = ports.collaboration
   const texts = () => publisher.replies.map(r => r.text)
-  return { ...http, threadSettings, send, overhear, texts }
+  const setDefaults = (defaults: Omit<ChannelDefaults, 'channelId'>) =>
+    ports.config.putChannelDefaults({ channelId, ...defaults })
+  return { ...http, threadSettings, setDefaults, send, overhear, texts }
 }
 
 const onDefault = [
@@ -153,6 +155,34 @@ describe('model of an answer', () => {
   it('refuses an unlisted thread model, listing the allowed ids', async () => {
     const { calls, threadSettings, send, texts } = await setup(providers)
     await threadSettings.setThreadSettings(thread('1.1'), { model: 'gpt-gone' })
+    await send('1.1')
+    expect(calls).toEqual([])
+    expect(texts()).toHaveLength(1)
+    for (const id of ['gpt-gone', claude, 'gpt-x']) expect(texts()[0]).toContain(id)
+  })
+})
+
+describe('channel defaults of an answer (#158)', () => {
+  const low = { model: 'gpt-x', reasoning: { effort: 'low' } }
+
+  it('apply from the next answer of a thread without its own override', async () => {
+    const { sent, threadSettings, setDefaults, send } = await setup(providers)
+    await send('1.1')
+    expect(sent.splice(0)).toMatchObject(onDefault)
+    await setDefaults({ model: 'gpt-x', effort: 'low' })
+    await send('1.1')
+    expect(sent.splice(0)).toMatchObject([onDefault[0], { url: openai, body: low }])
+    await threadSettings.setThreadSettings(thread('2.1'), { model: claude })
+    await send('2.1')
+    expect(sent.splice(0)).toMatchObject(onDefault)
+    await setDefaults({})
+    await send('1.1')
+    expect(sent).toMatchObject(onDefault)
+  })
+
+  it('no longer allowed: no answer, the allowed ids instead', async () => {
+    const { calls, setDefaults, send, texts } = await setup(providers)
+    await setDefaults({ model: 'gpt-gone' })
     await send('1.1')
     expect(calls).toEqual([])
     expect(texts()).toHaveLength(1)

@@ -361,7 +361,7 @@ export interface SettingView {
   readonly action: 'show' | 'set' | 'clear'
   /** The value in effect; absent for an effort left to the provider default. */
   readonly value?: string | undefined
-  readonly origin: 'thread' | 'default'
+  readonly origin: 'thread' | 'channel' | 'default'
   readonly allowed: readonly string[]
   /** The model in effect is no longer allowed. */
   readonly unavailable?: boolean
@@ -380,7 +380,10 @@ export function presentSettingRefused(field: 'model' | 'effort', allowed: readon
 export function presentSetting(view: SettingView): string {
   const { field, action, value, origin, allowed } = view
   if (view.unavailable) {
-    return `The thread ${field} is no longer available. Allowed: ${allowedList(allowed)}. Use \`${field} <value>\` to pick one or \`${field} default\` to reset.`
+    const pick = `Use \`${field} <value>\` to pick one`
+    return origin === 'channel'
+      ? `The channel default ${field} is no longer available. Allowed: ${allowedList(allowed)}. ${pick} for this thread, or ask a channel admin to change it.`
+      : `The thread ${field} is no longer available. Allowed: ${allowedList(allowed)}. ${pick} or \`${field} default\` to reset.`
   }
   const prefix = { show: '', set: 'Saved. ', clear: 'Cleared. ' }[action]
   const current = value === undefined ? 'provider default' : `\`${value}\` (${origin})`

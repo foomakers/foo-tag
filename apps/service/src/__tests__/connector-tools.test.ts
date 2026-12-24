@@ -94,8 +94,12 @@ async function setup({
     recovery: false,
     connectorKey: ref => (ref === 'CRM_KEY' && key ? key : undefined),
   })
+  let n = 0
   const ask = async (channelId = 'C_CHAT', text = 'When does Acme renew?') => {
-    await core.dispatch(makeChannelMessage({ channelId, text, userId: 'U_HUMAN' }), async () => {})
+    n += 1
+    const id = { eventId: `Ev${n}`, ts: `1700000000.00010${n}` }
+    const message = makeChannelMessage({ channelId, text, userId: 'U_HUMAN', ...id })
+    await core.dispatch(message, async () => {})
     return publisher.replies.at(-1)?.text
   }
   /** Everything the store holds, whatever the table. */
@@ -104,7 +108,7 @@ async function setup({
       .map(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()))
       .join('\n')
   const { audit, state } = ports.connectors
-  return { ask, server, modelRequests, logs, stored, audit, state, publisher }
+  return { ask, server, modelRequests, logs, stored, audit, state, publisher, config: ports.config }
 }
 
 const outcomes = async ({ audit }: Pick<Awaited<ReturnType<typeof setup>>, 'audit'>) =>
@@ -143,6 +147,14 @@ describe('Connectors in the composed service', () => {
     expect(await s.ask('C_OFF')).toContain('No tools.')
     expect(s.modelRequests.every(r => r.tools === undefined)).toBe(true)
     expect(await s.audit.list()).toEqual([])
+  })
+
+  it('offers only the default Connectors of the channel (#158)', async () => {
+    const s = await setup()
+    await s.config.putChannelDefaults({ channelId: 'C_CHAT', connectors: [] })
+    expect(await s.ask('C_CHAT')).toContain('No tools.')
+    await s.config.putChannelDefaults({ channelId: 'C_CHAT' })
+    expect(await s.ask('C_CHAT')).toContain('Found: Acme renews in May')
   })
 
   it('starts unchanged when no Connector is configured', async () => {

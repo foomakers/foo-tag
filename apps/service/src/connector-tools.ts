@@ -12,7 +12,7 @@ export interface ConnectorToolsWiring extends ConnectorTools {
 /** The Connector gateway over the configured definitions; undefined when no channel enables one. */
 export function connectorToolsFor(
   config: AppConfig,
-  ports: Pick<StoragePorts, 'connectors'>,
+  ports: Pick<StoragePorts, 'connectors' | 'config'>,
   key: ConnectorKey,
   logger: Logger,
 ): ConnectorToolsWiring | undefined {
@@ -21,7 +21,8 @@ export function connectorToolsFor(
   const store = {
     getBinding: async id => config.channels.find(c => c.channelId === id),
     getConnector: async id => config.connectors?.find(c => c.id === id),
-  } as Pick<ConfigStore, 'getBinding' | 'getConnector'>
+    getChannelDefaults: id => ports.config.getChannelDefaults(id),
+  } as Pick<ConfigStore, 'getBinding' | 'getConnector' | 'getChannelDefaults'>
   const gateway = new ConnectorGateway({
     config: store,
     state: ports.connectors.state,

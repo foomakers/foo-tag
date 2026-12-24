@@ -83,6 +83,64 @@ describe('resolveModel', () => {
   })
 })
 
+describe('resolveModel with channel defaults (#158)', () => {
+  const channel = { model: 'gpt-b', effort: 'low' as const }
+
+  it.each([
+    {
+      name: 'channel default over org',
+      thread: {},
+      channel,
+      expected: { model: gpt, effort: 'low' },
+    },
+    {
+      name: 'channel model only, with the org effort',
+      thread: {},
+      channel: { model: 'gpt-b' },
+      expected: { model: gpt, effort: 'medium' },
+    },
+    {
+      name: 'channel effort only, on the org model',
+      thread: {},
+      channel: { effort: 'low' as const },
+      expected: { model: claude, effort: 'low' },
+    },
+    {
+      name: 'thread model over the channel one, keeping the channel effort',
+      thread: { model: 'claude-a' },
+      channel,
+      expected: { model: claude, effort: 'low' },
+    },
+    {
+      name: 'thread effort over the channel one, keeping the channel model',
+      thread: { effort: 'high' as const },
+      channel,
+      expected: { model: gpt, effort: 'high' },
+    },
+    {
+      name: 'cleared channel fields fall back to org',
+      thread: {},
+      channel: {},
+      expected: { model: claude, effort: 'medium' },
+    },
+  ])('$name', ({ thread, channel, expected }) => {
+    expect(resolveModel(withEffort, thread, all, channel)).toStrictEqual({ ok: true, ...expected })
+  })
+
+  it('refuses a channel model no longer allowed, unless the thread overrides it', () => {
+    const gone = { model: 'gone' }
+    expect(resolveModel(settings, {}, all, gone)).toStrictEqual({
+      ok: false,
+      requested: 'gone',
+      allowed: ['or-c', 'claude-a', 'gpt-b', 'claude-plain'],
+    })
+    expect(resolveModel(settings, { model: 'gpt-b' }, all, gone)).toStrictEqual({
+      ok: true,
+      model: gpt,
+    })
+  })
+})
+
 describe('allowedModels', () => {
   it('keeps the settings order', () => {
     expect(allowedModels(settings, all)).toEqual(['or-c', 'claude-a', 'gpt-b', 'claude-plain'])

@@ -345,13 +345,14 @@ function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettings
     settings: config.providers ?? legacyProviderSettings(config.anthropic.model),
     isOn: (p: ProviderId) => p === 'anthropic' || config[p] !== undefined,
     threads: ports.collaboration.threadSettings,
+    channels: ports.config,
   }
 }
 
 function coordinatorFor(
   ports: StoragePorts,
   config: AppConfig,
-  { settings, isOn, threads }: ModelSettingsDeps,
+  { settings, isOn, threads, channels }: ModelSettingsDeps,
 ) {
   const store = ports.session
   const budget = createBudget({ store })
@@ -361,16 +362,13 @@ function coordinatorFor(
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
     const run = { runId, jobId }
-    const resolve = async () =>
-      resolveModel(
-        settings,
-        await threads.getThreadSettings({
-          teamId: event.teamId,
-          channelId: event.channelId,
-          threadTs,
-        }),
-        isOn,
-      )
+    const resolve = async () => {
+      const [thread, channel] = await Promise.all([
+        threads.getThreadSettings({ teamId: event.teamId, channelId: event.channelId, threadTs }),
+        channels.getChannelDefaults(event.channelId),
+      ])
+      return resolveModel(settings, thread, isOn, channel)
+    }
     return {
       // Triage: the org default model, without effort.
       anthropic: modelClientFor(config, { model: org.model }, budget, run),
