@@ -441,7 +441,34 @@ export interface IdentityLinkStore {
   unlink(user: ChatUser, generation: number): Promise<'unlinked' | 'stale'>
 }
 
-/** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, console identity, reads. */
+/** `actorId` and `targetId` are Google account ids. */
+export interface OrgAdminChange {
+  actorId: string
+  targetId: string
+  action: 'add' | 'remove'
+}
+
+/** Console accounts and who among them is org admin. One org admin always remains once there is one. */
+export interface OrgRoleStore {
+  /** Accounts recorded at sign-in, ordered by id (read-only). */
+  listAccounts(): Promise<ConsoleUser[]>
+  isOrgAdmin(accountId: string): Promise<boolean>
+  /** Account ids, ordered (read-only). */
+  listOrgAdmins(): Promise<string[]>
+  /**
+   * Conditional write: applied only if the actor is org admin at write time and one org admin
+   * remains, else nothing is written.
+   */
+  changeOrgAdmin(
+    change: OrgAdminChange,
+  ): Promise<'applied' | 'org-admin-required' | 'last-org-admin'>
+  /** Idempotent claim: the first nonempty list of lower-case emails is kept; later ones write nothing. */
+  seedOrgAdmins(emails: readonly string[]): Promise<void>
+  /** Idempotent claim: an account signing in with a seeded email becomes org admin; each email counts once. */
+  claimSeed(account: GoogleAccount): Promise<void>
+}
+
+/** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, console identity, org roles, reads. */
 export interface CollaborationStore {
   readonly inputs: InputStore
   readonly pendingInputs: PendingInputs
@@ -450,5 +477,6 @@ export interface CollaborationStore {
   readonly publishLedger: PublishLedger
   readonly consoleIdentity: ConsoleIdentityStore
   readonly identityLinks: IdentityLinkStore
+  readonly orgRoles: OrgRoleStore
   readonly reads: CollaborationReads
 }

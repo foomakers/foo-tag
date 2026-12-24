@@ -1,0 +1,103 @@
+import { expect, it } from 'vitest'
+import type { CollaborationStore, StorageFactory } from './index.js'
+
+const fresh = async (factory: StorageFactory): Promise<CollaborationStore> =>
+  (await factory()).ports.collaboration
+
+const ada = { id: 'g-1', email: 'ada@example.com', name: 'Ada' }
+const bob = { id: 'g-2', email: 'bob@example.com', name: 'Bob' }
+const eve = { id: 'g-3', email: 'eve@example.com', name: 'Eve' }
+
+/** Ada is the only org admin, from the seed. */
+async function seeded(factory: StorageFactory): Promise<CollaborationStore> {
+  const store = await fresh(factory)
+  await store.orgRoles.seedOrgAdmins([ada.email])
+  await store.orgRoles.claimSeed(ada)
+  return store
+}
+
+function seedTests(factory: StorageFactory): void {
+  it('makes a seeded email org admin at its first claim, whatever the case', async () => {
+    const { orgRoles } = await fresh(factory)
+    await orgRoles.seedOrgAdmins([ada.email, bob.email])
+    expect(await orgRoles.listOrgAdmins()).toEqual([])
+    await orgRoles.claimSeed({ ...ada, email: 'Ada@Example.com' })
+    await orgRoles.claimSeed(eve)
+    expect(await orgRoles.isOrgAdmin(ada.id)).toBe(true)
+    expect(await orgRoles.isOrgAdmin(eve.id)).toBe(false)
+    expect(await orgRoles.listOrgAdmins()).toEqual([ada.id])
+  })
+
+  it('applies one seed: a later one writes nothing, an empty one leaves room for it', async () => {
+    const { orgRoles } = await fresh(factory)
+    await orgRoles.claimSeed(ada)
+    await orgRoles.seedOrgAdmins([])
+    await orgRoles.seedOrgAdmins([ada.email])
+    await orgRoles.seedOrgAdmins([ada.email, eve.email])
+    await orgRoles.claimSeed(ada)
+    await orgRoles.claimSeed(eve)
+    expect(await orgRoles.listOrgAdmins()).toEqual([ada.id])
+  })
+
+  it('honours a seeded email once: neither a removed admin nor another account gets it back', async () => {
+    const { orgRoles } = await fresh(factory)
+    await orgRoles.seedOrgAdmins([ada.email, bob.email])
+    await orgRoles.claimSeed(ada)
+    await orgRoles.claimSeed(bob)
+    await orgRoles.changeOrgAdmin({ actorId: bob.id, targetId: ada.id, action: 'remove' })
+    await orgRoles.seedOrgAdmins([ada.email])
+    await orgRoles.claimSeed(ada)
+    await orgRoles.claimSeed({ ...eve, email: ada.email })
+    expect(await orgRoles.listOrgAdmins()).toEqual([bob.id])
+  })
+}
+
+function orgAdminTests(factory: StorageFactory): void {
+  it('lists the accounts recorded at sign-in', async () => {
+    const { orgRoles, consoleIdentity } = await fresh(factory)
+    expect(await orgRoles.listAccounts()).toEqual([])
+    await consoleIdentity.recordUser(bob)
+    await consoleIdentity.recordUser(ada)
+    expect(await orgRoles.listAccounts()).toEqual([ada, bob])
+  })
+
+  it('lets an org admin give and remove the role', async () => {
+    const { orgRoles } = await seeded(factory)
+    const change = { actorId: ada.id, targetId: bob.id }
+    expect(await orgRoles.changeOrgAdmin({ ...change, action: 'add' })).toBe('applied')
+    expect(await orgRoles.changeOrgAdmin({ ...change, action: 'add' })).toBe('applied')
+    expect(await orgRoles.listOrgAdmins()).toEqual([ada.id, bob.id])
+    expect(await orgRoles.changeOrgAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await orgRoles.changeOrgAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await orgRoles.isOrgAdmin(bob.id)).toBe(false)
+  })
+
+  it('changes nothing for anyone else, seeded or not', async () => {
+    const empty = (await fresh(factory)).orgRoles
+    const self = { actorId: eve.id, targetId: eve.id, action: 'add' } as const
+    expect(await empty.changeOrgAdmin(self)).toBe('org-admin-required')
+    const { orgRoles } = await seeded(factory)
+    expect(await orgRoles.changeOrgAdmin(self)).toBe('org-admin-required')
+    expect(
+      await orgRoles.changeOrgAdmin({ actorId: eve.id, targetId: ada.id, action: 'remove' }),
+    ).toBe('org-admin-required')
+    expect(await orgRoles.listOrgAdmins()).toEqual([ada.id])
+  })
+
+  it('keeps the last org admin, also when two leave at once', async () => {
+    const { orgRoles } = await seeded(factory)
+    const leave = (id: string) =>
+      orgRoles.changeOrgAdmin({ actorId: id, targetId: id, action: 'remove' })
+    expect(await leave(ada.id)).toBe('last-org-admin')
+    await orgRoles.changeOrgAdmin({ actorId: ada.id, targetId: bob.id, action: 'add' })
+    const outcomes = await Promise.all([leave(ada.id), leave(bob.id)])
+    expect(outcomes.sort()).toEqual(['applied', 'last-org-admin'])
+    expect(await orgRoles.listOrgAdmins()).toHaveLength(1)
+  })
+}
+
+/** Org roles: one seed, conditional writes, one org admin always remains. */
+export function orgRoleTests(factory: StorageFactory): void {
+  seedTests(factory)
+  orgAdminTests(factory)
+}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { orgRoleTests } from './contract-org-roles.js'
 import type { CollaborationStore, InputCandidate, StorageFactory } from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<CollaborationStore> =>
@@ -580,5 +581,6 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     identityLinkRaceTests(factory)
     identityUnlinkTests(factory)
     linkTokenTests(factory)
+    orgRoleTests(factory)
   })
 }

@@ -94,6 +94,8 @@ export {
   type IdentityLinkStore,
   type LinkAttempt,
   type LinkOutcome,
+  type OrgAdminChange,
+  type OrgRoleStore,
   type ConsoleIdentityStore,
   type ConsoleSession,
   type ConsoleUser,
