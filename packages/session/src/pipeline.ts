@@ -549,7 +549,9 @@ async function answerText(
     ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId })
     : undefined
   const result = await generateReply(deps.anthropic, request, conv.proposeMemory, tools)
-  return result.ok ? result.text : null
+  if (!result.ok) return null
+  // Connector results are external content: their markup must not go live in the chat client.
+  return tools ? untrusted(result.text.trim()) : result.text
 }
 
 /** Turn a triage outcome into the thread-reply text (null = post nothing). */
