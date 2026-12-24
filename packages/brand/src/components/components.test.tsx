@@ -10,6 +10,7 @@ import { ThemeToggle } from './ThemeToggle'
 import { LanguageSelect } from './LanguageSelect'
 import { NavLink } from './NavLink'
 import { Badge } from './Badge'
+import { Checkbox } from './Checkbox'
 import { Select } from './Select'
 import { Table } from './Table'
 
@@ -219,6 +220,36 @@ describe('Select', () => {
     const { container } = render(
       <Select label='Role' options={options} value='a' onChange={() => {}} />,
     )
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('can be disabled', () => {
+    render(<Select label='Role' options={options} value='a' onChange={() => {}} disabled />)
+    expect((screen.getByRole('combobox', { name: 'Role' }) as HTMLSelectElement).disabled).toBe(
+      true,
+    )
+  })
+})
+
+describe('Checkbox', () => {
+  it('is a labelled native checkbox reporting its next state', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<Checkbox label='Linear' checked={false} onChange={onChange} />)
+    const box = screen.getByRole('checkbox', { name: 'Linear' }) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(screen.getByText('Linear'))
+    expect(onChange).toHaveBeenCalledWith(true)
+    rerender(<Checkbox label='Linear' checked onChange={onChange} />)
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    expect(onChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('reports nothing when disabled, and has no axe violations', async () => {
+    const onChange = vi.fn()
+    const { container } = render(<Checkbox label='Linear' checked onChange={onChange} disabled />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Linear' }))
+    expect(onChange).not.toHaveBeenCalled()
     expect((await axe(container)).violations).toEqual([])
   })
 })
