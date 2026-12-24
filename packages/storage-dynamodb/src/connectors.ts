@@ -16,7 +16,7 @@ import {
   type UnavailableReason,
   type WorkQueue,
 } from '@learnn/shared'
-import type { Item, Table } from './client.js'
+import type { Item, Table, TxOp } from './client.js'
 import { Appender } from './execution.js'
 import { P, pad, unpad } from './keys.js'
 
@@ -32,17 +32,24 @@ function toState(i: Item): ConnectorState {
   }
 }
 
+const stateItem = (connector: string, status: string, reason?: UnavailableReason): Item => ({
+  pk: P.connState,
+  sk: connector,
+  status,
+  ...(reason ? { reason } : {}),
+  updatedAt: new Date().toISOString(),
+})
+
+/** The write behind `markAvailable`, for a caller that includes it in its transaction. */
+export const availableOp = (connector: string): TxOp => ({
+  put: stateItem(connector, 'available'),
+})
+
 class DynamoConnectorState implements ConnectorStateStore {
   constructor(private readonly t: Table) {}
 
   private write(connector: string, status: string, reason?: UnavailableReason): Promise<boolean> {
-    return this.t.put({
-      pk: P.connState,
-      sk: connector,
-      status,
-      ...(reason ? { reason } : {}),
-      updatedAt: new Date().toISOString(),
-    })
+    return this.t.put(stateItem(connector, status, reason))
   }
 
   async markUnavailable(connector: string, reason: UnavailableReason): Promise<void> {

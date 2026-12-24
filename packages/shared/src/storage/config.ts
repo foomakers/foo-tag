@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
-import { efforts, type ProviderSettings } from '../provider-settings.js'
+import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 
 /**
@@ -25,6 +25,12 @@ export const channelBindingItemSchema = z.strictObject({
 })
 export type ChannelBindingItem = z.infer<typeof channelBindingItemSchema>
 
+/** The monthly cap saved with a provider's settings; `undefined` removes it. */
+export interface ProviderCapChange {
+  provider: ProviderId
+  capMicro: number | undefined
+}
+
 /** Absent field = org default (connectors: every enabled one); empty `connectors` = none. */
 export const channelDefaultsSchema = z.strictObject({
   channelId: z.string().min(1),
@@ -47,8 +53,19 @@ export interface ConfigStore {
   /** Single-row upsert; rejects (nothing written) settings that fail the schema. */
   putProviderSettings(settings: ProviderSettings): Promise<void>
   getProviderSettings(): Promise<ProviderSettings | undefined>
+  /** Conditional write: like `putProviderSettings`, unless the console saved the item (`access`). */
+  seedProviderSettings(settings: ProviderSettings): Promise<void>
+  /** All-or-nothing write (2 items): the settings and one provider's monthly cap. */
+  saveProvider(settings: ProviderSettings, cap: ProviderCapChange): Promise<void>
   /** Single-row upsert by `id`; rejects (nothing written) a definition carrying any unknown field. */
   putConnector(definition: ConnectorDefinition): Promise<void>
+  /** Conditional write: like `putConnector`, unless the console saved the item (`channels`). */
+  seedConnector(definition: ConnectorDefinition): Promise<void>
+  /**
+   * All-or-nothing write (2 items): the definition and, when `available` names its entry in
+   * `ConnectorStateStore`, that entry marked available.
+   */
+  saveConnector(definition: ConnectorDefinition, available?: string): Promise<void>
   getConnector(id: string): Promise<ConnectorDefinition | undefined>
   /** Definitions ordered by `id`. */
   listConnectors(): Promise<ConnectorDefinition[]>
@@ -61,14 +78,14 @@ export interface ConfigStore {
 
 /**
  * Idempotent seed of the store from the env-derived config: seeding twice leaves the same
- * items. Only non-secret fields are copied.
+ * items. Only non-secret fields are copied; what the console saved stays.
  */
 export async function seedFromConfig(store: ConfigStore, config: AppConfig): Promise<void> {
   for (const client of ['slack', 'telegram'] as const) {
     const c = config[client]
     if (c) await store.putWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
   }
-  if (config.providers) await store.putProviderSettings(config.providers)
+  if (config.providers) await store.seedProviderSettings(config.providers)
   for (const b of config.channels)
     await store.putBinding({
       channelId: b.channelId,
@@ -78,5 +95,5 @@ export async function seedFromConfig(store: ConfigStore, config: AppConfig): Pro
       ...(b.tracker ? { tracker: b.tracker } : {}),
       ...(b.connectors ? { connectors: b.connectors } : {}),
     })
-  for (const definition of config.connectors ?? []) await store.putConnector(definition)
+  for (const definition of config.connectors ?? []) await store.seedConnector(definition)
 }

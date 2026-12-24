@@ -3,7 +3,33 @@ import {
   saveChannelDefaults,
   type ChannelDefaultsDeps,
 } from '@learnn/collaboration'
-import { isTelegramChat, type ConsoleUser } from '@learnn/shared'
+import { enabledConnectors } from '@learnn/connectors'
+import {
+  allowedModels,
+  isTelegramChat,
+  type AppConfig,
+  type ConfigStore,
+  type ConsoleUser,
+} from '@learnn/shared'
+import { currentProviders } from '../provider-access.js'
+
+/** The allowed models, and the configured channels with the Connectors enabled for each. */
+export type Offered = Pick<ChannelDefaultsDeps, 'models' | 'channels'>
+
+/** What the settings in force offer: saved in the console, else the environment's. */
+export function offeredNow(store: ConfigStore, config: AppConfig): () => Promise<Offered> {
+  const access = currentProviders(store, config)
+  return async () => {
+    const [{ settings, isOn }, connectors] = await Promise.all([access(), store.listConnectors()])
+    return {
+      models: allowedModels(settings, isOn),
+      channels: config.channels.map(({ channelId, connectors: bound }) => ({
+        channelId,
+        connectors: enabledConnectors(connectors, { channelId, connectors: bound }).map(d => d.id),
+      })),
+    }
+  }
+}
 
 type Answer = [status: number, body: unknown]
 

@@ -3,10 +3,10 @@ import { DARK, LIGHT } from '../tokens/colors'
 import { Button } from './Button'
 import { Card } from './Card'
 import { Callout } from './Callout'
+import { Checkbox, Select, Switch, TextField } from './index'
+import { OpenDialog } from './Dialog.story'
 import { FormControls } from './FormControls.story'
-import { Checkbox } from './Checkbox'
 import { Meter } from './Meter'
-import { Select } from './Select'
 import { Stat } from './Stat'
 import { ThemeToggleDark, ThemeToggleLight } from './ThemeToggle.story'
 import { LanguageSelectDark, LanguageSelectLight } from './LanguageSelect.story'
@@ -65,6 +65,51 @@ for (const [mode, palette] of modes) {
       expect(bg).not.toBe(rgb(palette.bg))
       expect(bg).toMatch(/\/ 0?\.\d+\)|rgba\(.*, 0?\.\d+\)/)
       await checkA11y()
+    })
+
+    test('form controls use brand tokens and pass axe', async ({ mount, setMode, checkA11y }) => {
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <TextField label='Name' value='a' onChange={() => {}} hint='A hint' />
+          <TextField label='Key' value='b' onChange={() => {}} error='Refused' />
+          <Checkbox label='Checked' checked onChange={() => {}} />
+          <Checkbox label='Unchecked' checked={false} onChange={() => {}} error='Needed' />
+          <Switch label='On' checked onChange={() => {}} />
+          <Switch label='Off' checked={false} onChange={() => {}} />
+        </div>,
+      )
+      await setMode(mode)
+      const name = component.getByLabel('Name')
+      await expect(name).toHaveCSS('background-color', rgb(palette.bg))
+      await expect(name).toHaveCSS('border-top-color', rgb(palette.muted))
+      await expect(component.getByLabel('Key')).toHaveCSS('border-top-color', rgb(palette.primary))
+      await expect(component.getByLabel('Checked', { exact: true })).toHaveCSS(
+        'accent-color',
+        rgb(palette.primary),
+      )
+      const on = component.getByRole('switch', { name: 'On' })
+      await expect(on).toHaveCSS('background-color', rgb(palette.primary))
+      await on.focus()
+      await expect(on).not.toHaveCSS('box-shadow', 'none')
+      await checkA11y()
+    })
+
+    test('Dialog is modal, closes with Escape and passes axe', async ({
+      mount,
+      page,
+      setMode,
+      checkA11y,
+    }) => {
+      await mount(<OpenDialog />)
+      await setMode(mode)
+      await page.getByRole('button', { name: 'Open' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Edit' })
+      await expect(dialog).toHaveCSS('background-color', rgb(palette.bg))
+      await expect(dialog.getByLabel('Name')).toBeVisible()
+      await checkA11y()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(page.getByRole('button', { name: 'Open' })).toBeFocused()
     })
 
     test('Callout types use brand tokens and pass axe', async ({ mount, setMode, checkA11y }) => {

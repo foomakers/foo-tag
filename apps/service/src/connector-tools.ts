@@ -1,9 +1,14 @@
-import { ConnectorGateway, gatewayWriteConnectors, type GatewayResult } from '@learnn/connectors'
+import {
+  ConnectorGateway,
+  gatewayWriteConnectors,
+  type ConnectorGatewayOptions,
+  type GatewayResult,
+} from '@learnn/connectors'
 import type { UncertainOperationView } from '@learnn/collaboration'
 import type { ConnectorTools } from '@learnn/session'
-import type { AppConfig, ConfigStore, Logger, StoragePorts } from '@learnn/shared'
+import type { AppConfig, ConnectorDefinition, Logger, StoragePorts } from '@learnn/shared'
 
-export type ConnectorKey = (ref: string) => string | undefined
+export type ConnectorKey = (ref: string) => string | undefined | Promise<string | undefined>
 
 export interface ConnectorToolsWiring extends ConnectorTools {
   /** Verifies every enabled Connector in parallel; a failure is logged, never thrown. */
@@ -11,7 +16,7 @@ export interface ConnectorToolsWiring extends ConnectorTools {
 }
 
 /** Marks the uncertain writes whose tool has no lookup, so `link` is not suggested for them. */
-export function lookupMarker({ connectors = [] }: Pick<AppConfig, 'connectors'>) {
+export function lookupMarker(connectors: readonly ConnectorDefinition[]) {
   const connectorOf = gatewayWriteConnectors(connectors, () => undefined)
   return ({ id, type, keyed }: UncertainOperationView): UncertainOperationView => ({
     id,
@@ -35,20 +40,20 @@ function collectUncertain(mark: ReturnType<typeof lookupMarker>) {
   }
 }
 
-/** The Connector gateway over the configured definitions; undefined when no channel enables one. */
+/** The Connector gateway over the stored definitions, read on every turn; channels stay the service's. */
 export function connectorToolsFor(
-  config: AppConfig,
-  ports: Pick<StoragePorts, 'connectors' | 'config' | 'integrity'>,
+  { channels }: Pick<AppConfig, 'channels'>,
+  ports: Pick<StoragePorts, 'config' | 'connectors' | 'integrity'>,
   key: ConnectorKey,
   logger: Logger,
-): ConnectorToolsWiring | undefined {
-  const enabled = [...new Set(config.channels.flatMap(c => c.connectors ?? []))]
-  if (enabled.length === 0) return undefined
-  const store = {
-    getBinding: async id => config.channels.find(c => c.channelId === id),
-    getConnector: async id => config.connectors?.find(c => c.id === id),
+): ConnectorToolsWiring {
+  const definitions = () => ports.config.listConnectors()
+  const store: ConnectorGatewayOptions['config'] = {
+    getBinding: async id => channels.find(c => c.channelId === id),
+    getConnector: id => ports.config.getConnector(id),
+    listConnectors: definitions,
     getChannelDefaults: id => ports.config.getChannelDefaults(id),
-  } as Pick<ConfigStore, 'getBinding' | 'getConnector' | 'getChannelDefaults'>
+  }
   const gateway = new ConnectorGateway({
     config: store,
     state: ports.connectors.state,
@@ -57,12 +62,11 @@ export function connectorToolsFor(
     key,
     logger,
   })
-  const mark = lookupMarker(config)
   return {
     enabledFor: (id, selected) => gateway.enabledFor(id, selected),
     writesFor: (id, selected) => gateway.writesFor(id, selected),
     toolsFor: async caller => {
-      const turn = collectUncertain(mark)
+      const turn = collectUncertain(lookupMarker(await definitions()))
       return {
         tools: await gateway.toolsFor(caller.channelId, caller.connectors),
         run: async (name, input) => turn.note(await gateway.call(caller, name, input)),
@@ -70,8 +74,12 @@ export function connectorToolsFor(
       }
     },
     enableAll: async () => {
+      const bound = channels.flatMap(c => c.connectors ?? [])
+      const enabled = (await definitions()).filter(
+        d => d.on !== false && (d.channels ? d.channels.length > 0 : bound.includes(d.id)),
+      )
       await Promise.all(
-        enabled.map(async connector => {
+        enabled.map(async ({ id: connector }) => {
           const result = await gateway.enable(connector).catch(error => ({
             ok: false as const,
             reason: error instanceof Error ? error.message : 'failed',

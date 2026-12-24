@@ -1,5 +1,6 @@
 import { openSession } from '@learnn/collaboration'
 import { dashboardSchema, type StoragePorts } from '@learnn/shared'
+import { InMemorySecrets } from '@learnn/shared/test-utils'
 import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
@@ -61,9 +62,11 @@ async function setup(ports: StoragePorts, over: Record<string, string | undefine
       secrets: { read: async () => JSON.stringify({ ...parameter, ...over }) },
       openPorts: async () => ports,
     },
-    async url => {
-      probed.push(String(url))
-      return Response.json({ ok: true })
+    {
+      fetch: async url => {
+        probed.push(String(url))
+        return Response.json({ ok: true })
+      },
     },
   )
   const get = async (user?: { id: string }, query = '', method = 'GET') => {
@@ -145,5 +148,26 @@ describe('dashboard API', () => {
     const { status, body } = await get(bob)
     expect(status).toBe(200)
     expect(body.work.threads.value[0]).not.toHaveProperty('sandbox')
+  })
+
+  it('lists the providers the console saved, read on every request (#157)', async () => {
+    const { ports } = openSqliteStorage()
+    const { get } = await setup(ports)
+    const listed = async () =>
+      (await get(bob)).body.costs.value.providers.map((p: { provider: string }) => p.provider)
+    expect(await listed()).toEqual(['anthropic'])
+    await ports.config.putProviderSettings({
+      models: [{ id: 'gpt-saved', provider: 'openai', inputLimit: 1000 }],
+      defaultModel: 'gpt-saved',
+      access: {
+        anthropic: { on: false },
+        openai: {
+          on: true,
+          keyRef: await new InMemorySecrets().put('provider/openai', 'k'),
+          keyHint: 'abcd',
+        },
+      },
+    })
+    expect(await listed()).toEqual(['openai'])
   })
 })

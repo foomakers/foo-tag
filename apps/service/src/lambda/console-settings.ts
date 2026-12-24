@@ -1,0 +1,90 @@
+import { can, type RolesStores } from '@learnn/collaboration'
+import {
+  listConnectors,
+  saveConnector,
+  type ConnectorAdminDeps,
+  type ConnectorSaveOutcome,
+} from '@learnn/connectors'
+import {
+  checkProviderKey,
+  listProviders,
+  saveProvider,
+  type ProviderAdminDeps,
+  type ProviderSaveOutcome,
+} from '@learnn/session'
+import type { AppConfig, ConsoleUser, Logger, SecretStore, StoragePorts } from '@learnn/shared'
+import { environmentProviders } from '../provider-access.js'
+
+/** Provider AI and Connectors pages (#157). */
+export interface SettingsDeps {
+  providers: ProviderAdminDeps
+  connectors: ConnectorAdminDeps
+}
+
+export const SETTINGS_ROUTES = [
+  'GET /api/providers',
+  'POST /api/providers',
+  'GET /api/connectors',
+  'POST /api/connectors',
+] as const
+export type SettingsRoute = (typeof SETTINGS_ROUTES)[number]
+
+export const isSettingsRoute = (name: string): name is SettingsRoute =>
+  SETTINGS_ROUTES.some(r => r === name)
+
+type Answer = [status: number, body: unknown]
+
+/** Providers used through a subscription inside an environment: listed here, managed by #170. */
+const SUBSCRIPTIONS = ['opencode-go']
+
+export function settingsDeps(
+  { config, ports, env }: { config: AppConfig; ports: StoragePorts; env: Record<string, unknown> },
+  secrets: SecretStore,
+  logger: Logger,
+): SettingsDeps {
+  const shared = { config: ports.config, secrets, logger }
+  return {
+    providers: {
+      ...shared,
+      caps: ports.session,
+      environment: environmentProviders(config),
+      checkKey: checkProviderKey,
+    },
+    connectors: {
+      ...shared,
+      state: ports.connectors.state,
+      environment: { channels: config.channels, hasKey: ref => Boolean(env[ref]) },
+    },
+  }
+}
+
+function saved(outcome: ProviderSaveOutcome | ConnectorSaveOutcome): Answer {
+  if (outcome.status === 'saved') return [200, outcome]
+  if (outcome.status === 'invalid') return [400, { error: 'invalid', field: outcome.field }]
+  return [422, { error: outcome.status.replaceAll('-', '_') }]
+}
+
+/** Org admins only, whatever the route; `body` is read by the packages, which check every field. */
+export async function settingsAnswer(
+  roles: RolesStores,
+  deps: SettingsDeps | undefined,
+  user: ConsoleUser,
+  { route, body }: { route: SettingsRoute; body: unknown },
+): Promise<Answer> {
+  if (!(await can(roles, user.id, { action: 'keys' })))
+    return [403, { error: 'org_admin_required' }]
+  if (!deps) return [503, { error: 'unavailable' }]
+  const { providers, connectors } = deps
+  switch (route) {
+    case 'GET /api/providers':
+      return [200, { ...(await listProviders(providers)), subscriptions: SUBSCRIPTIONS }]
+    case 'POST /api/providers':
+      return saved(await saveProvider(providers, user.id, body))
+    case 'GET /api/connectors': {
+      const channels = connectors.environment.channels.map(c => c.channelId)
+      return [200, { connectors: await listConnectors(connectors), channels }]
+    }
+    case 'POST /api/connectors':
+      return saved(await saveConnector(connectors, user.id, body))
+  }
+}

@@ -43,6 +43,8 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConnectorConfig(factory)
   describeChannelDefaults(factory)
   describeConnectorWrites(factory)
+  describeConsoleSaves(factory)
+  describeConsoleSavesFailing(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -300,6 +302,94 @@ function describeConnectorWrites(factory: StorageFactory): void {
         config.putConnector({ ...writable, enabledWrites: ['drop_account'] }),
       ).rejects.toThrow()
       expect(await config.getConnector('crm')).toStrictEqual(writable)
+    })
+  })
+}
+
+const saved: ProviderSettings = {
+  ...settings,
+  access: { openai: { on: true, keyRef: 'provider/openai:2', keyHint: '7f2a' } },
+}
+const managed: ConnectorDefinition = {
+  ...connector,
+  keyRef: 'connector/linear:1',
+  keyHint: 'a001',
+  on: true,
+  channels: ['C1'],
+}
+const store = async (factory: StorageFactory) => (await factory()).ports
+
+/** Settings saved in the console (#157): one write per save, kept across environment seeds. */
+function describeConsoleSaves(factory: StorageFactory): void {
+  describe('config port console saves', () => {
+    it('saves provider settings with the key reference and hint, and the cap', async () => {
+      const { config, session } = await store(factory)
+      await config.saveProvider(saved, { provider: 'openai', capMicro: 150_000_000 })
+      expect(await config.getProviderSettings()).toStrictEqual(saved)
+      expect(await session.getProviderCaps()).toEqual({ openai: 150_000_000 })
+      await config.saveProvider(saved, { provider: 'openai', capMicro: undefined })
+      expect(await session.getProviderCaps()).toEqual({})
+    })
+
+    it('saves a Connector and makes it available when asked', async () => {
+      const { config, connectors } = await store(factory)
+      await connectors.state.markUnavailable('mcp:linear', 'revoked')
+      await config.saveConnector(managed)
+      expect(await config.getConnector('linear')).toStrictEqual(managed)
+      expect(await connectors.state.isBlocked('mcp:linear')).toBe(true)
+      await config.saveConnector(managed, 'mcp:linear')
+      const { status, reason } = await connectors.state.get('mcp:linear')
+      expect([status, reason]).toEqual(['available', undefined])
+    })
+
+    it('keeps what the console saved when the environment seeds again', async () => {
+      const { config } = await store(factory)
+      const app = { channels: [], providers: settings, connectors: [connector, custom] } as never
+      await seedFromConfig(config, app)
+      expect(await config.getProviderSettings()).toEqual(settings)
+      await config.saveProvider(saved, { provider: 'openai', capMicro: undefined })
+      await config.saveConnector(managed)
+      await seedFromConfig(config, app)
+      expect(await config.getProviderSettings()).toEqual(saved)
+      expect(await config.listConnectors()).toEqual([custom, managed])
+    })
+  })
+}
+
+function describeConsoleSavesFailing(factory: StorageFactory): void {
+  describe('config port refused console saves', () => {
+    const openai = { on: true, keyRef: 'provider/openai:2', keyHint: '7f2a' }
+
+    it.each([
+      ['a key as reference', { ...openai, keyRef: 'sk-secret-12345678' }],
+      ['a whole key as hint', { ...openai, keyHint: 'sk-secret-12345678' }],
+      ['a key field', { ...openai, key: 'sk-secret-12345678' }],
+      ['another owner’s reference', { ...openai, keyRef: 'provider/anthropic:1' }],
+      ['a reference without hint', { on: true, keyRef: 'provider/openai:2' }],
+    ])('rejects provider access with %s and writes nothing', async (_, access) => {
+      const { config, session } = await store(factory)
+      await config.saveProvider(saved, { provider: 'openai', capMicro: 1 })
+      const bad = { ...saved, access: { openai: access } } as never
+      await expect(config.saveProvider(bad, { provider: 'openai', capMicro: 2 })).rejects.toThrow()
+      expect(await config.getProviderSettings()).toStrictEqual(saved)
+      expect(await session.getProviderCaps()).toEqual({ openai: 1 })
+    })
+
+    it('writes neither settings nor cap when the cap is not valid', async () => {
+      const { config, session } = await store(factory)
+      const cap = { provider: 'openai', capMicro: 1.5 } as const
+      await expect(config.saveProvider(saved, cap)).rejects.toThrow()
+      expect(await config.getProviderSettings()).toBeUndefined()
+      expect(await session.getProviderCaps()).toEqual({})
+    })
+
+    it('leaves a Connector as it was when its definition is not valid', async () => {
+      const { config, connectors } = await store(factory)
+      await connectors.state.markUnavailable('mcp:linear', 'revoked')
+      const bad = { ...managed, keyHint: 'sk-secret-12345678' }
+      await expect(config.saveConnector(bad, 'mcp:linear')).rejects.toThrow()
+      expect(await config.getConnector('linear')).toBeUndefined()
+      expect(await connectors.state.isBlocked('mcp:linear')).toBe(true)
     })
   })
 }

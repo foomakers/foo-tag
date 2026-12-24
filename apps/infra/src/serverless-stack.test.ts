@@ -241,10 +241,35 @@ describe('web console (ADR-015)', () => {
       'sqs:GetQueueUrl',
       'sqs:SendMessage',
       'ssm:GetParameter',
+      'ssm:PutParameter',
     ])
   })
 
-  it('limits the API to the partitions its pages use (#155, #156, #158, #160)', () => {
+  it('lets the console only write keys and the worker only read them (#157)', () => {
+    const onKeys = (id: RegExp) =>
+      (
+        policyOf(template, id)?.Properties.PolicyDocument.Statement as {
+          Action: string
+          Resource: unknown
+        }[]
+      )
+        .filter(s => flat(s.Resource).includes('parameter/foo-tag/serverless/keys/*'))
+        .map(s => s.Action)
+    expect(onKeys(/^ConsoleApi/)).toEqual(['ssm:PutParameter'])
+    expect(onKeys(/^Worker/)).toEqual(['ssm:GetParameter'])
+    expect(onKeys(/^Ingress/)).toEqual([])
+    const paths = handlers(template)
+      .filter(([id]) => /^(ConsoleApi|Worker)/.test(id))
+      .map(([, f]) => f.Properties.Environment.Variables.KEYS_PATH)
+    expect(paths).toEqual(['/foo-tag/serverless/keys', '/foo-tag/serverless/keys'])
+  })
+
+  it('gives the console API time for one key check (#157)', () => {
+    const [, api] = handlers(template).find(([id]) => /^ConsoleApi/.test(id)) ?? []
+    expect(api?.Properties.Timeout).toBe(25)
+  })
+
+  it('limits the API to the partitions its pages use (#155, #156, #157, #158, #160)', () => {
     const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
       policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
     const reach = statements
@@ -270,6 +295,11 @@ describe('web console (ADR-015)', () => {
         ['ORG_ROLES', 'ALLOWLIST'],
       ],
       ['dynamodb:Query', ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST']],
+      [
+        ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'],
+        ['CONFIG', 'BUDGET_PROVIDER_CAPS', 'CONN_STATE'],
+      ],
+      ['dynamodb:DeleteItem', ['BUDGET_PROVIDER_CAPS']],
       // Tune reads the thread's settings; only the worker writes them (#159).
       ['dynamodb:GetItem', ['THREAD_SETTINGS']],
       [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],

@@ -44,7 +44,7 @@ Each field is resolved on its own, at every answer: the thread choice (`model`, 
 
 | Field on the page | Model or effort | Connectors |
 | --- | --- | --- |
-| `Default org` | The org default of `FOO_TAG_PROVIDERS` | Every Connector enabled for the channel |
+| `Default org` | The org default, from `FOO_TAG_PROVIDERS` or **Provider AI** | Every Connector enabled for the channel |
 | A value | That value | **Personalizza**: the ticked ones only |
 | Nothing ticked | – | None |
 
@@ -56,10 +56,10 @@ Example: the org default is `claude-example` with effort `medium`, and the chann
 | Model `claude-other`, Connectors `linear` | None | `claude-other`, `medium`, `linear` |
 | Model `claude-other`, no Connector ticked | `effort high` | `claude-other`, `high`, no Connector |
 
-- A default never adds a Connector. One removed from the channel’s `connectors` is no longer offered, even if it is still in the default.
+- A default never adds a Connector. One no longer enabled for the channel is not offered, even if it is still in the default.
 - Connectors work only when an Anthropic model answers. With a model of another provider the answer comes without them, whatever the default says.
 - A model that takes no effort answers without it.
-- If the default model leaves the allowed list, or its provider loses its key, answers are refused with the allowed models: there is no silent fallback. The page flags the channel until an admin picks another model. A thread can still choose its own.
+- If the default model leaves the allowed list, or its provider is switched off or loses its key, answers are refused with the allowed models: there is no silent fallback. The page flags the channel until an admin picks another model. A thread can still choose its own.
 - A restart or a new `FOO_TAG_CHANNELS` leaves the defaults as they are.
 
 ![Console page “Canali”, edited by a channel admin: model gpt-example, effort “Default org”, Connectors “Personalizza” with nothing ticked, so none is used](/images/console/channel-edit.png)
@@ -133,6 +133,24 @@ See [Recorded writes](/docs/concepts/security#recorded-writes) for outcomes and 
 
 A denial (`rejected-grant`) means the channel was never granted that tool. A revocation means the tool refused the key: replace the key and restart. Remove the id from `connectors` and restart to disable a Connector. The issue tracker above is separate. See [Credential proxy](/docs/concepts/security#credential-proxy).
 
+### Connectors in the console
+
+On the serverless stack, an [org admin](/docs/getting-started/setup#organization-administrators) manages Connectors on the console page **Connectors**, with no deploy or restart. Everyone else is refused.
+
+1. Choose **Attiva** on a catalog Connector, or **+ Server MCP** for another HTTPS server, and paste the service key. If the server refuses the key or does not answer, nothing is saved.
+2. Tick the tools and the channels, then choose **Salva**.
+3. From the next turn, the chosen channels are offered exactly those tools, and the other channels none.
+
+![Console panel of the synthetic Connector crm: key shown by its last 4 characters, get_account marked read and enabled, two write tools off, channel C1 chosen](/images/console/connector.png)
+
+- Write tools are off until you tick them. The tools of a new server all start off and count as writes (**scrittura**) until you mark them read (**lettura**).
+- **chiave scaduta** means the server refused the key during a call. Saving a key it accepts reactivates the Connector.
+- A Connector can be switched off, which keeps its key, tools and channels. It cannot be deleted.
+- A [channel default](#channel-defaults) can narrow the Connectors of a channel, never add one.
+- Once saved in the console, a Connector no longer follows `FOO_TAG_CONNECTORS` or the `connectors` lists of the channels.
+
+![Console page Connectors: crm and Linear on, with their tool counts, and the rest of the catalog off](/images/console/connectors.png)
+
 ## Model and budget
 
 | Key | Required | Meaning |
@@ -167,6 +185,26 @@ Members change model and effort per thread [with commands](/docs/getting-started
 Tariffs and limits are not env keys: set them with `agent budget`, see [Model budgets](/docs/operations/budgets). Every listed model needs its own tariff, or its answers are blocked. OpenRouter can route a model to upstreams with different prices: set the highest.
 
 ![Terminal with example tariffs set for three models, one per provider, a day limit, and the stored tariff of gpt-example.](/images/providers/tariffs.png)
+
+### Providers in the console
+
+On the serverless stack, an [org admin](/docs/getting-started/setup#organization-administrators) changes providers on the console page **Provider AI**, with no deploy or restart. Everyone else is refused.
+
+1. Choose **Modifica**, or **+ Aggiungi provider** for a provider without a key.
+2. Paste the key, list the allowed models and set the monthly cap in US dollars. An empty cap means no cap.
+3. Choose **Salva**. The next chat request uses the new settings.
+
+![Console page Provider AI: Anthropic with the environment key, OpenAI with a key shown by its last 4 characters and a cap of 150 USD, OpenCode Go read-only](/images/console/providers.png)
+
+- The key is checked with the provider, then stored as a secret. Only its last 4 characters are shown: you can replace it, never read it back.
+- If the provider refuses the key or does not answer, nothing is saved and the previous key stays in use.
+- Workers use a replaced key within 60 seconds. Then revoke the old one at the provider.
+- A provider can be switched off, not deleted. If that leaves the default model unusable, the first usable model becomes the default and the page says so.
+- A new model still needs its [tariff](/docs/operations/budgets#serverless-stack), written to the table of the stack.
+- Keys saved here serve chat answers. Sandboxes keep using `ANTHROPIC_API_KEY`.
+- After the first save in the console, `FOO_TAG_PROVIDERS` is no longer applied.
+
+![Form of OpenAI after a refused replacement: the message at the key field says that the key ending in 7f2a stays in use](/images/console/provider-refused.png)
 
 ## Telegram
 

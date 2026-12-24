@@ -17,6 +17,27 @@ const writable = {
   ],
 }
 
+const managed = { keyRef: 'connector/crm:3', keyHint: '19cd', on: true, channels: ['C1'] }
+
+describe('a definition saved in the console (#157)', () => {
+  it.each([
+    ['a preset', { ...preset, ...managed, keyRef: 'connector/linear:1', on: false }],
+    ['a custom server with no read tool yet', { ...custom, ...managed, readTools: [] }],
+    ['an environment key kept', { ...preset, on: true, channels: [] }],
+  ])('accepts %s', (_, definition) => {
+    expect(connectorDefinitionSchema.parse(definition)).toStrictEqual(definition)
+  })
+
+  it.each([
+    ['a hint without a saved key', { ...preset, keyHint: '19cd' }],
+    ['a saved key without a hint', { ...custom, ...managed, keyHint: undefined }],
+    ['a hint longer than 4 characters', { ...custom, ...managed, keyHint: 'sk-19cd' }],
+    ['the key of another Connector', { ...preset, ...managed }],
+  ])('rejects %s', (_, definition) => {
+    expect(connectorDefinitionSchema.safeParse(definition).success).toBe(false)
+  })
+})
+
 describe('connectorDefinitionSchema', () => {
   it.each([
     ['a catalog preset', preset],

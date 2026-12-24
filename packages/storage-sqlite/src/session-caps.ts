@@ -23,6 +23,19 @@ export const capQueries = (db: Db) => {
   return { cap, monthSpent }
 }
 
+/** Synchronous, so a caller can include it in its transaction. */
+export function writeProviderCap(db: Db, provider: string, capMicro: number | undefined): void {
+  if (capMicro === undefined) {
+    db.prepare('DELETE FROM budget_provider_caps WHERE provider = ?').run(provider)
+    return
+  }
+  assertMicro(capMicro, 'cap')
+  db.prepare(
+    `INSERT INTO budget_provider_caps (provider, cap_micro) VALUES (?, ?)
+       ON CONFLICT(provider) DO UPDATE SET cap_micro = excluded.cap_micro`,
+  ).run(provider, capMicro)
+}
+
 export const budgetCaps = (
   db: Db,
 ): Pick<BudgetStore, 'addSpend' | 'setProviderCap' | 'getProviderCaps'> => ({
@@ -41,17 +54,7 @@ export const budgetCaps = (
       addMonth.run(keys.month.slice(0, split), keys.month.slice(split + 1), costMicro)
     })()
   },
-  setProviderCap: async (provider, capMicro) => {
-    if (capMicro === undefined) {
-      db.prepare('DELETE FROM budget_provider_caps WHERE provider = ?').run(provider)
-      return
-    }
-    assertMicro(capMicro, 'cap')
-    db.prepare(
-      `INSERT INTO budget_provider_caps (provider, cap_micro) VALUES (?, ?)
-       ON CONFLICT(provider) DO UPDATE SET cap_micro = excluded.cap_micro`,
-    ).run(provider, capMicro)
-  },
+  setProviderCap: async (provider, capMicro) => writeProviderCap(db, provider, capMicro),
   getProviderCaps: async () =>
     Object.fromEntries(
       db.prepare('SELECT provider, cap_micro FROM budget_provider_caps').raw().all() as [
