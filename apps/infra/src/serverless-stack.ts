@@ -53,6 +53,11 @@ const CONSOLE_ACCESS = [
     actions: ['dynamodb:Query'],
     partitions: ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST'],
   },
+  {
+    // What Tune shows; a save goes through the queue, and the worker writes it.
+    actions: ['dynamodb:GetItem'],
+    partitions: ['THREAD_SETTINGS'],
+  },
 ]
 const WORKER_TABLE_ACTIONS = [
   ...INGRESS_TABLE_ACTIONS,

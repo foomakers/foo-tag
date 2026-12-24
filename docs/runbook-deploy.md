@@ -395,3 +395,15 @@ Needs the console of §7.2; channel admins also need §7.3. **Unverified**: real
 - "Serve un account chat collegato": the person writes `link` in that client (§7.3), then retry.
 - Nobody on the list can sign in (for example a typo): delete the item `pk = ORG_ROLES`, `sk = ORG` of the table, fix the variable, restart the console. This removes every org admin; channel grants stay.
 - Rollback: a version without the page ignores the org admins; channel admin grants stay valid for chat and CLI.
+
+### 7.5 Tune a thread from the chat ([ADL](../.pair/adoption/decision-log/2026-12-24-tune-link-and-save.md))
+
+Needs §7.2 and §7.3: same signing key and `LINK_TTL_MINUTES`, no new secret. The deploy lets the console role read the `THREAD_SETTINGS` partition. **Unverified**: real AWS, live Slack and live Telegram.
+
+1. Owner check: `tune` in a thread → open the link → change the effort → **Salva**. The bot notes the change in the thread, and the next answer uses it.
+2. Save again without a change: no new note. Choose the default and save: the note shows the return to the default.
+3. Refusals, each showing "Link non valido" and changing nothing: another Google account, a link older than 10 minutes, a user removed from the allowlist. `tune` gives a new link.
+
+- "Salvataggio inviato" but no note: nothing was different, or the worker refused the save (`tune.refused` in its log) or could not finish it (worker log and DLQ).
+- `tune` says linking is not configured: see §7.3.
+- Rollback: a version without the `tune` routes stops new changes, but saved models and efforts stay in effect until cleared with `model default` and `effort default`. A version older than #159 ignores a saved Connector selection: the thread is back to every Connector enabled for the channel.

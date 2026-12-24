@@ -42,6 +42,7 @@ Type them in the thread (or after a mention):
 | `redo`                   | Run the last step again                 |
 | `close` / `reopen`       | Close the thread's job, or reopen it    |
 | `model` / `effort`       | Show or change what answers this thread |
+| `tune`                   | Change model, effort and Connectors on a page |
 | `link` / `unlink`        | Link your Google account, or unlink it  |
 
 `run`, `stop`, `resume`, `redo`, `close`, and `reopen` require permission from an operator. In a chat-only channel, those commands and `skills` explain how to configure a repository.
@@ -93,6 +94,41 @@ FooTag  Unlink this chat user from the Google account ada@example.com?
         [Unlink] [Cancel]           Ada: Unlink
 FooTag  Unlinked. Send `link` to link a Google account again.
 ```
+
+## Tune a thread
+
+`tune` opens a [console](/docs/operations/configuration#web-console) page with the model, the effort and the Connectors of one thread. Anyone on the channel allowlist can use it.
+
+1. Write `tune` in the thread (mention the bot if needed). The answer has a personal link for that thread. It works for 10 minutes by default, as many times as you need.
+2. Open it and sign in with Google. If your chat user is not linked yet, the page takes you to [the account link](#link-your-google-account) first; then open the Tune link again.
+3. Choose the values and press **Salva**. The change applies from the next answer.
+
+![Tune page: model on the org default, effort high and the linear Connector set for this thread, and the Salva button](/images/console/tune.png)
+
+The label next to each field says where its value comes from: **Thread** is this thread's own choice, **Canale** the channel default, **Org** the org default, in this order of precedence. Connectors have no org default: without a choice, the thread uses every Connector enabled for the channel. You can only pick allowed models and enabled Connectors.
+
+**Clear a choice.** Pick **Default (…)** in the model or effort menu, or tick **Usa il default** for the Connectors, then save. The thread follows the default again.
+
+Saves wait their turn in the thread, and the last one wins. The bot writes one note in the thread, visible to everyone there, with who changed what. Saving without a change posts nothing.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+        (Ada picks effort high and keeps only linear, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada sets both back to the default, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**The link expired.** The page shows nothing about the thread and nothing changes. The same happens with someone else's link, another Google account, or if you left the allowlist, which is checked again on every open and save. Write `tune` for a new link.
+
+![Tune page for an expired link: it says to write tune in the chat for a new one and shows no settings](/images/console/tune-refused.png)
+
+If you saved and no note appears, a check failed or nothing was different. Write `tune` again to see the current values.
 
 ## Where results go
 

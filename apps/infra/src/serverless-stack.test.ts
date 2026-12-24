@@ -270,6 +270,8 @@ describe('web console (ADR-015)', () => {
         ['ORG_ROLES', 'ALLOWLIST'],
       ],
       ['dynamodb:Query', ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST']],
+      // Tune reads the thread's settings; only the worker writes them (#159).
+      ['dynamodb:GetItem', ['THREAD_SETTINGS']],
     ])
   })
 

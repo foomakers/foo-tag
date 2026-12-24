@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 95eec0dbba85
+sourceRevision: bf9c273bb75a
 ---
 
 ## Mención y después hilo
@@ -43,6 +43,7 @@ Escríbelos en el hilo (o después de una mención):
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
 | `model` / `effort`        | Muestra o cambia qué responde en el hilo         |
+| `tune`                    | Cambia modelo, effort y Connectors en una página |
 | `link` / `unlink`         | Vincula tu cuenta de Google, o la desvincula     |
 
 `run`, `stop`, `resume`, `redo`, `close` y `reopen` requieren un permiso asignado por un operador. En un canal de solo chat, esos comandos y `skills` explican cómo configurar un repositorio.
@@ -94,6 +95,41 @@ FooTag  Unlink this chat user from the Google account ada@example.com?
         [Unlink] [Cancel]           Ada: Unlink
 FooTag  Unlinked. Send `link` to link a Google account again.
 ```
+
+## Ajusta un hilo con Tune
+
+`tune` abre una página de la [consola](/docs/operations/configuration#web-console) con el modelo, el effort y los Connectors de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
+
+1. Escribe `tune` en el hilo (menciona al bot si hace falta). La respuesta trae un enlace personal para ese hilo. Vale 10 minutos por defecto, tantas veces como necesites.
+2. Ábrelo e inicia sesión con Google. Si tu usuario de chat aún no está vinculado, la página te lleva antes a [vincular la cuenta](#vincula-tu-cuenta-de-google); después vuelve a abrir el enlace de Tune.
+3. Elige los valores y pulsa **Salva**. El cambio se aplica desde la siguiente respuesta.
+
+![Página Tune: modelo en el valor por defecto de la organización, effort high y Connector linear fijados para este hilo, y el botón Salva](/images/console/tune.png)
+
+La etiqueta junto a cada campo dice de dónde viene su valor: **Thread** es la elección de este hilo, **Canale** el valor por defecto del canal, **Org** el de la organización, en este orden de precedencia. Los Connectors no tienen valor por defecto de la organización: sin una elección, el hilo usa todos los habilitados para el canal. Solo puedes elegir modelos permitidos y Connectors habilitados.
+
+**Quita una elección.** Elige **Default (…)** en el menú del modelo o del effort, o marca **Usa il default** para los Connectors, y guarda. El hilo vuelve a seguir el valor por defecto.
+
+Los cambios guardados esperan su turno en el hilo, y vale el último. El bot escribe una sola nota en el hilo, visible para todos los que están en él, con quién cambió qué. Guardar sin cambios no publica nada.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+        (Ada picks effort high and keeps only linear, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada sets both back to the default, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**El enlace ha caducado.** La página no muestra nada del hilo y nada cambia. Ocurre lo mismo con el enlace de otra persona, con otra cuenta de Google o si ya no estás en la allowlist, que se comprueba de nuevo cada vez que abres o guardas. Escribe `tune` para obtener un enlace nuevo.
+
+![Página Tune con un enlace caducado: pide escribir tune en el chat para obtener otro y no muestra ajustes](/images/console/tune-refused.png)
+
+Si guardaste y no aparece ninguna nota, falló una comprobación o no había nada distinto. Escribe `tune` otra vez para ver los valores actuales.
 
 ## Dónde van los resultados
 

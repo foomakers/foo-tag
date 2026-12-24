@@ -31,6 +31,7 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | `model` / `effort` | Show the thread's current value and the allowed ones |
 | `model <id>` / `effort <level>` | Set it for the next chat answers in the thread. An unlisted value is refused and never echoed ([ADR-017](./adr/adr-017-multi-provider-model-access.md)) |
 | `model default` / `effort default` | Clear the thread's choice |
+| `tune` | Personal signed link to the console's Tune page: model, effort and Connectors of the thread; each change is noted there ([ADL](../decision-log/2026-12-24-tune-link-and-save.md)). Any allowed member, no repository needed |
 | `link` | Link the requester's chat user to their Google account: signed console link, then confirmation in the thread ([ADL](../decision-log/2026-12-24-account-link-confirmation.md)). Any allowed member, no repository needed |
 | `unlink` | Remove that link after a confirmation in the thread; `link` then starts over |
 | `close refusal: <declaration>` | Channel admins only: close the thread's GitHub App refusals with unconfirmed delivery, audited, never resent ([ADL](../decision-log/2026-12-23-github-app-refusal-delivery.md)) |

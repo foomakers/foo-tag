@@ -78,6 +78,33 @@ Requirements:
 
 Unverified against live Telegram and AWS.
 
+### Tune a thread from a page
+
+`tune` changes the model, the effort and the Connectors of one reply chain or topic from the console. Any allowlisted user can use it.
+
+1. Send `tune` to the bot (`@name tune`, or a reply to one of its messages). It answers with a personal link for that chain, valid for 10 minutes and usable more than once.
+2. Open it and sign in with Google. A user not linked yet is sent to the account link above first; after **Confirm** in the group, open the Tune link again.
+3. Choose the values and press **Salva**. The bot notes in the chain who changed what, for everyone there. The change applies from the next answer.
+
+![Tune page: model on the org default, effort high and the linear Connector set for this thread, and the Salva button](../apps/website/public/images/console/tune.png)
+
+The label next to a field says where its value comes from: **Thread**, then **Canale** (channel), then **Org**. Only allowed models and Connectors enabled for the group are offered. Saves are applied in the order they were sent, and one that changes nothing posts no note.
+
+- **Clear a choice**: pick **Default (…)**, or tick **Usa il default** for the Connectors, then save. The chain follows the default again.
+- **Expired link**: the page shows no settings and nothing changes. The same goes for another person's link, another Google account, or a user removed from the allowlist, which is checked again on every open and save. Send `tune` for a new link.
+
+![Tune page for an expired link: it says to write tune in the chat for a new one and shows no settings](../apps/website/public/images/console/tune-refused.png)
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+        (Ada sets effort back to the default, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+```
+
+The requirements of the account link apply here too. Unverified against live Telegram and AWS.
+
 ## Limits
 
 - Message **deletion is not supported**: the Bot API does not deliver it. Edits are.

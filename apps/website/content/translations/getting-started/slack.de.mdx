@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 95eec0dbba85
+sourceRevision: bf9c273bb75a
 ---
 
 ## Erst erwähnen, dann Thread
@@ -43,6 +43,7 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 | `redo`                   | Wiederholt den letzten Schritt                      |
 | `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
 | `model` / `effort`       | Zeigt oder ändert, was im Thread antwortet          |
+| `tune`                   | Modell, Effort und Connectors auf einer Seite ändern |
 | `link` / `unlink`        | Verknüpft dein Google-Konto oder löst die Verknüpfung |
 
 `run`, `stop`, `resume`, `redo`, `close` und `reopen` erfordern eine Berechtigung durch einen Operator. In einem reinen Chat-Kanal erklären diese Befehle und `skills`, wie du ein Repository einrichtest.
@@ -94,6 +95,41 @@ FooTag  Unlink this chat user from the Google account ada@example.com?
         [Unlink] [Cancel]           Ada: Unlink
 FooTag  Unlinked. Send `link` to link a Google account again.
 ```
+
+## Einen Thread mit Tune einstellen
+
+`tune` öffnet eine Seite der [Konsole](/docs/operations/configuration#web-console) mit Modell, Effort und Connectors eines Threads. Alle auf der Allowlist des Kanals können es nutzen.
+
+1. Schreibe `tune` im Thread (erwähne den Bot, falls nötig). Die Antwort enthält einen persönlichen Link für diesen Thread. Er gilt standardmäßig 10 Minuten, beliebig oft.
+2. Öffne ihn und melde dich mit Google an. Ist dein Chat-Benutzer noch nicht verknüpft, führt dich die Seite zuerst zur [Kontoverknüpfung](#dein-google-konto-verknüpfen); öffne danach den Tune-Link erneut.
+3. Wähle die Werte und drücke **Salva**. Die Änderung gilt ab der nächsten Antwort.
+
+![Tune-Seite: Modell auf dem Org-Standard, Effort high und Connector linear für diesen Thread gesetzt, dazu die Schaltfläche Salva](/images/console/tune.png)
+
+Das Etikett neben jedem Feld zeigt, woher der Wert kommt: **Thread** ist die Wahl dieses Threads, **Canale** der Standard des Kanals, **Org** der Standard der Organisation, in dieser Rangfolge. Connectors haben keinen Org-Standard: Ohne Wahl nutzt der Thread alle für den Kanal aktivierten. Wählbar sind nur erlaubte Modelle und aktivierte Connectors.
+
+**Eine Wahl zurücknehmen.** Wähle **Default (…)** im Menü für Modell oder Effort, oder setze das Häkchen bei **Usa il default** für die Connectors, und speichere. Der Thread folgt wieder dem Standard.
+
+Speichervorgänge warten im Thread, bis sie an der Reihe sind; der letzte gilt. Der Bot schreibt eine einzige Notiz in den Thread, für alle dort sichtbar: wer was geändert hat. Speichern ohne Änderung veröffentlicht nichts.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+        (Ada picks effort high and keeps only linear, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada sets both back to the default, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**Der Link ist abgelaufen.** Die Seite zeigt nichts über den Thread, und nichts ändert sich. Dasselbe gilt für den Link einer anderen Person, ein anderes Google-Konto oder wenn du nicht mehr auf der Allowlist stehst; sie wird bei jedem Öffnen und Speichern erneut geprüft. Schreibe `tune` für einen neuen Link.
+
+![Tune-Seite bei abgelaufenem Link: Sie fordert auf, im Chat tune für einen neuen zu schreiben, und zeigt keine Einstellungen](/images/console/tune-refused.png)
+
+Hast du gespeichert und es erscheint keine Notiz, ist eine Prüfung fehlgeschlagen oder es gab keinen Unterschied. Schreibe erneut `tune`, um die aktuellen Werte zu sehen.
 
 ## Wohin die Ergebnisse gehen
 
