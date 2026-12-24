@@ -159,7 +159,7 @@ Solo stack serverless: metti queste chiavi nel parametro SSM `/foo-tag/serverles
 | `CONSOLE_URL` | per la console | Output `ConsoleUrl` dello stack: `https`, senza percorso né slash finale. |
 | `CONSOLE_SESSION_HOURS` | no | Durata della sessione in ore intere (predefinito 8). |
 | `FOO_TAG_ORG_ADMINS` | no | Email dei primi [admin org](/docs/getting-started/setup#amministratori-dellorganizzazione), separate da virgola. Salvate una volta sola; le modifiche successive non hanno effetto. |
-| `LINK_SIGNING_KEY` | per `link` | Firma gli indirizzi che [collegano un utente chat a un account Google](/docs/getting-started/slack). Almeno 32 caratteri casuali. Mai nei log. |
+| `LINK_SIGNING_KEY` | per `link` | Firma gli indirizzi che [collegano un utente chat a un account Google](/docs/getting-started/slack#collega-il-tuo-account-google). Almeno 32 caratteri casuali. Mai nei log. |
 | `LINK_TTL_MINUTES` | no | Per quanto si possono usare l'indirizzo e poi la sua conferma, in minuti interi (predefinito 10). |
 
 Se una delle quattro chiavi obbligatorie manca o non è valida, la console rifiuta l'accesso e la chat continua a funzionare. La console carica anche il resto del parametro, quindi una chiave della chat non valida ferma anche la console. I valori già caricati restano in uso finché la Lambda della console non riparte.

@@ -98,7 +98,7 @@ Las escrituras están desactivadas por defecto. `enabledWrites` activa herramien
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
 ```
 
-Consulta [Escrituras registradas](/docs/concepts/security) para los resultados y la reconciliación.
+Consulta [Escrituras registradas](/docs/concepts/security#escrituras-registradas) para los resultados y la reconciliación.
 
 Una denegación (`rejected-grant`) significa que esa herramienta nunca se concedió al canal. Una revocación significa que la herramienta rechazó la clave: sustitúyela y reinicia. Para desactivar un Connector, quita su id de `connectors` y reinicia. El gestor de incidencias anterior es independiente. Consulta [Credential proxy](/docs/concepts/security#credential-proxy).
 
@@ -159,7 +159,7 @@ Solo stack serverless: pon estas claves en el parámetro SSM `/foo-tag/serverles
 | `CONSOLE_URL` | para la consola | Salida `ConsoleUrl` del stack: `https`, sin ruta ni barra final. |
 | `CONSOLE_SESSION_HOURS` | no | Duración de la sesión en horas enteras (por defecto 8). |
 | `FOO_TAG_ORG_ADMINS` | no | Correos de los primeros [administradores de la organización](/docs/getting-started/setup#administradores-de-la-organización), separados por comas. Se guardan una sola vez; los cambios posteriores no tienen efecto. |
-| `LINK_SIGNING_KEY` | para `link` | Firma las direcciones que [vinculan un usuario de chat con una cuenta de Google](/docs/getting-started/slack). Al menos 32 caracteres aleatorios. Nunca en los logs. |
+| `LINK_SIGNING_KEY` | para `link` | Firma las direcciones que [vinculan un usuario de chat con una cuenta de Google](/docs/getting-started/slack#vincula-tu-cuenta-de-google). Al menos 32 caracteres aleatorios. Nunca en los logs. |
 | `LINK_TTL_MINUTES` | no | Durante cuánto tiempo se pueden usar la dirección y después su confirmación, en minutos enteros (por defecto 10). |
 
 Si una de las cuatro claves obligatorias falta o no es válida, la consola rechaza el inicio de sesión y el chat sigue funcionando. La consola también carga el resto del parámetro, así que una clave de chat no válida detiene también la consola. Los valores ya cargados siguen en uso hasta que se reinicia la Lambda de la consola.

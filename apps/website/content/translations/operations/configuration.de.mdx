@@ -98,7 +98,7 @@ Schreibzugriffe sind standardmäßig aus. `enabledWrites` aktiviert einzelne Too
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
 ```
 
-Ergebnisse und Abgleich: [Protokollierte Schreibzugriffe](/docs/concepts/security).
+Ergebnisse und Abgleich: [Protokollierte Schreibzugriffe](/docs/concepts/security#protokollierte-schreibzugriffe).
 
 Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie freigegeben wurde. Ein Widerruf bedeutet, dass das Tool den Schlüssel abgelehnt hat: Ersetze ihn und starte neu. Zum Deaktivieren eines Connectors entferne seine ID aus `connectors` und starte neu. Der Tracker oben ist davon getrennt. Siehe [Credential Proxy](/docs/concepts/security#credential-proxy).
 
@@ -159,7 +159,7 @@ Nur Serverless-Stack: Lege diese Schlüssel im SSM-Parameter `/foo-tag/serverles
 | `CONSOLE_URL` | für die Konsole | Ausgabe `ConsoleUrl` des Stacks: `https`, ohne Pfad und ohne abschließenden Schrägstrich. |
 | `CONSOLE_SESSION_HOURS` | nein | Sitzungsdauer in ganzen Stunden (Standard 8). |
 | `FOO_TAG_ORG_ADMINS` | nein | E-Mail-Adressen der ersten [Organisationsadmins](/docs/getting-started/setup#organisationsadmins), durch Kommas getrennt. Einmal gespeichert; spätere Änderungen haben keine Wirkung. |
-| `LINK_SIGNING_KEY` | für `link` | Signiert die Adressen, die [einen Chat-Benutzer mit einem Google-Konto verknüpfen](/docs/getting-started/slack). Mindestens 32 zufällige Zeichen. Nie in den Logs. |
+| `LINK_SIGNING_KEY` | für `link` | Signiert die Adressen, die [einen Chat-Benutzer mit einem Google-Konto verknüpfen](/docs/getting-started/slack#dein-google-konto-verknüpfen). Mindestens 32 zufällige Zeichen. Nie in den Logs. |
 | `LINK_TTL_MINUTES` | nein | Wie lange die Adresse und danach ihre Bestätigung nutzbar sind, in ganzen Minuten (Standard 10). |
 
 Fehlt einer der vier Pflichtschlüssel oder ist er ungültig, lehnt die Konsole die Anmeldung ab und der Chat läuft weiter. Die Konsole lädt auch den Rest des Parameters; ein ungültiger Chat-Schlüssel legt daher auch die Konsole lahm. Bereits geladene Werte bleiben in Gebrauch, bis die Lambda der Konsole neu startet.
