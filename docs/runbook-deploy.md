@@ -49,6 +49,7 @@ Optional. Add this key to the host `.env`; the service reads it at start-up.
 | Key | Effect when unset |
 | --- | --- |
 | `GITHUB_ISSUES_WRITE_TOKEN` | Refinements are not written to GitHub. Use a repository-scoped token. It stays on the host and never enters a sandbox. |
+| `SLACK_THREAD_FOLLOW_HOURS` | Follow for 24 hours after the latest authorized Slack mention. Set a positive number of hours to change the window or `off` to restore author-specific reply routing. |
 
 - **Distinct secrets.** `GITHUB_ISSUES_WRITE_TOKEN` must differ from `ANTHROPIC_GITHUB_READ_TOKEN`
   and every other service secret.
@@ -102,6 +103,12 @@ pnpm deploy:rollback
 - Refuses when there is no previous tag to roll back to.
 
 Verify: confirm the bot answers from the restored (previous) build.
+
+### Restore prior Slack reply routing
+
+On the host, set `SLACK_THREAD_FOLLOW_HOURS=off` in `.env` and restart the service. On Lambda, set `"SLACK_THREAD_FOLLOW_HOURS": "off"` in `/foo-tag/serverless/env`. Apply the same value to the Worker function’s environment configuration, preserving its other variables, and wait for `LastUpdateStatus` to report `Successful`. The configuration update starts new Worker execution environments so they reload the SSM JSON. [AWS Lambda configuration updates](https://docs.aws.amazon.com/lambda/latest/api/API_UpdateFunctionConfiguration.html)
+
+The current build keeps stored passive exchanges out of direct prompts and author-specific routing. Use the setting before considering a binary rollback, since an older build can interpret those records as direct conversation history. Verify an authorized mention still gets normal handling and an ordinary reply from a different allowlisted member stays quiet while no job is active. To re-enable following, remove the override or set a positive duration and restart or refresh the Worker again. Passive checks use the existing thread budget, including model calls that choose silence. They use no tools or sandbox.
 
 ## 5. Backup and restore on an empty host
 

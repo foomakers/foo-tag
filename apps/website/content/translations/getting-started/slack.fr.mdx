@@ -1,17 +1,23 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 9a8f50814d11
+sourceRevision: 16ec6edebbe2
 ---
 
 ## D’abord la mention, puis le fil
 
-Dans un canal lié à un dépôt, le bot n’agit que lorsqu’il est **mentionné**. Il réagit en quelques secondes pour indiquer qu’il a reçu le message, puis :
+**Mentionnez** le bot dans un canal lié à un dépôt. Il réagit en quelques secondes pour indiquer qu’il a reçu le message, puis :
 
 - il répond directement aux **demandes simples**, sans sandbox ;
 - le **travail sur le dépôt** ouvre un **job** et un **fil**. Le job reçoit un sandbox avec un clone du dépôt et ses skills.
 
-Toute personne autorisée dans le canal peut continuer dans le fil : ajouter du contexte, répondre aux questions de l’agent (avec des boutons quand il y a des choix) et relire le brouillon. Les messages suivants conservent le contexte de la conversation.
+Une mention autorisée dans le message initial ou dans une réponse lance ou renouvelle le suivi de **24 heures** par défaut. Pendant cette période, le bot évalue les réponses ordinaires des membres autorisés du canal avec jusqu’à dix messages précédents admissibles, dans l’ordre d’envoi. Il intervient une fois dans le fil s’il peut apporter une réponse, une correction ou une suggestion utile. Remerciements, bavardages et échecs d’évaluation restent sans message, réaction ou avis de progression. Le bot ignore les notes commençant par `//`. Après expiration, il ignore les réponses ordinaires jusqu’à la prochaine mention autorisée.
+
+Les commandes et les messages destinés à un job actif suivent leur traitement habituel. Les évaluations passives utilisent le budget partagé du fil, même lorsque l’appel au modèle débouche sur le silence. Elles n’utilisent ni outils ni sandbox.
+
+Dans cette simulation, les remerciements de Bea restent sans réponse et FooTag corrige une seule fois le port HTTPS. La mention de 10 h 05 maintient le suivi jusqu’à 10 h 05 le lendemain.
+
+![Simulation d’un fil Slack montrant des remerciements sans réponse, une correction vers le port 443, une expiration à 10 h 05 le lendemain et une réactivation par une nouvelle mention.](/images/slack-follow-replay.png)
 
 ## Commandes
 

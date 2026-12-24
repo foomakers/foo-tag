@@ -14,7 +14,8 @@ FooTag binds each Slack or Telegram channel to a GitHub repository. Mentioning t
 ## How it works
 
 - **Channel per repository** — the admin binds a channel (Slack or Telegram, via channel adapters) to one GitHub repository.
-- **Mention + triage** — the bot acts only when mentioned; simple requests are answered without a sandbox, repository work opens a job and a thread.
+- **Mention + triage** — a direct mention starts normal handling. Simple requests get an answer in the thread. Repository work can open a job with a sandbox.
+- **Slack thread following** — an allowlisted member’s mention starts or renews a 24-hour window. Any allowlisted member’s ordinary replies can be checked against up to ten earlier eligible inputs. The bot posts once in the thread when it can add a useful answer, correction, or suggestion. Chatter, `//` notes, and failed checks get no feedback. Set `SLACK_THREAD_FOLLOW_HOURS` to change the window or `off` to restore author-specific routing.
 - **Sandbox per job** — two providers: Claude Managed Agents, or Docker + pi (one container per job with a clone of the repository at a fixed commit, no network, no secrets); the agent reaches company tools only through a credential proxy.
 - **Repository skills** — skills are loaded from the cloned repository (e.g. `.claude/skills`, `.agents/skills`).
 - **Storage** — SQLite (default, Litestream replica) or DynamoDB (`STORAGE=dynamodb`); **hosting** — one host or serverless on AWS Lambda.
