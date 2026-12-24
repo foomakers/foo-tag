@@ -110,7 +110,12 @@ describe('chat-only channel pipeline', () => {
   it('R179-11 still closes an uncertain refusal after its channel lost the repository', async () => {
     const { deps, inputs, publisher, say } = setup()
     deps.allowlist = { isAllowed: () => true, isAdmin: () => true }
-    const refused = makeChannelMessage({ text: 'refine #1', channelId, threadTs, eventId: 'refused' })
+    const refused = makeChannelMessage({
+      text: 'refine #1',
+      channelId,
+      threadTs,
+      eventId: 'refused',
+    })
     await inputs.register({
       channelId,
       threadTs,
