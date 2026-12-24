@@ -145,12 +145,6 @@ function providerCheckTests(factory: StorageFactory): void {
     expect((await store.checkBudget(spend(11), december)).allowed).toBe(true)
   })
 
-  it('still refuses on the day limit under the cap', async () => {
-    const store = await capped(factory, 100)
-    await store.setLimit('day', 10)
-    expect(await store.checkBudget(spend(11), december)).toMatchObject({ binding: 'day' })
-  })
-
   it('refuses a model without a provider, capped or not', async () => {
     const store = await capped(factory)
     const request = { ...spend(1), provider: undefined }
@@ -160,6 +154,22 @@ function providerCheckTests(factory: StorageFactory): void {
       reason: 'no provider for model m',
     })
     expect(await store.activeBlocks('2026-12-21')).toMatchObject([{ scope: 'model:m' }])
+  })
+}
+
+function capPrecedenceTests(factory: StorageFactory): void {
+  it('still refuses on the day limit under the cap', async () => {
+    const store = await capped(factory, 100)
+    await store.setLimit('day', 10)
+    expect(await store.checkBudget(spend(11), december)).toMatchObject({ binding: 'day' })
+  })
+
+  it('refuses on the exceeded cap even when the day limit is tighter', async () => {
+    const store = await capped(factory, 100)
+    await store.setLimit('day', 10)
+    await store.addSpend({ ...keys, day: '2026-12-20' }, 90)
+    await store.addSpend(keys, 9)
+    expect(await store.checkBudget(spend(5), december)).toMatchObject({ binding: 'month', reason })
   })
 }
 
@@ -355,6 +365,7 @@ export function describeSessionContract(factory: StorageFactory): void {
     budgetConfigTests(factory)
     providerCapTests(factory)
     providerCheckTests(factory)
+    capPrecedenceTests(factory)
     monthBlockTests(factory)
     managedCapTests(factory)
     capAlertTests(factory)

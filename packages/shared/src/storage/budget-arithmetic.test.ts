@@ -61,8 +61,8 @@ describe('withinLimits with a provider cap', () => {
     })
   })
 
-  it('binds the scope with the least headroom', () => {
-    expect(withinLimits(11, zero, { day: 10 }, { spent: 100, cap: 100 })).toEqual({
+  it('binds an exceeded cap before a tighter limit', () => {
+    expect(withinLimits(11, zero, { day: 0 }, { spent: 90, cap: 100 })).toEqual({
       ok: false,
       binding: 'month',
     })
