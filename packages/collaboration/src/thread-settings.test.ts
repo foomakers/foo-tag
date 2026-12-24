@@ -5,6 +5,7 @@ const scope: TuneScope = {
   models: ['m-org', 'm-channel', 'm-thread'],
   connectors: ['crm', 'linear'],
   org: { model: 'm-org', effort: 'low' },
+  withoutEffort: ['m-channel'],
 }
 
 describe('resolveThreadSettings (AC2)', () => {
@@ -50,6 +51,7 @@ describe('validateTuneValues (AC3, AC4)', () => {
     models: scope.models,
     efforts: ['low', 'medium', 'high'],
     connectors: scope.connectors,
+    withoutEffort: scope.withoutEffort,
   }
 
   it.each([

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Badge, Button, Callout, Card, Checkbox, Select } from '@learnn/brand'
 import {
   overridesOf,
+  withShownConnectors,
   type Allowed,
   type Level,
   type SaveOutcome,
@@ -10,6 +11,8 @@ import {
 } from './tune-values'
 
 const LEVELS: Record<Level, string> = { thread: 'Thread', channel: 'Canale', org: 'Org' }
+const NOT_SENT =
+  'Il modello scelto non prevede l’effort: il valore resta salvato ma non viene inviato.'
 
 function Field({ name, level, children }: { name: string; level: Level; children: ReactNode }) {
   return (
@@ -29,10 +32,11 @@ interface ChoiceProps {
   /** What applies without a choice. */
   fallback: { value?: string; level: Level }
   allowed: string[]
+  hint?: string | false
   onChange: (value: string | null) => void
 }
 
-function Choice({ name, value, fallback, allowed, onChange }: ChoiceProps) {
+function Choice({ name, value, fallback, allowed, hint, onChange }: ChoiceProps) {
   const refused = value !== null && !allowed.includes(value)
   const options = [
     { value: '', label: `Default (${fallback.value ?? 'del provider'})` },
@@ -48,6 +52,7 @@ function Choice({ name, value, fallback, allowed, onChange }: ChoiceProps) {
         invalid={refused}
         onChange={v => onChange(v || null)}
       />
+      {hint && <p className='order-last basis-full text-sm text-tag-muted'>{hint}</p>}
     </Field>
   )
 }
@@ -134,7 +139,7 @@ export function TuneForm({ view: { settings, defaults, ...view }, save }: TuneFo
   }
   const submit = async () => {
     setSending(true)
-    const result = await save(values)
+    const result = await save(withShownConnectors(values, allowed))
     if (typeof result === 'object') setAllowed(result.allowed)
     setOutcome(result)
     setSending(false)
@@ -154,6 +159,7 @@ export function TuneForm({ view: { settings, defaults, ...view }, save }: TuneFo
         value={values.effort}
         fallback={defaults.effort}
         allowed={allowed.efforts}
+        hint={allowed.withoutEffort.includes(values.model ?? defaults.model.value) && NOT_SENT}
         onChange={effort => edit({ effort })}
       />
       <Connectors

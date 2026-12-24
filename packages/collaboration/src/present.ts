@@ -388,6 +388,8 @@ export function presentSettingRefused(field: 'model' | 'effort', allowed: readon
   return `Not saved: that ${field} is not allowed. Allowed: ${allowedList(allowed)}.`
 }
 
+const EFFORT_NOT_SENT = 'The current model takes no effort, so it is not sent.'
+
 /** Reply to a `model` / `effort` show, set or clear. */
 export function presentSetting(view: SettingView): string {
   const { field, action, value, origin, allowed } = view
@@ -396,7 +398,7 @@ export function presentSetting(view: SettingView): string {
   }
   const prefix = { show: '', set: 'Saved. ', clear: 'Cleared. ' }[action]
   const current = value === undefined ? 'provider default' : `\`${value}\` (${origin})`
-  const note = view.notSent ? ' The current model takes no effort, so it is not sent.' : ''
+  const note = view.notSent ? ` ${EFFORT_NOT_SENT}` : ''
   const choices = action === 'show' ? ` Allowed: ${allowedList(allowed)}.` : ''
   return `${prefix}${field === 'model' ? 'Model' : 'Effort'}: ${current}.${note}${choices}`
 }
@@ -427,11 +429,13 @@ export function presentTuneNote(
     from: TuneValue
     to: TuneValue
   }[],
+  effortNotSent: boolean,
 ): string {
   const names = { model: 'Model', effort: 'Effort', connectors: 'Connectors' }
   return [
     `${mention(userId)} changed the settings of this thread:`,
     ...changes.map(c => `${names[c.field]}: ${tuneValue(c.from)} → ${tuneValue(c.to)}`),
+    ...(effortNotSent ? [EFFORT_NOT_SENT] : []),
   ].join('\n')
 }
 

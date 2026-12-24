@@ -21,12 +21,17 @@ const patchOf = ({ model, effort, connectors }: ThreadSettings | TuneValues) => 
   connectors: connectors ?? undefined,
 })
 
-function changedFields(before: ThreadSettings, values: TuneValues, scope: TuneScope) {
+function changesOf(before: ThreadSettings, values: TuneValues, scope: TuneScope) {
   const from = resolveThreadSettings(before, {}, scope)
   const to = resolveThreadSettings(patchOf(values) as ThreadSettings, {}, scope)
-  return (['model', 'effort', 'connectors'] as const satisfies (keyof EffectiveSettings)[])
+  const changes = (['model', 'effort', 'connectors'] as const satisfies (keyof EffectiveSettings)[])
     .filter(field => JSON.stringify(from[field]) !== JSON.stringify(to[field]))
     .map(field => ({ field, from: from[field], to: to[field] }))
+  const effortNotSent =
+    changes.some(c => c.field !== 'connectors') &&
+    to.effort.value !== undefined &&
+    scope.withoutEffort.includes(to.model.value)
+  return { changes, effortNotSent }
 }
 
 /**
@@ -47,12 +52,12 @@ export async function applyTune(
   const checked = validateTuneValues(save.values, scope)
   if (!checked.ok) return 'refused'
   const before = await threads.getThreadSettings(requester)
-  const changes = changedFields(before, checked.values, scope)
+  const { changes, effortNotSent } = changesOf(before, checked.values, scope)
   if (!changes.length) return 'unchanged'
   await threads.setThreadSettings(requester, patchOf(checked.values))
   const { channelId, threadTs, userId } = requester
   try {
-    await publish({ channelId, threadTs, text: presentTuneNote(userId, changes) })
+    await publish({ channelId, threadTs, text: presentTuneNote(userId, changes, effortNotSent) })
   } catch (error) {
     await threads.setThreadSettings(requester, patchOf(before))
     throw error

@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: bf9c273bb75a
+sourceRevision: 07d59c5784c0
 ---
 
 ## Erst erwähnen, dann Thread
@@ -108,6 +108,8 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 Das Etikett neben jedem Feld zeigt, woher der Wert kommt: **Thread** ist die Wahl dieses Threads, **Canale** der Standard des Kanals, **Org** der Standard der Organisation, in dieser Rangfolge. Connectors haben keinen Org-Standard: Ohne Wahl nutzt der Thread alle für den Kanal aktivierten. Wählbar sind nur erlaubte Modelle und aktivierte Connectors.
 
+Manche Modelle nehmen keinen Effort an. Deine Wahl bleibt erhalten, wird aber nicht gesendet; die Seite und die Notiz des Bots weisen darauf hin. Sie gilt wieder, sobald der Thread ein passendes Modell nutzt.
+
 **Eine Wahl zurücknehmen.** Wähle **Default (…)** im Menü für Modell oder Effort, oder setze das Häkchen bei **Usa il default** für die Connectors, und speichere. Der Thread folgt wieder dem Standard.
 
 Speichervorgänge warten im Thread, bis sie an der Reihe sind; der letzte gilt. Der Bot schreibt eine einzige Notiz in den Thread, für alle dort sichtbar: wer was geändert hat. Speichern ohne Änderung veröffentlicht nichts.
@@ -115,11 +117,11 @@ Speichervorgänge warten im Thread, bis sie an der Reihe sind; der letzte gilt. 
 ```text
 Ada     tune
 FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
-        (Ada picks effort high and keeps only linear, then saves)
+        (Ada wählt Effort high, behält nur linear und speichert)
 FooTag  @Ada changed the settings of this thread:
         Effort: `medium` (default) → `high`
         Connectors: `linear`, `posthog` (default) → `linear`
-        (Ada sets both back to the default, then saves)
+        (Ada setzt beides auf den Standard zurück und speichert)
 FooTag  @Ada changed the settings of this thread:
         Effort: `high` → `medium` (default)
         Connectors: `linear` → `linear`, `posthog` (default)

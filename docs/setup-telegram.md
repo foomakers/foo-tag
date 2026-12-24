@@ -88,7 +88,7 @@ Unverified against live Telegram and AWS.
 
 ![Tune page: model on the org default, effort high and the linear Connector set for this thread, and the Salva button](../apps/website/public/images/console/tune.png)
 
-The label next to a field says where its value comes from: **Thread**, then **Canale** (channel), then **Org**. Only allowed models and Connectors enabled for the group are offered. Saves are applied in the order they were sent, and one that changes nothing posts no note.
+The label next to a field says where its value comes from: **Thread**, then **Canale** (channel), then **Org**. Only allowed models and Connectors enabled for the group are offered. A model that takes no effort keeps the choice without using it, and the page and the note say so. Saves are applied in the order they were sent, and one that changes nothing posts no note.
 
 - **Clear a choice**: pick **Default (…)**, or tick **Usa il default** for the Connectors, then save. The chain follows the default again.
 - **Expired link**: the page shows no settings and nothing changes. The same goes for another person's link, another Google account, or a user removed from the allowlist, which is checked again on every open and save. Send `tune` for a new link.

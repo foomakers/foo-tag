@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { presentError, presentUnauthorized, verifyLinkToken } from '@learnn/collaboration'
+import {
+  isModelInput,
+  presentError,
+  presentUnauthorized,
+  verifyLinkToken,
+} from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { plainText, type IdentityLinkStore } from '@learnn/shared'
 import {
@@ -8,7 +13,7 @@ import {
   makeTestConfig,
 } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
-import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
+import { handleMention, routeFollowingMessage, type MentionPipelineDeps } from '../pipeline.js'
 import { recordingLogger } from '../test-utils/index.js'
 
 const signingKey = 'k'.repeat(32)
@@ -40,7 +45,7 @@ function setup(over: { link?: undefined; identityLinks?: Partial<IdentityLinkSto
     await handleMention(deps, makeChannelMessage({ text: 'tune', threadTs: '1.0', ...message }))
     return publisher.replies.map(r => ({ ...r, text: plainText(r.text) }))
   }
-  return { say, logs, inputs: collaboration.inputs }
+  return { say, logs, deps, inputs: collaboration.inputs }
 }
 
 describe('`tune` in a thread (AC1)', () => {
@@ -59,6 +64,29 @@ describe('`tune` in a thread (AC1)', () => {
     expect(reply?.text).toMatch(/10 minutes/)
     expect(await inputs.count()).toBe(0)
     expect(JSON.stringify(logs)).not.toContain('ftl1.')
+  })
+
+  it.each(['tune', ' Tune '])(
+    'routes an unmentioned %j in a followed thread as a command',
+    async text => {
+      const { deps } = setup()
+      const inputs = { hasAddressed: async () => false, isFollowing: async () => true }
+      const routing = { ...deps, inputs, followHours: 24 } as unknown as Parameters<
+        typeof routeFollowingMessage
+      >[0]
+      const reply = (text: string) =>
+        routeFollowingMessage(
+          routing,
+          makeChannelMessage({ text, threadTs: '1.0', addressed: false }),
+        )
+      expect(await reply(text)).toEqual({ kind: 'normal', authorized: true })
+      expect(await reply('tune the queries')).toEqual({ kind: 'passive' })
+    },
+  )
+
+  it('is never model input', () => {
+    expect(isModelInput('tune')).toBe(false)
+    expect(isModelInput('tune the queries')).toBe(true)
   })
 
   it('refuses a member who is not allowed and stays silent in an unknown channel', async () => {

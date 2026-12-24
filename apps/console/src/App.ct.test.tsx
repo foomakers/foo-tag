@@ -92,6 +92,7 @@ const tuneView = {
     models: ['claude-sonnet', 'claude-opus'],
     efforts: ['low', 'medium', 'high'],
     connectors: ['linear', 'posthog'],
+    withoutEffort: [],
   },
 }
 const narrowed = { ...tuneView.allowed, models: ['claude-sonnet'] }

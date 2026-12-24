@@ -20,7 +20,7 @@ const link = { signingKey: 'k'.repeat(32), consoleUrl: URL_, ttlMs: 600_000 }
 const providers: ProviderSettings = {
   models: [
     { id: 'claude-a', provider: 'anthropic', effort: true },
-    { id: 'claude-b', provider: 'anthropic', effort: true },
+    { id: 'claude-b', provider: 'anthropic' },
     { id: 'gpt-off', provider: 'openai', inputLimit: 1000 },
   ],
   defaultModel: 'claude-a',
@@ -45,6 +45,7 @@ const allowed = {
   models: ['claude-a', 'claude-b'],
   efforts: ['low', 'medium', 'high'],
   connectors: ['crm', 'linear'],
+  withoutEffort: ['claude-b'],
 }
 const defaults = { model: null, effort: null, connectors: null }
 

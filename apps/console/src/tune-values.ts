@@ -11,6 +11,8 @@ export interface Allowed {
   models: string[]
   efforts: string[]
   connectors: string[]
+  /** Models that take no effort. */
+  withoutEffort: string[]
 }
 
 export interface TuneView {
@@ -28,6 +30,12 @@ export interface TuneValues {
 }
 
 export type SaveOutcome = 'sent' | 'failed' | { allowed: Allowed }
+
+/** A refused save narrows what is allowed: a Connector no longer shown is not sent again. */
+export const withShownConnectors = (values: TuneValues, allowed: Allowed): TuneValues => ({
+  ...values,
+  connectors: values.connectors?.filter(id => allowed.connectors.includes(id)) ?? null,
+})
 
 /** The thread's overrides, as the form edits them. */
 export function overridesOf({ model, effort, connectors }: Settings): TuneValues {

@@ -36,7 +36,7 @@ export interface IngestDeps {
 export type IngestOutcome = 'queued' | 'direct' | 'ignored'
 
 export function isThreadControl(prompt: string): boolean {
-  return /^(stop|resume|link|unlink)$/i.test(prompt)
+  return /^(stop|resume|link|unlink|tune)$/i.test(prompt)
 }
 
 /** Check the stripped message again after edits, including when building history. */

@@ -20,6 +20,7 @@ const scope: TuneScope = {
   models: ['m-org', 'm-2'],
   connectors: ['crm', 'linear'],
   org: { model: 'm-org', effort: 'low' },
+  withoutEffort: ['m-2'],
 }
 const defaults = { model: null, effort: null, connectors: null }
 const refused = { status: 'refused' }
@@ -74,6 +75,7 @@ describe('Tune view (AC2)', () => {
         models: ['m-org', 'm-2'],
         efforts: ['low', 'medium', 'high'],
         connectors: ['crm', 'linear'],
+        withoutEffort: ['m-2'],
       },
     })
   })
@@ -172,6 +174,7 @@ describe('Tune save (AC3, AC4)', () => {
         models: scope.models,
         efforts: ['low', 'medium', 'high'],
         connectors: scope.connectors,
+        withoutEffort: scope.withoutEffort,
       },
     })
     expect(await save(bad, undefined, 'g-2')).toEqual(refused)

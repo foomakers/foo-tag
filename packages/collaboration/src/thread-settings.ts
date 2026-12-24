@@ -27,12 +27,15 @@ export interface TuneScope {
   /** Connectors enabled for the channel. */
   connectors: readonly string[]
   org: { model: string; effort?: Effort | undefined }
+  /** The models of `models` that take no effort: a chosen one is kept, not sent. */
+  withoutEffort: readonly string[]
 }
 
 export interface AllowedValues {
   models: readonly string[]
   efforts: readonly Effort[]
   connectors: readonly string[]
+  withoutEffort: readonly string[]
 }
 
 /** The enabled Connectors a selection keeps; no selection keeps all. */
@@ -63,10 +66,11 @@ export function resolveThreadSettings(
   }
 }
 
-export const allowedValues = ({ models, connectors }: TuneScope): AllowedValues => ({
+export const allowedValues = ({ models, connectors, withoutEffort }: TuneScope): AllowedValues => ({
   models,
   efforts,
   connectors,
+  withoutEffort,
 })
 
 /** The values when every one is allowed in `scope`, else what is. */

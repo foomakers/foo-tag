@@ -22,9 +22,10 @@ export function providersOf(config: AppConfig): {
 export function tuneScopes(config: AppConfig): (channelId: string) => TuneScope | undefined {
   const { settings, isOn } = providersOf(config)
   const models = allowedModels(settings, isOn)
+  const withoutEffort = models.filter(id => !settings.models.find(m => m.id === id)?.effort)
   const org = { model: settings.defaultModel, effort: settings.defaultEffort }
   return channelId => {
     const channel = config.channels.find(c => c.channelId === channelId)
-    return channel && { models, connectors: channel.connectors ?? [], org }
+    return channel && { models, connectors: channel.connectors ?? [], org, withoutEffort }
   }
 }

@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: bf9c273bb75a
+sourceRevision: 07d59c5784c0
 ---
 
 ## Menzione, poi thread
@@ -108,6 +108,8 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 L'etichetta accanto a ogni campo dice da dove arriva il valore: **Thread** è la scelta di questo thread, **Canale** il default del canale, **Org** il default dell'org, in quest'ordine di precedenza. I Connectors non hanno un default dell'org: senza una scelta, il thread usa tutti quelli abilitati per il canale. Puoi scegliere solo modelli consentiti e Connectors abilitati.
 
+Alcuni modelli non prevedono l'effort. La tua scelta resta salvata ma non viene inviata, e lo dicono sia la pagina sia la nota del bot. Torna a valere quando il thread usa un modello che lo prevede.
+
 **Annulla una scelta.** Scegli **Default (…)** nel menu del modello o dell'effort, o spunta **Usa il default** per i Connectors, poi salva. Il thread torna a seguire il default.
 
 I salvataggi aspettano il loro turno nel thread, e vale l'ultimo. Il bot scrive nel thread una sola nota, visibile a tutti i presenti, con chi ha cambiato cosa. Un salvataggio senza modifiche non pubblica nulla.
@@ -115,11 +117,11 @@ I salvataggi aspettano il loro turno nel thread, e vale l'ultimo. Il bot scrive 
 ```text
 Ada     tune
 FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
-        (Ada picks effort high and keeps only linear, then saves)
+        (Ada sceglie effort high, tiene solo linear e salva)
 FooTag  @Ada changed the settings of this thread:
         Effort: `medium` (default) → `high`
         Connectors: `linear`, `posthog` (default) → `linear`
-        (Ada sets both back to the default, then saves)
+        (Ada riporta entrambi al default e salva)
 FooTag  @Ada changed the settings of this thread:
         Effort: `high` → `medium` (default)
         Connectors: `linear` → `linear`, `posthog` (default)

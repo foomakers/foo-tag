@@ -29,6 +29,7 @@ async function setup(before: ThreadSettings = {}) {
     models: ['m-org', 'm-2', 'm-3'],
     connectors: ['crm', 'linear'],
     org: { model: 'm-org' },
+    withoutEffort: ['m-3'],
   }
   const notes: { channelId: string; threadTs: string; text: string }[] = []
   const deps: ApplyTuneDeps = {
@@ -81,6 +82,23 @@ describe('applyTune (AC3)', () => {
       'Effort: `low` → provider default (default)',
       'Connectors: `crm`, `linear` (default) → none',
     ])
+  })
+
+  it.each<[string, ThreadSettings, Partial<TuneValues>, boolean]>([
+    ['the effort changed', { model: 'm-3' }, { model: 'm-3', effort: 'high' }, true],
+    ['the model changed', { effort: 'high' }, { model: 'm-3', effort: 'high' }, true],
+    ['no effort is set', {}, { model: 'm-3' }, false],
+    ['the model takes it', {}, { model: 'm-2', effort: 'high' }, false],
+    [
+      'only the Connectors changed',
+      { model: 'm-3', effort: 'high' },
+      { model: 'm-3', effort: 'high', connectors: ['crm'] },
+      false,
+    ],
+  ])('notes when the effort is not sent: %s', async (_, before, values, noted) => {
+    const { deps, notes, saveOf } = await setup(before)
+    expect(await applyTune(deps, saveOf(values))).toBe('applied')
+    expect(notes[0]?.text.includes('takes no effort, so it is not sent')).toBe(noted)
   })
 
   it.each<[string, ThreadSettings, Partial<TuneValues>]>([

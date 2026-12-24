@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: bf9c273bb75a
+sourceRevision: 07d59c5784c0
 ---
 
 ## D’abord la mention, puis le fil
@@ -108,6 +108,8 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 L’étiquette à côté de chaque champ indique d’où vient sa valeur : **Thread** est le choix de ce fil, **Canale** la valeur par défaut du canal, **Org** celle de l’organisation, dans cet ordre de priorité. Les Connectors n’ont pas de valeur par défaut d’organisation : sans choix, le fil utilise tous ceux activés pour le canal. Seuls les modèles autorisés et les Connectors activés peuvent être choisis.
 
+Certains modèles n’acceptent pas d’effort. Votre choix est conservé mais pas envoyé, et la page comme la note du bot le signalent. Il s’applique de nouveau dès que le fil utilise un modèle qui l’accepte.
+
 **Annuler un choix.** Choisissez **Default (…)** dans le menu du modèle ou de l’effort, ou cochez **Usa il default** pour les Connectors, puis enregistrez. Le fil suit de nouveau la valeur par défaut.
 
 Les enregistrements attendent leur tour dans le fil, et le dernier l’emporte. Le bot écrit une seule note dans le fil, visible par tous ses participants, avec qui a changé quoi. Enregistrer sans changement ne publie rien.
@@ -115,11 +117,11 @@ Les enregistrements attendent leur tour dans le fil, et le dernier l’emporte. 
 ```text
 Ada     tune
 FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
-        (Ada picks effort high and keeps only linear, then saves)
+        (Ada choisit l’effort high, ne garde que linear, puis enregistre)
 FooTag  @Ada changed the settings of this thread:
         Effort: `medium` (default) → `high`
         Connectors: `linear`, `posthog` (default) → `linear`
-        (Ada sets both back to the default, then saves)
+        (Ada remet les deux à la valeur par défaut, puis enregistre)
 FooTag  @Ada changed the settings of this thread:
         Effort: `high` → `medium` (default)
         Connectors: `linear` → `linear`, `posthog` (default)

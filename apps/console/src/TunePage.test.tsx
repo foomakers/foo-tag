@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { App } from './App'
 
@@ -12,6 +12,7 @@ const allowed = {
   models: ['claude-a', 'claude-b'],
   efforts: ['low', 'medium', 'high'],
   connectors: ['crm', 'linear'],
+  withoutEffort: [] as string[],
 }
 const view = {
   settings: {
@@ -77,6 +78,17 @@ describe('Tune page (AC2)', () => {
     expect((await select('Modello')).selectedOptions[0]?.text).toBe('gone (non più consentito)')
   })
 
+  it('says that the effort is not sent while the model takes none', async () => {
+    const body = { ...view, allowed: { ...allowed, withoutEffort: ['claude-a'] } }
+    open({ [VIEW]: { status: 200, body } })
+    await select('Effort')
+    expect(group('Effort').queryByText(/non viene inviato/)).toBeNull()
+    await change('Modello', '')
+    expect(group('Effort').getByText(/non viene inviato/)).toBeTruthy()
+    await change('Modello', 'claude-b')
+    expect(group('Effort').queryByText(/non viene inviato/)).toBeNull()
+  })
+
   it('says when no Connector is enabled for the channel', async () => {
     const connectors = { value: [], level: 'channel' }
     const body = {
@@ -130,6 +142,22 @@ describe('Tune save (AC3)', () => {
     expect((await select('Effort')).getAttribute('aria-invalid')).not.toBe('true')
     await change('Modello', 'claude-a')
     expect(model.getAttribute('aria-invalid')).not.toBe('true')
+  })
+
+  it('does not send again a Connector refused by the last save', async () => {
+    const now = { ...allowed, connectors: ['linear'] }
+    const { bodies } = open({
+      ...filled,
+      [SAVE]: { status: 422, body: { error: 'invalid_value', allowed: now } },
+    })
+    await select('Modello')
+    fireEvent.click(box(/default/i))
+    save()
+    await screen.findByRole('alert')
+    expect(bodies.at(-1)?.[1]).toMatchObject({ values: { connectors: ['crm', 'linear'] } })
+    save()
+    await waitFor(() => expect(bodies).toHaveLength(3))
+    expect(bodies.at(-1)?.[1]).toMatchObject({ values: { connectors: ['linear'] } })
   })
 
   it.each<[string, Answer]>([
