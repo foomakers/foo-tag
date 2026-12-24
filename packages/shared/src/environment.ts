@@ -42,6 +42,10 @@ export type EnvironmentItem = z.infer<typeof environmentItemSchema>
 /** Two environments with the same key have the same name. */
 export const environmentNameKey = (name: string): string => name.trim().toLowerCase()
 
+/** In name order, ignoring case. */
+export const sortEnvironments = (items: EnvironmentItem[]): EnvironmentItem[] =>
+  [...items].sort((a, b) => (environmentNameKey(a.name) < environmentNameKey(b.name) ? -1 : 1))
+
 /** Where a secret was found; never the value. */
 export type SecretRefusal =
   | { field: 'name' | 'setupScript'; rule: 'value' }

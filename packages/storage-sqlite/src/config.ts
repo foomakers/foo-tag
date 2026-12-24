@@ -3,8 +3,12 @@ import {
   channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
+  environmentItemSchema,
+  environmentNameKey,
+  sortEnvironments,
   workspaceIdentitySchema,
   type ConfigStore,
+  type EnvironmentStore,
 } from '@learnn/shared'
 import type { Db } from './open.js'
 
@@ -39,7 +43,37 @@ const list = (db: Db, kind: string): unknown[] =>
     }[]
   ).map(r => JSON.parse(r.json))
 
+const environments = (db: Db) => list(db, 'environment').map(d => environmentItemSchema.parse(d))
+
+const environmentStore = (db: Db): EnvironmentStore => ({
+  putEnvironment: async environment => {
+    const doc = environmentItemSchema.parse(environment)
+    const key = environmentNameKey(doc.name)
+    return db
+      .transaction(() => {
+        if (environments(db).some(e => e.id !== doc.id && environmentNameKey(e.name) === key))
+          return false
+        upsert(db, 'environment', doc.id, doc)
+        return true
+      })
+      .immediate()
+  },
+  getEnvironment: async id => {
+    const doc = read(db, 'environment', id)
+    return doc === undefined ? undefined : environmentItemSchema.parse(doc)
+  },
+  listEnvironments: async () => sortEnvironments(environments(db)),
+  setOrgDefaultEnvironment: async id => {
+    if (read(db, 'environment', id) === undefined) return false
+    upsert(db, 'environment-default', 'org', id)
+    return true
+  },
+  getOrgDefaultEnvironment: async () =>
+    read(db, 'environment-default', 'org') as string | undefined,
+})
+
 export const configStore = (db: Db): ConfigStore => ({
+  ...environmentStore(db),
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
     upsert(db, 'workspace', doc.client, doc)

@@ -7,6 +7,7 @@ import {
   type ConfigStore,
 } from '@learnn/shared'
 import type { Table } from './client.js'
+import { environmentStore } from './environments.js'
 import { P } from './keys.js'
 
 export { seedFromConfig } from '@learnn/shared'
@@ -21,6 +22,7 @@ const CN = 'CONNECTOR#'
  * Strict schemas run on write and on read, so no secret-looking field is ever stored.
  */
 export const configStore = (t: Table): ConfigStore => ({
+  ...environmentStore(t),
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
     await t.put({ pk: P.config, sk: WS + doc.client, doc })
