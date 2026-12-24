@@ -16,6 +16,7 @@ export const P = {
   rawEvents: 'RAWEVENTS',
   refusals: 'REFUSALS',
   config: 'CONFIG',
+  channelDefaults: 'CHANNEL_DEFAULTS',
   limits: 'BUDGET_LIMITS',
   tariffs: 'BUDGET_TARIFFS',
   ledger: (scope: string): string => `LEDGER#${scope}`,

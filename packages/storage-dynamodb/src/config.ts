@@ -1,5 +1,6 @@
 import {
   channelBindingItemSchema,
+  channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
   workspaceIdentitySchema,
@@ -56,4 +57,14 @@ export const configStore = (t: Table): ConfigStore => ({
   },
   listConnectors: async () =>
     (await t.query(P.config, CN)).map(i => connectorDefinitionSchema.parse(i['doc'])),
+  putChannelDefaults: async defaults => {
+    const doc = channelDefaultsSchema.parse(defaults)
+    await t.put({ pk: P.channelDefaults, sk: doc.channelId, doc })
+  },
+  getChannelDefaults: async channelId => {
+    const item = await t.get(P.channelDefaults, channelId)
+    return item && channelDefaultsSchema.parse(item['doc'])
+  },
+  listChannelDefaults: async () =>
+    (await t.query(P.channelDefaults)).map(i => channelDefaultsSchema.parse(i['doc'])),
 })
