@@ -13,7 +13,7 @@ Make a Slack channel and its threads the place where several people work togethe
 - Thread conversation: inputs from several users, ordering, `//` notes between people, edited and deleted messages, other bots ignored
 - Progress and result presentation (one coalesced progress message, result published once)
 - Questions with buttons bound to job, action, expiry and expected state
-- Command parsing (`run`, `skills`, `status`, `stop`, `resume`, `redo`, `close`, `reopen`)
+- Command parsing (`run`, `skills`, `status`, `stop`, `resume`, `redo`, `close`, `reopen`, `close refusal`)
 
 **Strategic Importance:**
 Competitive advantage: collaboration in the thread is what distinguishes FooTag from a personal local agent.

@@ -281,3 +281,36 @@ describe('loadConfig client matrix', () => {
     )
   })
 })
+
+describe('GitHub App configuration', () => {
+  const legacy = {
+    ...validEnv,
+    GITHUB_TOKEN: 'legacy',
+    GITHUB_ISSUES_WRITE_TOKEN: 'write',
+    ANTHROPIC_GITHUB_READ_TOKEN: 'mount',
+  }
+
+  it('keeps token mode until the app is configured', () => {
+    expect(loadConfig(legacy).github).toEqual({
+      token: 'legacy',
+      mountToken: 'mount',
+      issueWriteToken: 'write',
+    })
+    expect(
+      loadConfig({
+        ...legacy,
+        GITHUB_APP_ID: '123',
+        GITHUB_APP_PRIVATE_KEY: 'first\\nsecond',
+      }).github,
+    ).toEqual({ app: { id: '123', privateKey: 'first\nsecond' } })
+  })
+
+  it.each([
+    [{ GITHUB_APP_ID: '123' }, 'GITHUB_APP_PRIVATE_KEY'],
+    [{ GITHUB_APP_PRIVATE_KEY: 'key' }, 'GITHUB_APP_ID'],
+    [{ GITHUB_APP_ID: 'bad', GITHUB_APP_PRIVATE_KEY: 'key' }, 'GITHUB_APP_ID'],
+    [{ GITHUB_APP_ID: '123', GITHUB_APP_PRIVATE_KEY: ' ' }, 'GITHUB_APP_PRIVATE_KEY'],
+  ] as const)('rejects partial or malformed credentials without falling back (%s)', (env, name) => {
+    expect(() => loadConfig({ ...legacy, ...env })).toThrow(name)
+  })
+})

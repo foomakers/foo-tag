@@ -17,6 +17,9 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
    Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
+   Add both `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` from the App installed on selected
+   repositories. The App uses Contents read and Issues read/write. Follow the
+   [GitHub App setup](runbook-onboarding.md#2-github-app-least-privilege).
    Set `COMMAND_ALLOWLIST` to the comma-separated Slack member IDs allowed to issue `run`, `stop` and
    `resume` in the bound channel. For example, use `COMMAND_ALLOWLIST=U012ABC3456,U078DEF9012`.
    Copy each member ID from their Slack profile. Spaces around IDs and empty entries are ignored.
@@ -44,15 +47,12 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 
 ### Pilot configuration
 
-Optional. Add this key to the host `.env`; the service reads it at start-up.
-
-| Key | Effect when unset |
-| --- | --- |
-| `GITHUB_ISSUES_WRITE_TOKEN` | Refinements are not written to GitHub. Use a repository-scoped token. It stays on the host and never enters a sandbox. |
-| `SLACK_THREAD_FOLLOW_HOURS` | Follow for 24 hours after the latest authorized Slack mention. Set a positive number of hours to change the window or `off` to restore author-specific reply routing. |
-
-- **Distinct secrets.** `GITHUB_ISSUES_WRITE_TOKEN` must differ from `ANTHROPIC_GITHUB_READ_TOKEN`
-  and every other service secret.
+- `SLACK_THREAD_FOLLOW_HOURS` defaults to 24 hours after the latest authorized Slack mention. Set a positive number of hours to change the window or `off` to restore author-specific reply routing.
+- In App mode, the service mints separate repository-scoped grants for reads, issue writes and
+  Contents-only Managed Agents mounts. A grant refreshes on use when five minutes or less remain.
+- For legacy mode, unset both App variables and restart with the legacy `GITHUB_TOKEN`,
+  `GITHUB_ISSUES_WRITE_TOKEN` and `ANTHROPIC_GITHUB_READ_TOKEN` as needed. Keep the write and mount
+  secrets distinct. The service ignores these three variables while App mode is configured.
 - **Migrations.** The first start with this release creates the pilot KPI and session timing
   tables in the SQLite database. Back up (or confirm the Litestream replica) before deploy.
 - **Unknown outcome.** An issue update that times out is reported `failed`. No unblock command
@@ -189,12 +189,27 @@ Context keys: `instanceType`, `volumeGib` (positive integer), `repoUrl`, `ref`.
 
 Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambda-sqs-fifo-transport.md)). Only the emulator path was exercised; real-AWS steps below are **unverified**.
 
-1. Create SSM SecureString `/foo-tag/serverless/env` (unverified on AWS): a JSON object of strings with `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` (placeholder, unused on Lambda), `SLACK_SIGNING_SECRET`, `SLACK_BOT_USER_ID`, `SLACK_BOT_NAME`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GITHUB_TOKEN`, `FOO_TAG_*` channel bindings.
+1. Create SSM SecureString `/foo-tag/serverless/env` (unverified on AWS) as a JSON object of strings.
+   Include `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` (placeholder, unused on Lambda),
+   `SLACK_SIGNING_SECRET`, `SLACK_BOT_USER_ID`, `SLACK_BOT_NAME`, `ANTHROPIC_API_KEY`,
+   `ANTHROPIC_MODEL` and the `FOO_TAG_*` channel bindings. Add both GitHub App fields.
+
+   ```json
+   {
+     "GITHUB_APP_ID": "<numeric app id>",
+     "GITHUB_APP_PRIVATE_KEY": "<PEM with \n line breaks>"
+   }
+   ```
 2. `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
 3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified).
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
-6. Skills on Lambda are read through the GitHub contents API: put a read-only token for the bound repositories in the `/foo-tag/serverless/env` JSON as `GITHUB_TOKEN`. Never logged. A stuck run: check the checkpoint item for the conversation, then redeliver or delete it.
+6. Lambda reads skills through the GitHub Contents API with the repository's read grant. To roll
+   back, remove both App fields from the SecureString and restore `GITHUB_TOKEN` for reads,
+   `ANTHROPIC_GITHUB_READ_TOKEN` for private mounts and `GITHUB_ISSUES_WRITE_TOKEN` for refinement
+   writes. Replace warm worker environments so bootstrap reloads the SecureString. Verify a read,
+   a private mount and an issue update. If a run is stuck, check its checkpoint before redelivery
+   or cleanup.
 7. Unverified: everything in 5–6 on real AWS and against a real Managed Agents session (only fakes and the emulator were exercised).
 
 ### 7.1 docker-pi runner ([ADR-012](../.pair/adoption/tech/adr/adr-012-ec2-runner-docker-pi.md))

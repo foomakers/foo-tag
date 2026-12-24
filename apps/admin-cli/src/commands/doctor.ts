@@ -11,7 +11,8 @@ export async function doctor(deps: Deps): Promise<CommandResult> {
   try {
     const checks = [check, dbCheck]
     if (db) checks.push(migrationsCurrent(db))
-    return runChecks([...checks, bindingListing(config), ...(await reachability(config, deps))])
+    const [slack, connectors, storage] = await reachability(config, deps)
+    return runChecks([...checks, bindingListing(config), slack, ...connectors, storage])
   } finally {
     db?.close()
   }

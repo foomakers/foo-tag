@@ -152,6 +152,21 @@ export function presentConnectorNotice(
     : `${name} is unavailable: ${REASON_TEXT[n.reason]}. Queued work is kept and resumes when it returns.`
 }
 
+const APP_MISSING_TEXT = {
+  'not-installed': 'The GitHub App is not installed on this repository.',
+  suspended: 'The GitHub App installation for this repository is suspended.',
+  'permission-not-granted': 'The GitHub App is missing required repository permissions.',
+} as const
+
+export function presentGitHubAppMissing(cause: keyof typeof APP_MISSING_TEXT, installUrl: string) {
+  return `${APP_MISSING_TEXT[cause]} Manage the installation at ${installUrl}`
+}
+
+/** GitHub could not be reached: nothing was started, so the member must resend. */
+export function presentGitHubUnreachable() {
+  return 'GitHub is unreachable right now. Your request was not started. Please resend it in a moment.'
+}
+
 /** In-thread presentation of the conversation state (deterministic, no model). */
 export function presentStatus(view: StatusView): string {
   const b = view.budget
@@ -293,6 +308,21 @@ export function presentCloseCancelled(): string {
 /** Notice after an expired `close` button was clicked. */
 export function presentCloseExpired(): string {
   return `This close confirmation has expired, so nothing was archived. Send \`close\` again.`
+}
+
+/** `close refusal` settled the thread's unconfirmed refusals on the admin's declaration. */
+export function presentRefusalsClosed(count: number): string {
+  return `Closed ${count} unconfirmed ${count === 1 ? 'refusal' : 'refusals'}, not resent.`
+}
+
+/** `close refusal` on a thread with nothing to close. */
+export function presentNoUnconfirmedRefusal(): string {
+  return `There's no unconfirmed refusal in this thread.`
+}
+
+/** `close refusal` without a declaration: nothing was closed. */
+export function presentCloseRefusalUsage(): string {
+  return `Nothing was closed. Send \`close refusal: <what you verified>\`.`
 }
 
 /** A run blocked by crash recovery, with the external writes already performed. */

@@ -97,12 +97,51 @@ describe('RestGitHubWriteApi', () => {
     expect(calls[0]?.url).not.toContain('creator=')
   })
 
-  it('create lookup is bounded to the configured creator login', async () => {
+  it('create lookup tries the configured creator before searching all authors', async () => {
     const { fetch, calls } = fakeFetch(() => ({ json: [] }))
     const api = new RestGitHubWriteApi({ token: 't', fetch, creator: 'my-app[bot]' })
     expect(await api.findByMarker('o/r', '<!-- k -->', {})).toBeUndefined()
     expect(calls[0]?.url).toContain('creator=my-app%5Bbot%5D')
+    expect(calls[1]?.url).not.toContain('creator=')
   })
+
+  it.each([true, false])(
+    'R179-04 searches all authors after a truncated creator scan (marker: %s)',
+    async markerFound => {
+      const marker = '<!-- idempotency-key:existing -->'
+      const url = 'https://github.com/o/r/issues/9'
+      const filler = Array.from({ length: 100 }, () => ({ body: 'other', html_url: 'u' }))
+      const { fetch, calls } = fakeFetch(call => {
+        if (call.method !== 'GET') return { status: 201, json: { html_url: 'duplicate' } }
+        const filter = new URL(call.url).searchParams.get('creator')
+        return { json: !filter && markerFound ? [{ body: marker, html_url: url }] : filler }
+      })
+      const connector = writeConnectorsFromEnv(
+        { GITHUB_TOKEN: 'legacy-fixture', GITHUB_CREATOR_LOGIN: 'preferred' },
+        fetch,
+      )('issue.create')!
+      const write = {
+        op: 'issue.create',
+        input: { repo: 'o/r', title: 'T', body: 'B' },
+        idempotencyKey: 'existing',
+        plannedAt: '2026-01-01T00:00:00Z',
+      }
+
+      if (markerFound) {
+        expect
+          .soft(await connector.reconcile(write))
+          .toEqual({ outcome: 'succeeded', externalRef: url })
+        expect.soft(await connector.execute(write)).toEqual({ externalRef: url })
+      } else {
+        expect.soft(await connector.reconcile(write)).toEqual({ outcome: 'unresolved' })
+        await expect(connector.execute(write)).rejects.toThrow()
+      }
+      expect
+        .soft(calls.filter(call => !call.url.includes('creator=')))
+        .toHaveLength(markerFound ? 2 : 40)
+      expect(calls.every(call => call.method === 'GET' && call.url.includes('since='))).toBe(true)
+    },
+  )
 
   it('create lookup with no creator is bounded by since: 21 full pages never reached', async () => {
     const filler = Array.from({ length: 100 }, () => ({ body: 'x', html_url: 'u' }))
@@ -215,4 +254,35 @@ describe('writeConnectorsFromEnv', () => {
     expect(connectorFor('issue.create')).toBeUndefined()
     expect(connectorFor('slack.post')).toBeUndefined()
   })
+})
+
+it.each([
+  ['migration', 'legacy-user', 'app-bot[bot]'],
+  ['rollback', 'app-bot[bot]', 'legacy-user'],
+])('R179-04 reconciles and retries across %s', async (mode, creator, author) => {
+  const marker = '<!-- idempotency-key:existing -->'
+  const url = 'https://github.com/o/r/issues/9'
+  const { fetch, calls } = fakeFetch(call => {
+    if (call.method !== 'GET') return { status: 201, json: { html_url: 'duplicate' } }
+    const filter = new URL(call.url).searchParams.get('creator')
+    return { json: !filter || filter === author ? [{ body: marker, html_url: url }] : [] }
+  })
+  const provider =
+    mode === 'migration'
+      ? { token: async () => ({ ok: true as const, value: 'app-fixture' }) }
+      : undefined
+  const connector = writeConnectorsFromEnv(
+    { GITHUB_TOKEN: 'legacy-fixture', GITHUB_CREATOR_LOGIN: creator },
+    fetch,
+    provider,
+  )('issue.create')!
+  const write = {
+    op: 'issue.create',
+    input: { repo: 'o/r', title: 'T', body: 'B' },
+    idempotencyKey: 'existing',
+    plannedAt: '2026-01-01T00:00:00Z',
+  }
+  expect.soft(await connector.reconcile(write)).toEqual({ outcome: 'succeeded', externalRef: url })
+  expect.soft(await connector.execute(write)).toEqual({ externalRef: url })
+  expect(calls.every(call => call.method === 'GET')).toBe(true)
 })

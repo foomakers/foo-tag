@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -179,6 +180,169 @@ describe('agent init', () => {
 })
 
 describe('agent doctor', () => {
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  })
+  const appEnv = { GITHUB_APP_ID: '123', GITHUB_APP_PRIVATE_KEY: privateKey }
+  const appToken = 'ghs_test_doctor_token'
+  const installUrl = 'https://github.com/apps/learnn-test/installations/new'
+  const bindings = JSON.stringify([
+    { channelId: 'C1', repo: 'org/repo', allowlist: [], admins: [] },
+    { channelId: 'C2', repo: 'org/other', allowlist: [], admins: [] },
+    { channelId: 'C3', repo: 'org/repo', allowlist: [], admins: [] },
+  ])
+
+  function appFetch(installationStatus = 200): typeof globalThis.fetch {
+    return async (input, init) => {
+      const request = new Request(input, init)
+      const { pathname } = new URL(request.url)
+      if (request.method === 'GET' && pathname === '/repos/org/other/installation') {
+        return Response.json(
+          { id: 17, message: 'raw-github-error' },
+          { status: installationStatus },
+        )
+      }
+      if (request.method === 'GET' && pathname === '/repos/org/repo/installation') {
+        return Response.json({ id: 17 })
+      }
+      if (request.method === 'GET' && pathname === '/app') {
+        return Response.json({ slug: 'learnn-test' })
+      }
+      if (request.method === 'POST' && pathname === '/app/installations/17/access_tokens') {
+        const { permissions } = (await request.json()) as { permissions: object }
+        return Response.json(
+          {
+            token: appToken,
+            expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+            permissions,
+          },
+          { status: 201 },
+        )
+      }
+      throw new Error(`Unexpected fake GitHub request ${request.method} ${pathname}`)
+    }
+  }
+
+  it('reports one passing App line per bound repository without a legacy token', async () => {
+    const options = {
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: bindings, GITHUB_TOKEN: undefined })),
+      githubFetch: appFetch(),
+    }
+    const r = await run(['doctor'], options)
+    const lines = r.output.split('\n').filter(line => line.includes(' connectors'))
+    for (const repo of ['org/repo', 'org/other']) {
+      const matching = lines.filter(line => line.includes(repo))
+      expect(matching).toEqual([expect.stringMatching(/^PASS .*\bapp\b/i)])
+    }
+    expect(r.output).not.toContain(appToken)
+    expect(r.code).toBe(0)
+  })
+
+  it('reports the installation remedy alongside passing App access for another repository', async () => {
+    const options = {
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: bindings })),
+      githubFetch: appFetch(404),
+    }
+    const r = await run(['doctor'], options)
+    const lines = r.output.split('\n').filter(line => line.includes(' connectors'))
+    const missing = lines.filter(line => line.includes('org/other'))
+    expect(missing).toEqual([expect.stringMatching(/^FAIL .*not[- ]installed/i)])
+    expect(missing[0]).toContain(installUrl)
+    expect(lines.filter(line => line.includes('org/repo'))).toEqual([
+      expect.stringMatching(/^PASS .*\bapp\b/i),
+    ])
+    expect(r.code).toBe(1)
+  })
+
+  it('R179-11 passes App mode without a bound repository', async () => {
+    const options = {
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: '[{"channelId":"C1"}]' })),
+      githubFetch: appFetch(),
+    }
+    const r = await run(['doctor'], options)
+    expect(r.output).toContain('C1 -> (no repository)')
+    expect(r.output).toMatch(/^PASS .*connectors.*no repositories bound/m)
+    expect(r.code).toBe(0)
+  })
+
+  it('R179-02 reports missing Issues write even when App reads succeed', async () => {
+    const readOnly = appFetch()
+    const options = {
+      ...deps(envFor(tmpDb(), appEnv)),
+      githubFetch: (async (input, init) => {
+        if (new URL(String(input)).pathname === '/repos/org/repo/installation') {
+          return Response.json({ id: 17, permissions: { contents: 'read', issues: 'read' } })
+        }
+        return readOnly(input, init)
+      }) satisfies typeof globalThis.fetch,
+    }
+    const result = await run(['doctor'], options)
+    expect(result.output).toMatch(/FAIL connectors org\/repo: .*Issues write/i)
+    expect(result.output).toContain(installUrl)
+    expect(result.code).toBe(1)
+  })
+
+  it('R179-06 checks other bindings while the first GitHub reply is stalled', async () => {
+    const { promise: stalled, resolve: release } = Promise.withResolvers<Response>()
+    const { promise: firstStarted, resolve: started } = Promise.withResolvers<void>()
+    const app = appFetch()
+    const visited: string[] = []
+    const result = run(['doctor'], {
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: bindings })),
+      githubFetch: async (input, init) => {
+        const path = new URL(String(input)).pathname
+        visited.push(path)
+        if (path === '/repos/org/repo/installation') {
+          started()
+          return stalled
+        }
+        return app(input, init)
+      },
+    })
+    await firstStarted
+    try {
+      await vi.waitFor(() => expect(visited).toContain('/repos/org/other/installation'), {
+        timeout: 500,
+      })
+    } finally {
+      release(Response.json({}, { status: 404 }))
+      await result
+    }
+    expect((await result).output).toMatch(/PASS connectors org\/other: GitHub App access confirmed/)
+  })
+
+  it('names the App credential variables on rejected authentication without printing secrets', async () => {
+    const options = {
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_REPO: 'org/other' })),
+      githubFetch: appFetch(401),
+    }
+    const r = await run(['doctor'], options)
+    const [failure] = r.output.split('\n').filter(line => line.startsWith('FAIL'))
+    expect(failure).toContain('org/other')
+    expect(failure).toMatch(/GITHUB_APP_ID|GITHUB_APP_PRIVATE_KEY/)
+    expect(r.output).not.toMatch(/PRIVATE KEY|raw-github-error|ghp-secret|GITHUB_TOKEN not set/)
+    expect(r.code).toBe(1)
+  })
+
+  it('preserves the legacy repository probe and missing token remedy', async () => {
+    const fetch = vi.fn(okFetch)
+    const r = await run(['doctor'], deps(envFor(tmpDb()), fetch))
+    expect(r.output).toContain('PASS connectors: github reads org/repo')
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.github.com/repos/org/repo',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer ghp-secret' }),
+      }),
+    )
+    expect(r.code).toBe(0)
+
+    const missing = await run(['doctor'], deps(envFor(tmpDb(), { GITHUB_TOKEN: undefined })))
+    expect(missing.output).toContain('FAIL connectors: GITHUB_TOKEN not set')
+    expect(missing.code).toBe(1)
+  })
+
   it('healthy environment exits 0', async () => {
     const r = await run(['doctor'], deps(envFor(tmpDb())))
     expect(r.output).toContain('PASS migrations: current')
@@ -295,6 +459,28 @@ describe('agent status', () => {
     expect(r.output).toContain('last backup age: not available')
     expect(r.output).toContain('uncertain operations: 0')
   })
+  it('lists App refusals whose delivery is unconfirmed', async () => {
+    const path = tmpDb()
+    const db = openDb(path)
+    const inputs = new SqliteInputStore(db)
+    const key = { teamId: 'T', channelId: 'C', eventId: 'e1' }
+    await inputs.register({
+      ...key,
+      threadTs: '1.0',
+      text: 'private request',
+      authorId: 'U',
+      eventTs: '1.0',
+      messageTs: '1.0',
+    })
+    await inputs.rejectWithRepositoryNotice(key, 'denied')
+    await inputs.claimRepositoryNotice(key, 'claim')
+    db.close()
+    const { output, code } = await run(['status'], deps(envFor(path), okFetch))
+    expect(code).toBe(0)
+    expect(output).toContain('uncertain App refusals: 1')
+    expect(output).toMatch(/• channel C, thread 1\.0, event e1, claimed \d{4}-\d\d-\d\dT/)
+    expect(output).not.toContain('private request')
+  })
   it('prints seeded values', async () => {
     const path = tmpDb(db => {
       db.exec('DROP TABLE admission_status') // legacy runs read-model
@@ -324,6 +510,7 @@ describe('agent status', () => {
         'uncertain operations: 1',
         ':warning: 1 uncertain operation — outcome unknown, not repeated automatically:',
         '• #1 `save` — `agent op 1 link <external-ref>` (no idempotency key: link only)',
+        'uncertain App refusals: 0',
         'budget consumed: $3.75',
         'last backup age: 30 min',
         'Pilot KPIs',

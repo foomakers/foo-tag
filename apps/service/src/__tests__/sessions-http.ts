@@ -1,4 +1,5 @@
 import { afterEach, expect, onTestFinished, vi } from 'vitest'
+import type { InstallationTokenProvider } from '@learnn/connectors'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { openSandboxConversation, recordingLogger } from '@learnn/session/test-utils'
 import { configuredProvider } from '../sandbox.js'
@@ -44,6 +45,7 @@ export type Options = {
   headSha?: string
   anonymous?: boolean
   cloneToken?: string
+  appTokens?: InstallationTokenProvider
   history?: { id: string; type: string; processed_at: string }[]
   pageSize?: number
   historyFault?: { page: number; kind: 'forbidden' | 'invalid-json'; reached?: () => void }
@@ -278,13 +280,16 @@ function configure(options: Options) {
   vi.stubEnv('ANTHROPIC_AGENT_ID', mount.agent)
   vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', mount.environment_id)
   if (options.missing) vi.stubEnv(options.missing, undefined)
+  if (options.appTokens)
+    return makeTestConfig({ github: { app: { id: '123', privateKey: 'fixture' } } })
+  return options.anonymous ? makeTestConfig({ github: {} }) : config
 }
 
 export function begin(options: Options = {}) {
-  configure(options)
+  const selected = configure(options)
   const http = transport(options)
   const slack = feedback(options)
-  const resolve = configuredProvider(options.anonymous ? makeTestConfig({ github: {} }) : config)
+  const resolve = configuredProvider(selected, undefined, undefined, options.appTokens)
   let resolved: ReturnType<typeof resolve> | undefined
   function provider(id: string) {
     resolved = resolve(id)

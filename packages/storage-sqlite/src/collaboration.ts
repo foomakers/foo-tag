@@ -5,6 +5,7 @@ import {
   type AnswerOutcome,
   type ChannelSeed,
   type Click,
+  type ClosedRepositoryNotice,
   type CollaborationReads,
   type CollaborationStore,
   type ConsoleIdentityStore,
@@ -29,6 +30,7 @@ import {
   type QuestionStore,
   type RaiseQuestion,
   type Readable,
+  type UncertainRepositoryNotice,
   type RegisterResult,
   type RemoveOutcome,
   type ThreadKey,
@@ -62,14 +64,17 @@ type Row = {
   event_ts: string
   message_ts: string | null
   attachment_notice_pending: number
+  addressed: number | null
   passive: number
 }
 
 const COLS =
-  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, passive'
+  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, addressed, passive'
 
 const DELIVERED = "revoked_at IS NULL AND state IN ('consumed', 'completed')"
 const SEND_TS = 'CAST(event_ts AS REAL)'
+const UNCERTAIN_NOTICE = `repository_notice IS NOT NULL AND repository_notice_claimed = 1
+         AND repository_notice_confirmed = 0 AND repository_notice_closed_at IS NULL`
 
 const toCandidate = (r: Row): InputCandidate => ({
   teamId: r.team_id,
@@ -80,6 +85,7 @@ const toCandidate = (r: Row): InputCandidate => ({
   ...(r.author_id === null ? {} : { authorId: r.author_id }),
   ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
   ...(r.message_ts === null ? {} : { messageTs: r.message_ts }),
+  ...(r.addressed === null ? {} : { addressed: r.addressed === 1 }),
   ...(r.attachment_notice_pending && { attachmentNoticePending: true }),
   ...(r.passive && { passive: true }),
 })
@@ -97,6 +103,7 @@ export class SqliteInputStore implements InputStore {
       'author_id TEXT',
       "event_ts TEXT NOT NULL DEFAULT ''",
       'message_ts TEXT',
+      'addressed INTEGER',
       'attachment_notice_pending INTEGER NOT NULL DEFAULT 0',
       'passive INTEGER NOT NULL DEFAULT 0',
       "state TEXT NOT NULL DEFAULT 'pending'",
@@ -104,6 +111,14 @@ export class SqliteInputStore implements InputStore {
       'edited_ts TEXT',
       'consumed_at TEXT',
       'revoked_at TEXT',
+      'repository_notice TEXT',
+      'repository_notice_claimed INTEGER NOT NULL DEFAULT 0',
+      'repository_notice_claim_id TEXT',
+      'repository_notice_claimed_at TEXT',
+      'repository_notice_confirmed INTEGER NOT NULL DEFAULT 0',
+      'repository_notice_closed_by TEXT',
+      'repository_notice_closed_at TEXT',
+      'repository_notice_declaration TEXT',
     ]) {
       const name = ddl.split(' ')[0]
       if (!cols.some(c => c.name === name)) {
@@ -211,6 +226,92 @@ export class SqliteInputStore implements InputStore {
     )
   }
 
+  async rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean> {
+    const now = new Date().toISOString()
+    return this.db.transaction(() => {
+      const row = this.db
+        .prepare<[string, string, string, string, string, string], { id: number }>(
+          `UPDATE inputs SET state = 'completed', processed = 1, consumed_at = ?,
+       revoked_at = ?, repository_notice = ?
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND state IN ('pending', 'leased')
+       AND revoked_at IS NULL AND consumed_at IS NULL RETURNING id`,
+        )
+        .get(now, now, text, input.teamId, input.channelId, input.eventId)
+      if (!row) return false
+      this.db.prepare('DELETE FROM pending_inputs WHERE input_id = ?').run(row.id)
+      return true
+    })()
+  }
+
+  async claimRepositoryNotice(
+    input: InputKey,
+    claimId: string,
+  ): Promise<string | false | undefined> {
+    const key = [input.teamId, input.channelId, input.eventId] as const
+    const notice = this.db
+      .prepare<[string, string, string, string, string, string], { repository_notice: string }>(
+        `UPDATE inputs SET repository_notice_claimed = 1, repository_notice_claim_id = ?,
+         repository_notice_claimed_at = ?
+       WHERE team_id = ? AND channel_id = ? AND event_id = ?
+       AND repository_notice IS NOT NULL AND repository_notice_confirmed = 0
+       AND repository_notice_closed_at IS NULL
+       AND (repository_notice_claimed = 0 OR repository_notice_claim_id = ?)
+       RETURNING repository_notice`,
+      )
+      .get(claimId, new Date().toISOString(), ...key, claimId)
+    if (notice) return notice.repository_notice
+    const exists = this.db
+      .prepare(
+        `SELECT 1 FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?
+       AND repository_notice IS NOT NULL`,
+      )
+      .get(...key)
+    return exists ? false : undefined
+  }
+
+  async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE inputs SET repository_notice_claimed = 0, repository_notice_claim_id = NULL,
+         repository_notice_claimed_at = NULL
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?
+       AND repository_notice_closed_at IS NULL`,
+      )
+      .run(input.teamId, input.channelId, input.eventId, claimId)
+  }
+
+  async confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE inputs SET repository_notice_confirmed = 1
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?`,
+      )
+      .run(input.teamId, input.channelId, input.eventId, claimId)
+  }
+
+  async closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    by: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]> {
+    return this.db
+      .prepare<string[], ClosedRepositoryNotice>(
+        `UPDATE inputs SET repository_notice_closed_by = ?, repository_notice_closed_at = ?,
+         repository_notice_declaration = ?
+       WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND ${UNCERTAIN_NOTICE}
+       RETURNING team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs,
+         event_id AS eventId, repository_notice_closed_by AS closedBy,
+         repository_notice_closed_at AS closedAt, repository_notice_declaration AS declaration`,
+      )
+      .all(
+        by.operatorId,
+        new Date().toISOString(),
+        by.declaration,
+        thread.teamId,
+        thread.channelId,
+        thread.threadTs,
+      )
+  }
+
   async markProcessed(input: InputKey): Promise<void> {
     this.db
       .prepare(
@@ -306,7 +407,7 @@ export class SqliteInputStore implements InputStore {
     const result = this.db
       .prepare(
         `INSERT OR IGNORE INTO inputs (${COLS}, state, processed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.teamId,
@@ -318,6 +419,7 @@ export class SqliteInputStore implements InputStore {
         input.eventTs ?? '',
         input.messageTs ?? input.eventTs ?? null,
         Number(input.attachmentNoticePending ?? false),
+        input.addressed === undefined ? null : Number(input.addressed),
         Number(passive),
         passive ? 'completed' : 'pending',
         Number(passive),
@@ -1047,10 +1149,29 @@ function readQueueDepth(db: Db): Readable<number> {
   })
 }
 
+/** Claimed, unconfirmed, unclosed repository notices, oldest first. Read-only. */
+function readUncertainNotices(db: Db): Readable<UncertainRepositoryNotice[]> {
+  return readIfPresent(
+    db,
+    'inputs',
+    ['repository_notice_claimed_at', 'repository_notice_confirmed', 'repository_notice_closed_at'],
+    () =>
+      db
+        .prepare(
+          `SELECT team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs,
+           event_id AS eventId, repository_notice_claimed_at AS claimedAt
+         FROM inputs WHERE ${UNCERTAIN_NOTICE}
+         ORDER BY repository_notice_claimed_at, event_id`,
+        )
+        .all() as UncertainRepositoryNotice[],
+  )
+}
+
 /** Read-only collaboration reads; never migrates (safe on a read-only handle). */
 export function collaborationReads(db: Db): CollaborationReads {
   return {
     queueDepth: async () => readQueueDepth(db),
+    uncertainRepositoryNotices: async () => readUncertainNotices(db),
     collaborativeRefinements: async () => readCollaborativeRefinements(db),
   }
 }

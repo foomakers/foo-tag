@@ -40,10 +40,10 @@ export async function init(deps: Deps): Promise<CommandResult> {
   const [slack, connectors, storage] = await reachability(config, deps)
   return runChecks([
     check,
-    slack!,
+    slack,
     bindingCheck(config),
-    connectors!,
-    storage!,
+    ...connectors,
+    storage,
     sandboxCheck(deps.env),
   ])
 }

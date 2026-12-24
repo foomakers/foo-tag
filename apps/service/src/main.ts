@@ -33,6 +33,8 @@ function createClients(
       ...ports.slack,
       logger,
       process,
+      processDuplicate: message =>
+        process({ ...message, repositoryNoticeOnly: true }, async () => {}),
       ...hooks,
     })
   const telegram =

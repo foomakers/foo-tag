@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 2b028feddc72
+sourceRevision: 476cd0bafb7f
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -55,9 +55,13 @@ Slack es un adaptador de canal y arranca cuando sus claves están definidas. `SL
 
 | Clave | Obligatoria | Significado |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | no (obligatorio para `agent init`/`doctor` si hay repositorios vinculados y para repositorios privados) | Acceso de lectura a los repositorios vinculados: lectura del backlog, checkout de skills, comprobaciones de conectores. |
-| `GITHUB_ISSUES_WRITE_TOKEN` | no | Token limitado al repositorio para escribir refinamientos en GitHub Issues. Sin definir: no hay escrituras en GitHub. Se queda en el host. |
-| `GITHUB_CREATOR_LOGIN` | no | Login que crea las incidencias; acota la búsqueda usada para reconciliar una escritura de incidencia incierta. |
+| `GITHUB_APP_ID` | modo App | ID numérico de la App. Configura las dos variables de la App en el entorno del servicio. |
+| `GITHUB_APP_PRIVATE_KEY` | modo App | Clave privada PEM. Se admiten saltos de línea escritos como `\n`. |
+| `GITHUB_TOKEN` | modo anterior | Token de lectura para los repositorios vinculados. En el modo anterior es obligatorio para repositorios privados y para `agent init` y `agent doctor` si hay repositorios vinculados. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | modo anterior, opcional | Token separado por repositorio para actualizar incidencias de GitHub. |
+| `GITHUB_CREATOR_LOGIN` | no | Autor preferido al reconciliar incidencias. Si no se encuentra el marcador, se comprueban todos los autores, incluso después de migrar a la App o revertir la migración. |
+
+Configura las dos variables de la App juntas. En el modo App, el servicio ignora los tres tokens anteriores de GitHub y renueva cada permiso al usarlo cuando le quedan cinco minutos o menos. Para revertir, elimina ambas variables de la App, restaura los tokens anteriores y reinicia.
 
 ## Linear y gestor de incidencias
 
@@ -110,7 +114,7 @@ Si una de las cuatro claves obligatorias falta o no es válida, la consola recha
 | `DYNAMODB_TABLE` | con `STORAGE=dynamodb` | Tabla única con claves de tipo cadena `pk` y `sk`, creada fuera del servicio. Si falta, el servicio se niega a arrancar e indica la tabla. |
 | `DYNAMODB_ENDPOINT` | no | Endpoint alternativo, para DynamoDB Local en desarrollo y CI. La región y las credenciales vienen de la cadena estándar del SDK de AWS (`AWS_REGION`). |
 
-`DB_PATH`, Litestream y las claves siguientes se aplican a SQLite. En el stack serverless, `STORAGE` y la tabla los fija la plantilla CDK y el resto de claves vienen de un único parámetro SSM, consulta [Infraestructura](/docs/operations/infrastructure). Dos claves importan aquí: `GITHUB_TOKEN` (solo lectura; las skills se leen con la API contents de GitHub) y `MAX_RUN_MINUTES` (tope de una ejecución managed-agents entre invocaciones, por defecto 60, contexto CDK `maxRunMinutes`).
+`DB_PATH`, Litestream y las claves siguientes se aplican a SQLite. CDK configura `STORAGE` y la tabla en el entorno sin servidor. Guarda `GITHUB_APP_ID` y `GITHUB_APP_PRIVATE_KEY` en el parámetro SSM del servicio para la API Contents de GitHub. `MAX_RUN_MINUTES` limita una ejecución de Managed Agents entre invocaciones y vale 60 por defecto. El token de arranque `clone-token` sigue clonando el repositorio del servicio. [Infraestructura](/docs/operations/infrastructure)
 
 ## Almacenamiento, S3 y Litestream
 
@@ -152,7 +156,7 @@ Solo se valida para los canales cuyo proveedor efectivo es `docker-pi`. Guía: [
 | --- | --- | --- |
 | `ANTHROPIC_AGENT_ID` | sí | ID del agente de Managed Agents. Vacío: falla la apertura de sesión. |
 | `ANTHROPIC_ENVIRONMENT_ID` | sí | ID del entorno de Managed Agents. |
-| `ANTHROPIC_GITHUB_READ_TOKEN` | repositorios privados | Token de lectura limitado al repositorio que se entrega a la sesión para montar el repositorio. Se ignora si es igual a cualquier otro secreto del servicio. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | repositorios privados en el modo anterior | Token de montaje limitado al repositorio. El servicio lo ignora en el modo App o si coincide con otro secreto. |
 | `CREDENTIAL_PROXY_SOCKET` | solo `pnpm deploy` | Ruta del socket cuya existencia comprueba la verificación previa del despliegue. El servicio en sí no la lee. |
 
 Guía: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).

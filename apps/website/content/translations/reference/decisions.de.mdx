@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter FooTag.'
-sourceRevision: 2c6b993863e3
+sourceRevision: 14e1166b7fbd
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                  |
@@ -19,6 +19,7 @@ sourceRevision: 2c6b993863e3
 | ADR-011 | **Serverless-Transport**: Lambda-Function-URL-Ingress, SQS FIFO (Gruppe = Konversation, DLQ), Worker-Lambda auf DynamoDB; Secrets in einem SSM-Parameter. |
 | ADR-012 | **docker-pi-Runner**: eine On-Demand-EC2-Instanz (im Leerlauf gestoppt), gespeist von einer SQS-Queue; der Worker reiht nur ein und startet sie. |
 | ADR-013 | **Läufe über mehrere Aufrufe**: ein langer Managed-Agents-Lauf speichert einen Checkpoint in DynamoDB und läuft über die Queue weiter, begrenzt durch `maxRunMinutes`; Custom Tools statt Tunnel auf Lambda. |
+| ADR-014 | **GitHub App-Installationsberechtigungen** gelten für ein Repository und einen Zweck. Der Dienst erneuert Berechtigungen für Lesezugriffe, Issue-Änderungen und reine Inhalts-Mounts getrennt. |
 | ADR-014 | **Webkonsole und Identität**: statische Website und API-Lambda auf einem CloudFront-Origin; Google-Anmeldung mit PKCE, Firmendomain serverseitig geprüft; widerrufbare 8-Stunden-Sitzungen, als Hash gespeichert. |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.

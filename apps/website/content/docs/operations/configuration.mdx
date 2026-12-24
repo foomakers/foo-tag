@@ -54,9 +54,13 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | no (required by `agent init`/`doctor` when repos are bound, and for private repos) | Read access to the bound repositories: backlog reads, skill checkout, connector checks. |
-| `GITHUB_ISSUES_WRITE_TOKEN` | no | Repository-scoped token to write refinements to GitHub Issues. Unset: no GitHub writes. Stays on the host. |
-| `GITHUB_CREATOR_LOGIN` | no | Login that creates issues; narrows the lookup used to reconcile an uncertain issue write. |
+| `GITHUB_APP_ID` | App mode | Numeric App ID. Set both App variables in the service environment. |
+| `GITHUB_APP_PRIVATE_KEY` | App mode | App private key as PEM. Literal `\n` line breaks are supported. |
+| `GITHUB_TOKEN` | legacy mode | Read token for bound repositories, required in legacy mode for private repositories, and by `agent init` and `agent doctor` when repositories are bound. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | legacy mode, optional | Separate repository-scoped token for GitHub issue updates. |
+| `GITHUB_CREATOR_LOGIN` | no | Preferred author for issue reconciliation. If no marker matches, the lookup checks all authors, including across App migration or rollback. |
+
+Set both App fields or unset both. App mode ignores the three legacy GitHub tokens and refreshes each repository grant on use when five minutes or less remain. For rollback, unset both App fields, restore the legacy tokens and restart.
 
 ## Linear and tracker
 
@@ -109,7 +113,7 @@ If one of the four required keys is missing or invalid, the console refuses sign
 | `DYNAMODB_TABLE` | with `STORAGE=dynamodb` | Single table with string keys `pk` and `sk`, created outside the service. The service refuses to start, naming the table, if it is missing. |
 | `DYNAMODB_ENDPOINT` | no | Alternative endpoint, for DynamoDB Local in dev and CI. Region and credentials come from the standard AWS SDK chain (`AWS_REGION`). |
 
-`DB_PATH`, Litestream and the keys below apply to SQLite. On the serverless stack `STORAGE` and the table are set by the CDK template and the remaining keys come from one SSM parameter, see [Infrastructure](/docs/operations/infrastructure). Two keys matter there: `GITHUB_TOKEN` (read-only; skills are read through the GitHub contents API) and `MAX_RUN_MINUTES` (cap on one managed-agents run across invocations, default 60, CDK context `maxRunMinutes`).
+`DB_PATH`, Litestream and the keys below apply to SQLite. On the serverless stack `STORAGE` and the table are set by CDK. Put `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` in the service SSM env parameter for access to the GitHub Contents API. `MAX_RUN_MINUTES` caps one Managed Agents run across invocations and defaults to 60. The separate runner bootstrap `clone-token` still clones the service repository. [Infrastructure](/docs/operations/infrastructure)
 
 ## Storage, S3 and Litestream
 
@@ -151,7 +155,7 @@ Only validated for channels whose effective provider is `docker-pi`. Guide: [San
 | --- | --- | --- |
 | `ANTHROPIC_AGENT_ID` | yes | ID of the Managed Agents agent. Empty: opening a session fails. |
 | `ANTHROPIC_ENVIRONMENT_ID` | yes | ID of the Managed Agents environment. |
-| `ANTHROPIC_GITHUB_READ_TOKEN` | private repos | Repository-scoped read token handed to the session to mount the repository. Ignored if equal to any other service secret. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | private repos in legacy mode | Repository-scoped mount token. The service ignores it in App mode or when it matches another service secret. |
 | `CREDENTIAL_PROXY_SOCKET` | `pnpm deploy` only | Socket path whose existence the deploy preflight checks. The service itself does not read it. |
 
 Guide: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).

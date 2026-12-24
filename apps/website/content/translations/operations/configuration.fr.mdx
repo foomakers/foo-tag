@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 2b028feddc72
+sourceRevision: 476cd0bafb7f
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -55,9 +55,13 @@ Slack est un adaptateur de canal et démarre dès que ses clés sont définies. 
 
 | Clé | Requise | Signification |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | non (requis par `agent init`/`doctor` si des dépôts sont liés et pour les dépôts privés) | Accès en lecture aux dépôts liés : lecture du backlog, checkout des skills, contrôles des connecteurs. |
-| `GITHUB_ISSUES_WRITE_TOKEN` | non | Token limité au dépôt pour écrire les affinages dans GitHub Issues. Non défini : aucune écriture GitHub. Reste sur l’hôte. |
-| `GITHUB_CREATOR_LOGIN` | non | Login qui crée les issues ; restreint la recherche utilisée pour réconcilier une écriture d’issue incertaine. |
+| `GITHUB_APP_ID` | mode App | Identifiant numérique de l’App. Renseignez les deux variables App dans l’environnement du service. |
+| `GITHUB_APP_PRIVATE_KEY` | mode App | Clé privée PEM. Les sauts de ligne écrits `\n` sont acceptés. |
+| `GITHUB_TOKEN` | mode historique | Token de lecture pour les dépôts liés. En mode historique, requis pour les dépôts privés et par `agent init` et `agent doctor` si des dépôts sont liés. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | mode historique, facultatif | Token distinct et limité au dépôt pour modifier les issues GitHub. |
+| `GITHUB_CREATOR_LOGIN` | non | Auteur privilégié pour le rapprochement des issues. Si le marqueur est introuvable, la recherche vérifie tous les auteurs, y compris après la migration vers l’App ou son annulation. |
+
+Renseignez les deux variables App ensemble. En mode App, le service ignore les trois anciens tokens GitHub et renouvelle chaque autorisation à l’usage lorsqu’il reste cinq minutes ou moins. Pour revenir en arrière, retirez les deux variables App, rétablissez les anciens tokens et redémarrez.
 
 ## Linear et gestionnaire de tickets
 
@@ -110,7 +114,7 @@ Si l’une des quatre clés obligatoires manque ou n’est pas valide, la consol
 | `DYNAMODB_TABLE` | avec `STORAGE=dynamodb` | Table unique avec des clés de type chaîne `pk` et `sk`, créée hors du service. Si elle manque, le service refuse de démarrer en nommant la table. |
 | `DYNAMODB_ENDPOINT` | non | Endpoint alternatif, pour DynamoDB Local en dev et CI. La région et les identifiants viennent de la chaîne standard du SDK AWS (`AWS_REGION`). |
 
-`DB_PATH`, Litestream et les clés suivantes valent pour SQLite. Dans la pile serverless, `STORAGE` et la table sont fixés par le modèle CDK et les autres clés viennent d’un unique paramètre SSM, voir [Infrastructure](/docs/operations/infrastructure). Deux clés comptent ici : `GITHUB_TOKEN` (lecture seule ; les skills sont lues via l’API contents de GitHub) et `MAX_RUN_MINUTES` (plafond d’une exécution managed-agents entre invocations, 60 par défaut, contexte CDK `maxRunMinutes`).
+`DB_PATH`, Litestream et les clés suivantes concernent SQLite. CDK définit `STORAGE` et la table sur la pile sans serveur. Placez `GITHUB_APP_ID` et `GITHUB_APP_PRIVATE_KEY` dans le paramètre SSM du service pour accéder à l’API Contents de GitHub. `MAX_RUN_MINUTES` limite une exécution Managed Agents entre invocations et vaut 60 par défaut. Le token d’amorçage `clone-token` continue de cloner le dépôt du service. [Infrastructure](/docs/operations/infrastructure)
 
 ## Stockage, S3 et Litestream
 
@@ -152,7 +156,7 @@ Validées uniquement pour les canaux dont le fournisseur effectif est `docker-pi
 | --- | --- | --- |
 | `ANTHROPIC_AGENT_ID` | oui | ID de l’agent Managed Agents. Vide : l’ouverture d’une session échoue. |
 | `ANTHROPIC_ENVIRONMENT_ID` | oui | ID de l’environnement Managed Agents. |
-| `ANTHROPIC_GITHUB_READ_TOKEN` | dépôts privés | Token de lecture limité au dépôt, remis à la session pour monter le dépôt. Ignoré s’il est égal à un autre secret du service. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | dépôts privés en mode historique | Token de montage limité au dépôt. Le service l’ignore en mode App ou s’il correspond à un autre secret. |
 | `CREDENTIAL_PROXY_SOCKET` | `pnpm deploy` uniquement | Chemin du socket dont le preflight du déploiement vérifie l’existence. Le service lui-même ne le lit pas. |
 
 Guide : [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).

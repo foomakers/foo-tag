@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import type { InstallationTokenProvider } from '@learnn/connectors'
 import { buildCreateArgs, type DockerPiProviderDeps } from '@learnn/execution'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
@@ -55,11 +56,12 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-async function start() {
+async function start(app = config, githubTokens?: InstallationTokenProvider) {
   const db = openTestDb()
   try {
     const result = await startCommands({
-      config,
+      config: app,
+      ...(githubTokens && { githubTokens }),
       ports: sqlitePorts(db),
       dataDir: dirname(db.name),
       publisher: new RecordingPublisher(),
@@ -135,4 +137,65 @@ it('builds a Docker spec with one credential and one leased model socket', async
     server.close()
     await once(server, 'close')
   }
+})
+
+const app = makeTestConfig({ github: { app: { id: '123', privateKey: 'fixture' } } })
+
+it('uses a current App read grant for the skill snapshot and every host checkout', async () => {
+  const { repo } = boundChannel(app)
+  const calls: Parameters<InstallationTokenProvider['token']>[] = []
+  const socket = join(dir, 'app-proxy.sock')
+  const server = createServer().listen(socket)
+  try {
+    await once(server, 'listening')
+    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', socket)
+    await expect(
+      start(app, {
+        token: async (...args) => {
+          calls.push(args)
+          return { ok: true, value: 'app-' + calls.length }
+        },
+      }),
+    ).resolves.toBe(true)
+    const workspace = dockerDeps.at(-1)!.prepareWorkspace
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim()
+    for (const index of [1, 2]) {
+      const checkout = await workspace(repo, sha)
+      try {
+        expect(
+          execFileSync('git', ['config', '--get', 'remote.origin.url'], {
+            cwd: checkout,
+            encoding: 'utf8',
+          }).trim(),
+        ).toBe(`https://github.com/${repo}.git`)
+      } finally {
+        await rm(checkout, { recursive: true, force: true })
+      }
+      expect(calls).toHaveLength(index + 1)
+    }
+    const [owner, name] = repo.split('/')
+    expect(calls).toEqual(Array.from({ length: 3 }, () => [{ owner, name }, 'read']))
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
+})
+
+it('keeps App clone URLs out of failures when Git reports the authenticated URL', async () => {
+  const { channelId, repo } = boundChannel(app)
+  vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channelId]: 'managed-agents' }))
+  const authenticated = `https://x-access-token:app-sensitive@github.com/${repo}.git`
+  vi.stubEnv('GIT_CONFIG_KEY_0', `url.${pathToFileURL(join(dir, 'missing')).href}.insteadOf`)
+  vi.stubEnv('GIT_CONFIG_VALUE_0', `https://github.com/${repo}.git`)
+  let requests = 0
+  const failure: unknown = await start(app, {
+    token: async () => {
+      requests++
+      return { ok: true, value: 'app-sensitive' }
+    },
+  }).catch((error: unknown) => error)
+  expect(failure).toBeInstanceOf(Error)
+  expect(String(failure)).not.toContain(authenticated)
+  expect(JSON.stringify(failure)).not.toContain(authenticated)
+  expect(requests).toBe(1)
 })

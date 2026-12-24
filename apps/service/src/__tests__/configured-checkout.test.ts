@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { expect, it } from 'vitest'
+import type { InstallationTokenProvider } from '@learnn/connectors'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import {
   type Options,
@@ -163,6 +164,32 @@ it('head-authorization keeps a configured grant exclusive to the mount after ano
   const sha = '3'.repeat(40)
   const run = await checkout(sha, readGrant, readGrant, { anonymous: true })
   checkRequests(run, sha, readGrant, { anonymous: true })
+  published(run)
+})
+
+it('pins HEAD with an App read grant and sends only the mount grant to Anthropic', async () => {
+  const sha = '4'.repeat(40)
+  const requests: Parameters<InstallationTokenProvider['token']>[] = []
+  const run = await checkout(sha, 'legacy', 'scoped-mount', {
+    appTokens: {
+      token: async (repo, use) => {
+        requests.push([repo, use])
+        return { ok: true, value: 'scoped-' + use }
+      },
+    },
+  })
+
+  const [owner, name] = boundChannel(config).repo.split('/')
+  expect(requests).toEqual([
+    [{ owner, name }, 'read'],
+    [{ owner, name }, 'mount'],
+  ])
+  expect(run.calls[0]?.headers.get('authorization')).toBe('Bearer scoped-read')
+  expect(run.calls[1]?.body).toMatchObject({
+    resources: [{ url, checkout: { sha }, authorization_token: 'scoped-mount' }],
+  })
+  expect(JSON.stringify(run.calls.slice(1).map(call => call.body))).not.toContain('scoped-read')
+  run.checkWire()
   published(run)
 })
 

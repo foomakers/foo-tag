@@ -16,6 +16,14 @@ describe('parseLifecycleCommand', () => {
     expect(parseLifecycleCommand('close')).toEqual({ kind: 'close' })
     expect(parseLifecycleCommand(' Reopen ')).toEqual({ kind: 'reopen' })
   })
+  it('parses close refusal with the operator declaration, empty when missing', () => {
+    expect(parseLifecycleCommand('close refusal: seen in thread: yes')).toEqual({
+      kind: 'close-refusal',
+      declaration: 'seen in thread: yes',
+    })
+    for (const t of ['close refusal', ' Close Refusal : '])
+      expect(parseLifecycleCommand(t)).toEqual({ kind: 'close-refusal', declaration: '' })
+  })
   it('returns null for malformed or other text', () => {
     for (const t of ['redo', 'redo this', 'close it', 'reopen please', 'closed', 'run x: y', ''])
       expect(parseLifecycleCommand(t)).toBeNull()

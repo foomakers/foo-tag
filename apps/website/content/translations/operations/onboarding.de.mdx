@@ -1,7 +1,7 @@
 ---
 title: 'Ein Repository anbinden'
 description: 'Einen Kanal mit minimalen Rechten an ein Repository binden und dann prüfen.'
-sourceRevision: 3d684cef8e60
+sourceRevision: 41051f86c2b5
 ---
 
 Die Anbindung ist Konfiguration: Nichts im Code nennt ein Repository oder einen Kanal. Erste Installation? Mach zuerst [Setup von Grund auf](/docs/getting-started/setup). Schlüssel: [Konfigurationsreferenz](/docs/operations/configuration).
@@ -46,10 +46,9 @@ Ohne diese Festlegung fragt der Agent im Thread nach, statt zu raten.
 
 ## 3. Die GitHub App mit minimalen Rechten installieren
 
-- Repository-Inhalte: nur lesend.
-- Issues: nur lesend.
-- Keine weiteren Berechtigungen; nur ausgewählte Repositorys.
-- Die Zugangsdaten bleiben in der `.env`, nie in der Sandbox.
+Registriere in den Entwicklereinstellungen der Organisation eine private GitHub App und deaktiviere Webhooks. Setze **Contents** auf **Read-only** und **Issues** auf **Read and write**. GitHub fügt Lesezugriff auf Metadaten hinzu. Installiere die App mit **Only select repositories** auf den angebundenen Repositorys.
+
+Erzeuge einen privaten Schlüssel und setze `GITHUB_APP_ID` und `GITHUB_APP_PRIVATE_KEY` in der `.env` des Dienstes oder im SSM-Parameter seiner Umgebung. [GitHub-Konfiguration](/docs/operations/configuration#github)
 
 ## 4. Prüfen
 
@@ -59,3 +58,5 @@ agent doctor   # config, database, migrations, binding, slack, connectors, stora
 ```
 
 Beide enden mit Exit 0, wenn jede Zeile OK ist, und nennen sonst die fehlerhafte Stelle. Beide sind idempotent.
+
+Prüfe den App-Status für jedes angebundene Repository. Lies auf einem Test-Repository Code und ein Issue, prüfe den schreibgeschützten Mount mit einem Managed-Agents-Job und bestätige eine Änderung am Test-Issue. Erwähne den Bot in einem Kanal mit einem Repository außerhalb der Installation. Er soll den Grund und den Installationslink im Thread melden, ohne einen Job zu starten. Entferne für den Rollback-Test beide App-Variablen, stelle die bisherigen Tokens wieder her, starte den Dienst neu und führe `agent doctor` erneut aus.

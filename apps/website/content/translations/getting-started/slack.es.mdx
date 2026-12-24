@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: f7e38d17e6da
+sourceRevision: 4744070bb338
 ---
 
 ## Mención y después hilo
@@ -14,6 +14,8 @@ Menciona al bot en un canal configurado. Confirma la recepción en segundos y lu
 En un canal vinculado a un repositorio, una mención autorizada en el mensaje inicial o en una respuesta inicia o renueva el seguimiento de **24 horas** por defecto. Durante ese período, el bot evalúa las respuestas normales de las personas autorizadas del canal con hasta diez mensajes anteriores aptos, en orden de envío. Publica una vez en el hilo si puede aportar una respuesta, corrección o sugerencia útil. Los agradecimientos, las charlas y los errores de evaluación quedan sin mensaje, reacción ni aviso de progreso. El bot omite las notas que empiezan por `//`. Al terminar el plazo, ignora las respuestas normales hasta la próxima mención autorizada.
 
 Los comandos y los mensajes destinados a un job activo se procesan como siempre. Las evaluaciones pasivas usan el presupuesto compartido del hilo, incluso cuando la llamada al modelo decide guardar silencio. No usan herramientas ni sandbox.
+
+Si hay una GitHub App configurada, una mención autorizada puede iniciar el seguimiento aunque la app carezca de acceso al repositorio. El bot explica en el hilo por qué falta el acceso y no inicia ningún job. Si GitHub no está disponible, lo indica y pide al miembro que reenvíe la solicitud; nada se pone en cola ni se reanuda. Las respuestas pasivas usan mensajes aptos del hilo y excluyen la solicitud rechazada.
 
 En esta simulación, el agradecimiento de Bea queda sin respuesta y FooTag corrige una sola vez el puerto HTTPS. La mención de las 10:05 mantiene activo el seguimiento hasta las 10:05 del día siguiente.
 

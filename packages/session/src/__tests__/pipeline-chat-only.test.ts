@@ -107,6 +107,35 @@ function setup(
 }
 
 describe('chat-only channel pipeline', () => {
+  it('R179-11 still closes an uncertain refusal after its channel lost the repository', async () => {
+    const { deps, inputs, publisher, say } = setup()
+    deps.allowlist = { isAllowed: () => true, isAdmin: () => true }
+    const refused = makeChannelMessage({
+      text: 'refine #1',
+      channelId,
+      threadTs,
+      eventId: 'refused',
+    })
+    await inputs.register({
+      channelId,
+      threadTs,
+      teamId: refused.teamId,
+      eventId: refused.eventId,
+      text: refused.text,
+      authorId: refused.userId,
+      eventTs: refused.ts,
+      messageTs: refused.ts,
+    })
+    await inputs.rejectWithRepositoryNotice(refused, 'Install the App')
+    await inputs.claimRepositoryNotice(refused, 'lost-claim')
+
+    await say('close refusal: told the requester')
+
+    expect(publisher.replies.map(r => r.text)).toEqual([
+      expect.stringMatching(/closed 1 .*not resent/i),
+    ])
+  })
+
   it('answers in thread and gives a queued follow-up its conversation context', async () => {
     const answering = Promise.withResolvers<void>()
     const release = Promise.withResolvers<string>()

@@ -1,7 +1,7 @@
 ---
 title: 'Lier un dépôt'
 description: 'Liez un canal à un dépôt avec le moindre privilège, puis vérifiez.'
-sourceRevision: 3d684cef8e60
+sourceRevision: 41051f86c2b5
 ---
 
 La liaison est de la configuration : rien dans le code ne nomme un dépôt ou un canal. Première installation ? Faites d’abord [Installation de zéro](/docs/getting-started/setup). Clés : [référence de configuration](/docs/operations/configuration).
@@ -46,10 +46,9 @@ Sans cela, l’agent pose la question dans le fil au lieu de deviner.
 
 ## 3. Installer la GitHub App avec le moindre privilège
 
-- Contenu du dépôt : lecture seule.
-- Issues : lecture seule.
-- Aucune autre permission ; dépôts sélectionnés uniquement.
-- Les identifiants restent dans `.env`, jamais dans le sandbox.
+Dans les paramètres développeur de l’organisation, enregistrez une GitHub App privée et désactivez les webhooks. Réglez **Contents** sur **Read-only** et **Issues** sur **Read and write**. GitHub ajoute la lecture des métadonnées. Installez l’App avec **Only select repositories** et choisissez les dépôts liés.
+
+Générez une clé privée et placez `GITHUB_APP_ID` et `GITHUB_APP_PRIVATE_KEY` dans le `.env` du service ou son paramètre SSM. [Configuration GitHub](/docs/operations/configuration#github)
 
 ## 4. Vérifier
 
@@ -59,3 +58,5 @@ agent doctor   # config, database, migrations, binding, slack, connectors, stora
 ```
 
 Les deux se terminent avec le code 0 quand toutes les lignes sont OK, et nomment sinon la surface en échec. Les deux sont idempotentes.
+
+Vérifiez l’état de l’App pour chaque dépôt lié. Sur un dépôt de test, lisez du code et une issue, vérifiez le montage en lecture seule avec Managed Agents et confirmez une mise à jour de l’issue. Mentionnez le bot dans un canal associé à un dépôt hors de l’installation. Il doit donner la cause et le lien d’installation sans démarrer de tâche. Pour vérifier le retour en arrière, retirez les deux variables App, rétablissez les anciens tokens, redémarrez puis relancez `agent doctor`.
