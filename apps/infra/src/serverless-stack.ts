@@ -250,6 +250,20 @@ function createConsole(
   createConsoleSite(scope, api.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE }))
 }
 
+/** The ingress is public: of the keys, it reads only the one secret it verifies with. */
+function createIngressFunction(stack: Stack, environment: Record<string, string>) {
+  const ingress = createFunction(stack, 'Ingress', {
+    entry: handlerEntry('ingress'),
+    memorySize: 512,
+    timeout: Duration.seconds(10),
+    reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
+    environment: { ...environment, KEYS_PATH },
+  })
+  const secret = parameterArn(stack, `${KEYS_PATH}/slack/signing-secret`)
+  grantKeys(ingress, 'ssm:GetParameter', secret)
+  return ingress
+}
+
 export class ServerlessStack extends Stack {
   constructor(scope: Construct, id: string, props: StackProps = {}) {
     super(scope, id, props)
@@ -259,13 +273,7 @@ export class ServerlessStack extends Stack {
     const keys = parameterArn(this, `${KEYS_PATH}/*`)
     const environment = { DYNAMODB_TABLE: table.tableName, ENV_PARAMETER }
 
-    const ingress = createFunction(this, 'Ingress', {
-      entry: handlerEntry('ingress'),
-      memorySize: 512,
-      timeout: Duration.seconds(10),
-      reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
-      environment: { ...environment, QUEUE_URL: queue.queueUrl },
-    })
+    const ingress = createIngressFunction(this, { ...environment, QUEUE_URL: queue.queueUrl })
     const runner = createRunner(this, {
       scope: this,
       config: readRunnerConfig(this.node),
@@ -273,6 +281,8 @@ export class ServerlessStack extends Stack {
       tableActions: WORKER_TABLE_ACTIONS,
       envParameterArn: parameter,
       envParameter: ENV_PARAMETER,
+      keysPath: KEYS_PATH,
+      botTokenArn: parameterArn(this, `${KEYS_PATH}/slack/bot-token`),
     })
     const worker = createFunction(this, 'Worker', {
       entry: handlerEntry('worker'),

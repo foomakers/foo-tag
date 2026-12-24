@@ -26,16 +26,24 @@ export function dashboardReader(
   logger: Logger,
 ): (accountId: string) => Promise<Dashboard> {
   const access = currentProviders(ports.config, config)
+  const environment = clientProbes(config, fetch)
+  /** The console cannot read a saved token: a Slack it connected is listed, never probed. */
+  const probesInForce = async () =>
+    (await ports.config.getWorkspace('slack'))?.access
+      ? [
+          { client: 'Slack' as const, check: async () => true },
+          ...clientProbes({ telegram: config.telegram }, fetch),
+        ]
+      : environment
   const deps = {
     ports,
     channels: config.channels,
     sandboxOf: sandboxNames(env),
-    probes: clientProbes(config, fetch),
     now: Date.now,
     logger,
   }
   return async accountId => {
-    const { isOn } = await access()
-    return readDashboard({ ...deps, providers: providerIds.filter(isOn) }, accountId)
+    const [{ isOn }, probes] = await Promise.all([access(), probesInForce()])
+    return readDashboard({ ...deps, probes, providers: providerIds.filter(isOn) }, accountId)
   }
 }

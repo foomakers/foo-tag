@@ -31,7 +31,7 @@ import {
   type ConversationPublisher,
   type StoragePorts,
 } from '@learnn/shared'
-import { managedAgentsSdk } from './sandbox.js'
+import { managedAgentsSdk, sandboxAnthropic } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 import { cloneUrlFor, githubTokensFor } from './github-access.js'
 
@@ -54,6 +54,7 @@ function dockerFactory(
   },
 ) {
   const { resolveMount, workspace } = mount
+  const { model, apiKey } = sandboxAnthropic(config)
   return createDockerPiFactory({
     lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
     image: docker.image,
@@ -61,9 +62,9 @@ function dockerFactory(
       audit: ports.execution.modelAudit,
       budget: createBudget({ store: ports.session, logger }),
       socketRoot: tmpdir(),
-      model: config.anthropic.model,
+      model,
       provider: 'anthropic',
-      apiKey: config.anthropic.apiKey,
+      apiKey,
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     resolveMount,

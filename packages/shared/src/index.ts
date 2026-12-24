@@ -2,6 +2,7 @@ export {
   configSchema,
   connectorDefinitionsFromEnv,
   loadConfig,
+  hostConfig,
   slackUserIdSchema,
   DEFAULT_MIN_DISK_BYTES,
   DEFAULT_MIN_MEMORY_BYTES,
@@ -262,6 +263,7 @@ export {
 export {
   cachedSecrets,
   isSecretRef,
+  isSlackSecretRef,
   keyHint,
   SECRET_TTL_MS,
   type SecretStore,

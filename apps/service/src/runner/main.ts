@@ -3,6 +3,7 @@ import { createLogger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, type Chat } from '../chat.js'
 import { compose } from '../compose.js'
+import { currentSlack, withSlack } from '../slack-access.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
@@ -10,6 +11,7 @@ import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
 import { sqsRunQueue } from '../lambda/runner-aws.js'
+import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
 import { dynamoStopStoreFromEnv } from './stop.js'
 
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
@@ -23,10 +25,18 @@ export async function main(env: Record<string, string | undefined> = process.env
   const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
-  const { config, ports } = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
-  const slack = config.slack
-  if (!slack) throw new Error('Slack config is required')
-  const chat: Chat = createSlackWebClients(slack.botToken, logger)
+  const booted = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
+  const { ports } = booted
+  const keysPath = env[KEYS_PATH_ENV]
+  const access = await currentSlack({
+    store: ports.config,
+    config: booted.config,
+    secrets: keysPath ? ssmKeys(keysPath) : undefined,
+    secret: 'botToken',
+  })()
+  if (!access) throw new Error('Slack config is required')
+  const config = withSlack(booted.config, access)
+  const chat: Chat = createSlackWebClients(access.value, logger)
   const core = await compose(config, logger, routeChat({ slack: chat }), {
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,

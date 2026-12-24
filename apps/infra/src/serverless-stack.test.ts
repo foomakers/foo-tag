@@ -264,6 +264,28 @@ describe('web console (ADR-015)', () => {
     expect(paths).toEqual(['/foo-tag/serverless/keys', '/foo-tag/serverless/keys'])
   })
 
+  it('lets the ingress and the runner read one Slack secret each (#174)', () => {
+    const reads = (id: RegExp) =>
+      (
+        policyOf(template, id)?.Properties.PolicyDocument.Statement as {
+          Action: string
+          Resource: unknown
+        }[]
+      )
+        .filter(s => flat(s.Resource).includes('serverless/keys'))
+        .map(s => [s.Action, flat(s.Resource).match(/serverless\/keys\/([a-z/*-]+)/g)])
+    expect(reads(/^Ingress/)).toEqual([
+      ['ssm:GetParameter', ['serverless/keys/slack/signing-secret']],
+    ])
+    expect(reads(/^RunnerRole/)).toEqual([
+      ['ssm:GetParameter', ['serverless/keys/slack/bot-token']],
+    ])
+    const [, ingress] = handlers(template).find(([id]) => /^Ingress/.test(id)) ?? []
+    expect(ingress?.Properties.Environment.Variables.KEYS_PATH).toBe('/foo-tag/serverless/keys')
+    const [runner] = Object.values(template.findResources('AWS::EC2::Instance'))
+    expect(flat(runner?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
+  })
+
   it('gives the console API time for one key check (#157)', () => {
     const [, api] = handlers(template).find(([id]) => /^ConsoleApi/.test(id)) ?? []
     expect(api?.Properties.Timeout).toBe(25)

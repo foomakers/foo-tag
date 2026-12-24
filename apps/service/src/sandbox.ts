@@ -11,6 +11,12 @@ import {
 import { parseRepo } from '@learnn/session'
 import { githubTokensFor, readTokenFor } from './github-access.js'
 
+/** Sandboxes keep the environment's Anthropic key (ADR-018): the console one does not reach them. */
+export function sandboxAnthropic({ anthropic }: AppConfig): NonNullable<AppConfig['anthropic']> {
+  if (!anthropic) throw new Error('ANTHROPIC_API_KEY is required to run a sandbox')
+  return anthropic
+}
+
 /** The one construction of the Managed Agents client, so every route mounts private repositories. */
 export function managedAgentsSdk(
   config: AppConfig,
@@ -18,7 +24,7 @@ export function managedAgentsSdk(
   tokens: InstallationTokenProvider = githubTokensFor(config),
 ) {
   return new AnthropicManagedAgentsSdk({
-    apiKey: config.anthropic.apiKey,
+    apiKey: sandboxAnthropic(config).apiKey,
     githubReadToken: async repo => {
       const grant = await tokens.token(parseRepo(repo), 'mount')
       if (grant.ok && grant.value) return grant.value

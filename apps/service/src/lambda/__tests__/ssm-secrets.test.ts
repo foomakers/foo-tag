@@ -49,6 +49,12 @@ describe('keys in Parameter Store', () => {
     expect(sent.at(-1)).toEqual({ Name: `${PATH}/provider/openai:2`, WithDecryption: true })
   })
 
+  it('reads the Slack secrets by reference (#174)', async () => {
+    const keys = ssmKeys(PATH, fakeSsm().client)
+    for (const name of ['slack/bot-token', 'slack/signing-secret'])
+      expect(await keys.get(await keys.put(name, KEY))).toBe(KEY)
+  })
+
   it('reads an absent key or version as undefined', async () => {
     const keys = ssmKeys(PATH, fakeSsm().client)
     expect(await keys.get('provider/openai:1')).toBeUndefined()

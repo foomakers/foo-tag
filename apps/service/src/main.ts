@@ -1,5 +1,6 @@
 import {
   createLogger,
+  hostConfig,
   loadConfig,
   type AppConfig,
   type Logger,
@@ -61,7 +62,7 @@ function createClients(
  * and runs the Slack → collaboration → session → Slack mention→reply path.
  */
 export async function main(
-  config: AppConfig = loadConfig(process.env, declaredTrackerOf(process.cwd())),
+  config: AppConfig = hostConfig(loadConfig(process.env, declaredTrackerOf(process.cwd()))),
   db?: Db,
   runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
 ): Promise<void> {

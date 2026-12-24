@@ -26,7 +26,8 @@ import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { githubTokensFor, readTokenFor } from '../github-access.js'
 import { routeChat, type Chat } from '../chat.js'
-import { createBootstrap, ssmSecrets } from './bootstrap.js'
+import { currentSlack, withSlack, type SlackAccess } from '../slack-access.js'
+import { createBootstrap, ssmSecrets, type Bootstrapped } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
 import { sqsQueue, type Queue, type QueueMessage } from './queue.js'
@@ -251,22 +252,25 @@ function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logg
   )
 }
 
+interface WorkerHost extends Bootstrapped {
+  logger: Logger
+  queueUrl: string
+  keys: ReturnType<typeof ssmKeys> | undefined
+}
+
+/** The clients that post; Slack only while it is connected. */
+function chatClients(config: AppConfig, ports: StoragePorts, logger: Logger) {
+  const slack = config.slack && createSlackWebClients(config.slack.botToken, logger)
+  const telegram = telegramChat(config, ports, logger)
+  const routed = routeChat({ ...(slack && { slack }), ...(telegram && { telegram }) })
+  return { routed, chat: slack ?? routed }
+}
+
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
-async function initWorker(): Promise<ReturnType<typeof createWorker>> {
-  const logger = createLogger()
-  const { config, ports, env } = await createBootstrap({
-    env: process.env,
-    secrets: ssmSecrets(),
-  })()
-  const slack = config.slack
-  const queueUrl = process.env['QUEUE_URL']
-  const keysPath = process.env[KEYS_PATH_ENV]
-  if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
-  const chat: Chat = createSlackWebClients(slack.botToken, logger)
+async function buildWorker({ config, ports, env, logger, queueUrl, keys }: WorkerHost) {
+  const { routed, chat } = chatClients(config, ports, logger)
   const { handoff, runner } = runnerWiring(ports.session, logger)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
-  const telegram = telegramChat(config, ports, logger)
-  const routed = routeChat({ slack: chat, ...(telegram && { telegram }) })
   const githubTokens = githubTokensFor(config)
   const token = readTokenFor(config, githubTokens)
   const core = await compose(
@@ -277,7 +281,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       storage: () => ({ ports, dataDir: '/tmp' }),
       recovery: false,
       connectorKey: ref => env[ref],
-      ...(keysPath && { secrets: cachedSecrets(ssmKeys(keysPath)) }),
+      ...(keys && { secrets: cachedSecrets(keys) }),
       continuation: control,
       githubTokens,
       ...(handoff && { runtime: handoff }),
@@ -298,6 +302,35 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
     ...(runner && { runner }),
   })
+}
+
+/** Bootstraps once; the core is rebuilt only when the Slack connection in force changes. */
+async function initWorker(): Promise<ReturnType<typeof createWorker>> {
+  const logger = createLogger()
+  const booted = await createBootstrap({ env: process.env, secrets: ssmSecrets() })()
+  const queueUrl = process.env['QUEUE_URL']
+  if (!queueUrl) throw new Error('QUEUE_URL is required')
+  const keysPath = process.env[KEYS_PATH_ENV]
+  const keys = keysPath ? ssmKeys(keysPath) : undefined
+  const connection = currentSlack({
+    store: booted.ports.config,
+    config: booted.config,
+    secrets: keys,
+    secret: 'botToken',
+  })
+  let built: { for: string; worker: ReturnType<typeof buildWorker> } | undefined
+  const workerFor = (access: SlackAccess | undefined) => {
+    const key = JSON.stringify(access ?? null)
+    if (built?.for === key) return built.worker
+    const config = withSlack(booted.config, access)
+    const worker = buildWorker({ ...booted, config, logger, queueUrl, keys })
+    built = { for: key, worker }
+    worker.catch(() => {
+      if (built?.worker === worker) built = undefined
+    })
+    return worker
+  }
+  return async (event, context) => (await workerFor(await connection()))(event, context)
 }
 
 /** The run's progress message is remembered, so a continuation updates it in place. */

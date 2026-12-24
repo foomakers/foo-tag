@@ -170,4 +170,18 @@ describe('dashboard API', () => {
     })
     expect(await listed()).toEqual(['openai'])
   })
+
+  it('lists a Slack connected from the console without probing the environment token (#174)', async () => {
+    const { ports } = openSqliteStorage()
+    const { get, probed } = await setup(ports)
+    await ports.config.putWorkspace({
+      client: 'slack',
+      botUserId: 'UNEW',
+      botName: 'new',
+      access: { botTokenRef: 'slack/bot-token:1', signingSecretRef: 'slack/signing-secret:1' },
+    })
+    const { status } = (await get(bob)).body
+    expect(status).toEqual({ state: 'operational', clients: ['Slack'], down: [] })
+    expect(probed).toEqual([])
+  })
 })

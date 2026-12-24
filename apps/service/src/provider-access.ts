@@ -16,7 +16,11 @@ type KeyReader = Pick<SecretStore, 'get'>
 
 /** What the environment says about providers: the settings and keys used until the console saves. */
 export const environmentProviders = (config: ProviderConfig) => ({
-  settings: config.providers ?? legacyProviderSettings(config.anthropic.model),
+  settings:
+    config.providers ??
+    (config.anthropic
+      ? legacyProviderSettings(config.anthropic.model)
+      : { models: [], defaultModel: '' }),
   hasKey: (p: ProviderId) => config[p] !== undefined,
 })
 

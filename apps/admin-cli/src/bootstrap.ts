@@ -1,6 +1,6 @@
 import { ZodError } from 'zod'
 import { declaredTrackerOf } from '@learnn/connectors'
-import { loadConfig, type AppConfig } from '@learnn/shared'
+import { hostConfig, loadConfig, type AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
 import {
   ALLOWLIST_MIGRATION,
@@ -16,7 +16,7 @@ export type Boot<T> = { value: T; check: Check } | { value?: undefined; check: C
 export function bootstrapConfig(env: NodeJS.ProcessEnv): Boot<AppConfig> {
   try {
     return {
-      value: loadConfig(env, declaredTrackerOf(process.cwd())),
+      value: hostConfig(loadConfig(env, declaredTrackerOf(process.cwd()))),
       check: pass('config', 'schema valid'),
     }
   } catch (err) {

@@ -93,7 +93,13 @@ function createRunnerNetwork(scope: Construct) {
 
 function createRunnerRole(
   stack: Stack,
-  p: { scope: Construct; table: dynamodb.Table; tableActions: string[]; envParameterArn: string },
+  p: {
+    scope: Construct
+    table: dynamodb.Table
+    tableActions: string[]
+    envParameterArn: string
+    botTokenArn: string
+  },
   queue: sqs.Queue,
 ) {
   const role = new iam.Role(p.scope, 'RunnerRole', {
@@ -116,6 +122,9 @@ function createRunnerRole(
       ],
     }),
   )
+  role.addToPolicy(
+    new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [p.botTokenArn] }),
+  )
   queue.grantConsumeMessages(role)
   return role
 }
@@ -133,6 +142,8 @@ export function createRunner(
     tableActions: string[]
     envParameterArn: string
     envParameter: string
+    keysPath: string
+    botTokenArn: string
   },
 ) {
   const { scope, config, table } = props
@@ -141,6 +152,7 @@ export function createRunner(
   const env = {
     DYNAMODB_TABLE: table.tableName,
     ENV_PARAMETER: props.envParameter,
+    KEYS_PATH: props.keysPath,
     RUNNER_QUEUE_URL: queue.queueUrl,
     IDLE_STOP_MINUTES: String(config.idleStopMinutes),
     SANDBOX_PROVIDER: 'docker-pi',

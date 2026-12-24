@@ -1,4 +1,10 @@
-import { createLogger, type ChannelChange, type Logger, type RawEventStore } from '@learnn/shared'
+import {
+  createLogger,
+  type ChannelChange,
+  type Logger,
+  type RawEventStore,
+  type SecretStore,
+} from '@learnn/shared'
 import {
   detectMention,
   isFromBotOrSelf,
@@ -13,7 +19,9 @@ import {
   type RawBoltEvent,
   type SlackMessageEvent,
 } from '@learnn/slack'
-import { createBootstrap, ssmSecrets, type Bootstrapped } from './bootstrap.js'
+import { currentSlack } from '../slack-access.js'
+import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
+import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { conversationGroup, sqsQueue, type Queue, type QueueMessage } from './queue.js'
 
 /** The Function URL request, reduced to what the ingress reads. */
@@ -198,25 +206,58 @@ function groupOfMessage(m: QueueMessage): string {
   return m.kind === 'message' ? groupOf(m.message) : ''
 }
 
+/**
+ * The deployed ingress: the signing secret in force is read per request, so a connection saved in
+ * the console needs no redeploy. Without one, every request is refused. Never seeds (ADR-011).
+ */
+export function createIngressHandler(
+  bootstrapDeps: BootstrapDeps,
+  host: {
+    keys: Pick<SecretStore, 'get'> | undefined
+    queue: Queue
+    now?: () => number
+    logger?: Logger
+  },
+): (req: IngressRequest) => Promise<IngressResponse> {
+  const boot = createBootstrap({ ...bootstrapDeps, seed: false })
+  const now = host.now ?? (() => Date.now())
+  let connection: ReturnType<typeof currentSlack> | undefined
+  return async req => {
+    const { config, ports } = await boot()
+    connection ??= currentSlack({
+      store: ports.config,
+      config,
+      secrets: host.keys,
+      secret: 'signingSecret',
+      now,
+    })
+    const access = await connection()
+    if (!access) return { statusCode: 503, body: 'not connected' }
+    const bound = new Set(config.channels.map(c => c.channelId))
+    return createIngress({
+      signingSecret: access.value,
+      botUserId: access.botUserId,
+      rawEvents: ports.slack.rawEvents,
+      queue: host.queue,
+      isBound: id => bound.has(id),
+      nowSeconds: () => now() / 1000,
+      ...(host.logger && { logger: host.logger }),
+    })(req)
+  }
+}
+
 let memo: ((req: IngressRequest) => Promise<IngressResponse>) | undefined
-let boot: (() => Promise<Bootstrapped>) | undefined
 
 /** Lambda Function URL entry: cold-start init is memoized across invocations. */
 export async function handler(req: IngressRequest): Promise<IngressResponse> {
   if (!memo) {
-    boot ??= createBootstrap({ env: process.env, secrets: ssmSecrets(), seed: false })
-    const { config, ports } = await boot()
-    const slack = config.slack
     const queueUrl = process.env['QUEUE_URL']
-    if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
-    const bound = new Set(config.channels.map(c => c.channelId))
-    memo = createIngress({
-      signingSecret: slack.signingSecret,
-      botUserId: slack.botUserId,
-      rawEvents: ports.slack.rawEvents,
-      queue: sqsQueue(queueUrl),
-      isBound: id => bound.has(id),
-    })
+    if (!queueUrl) throw new Error('QUEUE_URL is required')
+    const keysPath = process.env[KEYS_PATH_ENV]
+    memo = createIngressHandler(
+      { env: process.env, secrets: ssmSecrets() },
+      { keys: keysPath ? ssmKeys(keysPath) : undefined, queue: sqsQueue(queueUrl) },
+    )
   }
   return memo(req)
 }
