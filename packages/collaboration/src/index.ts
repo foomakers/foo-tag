@@ -1,6 +1,16 @@
 export { isKnownChannel, isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
+  can,
+  changeRole,
+  listUsers,
+  type Permission,
+  type Role,
+  type RoleChange,
+  type RoleChangeOutcome,
+  type UserRoles,
+} from './roles.js'
+export {
   isAllowedAnswerer,
   type AllowlistEntry,
   type AllowlistGrant,

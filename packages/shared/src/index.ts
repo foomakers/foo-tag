@@ -6,6 +6,7 @@ export {
   DEFAULT_MIN_MEMORY_BYTES,
   type AppConfig,
   type ChannelBinding,
+  isTelegramChat,
 } from './config.js'
 export {
   CONNECTOR_PRESETS,

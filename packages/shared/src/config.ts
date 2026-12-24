@@ -9,7 +9,8 @@ export const slackUserIdSchema = z
 export const telegramUserIdSchema = z.string().trim().regex(/^\d+$/)
 /** Seed ids are opaque per client; the client's own format is checked against the binding. */
 const seedIds = z.array(z.string().trim().min(1)).default([])
-const isTelegramChat = (channelId: string) => /^-?\d+$/.test(channelId)
+/** Telegram chat ids are numbers; no other client's are. */
+export const isTelegramChat = (channelId: string) => /^-?\d+$/.test(channelId)
 
 /**
  * Validated application configuration. Bot identity (name and mention handle) and
