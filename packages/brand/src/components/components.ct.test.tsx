@@ -4,6 +4,8 @@ import { Button } from './Button'
 import { Card } from './Card'
 import { Callout } from './Callout'
 import { FormControls } from './FormControls.story'
+import { Checkbox } from './Checkbox'
+import { Select } from './Select'
 import { ThemeToggleDark, ThemeToggleLight } from './ThemeToggle.story'
 import { LanguageSelectDark, LanguageSelectLight } from './LanguageSelect.story'
 
@@ -80,6 +82,33 @@ for (const [mode, palette] of modes) {
         'border-left-color',
         rgb(palette.primary),
       )
+      await checkA11y()
+    })
+
+    test('Select and Checkbox use brand tokens, show focus and pass axe', async ({
+      mount,
+      page,
+      setMode,
+      checkA11y,
+    }) => {
+      const options = [{ value: 'a', label: 'Alpha' }]
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <Select label='Role' options={options} value='a' onChange={() => {}} />
+          <Select label='Locked' options={options} value='a' onChange={() => {}} disabled />
+          <Checkbox label='Linear' checked onChange={() => {}} />
+          <Checkbox label='GitHub' checked={false} onChange={() => {}} disabled />
+        </div>,
+      )
+      await setMode(mode)
+      const box = component.getByRole('checkbox', { name: 'Linear' })
+      await expect(box).toHaveCSS('accent-color', rgb(palette.primary))
+      await expect(component.getByText('Linear')).toHaveCSS('color', rgb(palette.text))
+      await page.keyboard.press('Tab')
+      await expect(component.getByRole('combobox', { name: 'Role' })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(box).toBeFocused()
+      await expect(box).not.toHaveCSS('box-shadow', 'none')
       await checkA11y()
     })
   })

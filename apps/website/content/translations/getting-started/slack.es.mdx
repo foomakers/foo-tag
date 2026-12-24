@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 07d59c5784c0
+sourceRevision: 2cbebee7bc93
 ---
 
 ## Mención y después hilo
@@ -50,19 +50,20 @@ Escríbelos en el hilo (o después de una mención):
 
 ### Modelo y effort
 
-Cualquier persona de la allowlist del canal puede elegir el modelo y el effort de las próximas respuestas del chat en un hilo. Los demás hilos conservan los suyos. Los modelos permitidos vienen de la [configuración](/docs/operations/configuration#modelo-y-presupuesto); el effort es `low`, `medium` o `high`.
+Cualquier persona de la allowlist del canal puede elegir el modelo y el effort de las próximas respuestas del chat en un hilo. Los demás hilos conservan los suyos. Un hilo sin elección propia usa el [valor predeterminado del canal](/docs/operations/configuration#valores-predeterminados-del-canal) y, después, el de la organización. Los modelos permitidos vienen de la [configuración](/docs/operations/configuration#modelo-y-presupuesto); el effort es `low`, `medium` o `high`.
 
 | Comando | Efecto |
 | --- | --- |
-| `model` / `effort` | Muestra el valor actual y los permitidos |
+| `model` / `effort` | Muestra el valor actual, su origen (`thread`, `channel` o `default`) y los permitidos |
 | `model <id>` / `effort <nivel>` | Lo define para este hilo |
-| `model default` / `effort default` | Borra la elección del hilo y vuelve al valor por defecto |
+| `model default` / `effort default` | Borra la elección del hilo y vuelve al valor predeterminado del canal o, si el canal no tiene, al de la organización |
 
 ![Repetición sintética de un hilo de Slack: model enumera los valores permitidos, model gpt-example se guarda, un modelo desconocido no se guarda y model default borra la elección.](/images/providers/model-commands.png)
 
 - Un valor fuera de la lista no se guarda y la respuesta enumera los permitidos.
 - Algunos modelos no aceptan effort. La elección se conserva, la respuesta avisa de que no se envía y vuelve a aplicarse cuando el hilo pasa a un modelo que lo acepta.
 - Si el modelo del hilo se elimina de la configuración, el bot rechaza la siguiente pregunta y enumera los modelos permitidos. Ningún otro modelo responde en su lugar. Elige uno o envía `model default`.
+- Si el modelo predeterminado del canal ya no está permitido, los hilos sin elección propia se rechazan del mismo modo. En ese caso `model default` no sirve: elige un modelo para el hilo o pide a un administrador del canal que cambie el valor predeterminado.
 
 Estos comandos solo cambian las respuestas del chat. Los [jobs en sandbox](https://github.com/foomakers/foo-tag/issues/163) mantienen el modelo definido por el operador y las [suscripciones](https://github.com/foomakers/foo-tag/issues/170) no forman parte de esta elección.
 
@@ -106,7 +107,7 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ![Página Tune: modelo en el valor por defecto de la organización, effort high y Connector linear fijados para este hilo, y el botón Salva](/images/console/tune.png)
 
-La etiqueta junto a cada campo dice de dónde viene su valor: **Thread** es la elección de este hilo, **Canale** el valor por defecto del canal, **Org** el de la organización, en este orden de precedencia. Los Connectors no tienen valor por defecto de la organización: sin una elección, el hilo usa todos los habilitados para el canal. Solo puedes elegir modelos permitidos y Connectors habilitados.
+La etiqueta junto a cada campo dice de dónde viene su valor: **Thread** es la elección de este hilo, **Canale** el valor por defecto del canal, **Org** el de la organización, en este orden de precedencia. Los Connectors no tienen valor por defecto de la organización: sin una elección en el hilo ni un [valor predeterminado del canal](/docs/operations/configuration#valores-predeterminados-del-canal), el hilo usa todos los habilitados para el canal. Solo puedes elegir modelos permitidos y Connectors habilitados.
 
 Algunos modelos no admiten effort. Tu elección se conserva pero no se envía, y tanto la página como la nota del bot lo indican. Vuelve a aplicarse cuando el hilo usa un modelo que lo admite.
 

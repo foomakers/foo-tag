@@ -39,11 +39,15 @@ describe('shell', () => {
   it('links only delivered pages', async () => {
     open('/', { 'GET /api/session': ada })
     await screen.findByText('Ada Rossi')
-    expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual(['/', '/utenti'])
+    expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual([
+      '/',
+      '/canali',
+      '/utenti',
+    ])
   })
 
   it('says so when a page does not exist', async () => {
-    open('/canali', { 'GET /api/session': ada })
+    open('/nessuna', { 'GET /api/session': ada })
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Pagina non trovata' }),
     ).toBeDefined()

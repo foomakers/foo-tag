@@ -5,7 +5,12 @@ import {
   makeChannelMessage,
   makeTestConfig,
 } from '@learnn/shared/test-utils'
-import { collaborationStore, openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
+import {
+  collaborationStore,
+  configStore,
+  openTestDb,
+  SqliteInputStore,
+} from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { handleMention, type ConnectorTools, type MentionPipelineDeps } from '../pipeline.js'
 import { FakeToolClient, isClassifyPrompt } from '../test-utils/index.js'
@@ -30,15 +35,19 @@ async function ask(saved: ThreadSettings, during?: ThreadSettings) {
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     inputs: new SqliteInputStore(db),
     anthropic,
-    modelSettings: { settings, isOn: () => true, threads },
+    modelSettings: { settings, isOn: () => true, threads, channels: configStore(db) },
     publisher: new FakeConversationPublisher(),
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger: createLogger('silent'),
     connectorTools: {
-      enabledFor: async () => ['linear', 'stripe'],
-      writesFor: async () => {
+      enabledFor: async (_, selected) =>
+        ['linear', 'stripe'].filter(id => !selected || selected.includes(id)),
+      writesFor: async (_, selected) => {
         if (during) await threads.setThreadSettings(thread, during)
-        return ['linear.create_issue', 'stripe.refund']
+        const writes = { linear: 'linear.create_issue', stripe: 'stripe.refund' }
+        return (['linear', 'stripe'] as const)
+          .filter(id => !selected || selected.includes(id))
+          .map(id => writes[id])
       },
       toolsFor: async caller => {
         callers.push(caller)

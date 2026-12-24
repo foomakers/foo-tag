@@ -71,7 +71,7 @@ const operations = (def: ConnectorDefinition) =>
   operationList(target(def).readTools, def.allowTools, writeToolsOf(def), def.enabledWrites)
 
 export interface ConnectorGatewayOptions {
-  config: Pick<ConfigStore, 'getBinding' | 'getConnector'>
+  config: Pick<ConfigStore, 'getBinding' | 'getConnector' | 'getChannelDefaults'>
   state: ConnectorStateStore
   audit: ConnectorAuditLog
   ledger: WriteLedger
@@ -130,13 +130,13 @@ export class ConnectorGateway {
     this.now = options.now ?? (() => new Date())
   }
 
-  async enabledFor(channelId: string): Promise<string[]> {
-    return (await this.definitions(channelId)).map(d => d.id)
+  async enabledFor(channelId: string, selected?: readonly string[]): Promise<string[]> {
+    return (await this.definitions(channelId, selected)).map(d => d.id)
   }
 
   /** Writes the admin enabled for the channel, as `<connector>.<tool>`. */
-  async writesFor(channelId: string): Promise<string[]> {
-    return (await this.definitions(channelId)).flatMap(d =>
+  async writesFor(channelId: string, selected?: readonly string[]): Promise<string[]> {
+    return (await this.definitions(channelId, selected)).flatMap(d =>
       (d.enabledWrites ?? []).map(w => `${d.id}.${w}`),
     )
   }
@@ -261,14 +261,16 @@ export class ConnectorGateway {
     }
   }
 
-  /** Enabled Connectors, narrowed by the thread's selection, never widened. */
+  /** Enabled Connectors, narrowed by the thread's selection or else the channel default, never widened. */
   private async definitions(
     channelId: string,
     selected?: readonly string[],
   ): Promise<ConnectorDefinition[]> {
-    const binding = await this.options.config.getBinding(channelId)
-    const ids = (binding?.connectors ?? []).filter(id => !selected || selected.includes(id))
-    const found = await Promise.all(ids.map(id => this.options.config.getConnector(id)))
+    const { config } = this.options
+    const binding = await config.getBinding(channelId)
+    const kept = selected ?? (await config.getChannelDefaults(channelId))?.connectors
+    const ids = (binding?.connectors ?? []).filter(id => !kept || kept.includes(id))
+    const found = await Promise.all(ids.map(id => config.getConnector(id)))
     return found.filter((d): d is ConnectorDefinition => d !== undefined)
   }
 

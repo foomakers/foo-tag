@@ -244,7 +244,7 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('limits the API to the identity and role partitions of the table (#155, #156)', () => {
+  it('limits the API to the identity, role and channel default partitions of the table (#155, #156, #158)', () => {
     const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
       policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
     const reach = statements
@@ -272,6 +272,7 @@ describe('web console (ADR-015)', () => {
       ['dynamodb:Query', ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST']],
       // Tune reads the thread's settings; only the worker writes them (#159).
       ['dynamodb:GetItem', ['THREAD_SETTINGS']],
+      [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],
     ])
   })
 

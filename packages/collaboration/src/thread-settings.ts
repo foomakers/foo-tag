@@ -31,7 +31,7 @@ export interface TuneScope {
   withoutEffort: readonly string[]
 }
 
-export interface AllowedValues {
+export interface TuneAllowedValues {
   models: readonly string[]
   efforts: readonly Effort[]
   connectors: readonly string[]
@@ -66,7 +66,11 @@ export function resolveThreadSettings(
   }
 }
 
-export const allowedValues = ({ models, connectors, withoutEffort }: TuneScope): AllowedValues => ({
+export const allowedValues = ({
+  models,
+  connectors,
+  withoutEffort,
+}: TuneScope): TuneAllowedValues => ({
   models,
   efforts,
   connectors,
@@ -77,7 +81,7 @@ export const allowedValues = ({ models, connectors, withoutEffort }: TuneScope):
 export function validateTuneValues(
   input: unknown,
   scope: TuneScope,
-): { ok: true; values: TuneValues } | { ok: false; allowed: AllowedValues } {
+): { ok: true; values: TuneValues } | { ok: false; allowed: TuneAllowedValues } {
   const { data } = tuneValuesSchema.safeParse(input)
   if (
     !data ||

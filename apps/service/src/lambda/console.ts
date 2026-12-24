@@ -14,6 +14,8 @@ import {
 } from '@learnn/collaboration'
 import {
   createLogger,
+  allowedModels,
+  providerAccess,
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
@@ -21,6 +23,7 @@ import {
   type ConsoleConfig,
   type ConsoleIdentityStore,
   type ConsoleUser,
+  type ConfigStore,
   type IdentityLinkStore,
   type LinkConfig,
   type Logger,
@@ -28,6 +31,7 @@ import {
   type ThreadSettingsStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
+import { channelsAnswer, saveChannelAnswer } from './console-channels.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
@@ -58,8 +62,14 @@ export interface ConsoleDeps {
   store: ConsoleIdentityStore
   orgRoles: OrgRoleStore
   allowlist: AllowlistStore
-  /** Ids of the configured channels. */
-  channels: string[]
+  /** The configured channels, with the Connectors enabled for each. */
+  channels: { channelId: string; connectors?: string[] | undefined }[]
+  channelDefaults: Pick<
+    ConfigStore,
+    'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
+  >
+  /** The models the org allows. */
+  models: string[]
   google: GooglePort
   /** Epoch ms. */
   now: () => number
@@ -84,6 +94,8 @@ const TUNE_VIEW = 'POST /api/tune/view'
 const TUNE_SAVE = 'POST /api/tune/save'
 const USERS = 'GET /api/users'
 const ROLES = 'POST /api/roles'
+const CHANNELS = 'GET /api/channels'
+const CHANNEL_SAVE = 'PUT /api/channels'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -217,7 +229,7 @@ async function tune(
 ): Promise<ConsoleResponse> {
   const { links, allowlist, link: config, queue, now, threads, tuneScope: scopeOf } = deps
   if (!config || !queue) return json(503, { error: 'unavailable' })
-  const access = { links, allowlist, config, now, threads, scopeOf }
+  const access = { links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf }
   const body = jsonBody(req)
   return json(
     ...(routeOf(req) === TUNE_VIEW
@@ -245,10 +257,42 @@ async function signedIn(
   }
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
   if (name === TUNE_VIEW || name === TUNE_SAVE) return tune(deps, req, user)
-  const { orgRoles, allowlist, links: identityLinks, channels } = deps
-  const roles = { stores: { orgRoles, allowlist, identityLinks }, channels }
-  if (name === USERS) return json(...(await usersAnswer(roles, user)))
-  if (name === ROLES) return json(...(await rolesAnswer(roles, user, jsonBody(req))))
+  return adminRoutes(deps, req, user)
+}
+
+async function adminRoutes(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const name = routeOf(req)
+  if (name === CHANNELS || name === CHANNEL_SAVE) {
+    const { orgRoles, allowlist, links: identityLinks, channels } = deps
+    const defaults = {
+      roles: { orgRoles, allowlist, identityLinks },
+      defaults: deps.channelDefaults,
+      channels,
+      models: deps.models,
+      logger: deps.logger,
+    }
+    return json(
+      ...(name === CHANNELS
+        ? await channelsAnswer(defaults, user)
+        : await saveChannelAnswer(defaults, user, jsonBody(req))),
+    )
+  }
+  if (name === USERS || name === ROLES) {
+    const { orgRoles, allowlist, links: identityLinks, channels } = deps
+    const roles = {
+      stores: { orgRoles, allowlist, identityLinks },
+      channels: channels.map(c => c.channelId),
+    }
+    return json(
+      ...(name === USERS
+        ? await usersAnswer(roles, user)
+        : await rolesAnswer(roles, user, jsonBody(req))),
+    )
+  }
   return json(404, { error: 'not found' })
 }
 
@@ -260,7 +304,7 @@ async function route(deps: ConsoleDeps, req: ConsoleRequest): Promise<ConsoleRes
   const token = readCookie(req, SESSION_COOKIE)
   const user = await resolveSession(deps.store, token, deps.now())
   if (!token || !user) return json(401, { error: 'unauthorized' })
-  if (req.requestContext.http.method === 'POST' && req.headers['origin'] !== deps.config.url)
+  if (req.requestContext.http.method !== 'GET' && req.headers['origin'] !== deps.config.url)
     return json(403, { error: 'forbidden' })
   return signedIn(deps, req, token, user)
 }
@@ -297,13 +341,16 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
     const { consoleIdentity, orgRoles, allowlist, identityLinks, threadSettings } =
       ports.collaboration
     await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
+    const { settings, isOn } = providerAccess(chat)
     const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
       store: consoleIdentity,
       orgRoles,
       allowlist,
-      channels: chat.channels.map(c => c.channelId),
+      channels: chat.channels,
+      channelDefaults: ports.config,
+      models: allowedModels(settings, isOn),
       google: googleOverFetch(config),
       now: Date.now,
       logger,

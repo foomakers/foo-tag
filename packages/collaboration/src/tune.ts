@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type {
   AllowlistStore,
+  ConfigStore,
   IdentityLinkStore,
   LinkConfig,
   ThreadKey,
@@ -14,8 +15,8 @@ import {
   allowedValues,
   resolveThreadSettings,
   validateTuneValues,
-  type AllowedValues,
   type EffectiveSettings,
+  type TuneAllowedValues,
   type TuneScope,
 } from './thread-settings.js'
 
@@ -31,6 +32,7 @@ export interface TuneAccessDeps {
 
 export interface TuneDeps extends TuneAccessDeps {
   threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
+  channels: Pick<ConfigStore, 'getChannelDefaults'>
 }
 
 /** A refusal says nothing about why, nor about the thread. */
@@ -72,7 +74,7 @@ export interface TuneView {
   settings: EffectiveSettings
   /** What each field falls back to without the thread's override. */
   defaults: EffectiveSettings
-  allowed: AllowedValues
+  allowed: TuneAllowedValues
 }
 
 /** What Tune shows for the token's thread. */
@@ -84,10 +86,14 @@ export async function readTune(
   const access = await authorizeTune(deps, token, accountId)
   if (access.status !== 'ok') return access
   const { requester, scope } = access
+  const [thread, channel = {}] = await Promise.all([
+    deps.threads.getThreadSettings(requester),
+    deps.channels.getChannelDefaults(requester.channelId),
+  ])
   return {
     status: 'ok',
-    settings: resolveThreadSettings(await deps.threads.getThreadSettings(requester), {}, scope),
-    defaults: resolveThreadSettings({}, {}, scope),
+    settings: resolveThreadSettings(thread, channel, scope),
+    defaults: resolveThreadSettings({}, channel, scope),
     allowed: allowedValues(scope),
   }
 }
@@ -108,7 +114,7 @@ export async function requestTune(
   token: string,
   accountId: string,
   input: unknown,
-): Promise<{ status: 'sent' } | { status: 'invalid'; allowed: AllowedValues } | TuneDenied> {
+): Promise<{ status: 'sent' } | { status: 'invalid'; allowed: TuneAllowedValues } | TuneDenied> {
   const acceptedAt = deps.now()
   const access = await authorizeTune({ ...deps, now: () => acceptedAt }, token, accountId)
   if (access.status !== 'ok') return access

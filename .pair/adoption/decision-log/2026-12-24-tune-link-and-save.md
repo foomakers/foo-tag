@@ -38,7 +38,7 @@ Security
 - The page confirms that a save was sent, not applied: the note in the thread is the confirmation. A save refused by the worker posts nothing and is logged as `tune.refused`.
 - If the note cannot be posted the previous settings are restored and SQS delivers the save again. A crash between the write and the note is the one case that leaves a change without a note.
 - A single host has no console, so no save reaches it. Telegram turns run on the host: they read the settings when they start, so a save applies from the next one.
-- Until [#158](https://github.com/foomakers/foo-tag/issues/158) there is no stored channel default: the channel level is only its enabled Connectors.
+- The channel level is the [#158](https://github.com/foomakers/foo-tag/issues/158) channel default. A thread choice replaces it, so a thread may select any Connector enabled for the channel.
 - Removing the `tune` routes leaves the saved overrides in effect until cleared.
 
 ## Adoption Impact

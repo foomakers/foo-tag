@@ -11,6 +11,14 @@ export {
   type UserRoles,
 } from './roles.js'
 export {
+  listChannelDefaults,
+  saveChannelDefaults,
+  type AllowedValues,
+  type ChannelDefaultsDeps,
+  type ChannelDefaultsRow,
+  type SaveChannelDefaultsOutcome,
+} from './channel-defaults.js'
+export {
   isAllowedAnswerer,
   type AllowlistEntry,
   type AllowlistGrant,
@@ -44,11 +52,10 @@ export {
 export { parseSettingsCommand, type SettingsCommand } from './settings-command.js'
 export {
   resolveThreadSettings,
-  selectConnectors,
   validateTuneValues,
-  type AllowedValues,
   type EffectiveSettings,
   type SettingLevel,
+  type TuneAllowedValues,
   type TuneScope,
 } from './thread-settings.js'
 export {

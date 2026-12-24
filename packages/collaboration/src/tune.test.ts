@@ -27,7 +27,8 @@ const refused = { status: 'refused' }
 
 /** U1 wrote `tune` in thread 1.0 of C1; they are allowed there and linked to Ada. */
 async function setup({ linked = true, by = who } = {}) {
-  const { identityLinks, allowlist, threadSettings } = openSqliteStorage().ports.collaboration
+  const { ports } = openSqliteStorage()
+  const { identityLinks, allowlist, threadSettings } = ports.collaboration
   const clock = { now: START }
   const sent: { save: TuneSave; thread: ThreadKey }[] = []
   await allowlist.add('C1', 'U1', 'allowlist')
@@ -36,6 +37,7 @@ async function setup({ linked = true, by = who } = {}) {
     links: identityLinks,
     allowlist,
     threads: threadSettings,
+    channels: ports.config,
     config,
     now: () => clock.now,
     scopeOf: channelId => (channelId === 'C1' ? scope : undefined),
@@ -50,12 +52,37 @@ async function setup({ linked = true, by = who } = {}) {
       accountId,
       values,
     )
-  return { deps, issue, clock, sent, token, read, save, identityLinks, allowlist, threadSettings }
+  const stores = { identityLinks, allowlist, threadSettings, channelDefaults: ports.config }
+  return { deps, issue, clock, sent, token, read, save, ...stores }
 }
 
 type Started = Awaited<ReturnType<typeof setup>>
 
 describe('Tune view (AC2)', () => {
+  it('shows the channel default over the org one, and the thread override over both', async () => {
+    const { read, threadSettings, channelDefaults } = await setup()
+    const channel = {
+      channelId: 'C1',
+      model: 'm-2',
+      effort: 'medium',
+      connectors: ['crm'],
+    } as const
+    await channelDefaults.putChannelDefaults({ ...channel, connectors: ['crm'] })
+    await threadSettings.setThreadSettings(who, { effort: 'high', connectors: ['linear'] })
+    expect(await read()).toMatchObject({
+      settings: {
+        model: { value: 'm-2', level: 'channel' },
+        effort: { value: 'high', level: 'thread' },
+        connectors: { value: ['linear'], level: 'thread' },
+      },
+      defaults: {
+        model: { value: 'm-2', level: 'channel' },
+        effort: { value: 'medium', level: 'channel' },
+        connectors: { value: ['crm'], level: 'channel' },
+      },
+    })
+  })
+
   it('shows each effective value, its level and what is allowed', async () => {
     const { read, threadSettings } = await setup()
     await threadSettings.setThreadSettings(who, { effort: 'high', connectors: ['crm'] })

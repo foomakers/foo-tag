@@ -12,6 +12,7 @@ import {
   openTestDb,
   SqliteInputStore,
   SqlitePendingInputs,
+  sqlitePorts,
 } from '@learnn/storage-sqlite'
 import { jobKey } from '../job-key.js'
 import { queueKey, ThreadRuns } from '../next-run-input.js'
@@ -48,7 +49,7 @@ function setup(answer: () => string | Promise<string> = () => 'Answer') {
     runs: new ThreadRuns(pending),
     pending,
     anthropic,
-    modelSettings: { settings, isOn: () => true, threads },
+    modelSettings: { settings, isOn: () => true, threads, channels: sqlitePorts(db).config },
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger: createLogger('silent'),

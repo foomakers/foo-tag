@@ -18,8 +18,8 @@ const ada = { id: 'g-1', email: 'ada@example.com' }
 const none: TuneValues = { model: null, effort: null, connectors: null }
 
 async function setup(before: ThreadSettings = {}) {
-  const ports = openSqliteStorage().ports.collaboration
-  const { identityLinks, allowlist, threadSettings, publishLedger } = ports
+  const { collaboration, config: channelDefaults } = openSqliteStorage().ports
+  const { identityLinks, allowlist, threadSettings, publishLedger } = collaboration
   await allowlist.add('C1', 'U1', 'allowlist')
   await identityLinks.link({ user, generation: 0, account: ada })
   await threadSettings.setThreadSettings(who, before)
@@ -36,6 +36,7 @@ async function setup(before: ThreadSettings = {}) {
     links: identityLinks,
     allowlist,
     threads: threadSettings,
+    channels: channelDefaults,
     ledger: publishLedger,
     config,
     scopeOf: () => scope,
@@ -51,7 +52,8 @@ async function setup(before: ThreadSettings = {}) {
     ...over,
   })
   const saved = () => threadSettings.getThreadSettings(who)
-  return { deps, scope, notes, saveOf, saved, allowlist, identityLinks, threadSettings }
+  const stores = { allowlist, identityLinks, threadSettings, channelDefaults }
+  return { deps, scope, notes, saveOf, saved, ...stores }
 }
 
 describe('applyTune (AC3)', () => {
@@ -71,6 +73,16 @@ describe('applyTune (AC3)', () => {
           'Connectors: `crm`, `linear` (default) → `crm`',
         ].join('\n'),
       },
+    ])
+  })
+
+  it('notes the channel default a field leaves or falls back to', async () => {
+    const { deps, notes, saveOf, channelDefaults } = await setup({ effort: 'low' })
+    await channelDefaults.putChannelDefaults({ channelId: 'C1', model: 'm-3', effort: 'medium' })
+    await applyTune(deps, saveOf({ model: 'm-2' }))
+    expect(notes[0]?.text.split('\n').slice(1)).toEqual([
+      'Model: `m-3` (default) → `m-2`',
+      'Effort: `low` → `medium` (default)',
     ])
   })
 

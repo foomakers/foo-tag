@@ -1,26 +1,9 @@
 import type { TuneScope } from '@learnn/collaboration'
-import {
-  allowedModels,
-  legacyProviderSettings,
-  type AppConfig,
-  type ProviderId,
-  type ProviderSettings,
-} from '@learnn/shared'
-
-/** The configured models and which providers have a key. */
-export function providersOf(config: AppConfig): {
-  settings: ProviderSettings
-  isOn: (p: ProviderId) => boolean
-} {
-  return {
-    settings: config.providers ?? legacyProviderSettings(config.anthropic.model),
-    isOn: p => p === 'anthropic' || config[p] !== undefined,
-  }
-}
+import { allowedModels, providerAccess, type AppConfig } from '@learnn/shared'
 
 /** What each configured channel may choose in Tune; undefined for any other channel. */
 export function tuneScopes(config: AppConfig): (channelId: string) => TuneScope | undefined {
-  const { settings, isOn } = providersOf(config)
+  const { settings, isOn } = providerAccess(config)
   const models = allowedModels(settings, isOn)
   const withoutEffort = models.filter(id => !settings.models.find(m => m.id === id)?.effort)
   const org = { model: settings.defaultModel, effort: settings.defaultEffort }

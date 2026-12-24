@@ -140,7 +140,9 @@ export async function setup({
     const thread = { teamId, channelId, threadTs: replyThreadTs({ teamId, ...message }) }
     return ports.collaboration.threadSettings.setThreadSettings(thread, settings)
   }
-  return { ask, tune, server, modelRequests, logs, audit, state, publisher, integrity, ...views }
+  const { config: configStore } = ports
+  const io = { modelRequests, logs, publisher }
+  return { ask, tune, server, audit, state, integrity, config: configStore, ...io, ...views }
 }
 
 export const outcomes = async ({ audit }: Pick<Awaited<ReturnType<typeof setup>>, 'audit'>) =>

@@ -10,6 +10,7 @@ import {
   type AllowlistStore,
   type InputStore,
   type StoragePorts,
+  providerAccess,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
@@ -80,7 +81,7 @@ import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { linkClick } from './account-links.js'
-import { providersOf, tuneScopes } from './tune-scope.js'
+import { tuneScopes } from './tune-scope.js'
 import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
@@ -343,7 +344,11 @@ function jobWiring(
 
 /** The allowed models, which providers are on, and the thread store: one view for answers and commands. */
 function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettingsDeps {
-  return { ...providersOf(config), threads: ports.collaboration.threadSettings }
+  return {
+    ...providerAccess(config),
+    threads: ports.collaboration.threadSettings,
+    channels: ports.config,
+  }
 }
 
 /** Applies a Tune save queued by the console and notes it in the thread. */
@@ -353,6 +358,7 @@ function tuneApplier(config: AppConfig, ports: StoragePorts, publisher: Conversa
     links: identityLinks,
     allowlist,
     threads: threadSettings,
+    channels: ports.config,
     ledger: publishLedger,
     config: config.link,
     scopeOf: tuneScopes(config),
@@ -365,7 +371,7 @@ function coordinatorFor(
   ports: StoragePorts,
   config: AppConfig,
   logger: Logger,
-  { settings, isOn, threads }: ModelSettingsDeps,
+  { settings, isOn, threads, channels }: ModelSettingsDeps,
 ) {
   const store = ports.session
   const budget = createBudget({ store, logger })
@@ -375,16 +381,13 @@ function coordinatorFor(
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
     const run = { runId, jobId }
-    const resolve = async () =>
-      resolveModel(
-        settings,
-        await threads.getThreadSettings({
-          teamId: event.teamId,
-          channelId: event.channelId,
-          threadTs,
-        }),
-        isOn,
-      )
+    const resolve = async () => {
+      const [thread, channel] = await Promise.all([
+        threads.getThreadSettings({ teamId: event.teamId, channelId: event.channelId, threadTs }),
+        channels.getChannelDefaults(event.channelId),
+      ])
+      return resolveModel(settings, thread, isOn, channel)
+    }
     return {
       // Triage: the org default model, without effort.
       anthropic: modelClientFor(config, { model: org.model }, budget, run),

@@ -46,6 +46,21 @@ describe('Connectors in the composed service', () => {
     expect(await s.ask('C_CHAT', 'When does Acme renew?', 'Ev2')).toContain('Acme renews in May')
   })
 
+  it('offers only the default Connectors of the channel (#158)', async () => {
+    const s = await setup()
+    await s.config.putChannelDefaults({ channelId: 'C_CHAT', connectors: [] })
+    expect(await s.ask('C_CHAT')).toContain('No tools.')
+    await s.config.putChannelDefaults({ channelId: 'C_CHAT' })
+    expect(await s.ask('C_CHAT', undefined, 'Ev2')).toContain('Found: Acme renews in May')
+  })
+
+  it('lets a thread select an enabled Connector its channel default leaves out (#159)', async () => {
+    const s = await setup()
+    await s.config.putChannelDefaults({ channelId: 'C_CHAT', connectors: [] })
+    await s.tune({ connectors: ['crm'] })
+    expect(await s.ask('C_CHAT')).toContain('Found: Acme renews in May')
+  })
+
   it('starts unchanged when no Connector is configured', async () => {
     const s = await setup({ enabled: null })
     expect(await s.ask()).toContain('No tools.')

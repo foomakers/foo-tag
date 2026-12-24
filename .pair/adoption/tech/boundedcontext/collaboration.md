@@ -17,6 +17,8 @@ Also owns the link between a chat user and a Google account: signed tokens, the 
 
 Also owns console roles ([ADL](../../decision-log/2026-12-24-org-admin-and-roles.md)): member (any signed-in account, tunes the threads of the channels that allow its chat user), channel admin (the admin grant of the linked chat user, also that channel's defaults), org admin (a grant on the Google account: everything, roles included). `can` is the one permission guard, evaluated on the stores at every request.
 
+Also owns channel defaults: per configured channel, an optional model, effort and Connector list. Only that channel's admins and org admins change them, checked with `can` right before the write; every signed-in account reads them. Per field and per answer: thread override, channel default, org default. `Default org` clears a field; without a Connector list every Connector enabled for the channel applies, an empty list means none, and a default only narrows the enabled ones. `session` and `connectors` apply them, nothing is copied to a thread.
+
 Also owns Tune ([ADL](../../decision-log/2026-12-24-tune-link-and-save.md)): a member changes one thread's model, effort and Connectors from a signed link bound to that thread and to them. The channel allowlist decides, on open, on save and when the worker applies the save. Each field takes the first level with a value: thread, channel, org. The bot notes who changed what.
 
 ## Relationships Between Bounded Context and Sub Domains
@@ -42,6 +44,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 - Persisted through `CollaborationStore` (`packages/shared/src/storage/collaboration.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - Channel bindings and configuration, channel allowlists, thread inputs, questions and button bindings.
+- Channel defaults (one strict, non-secret item per channel, never written by the config seed), through `ConfigStore` (`packages/shared/src/storage/config.ts`; [ADR-009](../adr/adr-009-storage-ports.md), [ADR-010](../adr/adr-010-dynamodb-storage-adapter.md)). Each change logs one line: actor, channel, field names, never values.
 - Console users (keyed by Google `sub`) and console sessions (token hash, user, expiry), through `CollaborationStore.consoleIdentity`.
 - Identity links (chat user ↔ Google account per workspace, generation) and redeemed link tokens until they expire, through `CollaborationStore.identityLinks`.
 - Org admins (Google account ids) and the seeded emails not used yet, through `CollaborationStore.orgRoles`.
@@ -67,6 +70,8 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Org admin | Google account that owns every setting and role; one always remains |
 | Channel admin | Chat user with the admin grant of a channel, given in chat, by the CLI or by an org admin |
 | Thread override | A thread's own model, effort or Connector selection; choosing the default clears it |
+| Channel default | Model, effort or Connector list a channel's answers use unless the thread overrides it |
+| Default org | A channel field with no default: the org default applies, for Connectors every enabled one |
 | Generation | Count of a chat user's unlinks; tokens and confirmations of an earlier one are void |
 
 ## Quality Attributes

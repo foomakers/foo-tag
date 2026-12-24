@@ -78,6 +78,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     link,
     queue: { send: async envelope => void sent.push(envelope) },
     threads: threadSettings,
+    channelDefaults: ports.config,
     tuneScope: tuneScopes(chat),
     ...over,
   } as ConsoleDeps)

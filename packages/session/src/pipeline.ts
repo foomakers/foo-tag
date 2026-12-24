@@ -38,7 +38,6 @@ import {
   parseAccountCommand,
   isTuneCommand,
   issueTuneLink,
-  selectConnectors,
   presentTuneIssued,
   presentLinkDisabled,
   presentLinkIssued,
@@ -113,6 +112,7 @@ import {
 } from './stop-resume.js'
 import { runLifecycleCommand, type JobCommand, type LifecycleDeps } from './lifecycle.js'
 import { jobKey } from './job-key.js'
+import type { ModelChoice } from './model-settings.js'
 import {
   isNote,
   type ChannelChange,
@@ -141,16 +141,17 @@ export interface JobStore {
 
 /** Tools of the Connectors enabled per channel (reads, and the writes the admin enabled), gathered only when an answer is generated. */
 export interface ConnectorTools {
-  enabledFor(channelId: string): Promise<readonly string[]>
-  /** Enabled writes of the channel, as `<connector>.<tool>`. */
-  writesFor(channelId: string): Promise<readonly string[]>
+  /** `selected` is the thread's own selection; absent ⇒ the channel default. */
+  enabledFor(channelId: string, selected?: readonly string[]): Promise<readonly string[]>
+  /** Their enabled writes, as `<connector>.<tool>`. */
+  writesFor(channelId: string, selected?: readonly string[]): Promise<readonly string[]>
   toolsFor(caller: {
     channelId: string
     threadTs: string
     userId: string
     /** Ledger run id of the turn: stable across redeliveries of the same event. */
     turnId: string
-    /** The thread's own selection; absent ⇒ every Connector enabled for the channel. */
+    /** The thread's own selection; absent ⇒ the channel default. */
     connectors?: readonly string[] | undefined
   }): Promise<AnswerTools & { uncertain(): readonly UncertainOperationView[] }>
 }
@@ -168,9 +169,9 @@ export interface MentionPipelineDeps {
   /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
   anthropic: ModelClient
-  /** Client for answers (thread > org default); refused when the model is no longer allowed. */
+  /** Client for answers (thread > channel > org default); refused when the model is no longer allowed. */
   answerModel?: () => Promise<
-    { ok: true; client: ModelClient } | { ok: false; requested: string; allowed: readonly string[] }
+    { ok: true; client: ModelClient } | Extract<ModelChoice, { ok: false }>
   >
   tracker?: RunTracker
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
@@ -1571,7 +1572,7 @@ async function withAnswerModel(
   if (!chosen) return deps
   return chosen.ok
     ? { ...deps, anthropic: chosen.client }
-    : presentModelRefused(chosen.requested, chosen.allowed)
+    : presentModelRefused(chosen.requested, chosen.allowed, chosen.origin)
 }
 
 /** Triage and reply under the coordinator slot; a sandbox run starts outside it. */
@@ -1628,9 +1629,8 @@ async function threadConnectors(
   thread: ThreadKey,
 ): Promise<{ connectors: readonly string[]; selected?: readonly string[] | undefined }> {
   if (!connectorTools || !anthropic.toolReply) return { connectors: [] }
-  const enabled = await connectorTools.enabledFor(thread.channelId)
   const selected = (await modelSettings?.threads.getThreadSettings(thread))?.connectors
-  return { connectors: selectConnectors(enabled, selected), selected }
+  return { connectors: await connectorTools.enabledFor(thread.channelId, selected), selected }
 }
 
 async function enabledWrites(
@@ -1639,8 +1639,7 @@ async function enabledWrites(
   { connectors, selected }: Awaited<ReturnType<typeof threadConnectors>>,
 ): Promise<readonly string[]> {
   if (!connectors.length || !connectorTools) return []
-  const writes = await connectorTools.writesFor(channelId)
-  return selected ? writes.filter(w => selected.some(id => w.startsWith(`${id}.`))) : writes
+  return connectorTools.writesFor(channelId, selected)
 }
 
 async function postAnswer(

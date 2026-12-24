@@ -38,7 +38,7 @@ function collectUncertain(mark: ReturnType<typeof lookupMarker>) {
 /** The Connector gateway over the configured definitions; undefined when no channel enables one. */
 export function connectorToolsFor(
   config: AppConfig,
-  ports: Pick<StoragePorts, 'connectors' | 'integrity'>,
+  ports: Pick<StoragePorts, 'connectors' | 'config' | 'integrity'>,
   key: ConnectorKey,
   logger: Logger,
 ): ConnectorToolsWiring | undefined {
@@ -47,7 +47,8 @@ export function connectorToolsFor(
   const store = {
     getBinding: async id => config.channels.find(c => c.channelId === id),
     getConnector: async id => config.connectors?.find(c => c.id === id),
-  } as Pick<ConfigStore, 'getBinding' | 'getConnector'>
+    getChannelDefaults: id => ports.config.getChannelDefaults(id),
+  } as Pick<ConfigStore, 'getBinding' | 'getConnector' | 'getChannelDefaults'>
   const gateway = new ConnectorGateway({
     config: store,
     state: ports.connectors.state,
@@ -58,8 +59,8 @@ export function connectorToolsFor(
   })
   const mark = lookupMarker(config)
   return {
-    enabledFor: id => gateway.enabledFor(id),
-    writesFor: id => gateway.writesFor(id),
+    enabledFor: (id, selected) => gateway.enabledFor(id, selected),
+    writesFor: (id, selected) => gateway.writesFor(id, selected),
     toolsFor: async caller => {
       const turn = collectUncertain(mark)
       return {

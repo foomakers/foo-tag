@@ -1,5 +1,6 @@
-import { Badge, Button, Callout, Card, Select, Table } from '@learnn/brand'
+import { Badge, Button, Card, Select, Table } from '@learnn/brand'
 import { useEffect, useState } from 'react'
+import { Alert, Outcome, requestOf, type Notice, type PageProps, type Request } from './page'
 
 interface UserRow {
   id: string
@@ -16,13 +17,6 @@ interface List {
 }
 
 type State = 'loading' | 'forbidden' | 'unavailable' | List
-type Notice = { ok: boolean; text: string }
-
-interface UsersPageProps {
-  path: string
-  fetch: typeof fetch
-  navigate: (url: string) => void
-}
 
 /** Option value of the org admin role; any other value is a channel id. */
 const ORG_ADMIN = 'org-admin'
@@ -36,8 +30,6 @@ const REFUSALS: Record<string, string> = {
 }
 
 const roleLabel = (role: string) => (role === ORG_ADMIN ? 'Admin org' : `Admin di ${role}`)
-
-type Request = (url: string, init?: RequestInit) => Promise<{ status: number; body: unknown }>
 
 async function send(request: Request, change: object): Promise<Notice> {
   try {
@@ -54,16 +46,11 @@ async function send(request: Request, change: object): Promise<Notice> {
   }
 }
 
-function useUsers({ path, fetch, navigate }: UsersPageProps) {
+function useUsers(props: PageProps) {
   const [state, setState] = useState<State>('loading')
   const [notice, setNotice] = useState<Notice>()
   const [sending, setSending] = useState(false)
-
-  const request: Request = async (url, init) => {
-    const res = await fetch(url, init)
-    if (res.status === 401) navigate(`/sign-in?return=${encodeURIComponent(path)}`)
-    return { status: res.status, body: await res.json().catch(() => ({})) }
-  }
+  const request = requestOf(props)
 
   const load = async () => {
     try {
@@ -150,15 +137,7 @@ const PERMISSIONS = [
   ['Provider, chiavi, ruoli', cannot, cannot, <Can />],
 ]
 
-function Alert({ children }: { children: string }) {
-  return (
-    <div role='alert' className='mt-6'>
-      <Callout type='warning'>{children}</Callout>
-    </div>
-  )
-}
-
-export function UsersPage(props: UsersPageProps) {
+export function UsersPage(props: PageProps) {
   const { state, notice, ...control } = useUsers(props)
   return (
     <>
@@ -168,12 +147,7 @@ export function UsersPage(props: UsersPageProps) {
       {state === 'unavailable' && <Alert>Elenco non disponibile. Riprova tra poco.</Alert>}
       {typeof state === 'object' && (
         <>
-          {notice && !notice.ok && <Alert>{notice.text}</Alert>}
-          {notice?.ok && (
-            <div role='status' className='mt-6'>
-              <Callout type='info'>{notice.text}</Callout>
-            </div>
-          )}
+          <Outcome notice={notice} />
           <Card className='mt-6 flex flex-col gap-4'>
             <h2 className='text-lg font-semibold'>Utenti</h2>
             <Table

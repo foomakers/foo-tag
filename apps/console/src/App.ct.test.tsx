@@ -133,6 +133,43 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
+const channel = {
+  channelId: 'C1',
+  platform: 'Slack',
+  defaults: { model: 'gone', connectors: ['crm'] },
+  allowed: { models: ['claude-a'], efforts: ['low', 'high'], connectors: ['linear', 'crm'] },
+  editable: true,
+  staleModel: true,
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const editable of [true, false]) {
+    const name = editable ? 'edited and refused' : 'read-only'
+    test(`channels ${name} passes axe in ${theme}`, async ({ mount, page }) => {
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/channels', route =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 422,
+              json: { error: 'not_allowed', allowed: channel.allowed },
+            })
+          : route.fulfill({ json: { channels: [{ ...channel, editable }] } }),
+      )
+      const app = await mount(<ConsoleApp path='/canali' theme={theme} />)
+      await app.getByRole('button', { name: editable ? /Modifica/ : /Vedi/ }).press('Enter')
+      if (editable) {
+        await app.getByRole('checkbox', { name: 'linear' }).press('Space')
+        await app.getByRole('button', { name: 'Salva' }).press('Enter')
+        await expect(app.getByRole('alert').filter({ hasText: 'claude-a' })).toBeVisible()
+      } else await expect(app.getByText('Sola lettura')).toBeVisible()
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
+}
+
 test('is set in the brand font', async ({ mount, page }) => {
   const app = await mount(<ConsoleApp path='/sign-in' theme='light' />)
   await expect(app.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^"?Manrope/)

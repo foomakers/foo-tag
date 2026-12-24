@@ -1,5 +1,6 @@
 import {
   allowedModels,
+  type ChannelDefaults,
   type Effort,
   type ModelEntry,
   type ProviderId,
@@ -7,23 +8,41 @@ import {
   type ThreadSettings,
 } from '@learnn/shared'
 
-export { allowedModels }
-
 export type ModelChoice =
   | { ok: true; model: ModelEntry; effort?: Effort }
-  | { ok: false; requested: string; allowed: string[] }
+  | { ok: false; requested: string; origin: SettingOrigin; allowed: string[] }
 
-/** Thread setting wins over the org default, for model and effort independently. */
+export { allowedModels }
+
+export type SettingOrigin = 'thread' | 'channel' | 'default'
+
+/** One field: thread over channel over org. */
+export function resolveField<T>(
+  thread: T | undefined,
+  channel: T | undefined,
+  org: T,
+): { value: T; origin: SettingOrigin } {
+  if (thread !== undefined) return { value: thread, origin: 'thread' }
+  if (channel !== undefined) return { value: channel, origin: 'channel' }
+  return { value: org, origin: 'default' }
+}
+
+/** Thread setting wins over the channel default, then the org default, per field. */
 export function resolveModel(
   settings: ProviderSettings,
   thread: ThreadSettings,
   isOn: (p: ProviderId) => boolean,
+  channel: Partial<ChannelDefaults> = {},
 ): ModelChoice {
-  const requested = thread.model ?? settings.defaultModel
+  const { value: requested, origin } = resolveField(
+    thread.model,
+    channel.model,
+    settings.defaultModel,
+  )
   const model = settings.models.find(m => m.id === requested)
   if (!model || !isOn(model.provider)) {
-    return { ok: false, requested, allowed: allowedModels(settings, isOn) }
+    return { ok: false, requested, origin, allowed: allowedModels(settings, isOn) }
   }
-  const effort = thread.effort ?? settings.defaultEffort
+  const effort = resolveField(thread.effort, channel.effort, settings.defaultEffort).value
   return model.effort && effort ? { ok: true, model, effort } : { ok: true, model }
 }

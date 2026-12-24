@@ -1,4 +1,10 @@
-import type { PublishLedger, ThreadSettings, ThreadSettingsStore, TuneValues } from '@learnn/shared'
+import type {
+  ConfigStore,
+  PublishLedger,
+  ThreadSettings,
+  ThreadSettingsStore,
+  TuneValues,
+} from '@learnn/shared'
 import { presentTuneNote } from './present.js'
 import {
   resolveThreadSettings,
@@ -10,6 +16,7 @@ import { authorizeTune, type TuneAccessDeps, type TuneSave } from './tune.js'
 
 export interface ApplyTuneDeps extends Omit<TuneAccessDeps, 'now'> {
   threads: ThreadSettingsStore
+  channels: Pick<ConfigStore, 'getChannelDefaults'>
   ledger: Pick<PublishLedger, 'has' | 'record'>
   publish: (note: { channelId: string; threadTs: string; text: string }) => Promise<void>
 }
@@ -21,9 +28,14 @@ const patchOf = ({ model, effort, connectors }: ThreadSettings | TuneValues) => 
   connectors: connectors ?? undefined,
 })
 
-function changesOf(before: ThreadSettings, values: TuneValues, scope: TuneScope) {
-  const from = resolveThreadSettings(before, {}, scope)
-  const to = resolveThreadSettings(patchOf(values) as ThreadSettings, {}, scope)
+function changesOf(
+  before: ThreadSettings,
+  values: TuneValues,
+  channel: ThreadSettings,
+  scope: TuneScope,
+) {
+  const from = resolveThreadSettings(before, channel, scope)
+  const to = resolveThreadSettings(patchOf(values) as ThreadSettings, channel, scope)
   const changes = (['model', 'effort', 'connectors'] as const satisfies (keyof EffectiveSettings)[])
     .filter(field => JSON.stringify(from[field]) !== JSON.stringify(to[field]))
     .map(field => ({ field, from: from[field], to: to[field] }))
@@ -52,7 +64,8 @@ export async function applyTune(
   const checked = validateTuneValues(save.values, scope)
   if (!checked.ok) return 'refused'
   const before = await threads.getThreadSettings(requester)
-  const { changes, effortNotSent } = changesOf(before, checked.values, scope)
+  const channel = (await deps.channels.getChannelDefaults(requester.channelId)) ?? {}
+  const { changes, effortNotSent } = changesOf(before, checked.values, channel, scope)
   if (!changes.length) return 'unchanged'
   await threads.setThreadSettings(requester, patchOf(checked.values))
   const { channelId, threadTs, userId } = requester

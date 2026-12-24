@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: fc1fbb9c6506
+sourceRevision: 3c55364f2fa9
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -36,6 +36,38 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 ```
 
 Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `FOO_TAG_REPO`.
+
+### Kanalstandards
+
+Im Serverless-Stack legt die Konsolenseite **Canali** Standardmodell, Effort und Connectors jedes konfigurierten Kanals fest. Ändern kann sie ein Admin dieses Kanals oder ein Org-Admin; die Rolle wird bei jedem Speichern erneut geprüft. Alle anderen angemeldeten Personen lesen dieselben Werte und können nicht speichern.
+
+Jedes Feld wird einzeln bei jeder Antwort aufgelöst: zuerst die Wahl im Thread (`model`, `effort`), dann der Kanalstandard, dann der Org-Standard. Beim Start eines Threads wird nichts kopiert, daher gilt eine Änderung auch in offenen Threads ab der nächsten Antwort.
+
+| Feld auf der Seite | Modell oder Effort | Connectors |
+| --- | --- | --- |
+| `Default org` | Der Org-Standard aus `FOO_TAG_PROVIDERS` | Alle für den Kanal aktivierten Connectors |
+| Ein Wert | Dieser Wert | **Personalizza**: nur die angehakten |
+| Nichts angehakt | – | Keine |
+
+Beispiel: Der Org-Standard ist `claude-example` mit Effort `medium`, der Kanal aktiviert `linear` und `github`.
+
+| Kanalstandard | Wahl im Thread | Die Antwort nutzt |
+| --- | --- | --- |
+| Keiner | Keine | `claude-example`, `medium`, `linear` und `github` |
+| Modell `claude-other`, Connectors `linear` | Keine | `claude-other`, `medium`, `linear` |
+| Modell `claude-other`, kein Connector angehakt | `effort high` | `claude-other`, `high`, kein Connector |
+
+- Ein Standard fügt nie einen Connector hinzu. Einer, der aus den `connectors` des Kanals entfernt wurde, wird nicht mehr angeboten, auch wenn er noch im Standard steht.
+- Connectors funktionieren nur, wenn ein Anthropic-Modell antwortet. Mit dem Modell eines anderen Providers kommt die Antwort ohne sie, unabhängig vom Standard.
+- Ein Modell ohne Effort-Unterstützung antwortet ohne Effort.
+- Fällt das Standardmodell aus der erlaubten Liste oder verliert sein Provider den Schlüssel, werden Antworten mit den erlaubten Modellen abgelehnt: Es gibt keinen stillen Ersatz. Die Seite markiert den Kanal, bis ein Admin ein anderes Modell wählt. Ein Thread kann weiterhin sein eigenes wählen.
+- Ein Neustart oder ein neues `FOO_TAG_CHANNELS` lässt die Standards unverändert.
+
+![Konsolenseite „Canali“, bearbeitet von einem Kanal-Admin: Modell gpt-example, Effort „Default org“, Connectors „Personalizza“ ohne Haken, also wird keiner genutzt](/images/console/channel-edit.png)
+
+![Derselbe Kanal, von einem Mitglied geöffnet: „Sola lettura“ (nur lesen), die Bedienelemente sind deaktiviert und die Schaltfläche zum Speichern fehlt](/images/console/channel-read.png)
+
+Beim Zurückrollen auf eine Version ohne diese Seite entfällt die Kanalebene: Threads behalten ihre Wahl und es gelten die Org-Standards.
 
 ## Slack
 

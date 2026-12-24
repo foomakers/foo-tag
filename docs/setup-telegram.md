@@ -38,15 +38,15 @@ Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It a
 
 ### Choose the model and effort
 
-Mention the bot with one of these commands. The choice applies to the next chat answers in that reply chain or topic.
+Mention the bot with one of these commands. The choice applies to the next chat answers in that reply chain or topic. Without one, the [channel default](https://tag.foomakers.com/docs/operations/configuration#channel-defaults) applies, then the org default.
 
 | Command | Reply |
 | --- | --- |
-| `model` / `effort` | The current value, its origin (thread or default) and the allowed values |
+| `model` / `effort` | The current value, its origin (`thread`, `channel` or `default`) and the allowed values |
 | `model <id>` / `effort <level>` | `Saved.` with the new value. An unlisted value gets `Not saved` and the allowed ones |
-| `model default` / `effort default` | `Cleared.` with the default now in use |
+| `model default` / `effort default` | `Cleared.` with the channel or org default now in use |
 
-Effort is `low`, `medium` or `high`. A model that takes no effort keeps the choice without using it, and the reply says so. If the chosen model is removed from the configuration, the bot refuses questions in that chain and lists the allowed models: no other model answers in its place. Sandbox jobs keep their own model ([#163](https://github.com/foomakers/foo-tag/issues/163)) and subscriptions are separate ([#170](https://github.com/foomakers/foo-tag/issues/170)). [Configure the allowed models](https://tag.foomakers.com/docs/operations/configuration#model-and-budget).
+Effort is `low`, `medium` or `high`. A model that takes no effort keeps the choice without using it, and the reply says so. If the chosen model is removed from the configuration, the bot refuses questions in that chain and lists the allowed models: no other model answers in its place. The same happens when the channel default is no longer allowed; `model default` does not help there, so pick a model with `model <id>` or ask a channel admin to change the default. Sandbox jobs keep their own model ([#163](https://github.com/foomakers/foo-tag/issues/163)) and subscriptions are separate ([#170](https://github.com/foomakers/foo-tag/issues/170)). [Configure the allowed models](https://tag.foomakers.com/docs/operations/configuration#model-and-budget).
 
 ### Link a user to a Google account
 

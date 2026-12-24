@@ -141,7 +141,7 @@ In the bound channel, as an admin:
 
 ## 11. Web console and Google sign-in (serverless stack only)
 
-The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. It offers sign-in, users and roles, and an empty dashboard. Real AWS and a live Google sign-in are **unverified**.
+The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. It offers sign-in, [channel defaults](/docs/operations/configuration#channel-defaults), users and roles, and an empty dashboard. Real AWS and a live Google sign-in are **unverified**.
 
 1. Deploy `FooTag-serverless` and read the `ConsoleUrl` output.
 2. In Google Cloud, set the OAuth consent screen to **Internal** and create an OAuth client ID of type **Web application**.
@@ -157,7 +157,7 @@ Only verified accounts of the company domain enter. Any other account is refused
 
 After sign-in the console shows the navigation, the person’s name, the theme switch and **Esci** (sign out):
 
-![Console shell with the Dashboard and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
+![Console shell with the Dashboard, Canali and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
 
 **Esci** ends the session on this device, not the Google session. Otherwise a session lasts 8 hours. Without a valid session a page opens the sign-in and then returns to the requested link, while the API answers 401. If a sign-in fails, retrying is safe. Removing the console from the stack does not touch chat.
 
