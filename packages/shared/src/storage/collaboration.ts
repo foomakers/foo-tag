@@ -226,6 +226,14 @@ export interface GrantChange {
   grant: AllowlistGrant
 }
 
+/** `actorId` is a Google account id, `targetId` a chat user id. */
+export interface ChannelAdminChange {
+  actorId: string
+  channelId: string
+  targetId: string
+  action: 'add' | 'remove'
+}
+
 export interface AllowlistStore {
   list(channelId: string): Promise<AllowlistEntry[]>
   add(channelId: string, slackUserId: string, grant: AllowlistGrant): Promise<void>
@@ -246,6 +254,11 @@ export interface AllowlistStore {
    * time, else nothing is written and `admin-required` is returned.
    */
   manageGrant(change: GrantChange): Promise<'applied' | 'admin-required'>
+  /**
+   * Conditional write: give or remove channel admin of any channel, only if the actor is org
+   * admin at write time, else nothing is written.
+   */
+  changeChannelAdmin(change: ChannelAdminChange): Promise<'applied' | 'org-admin-required'>
 }
 
 export interface RaiseQuestion {
@@ -425,12 +438,20 @@ export interface LinkAttempt {
 
 export type LinkOutcome = 'linked' | 'chat-user-linked' | 'account-linked' | 'stale'
 
+/** One link, seen from the Google account. */
+export interface IdentityLink {
+  accountId: string
+  user: ChatUser
+}
+
 /** Chat user ↔ Google account links, one-to-one per workspace, and single-use link redemptions. */
 export interface IdentityLinkStore {
   /** The chat user's generation and linked account (read-only). */
   findByChatUser(user: ChatUser): Promise<ChatIdentity>
   /** The chat user linked to the account in that workspace (read-only). */
   findByAccount(teamId: string, accountId: string): Promise<ChatUser | undefined>
+  /** Every current link, ordered by workspace and account (read-only). */
+  listLinks(): Promise<IdentityLink[]>
   /** Idempotent claim on the token id: true once, also after the redemption was taken; false when expired at `now`. */
   redeemToken(attempt: LinkAttempt, now: number): Promise<boolean>
   /** Idempotent claim: hands the redemption to one caller, before its expiry only; keeps no account behind. */

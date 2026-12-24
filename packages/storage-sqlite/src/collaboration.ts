@@ -3,6 +3,7 @@ import {
   type AllowlistGrant,
   type AllowlistStore,
   type AnswerOutcome,
+  type ChannelAdminChange,
   type ChannelSeed,
   type Click,
   type ClosedRepositoryNotice,
@@ -14,6 +15,7 @@ import {
   type ConsoleSession,
   type ConsoleUser,
   type GoogleAccount,
+  type IdentityLink,
   type IdentityLinkStore,
   type LinkAttempt,
   type LinkOutcome,
@@ -906,6 +908,17 @@ export class SqliteAllowlistStore implements AllowlistStore {
       })
       .immediate()
   }
+
+  async changeChannelAdmin({ actorId, channelId, targetId, action }: ChannelAdminChange) {
+    return this.db
+      .transaction((): 'applied' | 'org-admin-required' => {
+        if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
+        if (action === 'add') this.grant(channelId, targetId, 'admin')
+        else this.revoke(channelId, targetId, 'admin')
+        return 'applied'
+      })
+      .immediate()
+  }
 }
 
 interface QuestionRow {
@@ -1286,6 +1299,19 @@ export class SqliteIdentityLinks implements IdentityLinkStore {
     return r && { teamId, userId: r.user_id }
   }
 
+  async listLinks(): Promise<IdentityLink[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT account_id, team_id, user_id FROM identity_links
+         WHERE account_id IS NOT NULL ORDER BY team_id, account_id`,
+      )
+      .all() as { account_id: string; team_id: string; user_id: string }[]
+    return rows.map(r => ({
+      accountId: r.account_id,
+      user: { teamId: r.team_id, userId: r.user_id },
+    }))
+  }
+
   async redeemToken({ tokenId, user, generation, account, expiresAt }: LinkAttempt, now: number) {
     if (expiresAt <= now) return false
     return (
@@ -1382,6 +1408,9 @@ const ORG_ROLE_MIGRATION = `CREATE TABLE IF NOT EXISTS org_admins (account_id TE
    emails TEXT NOT NULL
  )`
 
+const isOrgAdmin = (db: Db, accountId: string): boolean =>
+  db.prepare('SELECT 1 FROM org_admins WHERE account_id = ?').get(accountId) !== undefined
+
 export class SqliteOrgRoles implements OrgRoleStore {
   constructor(private readonly db: Db) {}
 
@@ -1389,12 +1418,6 @@ export class SqliteOrgRoles implements OrgRoleStore {
     return this.db
       .prepare('SELECT id, email, name FROM console_users ORDER BY id')
       .all() as ConsoleUser[]
-  }
-
-  private isAdmin(accountId: string): boolean {
-    return (
-      this.db.prepare('SELECT 1 FROM org_admins WHERE account_id = ?').get(accountId) !== undefined
-    )
   }
 
   private admins(): string[] {
@@ -1405,7 +1428,7 @@ export class SqliteOrgRoles implements OrgRoleStore {
   }
 
   async isOrgAdmin(accountId: string): Promise<boolean> {
-    return this.isAdmin(accountId)
+    return isOrgAdmin(this.db, accountId)
   }
 
   async listOrgAdmins(): Promise<string[]> {
@@ -1421,7 +1444,7 @@ export class SqliteOrgRoles implements OrgRoleStore {
   async changeOrgAdmin({ actorId, targetId, action }: OrgAdminChange) {
     return this.db
       .transaction((): 'applied' | 'org-admin-required' | 'last-org-admin' => {
-        if (!this.isAdmin(actorId)) return 'org-admin-required'
+        if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
         if (action === 'add') this.give(targetId)
         else {
           if (this.admins().every(id => id === targetId)) return 'last-org-admin'

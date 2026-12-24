@@ -12,6 +12,14 @@ export const orgAdminCheck = (actorId: string): TxOp => ({
   values: { ':actor': actorId },
 })
 
+const orgAdmins = async (t: Table): Promise<string[]> => {
+  const item = await t.get(P.orgRoles, SK)
+  return [...((item?.['admins'] as Set<string> | undefined) ?? [])].sort()
+}
+
+export const isOrgAdmin = async (t: Table, accountId: string): Promise<boolean> =>
+  (await orgAdmins(t)).includes(accountId)
+
 export class DynamoOrgRoles implements OrgRoleStore {
   constructor(private readonly t: Table) {}
 
@@ -23,14 +31,9 @@ export class DynamoOrgRoles implements OrgRoleStore {
     }))
   }
 
-  async listOrgAdmins(): Promise<string[]> {
-    const item = await this.t.get(P.orgRoles, SK)
-    return [...((item?.['admins'] as Set<string> | undefined) ?? [])].sort()
-  }
+  listOrgAdmins = (): Promise<string[]> => orgAdmins(this.t)
 
-  async isOrgAdmin(accountId: string): Promise<boolean> {
-    return (await this.listOrgAdmins()).includes(accountId)
-  }
+  isOrgAdmin = (accountId: string): Promise<boolean> => isOrgAdmin(this.t, accountId)
 
   /** Every org admin is in one item, so one condition covers the actor and the last admin. */
   async changeOrgAdmin({ actorId, targetId, action }: OrgAdminChange) {

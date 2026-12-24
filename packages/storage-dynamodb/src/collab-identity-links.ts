@@ -3,6 +3,7 @@ import {
   type ChatIdentity,
   type ChatUser,
   type GoogleAccount,
+  type IdentityLink,
   type IdentityLinkStore,
   type LinkAttempt,
   type LinkOutcome,
@@ -29,6 +30,16 @@ export class DynamoIdentityLinks implements IdentityLinkStore {
   async findByAccount(teamId: string, accountId: string): Promise<ChatUser | undefined> {
     const i = await this.t.get(P.identityAccounts, `${teamId}#${accountId}`)
     return i && { teamId, userId: i['userId'] as string }
+  }
+
+  async listLinks(): Promise<IdentityLink[]> {
+    return (await this.t.query(P.identityAccounts)).map(i => {
+      const at = i.sk.indexOf('#')
+      return {
+        accountId: i.sk.slice(at + 1),
+        user: { teamId: i.sk.slice(0, at), userId: i['userId'] as string },
+      }
+    })
   }
 
   /** `ttl` (epoch seconds, rounded up) only lets DynamoDB clean up; expiry is checked on read. */

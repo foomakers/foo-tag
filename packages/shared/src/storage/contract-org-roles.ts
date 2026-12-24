@@ -96,8 +96,67 @@ function orgAdminTests(factory: StorageFactory): void {
   })
 }
 
+function channelAdminTests(factory: StorageFactory): void {
+  const change = { actorId: ada.id, channelId: 'C1', targetId: 'U1' }
+
+  it('lets an org admin give and remove channel admin of any channel', async () => {
+    const { allowlist } = await seeded(factory)
+    expect(await allowlist.changeChannelAdmin({ ...change, action: 'add' })).toBe('applied')
+    expect(await allowlist.isAdmin('C1', 'U1')).toBe(true)
+    expect(await allowlist.isAdmin('C2', 'U1')).toBe(false)
+    expect(await allowlist.changeChannelAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await allowlist.changeChannelAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await allowlist.isAllowed('C1', 'U1')).toBe(false)
+    expect(await allowlist.list('C1')).toEqual([])
+  })
+
+  it('keeps the explicit allowlist entry when channel admin is removed', async () => {
+    const { allowlist } = await seeded(factory)
+    await allowlist.seedFromConfig({ channelId: 'C1', allowlist: ['U1'], admins: ['U1'] })
+    expect(await allowlist.changeChannelAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await allowlist.isAdmin('C1', 'U1')).toBe(false)
+    expect(await allowlist.isAllowed('C1', 'U1')).toBe(true)
+  })
+
+  it('changes no grant for anyone else, a channel admin or a former org admin included', async () => {
+    const { allowlist, orgRoles } = await seeded(factory)
+    await allowlist.seedFromConfig({ channelId: 'C1', allowlist: [], admins: ['U1'] })
+    await orgRoles.changeOrgAdmin({ actorId: ada.id, targetId: bob.id, action: 'add' })
+    await orgRoles.changeOrgAdmin({ actorId: bob.id, targetId: ada.id, action: 'remove' })
+    for (const actorId of ['U1', eve.id, ada.id]) {
+      const give = { ...change, actorId, targetId: 'U2', action: 'add' } as const
+      expect(await allowlist.changeChannelAdmin(give)).toBe('org-admin-required')
+      const remove = { ...change, actorId, action: 'remove' } as const
+      expect(await allowlist.changeChannelAdmin(remove)).toBe('org-admin-required')
+    }
+    expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'U1', isAdmin: true }])
+  })
+}
+
+function linkListTest(factory: StorageFactory): void {
+  it('lists the links of every account and workspace, without the unlinked ones', async () => {
+    const { identityLinks } = await fresh(factory)
+    const [slack, telegram] = [
+      { teamId: 'T1', userId: 'U1' },
+      { teamId: 'telegram', userId: '42' },
+    ]
+    expect(await identityLinks.listLinks()).toEqual([])
+    await identityLinks.link({ user: slack, generation: 0, account: ada })
+    await identityLinks.link({ user: telegram, generation: 0, account: ada })
+    const other = { teamId: 'T1', userId: 'U2' }
+    await identityLinks.link({ user: other, generation: 0, account: bob })
+    await identityLinks.unlink(other, 0)
+    expect(await identityLinks.listLinks()).toEqual([
+      { accountId: ada.id, user: slack },
+      { accountId: ada.id, user: telegram },
+    ])
+  })
+}
+
 /** Org roles: one seed, conditional writes, one org admin always remains. */
 export function orgRoleTests(factory: StorageFactory): void {
   seedTests(factory)
   orgAdminTests(factory)
+  channelAdminTests(factory)
+  linkListTest(factory)
 }
