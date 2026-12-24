@@ -187,6 +187,9 @@ describe('channel defaults of an answer (#158)', () => {
     expect(calls).toEqual([])
     expect(texts()).toHaveLength(1)
     for (const id of ['gpt-gone', claude, 'gpt-x']) expect(texts()[0]).toContain(id)
+    // Clearing the thread falls back to the same stale default.
+    expect(texts()[0]).not.toContain('model default')
+    expect(texts()[0]).toMatch(/channel admin/)
   })
 })
 
