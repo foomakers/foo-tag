@@ -19,6 +19,14 @@ export {
   type SandboxConfig,
 } from './sandbox-config.js'
 export {
+  legacyProviderSettings,
+  providerSettingsItemSchema,
+  type Effort,
+  type ModelEntry,
+  type ProviderId,
+  type ProviderSettings,
+} from './provider-settings.js'
+export {
   TRACKER_IDS,
   parseTrackerId,
   isTrackerId,

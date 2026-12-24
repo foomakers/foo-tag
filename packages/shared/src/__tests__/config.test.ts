@@ -314,3 +314,121 @@ describe('GitHub App configuration', () => {
     expect(() => loadConfig({ ...legacy, ...env })).toThrow(name)
   })
 })
+
+describe('loadConfig providers', () => {
+  const keys = { OPENAI_API_KEY: 'sk-openai-1', OPENROUTER_API_KEY: 'sk-or-1' }
+  const anthropic = { id: 'claude-x', provider: 'anthropic' }
+  const openai = { id: 'gpt-x', provider: 'openai', inputLimit: 1000 }
+  const openrouter = { id: 'vendor/m', provider: 'openrouter', inputLimit: 500, effort: true }
+  const settings = (s: object) =>
+    JSON.stringify({ models: [anthropic], defaultModel: 'claude-x', ...s })
+  const load = (s: object, extra: NodeJS.ProcessEnv = keys) =>
+    loadConfig({ ...validEnv, ...extra, FOO_TAG_PROVIDERS: settings(s) })
+
+  it('reads keys and the three providers from the environment', () => {
+    const cfg = load({
+      models: [anthropic, openai, openrouter],
+      defaultModel: 'gpt-x',
+      defaultEffort: 'high',
+    })
+    expect(cfg.openai?.apiKey).toBe('sk-openai-1')
+    expect(cfg.openrouter?.apiKey).toBe('sk-or-1')
+    expect(cfg.providers).toEqual({
+      models: [anthropic, openai, openrouter],
+      defaultModel: 'gpt-x',
+      defaultEffort: 'high',
+    })
+  })
+
+  it('derives one Anthropic model from ANTHROPIC_MODEL when settings are unset', () => {
+    const cfg = loadConfig(validEnv)
+    expect(cfg.providers?.defaultModel).toBe('claude-x')
+    expect(cfg.providers?.models).toHaveLength(1)
+    expect(cfg.providers?.models[0]).toMatchObject({ id: 'claude-x', provider: 'anthropic' })
+    expect(cfg.providers?.models[0]?.effort ?? false).toBe(false)
+    expect(cfg.providers?.defaultEffort).toBeUndefined()
+    expect(cfg.openai).toBeUndefined()
+    expect(cfg.openrouter).toBeUndefined()
+  })
+
+  it('leaves config.anthropic unchanged', () => {
+    const expected = { apiKey: 'sk-1', model: 'claude-x' }
+    expect(loadConfig(validEnv).anthropic).toEqual(expected)
+    expect(load({ models: [anthropic, openai], defaultModel: 'gpt-x' }).anthropic).toEqual(expected)
+  })
+
+  it.each(['', '  '])('treats a blank key (%j) as provider off', blank => {
+    const env = { OPENAI_API_KEY: blank, OPENROUTER_API_KEY: blank }
+    expect(load({}, env).openai).toBeUndefined()
+    expect(load({}, env).openrouter).toBeUndefined()
+    expect(() => load({ models: [anthropic, openai] }, env)).toThrow(/openai/)
+  })
+
+  it.each([
+    ['duplicate model id', { models: [anthropic, { ...openai, id: 'claude-x' }] }, /duplicate/],
+    ['default not listed', { defaultModel: 'nope' }, /defaultModel/],
+    ['no models', { models: [] }, /models/],
+    ['unknown effort', { defaultEffort: 'max' }, /defaultEffort/],
+    ['unknown provider', { models: [{ id: 'm', provider: 'x' }], defaultModel: 'm' }, /provider/],
+    [
+      'non-Anthropic without input limit',
+      { models: [anthropic, { id: 'gpt-x', provider: 'openai' }] },
+      /inputLimit/,
+    ],
+    [
+      'non-positive input limit',
+      { models: [anthropic, { ...openai, inputLimit: 0 }] },
+      /inputLimit/,
+    ],
+    ['unknown field', { extra: 1 }, /extra/],
+  ])('rejects %s', (_name, s, field) => {
+    expect(() => load(s)).toThrow(field)
+  })
+
+  it('rejects a model listed for a provider without a key', () => {
+    expect(() => load({ models: [anthropic, openai] }, {})).toThrow(/openai/)
+    expect(() => load({ models: [anthropic, openrouter] }, { OPENAI_API_KEY: 'k' })).toThrow(
+      /openrouter/,
+    )
+  })
+
+  it('rejects a key-looking field in the settings without echoing it', () => {
+    const secret = 'sk-LEAKED-123'
+    const attempts = [
+      { apiKey: secret },
+      { models: [{ ...anthropic, apiKey: secret }] },
+      { models: [anthropic, { ...openai, apiKey: secret }], defaultModel: 'gpt-x' },
+    ]
+    for (const s of attempts) {
+      const err = String(expectThrown(() => load(s)))
+      expect(err).toMatch(/apiKey/)
+      expect(err).not.toContain(secret)
+    }
+  })
+
+  it('never puts the raw value or a key in error text', () => {
+    const marker = 'RAW-MARKER-9'
+    const bad = [
+      loadConfig.bind(null, { ...validEnv, FOO_TAG_PROVIDERS: `{${marker}` }),
+      () => load({ defaultModel: marker }),
+      () => load({ defaultEffort: marker }),
+      () => load({ models: [anthropic, { ...openai, id: marker }] }, {}),
+      () => load({ models: [anthropic, { ...openai, id: marker, inputLimit: marker }] }),
+    ]
+    for (const run of bad) {
+      const err = String(expectThrown(run))
+      expect(err).not.toContain(marker)
+      for (const key of ['sk-1', 'sk-openai-1', 'sk-or-1']) expect(err).not.toContain(key)
+    }
+    expect(String(expectThrown(bad[0]!))).toMatch(/FOO_TAG_PROVIDERS/)
+  })
+})
+
+function expectThrown(run: () => unknown): unknown {
+  try {
+    run()
+  } catch (e) {
+    return e instanceof Error ? e.message : e
+  }
+  throw new Error('expected to throw')
+}
