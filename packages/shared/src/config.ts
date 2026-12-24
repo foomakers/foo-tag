@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { connectorDefinitionSchema } from './connector-config.js'
+import { loadLinkConfig, type LinkConfig } from './console-config.js'
 
 export const slackUserIdSchema = z
   .string()
@@ -185,6 +186,7 @@ export const configSchema = z
 /** Neutral bot identity the core reads, whichever client serves the chat. Slack wins when both run. */
 export type AppConfig = z.infer<typeof configSchema> & {
   channel: { botUserId: string; botName: string }
+  link?: LinkConfig
 }
 
 /**
@@ -312,7 +314,12 @@ export function loadConfig(
   })
   const identity = parsed.slack ?? parsed.telegram
   if (!identity) throw new Error('unreachable: a chat client is required by the schema')
-  return { ...parsed, channel: { botUserId: identity.botUserId, botName: identity.botName } }
+  const link = loadLinkConfig(env)
+  return {
+    ...parsed,
+    channel: { botUserId: identity.botUserId, botName: identity.botName },
+    ...(link && { link }),
+  }
 }
 
 function connectorsSection(env: NodeJS.ProcessEnv): { connectors?: unknown[] } {

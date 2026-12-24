@@ -142,3 +142,4 @@ export {
   type SignInDeps,
   type SignInResult,
 } from './console/sign-in.js'
+export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'

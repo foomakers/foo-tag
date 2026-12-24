@@ -7,13 +7,18 @@ export {
   type AppConfig,
   type ChannelBinding,
 } from './config.js'
-export { loadConsoleConfig, type ConsoleConfig } from './console-config.js'
 export {
   CONNECTOR_PRESETS,
   connectorDefinitionSchema,
   operationList,
   type ConnectorDefinition,
 } from './connector-config.js'
+export {
+  loadConsoleConfig,
+  loadLinkConfig,
+  type ConsoleConfig,
+  type LinkConfig,
+} from './console-config.js'
 export { UNAVAILABLE, type Readable } from './read.js'
 export { createLogger, REDACT_PATHS, type Logger } from './logging.js'
 export {
