@@ -10,7 +10,7 @@ describe('channel binding', () => {
   })
 
   it.each([
-    ['C_LEARNN_TAG', true],
+    ['C_FOO_TAG', true],
     ['C_CHAT', true],
     ['C_UNKNOWN', false],
     ['c_learnn_tag', false],
