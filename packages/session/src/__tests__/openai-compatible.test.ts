@@ -109,12 +109,14 @@ describe.each(providers)('OpenAiCompatibleClient request (%s)', id => {
     await client.complete('hi')
     expect(budget.check).toHaveBeenCalledWith({
       ...run,
+      provider: id,
       model: 'm-1',
       promptTokens: 1000,
       maxOutputTokens: 1024,
     })
     expect(budget.record).toHaveBeenCalledExactlyOnceWith({
       ...run,
+      provider: id,
       model: 'm-1',
       inputTokens: 11,
       outputTokens: 5,
@@ -146,6 +148,7 @@ describe('OpenAiCompatibleClient response', () => {
     await client.complete('hi')
     expect(budget.record).toHaveBeenCalledExactlyOnceWith({
       ...run,
+      provider: 'openai',
       model: 'm-1',
       inputTokens: 1000,
       outputTokens: 1024,

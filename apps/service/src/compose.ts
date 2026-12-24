@@ -351,10 +351,11 @@ function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettings
 function coordinatorFor(
   ports: StoragePorts,
   config: AppConfig,
+  logger: Logger,
   { settings, isOn, threads }: ModelSettingsDeps,
 ) {
   const store = ports.session
-  const budget = createBudget({ store })
+  const budget = createBudget({ store, logger })
   const org = resolveModel(settings, {}, isOn)
   if (!org.ok) throw new Error('the default model is not available')
   return (event: ChannelMessage, threadTs: string) => {
@@ -382,11 +383,11 @@ function coordinatorFor(
       },
       budget: async () => {
         const chosen = await resolve()
-        return threadBudgetStatus(store, jobId, (chosen.ok ? chosen : org).model.id)
+        return threadBudgetStatus(store, jobId, (chosen.ok ? chosen : org).model)
       },
       checkBudget: (provider: SandboxProvider) =>
         provider instanceof ManagedAgentsSandboxProvider
-          ? managedBudgetBlock(store, runId)
+          ? managedBudgetBlock(store, runId, 'anthropic')
           : undefined,
     }
   }
@@ -744,7 +745,7 @@ async function pipelineParts(
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
   if (config.providers) await ports.config.putProviderSettings(config.providers)
   const modelSettings = modelSettingsFor(ports, config)
-  const coordinator = coordinatorFor(ports, config, modelSettings)
+  const coordinator = coordinatorFor(ports, config, logger, modelSettings)
   const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
   const trackers = trackerRouting(ports, () => chat.publisher)

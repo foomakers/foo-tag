@@ -13,7 +13,12 @@ import {
   readQueuedJobs,
   readRunCounts,
 } from '@learnn/session'
-import { UNAVAILABLE, type Readable, type UncertainRepositoryNotice } from '@learnn/shared'
+import {
+  UNAVAILABLE,
+  monthKey,
+  type Readable,
+  type UncertainRepositoryNotice,
+} from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
@@ -31,11 +36,15 @@ async function budgetLines(store: ReadPorts['session'], now?: Date): Promise<str
   const ledger = await readBudgetLedger(store, now)
   if (!ledger.available)
     return [line('budget consumed', await readBudgetConsumption(store), v => `$${v.toFixed(2)}`)]
-  const { usage, limits, blocks } = ledger.value
+  const { usage, limits, blocks, providers } = ledger.value
   return [
     'budget consumed / limit (micro-dollars)',
     ...usage.map(
       ({ scope, key, used }) => `${scope} ${key}: ${used} / ${limits[scope] ?? 'unlimited'}`,
+    ),
+    ...providers.map(
+      ({ provider, used, cap }) =>
+        `month ${monthKey(now ?? new Date())} ${provider}: ${used} / ${cap ?? 'unlimited'}`,
     ),
     ...blocks.map(({ scope, reason }) => `budget block ${scope}: ${reason}`),
   ]

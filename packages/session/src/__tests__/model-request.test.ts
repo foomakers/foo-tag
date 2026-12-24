@@ -4,6 +4,7 @@ import { createBudget, setLimit, setTariff, type Budget } from '../budget/index.
 import { BudgetRefusal, budgetedRequest, outputCap } from '../model-request.js'
 
 const model = 'test-model'
+const provider = 'openai'
 const run = { runId: 'run-1', jobId: 'job-1' }
 const usage = { inputTokens: 7, outputTokens: 3 }
 
@@ -23,7 +24,7 @@ function setup(budget: Budget = fakeBudget(), signal?: AbortSignal) {
   const promptTokens = vi.fn(async () => 10 as number | null)
   const call = (over: Partial<Parameters<typeof budgetedRequest<string>>[1]> = {}) =>
     budgetedRequest<string>(
-      { budget, run, model },
+      { budget, run, provider, model },
       { maxOutputTokens: 100, signal, promptTokens, send, ...over },
     )
   return { budget, send, promptTokens, call }
@@ -48,12 +49,13 @@ describe('budgetedRequest', () => {
     await expect(call()).resolves.toBe('ok')
     expect(budget.check).toHaveBeenCalledWith({
       ...run,
+      provider,
       model,
       promptTokens: 10,
       maxOutputTokens: 100,
     })
     expect(send).toHaveBeenCalledTimes(1)
-    expect(budget.record).toHaveBeenCalledExactlyOnceWith({ ...run, model, ...usage })
+    expect(budget.record).toHaveBeenCalledExactlyOnceWith({ ...run, provider, model, ...usage })
   })
 
   it('records the checked worst case when usage is missing', async () => {
@@ -61,6 +63,7 @@ describe('budgetedRequest', () => {
     await call({ send: async () => ({ value: 'ok', usage: undefined }) })
     expect(budget.record).toHaveBeenCalledExactlyOnceWith({
       ...run,
+      provider,
       model,
       inputTokens: 10,
       outputTokens: 100,

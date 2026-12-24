@@ -28,6 +28,24 @@ export const BUDGET_MIGRATIONS: readonly string[] = [
      day TEXT NOT NULL,
      cleared_at TEXT
    )`,
+  `CREATE TABLE IF NOT EXISTS budget_provider_caps (
+     provider TEXT PRIMARY KEY,
+     cap_micro INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS budget_provider_months (
+     month TEXT NOT NULL,
+     provider TEXT NOT NULL,
+     spent_micro INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (month, provider)
+   )`,
+  `CREATE TABLE IF NOT EXISTS budget_cap_alerts (
+     month TEXT NOT NULL,
+     provider TEXT NOT NULL,
+     spent_micro INTEGER NOT NULL,
+     cap_micro INTEGER NOT NULL,
+     at TEXT NOT NULL,
+     PRIMARY KEY (month, provider)
+   )`,
   `CREATE INDEX IF NOT EXISTS blocks_active ON blocks (type, cleared_at)`,
 ]
 

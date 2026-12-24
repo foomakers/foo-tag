@@ -115,11 +115,11 @@ Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPEN
 
 ## Model budgets
 
-The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit is configured. Without limits, remote spend remains unmetered.
+The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit or a monthly `anthropic` cap is configured. Without limits, remote spend remains unmetered.
 
 Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
 
-For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
+For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit or cap must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
 
 The following values are examples. Replace them with your model prices and spending limits.
 
@@ -133,7 +133,25 @@ agent budget show "$ANTHROPIC_MODEL"
 agent status
 ```
 
-Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Each proxy lease waits for the previous generation's usage before checking the next request. The coordinator does the same for mentions in one Slack thread. Separate jobs can still spend against the same daily balance.
+Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Each proxy lease waits for the previous generation's usage before checking the next request. The coordinator does the same for mentions in one Slack thread. Separate jobs can still spend against the same daily or monthly balance.
+
+### Monthly cap per provider
+
+A cap limits what one provider (`anthropic`, `openai` or `openrouter`) can spend in a calendar month, in whole micro-dollars. Without a cap nothing changes for that provider.
+
+```sh
+agent budget set-cap anthropic 50000000
+agent budget show
+agent status
+agent budget unset-cap anthropic
+```
+
+`agent budget show` and `agent status` print the month spend next to the cap. Spend is the recorded cost of all the provider's models, from chat answers and Docker pi runs. It counts from the first request after this feature is deployed.
+
+- **Refusal**: a request is refused when the month spend plus its worst case is over the cap. An exact fit is allowed. In chat, the reply names the provider and the reset date. No other provider answers in its place. Run, job and day limits still apply.
+- **Alert**: when the spend reaches 80% of the cap, the service stores one alert for that provider and month and logs `budget.cap_alert` as a warning.
+- **Reset**: at midnight on the 1st in Europe/Rome the spend starts from 0 and the old month's blocks clear. The daily reset leaves them in place.
+- **Changes**: a new or removed cap applies to the next request. A refusal already listed in `agent status` stays there until the month ends.
 
 ## Development
 
