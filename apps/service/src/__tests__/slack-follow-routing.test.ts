@@ -129,8 +129,21 @@ it('follows from the root mention send time, expires at the boundary, and renews
   expect(publisher.replies.at(-1)?.text).toBe(presentUnauthorizedCommand())
   expect(generations).toEqual([])
   expect.soft(await core.hooks.isActiveThread(reply(hour + 2000))).toBe(true)
-  expect.soft(await core.hooks.isActiveThread(reply(1000, { userId: root.userId }))).toBe(false)
+  expect.soft(await core.hooks.isActiveThread(reply(hour + 500))).toBe(false)
 })
+
+it.each([false, true])(
+  'evaluates a reply when renewal is delivered first: %s',
+  async earlyRenewal => {
+    const { send, generations } = await setup()
+    await send(root)
+    const renewal = reply(2000, { addressed: true, text: 'skills' })
+    if (earlyRenewal) await send(renewal)
+    await send(reply(1000))
+    if (!earlyRenewal) await send(renewal)
+    expect(generations).toHaveLength(1)
+  },
+)
 
 it('posts a useful correction once for a new speaker, with literal Slack markup and no other work', async () => {
   const { send, ports, publisher, posts, updates, run, generations, modelReply } = await setup()

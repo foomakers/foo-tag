@@ -35,6 +35,8 @@ function threadFollowTests(factory: StorageFactory): void {
       inputs.recordMention(conv, start),
       inputs.recordMention(conv, renewed),
     ])
+    expect(await inputs.isFollowing(conv, start + duration - 1, duration)).toBe(true)
+    expect(await inputs.isFollowing(conv, start + duration, duration)).toBe(false)
     expect(await inputs.isFollowing(conv, renewed, duration)).toBe(true)
     await inputs.register(input(1))
     expect(await inputs.isFollowing(conv, renewed + duration, duration)).toBe(false)
