@@ -16,6 +16,7 @@ interface ShellProps {
 
 const NAV = [
   { href: '/', label: 'Dashboard' },
+  { href: '/canali', label: 'Canali' },
   { href: '/utenti', label: 'Utenti e ruoli' },
 ]
 
