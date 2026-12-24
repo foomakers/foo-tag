@@ -758,8 +758,8 @@ async function closeRefusals(
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
 
-function settingsRoute(deps: MentionPipelineDeps, event: ChannelMessage, prompt: string) {
-  const command = event.addressed === false ? null : parseSettingsCommand(prompt)
+function settingsRoute(deps: MentionPipelineDeps, prompt: string) {
+  const command = parseSettingsCommand(prompt)
   return deps.modelSettings && command ? { command, modelSettings: deps.modelSettings } : null
 }
 
@@ -769,8 +769,8 @@ function inputRoute(
   threadTs: string,
   prompt: string,
 ) {
-  const settings = settingsRoute(deps, event, prompt)
-  // The mention allowlist already authorized the user; no input, triage or model call.
+  const settings = settingsRoute(deps, prompt)
+  // The channel allowlist already authorized the user; no input, triage or model call.
   if (settings) return { settings, requiresAuth: false }
   const thread = parseThreadCommand(prompt)
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
