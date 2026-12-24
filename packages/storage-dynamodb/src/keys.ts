@@ -34,6 +34,7 @@ export const P = {
   inputs: 'INPUTS',
   inputHistory: 'INPUT_HISTORY',
   threadFollows: 'THREAD_FOLLOWS',
+  threadSettings: 'THREAD_SETTINGS',
   inputIndex: 'INPUT_INDEX',
   pending: 'PENDING',
   pendingTail: 'PENDING_TAIL',

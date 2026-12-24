@@ -1,7 +1,7 @@
 ---
 title: 'Deployment und Wiederherstellung'
 description: 'Release, Deployment und Rollback auf einem einzelnen Host; Replikation und Wiederherstellung der SQLite-Datenbank.'
-sourceRevision: 666e319774d4
+sourceRevision: 8b9b8249bc8a
 ---
 
 Die Auslieferung des POC erfolgt manuell, von `main`, auf einen Host. Das Tooling liegt in `tools/delivery`. Der Dienst läuft auf diesem Host als gewöhnlicher Node-Prozess; es gibt kein Service-Image. Neue Installation? Beginne mit [Setup von Grund auf](/docs/getting-started/setup); alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration). Diese Seite behandelt den Host-Modus; zum Serverless-Stack auf Lambda siehe [Infrastruktur](/docs/operations/infrastructure).
@@ -34,6 +34,14 @@ pnpm deploy
 ```
 
 Der Neustart nutzt die Skripte `start` und `stop` von `@learnn/service` (Pidfile und Log in `var/`); setze `LEARNN_START_CMD` und `LEARNN_STOP_CMD` nur für einen anderen Prozessmanager. Der Preflight ist fail-closed (unsauberer Arbeitsbaum, Commit ohne Tag, fehlende Provider-Voraussetzung), dann folgen ein Build auf dem Host und ein Neustart. Prüfe, dass der Bot aus dem neuen Build antwortet.
+
+## Einen weiteren KI-Anbieter einschalten
+
+1. Setze mit `agent budget set-tariff` einen Tarif für jedes neue Modell.
+2. Trage `OPENAI_API_KEY` oder `OPENROUTER_API_KEY` in `.env` ein und liste die Modelle in `FOO_TAG_PROVIDERS` auf ([Format](/docs/operations/configuration#modell-und-budget)). Auf AWS gehören beide in den SSM-Env-Parameter des Dienstes.
+3. Starte neu, sende dann `model` in einem Thread und prüfe die Liste der erlaubten Modelle.
+
+Zum Zurücksetzen entferne `FOO_TAG_PROVIDERS` und die zusätzlichen Schlüssel gemeinsam, starte neu und widerrufe die Schlüssel beim Anbieter. Der Chat nutzt wieder `ANTHROPIC_MODEL`. Ein Thread, der ein entferntes Modell gewählt hatte, wird abgelehnt, bis jemand `model default` sendet.
 
 ## Rollback
 

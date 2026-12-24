@@ -47,3 +47,18 @@ describe('isDeterministicCommand lifecycle commands', () => {
       expect(isDeterministicCommand(t)).toBe(false)
   })
 })
+
+describe('isDeterministicCommand settings commands', () => {
+  it.each(['model', 'Effort', 'model gpt-b', ' EFFORT  high ', 'model default'])(
+    'matches "%s"',
+    text => {
+      expect(isDeterministicCommand(text)).toBe(true)
+    },
+  )
+  it.each(['model gpt-b please', 'models', 'which model do you use?', 'effort is high, why?'])(
+    'leaves "%s" to triage',
+    text => {
+      expect(isDeterministicCommand(text)).toBe(false)
+    },
+  )
+})

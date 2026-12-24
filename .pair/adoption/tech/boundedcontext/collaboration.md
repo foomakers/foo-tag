@@ -9,7 +9,7 @@
 
 ## Business Scope and Purpose
 
-Owns the collaborative conversation on Slack: channel↔repository binding and channel configuration, per-channel allowlist, thread inputs from several people (ordering, `//` notes, edits and deletions), command parsing, questions with buttons, progress and result presentation. Speaks Slack only through the `slack` package; hands repository work to `session`.
+Owns the collaborative conversation on Slack: channel↔repository binding and channel configuration, per-channel allowlist, thread inputs from several people (ordering, `//` notes, edits and deletions), command parsing (`model` and `effort` included), per-thread model and effort settings, questions with buttons, progress and result presentation. Speaks Slack only through the `slack` package; hands repository work to `session`.
 
 Also owns who may enter the web console: Google sign-in rules, console users and sessions ([ADR-015](../adr/adr-015-web-console-and-identity.md)). Signing in grants no role.
 

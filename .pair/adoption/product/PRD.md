@@ -223,7 +223,7 @@ Target from epic #129 (ADR-009–012): storage ports over DynamoDB, serverless t
 - **Performance:** up to 4 concurrent sandboxes; p95 targets in section 4; clone, sandbox preparation, human wait, queue and provider unavailability measured separately.
 - **Security:** fail-closed sandbox; no secrets, Docker socket or external network in the sandbox; least-privilege keys (Linear technical user, GitHub App on the bound repositories only, read-only access to code in the POC); privileged commands authorized by Slack user ID; pi version pinned.
 - **Scalability:** N channels/repositories with one bot on one host; remote runners are v2.
-- **Integration:** Slack (Socket Mode), Linear, GitHub (GitHub App, clone and issues API), then Notion, PostHog, Stripe; one model provider with an API key; S3-compatible storage for backups. From increment 2: several AI providers, MCP connectors, Google sign-in, Telegram.
+- **Integration:** Slack (Socket Mode), Linear, GitHub (GitHub App, clone and issues API), then Notion, PostHog, Stripe; Anthropic, OpenAI and OpenRouter with API keys for chat answers, Anthropic only for sandbox runs; S3-compatible storage for backups. From increment 2: MCP connectors, Google sign-in, Telegram.
 
 ### Constraints
 

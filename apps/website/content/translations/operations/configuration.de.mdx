@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 399b606e4244
+sourceRevision: 8653ab0084ff
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -88,7 +88,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` schränkt die Leseliste ein; ein Schreibzugriff bleibt abgelehnt, auch wenn er dort steht. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
+`allowTools` schränkt die Leseliste ein; ein Schreibzugriff bleibt abgelehnt, auch wenn er dort steht. Connector-Tools funktionieren nur, wenn ein Anthropic-Modell im Thread antwortet; andere Modelle antworten ohne sie. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
 
 ![Synthetische Wiedergabe eines Threads: Ein Mitglied fragt nach offenen Issues und erhält das freigegebene Linear-Ergebnis, bittet dann um eine Löschung und erfährt, dass das Tool nicht verfügbar ist](/images/connectors/thread-replay.png)
 
@@ -99,9 +99,35 @@ Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie 
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | ja | Modellschlüssel. Bleibt im Dienst; gelangt nie in eine Sandbox. |
-| `ANTHROPIC_MODEL` | ja | Modell-ID für den Koordinator und für Docker pi. Nutze eine feste ID, wenn Budgets gesetzt sind. |
+| `ANTHROPIC_MODEL` | ja | Modell-ID für Docker pi und einziges Chat-Modell, wenn `FOO_TAG_PROVIDERS` nicht gesetzt ist. Nutze eine feste ID, wenn Budgets gesetzt sind. |
+| `OPENAI_API_KEY` | nein | Schaltet OpenAI für Chat-Antworten ein. Gleicher Schutz wie beim Anthropic-Schlüssel. |
+| `OPENROUTER_API_KEY` | nein | Schaltet OpenRouter für Chat-Antworten ein. Gleicher Schutz. |
+| `FOO_TAG_PROVIDERS` | nein | JSON mit den erlaubten Chat-Modellen und den Standardwerten. Enthält keinen Schlüssel. |
 
-Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe [Modellbudgets](/docs/operations/budgets).
+Beispiel für `FOO_TAG_PROVIDERS`. Die Modell-IDs sind Platzhalter, nutze die IDs deiner Anbieter:
+
+```json
+{
+  "models": [
+    { "id": "claude-sonnet-5-6", "provider": "anthropic", "effort": true },
+    { "id": "gpt-example", "provider": "openai", "inputLimit": 200000, "effort": true },
+    { "id": "vendor/example", "provider": "openrouter", "inputLimit": 100000 }
+  ],
+  "defaultModel": "claude-sonnet-5-6",
+  "defaultEffort": "medium"
+}
+```
+
+- `provider` ist `anthropic`, `openai` oder `openrouter`. Der Dienst startet nicht, wenn dem Anbieter eines gelisteten Modells der Schlüssel fehlt.
+- `inputLimit` ist das Eingabefenster des Modells in Tokens, Pflicht für OpenAI und OpenRouter. Mit einem Ausgabenlimit reserviert jede Anfrage es vollständig.
+- `effort: true` kennzeichnet ein Modell, das eine Effort-Stufe annimmt: `low`, `medium` oder `high`. Andere Modelle erhalten nie eine.
+- `defaultModel` stuft auch eingehende Nachrichten ein, ohne Effort. `defaultEffort` ist optional.
+
+Mitglieder ändern Modell und Effort pro Thread [mit Befehlen](/docs/getting-started/slack#modell-und-effort). Sandbox-Läufe ignorieren diese Einstellungen.
+
+Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe [Modellbudgets](/docs/operations/budgets). Jedes gelistete Modell braucht einen eigenen Tarif, sonst werden seine Antworten blockiert. OpenRouter kann ein Modell an Anbieter mit unterschiedlichen Preisen weiterleiten: Setze den höchsten.
+
+![Terminal mit Beispieltarifen für drei Modelle, eines pro Anbieter, einem Tageslimit und dem gespeicherten Tarif von gpt-example.](/images/providers/tariffs.png)
 
 ## Telegram
 

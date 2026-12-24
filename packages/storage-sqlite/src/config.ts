@@ -1,5 +1,6 @@
 import {
   channelBindingItemSchema,
+  providerSettingsItemSchema,
   connectorDefinitionSchema,
   workspaceIdentitySchema,
   type ConfigStore,
@@ -53,6 +54,13 @@ export const configStore = (db: Db): ConfigStore => ({
         json: string
       }[]
     ).map(r => channelBindingItemSchema.parse(JSON.parse(r.json))),
+  putProviderSettings: async settings => {
+    upsert(db, 'providers', 'default', providerSettingsItemSchema.parse(settings))
+  },
+  getProviderSettings: async () => {
+    const doc = read(db, 'providers', 'default')
+    return doc === undefined ? undefined : providerSettingsItemSchema.parse(doc)
+  },
   putConnector: async definition => {
     const doc = connectorDefinitionSchema.parse(definition)
     upsert(db, 'connector', doc.id, doc)

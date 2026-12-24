@@ -7,6 +7,8 @@ export const REDACT_PATHS: readonly string[] = [
   'slack.signingSecret',
   'telegram.botToken',
   'anthropic.apiKey',
+  'openai.apiKey',
+  'openrouter.apiKey',
   'github.app.privateKey',
   'github.token',
   'github.mountToken',

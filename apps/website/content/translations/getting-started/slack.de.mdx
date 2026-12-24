@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 93ee80062d76
+sourceRevision: 95eec0dbba85
 ---
 
 ## Erst erwähnen, dann Thread
@@ -42,9 +42,28 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 | `resume`                 | Setzt einen gestoppten Job fort                     |
 | `redo`                   | Wiederholt den letzten Schritt                      |
 | `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
+| `model` / `effort`       | Zeigt oder ändert, was im Thread antwortet          |
 | `link` / `unlink`        | Verknüpft dein Google-Konto oder löst die Verknüpfung |
 
 `run`, `stop`, `resume`, `redo`, `close` und `reopen` erfordern eine Berechtigung durch einen Operator. In einem reinen Chat-Kanal erklären diese Befehle und `skills`, wie du ein Repository einrichtest.
+
+### Modell und Effort
+
+Wer auf der Allowlist des Kanals steht, kann Modell und Effort für die nächsten Chat-Antworten in einem Thread wählen. Andere Threads behalten ihre Einstellungen. Die erlaubten Modelle stammen aus der [Konfiguration](/docs/operations/configuration#modell-und-budget); der Effort ist `low`, `medium` oder `high`.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `model` / `effort` | Zeigt den aktuellen und die erlaubten Werte |
+| `model <id>` / `effort <stufe>` | Setzt den Wert für diesen Thread |
+| `model default` / `effort default` | Löscht die Wahl des Threads, es gilt wieder der Standard |
+
+![Nachgestellter Slack-Thread: model listet die erlaubten Werte auf, model gpt-example wird gespeichert, ein unbekanntes Modell nicht, und model default löscht die Wahl.](/images/providers/model-commands.png)
+
+- Ein Wert außerhalb der Liste wird nicht gespeichert, und die Antwort nennt die erlaubten Werte.
+- Manche Modelle nehmen keinen Effort an. Die Wahl bleibt erhalten, die Antwort weist darauf hin, dass sie nicht gesendet wird, und sie gilt wieder, sobald der Thread zu einem passenden Modell wechselt.
+- Wird das Modell des Threads aus der Konfiguration entfernt, lehnt der Bot die nächste Frage ab und nennt die erlaubten Modelle. Kein anderes Modell antwortet an seiner Stelle. Wähle eines oder sende `model default`.
+
+Diese Befehle ändern nur Chat-Antworten. [Sandbox-Jobs](https://github.com/foomakers/foo-tag/issues/163) behalten das vom Operator gesetzte Modell, und [Abonnements](https://github.com/foomakers/foo-tag/issues/170) gehören nicht zu dieser Wahl.
 
 ## Dein Google-Konto verknüpfen
 
