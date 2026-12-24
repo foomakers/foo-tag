@@ -395,3 +395,19 @@ Needs the console of §7.2; channel admins also need §7.3. **Unverified**: real
 - "Serve un account chat collegato": the person writes `link` in that client (§7.3), then retry.
 - Nobody on the list can sign in (for example a typo): delete the item `pk = ORG_ROLES`, `sk = ORG` of the table, fix the variable, restart the console. This removes every org admin; channel grants stay.
 - Rollback: a version without the page ignores the org admins; channel admin grants stay valid for chat and CLI.
+
+### 7.5 Dashboard ([ADL](../.pair/adoption/decision-log/2026-12-24-dashboard-running-work.md))
+
+Needs the console of §7.2; members see their threads after §7.3. No setup and no new key. **Unverified**: real AWS, the attribute condition of the console role included, and live client probes.
+
+- The page reads once when it opens and changes nothing. Reload it to refresh.
+- **Degradato** names what did not answer: Slack (`auth.test`), Telegram (`getMe`) within 3 seconds, or the storage. A client is asked only if configured. Check its token first.
+- "Non disponibile" on a card: that read failed and the others did not. On every card, check the console role: it needs the partitions listed in `apps/infra/src/serverless-stack.ts`.
+
+![Dashboard with the service degraded because Telegram and the storage did not answer: costs are "Non disponibile", threads and alerts still show](../apps/website/public/images/console/dashboard-partial.png)
+
+- Errors count the operations recorded as failed or uncertain in the last 24 hours. An uncertain write needs a check in the tool: [uncertain Connector writes](#uncertain-connector-writes).
+- "Run bloccato" is a budget refusal of today. It stays listed until midnight Europe/Rome, even if a later request of the thread passed.
+- A run whose process died stays listed as running for up to 24 hours. Runs already waiting when this version is deployed appear from their next step.
+- Owner check: open `ConsoleUrl` as an org admin and as a member while a thread runs. Both see the same costs; the member sees only threads where they wrote to the bot.
+- Disable: remove the `GET /api/dashboard` route and redeploy. The page then says it is unavailable and no data changes. Run records expire by themselves.

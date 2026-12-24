@@ -19,6 +19,8 @@ Also owns console roles ([ADL](../../decision-log/2026-12-24-org-admin-and-roles
 
 Also owns channel defaults: per configured channel, an optional model, effort and Connector list. Only that channel's admins and org admins change them, checked with `can` right before the write; every signed-in account reads them. Per field and per answer: thread override, channel default, org default. `Default org` clears a field; without a Connector list every Connector enabled for the channel applies, an empty list means none, and a default only narrows the enabled ones. `session` and `connectors` apply them, nothing is copied to a thread.
 
+Also owns the dashboard read model of the console and its thread visibility: org admins see every thread, everyone else those where their linked chat user wrote to the bot ([ADL](../../decision-log/2026-12-24-dashboard-running-work.md)). It reads the other contexts only through the storage ports.
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Channel Collaboration** — conversation rules, channel configuration, questions and presentation

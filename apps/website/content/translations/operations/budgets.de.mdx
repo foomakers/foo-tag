@@ -1,7 +1,7 @@
 ---
 title: 'Modellbudgets'
 description: 'Begrenze die Modellausgaben pro Lauf, Job, Tag und Anbietermonat.'
-sourceRevision: e7eab1caa4af
+sourceRevision: 9d394ddfd80a
 ---
 
 Der Dienst misst Anfragen des Koordinators und Anfragen von Docker-pi, die über seinen Modell-Proxy laufen. Ein Slack-Ereignis ist ein Lauf des Koordinators; sein Thread ist der Job. Managed Agents führt seine eigene Modellschleife außerhalb des Proxys aus, deshalb weigert sich der Dienst, es zu starten, sobald ein Limit konfiguriert ist.
@@ -38,3 +38,18 @@ agent budget unset-cap anthropic
 - **Managed Agents**: Eine Obergrenze für `anthropic` blockiert den Start, wie jedes Limit.
 - **Rücksetzung**: Um Mitternacht am 1. (Europe/Rome) beginnen die Ausgaben wieder bei 0 und die Sperren des alten Monats werden aufgehoben. Die tägliche Rücksetzung lässt sie bestehen.
 - **Änderungen**: Eine neue oder entfernte Obergrenze gilt ab der nächsten Anfrage. Eine bereits in `agent status` gelistete Ablehnung bleibt dort bis zum Monatsende.
+
+## Dashboard
+
+Die Startseite der [Webkonsole](/docs/getting-started/setup) zeigt, was der Assistent gerade tut und ausgibt. Sie liest nur, einmal pro Seitenaufruf: Lade die Seite neu, um sie zu aktualisieren.
+
+![Konsolen-Dashboard eines Org-Admins: Dienst in Betrieb, drei Threads laufend, wartend und blockiert, Monatsausgaben pro Anbieter und Warnungen](/images/console/dashboard.png)
+
+- **Kosten**: US-Dollar im laufenden Kalendermonat (Europe/Rome) pro Anbieter, mit einem Balken gegen die Obergrenze. Ein Anbieter ohne Obergrenze zeigt nur die Ausgaben.
+- **Warnungen**: Obergrenzen bei 80 % oder erreicht, nicht verfügbare Connectors, blockierte Läufe, Schreibvorgänge der letzten 24 Stunden, die fehlgeschlagen oder zu prüfen sind. Sie bleiben auf der Seite: In den Chat wird nichts gesendet.
+- **Threads**: laufende, wartende oder blockierte. Org-Admins sehen alle. Alle anderen, auch Kanal-Admins, sehen die Threads, die sie gestartet oder in denen sie dem Bot geschrieben haben, und nur deren Fehler.
+- **Für alle Angemeldeten gleich**: Dienststatus, Kosten, Warnungen zu Obergrenzen und Connectors.
+
+![Dasselbe Dashboard, von einem Mitglied geöffnet: ein Thread mit eigener Beteiligung, dieselben Kosten](/images/console/dashboard-member.png)
+
+Siehst du keine Threads, verknüpfe dein Chat-Konto: Schreibe dem Bot `link`. „Non disponibile“ auf einer Karte heißt, dass ihre Daten nicht gelesen werden konnten, nicht dass sie null sind; die anderen Karten funktionieren weiter. „Degradato“ nennt den Chat-Client, der nicht antwortet.

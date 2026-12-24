@@ -1,7 +1,7 @@
 ---
 title: 'Budgets du modèle'
 description: 'Plafonnez la dépense en modèle par run, job, jour et mois du fournisseur.'
-sourceRevision: e7eab1caa4af
+sourceRevision: 9d394ddfd80a
 ---
 
 Le service mesure les requêtes du coordinateur et celles de Docker pi qui passent par son proxy de modèle. Un événement Slack est un run du coordinateur ; son fil est le job. Managed Agents exécute sa propre boucle de modèle hors du proxy : le service refuse donc de le démarrer dès qu’une limite est configurée.
@@ -38,3 +38,18 @@ agent budget unset-cap anthropic
 - **Managed Agents** : un plafond sur `anthropic` le bloque avant son démarrage, comme toute limite.
 - **Remise à zéro** : à minuit le 1er (Europe/Rome), la dépense repart de 0 et les blocages du mois précédent sont levés. La remise à zéro quotidienne n’y touche pas.
 - **Modifications** : un plafond nouveau ou supprimé s’applique à la requête suivante. Un refus déjà listé dans `agent status` y reste jusqu’à la fin du mois.
+
+## Dashboard
+
+L’accueil de la [console web](/docs/getting-started/setup) montre ce que l’assistant fait et dépense. Il lit seulement, une fois par chargement : rechargez la page pour l’actualiser.
+
+![Dashboard de la console d’un admin org : service opérationnel, trois fils en cours, en attente et bloqué, dépense du mois par fournisseur et alertes](/images/console/dashboard.png)
+
+- **Coûts** : dollars dépensés pendant le mois civil en cours (Europe/Rome) par fournisseur, avec une barre par rapport au plafond. Un fournisseur sans plafond n’affiche que la dépense.
+- **Alertes** : plafonds à 80 % ou atteints, Connectors indisponibles, runs bloqués, écritures échouées ou à vérifier des dernières 24 heures. Elles restent sur la page : rien n’est envoyé dans le chat.
+- **Fils** : en cours, en attente ou bloqués. Les admins org les voient tous. Les autres, admins de canal compris, voient les fils qu’ils ont lancés ou dans lesquels ils ont écrit au bot, et seulement les erreurs de ces fils.
+- **Identique pour toute personne connectée** : état du service, coûts, alertes de plafond et de Connectors.
+
+![Le même dashboard ouvert par un membre : un fil auquel il a participé, les mêmes coûts](/images/console/dashboard-member.png)
+
+Si vous ne voyez aucun fil, associez votre compte de chat : écrivez `link` au bot. « Non disponibile » sur une carte signifie que ses données n’ont pas pu être lues, pas qu’elles valent zéro ; les autres cartes fonctionnent. « Degradato » nomme le client de chat qui ne répond pas.
