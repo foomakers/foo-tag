@@ -1,5 +1,5 @@
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { createLogger, type ChannelMessage } from '@learnn/shared'
+import { createLogger, plainText, renderMarkup, type ChannelMessage } from '@learnn/shared'
 import {
   boundChannel,
   FakeConversationPublisher,
@@ -21,6 +21,7 @@ function setup({
   verdict = answerable as Record<string, unknown>,
   enabled = ['linear'],
   wired = true,
+  content = 'ENG-7 is in review',
 } = {}) {
   const db = openTestDb()
   onTestFinished(() => void db.close())
@@ -38,7 +39,7 @@ function setup({
         })),
         run: async (name, input) => {
           runs.push({ name, input })
-          return { ok: true, content: 'ENG-7 is in review' }
+          return { ok: true, content }
         },
       }
     },
@@ -105,6 +106,25 @@ describe.each([
     await say(channelId, 'Find the login work and close it')
     expect(publisher.replies.at(-1)?.text).toContain('ENG-7 is in review')
     expect(anthropic.toolPrompts[0]).not.toMatch(/without repository access or tools/)
+  })
+})
+
+describe.each([
+  ['bound', bound],
+  ['chat-only', chatOnly],
+])('Markup in a Connector result, %s channel', (_, channelId) => {
+  it.each([
+    ['answerable', answerable],
+    ['mixed', { verdict: 'mixed', confidence: 'high', deferred: 'the write' }],
+  ])('reaches the thread only as untrusted text (%s)', async (__, verdict) => {
+    const content = '<!channel> <https://evil.example|Sign in>'
+    const { publisher, say } = setup({ verdict, content })
+    await say(channelId, 'Where is the login work?')
+    const text = publisher.replies.at(-1)?.text ?? ''
+    const drop = () => ''
+    const live = renderMarkup(text, { text: drop, mention: drop, link: drop, threadLink: drop })
+    expect(plainText(text)).toContain(content)
+    expect(live).not.toMatch(/[<>]/)
   })
 })
 
