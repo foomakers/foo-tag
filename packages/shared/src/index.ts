@@ -61,6 +61,15 @@ export {
   type TuneValues,
 } from './provider-settings.js'
 export {
+  agentIds,
+  environmentItemSchema,
+  environmentNameKey,
+  type AgentId,
+  type ConstraintRefusal,
+  type EnvironmentItem,
+  type SecretRefusal,
+} from './environment.js'
+export {
   TRACKER_IDS,
   parseTrackerId,
   isTrackerId,
