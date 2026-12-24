@@ -354,3 +354,37 @@ export function presentRecoveryBlocks(blocks: readonly RecoveryBlockView[]): str
   ])
   return `After a restart I blocked ${blocks.length} run(s) that had already written externally. Writes already done:\n${lines.join('\n')}\nCheck them, then unblock to decide.`
 }
+
+/** What `model` / `effort` replies describe: the value in effect and where it comes from. */
+export interface SettingView {
+  readonly field: 'model' | 'effort'
+  readonly action: 'show' | 'set' | 'clear'
+  /** The value in effect; absent for an effort left to the provider default. */
+  readonly value?: string | undefined
+  readonly origin: 'thread' | 'default'
+  readonly allowed: readonly string[]
+  /** The model in effect is no longer allowed. */
+  readonly unavailable?: boolean
+  /** An effort is in effect but the model does not take one. */
+  readonly notSent?: boolean
+}
+
+const allowedList = (allowed: readonly string[]) => allowed.map(a => `\`${a}\``).join(', ')
+
+/** Refused `model` / `effort` value: nothing saved, the value itself is never echoed. */
+export function presentSettingRefused(field: 'model' | 'effort', allowed: readonly string[]) {
+  return `Not saved: that ${field} is not allowed. Allowed: ${allowedList(allowed)}.`
+}
+
+/** Reply to a `model` / `effort` show, set or clear. */
+export function presentSetting(view: SettingView): string {
+  const { field, action, value, origin, allowed } = view
+  if (view.unavailable) {
+    return `The thread ${field} is no longer available. Allowed: ${allowedList(allowed)}. Use \`${field} <value>\` to pick one or \`${field} default\` to reset.`
+  }
+  const prefix = { show: '', set: 'Saved. ', clear: 'Cleared. ' }[action]
+  const current = value === undefined ? 'provider default' : `\`${value}\` (${origin})`
+  const note = view.notSent ? ' The current model takes no effort, so it is not sent.' : ''
+  const choices = action === 'show' ? ` Allowed: ${allowedList(allowed)}.` : ''
+  return `${prefix}${field === 'model' ? 'Model' : 'Effort'}: ${current}.${note}${choices}`
+}

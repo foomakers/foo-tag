@@ -31,6 +31,7 @@ export {
   CLOSE_CANCEL,
   type LifecycleCommand,
 } from './lifecycle-command.js'
+export { parseSettingsCommand, type SettingsCommand } from './settings-command.js'
 export {
   ingestThreadMessage,
   isModelInput,
@@ -47,6 +48,9 @@ export {
   type RecoveryBlockView,
   presentUnauthorized,
   presentModelRefused,
+  presentSetting,
+  presentSettingRefused,
+  type SettingView,
   presentError,
   presentStopConfirmed,
   presentAlreadyStopped,

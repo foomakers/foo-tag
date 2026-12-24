@@ -19,6 +19,7 @@ export {
   type SandboxConfig,
 } from './sandbox-config.js'
 export {
+  efforts,
   legacyProviderSettings,
   providerSettingsItemSchema,
   threadSettingsPatchSchema,

@@ -69,6 +69,7 @@ import {
   linearRefinementProposal,
   refinementProposal,
   type RefinementRoute,
+  type ModelSettingsDeps,
 } from '@learnn/session'
 import { modelClientFor } from './model-client.js'
 import { configuredProvider } from './sandbox.js'
@@ -327,11 +328,22 @@ function jobWiring(
   return { sandbox: sandboxFor(stores.ports, logger, shared), jobControl }
 }
 
-function coordinatorFor(ports: StoragePorts, config: AppConfig) {
+/** The allowed models, which providers are on, and the thread store: one view for answers and commands. */
+function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettingsDeps {
+  return {
+    settings: config.providers ?? legacyProviderSettings(config.anthropic.model),
+    isOn: (p: ProviderId) => p === 'anthropic' || config[p] !== undefined,
+    threads: ports.collaboration.threadSettings,
+  }
+}
+
+function coordinatorFor(
+  ports: StoragePorts,
+  config: AppConfig,
+  { settings, isOn, threads }: ModelSettingsDeps,
+) {
   const store = ports.session
   const budget = createBudget({ store })
-  const settings = config.providers ?? legacyProviderSettings(config.anthropic.model)
-  const isOn = (p: ProviderId) => p === 'anthropic' || config[p] !== undefined
   const org = resolveModel(settings, {}, isOn)
   if (!org.ok) throw new Error('the default model is not available')
   return (event: ChannelMessage, threadTs: string) => {
@@ -341,7 +353,7 @@ function coordinatorFor(ports: StoragePorts, config: AppConfig) {
     const resolve = async () =>
       resolveModel(
         settings,
-        await ports.collaboration.threadSettings.getThreadSettings({
+        await threads.getThreadSettings({
           teamId: event.teamId,
           channelId: event.channelId,
           threadTs,
@@ -719,7 +731,8 @@ async function pipelineParts(
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
   if (config.providers) await ports.config.putProviderSettings(config.providers)
-  const coordinator = coordinatorFor(ports, config)
+  const modelSettings = modelSettingsFor(ports, config)
+  const coordinator = coordinatorFor(ports, config, modelSettings)
   const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
   const trackers = trackerRouting(ports, () => chat.publisher)
@@ -730,9 +743,10 @@ async function pipelineParts(
   const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
   const pilot = await pilotState(ports, config, logger)
   const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
+  const withSettings = { ...base, modelSettings }
   const mentionDeps = config.github.app
-    ? { ...base, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
-    : base
+    ? { ...withSettings, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
+    : withSettings
   return {
     coordinator,
     connectors,

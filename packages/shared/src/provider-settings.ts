@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 const providerIds = ['anthropic', 'openai', 'openrouter'] as const
-const efforts = ['low', 'medium', 'high'] as const
+export const efforts = ['low', 'medium', 'high'] as const
 
 /**
  * Non-secret provider settings (ADR-010): one schema for the env value and the stored item.

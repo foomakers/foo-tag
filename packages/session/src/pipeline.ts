@@ -31,6 +31,7 @@ import {
   presentClarification,
   parseThreadCommand,
   parseLifecycleCommand,
+  parseSettingsCommand,
   isCommandAuthorized,
   type LifecycleCommand,
   presentStopConfirmed,
@@ -57,6 +58,7 @@ import {
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
 import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
+import { applySettingsCommand, type ModelSettingsDeps } from './settings-command.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import {
   readBacklogAnswer,
@@ -167,6 +169,8 @@ export interface MentionPipelineDeps {
   provider?: { stop: (jobId: string, channelId: string) => ReturnType<SandboxProvider['stop']> }
   /** Verified save + close button for `redo`/`close`/`reopen`; absent ⇒ those commands report an error. */
   lifecycle?: LifecycleDeps
+  /** `model` / `effort` thread commands; absent ⇒ they are ordinary text. */
+  modelSettings?: ModelSettingsDeps
 }
 
 /** Map a `stopJob` outcome to its thread confirmation text. */
@@ -665,6 +669,25 @@ function authorized(deps: MentionPipelineDeps, userId: string): boolean {
   return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
 }
 
+const denied = (deps: MentionPipelineDeps, userId: string, requiresAuth: boolean) =>
+  requiresAuth && !authorized(deps, userId)
+
+/** Applies a `model` / `effort` command and replies; nothing is registered or queued. */
+async function dispatchSettings(
+  deps: MentionPipelineDeps,
+  input: ChannelMessage & { threadTs: string },
+  { command, modelSettings }: NonNullable<ReturnType<typeof settingsRoute>>,
+  onRegistered: (() => Promise<void> | void) | undefined,
+): Promise<void> {
+  await onRegistered?.()
+  const text = await applySettingsCommand(modelSettings, input, command)
+  return deps.publisher.publishInThread({
+    channelId: input.channelId,
+    threadTs: input.threadTs,
+    text,
+  })
+}
+
 async function dispatchControl(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
@@ -716,12 +739,20 @@ async function closeRefusals(
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
 
+function settingsRoute(deps: MentionPipelineDeps, event: ChannelMessage, prompt: string) {
+  const command = event.addressed === false ? null : parseSettingsCommand(prompt)
+  return deps.modelSettings && command ? { command, modelSettings: deps.modelSettings } : null
+}
+
 function inputRoute(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
   threadTs: string,
   prompt: string,
 ) {
+  const settings = settingsRoute(deps, event, prompt)
+  // The mention allowlist already authorized the user; no input, triage or model call.
+  if (settings) return { settings, requiresAuth: false }
   const thread = parseThreadCommand(prompt)
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
@@ -865,8 +896,9 @@ export async function handleMention(
     return refuseUnauthorized(deps, event, threadTs)
   }
   const prompt = event.text
-  const { control, queue, requiresAuth } = inputRoute(deps, event, threadTs, prompt)
-  if (requiresAuth && !authorized(deps, event.userId)) return refuseCommand(deps, event, threadTs)
+  const { control, settings, queue, requiresAuth } = inputRoute(deps, event, threadTs, prompt)
+  if (denied(deps, event.userId, requiresAuth)) return refuseCommand(deps, event, threadTs)
+  if (settings) return dispatchSettings(deps, { ...event, threadTs }, settings, onRegistered)
   if (control) {
     await onRegistered?.()
     return dispatchControl(deps, event, control, threadTs)
