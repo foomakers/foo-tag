@@ -200,7 +200,7 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
      "GITHUB_APP_PRIVATE_KEY": "<PEM with \n line breaks>"
    }
    ```
-2. `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
+2. `pnpm build` (the deploy uploads `apps/console/dist` as it is), then `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
 3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified).
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
@@ -281,7 +281,7 @@ job lookup, so keep docker-pi disabled on that rollback if the stack serves mult
 
 The console ships with `FooTag-serverless`. Exercised: CDK synth, deploy on the emulator, the API Lambda before and after configuration. **Unverified**: real AWS (CloudFront included) and a live Google sign-in.
 
-1. Deploy the stack (§7, step 2; it builds the console site) and read the `ConsoleUrl` output. Until step 4 the console refuses every sign-in and asks to retry; chat is unaffected.
+1. Deploy the stack (§7, step 2; its `pnpm build` builds the console site) and read the `ConsoleUrl` output. Until step 4 the console refuses every sign-in and asks to retry; chat is unaffected.
 2. In the Google Cloud project of the company Workspace, set the OAuth consent screen to **Internal**.
 3. Create an OAuth client ID of type **Web application** with exactly one authorized redirect URI: `<ConsoleUrl>/api/auth/callback`.
 4. Add to the `/foo-tag/serverless/env` JSON, keeping the other keys:
