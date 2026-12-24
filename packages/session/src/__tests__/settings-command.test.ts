@@ -24,7 +24,8 @@ async function setup(saved: ThreadSettings = {}, org = settings) {
   })
   const { threadSettings: threads } = collaborationStore(db)
   await threads.setThreadSettings(thread, saved)
-  const deps = { settings: org, isOn: (p: string) => p !== 'openrouter', threads }
+  const access = { settings: org, isOn: (p: string) => p !== 'openrouter' }
+  const deps = { access: async () => access, threads }
   const apply = (command: Parameters<typeof applySettingsCommand>[2]) =>
     applySettingsCommand(deps, thread, command)
   return { apply, stored: () => threads.getThreadSettings(thread) }

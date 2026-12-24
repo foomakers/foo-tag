@@ -11,11 +11,12 @@ import {
   type InputStore,
   type StoragePorts,
   type ProviderId,
-  legacyProviderSettings,
+  type ProviderSettings,
+  type SecretStore,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
-import { connectorToolsFor, lookupMarker, type ConnectorKey } from './connector-tools.js'
+import { connectorToolsFor, lookupMarker } from './connector-tools.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import type { ResumeCore } from './lambda/continue.js'
@@ -72,9 +73,12 @@ import {
   linearRefinementProposal,
   refinementProposal,
   type RefinementRoute,
+  type ModelChoice,
+  type ModelClient,
   type ModelSettingsDeps,
 } from '@learnn/session'
 import { modelClientFor } from './model-client.js'
+import { connectorKeys, currentProviders, providerKey } from './provider-access.js'
 import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
@@ -342,48 +346,53 @@ function jobWiring(
 /** The allowed models, which providers are on, and the thread store: one view for answers and commands. */
 function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettingsDeps {
   return {
-    settings: config.providers ?? legacyProviderSettings(config.anthropic.model),
-    isOn: (p: ProviderId) => p === 'anthropic' || config[p] !== undefined,
+    access: currentProviders(ports.config, config),
     threads: ports.collaboration.threadSettings,
   }
 }
 
 function coordinatorFor(
   ports: StoragePorts,
-  config: AppConfig,
-  logger: Logger,
-  { settings, isOn, threads }: ModelSettingsDeps,
+  { logger, key }: { logger: Logger; key: (s: ProviderSettings, p: ProviderId) => Promise<string> },
+  { access, threads }: ModelSettingsDeps,
 ) {
   const store = ports.session
   const budget = createBudget({ store, logger })
-  const org = resolveModel(settings, {}, isOn)
-  if (!org.ok) throw new Error('the default model is not available')
   return (event: ChannelMessage, threadTs: string) => {
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
     const run = { runId, jobId }
-    const resolve = async () =>
-      resolveModel(
-        settings,
-        await threads.getThreadSettings({
-          teamId: event.teamId,
-          channelId: event.channelId,
-          threadTs,
-        }),
-        isOn,
-      )
+    const thread = { teamId: event.teamId, channelId: event.channelId, threadTs }
+    const resolve = async () => {
+      const [{ settings, isOn }, own] = await Promise.all([
+        access(),
+        threads.getThreadSettings(thread),
+      ])
+      const org = resolveModel(settings, {}, isOn)
+      return { settings, chosen: resolveModel(settings, own, isOn), org }
+    }
+    const clientFor = async (settings: ProviderSettings, choice: ModelChoice) => {
+      if (!choice.ok) throw new Error(`model ${choice.requested} is not available`)
+      return modelClientFor(await key(settings, choice.model.provider), choice, budget, run)
+    }
     return {
-      // Triage: the org default model, without effort.
-      anthropic: modelClientFor(config, { model: org.model }, budget, run),
+      // Triage: the org default model, without effort; the thread's when the default is off.
+      anthropic: {
+        complete: async (...request: Parameters<ModelClient['complete']>) => {
+          const { settings, chosen, org } = await resolve()
+          const client = await clientFor(settings, org.ok ? { ok: true, model: org.model } : chosen)
+          return client.complete(...request)
+        },
+      },
       answerModel: async () => {
-        const chosen = await resolve()
-        return chosen.ok
-          ? { ok: true as const, client: modelClientFor(config, chosen, budget, run) }
-          : chosen
+        const { settings, chosen } = await resolve()
+        return chosen.ok ? { ok: true as const, client: await clientFor(settings, chosen) } : chosen
       },
       budget: async () => {
-        const chosen = await resolve()
-        return threadBudgetStatus(store, jobId, (chosen.ok ? chosen : org).model)
+        const { settings, chosen } = await resolve()
+        const { defaultModel: id, models } = settings
+        const byDefault = { id, provider: models.find(m => m.id === id)?.provider }
+        return threadBudgetStatus(store, jobId, chosen.ok ? chosen.model : byDefault)
       },
       checkBudget: (provider: SandboxProvider) =>
         provider instanceof ManagedAgentsSandboxProvider
@@ -438,7 +447,8 @@ async function mentionBase(
     ...extras,
     uncertainOperations: async () => {
       const list = await readUncertainOperationList(ports.integrity)
-      return list.available ? list.value.map(lookupMarker(config)) : []
+      if (!list.available) return []
+      return list.value.map(lookupMarker(await ports.config.listConnectors()))
     },
   }
 }
@@ -739,13 +749,16 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey'>,
+  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
-  if (config.providers) await ports.config.putProviderSettings(config.providers)
+  // What the console saved stays (ADR-018).
+  if (config.providers) await ports.config.seedProviderSettings(config.providers)
+  for (const definition of config.connectors ?? []) await ports.config.seedConnector(definition)
   const modelSettings = modelSettingsFor(ports, config)
-  const coordinator = coordinatorFor(ports, config, logger, modelSettings)
+  const key = providerKey.bind(undefined, config, o.secrets)
+  const coordinator = coordinatorFor(ports, { logger, key }, modelSettings)
   const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
   const trackers = trackerRouting(ports, () => chat.publisher)
@@ -760,13 +773,13 @@ async function pipelineParts(
   const connectorTools = connectorToolsFor(
     config,
     ports,
-    o.connectorKey ?? (ref => process.env[ref]),
+    connectorKeys(o.secrets, o.connectorKey ?? (ref => process.env[ref])),
     logger,
   )
   const withAccess = config.github.app
     ? { ...withSettings, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
     : withSettings
-  const mentionDeps = connectorTools ? { ...withAccess, connectorTools } : withAccess
+  const mentionDeps = { ...withAccess, connectorTools }
   return {
     coordinator,
     connectors,
@@ -827,7 +840,9 @@ export interface ComposeOptions {
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
   /** Reads a Connector key by its env name; default `process.env`. */
-  connectorKey?: ConnectorKey
+  connectorKey?: (ref: string) => string | undefined
+  /** Reads the keys saved in the console; absent on the host, which has no console. */
+  secrets?: Pick<SecretStore, 'get'>
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
 }
@@ -913,7 +928,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
       : (runtime ?? runtimeFor)
   resolveReady(await bootCommands(commands, resolved))
   refs.publisher = chat.publisher
-  await connectorTools?.enableAll()
+  await connectorTools.enableAll()
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }

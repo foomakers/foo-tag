@@ -1,5 +1,6 @@
 import type { Context, SQSEvent } from 'aws-lambda'
 import {
+  cachedSecrets,
   createLogger,
   loadSandboxConfig,
   type AppConfig,
@@ -24,6 +25,7 @@ import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { githubTokensFor, readTokenFor } from '../github-access.js'
 import { routeChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
+import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
 import { sqsQueue, type Queue, type QueueMessage } from './queue.js'
 import { RunControl, scheduleContinuation } from './continuation.js'
@@ -247,6 +249,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   })()
   const slack = config.slack
   const queueUrl = process.env['QUEUE_URL']
+  const keysPath = process.env[KEYS_PATH_ENV]
   if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
   const { handoff, runner } = runnerWiring()
@@ -263,6 +266,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       storage: () => ({ ports, dataDir: '/tmp' }),
       recovery: false,
       connectorKey: ref => env[ref],
+      ...(keysPath && { secrets: cachedSecrets(ssmKeys(keysPath)) }),
       continuation: control,
       githubTokens,
       ...(handoff && { runtime: handoff }),

@@ -82,7 +82,7 @@ function pipeline(client: RealAnthropicClient | OpenAiCompatibleClient) {
     runs: new ThreadRuns(new SqlitePendingInputs(db)),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),
     answerModel: async () => ({ ok: true, client }),
-    modelSettings: { settings, isOn: () => true, threads },
+    modelSettings: { access: async () => ({ settings, isOn: () => true }), threads },
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger,

@@ -48,7 +48,7 @@ function setup(answer: () => string | Promise<string> = () => 'Answer') {
     runs: new ThreadRuns(pending),
     pending,
     anthropic,
-    modelSettings: { settings, isOn: () => true, threads },
+    modelSettings: { access: async () => ({ settings, isOn: () => true }), threads },
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger: createLogger('silent'),
