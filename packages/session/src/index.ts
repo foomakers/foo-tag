@@ -104,6 +104,7 @@ export {
 export { PilotActivity, readPilotActivity } from './metrics/activity.js'
 export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
+export { jobKey } from './job-key.js'
 export {
   confirmedWrites,
   linearRefinementProposal,

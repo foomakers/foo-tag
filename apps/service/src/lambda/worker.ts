@@ -3,7 +3,6 @@ import {
   createLogger,
   loadSandboxConfig,
   replyThreadTs,
-  type AppConfig,
   type ChannelMessage,
   type Logger,
   type MessageRoute,
@@ -11,12 +10,7 @@ import {
 } from '@learnn/shared'
 import { loadSkillSnapshotFromGitHub } from '@learnn/execution'
 import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
-import {
-  isCommandAuthorized,
-  parseThreadCommand,
-  presentStopConfirmed,
-  type ProgressSink,
-} from '@learnn/collaboration'
+import { parseThreadCommand, presentStopConfirmed, type ProgressSink } from '@learnn/collaboration'
 import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { routeChat, type Chat } from '../chat.js'
@@ -44,6 +38,8 @@ export interface WorkerCore {
   >
   /** Stops the run serving the message's thread. */
   stop: (message: ChannelMessage) => Promise<void>
+  /** Checks the current binding and the same permissions as in-process job controls. */
+  canStop?: (message: ChannelMessage) => Promise<boolean>
   rawEvents: RawEventStore
   chat: Chat
   logger?: Logger
@@ -54,7 +50,7 @@ export interface WorkerCore {
   /** The continuation handler's dependencies; set with `continuation`. */
   resume?: Omit<ContinueDeps, 'control' | 'queue' | 'chat'>
   /** docker-pi runs live on the runner: a thread `stop` is recorded for it to poll. */
-  runner?: { stops: StopStore; isDockerPi: (channelId: string) => boolean; allowlist: string[] }
+  runner?: { stops: StopStore; isDockerPi: (channelId: string) => boolean }
 }
 
 type WorkerContext = Pick<Context, 'getRemainingTimeInMillis'>
@@ -68,24 +64,22 @@ async function acknowledge(core: WorkerCore, m: ChannelMessage): Promise<void> {
   }
 }
 
-/** A thread `stop` also ends a run that is parked between invocations. */
-async function stopCheckpointedRun(core: WorkerCore, message: ChannelMessage): Promise<void> {
+/** Apply an authorized stop to a runner or a run parked between invocations. */
+async function stopExternalRun(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
+  if (parseThreadCommand(message.text) !== 'stop' || !(await core.canStop?.(message))) return false
+  if (await recordRunnerStop(core, message)) return true
   const { continuation, resume } = core
-  if (continuation && resume && parseThreadCommand(message.text) === 'stop')
+  if (continuation && resume)
     await stopCheckpointed({ control: continuation.control, resume: resume.resume }, message)
+  return false
 }
 
 /** A docker-pi `stop` is only recorded: the run lives on the runner, which polls for it. */
 async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
   const { runner } = core
-  if (
-    !runner?.isDockerPi(message.channelId) ||
-    parseThreadCommand(message.text) !== 'stop' ||
-    !isCommandAuthorized(message.userId, runner.allowlist)
-  )
-    return false
+  if (!runner?.isDockerPi(message.channelId)) return false
   const threadTs = replyThreadTs(message)
-  await runner.stops.request({ channelId: message.channelId, threadTs })
+  await runner.stops.request({ teamId: message.teamId, channelId: message.channelId, threadTs })
   await core.chat.publisher.publishInThread({
     channelId: message.channelId,
     threadTs,
@@ -145,10 +139,7 @@ async function runNormalMessage(
   context: WorkerContext,
   route: Extract<MessageRoute, { kind: 'normal' }>,
 ) {
-  if (route.authorized) {
-    if (await recordRunnerStop(core, message)) return
-    await stopCheckpointedRun(core, message)
-  }
+  if (route.authorized && (await stopExternalRun(core, message))) return
   const remainingMs = context.getRemainingTimeInMillis()
   const marginMs = core.marginMs ?? DEADLINE_MARGIN_MS
   const { continuation } = core
@@ -207,7 +198,7 @@ export function createWorker(core: WorkerCore) {
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
 /** docker-pi channels hand runs to the on-demand runner, when the stack provides one (#141). */
-function runnerWiring(config: AppConfig) {
+function runnerWiring() {
   const queueUrl = process.env['RUNNER_QUEUE_URL']
   const instanceId = process.env['RUNNER_INSTANCE_ID']
   if (!queueUrl || !instanceId) return {}
@@ -222,7 +213,6 @@ function runnerWiring(config: AppConfig) {
     runner: {
       stops: dynamoStopStoreFromEnv(process.env),
       isDockerPi,
-      allowlist: config.commandAllowlist,
     },
   }
 }
@@ -238,7 +228,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const queueUrl = process.env['QUEUE_URL']
   if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
-  const { handoff, runner } = runnerWiring(config)
+  const { handoff, runner } = runnerWiring()
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const routed = routeChat({ slack: chat })
   const token = config.github.token

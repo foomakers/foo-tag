@@ -15,7 +15,7 @@ export type WorkspaceIdentity = z.infer<typeof workspaceIdentitySchema>
 
 export const channelBindingItemSchema = z.strictObject({
   channelId: z.string().min(1),
-  repo: z.string().min(1),
+  repo: z.string().min(1).optional(),
   allowlist: z.array(z.string()).default([]),
   admins: z.array(z.string()).default([]),
   tracker: z.enum(['github', 'linear']).optional(),
@@ -46,7 +46,7 @@ export async function seedFromConfig(store: ConfigStore, config: AppConfig): Pro
   for (const b of config.channels)
     await store.putBinding({
       channelId: b.channelId,
-      repo: b.repo,
+      ...(b.repo ? { repo: b.repo } : {}),
       allowlist: b.allowlist,
       admins: b.admins,
       ...(b.tracker ? { tracker: b.tracker } : {}),

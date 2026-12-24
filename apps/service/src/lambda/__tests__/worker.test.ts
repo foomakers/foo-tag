@@ -15,10 +15,14 @@ import { compose } from '../../compose.js'
 import { routeChat } from '../../chat.js'
 import { createWorker } from '../worker.js'
 import type { QueueMessage } from '../queue.js'
+import { InMemoryStopStore } from '../../runner/stop.js'
 
 const base = makeTestConfig()
 const config = makeTestConfig({
-  channels: [{ ...boundChannel(base), allowlist: ['U_HUMAN'] }],
+  channels: [
+    { ...boundChannel(base), allowlist: ['U_HUMAN'] },
+    { channelId: 'C_CHAT_ONLY', allowlist: ['U_HUMAN'], admins: [] },
+  ],
   commandAllowlist: ['U_HUMAN'],
 })
 const { channelId } = boundChannel(config)
@@ -42,6 +46,7 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
   let drop: () => Promise<void>
   let publisher: FakeConversationPublisher
   let worker: ReturnType<typeof createWorker>
+  let stops: InMemoryStopStore
 
   beforeEach(async () => {
     vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
@@ -78,7 +83,13 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
       runtime: () => noSkills,
       recovery: false,
     })
-    worker = createWorker({ ...core, rawEvents: ports.slack.rawEvents, chat })
+    stops = new InMemoryStopStore()
+    worker = createWorker({
+      ...core,
+      rawEvents: ports.slack.rawEvents,
+      chat,
+      runner: { stops, isDockerPi: () => true },
+    })
   })
 
   afterEach(async () => {
@@ -90,6 +101,18 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
     await worker(sqs(mention('Ev1')), context)
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]).toMatchObject({ channelId, threadTs: '1.1' })
+  })
+
+  it('does not send chat-only job controls to the runner', async () => {
+    const message = makeChannelMessage({
+      channelId: 'C_CHAT_ONLY',
+      eventId: 'Ev-chat-stop',
+      threadTs: '1.1',
+      text: 'stop',
+    })
+    await worker(sqs({ kind: 'message', source: 'app_mention', message }), context)
+    expect.soft(await stops.pending()).toEqual([])
+    expect(publisher.replies.at(-1)?.text).toContain('configure a repository')
   })
 
   it('a redelivered message gives one reply', async () => {

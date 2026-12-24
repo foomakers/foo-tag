@@ -23,7 +23,7 @@ const admissionBytes = z
 
 const channelBindingSchema = z.object({
   channelId: z.string().min(1),
-  repo: z.string().min(1),
+  repo: z.string().min(1).optional(),
   allowlist: seedIds,
   admins: seedIds,
   /** Issue tracker of this binding's repository; unset falls back to the global `tracker`. */
@@ -63,7 +63,7 @@ export const configSchema = z
       apiKey: z.string().min(1),
       model: z.string().min(1),
     }),
-    /** Channel↔repository bindings: each channel serves exactly one repository. Zero ⇒ acts nowhere. */
+    /** Configured channels without a repository support chat only. An empty list disables all channels. */
     channels: z
       .array(channelBindingSchema)
       .default([])
@@ -218,7 +218,8 @@ function loadBindings(env: NodeJS.ProcessEnv): unknown[] {
   return [
     {
       channelId: env[ENV_KEYS.channelId],
-      repo: env[ENV_KEYS.repo],
+      // The legacy single-channel format requires a non-empty repository.
+      repo: env[ENV_KEYS.repo] ?? '',
       allowlist: splitIds(env[ENV_KEYS.allowlist]),
       admins: splitIds(env[ENV_KEYS.admins]),
     },

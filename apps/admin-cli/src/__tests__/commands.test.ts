@@ -213,6 +213,43 @@ describe('agent doctor', () => {
   })
 })
 
+describe.each(['init', 'doctor'])('agent %s with chat-only channels', command => {
+  it('passes without a GitHub token and lists the channel', async () => {
+    const env = envFor(tmpDb(), {
+      FOO_TAG_CHANNELS: JSON.stringify([{ channelId: 'CCHAT' }]),
+      GITHUB_TOKEN: undefined,
+    })
+    const fetch = vi.fn(okFetch)
+
+    const result = await run([command], deps(env, fetch))
+
+    expect.soft(result.code, result.output).toBe(0)
+    expect.soft(result.output).toContain('CCHAT -> (no repository)')
+    expect(fetch.mock.calls.map(([url]) => url)).not.toContainEqual(
+      expect.stringContaining('api.github.com'),
+    )
+  })
+
+  it('lists both channels and probes only the bound repository', async () => {
+    const env = envFor(tmpDb(), {
+      FOO_TAG_CHANNELS: JSON.stringify([
+        { channelId: 'CCHAT' },
+        { channelId: 'C1', repo: 'org/repo' },
+      ]),
+    })
+    const fetch = vi.fn(okFetch)
+
+    const result = await run([command], deps(env, fetch))
+
+    expect.soft(result.code, result.output).toBe(0)
+    expect.soft(result.output).toContain('CCHAT -> (no repository)')
+    expect.soft(result.output).toContain('C1 -> org/repo')
+    expect(
+      fetch.mock.calls.map(([url]) => url).filter(url => url.includes('api.github.com')),
+    ).toEqual(['https://api.github.com/repos/org/repo'])
+  })
+})
+
 describe('agent status', () => {
   it('reads usage, limits and current blocks across Rome midnight without writing', async () => {
     const now = new Date('2026-03-10T22:59:59Z')

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FakeConversationPublisher } from '@learnn/shared/test-utils'
-import type { SkillExecutor } from '@learnn/session'
+import { jobKey, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
 import type { RunRequest } from '../request.js'
 
@@ -16,11 +16,12 @@ const request: RunRequest = {
     grants: { connectors: [], levels: [] },
   },
 }
+const target = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
 
 function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']) {
   const publisher = new FakeConversationPublisher()
   const stop = vi.fn(async () => {})
-  const jobs = { get: (t: string) => (t === '1.1' ? { jobId: 'job-1' } : undefined) }
+  const jobs = { get: (key: string) => (key === jobKey(target) ? { jobId: 'job-1' } : null) }
   const deps = {
     runtimeFor: publishSkill ?? (() => ({ skills: { runnable: [], errors: [] }, executor })),
     scope: { jobs },
@@ -59,9 +60,9 @@ describe('executeRequest', () => {
 
   it('stopRun stops the thread container; no run is a no-op', async () => {
     const { deps, stop } = setup({ run: async () => ({ status: 'stopped', output: '' }) })
-    await stopRun(deps, { channelId: 'C1', threadTs: '1.1' })
+    await stopRun(deps, target)
     expect(stop).toHaveBeenCalledWith('job-1', 'C1')
-    await stopRun(deps, { channelId: 'C1', threadTs: '2.2' })
+    await stopRun(deps, { ...target, threadTs: '2.2' })
     expect(stop).toHaveBeenCalledTimes(1)
   })
 })

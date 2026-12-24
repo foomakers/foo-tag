@@ -1,7 +1,7 @@
 ---
 title: 'Vincular un repositorio'
 description: 'Vincula un canal a un repositorio con mínimo privilegio y verifica.'
-sourceRevision: 5ac26e2e17ac
+sourceRevision: 3d684cef8e60
 ---
 
 Vincular es configuración: nada en el código nombra un repositorio ni un canal. ¿Primera instalación? Haz antes [Configuración desde cero](/docs/getting-started/setup). Claves: [referencia de configuración](/docs/operations/configuration).
@@ -21,6 +21,18 @@ Añade una entrada al array JSON `FOO_TAG_CHANNELS` del `.env` del servicio, con
 ```
 
 Define `LINEAR_API_TOKEN` y `LINEAR_TEAM_KEY` cuando alguna vinculación use Linear. La primera semilla no vacía inicializa un canal una sola vez; los cambios posteriores pasan por `agent allowlist` y `agent admin`.
+
+### Configura un canal de solo chat
+
+Añade al mismo array una entrada sin `repo`. Mantén un administrador y la lista de acceso como en cualquier canal configurado.
+
+```json
+{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
+```
+
+Los miembros autorizados pueden [probar un hilo de conversación](/docs/getting-started/slack). Para el backlog, añade un repositorio autorizado y sigue las reglas de su gestor de incidencias. Elimina la entrada para desactivar el canal.
+
+![Salida local de agent init y agent doctor con C_CHAT_ONLY como «(no repository)» y comprobaciones de conexión simuladas](/images/chat-only/onboarding.png)
 
 ## 2. Declara el gestor de incidencias en el repositorio
 
@@ -43,7 +55,7 @@ Sin ella, el agente pregunta en el hilo en lugar de adivinar.
 
 ```bash
 agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, slack, connectors, storage
+agent doctor   # config, database, migrations, binding, slack, connectors, storage
 ```
 
 Ambos terminan con código 0 cuando todas las filas están OK, y si no, nombran la superficie que falla. Ambos son idempotentes.

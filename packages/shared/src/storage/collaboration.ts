@@ -153,7 +153,11 @@ export interface PendingInputs {
   /** The job's pending inputs, FIFO by `seq` (read-only). */
   listPending(jobId: string): Promise<string[]>
   /** Count thread and legacy session rows without moving or consuming them. */
-  countPending(jobId: string, previousId?: string): Promise<number>
+  countPending(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<number>
   clearPending(jobId: string): Promise<void>
   /**
    * All-or-nothing write (idempotent claim per input): prepare the latest text at dispatch, FIFO by
@@ -166,7 +170,16 @@ export interface PendingInputs {
    * confirmed rejection or `accept` + `acknowledge` once it answers. A row whose attempt never
    * resolved is `inDoubt`: it may have been delivered, so it is never sent again.
    */
-  forDelivery(jobId: string, previousId?: string): Promise<DeliveryRow[]>
+  forDelivery(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<DeliveryRow[]>
+}
+
+/** Match older channel-keyed rows using their recorded conversation. */
+export interface LegacyThreadQueue extends ThreadKey {
+  jobId: string
 }
 
 export interface DeliveryRow {

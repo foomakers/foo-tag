@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 231d1149b39e
+sourceRevision: cf4edd00b2ed
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -23,11 +23,19 @@ Toute la configuration passe par des variables d’environnement, lues au démar
 
 | Clé | Requise | Défaut | Signification |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | non | aucun | Tableau JSON de liaisons `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` est `owner/name` ; `tracker` est `github` ou `linear` ; les IDs sont des member IDs Slack (`U…`/`W…`). Un `channelId` en double est rejeté. Aucune liaison : le bot n’agit nulle part. |
+| `FOO_TAG_CHANNELS` | non | aucun | Tableau JSON de liaisons `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` est `owner/name` ; `tracker` est `github` ou `linear` ; les IDs sont des member IDs Slack (`U…`/`W…`). Un `channelId` en double est rejeté. Omettez `repo` pour les canaux de discussion sans dépôt. Un tableau vide ne configure aucun canal. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | non | aucun | Ancienne liaison unique, utilisée seulement si `FOO_TAG_CHANNELS` n’est pas défini. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | non | aucun | Anciens seeds de cette liaison, member IDs séparés par des virgules. |
 
 Le premier seed non vide initialise un canal une seule fois ; ensuite, la base de données fait foi.
+
+Pour la discussion sans dépôt, conservez les mêmes seeds d’accès et omettez `repo`. Si des canaux existent déjà, ajoutez l’entrée au tableau existant.
+
+```dotenv
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+```
+
+Les membres autorisés reçoivent des réponses dans le fil sans sandbox. Pour le backlog, configurez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimez l’entrée pour désactiver le canal. Les anciennes variables de canal unique exigent toujours `FOO_TAG_REPO`.
 
 ## Slack
 
@@ -40,13 +48,14 @@ Slack est un adaptateur de canal et démarre dès que ses clés sont définies. 
 | `SLACK_SIGNING_SECRET` | oui | Signing secret de l’app. |
 | `SLACK_BOT_USER_ID` | oui | Member ID du bot ; une mention arrive sous la forme `<@ID>`. |
 | `SLACK_BOT_NAME` | oui | Nom d’affichage utilisé dans les messages. |
+| `SLACK_THREAD_FOLLOW_HOURS` | non | Durée du suivi passif dans les canaux liés à un dépôt, à compter de la dernière mention autorisée. Par défaut : 24 heures. Utilisez `off` pour rétablir le routage par auteur. |
 | `SLACK_USER_TOKEN` | opérateur uniquement | Token utilisateur d’un admin du canal, utilisé par `agent allowlist` et `agent admin` pour vérifier qui vous êtes. À garder hors de l’environnement du service. |
 
 ## GitHub
 
 | Clé | Requise | Signification |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | non (oui pour `agent init`/`doctor` et les dépôts privés) | Accès en lecture aux dépôts liés : lecture du backlog, checkout des skills, contrôles des connecteurs. |
+| `GITHUB_TOKEN` | non (requis par `agent init`/`doctor` si des dépôts sont liés et pour les dépôts privés) | Accès en lecture aux dépôts liés : lecture du backlog, checkout des skills, contrôles des connecteurs. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | non | Token limité au dépôt pour écrire les affinages dans GitHub Issues. Non défini : aucune écriture GitHub. Reste sur l’hôte. |
 | `GITHUB_CREATOR_LOGIN` | non | Login qui crée les issues ; restreint la recherche utilisée pour réconcilier une écriture d’issue incertaine. |
 

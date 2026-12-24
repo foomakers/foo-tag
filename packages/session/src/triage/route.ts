@@ -12,13 +12,15 @@ export type TriageOutcome =
   | { kind: 'bypass' }
   | { kind: 'clarify' }
   | { kind: 'answer' }
-  | { kind: 'sandbox-needed'; deferred: string; deferOnly?: true }
-  | { kind: 'mixed'; deferred: string }
+  | { kind: 'sandbox-needed'; deferred: string; deferOnly?: true; backlog?: true }
+  | { kind: 'mixed'; deferred: string; backlog?: true }
   | { kind: 'notice' }
 
 export interface TriageDeps {
   anthropic: AnthropicClient
   logger: Logger
+  chatOnly?: boolean
+  history?: readonly string[] | undefined
 }
 
 /**
@@ -32,7 +34,7 @@ export async function triageMention(
   text: string,
   correlation: { eventId: string },
 ): Promise<TriageOutcome> {
-  const outcome = await decide(deps.anthropic, text)
+  const outcome = await decide(deps, text)
   deps.logger.info(
     { event: 'triage.decision', outcome: outcome.kind, eventId: correlation.eventId },
     'triage decision',
@@ -40,12 +42,15 @@ export async function triageMention(
   return outcome
 }
 
-async function decide(anthropic: AnthropicClient, text: string): Promise<TriageOutcome> {
+async function decide(
+  { anthropic, chatOnly, history }: TriageDeps,
+  text: string,
+): Promise<TriageOutcome> {
   const trimmed = text.trim()
   if (trimmed === '') return { kind: 'clarify' }
   if (isDeterministicCommand(trimmed)) return { kind: 'bypass' }
 
-  const classification = await classifyMention(anthropic, trimmed)
+  const classification = await classifyMention(anthropic, trimmed, undefined, { chatOnly, history })
   switch (classification.kind) {
     case 'answerable':
       return { kind: 'answer' }
@@ -53,10 +58,15 @@ async function decide(anthropic: AnthropicClient, text: string): Promise<TriageO
       return {
         kind: 'sandbox-needed',
         deferred: classification.deferred,
+        ...(classification.backlog && { backlog: classification.backlog }),
         ...(classification.confidence === 'low' && { deferOnly: true as const }),
       }
     case 'mixed':
-      return { kind: 'mixed', deferred: classification.deferred }
+      return {
+        kind: 'mixed',
+        deferred: classification.deferred,
+        ...(classification.backlog && { backlog: classification.backlog }),
+      }
     case 'error':
       return { kind: 'notice' }
   }

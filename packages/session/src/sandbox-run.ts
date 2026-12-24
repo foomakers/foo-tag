@@ -9,6 +9,7 @@ import {
   type StartJobRequest,
 } from '@learnn/execution'
 import type { JobStore } from './pipeline.js'
+import { jobKey, type JobConversation } from './job-key.js'
 import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 import type { PendingInputs } from '@learnn/collaboration'
@@ -36,8 +37,7 @@ export interface RunMetrics {
   readonly skill?: { readonly repo: string; readonly name: string }
 }
 
-export interface RunContext {
-  readonly threadTs: string
+export interface RunContext extends JobConversation {
   readonly metrics?: RunMetrics
   readonly jobs?: JobStore
   readonly pending?: PendingInputs
@@ -46,14 +46,16 @@ export interface RunContext {
 
 const CAPABILITY_TTL_MS = 24 * 60 * 60 * 1000
 
-export function canStartRun({ jobs, threadTs }: RunContext): boolean {
+export function canStartRun(ctx: RunContext): boolean {
+  const { jobs } = ctx
   if (!jobs) return true
-  const job = jobs.get(threadTs)
+  const key = jobKey(ctx)
+  const job = jobs.get(key)
   return (
     !job?.blocks.length &&
     !job?.activeRunId &&
-    !startingRun(jobs, threadTs) &&
-    !commandPending(jobs, threadTs)
+    !startingRun(jobs, key) &&
+    !commandPending(jobs, key)
   )
 }
 
@@ -73,8 +75,9 @@ export async function startSandboxRun(
     started?: (() => Promise<void>) | undefined
   },
 ): Promise<{ jobId: string; status: StartStatus } | { error: unknown }> {
-  const { jobs, threadTs } = ctx
-  const starting = beginStart(jobs, threadTs)
+  const { jobs } = ctx
+  const key = jobKey(ctx)
+  const starting = beginStart(jobs, key)
   let opened: SandboxJob | { error: unknown }
   try {
     opened = await provider.startJob(request)
@@ -82,8 +85,8 @@ export async function startSandboxRun(
     opened = { error }
   }
   // Keep startup visible through the last queued control, even on a failed open.
-  while (commandPending(jobs, threadTs)) await waitForCommands(jobs, threadTs)
-  endStart(jobs, threadTs, starting)
+  while (commandPending(jobs, key)) await waitForCommands(jobs, key)
+  endStart(jobs, key, starting)
   if ('error' in opened) {
     await starting.stop?.(null)
     return opened
@@ -94,12 +97,7 @@ export async function startSandboxRun(
     await starting.stop(job)
     return { jobId, status: 'stopped' }
   }
-  const status = await handOff(
-    provider,
-    { ctx, jobId, blocked: job.blocks.length > 0 },
-    request,
-    skill,
-  )
+  const status = await handOff(provider, { ctx, jobId, blocked: job.blocks.length > 0 }, skill)
   return { jobId, status }
 }
 
@@ -109,7 +107,6 @@ type Skill = Parameters<typeof startSandboxRun>[3]
 async function handOff(
   provider: SandboxProvider,
   { ctx, jobId, blocked }: { ctx: RunContext; jobId: string; blocked: boolean },
-  request: StartJobRequest,
   skill: Skill,
 ): Promise<StartStatus> {
   if (blocked) {
@@ -123,7 +120,7 @@ async function handOff(
     await finishSandboxRun(ctx, jobId, provider, true)
     return 'failed'
   }
-  const startup = await startupInputs(ctx, request.channelId, skill)
+  const startup = await startupInputs(ctx, skill)
   if (typeof startup === 'string') {
     await finishSandboxRun(ctx, jobId, provider, startup === 'failed')
     return startup
@@ -134,13 +131,12 @@ async function handOff(
 /** The queued inputs plus the skill argument, or why the run cannot start. */
 async function startupInputs(
   ctx: RunContext,
-  channelId: string,
   skill: Skill,
 ): Promise<Awaited<ReturnType<typeof inputsForRun>> | 'withdrawn' | 'failed'> {
   const input = skill?.consumeInput ? await skill.consumeInput() : skill?.input
   if (input === false) return 'withdrawn'
   try {
-    return await inputsForRun(ctx, channelId, input)
+    return await inputsForRun(ctx, input)
   } catch {
     return 'failed'
   }
@@ -166,13 +162,15 @@ async function sendStartupInputs(
 }
 
 function registerRun(
-  { jobs, threadTs, execution }: RunContext,
+  ctx: RunContext,
   jobId: string,
   grants: readonly string[],
   stopping: boolean,
 ): JobState {
+  const { jobs, execution } = ctx
+  const key = jobKey(ctx)
   const runId = `run-${jobId}`
-  const current = jobs?.get(threadTs)
+  const current = jobs?.get(key)
   const legacyQueueId = previousQueueId(current)
   const generation = current?.generation ?? 1
   const { blocks, queuedInputs } = current ?? { blocks: [], queuedInputs: [] }
@@ -199,24 +197,26 @@ function registerRun(
       grants,
     )
   }
-  jobs?.set(threadTs, registered)
+  jobs?.set(key, registered)
   return registered
 }
 
 /** Recheck the thread after verifying the capability, immediately before sending. */
 export async function sendRunInput(
   provider: SandboxProvider,
-  { jobs, execution, threadTs }: RunContext,
+  ctx: RunContext,
   jobId: string,
   text: string,
 ): Promise<boolean> {
+  const { jobs, execution } = ctx
+  const key = jobKey(ctx)
   const runId = `run-${jobId}`
   do {
-    await waitForCommands(jobs, threadTs)
+    await waitForCommands(jobs, key)
     if (execution && !(await execution.isCapabilityValid(runId))) return false
-  } while (commandPending(jobs, threadTs))
+  } while (commandPending(jobs, key))
   if (jobs) {
-    const job = jobs.get(threadTs)
+    const job = jobs.get(key)
     if (job?.activeRunId !== runId || job.status !== 'open' || job.blocks.length) return false
   }
   await provider.sendInput(jobId, text)
@@ -305,11 +305,12 @@ async function closeIfRunning(provider: SandboxProvider, jobId: string): Promise
 type FinishStatus = 'finished' | 'already_stopped' | 'close_pending'
 
 export async function finishSandboxRun(
-  { jobs, threadTs, execution }: RunContext,
+  ctx: RunContext,
   jobId: string,
   close?: SandboxProvider,
   retryable = false,
 ): Promise<FinishStatus> {
+  const { jobs, execution } = ctx
   const runId = `run-${jobId}`
   if (execution && !(await revokeRun(runId, execution)).revoked) {
     throw new Error('Could not revoke the finished run')
@@ -318,8 +319,9 @@ export async function finishSandboxRun(
     if (close) await closeIfRunning(close, jobId)
     return 'finished'
   }
+  const key = jobKey(ctx)
   const active = () => {
-    const job = jobs.get(threadTs)
+    const job = jobs.get(key)
     return job?.jobId === jobId &&
       job.activeRunId === runId &&
       job.status === 'open' &&
@@ -335,13 +337,13 @@ export async function finishSandboxRun(
         await closeIfRunning(close, jobId)
       } catch {
         const current = active()
-        if (current) jobs.set(threadTs, { ...current, stopPending: true })
+        if (current) jobs.set(key, { ...current, stopPending: true })
         return 'close_pending'
       }
     }
     const current = active()
     if (current) {
-      jobs.set(threadTs, {
+      jobs.set(key, {
         ...current,
         status: retryable || current.blocks.length ? 'open' : 'done',
         activeRunId: null,
@@ -349,5 +351,5 @@ export async function finishSandboxRun(
     }
     return 'finished'
   }
-  return serializeCommand(jobs, threadTs, finish)
+  return serializeCommand(jobs, key, finish)
 }

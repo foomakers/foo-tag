@@ -16,7 +16,15 @@ import { routedBacklogApi } from './backlog-selection.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import type { ResumeCore } from './lambda/continue.js'
-import { CLOSE_ACTION, renderMemoryProposal, presentConnectorNotice } from '@learnn/collaboration'
+import {
+  CLOSE_ACTION,
+  authorize,
+  isBoundChannel,
+  isCommandAuthorized,
+  renderMemoryProposal,
+  presentConnectorNotice,
+  presentRepositorySetup,
+} from '@learnn/collaboration'
 import {
   ConnectorError,
   probeAndResume,
@@ -86,12 +94,6 @@ function strict(raw: BacklogApi): BacklogApi {
   }
 }
 
-/** A query replays on the repository it was asked of (a payload queued before bindings: its thread's channel). */
-function replayRepo(q: Queued, channels: AppConfig['channels']): RepoRef | undefined {
-  const bound = channels.find(b => b.channelId === q.thread?.channelId)
-  return q.repo ?? (bound && parseRepo(bound.repo))
-}
-
 function replayQuery(q: Queued) {
   const write = q.write === true
   return q.op === 'get'
@@ -99,11 +101,40 @@ function replayQuery(q: Queued) {
     : { state: q.state ?? 'open', labels: q.labels ?? [], write }
 }
 
+function replayBinding(q: Queued, channels: AppConfig['channels']) {
+  const binding = channels.find(b => b.channelId === q.thread?.channelId)
+  if (q.repo && binding?.repo && binding.repo !== `${q.repo.owner}/${q.repo.name}`) return undefined
+  return binding
+}
+
+async function deferReplay(
+  q: Queued,
+  { publisher }: Refs,
+  logger: Logger,
+): Promise<void | 'blocked'> {
+  if (!publisher || !q.thread) return 'blocked'
+  try {
+    await publisher.publishInThread({ ...q.thread, text: presentRepositorySetup() })
+  } catch (error) {
+    logger.warn(
+      {
+        event: 'connector.replay_setup_publish_failed',
+        ...q.thread,
+        eventId: q.eventId,
+        error: error instanceof Error ? error.name : typeof error,
+      },
+      'queued read blocked after repository setup reply failed',
+    )
+    return 'blocked'
+  }
+}
+
 /** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
 function scheduleRecovery(o: {
   connectors: Connectors
   strictApi: BacklogApi
   channels: AppConfig['channels']
+  repos: RepoRef[]
   trackerOf: (repo: RepoRef) => string
   botName: string
   activity: PilotActivity
@@ -112,27 +143,26 @@ function scheduleRecovery(o: {
   notify: (n: ConnectorNotice) => void
 }): void {
   const { connectors, strictApi, channels, trackerOf, botName, activity, logger, refs, notify } = o
-  const repos = [...new Set(channels.map(b => b.repo))].map(parseRepo)
   const recovery = {
     ...connectors,
-    handler: async (payload: string): Promise<void> => {
+    handler: async (payload: string): Promise<void | 'blocked'> => {
       const q = JSON.parse(payload) as Queued
-      const repo = replayRepo(q, channels)
-      if (!repo) return
+      const binding = replayBinding(q, channels)
+      if (!q.thread || !binding) return 'blocked'
+      if (binding.repo === undefined) return deferReplay(q, refs, logger)
       const { text, answered } = await readBacklogAnswer(
-        { backlog: strictApi, repo, botName },
+        { backlog: strictApi, repo: parseRepo(binding.repo), botName },
         replayQuery(q),
       )
       logger.info({ event: 'connector.replay' }, 'replayed queued connector work')
-      const thread = q.thread ?? refs.thread
-      if (!refs.publisher || !thread) return
-      await refs.publisher.publishInThread({ ...thread, text })
+      if (!refs.publisher) return
+      await refs.publisher.publishInThread({ ...q.thread, text })
       if (answered && q.eventId && q.write === false) void activity.answered(q.eventId)
     },
     notify,
   }
   const probe = async (connector: string): Promise<void> => {
-    for (const repo of repos.filter(r => trackerOf(r) === connector))
+    for (const repo of o.repos.filter(r => trackerOf(r) === connector))
       await strictApi.listIssues(repo, { state: 'open' })
   }
   setInterval(() => {
@@ -399,7 +429,8 @@ function checkedProvider(
     },
     continuation,
   )
-  for (const { channelId } of config.channels) {
+  for (const { channelId, repo } of config.channels) {
+    if (repo === undefined) continue
     try {
       provider(channelId)
     } catch {
@@ -462,7 +493,7 @@ function checkoutsFor(
 ): Map<string, Checkout> {
   const checkouts = new Map<string, Checkout>()
   for (const { repo } of channels) {
-    if (checkouts.has(repo)) continue
+    if (repo === undefined || checkouts.has(repo)) continue
     let checkout: ReturnType<typeof checkoutSkills> | undefined
     checkouts.set(repo, {
       load: () => (checkout ??= read(repo)),
@@ -476,7 +507,7 @@ function checkoutsFor(
 
 /** The binding's own repository catalogue, provider executor and publication. */
 function bindingRuntime(
-  { channelId, repo }: AppConfig['channels'][number],
+  { channelId, repo }: { channelId: string; repo: string },
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
@@ -541,19 +572,14 @@ function wireJobControl(
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
-  const runtimes = new Map(
-    config.channels.flatMap(b => {
-      const checkout = checkouts.get(b.repo)
-      return checkout
-        ? [
-            [
-              b.channelId,
-              bindingRuntime(b, checkout, { provider, logger, ports, trackers, publisher }),
-            ] as const,
-          ]
-        : []
-    }),
-  )
+  const runtimes = new Map<string, SkillRuntime>()
+  const runtimeDeps = { provider, logger, ports, trackers, publisher }
+  for (const { channelId, repo } of config.channels) {
+    if (repo === undefined) continue
+    const checkout = checkouts.get(repo)
+    if (checkout)
+      runtimes.set(channelId, bindingRuntime({ channelId, repo }, checkout, runtimeDeps))
+  }
   return {
     /** What the sandbox conversation shares with the thread controls. */
     sandbox: { provider, execution, jobs, pending },
@@ -590,10 +616,14 @@ function recover(deps: {
   refs: Refs
 }): void {
   const { config, connectors, strictApi, activity, logger, refs } = deps
+  const repos = [...new Set(config.channels.map(b => b.repo))]
+    .filter(repo => repo !== undefined)
+    .map(parseRepo)
   scheduleRecovery({
     connectors,
     strictApi,
     channels: config.channels,
+    repos,
     trackerOf: trackerFor(config),
     botName: config.channel.botName,
     activity,
@@ -669,6 +699,14 @@ function stopThread({ mentionDeps, jobControl }: Pick<Parts, 'mentionDeps' | 'jo
       JSON.stringify([teamId, channelId, m.eventId])
     await jobControl.provider.stop(jobId, channelId)
   }
+}
+
+function canStopThread({ mentionDeps: { config, allowlist } }: Pick<Parts, 'mentionDeps'>) {
+  return async (message: ChannelMessage) =>
+    !message.retryRefusal &&
+    isBoundChannel(config, message.channelId) &&
+    isCommandAuthorized(message.userId, config.commandAllowlist) &&
+    (await authorize(allowlist, message.channelId, message.userId).catch(() => false))
 }
 
 type Parts = Awaited<ReturnType<typeof pipelineParts>>
@@ -771,7 +809,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   refs.publisher = chat.publisher
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
-  const stop = stopThread(parts)
+  const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }
   const resume = resumeCore(jobControl, memory)
-  return { ports, dispatch, hooks, stop, runtimeFor, jobControl, resume }
+  return { ports, dispatch, hooks, ...controls, runtimeFor, jobControl, resume }
 }

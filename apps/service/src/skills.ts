@@ -80,7 +80,7 @@ function dockerFactory(
 async function repositoryRuntime(
   config: AppConfig,
   ports: StoragePorts,
-  { channelId, repo: boundRepoName }: AppConfig['channels'][number],
+  { channelId, repo: boundRepoName }: { channelId: string; repo: string },
 ): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
   const docker =
@@ -146,12 +146,13 @@ async function bindingRuntimes(
   runtime: SkillRuntime | ((channelId: string) => SkillRuntime) | undefined,
 ): Promise<Map<string, SkillRuntime>> {
   const runtimes = new Map<string, SkillRuntime>()
-  for (const binding of config.channels) {
+  for (const { channelId, repo } of config.channels) {
+    if (repo === undefined) continue
     runtimes.set(
-      binding.channelId,
+      channelId,
       typeof runtime === 'function'
-        ? runtime(binding.channelId)
-        : (runtime ?? (await repositoryRuntime(config, ports, binding))),
+        ? runtime(channelId)
+        : (runtime ?? (await repositoryRuntime(config, ports, { channelId, repo }))),
     )
   }
   return runtimes

@@ -10,6 +10,8 @@ import { type MentionPipelineDeps } from '@learnn/session'
 import { type ChannelMessage } from '@learnn/shared'
 import { makeChannelMessage } from '@learnn/shared/test-utils'
 
+const keyFor = (threadTs: string) => JSON.stringify(['T1', 'C_FOO_TAG', threadTs])
+
 /**
  * Finding r0-1, composition class (rejection r0-1-composition). The deployed
  * service composition root `main()` must hand `handleMention` a `provider` whose
@@ -225,9 +227,9 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     const revoke = vi.spyOn(execution, 'revokeGrants')
     h.callThrough = true
     const running = dispatch(say('run refine: story 28', 'Ev-run'))
-    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
-    const runId = jobs.get('700.1')!.activeRunId!
-    const jobId = jobs.get('700.1')!.jobId!
+    await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
+    const runId = jobs.get(keyFor('700.1'))!.activeRunId!
+    const jobId = jobs.get(keyFor('700.1'))!.jobId!
     expect(await execution.isCapabilityValid(runId)).toBe(true)
     expect(issue).toHaveBeenCalledWith(expect.objectContaining({ runId, jobId }), ['github:read'])
     expect(h.sdk?.opened[0]?.agent.skills).toContain('refine')
@@ -236,7 +238,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     await running
     expect(revoke).toHaveBeenCalledWith(runId)
     expect(await execution.isCapabilityValid(runId)).toBe(false)
-    expect(jobs.get('700.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('700.1'))?.blocks).toContain('manual_stop')
     expect(h.replies.at(-1)).toBe(presentStopConfirmed())
     await expect(h.sdk!.sendEvent(jobId, 'late')).rejects.toThrow('closed')
   })
@@ -263,7 +265,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     h.callThrough = true
     const first = dispatch(say('run refine: first', 'Ev-first'))
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
-    const old = jobs.get('700.1')!.jobId!
+    const old = jobs.get(keyFor('700.1'))!.jobId!
     await dispatch(say('one', 'Ev-one'))
     await dispatch(say('one', 'Ev-one'))
     await dispatch({ ...say('denied', 'Ev-denied'), userId: 'U_MALLORY' })
@@ -273,8 +275,8 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     await dispatch(say('resume', 'Ev-resume'))
     expect(send.mock.calls).toEqual([[old, 'first']])
     const second = dispatch(say('run refine: next', 'Ev-next'))
-    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
-    const fresh = jobs.get('700.1')!.jobId!
+    await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
+    const fresh = jobs.get(keyFor('700.1'))!.jobId!
     h.sdk!.completeSession(fresh)
     await second
 
@@ -297,7 +299,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       const sdk = h.sdk!
       h.callThrough = true
       const first = dispatch(say('run refine: first', 'Ev-first'))
-      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+      await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
       if (queued) await dispatch(say('queued', 'Ev-queued'))
       await dispatch(say('stop', 'Ev-stop'))
       await first
@@ -319,15 +321,15 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       await entered.promise
       await dispatch(say('opening', 'Ev-opening'))
       release.resolve()
-      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
-      sdk.completeSession(jobs.get('700.1')!.jobId!)
+      await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
+      sdk.completeSession(jobs.get(keyFor('700.1'))!.jobId!)
       await second
       const inputs = [...(queued ? ['queued'] : []), 'idle', 'opening', 'next']
       expect(h.replies).toEqual([
         presentUnauthorizedCommand(),
         inputs.map(input => `echo: ${input}`).join(''),
       ])
-      expect(await deps.pending?.listPending('C_FOO_TAG:700.1')).toEqual([])
+      expect(await deps.pending?.listPending(`thread:${keyFor('700.1')}`)).toEqual([])
     },
   )
 
@@ -339,7 +341,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       const sdk = h.sdk!
       h.callThrough = true
       const first = dispatch(say('run refine: first', 'Ev-first'))
-      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+      await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
       await dispatch(say('one', 'Ev-one'))
       await dispatch(say('two', 'Ev-two'))
       await dispatch(say('stop', 'Ev-stop'))
@@ -368,8 +370,8 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       await dispatch(say('resume', 'Ev-resume2'))
       const third = dispatch(say('run refine: next', 'Ev-third'))
       await vi.waitFor(() => expect(sdk.opened).toHaveLength(3))
-      const fresh = jobs.get('700.1')!.jobId!
-      const beforeAck = await deps.pending!.listPending('C_FOO_TAG:700.1')
+      const fresh = jobs.get(keyFor('700.1'))!.jobId!
+      const beforeAck = await deps.pending!.listPending(`thread:${keyFor('700.1')}`)
       release.resolve()
       await second
       await vi.waitFor(() => expect(accepted.at(-1)).toEqual([fresh, 'next']))
@@ -382,7 +384,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
         [fresh, 'next'],
       ])
       expect(beforeAck).toEqual(['one', 'two'])
-      expect(await deps.pending!.listPending('C_FOO_TAG:700.1')).toEqual([])
+      expect(await deps.pending!.listPending(`thread:${keyFor('700.1')}`)).toEqual([])
     },
   )
 
@@ -415,15 +417,15 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
 
       sdk.openSession = open
       if (stop) {
-        expect(jobs.get('700.1')?.blocks).toContain('manual_stop')
+        expect(jobs.get(keyFor('700.1'))?.blocks).toContain('manual_stop')
         expect(h.replies).toContain(presentStopConfirmed())
         await dispatch(say('run refine: blocked', 'Ev-blocked'))
         expect(sdk.opened).toEqual([])
         await dispatch(say('resume', 'Ev-resume'))
       }
       const retry = dispatch(say('run refine: retry', 'Ev-retry'))
-      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
-      sdk.completeSession(jobs.get('700.1')!.jobId!)
+      await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
+      sdk.completeSession(jobs.get(keyFor('700.1'))!.jobId!)
       await retry
       expect(h.replies.at(-1)).toBe('echo: retry')
     },
@@ -433,7 +435,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     const { jobs } = wired(deps)
     h.callThrough = true
     const first = dispatch(say('run refine: first', 'Ev-first'))
-    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
+    await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
     await dispatch(say('one', 'Ev-one'))
     await dispatch(say('two', 'Ev-two'))
     await dispatch(say('stop', 'Ev-stop'))
@@ -447,8 +449,8 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
 
     await dispatch(say('resume', 'Ev-resume'))
     const second = dispatch(say('run refine: next', 'Ev-next'))
-    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
-    h.sdk!.completeSession(jobs.get('700.1')!.jobId!)
+    await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
+    h.sdk!.completeSession(jobs.get(keyFor('700.1'))!.jobId!)
     await second
     await dispatch(say('status', 'Ev-after'))
     expect(h.replies.at(-1)).toContain('Pending inputs: 1')
@@ -466,14 +468,14 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     vi.spyOn(sdk, 'closeSession').mockRejectedValueOnce(new Error('offline'))
     h.callThrough = true
     const running = dispatch(say('run refine: 28', 'Ev-disconnect'))
-    await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
-    const { activeRunId, jobId } = jobs.get('700.1')!
+    await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
+    const { activeRunId, jobId } = jobs.get(keyFor('700.1'))!
     disconnect.resolve()
     await running
 
     expect(await execution.isCapabilityValid(activeRunId!)).toBe(false)
     await sdk.sendEvent(jobId!, 'still live')
-    expect(jobs.get('700.1')).toMatchObject({ status: 'open', jobId, activeRunId })
+    expect(jobs.get(keyFor('700.1'))).toMatchObject({ status: 'open', jobId, activeRunId })
     await dispatch(say('stop', 'Ev-retry'))
     await expect(sdk.sendEvent(jobId!, 'late')).rejects.toThrow('closed')
     expect(h.replies.at(-1)).toBe(presentStopConfirmed())
@@ -494,7 +496,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       })
       h.callThrough = true
       const failure = await dispatch(say('run refine: 28', 'Ev-error')).catch(error => error)
-      const jobId = jobs.get('700.1')!.jobId!
+      const jobId = jobs.get(keyFor('700.1'))!.jobId!
       const runId = `run-${jobId}`
       expect(await execution.isCapabilityValid(runId)).toBe(false)
       expect(revoke).toHaveBeenCalledWith(runId)
@@ -502,15 +504,15 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       expect(h.replies).toHaveLength(1)
       if (state === 'completed') expect(close).not.toHaveBeenCalled()
       if (state === 'close unavailable') {
-        expect(jobs.get('700.1')).toMatchObject({ activeRunId: runId, stopPending: true })
+        expect(jobs.get(keyFor('700.1'))).toMatchObject({ activeRunId: runId, stopPending: true })
         await dispatch(say('stop', 'Ev-retry-stop'))
         await dispatch(say('resume', 'Ev-resume'))
       }
       await expect(sdk.sendEvent(jobId, 'late')).rejects.toThrow('closed')
-      expect(jobs.get('700.1')?.activeRunId).toBeNull()
+      expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeNull()
       const retry = dispatch(say('run refine: retry', 'Ev-again'))
       await vi.waitFor(() => expect(sdk.opened).toHaveLength(2))
-      sdk.completeSession(jobs.get('700.1')!.jobId!)
+      sdk.completeSession(jobs.get(keyFor('700.1'))!.jobId!)
       await retry
     },
   )
@@ -523,14 +525,14 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       const revokeGrants = vi.spyOn(execution, 'revokeGrants')
       h.callThrough = true
       const running = dispatch(say('run refine: 28', 'Ev-terminal'))
-      await vi.waitFor(() => expect(jobs.get('700.1')?.activeRunId).toBeTruthy())
-      const { activeRunId, jobId } = jobs.get('700.1')!
+      await vi.waitFor(() => expect(jobs.get(keyFor('700.1'))?.activeRunId).toBeTruthy())
+      const { activeRunId, jobId } = jobs.get(keyFor('700.1'))!
       expect(await execution.isCapabilityValid(activeRunId!)).toBe(true)
       h.sdk![end](jobId!)
       await running
       expect(await execution.isCapabilityValid(activeRunId!)).toBe(false)
       expect(revokeGrants).toHaveBeenCalledWith(activeRunId)
-      expect(jobs.get('700.1')).toMatchObject({ status: 'done', activeRunId: null })
+      expect(jobs.get(keyFor('700.1'))).toMatchObject({ status: 'done', activeRunId: null })
     },
   )
 })

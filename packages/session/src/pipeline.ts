@@ -6,6 +6,7 @@ import {
   ingestThreadMessage,
   authorize,
   isBoundChannel,
+  isKnownChannel,
   boundRepo,
   trackerOf,
   isModelInput,
@@ -16,6 +17,8 @@ import {
   presentError,
   presentSandboxNeeded,
   presentMixed,
+  presentRepositorySetup,
+  presentBacklogRepositoryQuestion,
   presentClarification,
   parseThreadCommand,
   parseLifecycleCommand,
@@ -78,6 +81,7 @@ import {
   type StartingRun,
 } from './stop-resume.js'
 import { runLifecycleCommand, type LifecycleDeps } from './lifecycle.js'
+import { jobKey } from './job-key.js'
 import {
   isNote,
   type ChannelChange,
@@ -94,8 +98,8 @@ export type { LifecycleDeps }
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
-  get(threadTs: string): JobState | null
-  set(threadTs: string, job: JobState): void
+  get(key: string): JobState | null
+  set(key: string, job: JobState): void
 }
 
 export interface MentionPipelineDeps {
@@ -184,10 +188,11 @@ async function dispatchThreadCommand(
 
   if (!jobs || !execution) return publish(presentError(deps.config.channel.botName))
 
-  const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
-  const reply = await serializeCommand(jobs, threadTs, () => {
-    const job = jobs.get(threadTs)
+  const key = jobKey({ ...event, threadTs })
+  const post = (text: string) => serializeReply(jobs, key, () => publish(text))
+  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
+  const reply = await serializeCommand(jobs, key, () => {
+    const job = jobs.get(key)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
   })
   await post(reply)
@@ -205,14 +210,15 @@ async function dispatchLifecycle(
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
   if (!jobs || !execution || !lifecycle || (command.kind === 'redo' && !deps.sandbox))
     return publish(presentError(deps.config.channel.botName))
-  const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
+  const key = jobKey({ ...event, threadTs })
+  const post = (text: string) => serializeReply(jobs, key, () => publish(text))
+  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
   const stop = async (job: JobState): Promise<boolean> => {
     await applyStop(deps, ctx, job)
-    const current = jobs.get(threadTs)
+    const current = jobs.get(key)
     return current !== null && current.activeRunId === null && !current.stopPending
   }
-  const { reply, startRun } = await serializeCommand(jobs, threadTs, () =>
+  const { reply, startRun } = await serializeCommand(jobs, key, () =>
     runLifecycleCommand({ jobs, lifecycle, stop }, command, {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -241,22 +247,23 @@ async function startRedoRun(
       deps.reaction ?? Promise.resolve(),
     )
   } finally {
-    const current = jobs.get(threadTs)
-    if (current?.runPending) jobs.set(threadTs, { ...current, runPending: false })
+    const key = jobKey({ ...event, threadTs })
+    const current = jobs.get(key)
+    if (current?.runPending) jobs.set(key, { ...current, runPending: false })
   }
 }
 
 interface CommandCtx {
   jobs: JobStore
   execution: RunCapabilityStore
-  threadTs: string
+  key: string
   channelId: string
   post: (text: string) => Promise<void>
 }
 
 /** Apply the block to the latest state of the same run, preserving concurrent updates. */
 function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
-  const current = ctx.jobs.get(ctx.threadTs)
+  const current = ctx.jobs.get(ctx.key)
   if (
     current?.status !== 'open' ||
     current.jobId !== job.jobId ||
@@ -264,13 +271,13 @@ function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
   ) {
     return false
   }
-  ctx.jobs.set(ctx.threadTs, withManualStop(current, pending))
+  ctx.jobs.set(ctx.key, withManualStop(current, pending))
   return true
 }
 
-function stopBeforeOpen({ jobs, threadTs }: CommandCtx): string {
-  const job = jobs.get(threadTs) ?? { blocks: [], queuedInputs: [] }
-  jobs.set(threadTs, withManualStop({ ...job, status: 'open', activeRunId: null }, false))
+function stopBeforeOpen({ jobs, key }: CommandCtx): string {
+  const job = jobs.get(key) ?? { blocks: [], queuedInputs: [] }
+  jobs.set(key, withManualStop({ ...job, status: 'open', activeRunId: null }, false))
   return presentStopConfirmed()
 }
 
@@ -279,15 +286,15 @@ function stopDuringStart(
   ctx: CommandCtx,
   starting: StartingRun,
 ): string {
-  const { jobs, threadTs, post } = ctx
+  const { jobs, key, post } = ctx
   if (starting.cancelDiscovery) {
     starting.cancelDiscovery()
     return stopBeforeOpen(ctx)
   }
   starting.stop = async started => {
-    const reply = await serializeCommand(jobs, threadTs, () => {
+    const reply = await serializeCommand(jobs, key, () => {
       if (!started) return stopBeforeOpen(ctx)
-      if (jobs.get(threadTs)?.activeRunId !== started.activeRunId) return undefined
+      if (jobs.get(key)?.activeRunId !== started.activeRunId) return undefined
       return applyStop(deps, ctx, started)
     })
     if (reply) await post(reply)
@@ -300,8 +307,8 @@ async function applyStop(
   ctx: CommandCtx,
   job: JobState | null,
 ): Promise<string> {
-  const { jobs, execution, threadTs } = ctx
-  const starting = startingRun(jobs, threadTs)
+  const { jobs, execution, key } = ctx
+  const starting = startingRun(jobs, key)
   if (starting) return stopDuringStart(deps, ctx, starting)
   if (job === null) return presentJobClosed()
   const botName = deps.config.channel.botName
@@ -323,8 +330,8 @@ async function applyStop(
   return recordStop(ctx, job, false) ? presentStopConfirmed() : presentError(botName)
 }
 
-function applyResume({ jobs, threadTs }: CommandCtx, job: JobState | null): string {
-  const starting = startingRun(jobs, threadTs)
+function applyResume({ jobs, key }: CommandCtx, job: JobState | null): string {
+  const starting = startingRun(jobs, key)
   if (starting?.stop) {
     delete starting.stop
     return job?.blocks.length ? presentResumeStillBlocked() : presentResumeConfirmed()
@@ -332,7 +339,7 @@ function applyResume({ jobs, threadTs }: CommandCtx, job: JobState | null): stri
   if (job === null) return presentNothingToResume()
   if (job.stopPending) return 'Stop is pending. Retry `stop` before resuming.'
   const result = resumeJob(job)
-  jobs.set(threadTs, result.job)
+  jobs.set(key, result.job)
   return resumeReply(result.outcome)
 }
 
@@ -350,12 +357,17 @@ const teamKeyOf = (deps: MentionPipelineDeps, channelId: string) =>
  * A backlog question is routed deterministically to the PM-tool connector (no
  * model call); a write part is declined and the read-only portion answered.
  */
-async function backlogReply(deps: MentionPipelineDeps, channelId: string, prompt: string) {
+async function backlogReply(
+  deps: MentionPipelineDeps,
+  channelId: string,
+  repo: string,
+  prompt: string,
+) {
   const query = parseBacklogQuery(prompt, teamKeyOf(deps, channelId))
   return readBacklogAnswer(
     {
       backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
-      repo: parseRepo(boundRepo(deps.config, channelId) ?? ''),
+      repo: parseRepo(repo),
       botName: deps.config.channel.botName,
       logger: deps.logger,
     },
@@ -398,18 +410,12 @@ function ignoredText(text: string): boolean {
   return isNote(text) || isThreadControl(text)
 }
 
-/** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
-async function withContext(
-  deps: MentionPipelineDeps,
-  conv: Conversation,
-  prompt: string,
-): Promise<string> {
-  const prior = (await precedingInputs(deps.inputs, conv))
+/** Apply the send-order cutoff before taking the most recent direct inputs. */
+async function conversationHistory(deps: MentionPipelineDeps, conv: Conversation) {
+  return (await precedingInputs(deps.inputs, conv))
     .filter(i => !i.passive && isModelInput(i.text))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, i.text))
-  if (prior.length === 0) return prompt
-  return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
 }
 
 async function precedingInputs(inputs: InputStore, conv: Conversation) {
@@ -505,12 +511,13 @@ async function answerText(
   deps: MentionPipelineDeps,
   conv: Conversation,
   prompt: string,
+  history?: readonly string[],
 ): Promise<string | null> {
-  const result = await generateReply(
-    deps.anthropic,
-    await withContext(deps, conv, prompt),
-    conv.proposeMemory,
-  )
+  const prior = history ?? (await conversationHistory(deps, conv))
+  const request = prior.length
+    ? `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
+    : prompt
+  const result = await generateReply(deps.anthropic, request, conv.proposeMemory)
   return result.ok ? result.text : null
 }
 
@@ -519,7 +526,11 @@ async function replyFor(
   deps: MentionPipelineDeps,
   outcome: Exclude<TriageOutcome, { kind: 'answer' }>,
   conv: Conversation,
-  prompt: string,
+  {
+    prompt,
+    chatOnly,
+    history,
+  }: { prompt: string; chatOnly: boolean; history: string[] | undefined },
 ): Promise<string | null> {
   const botName = deps.config.channel.botName
   switch (outcome.kind) {
@@ -528,21 +539,31 @@ async function replyFor(
     case 'clarify':
       return presentClarification(botName)
     case 'sandbox-needed':
-      return presentSandboxNeeded(outcome.deferred)
+      return chatOnly ? repositoryGuidance(outcome.backlog) : presentSandboxNeeded(outcome.deferred)
     case 'notice':
       return presentError(botName)
     case 'mixed': {
-      const answer = await answerText(deps, conv, prompt)
-      return answer === null ? presentError(botName) : presentMixed(answer, outcome.deferred)
+      const request = chatOnly
+        ? `Answer only the parts that can be answered without repository access or tools.\n\n${prompt}`
+        : prompt
+      const answer = await answerText(deps, conv, request, history)
+      if (answer === null) return presentError(botName)
+      return chatOnly
+        ? `${presentAnswer(answer)}\n\n${repositoryGuidance(outcome.backlog)}`
+        : presentMixed(answer, outcome.deferred)
     }
   }
+}
+
+function repositoryGuidance(backlog?: true): string {
+  return backlog ? presentBacklogRepositoryQuestion() : presentRepositorySetup()
 }
 
 function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: string) {
   return {
     channelId,
     threadTs,
-    repo: boundRepo(deps.config, channelId) ?? '',
+    repo: boundRepo(deps.config, channelId) ?? '(no repository)',
     registered: true,
     ...(deps.pending && { pending: deps.pending }),
     ...(deps.jobs && { jobs: deps.jobs }),
@@ -612,6 +633,13 @@ function dispatchControl(
   control: LifecycleCommand | { kind: ThreadCommand },
   threadTs: string,
 ): Promise<void> {
+  if (!isBoundChannel(deps.config, event.channelId)) {
+    return deps.publisher.publishInThread({
+      channelId: event.channelId,
+      threadTs,
+      text: presentRepositorySetup(),
+    })
+  }
   return isStopResume(control)
     ? dispatchThreadCommand(deps, event, control.kind, threadTs)
     : dispatchLifecycle(deps, event, control, threadTs)
@@ -620,19 +648,34 @@ function dispatchControl(
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
 
-function openJob(jobs: JobStore | undefined, threadTs: string) {
-  return jobs && (jobs.get(threadTs)?.status === 'open' || startingRun(jobs, threadTs))
-}
-
-function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string) {
+function inputRoute(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  threadTs: string,
+  prompt: string,
+) {
   const thread = parseThreadCommand(prompt)
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
   if (control || skill) {
     return { control, requiresAuth: control !== null || skill?.kind === 'run' }
   }
-  const queue = openJob(deps.jobs, threadTs) ? deps.pending : undefined
+  const queue = activeSandboxJob(deps, event, threadTs) ? deps.pending : undefined
   return { queue, requiresAuth: !!queue }
+}
+
+function activeSandboxJob(
+  deps: Pick<MentionPipelineDeps, 'config' | 'jobs'>,
+  event: ChannelMessage,
+  threadTs: string,
+): boolean {
+  const { jobs } = deps
+  const key = jobKey({ ...event, threadTs })
+  return (
+    isBoundChannel(deps.config, event.channelId) &&
+    !!jobs &&
+    (jobs.get(key)?.status === 'open' || !!startingRun(jobs, key))
+  )
 }
 
 type FollowRoutingDeps = Pick<
@@ -650,7 +693,12 @@ function sentAtMillis(ts: string): number {
 
 async function renewFollow(deps: FollowRoutingDeps, thread: ThreadKey, ts: string) {
   const sentAtMs = sentAtMillis(ts)
-  if (deps.followHours === 'off' || !Number.isFinite(sentAtMs)) return
+  if (
+    deps.followHours === 'off' ||
+    !isBoundChannel(deps.config, thread.channelId) ||
+    !Number.isFinite(sentAtMs)
+  )
+    return
   try {
     await deps.inputs.recordMention(thread, sentAtMs)
   } catch {
@@ -666,10 +714,11 @@ async function routePlainReply(
   const { runs } = deps
   const { teamId, channelId, threadTs } = thread
   if (threadTs === event.ts || !event.text.trim()) return ignore
-  if (runs?.activeJobId(channelId, threadTs, teamId) !== undefined) return normal
+  const bound = isBoundChannel(deps.config, channelId)
+  if (bound && runs?.activeJobId(channelId, threadTs, teamId) !== undefined) return normal
 
   try {
-    return await routeStoredReply(deps, event, thread)
+    return await routeStoredReply(deps, event, thread, bound ? deps.followHours : 'off')
   } catch {
     deps.logger.warn({ event: 'thread.follow.unavailable' }, 'thread follow window unavailable')
     return ignore
@@ -680,11 +729,12 @@ async function routeStoredReply(
   deps: FollowRoutingDeps,
   event: ChannelMessage,
   thread: ThreadKey,
+  hours: FollowRoutingDeps['followHours'],
 ): Promise<MessageRoute> {
-  const { followHours: hours, inputs, jobs } = deps
+  const { inputs } = deps
   const passiveText = isPassiveText(event.text)
-  // The job store is keyed by root ts. Keep legacy author eligibility for this fallback.
-  const legacy = hours === 'off' || !passiveText || openJob(jobs, thread.threadTs)
+  // Keep legacy author eligibility when falling back to the job store.
+  const legacy = hours === 'off' || !passiveText || activeSandboxJob(deps, event, thread.threadTs)
   if (legacy && (await inputs.hasAddressed({ ...thread, authorId: event.userId }))) return normal
   if (hours === 'off') return ignore
 
@@ -707,7 +757,7 @@ export async function routeFollowingMessage(
   const { config } = deps
   const { teamId, channelId, userId, ts, text, addressed, retryRefusal } = event
   if (
-    !isBoundChannel(config, channelId) ||
+    !isKnownChannel(config, channelId) ||
     !userId ||
     userId === config.channel.botUserId ||
     isNote(text.trim())
@@ -722,7 +772,7 @@ export async function routeFollowingMessage(
 }
 
 /**
- * The mention→triage→reply pipeline: bound-channel gate, input registration
+ * The mention→triage→reply pipeline: configured-channel gate, input registration
  * (dedup collapses a retry), model-based triage, then route to the existing
  * answer, deferral or configured sandbox. Deterministic commands bypass triage.
  * Thread controls are handled separately from inputs that enter conversation history.
@@ -734,14 +784,14 @@ export async function handleMention(
   event: ChannelMessage,
   onRegistered?: () => Promise<void> | void,
 ): Promise<void> {
-  if (!isBoundChannel(deps.config, event.channelId)) return
+  if (!isKnownChannel(deps.config, event.channelId)) return
   if (isNote(event.text)) return
   const threadTs = replyThreadTs(event)
   if (event.retryRefusal || !(await allowed(deps, event))) {
     return refuseUnauthorized(deps, event, threadTs)
   }
   const prompt = event.text
-  const { control, queue, requiresAuth } = inputRoute(deps, threadTs, prompt)
+  const { control, queue, requiresAuth } = inputRoute(deps, event, threadTs, prompt)
   if (requiresAuth && !authorized(deps, event.userId)) return refuseCommand(deps, event, threadTs)
   if (control) {
     await onRegistered?.()
@@ -850,7 +900,7 @@ async function routeInput(
       runs,
       publisher: deps.publisher,
       botUserId,
-      isAuthorized: message => isBoundChannel(deps.config, message.channelId),
+      isAuthorized: message => isKnownChannel(deps.config, message.channelId),
     },
     { ...event, threadTs, inputId },
   )
@@ -914,8 +964,9 @@ function skillArgument(prompt: string, skill: string): string | false {
 type Command = NonNullable<ReturnType<typeof parseSkillCommand>>
 
 function memoryFor(deps: MentionPipelineDeps, event: ChannelMessage, threadTs: string) {
+  if (!event.userId || !isBoundChannel(deps.config, event.channelId)) return undefined
   const source = { channelId: event.channelId, threadTs, authorId: event.userId }
-  return event.userId ? deps.memory?.propose.bind(deps.memory, source) : undefined
+  return deps.memory?.propose.bind(deps.memory, source)
 }
 
 /** A budget refusal replaces the reply with its block notice. */
@@ -1021,8 +1072,7 @@ async function deliver(
       continue
     }
     const { ctx, rerouted } = commandContext(deps, event, command, claim)
-    const route = async () => void (await routeCommand(deps, ctx, prompt, claim))
-    await runCommand(deps, event, command.kind, route)
+    await runCommand(deps, event, { ctx, command, prompt, claim })
     if (!rerouted()) break
     // The old sandbox has stopped. Resolve the latest intent with fresh grants.
     live = await latest()
@@ -1035,11 +1085,25 @@ async function deliver(
 async function runCommand(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  kind: string,
-  route: () => Promise<void>,
+  {
+    ctx,
+    command,
+    prompt,
+    claim,
+  }: { ctx: SkillCommandContext; command: Command; prompt: string; claim: Claim },
 ): Promise<void> {
-  await route()
-  if (kind === 'status') void deps.activity?.answered(event.eventId)
+  if (command.kind !== 'status' && !isBoundChannel(deps.config, event.channelId)) {
+    if (await claim()) {
+      await deps.publisher.publishInThread({
+        channelId: event.channelId,
+        threadTs: ctx.threadTs,
+        text: presentRepositorySetup(),
+      })
+    }
+    return
+  }
+  await routeCommand(deps, ctx, prompt, claim)
+  if (command.kind === 'status') void deps.activity?.answered(event.eventId)
 }
 
 async function completeMention(inputs: InputStore, event: ChannelMessage): Promise<void> {
@@ -1056,16 +1120,12 @@ async function queueMention(
 ): Promise<void> {
   if (!(await deps.inputs.lease(event))) return
   if (event.hasAttachments) await notifyAttachments(deps, event)
-  const job = deps.jobs?.get(event.threadTs)
+  const key = jobKey(event)
+  const job = deps.jobs?.get(key)
   const { botUserId } = deps.config.channel
   // Idle inputs join the same FIFO without a queued-during-run notice.
   if (!job?.activeRunId) {
-    await pending.append(
-      queueKey(event.channelId, event.threadTs),
-      prompt,
-      standalone(event),
-      botUserId,
-    )
+    await pending.append(queueKey(event), prompt, standalone(event), botUserId)
     return completeMention(deps.inputs, event)
   }
   const firstInRun = !job.hasQueuedFollowUp
@@ -1074,10 +1134,10 @@ async function queueMention(
       pending,
       firstInRun,
       onQueued() {
-        if (firstInRun) deps.jobs?.set(event.threadTs, { ...job, hasQueuedFollowUp: true })
+        if (firstInRun) deps.jobs?.set(key, { ...job, hasQueuedFollowUp: true })
         return completeMention(deps.inputs, event)
       },
-      runs: { activeJobId: queueKey },
+      runs: { activeJobId: () => queueKey(event) },
       isAuthorized: message => authorized(deps, message.userId),
       publisher: deps.publisher,
       botUserId,
@@ -1097,15 +1157,19 @@ function standalone({
 async function answerBacklog(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  threadTs: string,
+  repo: string,
   prompt: string,
 ): Promise<void> {
   deps.logger.info(
     { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
     'triage decision',
   )
-  const { text, answered } = await backlogReply(deps, event.channelId, prompt)
-  await deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
+  const { text, answered } = await backlogReply(deps, event.channelId, repo, prompt)
+  await deps.publisher.publishInThread({
+    channelId: event.channelId,
+    threadTs: replyThreadTs(event),
+    text,
+  })
   if (answered) void deps.activity?.answered(event.eventId)
 }
 
@@ -1115,12 +1179,14 @@ async function processMention(
   threadTs: string,
   prompt: string,
 ): Promise<void> {
+  const repo = boundRepo(deps.config, event.channelId)
   const proposeMemory = memoryFor(deps, event, threadTs)
   if (
+    repo !== undefined &&
     !isDeterministicCommand(prompt) &&
     isBacklogQuestion(prompt, teamKeyOf(deps, event.channelId))
   )
-    return answerBacklog(deps, event, threadTs, prompt)
+    return answerBacklog(deps, event, repo, prompt)
   const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
   if (result === SANDBOX && deps.sandbox)
     return runSandbox(
@@ -1142,14 +1208,9 @@ async function coordinateMention(
   threadTs: string,
   { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
 ): Promise<string | null | typeof SANDBOX> {
+  const chatOnly = !isBoundChannel(deps.config, event.channelId)
+  const sandbox = chatOnly ? undefined : deps.sandbox
   const coordinate = async () => {
-    const outcome = await triageMention(
-      { anthropic: deps.anthropic, logger: deps.logger },
-      prompt,
-      { eventId: event.eventId },
-    )
-    if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && deps.sandbox && event.userId)
-      return SANDBOX
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -1159,17 +1220,33 @@ async function coordinateMention(
       authorId: event.userId,
       eventTs: event.ts,
     }
+    const history =
+      chatOnly && prompt.trim() && !isDeterministicCommand(prompt)
+        ? await conversationHistory(deps, conv)
+        : undefined
+    const outcome = await triageMention(
+      { anthropic: deps.anthropic, logger: deps.logger, chatOnly, history },
+      prompt,
+      { eventId: event.eventId },
+    )
+    if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && sandbox && event.userId)
+      return SANDBOX
     if (outcome.kind === 'answer') {
-      await postAnswer(deps, conv, prompt)
+      await postAnswer(deps, conv, prompt, history)
       return null
     }
-    return replyFor(deps, outcome, conv, prompt)
+    return replyFor(deps, outcome, conv, { prompt, chatOnly, history })
   }
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }
 
-async function postAnswer(deps: MentionPipelineDeps, conv: Conversation, prompt: string) {
-  const answer = await answerText(deps, conv, prompt)
+async function postAnswer(
+  deps: MentionPipelineDeps,
+  conv: Conversation,
+  prompt: string,
+  history?: readonly string[],
+) {
+  const answer = await answerText(deps, conv, prompt, history)
   const botName = deps.config.channel.botName
   const text = answer === null ? presentError(botName) : presentAnswer(answer)
   await deps.publisher.publishInThread({ channelId: conv.channelId, threadTs: conv.threadTs, text })
@@ -1182,9 +1259,19 @@ async function runSandbox(
   { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
   reaction: Promise<void>,
 ): Promise<void> {
-  const { sandbox, inputs, config, timings, activity } = deps
+  const { sandbox, inputs, timings, activity } = deps
+  const threadTs = replyThreadTs(event)
   try {
     await inSandboxSlot(deps, event, async () => {
+      const repo = boundRepo(deps.config, event.channelId)
+      if (repo === undefined) {
+        await deps.publisher.publishInThread({
+          channelId: event.channelId,
+          threadTs,
+          text: presentRepositorySetup(),
+        })
+        return
+      }
       const opened = await openSandboxConversation(
         {
           ...sandbox,
@@ -1194,11 +1281,11 @@ async function runSandbox(
         },
         {
           channelId: event.channelId,
-          repo: boundRepo(config, event.channelId) ?? '',
+          repo,
           prompt,
           ...(proposeMemory ? { proposeMemory } : {}),
         },
-        { channelId: event.channelId, threadTs: replyThreadTs(event) },
+        { teamId: event.teamId, channelId: event.channelId, threadTs },
         reaction,
       )
       if (opened.ok) await opened.conversation.done
@@ -1263,7 +1350,7 @@ async function applyEdit(deps: ChangeDeps, change: ChannelChange) {
  * delete → revoked). Messages that were never inputs are no-ops.
  */
 export async function handleMessageChange(deps: ChangeDeps, change: ChannelChange): Promise<void> {
-  if (!isBoundChannel(deps.config, change.channelId)) return
+  if (!isKnownChannel(deps.config, change.channelId)) return
   const { channelId, messageTs } = change
   if (change.kind === 'deleted') {
     if ((await deps.pending?.remove(channelId, messageTs, change)) === 'removed') return

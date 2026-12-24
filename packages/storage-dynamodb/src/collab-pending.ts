@@ -4,6 +4,7 @@ import {
   type DeliveryRow,
   type InputCandidate,
   type InputKey,
+  type LegacyThreadQueue,
   type MessageKey,
   type MessageOrigin,
   type Origin,
@@ -53,6 +54,16 @@ function standalone(p: Item, channelId: string, messageTs: string, change?: Mess
     unset(p['teamId'], change.teamId) &&
     unset(p['threadTs'], change.threadTs ?? messageTs) &&
     unset(p['authorId'], change.userId)
+  )
+}
+
+function belongsToLegacyThread(p: Item, thread?: LegacyThreadQueue): boolean {
+  return (
+    !!thread &&
+    p['jobId'] === thread.jobId &&
+    p['teamId'] === thread.teamId &&
+    p['channelId'] === thread.channelId &&
+    p['threadTs'] === thread.threadTs
   )
 }
 
@@ -178,9 +189,15 @@ export class DynamoPendingInputs implements PendingInputs {
     return (await pendingRows(this.t, jobId)).map(r => (r.input?.['text'] ?? r.p['text']) as string)
   }
 
-  async countPending(jobId: string, previousId?: string): Promise<number> {
+  async countPending(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<number> {
     const ids = new Set([jobId, previousId ?? jobId])
-    return (await this.t.query(P.pending)).filter(p => ids.has(p['jobId'] as string)).length
+    return (await this.t.query(P.pending)).filter(
+      p => ids.has(p['jobId'] as string) || belongsToLegacyThread(p, legacyThread),
+    ).length
   }
 
   async clearPending(jobId: string): Promise<void> {
@@ -244,10 +261,24 @@ export class DynamoPendingInputs implements PendingInputs {
     }
   }
 
-  async forDelivery(jobId: string, previousId?: string): Promise<DeliveryRow[]> {
-    if (previousId && previousId !== jobId)
-      for (const p of (await this.t.query(P.pending)).filter(p => p['jobId'] === previousId))
-        await this.t.update(p.pk, p.sk, { expr: 'SET jobId = :j', values: { ':j': jobId } })
+  async forDelivery(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<DeliveryRow[]> {
+    if ((previousId && previousId !== jobId) || legacyThread) {
+      const rows = (await this.t.query(P.pending)).filter(
+        p =>
+          (previousId !== undefined && p['jobId'] === previousId) ||
+          belongsToLegacyThread(p, legacyThread),
+      )
+      for (const p of rows)
+        await this.t.update(p.pk, p.sk, {
+          expr: 'SET jobId = :j',
+          cond: 'jobId = :previous',
+          values: { ':j': jobId, ':previous': p['jobId'] },
+        })
+    }
     await this.dropAccepted(jobId)
     const rows = (await this.t.query(P.pending)).filter(p => p['jobId'] === jobId)
     return rows.map(p => this.deliveryRow(p))

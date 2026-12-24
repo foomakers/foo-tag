@@ -92,7 +92,7 @@ Target (epic #129, owner decision 2026-12-21): a serverless core independent of 
 
 #### Must-Have (P0) — increment 1
 
-1. **Channel per repository:** the admin binds each Slack channel to one GitHub repository; N channels, one bot, one service.
+1. **Configured channels:** An admin can bind a Slack or Telegram channel to one GitHub repository. A configured channel without a repository supports chat only. One bot and one service support multiple channels.
 2. **Mention and triage:** in the main channel the bot acts only when mentioned; the coordinator answers simple requests without a sandbox and opens a job only for repository work.
 3. **Sandbox per job on the repository:** clone of the bound repository at a fixed commit; the agent can read and modify files in its workspace as it would locally.
 4. **Repository skills:** skills are loaded only from the cloned repository (e.g. `.claude/skills`, `.agents/skills`) and validated; a skill's declared connectors and levels bound what it can do.
@@ -120,7 +120,7 @@ Sacrifice order if time runs out: Stripe, PostHog, Notion, `redo`, advanced tria
 #### Increment 2 — Team assistant (#146, P1)
 
 1. **UI mockups first** (#148, approved 2026-12-22): no UI story is Ready without an approved mockup; all UI uses `packages/brand` and passes its contrast and axe checks (WCAG 2.1 AA).
-2. **Chat without repository:** answers in the thread through the coordinator, no sandbox (#149).
+2. **Chat without repository:** Allowed members get coordinator replies in configured channels without a sandbox (#149). For backlog questions, the bot asks which repository to use and waits for an authorized binding. If none is available, it explains how to set one up. Once a repository is available, its tracker rules apply.
 3. **Multiple AI providers:** central API keys, not only Anthropic; allowed models; model and effort selectable in the thread; monthly cap per provider with admin alert at 80% and refusal at 100%, on top of the run, job and day limits (#150, #151).
 4. **Connectors (MCP servers):** shared service keys (not personal), kept service-side; default catalog Linear, GitHub, Notion, PostHog, Stripe; enabled per channel; only admin-allowed tools; reads free, writes only when enabled by an admin, without per-action confirmation, recorded in `operations` before the call (#152, #153).
 5. **Web console:** Google sign-in limited to the company domain, chat user linked by a signed link, roles; Providers, Connectors, Channels, Users and roles (#154–#158).
@@ -193,7 +193,7 @@ Epics 1–3 are increment 1; epics 4–5 summarize #146 and #147, whose stories 
 **User Story 4.1:** As a team member I want to ask the assistant in a thread with no repository so that I get answers from company data without waiting for a sandbox.
 
 - **AC1:** The thread gets answers from the configured provider and the Connectors enabled for its channel; no sandbox starts.
-- **AC2:** A request that needs code with no known repository is answered saying so.
+- **AC2:** A backlog question without a repository gets a repository question and setup guidance. Code and skill requests get setup guidance. A mixed request also gets an answer to the part that can be handled without a repository.
 
 **User Story 4.2:** As an admin I want to configure providers, caps, Connectors, channels and roles from the console so that no file is needed.
 
@@ -334,7 +334,6 @@ Internal pilot: one week on at least one repository channel with authorized user
 - Initial list of AI providers, allowed and default models.
 - Which providers' terms allow shared subscription use (ChatGPT/Codex on a shared server not verified).
 - How skill-declared connector grants (increment 1) combine with channel enablement and admin-allowed tools.
-- Which issue tracker applies in a thread with no repository.
 - Idle timeout, patch retention period, default network level of environments.
 - Mockups do not cover the setup wizard, Audit and mobile layout.
 

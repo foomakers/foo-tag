@@ -80,14 +80,13 @@ function inputTests(factory: StorageFactory): void {
   it('leaseConversation: each pending input is won by exactly one caller, oldest first', async () => {
     const { inputs } = await fresh(factory)
     for (const n of [3, 1, 2]) await inputs.register(input(n))
-    const won = await many(3, () => inputs.leaseConversation(conv))
-    expect(
-      won
-        .flat()
-        .map(i => i.eventId)
-        .sort(),
-    ).toEqual(['E1', 'E2', 'E3'])
-    expect(won.find(w => w.length)?.map(i => i.eventId)).toEqual(['E1', 'E2', 'E3'])
+    const won = (await many(3, () => inputs.leaseConversation(conv))).map(claims =>
+      claims.map(i => i.eventId),
+    )
+    expect(won.flat().sort()).toEqual(['E1', 'E2', 'E3'])
+    for (const ids of won) expect(ids).toEqual([...ids].sort())
+    expect(await inputs.recoverLeased()).toBe(3)
+    expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E1', 'E2', 'E3'])
   })
 
   it('edit is a conditional write: an acted-on input keeps its text', async () => {
@@ -193,6 +192,27 @@ function pendingTests(factory: StorageFactory): void {
   })
 }
 
+function legacyQueueTests(factory: StorageFactory): void {
+  it('migrates only the matching conversation and keeps sequence across queue IDs', async () => {
+    const { pendingInputs } = await fresh(factory)
+    const legacy = { ...conv, jobId: 'old-channel-queue' }
+    await pendingInputs.append(legacy.jobId, 'older', { ...conv, messageTs: '101.0' })
+    await pendingInputs.append(legacy.jobId, 'another workspace', {
+      ...conv,
+      teamId: 'T2',
+      messageTs: '102.0',
+    })
+    await pendingInputs.append('previous-session', 'previous session')
+    await pendingInputs.append(legacy.jobId, 'unscoped')
+    await pendingInputs.append('new-thread-queue', 'newer', { ...conv, messageTs: '103.0' })
+
+    expect(await pendingInputs.countPending('new-thread-queue', 'previous-session', legacy)).toBe(3)
+    const rows = await pendingInputs.forDelivery('new-thread-queue', 'previous-session', legacy)
+    expect(rows.map(row => row.text)).toEqual(['older', 'previous session', 'newer'])
+    expect(await pendingInputs.listPending(legacy.jobId)).toEqual(['another workspace', 'unscoped'])
+  })
+}
+
 function allowlistTests(factory: StorageFactory): void {
   it('manageGrant is a conditional write: a non-admin changes nothing', async () => {
     const { allowlist } = await fresh(factory)
@@ -287,6 +307,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     inputTests(factory)
     passiveInputTests(factory)
     pendingTests(factory)
+    legacyQueueTests(factory)
     allowlistTests(factory)
     questionTests(factory)
     ledgerTests(factory)

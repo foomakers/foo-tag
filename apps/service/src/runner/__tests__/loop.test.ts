@@ -105,9 +105,10 @@ describe('runner loop', () => {
   it('stops a recorded thread within a poll', async () => {
     const stopRun = vi.fn(async () => {})
     const h = harness({ stopRun })
-    await h.stops.request({ channelId: 'C1', threadTs: '9.9' })
+    const target = { teamId: 'T1', channelId: 'C1', threadTs: '9.9' }
+    await h.stops.request(target)
     await h.until(() => stopRun.mock.calls.length > 0)
-    expect(stopRun).toHaveBeenCalledWith({ channelId: 'C1', threadTs: '9.9' })
+    expect(stopRun).toHaveBeenCalledWith(target)
     expect(await h.stops.pending()).toEqual([])
   })
 

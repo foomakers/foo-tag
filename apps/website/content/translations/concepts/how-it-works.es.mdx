@@ -1,7 +1,7 @@
 ---
 title: 'Cómo funciona'
 description: 'Adaptadores de canal, triaje, un sandbox por job, skills del repositorio, almacenamiento intercambiable.'
-sourceRevision: a7182ace7dcf
+sourceRevision: b0e50cf30781
 ---
 
 ## Visión general del sistema
@@ -10,7 +10,7 @@ Un solo núcleo, tres bordes intercambiables: el **canal de chat** (Slack o Tele
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a bound channel]) --> slack[Slack adapter]
+  team([Team in a configured channel]) --> slack[Slack adapter]
   team --> telegram[Telegram adapter]
   slack --> core
   telegram --> core
@@ -26,9 +26,9 @@ Un solo núcleo, tres bordes intercambiables: el **canal de chat** (Slack o Tele
   proxy --> trackers[Linear and GitHub]`}
 />
 
-## Un canal por repositorio
+## Canales configurados
 
-Un operador vincula cada canal de Slack a exactamente un repositorio de GitHub. Un bot y un servicio atienden muchos canales; cada vinculación está aislada de las demás. El nombre y el handle del bot son configuración.
+Un operador puede vincular un canal de Slack o Telegram configurado a un repositorio de GitHub. Sin repositorio, el canal sirve para conversar. Cada canal tiene su propia lista de acceso. Un bot y un servicio atienden muchos canales.
 
 ## Adaptadores de canal
 
@@ -67,7 +67,7 @@ En AWS el primer salto se divide: la Lambda de entrada verifica la firma de Slac
 
 ## Triaje
 
-Un coordinador lee cada mención. Las preguntas sencillas se responden sin sandbox; el trabajo sobre el repositorio abre un job. Un `run <skill>:` explícito siempre abre un job.
+El coordinador responde preguntas generales sin sandbox. El trabajo con el repositorio y `run <skill>:` requieren un repositorio autorizado. Para el backlog, el bot pregunta por el repositorio. Para código o skills, explica cómo configurarlo. En una petición mixta también responde a la parte general.
 
 ## Un sandbox por job
 

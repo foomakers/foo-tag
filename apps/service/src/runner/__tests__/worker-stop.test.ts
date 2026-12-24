@@ -23,7 +23,8 @@ function setup(isDockerPi = true) {
   const worker = createWorker({
     dispatch,
     chat: { publisher } as never,
-    runner: { stops, isDockerPi: () => isDockerPi, allowlist: ['U_HUMAN'] },
+    canStop: async (message: { userId: string }) => message.userId === 'U_HUMAN',
+    runner: { stops, isDockerPi: () => isDockerPi },
   } as unknown as WorkerCore)
   return { stops, dispatch, worker, publisher }
 }

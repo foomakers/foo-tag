@@ -5,9 +5,14 @@ export function findBinding(config: AppConfig, channelId: string): ChannelBindin
   return config.channels.find(binding => binding.channelId === channelId)
 }
 
-/** The bot acts only in channels bound to a repository (config-driven). */
-export function isBoundChannel(config: AppConfig, channelId: string): boolean {
+/** Whether the channel is configured, regardless of repository binding. */
+export function isKnownChannel(config: AppConfig, channelId: string): boolean {
   return findBinding(config, channelId) !== undefined
+}
+
+/** Whether the channel has a repository binding. */
+export function isBoundChannel(config: AppConfig, channelId: string): boolean {
+  return boundRepo(config, channelId) !== undefined
 }
 
 /** The repository bound to a channel, or undefined (fail closed). */
