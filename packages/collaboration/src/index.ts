@@ -1,4 +1,12 @@
 export { isKnownChannel, isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
+export {
+  channelRepositories,
+  isOnlyRepositoryName,
+  matchRepository,
+  resolveRepository,
+  type ChannelRepositories,
+  type RepositoryResolution,
+} from './repository.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   can,
