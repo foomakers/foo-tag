@@ -1,5 +1,10 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { presentBudgetBlock, presentError, presentUnauthorized } from '@learnn/collaboration'
+import {
+  presentBudgetBlock,
+  presentError,
+  presentInputQueued,
+  presentUnauthorized,
+} from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { MemoryProposals } from '@learnn/execution'
 import { createLogger, type ChannelMessage } from '@learnn/shared'
@@ -106,12 +111,16 @@ describe('chat-only channel pipeline', () => {
     const answering = Promise.withResolvers<void>()
     const release = Promise.withResolvers<string>()
     const anthropic = new FakeAnthropicClient(prompt => {
-      if (isClassifyPrompt(prompt)) return JSON.stringify(answerable)
+      if (isClassifyPrompt(prompt)) {
+        const missingContext =
+          prompt.includes('And what happens next?') && !prompt.includes('What is photosynthesis?')
+        return JSON.stringify({ ...answerable, confidence: missingContext ? 'low' : 'high' })
+      }
       if (prompt === 'What is photosynthesis?') {
         answering.resolve()
         return release.promise
       }
-      return /Earlier.*\n[\s\S]*What is photosynthesis\?[\s\S]*How does light help\?/.test(prompt)
+      return /Earlier.*\n[\s\S]*What is photosynthesis\?[\s\S]*And what happens next\?/.test(prompt)
         ? 'Light supplies energy for the process.'
         : 'Missing conversation context.'
     })
@@ -119,18 +128,17 @@ describe('chat-only channel pipeline', () => {
     const first = say('What is photosynthesis?', { ts: threadTs })
     try {
       await Promise.race([answering.promise, first])
-      await say('How does light help?', { addressed: false })
+      await say('And what happens next?', { addressed: false })
     } finally {
       release.resolve('Plants use light to make sugars.')
       await first
     }
 
-    expect(publisher.replies.map(reply => reply.text)).toEqual(
-      expect.arrayContaining([
-        'Plants use light to make sugars.',
-        'Light supplies energy for the process.',
-      ]),
-    )
+    expect(publisher.replies.map(reply => reply.text)).toEqual([
+      presentInputQueued(),
+      'Plants use light to make sugars.',
+      'Light supplies energy for the process.',
+    ])
     expect(
       publisher.replies.every(
         reply => reply.channelId === channelId && reply.threadTs === threadTs,
