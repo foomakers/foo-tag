@@ -20,6 +20,7 @@ const writable = {
 describe('connectorDefinitionSchema', () => {
   it.each([
     ['a catalog preset', preset],
+    ['a preset enabling writes', { ...preset, enabledWrites: ['CreateIssue', 'UpdateIssue'] }],
     ['a preset with an allow list', { ...preset, allowTools: ['ListIssues'] }],
     ['a custom server', custom],
     ['a custom server with an allow list', { ...custom, allowTools: ['get_account'] }],

@@ -54,7 +54,11 @@ interface Target {
 
 function target(def: ConnectorDefinition): Target {
   if (def.preset) {
-    const { url, headers, readTools } = CATALOG[def.preset]
+    const entry = CATALOG[def.preset]
+    const { write, readTools } = entry
+    const writing = write && def.enabledWrites?.length
+    const url = (writing && write.url) || entry.url
+    const headers = writing ? write.headers : entry.headers
     return { server: { url, ...(headers && { headers }) }, readTools }
   }
   return { server: { url: def.url ?? '' }, readTools: def.readTools ?? [] }
@@ -210,7 +214,8 @@ export class ConnectorGateway {
       const tools = await this.client.listTools({ ...target(def).server, key })
       const usable = this.remember(def, key, tools)
       const names = operations(def).filter(op => usable.some(t => t.name === op))
-      if (names.length === 0) return { ok: false, reason: 'none of its read tools exist upstream' }
+      if (!names.some(op => target(def).readTools.includes(op)))
+        return { ok: false, reason: 'none of its read tools exist upstream' }
       await this.options.state.markAvailable(stateKey(id))
       return { ok: true, tools: names }
     } catch (error) {

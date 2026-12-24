@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PRESET_WRITE_TOOLS } from './connector-writes.js'
 
 /** Catalog presets a definition can name instead of a URL (their endpoints live in the gateway). */
 export const CONNECTOR_PRESETS = ['linear', 'github', 'notion', 'posthog', 'stripe'] as const
@@ -25,11 +26,7 @@ const writeToolSchema = z.strictObject({
 })
 export type ConnectorWriteTool = z.infer<typeof writeToolSchema>
 
-/** Write tools of each catalog preset (the admin enables them one by one). */
-export const PRESET_WRITE_TOOLS: Record<
-  (typeof CONNECTOR_PRESETS)[number],
-  readonly ConnectorWriteTool[]
-> = { linear: [], github: [], notion: [], posthog: [], stripe: [] }
+export { PRESET_WRITE_TOOLS }
 
 const writeProblems = (w: ConnectorWriteTool, reads: readonly string[]): string[] => [
   ...(reads.includes(w.name) ? [`tool "${w.name}" is listed as both read and write`] : []),
@@ -67,7 +64,8 @@ export const connectorDefinitionSchema = z
     const writes = writeToolsOf(d)
     const problems = [
       ...(d.preset && d.writeTools ? ['a preset cannot declare writeTools: its catalog does'] : []),
-      ...writes.flatMap(w => writeProblems(w, d.readTools ?? [])),
+      // A preset's read tools live in the connectors catalog, which checks them.
+      ...(d.preset ? [] : writes.flatMap(w => writeProblems(w, d.readTools ?? []))),
       ...(d.enabledWrites ?? [])
         .filter(e => !writes.some(w => w.name === e))
         .map(e => `enabled write "${e}" is not in the write list`),
