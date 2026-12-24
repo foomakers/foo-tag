@@ -14,3 +14,12 @@ export {
   type TransportScript,
   type RecordedRequest,
 } from './fake-model-transport.js'
+export {
+  echoingFailureNames,
+  echoingFailures,
+  leakedKeys,
+  sentinelKeys,
+  sentinelProviders,
+  sentKey,
+  type EchoingFailure,
+} from './key-sentinels.js'

@@ -2,6 +2,7 @@ import type { Effort, ProviderId } from '@learnn/shared'
 import type { Budget } from '../budget/index.js'
 import type { ModelClient } from '../coordinator.js'
 import { budgetedRequest, outputCap } from '../model-request.js'
+import { providerError } from './provider-error.js'
 
 const BASE_URLS = {
   openai: 'https://api.openai.com/v1',
@@ -9,7 +10,6 @@ const BASE_URLS = {
 } as const
 const DEFAULT_MAX_OUTPUT_TOKENS = 1024
 const TIMEOUT_MS = 120_000
-const MAX_ERROR_CHARS = 200
 
 interface Usage {
   inputTokens: number
@@ -88,18 +88,8 @@ export class OpenAiCompatibleClient implements ModelClient {
       }
       return (await response.json()) as unknown
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
-      throw new Error(`${this.#id} request failed: ${this.#redact(detail)}`)
+      throw providerError(this.#id, error, this.#apiKey)
     }
-  }
-
-  /** Strip the key and any `sk-` token, then cut the message short. */
-  #redact(message: string): string {
-    return message
-      .split(this.#apiKey)
-      .join('[redacted]')
-      .replace(/sk-[A-Za-z0-9_-]+/g, '[redacted]')
-      .slice(0, MAX_ERROR_CHARS)
   }
 }
 

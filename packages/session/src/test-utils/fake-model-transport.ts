@@ -1,6 +1,6 @@
 export type TransportScript =
   | { json: unknown; status?: number }
-  | { status: number; body: string }
+  | { status: number; body: string; statusText?: string }
   | { throws: unknown }
   | { hang: true }
 
@@ -25,7 +25,8 @@ export function fakeModelTransport(script: TransportScript) {
       })
     }
     if ('json' in script) return Response.json(script.json, { status: script.status ?? 200 })
-    return new Response(script.body, { status: script.status })
+    const { body, status, statusText } = script
+    return new Response(body, { status, ...(statusText && { statusText }) })
   }
   return { fetch: fetchFake as typeof fetch, calls }
 }

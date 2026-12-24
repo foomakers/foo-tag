@@ -3,6 +3,7 @@ import { anthropicInputBound, memoryTool, type ProposeMemory } from '@learnn/exe
 import type { Effort } from '@learnn/shared'
 import type { Budget } from './budget/index.js'
 import { BudgetRefusal, budgetedRequest, outputCap } from './model-request.js'
+import { providerError } from './providers/provider-error.js'
 import type { PassiveContext } from './pipeline.js'
 
 export { BudgetRefusal }
@@ -99,6 +100,7 @@ function extractText(blocks: Anthropic.ContentBlock[]): string {
 
 /** Real coordinator over `@anthropic-ai/sdk`; the key stays in the service. */
 export class RealAnthropicClient implements ModelClient {
+  readonly #apiKey: string
   private readonly client: Anthropic
   private readonly model: string
   private readonly effort: Effort | undefined
@@ -110,6 +112,7 @@ export class RealAnthropicClient implements ModelClient {
     private readonly budget: Budget,
     private readonly run: { runId: string; jobId: string },
   ) {
+    this.#apiKey = apiKey
     this.client = new Anthropic({ apiKey, maxRetries: 0 })
     const chosen: { id: string; effort?: Effort | undefined } =
       typeof model === 'string' ? { id: model } : model
@@ -160,7 +163,11 @@ export class RealAnthropicClient implements ModelClient {
     const payload = { ...request, model: this.model }
     const options = signal && { signal }
     const cap = outputCap(maxOutputTokens, this.effort)
-    const { input_tokens } = await this.client.messages.countTokens(payload, options)
+    // SDK errors can echo the key: rethrow them redacted.
+    const redact = (error: unknown): never => {
+      throw providerError('anthropic', error, this.#apiKey)
+    }
+    const { input_tokens } = await this.client.messages.countTokens(payload, options).catch(redact)
     signal?.throwIfAborted()
     return budgetedRequest(
       { budget: this.budget, run: this.run, model: this.model },
@@ -172,14 +179,16 @@ export class RealAnthropicClient implements ModelClient {
             ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
             : input_tokens,
         send: async () => {
-          const { content, usage } = await this.client.messages.create(
-            {
-              ...payload,
-              max_tokens: cap,
-              ...(this.effort && { output_config: { effort: this.effort } }),
-            },
-            options,
-          )
+          const { content, usage } = await this.client.messages
+            .create(
+              {
+                ...payload,
+                max_tokens: cap,
+                ...(this.effort && { output_config: { effort: this.effort } }),
+              },
+              options,
+            )
+            .catch(redact)
           return {
             value: content,
             usage: {

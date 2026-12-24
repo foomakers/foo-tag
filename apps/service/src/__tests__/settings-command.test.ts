@@ -3,84 +3,14 @@ import { setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
 import type { StoragePorts } from '@learnn/shared'
 import { makeTestConfig } from '@learnn/shared/test-utils'
-import { BoltSlackPublisher, receiveEvent } from '@learnn/slack'
-import { recordingProgress } from '@learnn/slack/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
-import { createTelegramClient, createUpdateHandler } from '@learnn/telegram'
-import { FakeTelegram } from '@learnn/telegram/test-utils'
-import { routeChat, type ChatClients } from '../chat.js'
-import { compose, type Dispatch } from '../compose.js'
+import { routeChat } from '../chat.js'
+import { compose } from '../compose.js'
+import { slackClient, telegramClient, type Client } from './chat-clients.js'
 
 const claude = makeTestConfig().anthropic.model
 const question = 'What is photosynthesis?'
 const { logger } = recordingLogger()
-
-/** One chat client over its fake: `send` delivers a mention in a thread, `texts` lists the posts. */
-interface Client {
-  chat: ChatClients
-  send: (dispatch: Dispatch, thread: number, text: string) => Promise<void>
-  texts: () => string[]
-}
-
-function slackClient(ports: StoragePorts): Client {
-  const posts: string[] = []
-  const postMessage = async ({ text }: { text: string }) => ({ ts: String(posts.push(text)) })
-  const client = { chat: { postMessage }, reactions: { add: async () => {} } }
-  const publisher = new BoltSlackPublisher({ client } as never)
-  let n = 100
-  return {
-    chat: { slack: { publisher, progress: recordingProgress().progress } },
-    send: (dispatch, thread, text) =>
-      receiveEvent(
-        {
-          rawEvents: ports.slack.rawEvents,
-          botUserId: 'U_BOT',
-          process: message => dispatch(message, async () => {}),
-        },
-        {
-          teamId: 'T1',
-          channelId: 'C_FOO_TAG',
-          eventId: `Ev${++n}`,
-          userId: 'U_HUMAN',
-          text: `<@U_BOT> ${text}`,
-          ts: `1700000000.000${n}`,
-          threadTs: `1700000000.00000${thread}`,
-        },
-        async () => {},
-      ),
-    texts: () => posts,
-  }
-}
-
-function telegramClient(ports: StoragePorts): Client {
-  const fake = new FakeTelegram()
-  const config = { botToken: '1:t', botUserId: '99', botName: 'bot' }
-  const process = async () => {}
-  const deps = { config, ...ports.telegram, logger, process, fetch: fake.fetch }
-  const chat = { id: -100123 }
-  let n = 100
-  return {
-    chat: { telegram: createTelegramClient(deps) },
-    send: (dispatch, thread, text) =>
-      createUpdateHandler({
-        bot: config,
-        threads: ports.telegram.threads,
-        process: dispatch,
-        acknowledge: async () => {},
-      })({
-        update_id: ++n,
-        message: {
-          message_id: n,
-          chat,
-          from: { id: 7 },
-          text: `@bot ${text}`,
-          entities: [{ type: 'mention', offset: 0, length: 4 }],
-          reply_to_message: { message_id: thread, chat },
-        },
-      }),
-    texts: () => fake.callsOf('sendMessage').map(c => String(c.params['text'])),
-  }
-}
 
 interface Body {
   model: string
@@ -105,7 +35,7 @@ function stubProviders() {
   return answered
 }
 
-async function setup(connect: (ports: StoragePorts) => Client) {
+async function setup(connect: (ports: StoragePorts, log: typeof logger) => Client) {
   const { ports, close } = openSqliteStorage()
   onTestFinished(async () => {
     vi.unstubAllGlobals()
@@ -116,7 +46,7 @@ async function setup(connect: (ports: StoragePorts) => Client) {
   const answered = stubProviders()
   const config = makeTestConfig({
     channels: [
-      { channelId: 'C_FOO_TAG', repo: 'o/a', allowlist: ['U_HUMAN'], admins: [] },
+      { channelId: 'C_FOO_TAG', repo: 'o/a', allowlist: ['U1HUMAN'], admins: [] },
       { channelId: '-100123', repo: 'o/a', allowlist: ['7'], admins: [] },
     ],
     openai: { apiKey: 'key-openai' },
@@ -128,7 +58,7 @@ async function setup(connect: (ports: StoragePorts) => Client) {
       defaultModel: claude,
     },
   })
-  const { chat, send, texts } = connect(ports)
+  const { chat, send, texts } = connect(ports, logger)
   const { dispatch } = await compose(config, logger, routeChat(chat), {
     storage: () => ({ ports, dataDir: '/tmp' }),
     runtime: { skills: { runnable: [], errors: [] }, executor: { run: async () => ({}) as never } },
