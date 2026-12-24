@@ -27,3 +27,5 @@ export { BoltSlackResultPublisher, toResultBlocks } from './publish/result-publi
 export { normalizeBlockAction, receiveBlockAction, type ReceiveActionDeps } from './interactions.js'
 export { questionBlocks, resolvedBlocks, parseQuestionAction } from './publish/question-blocks.js'
 export { verifySlackRequest, type SignatureResult, type SignedRequest } from './signature.js'
+export { BOT_SCOPES, slackManifestUrl } from './manifest.js'
+export { checkSlackToken, isSigningSecret, type SlackTokenVerdict } from './token-check.js'
