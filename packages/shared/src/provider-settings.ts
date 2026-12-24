@@ -1,0 +1,63 @@
+import { z } from 'zod'
+
+const providerIds = ['anthropic', 'openai', 'openrouter'] as const
+export const efforts = ['low', 'medium', 'high'] as const
+
+/**
+ * Non-secret provider settings (ADR-010): one schema for the env value and the stored item.
+ * Strict, so an `apiKey` can never ride along. Messages never echo input values.
+ */
+const modelEntrySchema = z
+  .strictObject({
+    id: z.string().min(1),
+    provider: z.enum(providerIds),
+    /** Largest prompt the model accepts, in tokens; the budget prices it before each request. */
+    inputLimit: z.number().int().positive().optional(),
+    /** The model accepts a reasoning effort. */
+    effort: z.boolean().optional(),
+  })
+  .refine(m => m.provider === 'anthropic' || m.inputLimit !== undefined, {
+    message: 'inputLimit is required for non-Anthropic models',
+    path: ['inputLimit'],
+  })
+
+export const providerSettingsItemSchema = z
+  .strictObject({
+    models: z.array(modelEntrySchema).min(1),
+    defaultModel: z.string().min(1),
+    defaultEffort: z.enum(efforts).optional(),
+  })
+  .superRefine((s, ctx) => {
+    const seen = new Set<string>()
+    s.models.forEach((m, index) => {
+      if (seen.has(m.id))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['models', index, 'id'],
+          message: 'duplicate model id',
+        })
+      seen.add(m.id)
+    })
+    if (!seen.has(s.defaultModel))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['defaultModel'],
+        message: 'defaultModel is not in models',
+      })
+  })
+
+/** A change to a thread's settings: an absent field is untouched, `undefined` clears it. Strict. */
+export const threadSettingsPatchSchema = z.strictObject({
+  model: z.string().min(1).optional(),
+  effort: z.enum(efforts).optional(),
+})
+
+export type ProviderSettings = z.infer<typeof providerSettingsItemSchema>
+export type ModelEntry = ProviderSettings['models'][number]
+export type ProviderId = ModelEntry['provider']
+export type Effort = NonNullable<ProviderSettings['defaultEffort']>
+
+/** Settings when none are configured: the single `ANTHROPIC_MODEL`, no effort. */
+export function legacyProviderSettings(anthropicModel: string): ProviderSettings {
+  return { models: [{ id: anthropicModel, provider: 'anthropic' }], defaultModel: anthropicModel }
+}

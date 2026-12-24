@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { CollaborationStore, InputCandidate, StorageFactory } from './index.js'
+import type {
+  CollaborationStore,
+  InputCandidate,
+  StorageFactory,
+  ThreadSettingsStore,
+} from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<CollaborationStore> =>
   (await factory()).ports.collaboration
@@ -410,6 +415,70 @@ function ledgerTests(factory: StorageFactory): void {
   })
 }
 
+const settingsOf = async (factory: StorageFactory): Promise<ThreadSettingsStore> =>
+  (await fresh(factory)).threadSettings
+
+function threadSettingsTests(factory: StorageFactory): void {
+  it('thread settings: absent reads {}; round-trip; partial update keeps the other field', async () => {
+    const s = await settingsOf(factory)
+    expect(await s.getThreadSettings(conv)).toEqual({})
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'high' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', effort: 'high' })
+    await s.setThreadSettings(conv, { model: 'm2' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm2', effort: 'high' })
+    await s.setThreadSettings(conv, { effort: 'low' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm2', effort: 'low' })
+  })
+
+  it('thread settings: undefined clears only that field; clearing both reads {}', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'medium' })
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ effort: 'medium' })
+    await s.setThreadSettings(conv, { model: 'm1', effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1' })
+    await s.setThreadSettings(conv, { model: undefined, effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+    await s.setThreadSettings(conv, { effort: 'high' })
+    expect(await s.getThreadSettings(conv)).toEqual({ effort: 'high' })
+  })
+}
+
+function threadSettingsIsolationTests(factory: StorageFactory): void {
+  it('thread settings: threads are isolated by team, channel and threadTs', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'low' })
+    for (const other of [
+      { ...conv, teamId: 'T2' },
+      { ...conv, channelId: 'C2' },
+      { ...conv, threadTs: '102.0' },
+    ]) {
+      expect(await s.getThreadSettings(other)).toEqual({})
+    }
+  })
+
+  it('thread settings: concurrent patches of different fields both survive', async () => {
+    const s = await settingsOf(factory)
+    await Promise.all([
+      s.setThreadSettings(conv, { model: 'm1' }),
+      s.setThreadSettings(conv, { effort: 'high' }),
+    ])
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', effort: 'high' })
+  })
+
+  it('thread settings: unknown field or effort is rejected and nothing is written', async () => {
+    const s = await settingsOf(factory)
+    const bad = [
+      { model: 'm1', apiKey: 'sk-secret' },
+      { model: 'm1', effort: 'turbo' },
+    ]
+    for (const patch of bad) {
+      await expect(s.setThreadSettings(conv, patch as never)).rejects.toThrow()
+      expect(await s.getThreadSettings(conv)).toEqual({})
+    }
+  })
+}
+
 function consoleIdentityTests(factory: StorageFactory): void {
   const ada = { id: 'g-1', email: 'ada@example.com', name: 'Ada' }
   const session = { tokenHash: 'hash-1', userId: ada.id, expiresAt: 2_000 }
@@ -444,6 +513,122 @@ function consoleIdentityTests(factory: StorageFactory): void {
   })
 }
 
+const user = { teamId: 'T1', userId: 'U1' }
+const ada = { id: 'g-1', email: 'ada@example.com' }
+const bob = { id: 'g-2', email: 'bob@example.com' }
+const attempt = { tokenId: 't-1', user, generation: 0, account: ada, expiresAt: 2_000 }
+
+function identityLinkTests(factory: StorageFactory): void {
+  it('links one chat user to one account per workspace, found from both sides', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+    expect(await identityLinks.link(attempt)).toBe('linked')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toEqual(user)
+  })
+
+  it('refuses a second link for either side, in that workspace only', async () => {
+    const { identityLinks } = await fresh(factory)
+    const other = { teamId: 'T1', userId: 'U2' }
+    await identityLinks.link(attempt)
+    expect(await identityLinks.link({ ...attempt, account: bob })).toBe('chat-user-linked')
+    expect(await identityLinks.link({ ...attempt, user: other })).toBe('account-linked')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    expect(await identityLinks.findByChatUser(other)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', bob.id)).toBeUndefined()
+    expect(await identityLinks.link({ ...attempt, user: { teamId: 'T2', userId: 'U1' } })).toBe(
+      'linked',
+    )
+  })
+}
+
+function identityLinkRaceTests(factory: StorageFactory): void {
+  it('lets one of N concurrent links win, whichever side they share', async () => {
+    const { identityLinks } = await fresh(factory)
+    const accounts = await Promise.all(
+      [1, 2, 3, 4, 5].map(n =>
+        identityLinks.link({ ...attempt, account: { id: `g-${n}`, email: `${n}@example.com` } }),
+      ),
+    )
+    expect(accounts.sort()).toEqual([...Array(4).fill('chat-user-linked'), 'linked'])
+    const users = await Promise.all(
+      [1, 2, 3, 4, 5].map(n =>
+        identityLinks.link({ ...attempt, user: { teamId: 'T2', userId: `U${n}` } }),
+      ),
+    )
+    expect(users.sort()).toEqual([...Array(4).fill('account-linked'), 'linked'])
+  })
+
+  it('links nothing for another generation of the chat user', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.link({ ...attempt, generation: 1 })).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+  })
+}
+
+function identityUnlinkTests(factory: StorageFactory): void {
+  it('unlinks one generation once; nothing started before it can link or unlink again', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.unlink(user, 0)).toBe('stale')
+    await identityLinks.link(attempt)
+    expect(await identityLinks.unlink(user, 1)).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    const outcomes = await many(5, () => identityLinks.unlink(user, 0))
+    expect(outcomes.sort()).toEqual([...Array(4).fill('stale'), 'unlinked'])
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+
+    expect(await identityLinks.link(attempt)).toBe('stale')
+    expect(await identityLinks.link({ ...attempt, generation: 1, account: bob })).toBe('linked')
+    expect(await identityLinks.unlink(user, 0)).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1, account: bob })
+    expect(await identityLinks.link({ ...attempt, user: { teamId: 'T1', userId: 'U2' } })).toBe(
+      'linked',
+    )
+  })
+
+  it('leaves no link when an old confirmation races the unlink', async () => {
+    const { identityLinks } = await fresh(factory)
+    await identityLinks.link(attempt)
+    await Promise.all([
+      identityLinks.unlink(user, 0),
+      ...[1, 2, 3].map(() => identityLinks.link({ ...attempt, account: bob })),
+    ])
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1 })
+    expect(await identityLinks.findByAccount('T1', bob.id)).toBeUndefined()
+  })
+
+  it('unlinks in one workspace only', async () => {
+    const { identityLinks } = await fresh(factory)
+    const elsewhere = { teamId: 'T2', userId: 'U1' }
+    await identityLinks.link(attempt)
+    await identityLinks.link({ ...attempt, user: elsewhere })
+    await identityLinks.unlink(user, 0)
+    expect(await identityLinks.findByChatUser(elsewhere)).toEqual({ generation: 0, account: ada })
+  })
+}
+
+function linkTokenTests(factory: StorageFactory): void {
+  it('redeems a token once and hands the redemption out once', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.takeRedeemed('t-1', 0)).toBeUndefined()
+    const redeemed = await many(5, () => identityLinks.redeemToken(attempt, 0))
+    expect(redeemed.filter(Boolean)).toHaveLength(1)
+    const taken = await many(5, () => identityLinks.takeRedeemed('t-1', 1_999))
+    expect(taken.filter(Boolean)).toEqual([attempt])
+    expect(await identityLinks.redeemToken(attempt, 1_999)).toBe(false)
+    expect(await identityLinks.takeRedeemed('t-1', 1_999)).toBeUndefined()
+  })
+
+  it('never hands out an expired redemption', async () => {
+    const { identityLinks } = await fresh(factory)
+    await identityLinks.redeemToken(attempt, 0)
+    expect(await identityLinks.takeRedeemed('t-1', 2_000)).toBeUndefined()
+  })
+}
+
 /** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
@@ -459,6 +644,12 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     allowlistTests(factory)
     questionTests(factory)
     ledgerTests(factory)
+    threadSettingsTests(factory)
+    threadSettingsIsolationTests(factory)
     consoleIdentityTests(factory)
+    identityLinkTests(factory)
+    identityLinkRaceTests(factory)
+    identityUnlinkTests(factory)
+    linkTokenTests(factory)
   })
 }

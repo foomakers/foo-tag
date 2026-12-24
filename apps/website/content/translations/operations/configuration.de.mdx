@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 444c7292dbc6
+sourceRevision: 2c78030ab9d4
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -88,7 +88,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` schränkt die Leseliste ein; einen Schreibzugriff aktiviert es nie. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
+`allowTools` schränkt die Leseliste ein; einen Schreibzugriff aktiviert es nie. Connector-Tools funktionieren nur, wenn ein Anthropic-Modell im Thread antwortet; andere Modelle antworten ohne sie. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
 
 ![Synthetische Wiedergabe eines Threads: Ein Mitglied fragt nach offenen Issues und erhält das freigegebene Linear-Ergebnis, bittet dann um eine Löschung und erfährt, dass das Tool nicht verfügbar ist](/images/connectors/thread-replay.png)
 
@@ -107,9 +107,35 @@ Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie 
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | ja | Modellschlüssel. Bleibt im Dienst; gelangt nie in eine Sandbox. |
-| `ANTHROPIC_MODEL` | ja | Modell-ID für den Koordinator und für Docker pi. Nutze eine feste ID, wenn Budgets gesetzt sind. |
+| `ANTHROPIC_MODEL` | ja | Modell-ID für Docker pi und einziges Chat-Modell, wenn `FOO_TAG_PROVIDERS` nicht gesetzt ist. Nutze eine feste ID, wenn Budgets gesetzt sind. |
+| `OPENAI_API_KEY` | nein | Schaltet OpenAI für Chat-Antworten ein. Gleicher Schutz wie beim Anthropic-Schlüssel. |
+| `OPENROUTER_API_KEY` | nein | Schaltet OpenRouter für Chat-Antworten ein. Gleicher Schutz. |
+| `FOO_TAG_PROVIDERS` | nein | JSON mit den erlaubten Chat-Modellen und den Standardwerten. Enthält keinen Schlüssel. |
 
-Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe [Modellbudgets](/docs/operations/budgets).
+Beispiel für `FOO_TAG_PROVIDERS`. Die Modell-IDs sind Platzhalter, nutze die IDs deiner Anbieter:
+
+```json
+{
+  "models": [
+    { "id": "claude-sonnet-5-6", "provider": "anthropic", "effort": true },
+    { "id": "gpt-example", "provider": "openai", "inputLimit": 200000, "effort": true },
+    { "id": "vendor/example", "provider": "openrouter", "inputLimit": 100000 }
+  ],
+  "defaultModel": "claude-sonnet-5-6",
+  "defaultEffort": "medium"
+}
+```
+
+- `provider` ist `anthropic`, `openai` oder `openrouter`. Der Dienst startet nicht, wenn dem Anbieter eines gelisteten Modells der Schlüssel fehlt.
+- `inputLimit` ist das Eingabefenster des Modells in Tokens, Pflicht für OpenAI und OpenRouter. Mit einem Ausgabenlimit reserviert jede Anfrage es vollständig.
+- `effort: true` kennzeichnet ein Modell, das eine Effort-Stufe annimmt: `low`, `medium` oder `high`. Andere Modelle erhalten nie eine.
+- `defaultModel` stuft auch eingehende Nachrichten ein, ohne Effort. `defaultEffort` ist optional.
+
+Mitglieder ändern Modell und Effort pro Thread [mit Befehlen](/docs/getting-started/slack#modell-und-effort). Sandbox-Läufe ignorieren diese Einstellungen.
+
+Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe [Modellbudgets](/docs/operations/budgets). Jedes gelistete Modell braucht einen eigenen Tarif, sonst werden seine Antworten blockiert. OpenRouter kann ein Modell an Anbieter mit unterschiedlichen Preisen weiterleiten: Setze den höchsten.
+
+![Terminal mit Beispieltarifen für drei Modelle, eines pro Anbieter, einem Tageslimit und dem gespeicherten Tarif von gpt-example.](/images/providers/tariffs.png)
 
 ## Telegram
 
@@ -132,8 +158,12 @@ Nur Serverless-Stack: Lege diese Schlüssel im SSM-Parameter `/foo-tag/serverles
 | `CONSOLE_COMPANY_DOMAIN` | für die Konsole | Google-Workspace-Domain des Unternehmens, zum Beispiel `example.com`. Konten anderer Domains werden abgelehnt. |
 | `CONSOLE_URL` | für die Konsole | Ausgabe `ConsoleUrl` des Stacks: `https`, ohne Pfad und ohne abschließenden Schrägstrich. |
 | `CONSOLE_SESSION_HOURS` | nein | Sitzungsdauer in ganzen Stunden (Standard 8). |
+| `LINK_SIGNING_KEY` | für `link` | Signiert die Adressen, die [einen Chat-Benutzer mit einem Google-Konto verknüpfen](/docs/getting-started/slack). Mindestens 32 zufällige Zeichen. Nie in den Logs. |
+| `LINK_TTL_MINUTES` | nein | Wie lange die Adresse und danach ihre Bestätigung nutzbar sind, in ganzen Minuten (Standard 10). |
 
 Fehlt einer der vier Pflichtschlüssel oder ist er ungültig, lehnt die Konsole die Anmeldung ab und der Chat läuft weiter. Die Konsole lädt auch den Rest des Parameters; ein ungültiger Chat-Schlüssel legt daher auch die Konsole lahm. Bereits geladene Werte bleiben in Gebrauch, bis die Lambda der Konsole neu startet.
+
+Ohne gültigen `LINK_SIGNING_KEY` antwortet `link`, dass die Verknüpfung nicht eingerichtet ist; bestehende Verknüpfungen bleiben und `unlink` funktioniert weiter. Ein Service-Host außerhalb des Stacks, etwa der, der Telegram abfragt, braucht denselben `LINK_SIGNING_KEY`, dieselbe `CONSOLE_URL` und die DynamoDB-Tabelle des Stacks.
 
 ## Storage-Backend
 

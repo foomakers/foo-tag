@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 4744070bb338
+sourceRevision: 95eec0dbba85
 ---
 
 ## Erst erwähnen, dann Thread
@@ -42,8 +42,58 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 | `resume`                 | Setzt einen gestoppten Job fort                     |
 | `redo`                   | Wiederholt den letzten Schritt                      |
 | `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
+| `model` / `effort`       | Zeigt oder ändert, was im Thread antwortet          |
+| `link` / `unlink`        | Verknüpft dein Google-Konto oder löst die Verknüpfung |
 
 `run`, `stop`, `resume`, `redo`, `close` und `reopen` erfordern eine Berechtigung durch einen Operator. In einem reinen Chat-Kanal erklären diese Befehle und `skills`, wie du ein Repository einrichtest.
+
+### Modell und Effort
+
+Wer auf der Allowlist des Kanals steht, kann Modell und Effort für die nächsten Chat-Antworten in einem Thread wählen. Andere Threads behalten ihre Einstellungen. Die erlaubten Modelle stammen aus der [Konfiguration](/docs/operations/configuration#modell-und-budget); der Effort ist `low`, `medium` oder `high`.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `model` / `effort` | Zeigt den aktuellen und die erlaubten Werte |
+| `model <id>` / `effort <stufe>` | Setzt den Wert für diesen Thread |
+| `model default` / `effort default` | Löscht die Wahl des Threads, es gilt wieder der Standard |
+
+![Nachgestellter Slack-Thread: model listet die erlaubten Werte auf, model gpt-example wird gespeichert, ein unbekanntes Modell nicht, und model default löscht die Wahl.](/images/providers/model-commands.png)
+
+- Ein Wert außerhalb der Liste wird nicht gespeichert, und die Antwort nennt die erlaubten Werte.
+- Manche Modelle nehmen keinen Effort an. Die Wahl bleibt erhalten, die Antwort weist darauf hin, dass sie nicht gesendet wird, und sie gilt wieder, sobald der Thread zu einem passenden Modell wechselt.
+- Wird das Modell des Threads aus der Konfiguration entfernt, lehnt der Bot die nächste Frage ab und nennt die erlaubten Modelle. Kein anderes Modell antwortet an seiner Stelle. Wähle eines oder sende `model default`.
+
+Diese Befehle ändern nur Chat-Antworten. [Sandbox-Jobs](https://github.com/foomakers/foo-tag/issues/163) behalten das vom Operator gesetzte Modell, und [Abonnements](https://github.com/foomakers/foo-tag/issues/170) gehören nicht zu dieser Wahl.
+
+## Dein Google-Konto verknüpfen
+
+`link` verknüpft deinen Slack- oder Telegram-Benutzer mit dem Google-Konto, das du für die [Webkonsole](/docs/operations/configuration) verwendest. Alle auf der Allowlist des Kanals können es nutzen, nur für den eigenen Benutzer. Die Verknüpfung gibt keine zusätzlichen Rechte.
+
+1. Schreibe `link` in den Thread (erwähne bei Bedarf den Bot). Er antwortet mit einer persönlichen Adresse, die einmal und standardmäßig 10 Minuten gültig ist.
+2. Öffne sie, melde dich mit Google an und prüfe den angezeigten Chat-Benutzer und das Konto. Wähle **Conferma utente chat** (bestätigen) oder **Annulla** (abbrechen).
+3. Kehre in den Thread zurück und wähle **Confirm**. Nur du kannst antworten, auch Kanal-Admins nicht. **Cancel** verknüpft nichts.
+
+![Konsolenseite, die fragt, ob der Slack-Benutzer U0123 mit ada@example.com verknüpft werden soll, mit Bestätigungsschaltfläche und Link zum Abbrechen](/images/console/link.png)
+
+Ist die Adresse oder die Frage abgelaufen oder hat jemand anderes die Adresse benutzt, wird nichts verknüpft: Schreibe erneut `link`. In jedem Workspace gehört ein Chat-Benutzer zu genau einem Google-Konto. Hast du bereits eines, zeigt `link` es an.
+
+Um das Konto zu wechseln, schreibe `unlink`, wähle im Thread **Unlink** und beginne wieder mit `link`. Adressen und Fragen aus der Zeit vor dem `unlink` funktionieren nicht mehr.
+
+Derselbe Ablauf im Thread, mit synthetischen Daten:
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
 
 ## Wohin die Ergebnisse gehen
 

@@ -8,9 +8,11 @@ import type {
 import type { Table } from './client.js'
 import { DynamoAllowlistStore } from './collab-allowlist.js'
 import { DynamoConsoleIdentity } from './collab-console.js'
+import { DynamoIdentityLinks } from './collab-identity-links.js'
 import { DynamoInputStore, isUncertainNotice } from './collab-inputs.js'
 import { DynamoPendingInputs } from './collab-pending.js'
 import { DynamoQuestions } from './collab-questions.js'
+import { DynamoThreadSettings } from './collab-settings.js'
 import { P } from './keys.js'
 
 /** Authors of a thread across registered and queued inputs; more than one ⇒ collaborative. */
@@ -80,5 +82,7 @@ export const collaborationStore = (t: Table): CollaborationStore => ({
   questions: new DynamoQuestions(t),
   publishLedger: new DynamoPublishLedger(t),
   consoleIdentity: new DynamoConsoleIdentity(t),
+  identityLinks: new DynamoIdentityLinks(t),
   reads: reads(t),
+  threadSettings: new DynamoThreadSettings(t),
 })

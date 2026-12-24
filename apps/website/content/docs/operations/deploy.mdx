@@ -11,7 +11,7 @@ POC delivery is manual, from `main`, to one host. Tooling lives in `tools/delive
 2. A Docker runtime (OrbStack or Docker Desktop) for the `docker-pi` provider.
 3. S3-compatible storage (MinIO locally) for database replication and job output.
 4. Litestream 0.5.8 or later for SQLite replication (not needed with `STORAGE=dynamodb`).
-5. A git-ignored `.env` with every key (Slack, tracker, GitHub App, model provider, storage). It is **never committed, never bundled, never mounted into a container**.
+5. A git-ignored `.env` with every key (Slack, tracker, GitHub App, model providers, storage). It is **never committed, never bundled, never mounted into a container**.
 6. Choose the sandbox provider: [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) or [Docker](/docs/operations/sandbox-docker) (`docker-pi`, with `PI_IMAGE` and the model-proxy socket).
 7. Seed channel access (admins, allowlist) before the first start: a channel with no grants refuses everything.
 
@@ -33,6 +33,14 @@ pnpm deploy
 ```
 
 The restart uses the `start` and `stop` scripts of `@learnn/service` (pidfile and log in `var/`); set `LEARNN_START_CMD` and `LEARNN_STOP_CMD` only to use another process manager. Preflight is fail-closed (dirty tree, untagged commit, missing provider prerequisite), then a host build, then a restart. Confirm the bot answers from the new build.
+
+## Turn on another AI provider
+
+1. Set a tariff for each new model with `agent budget set-tariff`.
+2. Add `OPENAI_API_KEY` or `OPENROUTER_API_KEY` to `.env` and list the models in `FOO_TAG_PROVIDERS` ([format](/docs/operations/configuration#model-and-budget)). On AWS both go in the service SSM env parameter.
+3. Restart, then send `model` in a thread and check the allowed list.
+
+To revert, unset `FOO_TAG_PROVIDERS` and the added keys together, restart and revoke the keys at the provider. Chat returns to `ANTHROPIC_MODEL`. A thread that had chosen a removed model is refused until someone sends `model default`.
 
 ## Roll back
 

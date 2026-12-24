@@ -25,12 +25,15 @@ const INGRESS_TABLE_ACTIONS = [
   'dynamodb:PutItem',
   'dynamodb:UpdateItem',
 ]
-/** Console users and sessions: no query, no update. */
-const CONSOLE_TABLE_ACTIONS = [
-  'dynamodb:DescribeTable',
-  'dynamodb:GetItem',
-  'dynamodb:PutItem',
-  'dynamodb:DeleteItem',
+/** Console users and sessions, identity links: no query, no update. */
+const CONSOLE_ITEM_ACTIONS = ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem']
+/** The partitions the console reads: the rest of the table (chat data) stays out of its reach. */
+const CONSOLE_PARTITIONS = [
+  'CONSOLE_USERS',
+  'CONSOLE_SESSIONS',
+  'IDLINK_USERS',
+  'IDLINK_ACCOUNTS',
+  'IDLINK_REDEEMED',
 ]
 const WORKER_TABLE_ACTIONS = [
   ...INGRESS_TABLE_ACTIONS,
@@ -107,20 +110,36 @@ function createTable(scope: Construct): dynamodb.Table {
   })
 }
 
+interface ConsoleResources {
+  environment: Record<string, string>
+  table: dynamodb.Table
+  parameter: string
+  queue: sqs.Queue
+}
+
 function createConsole(
   scope: Construct,
-  environment: Record<string, string>,
-  table: dynamodb.Table,
-  parameter: string,
+  { environment, table, parameter, queue }: ConsoleResources,
 ) {
   const api = createFunction(scope, 'ConsoleApi', {
     entry: handlerEntry('console'),
     memorySize: 512,
     timeout: Duration.seconds(10),
     reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
-    environment,
+    environment: { ...environment, QUEUE_URL: queue.queueUrl },
   })
-  grantAccess(api, CONSOLE_TABLE_ACTIONS, table, parameter)
+  // DescribeTable has no leading key: it cannot sit under the partition condition.
+  grantAccess(api, ['dynamodb:DescribeTable'], table, parameter)
+  api.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions: CONSOLE_ITEM_ACTIONS,
+      resources: [table.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': CONSOLE_PARTITIONS },
+      },
+    }),
+  )
+  queue.grantSendMessages(api)
   createConsoleSite(scope, api.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE }))
 }
 
@@ -173,6 +192,6 @@ export class ServerlessStack extends Stack {
     const url = ingress.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE })
     new CfnOutput(this, 'IngressUrl', { value: url.url })
 
-    createConsole(this, environment, table, parameter)
+    createConsole(this, { environment, table, parameter, queue })
   }
 }

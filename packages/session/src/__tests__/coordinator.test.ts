@@ -1,7 +1,13 @@
 import { describe, it, expect, onTestFinished, vi } from 'vitest'
 import { openTestDb, sessionStore } from '@learnn/storage-sqlite'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
-import { decidePassiveReply, generateReply, RealAnthropicClient } from '../coordinator.js'
+import { memoryTool } from '@learnn/execution'
+import {
+  BudgetRefusal,
+  decidePassiveReply,
+  generateReply,
+  RealAnthropicClient,
+} from '../coordinator.js'
 import type { PassiveContext } from '../pipeline.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 
@@ -194,5 +200,86 @@ describe('decidePassiveReply', () => {
     await expect(result).resolves.toBeUndefined()
     expect(requests.map(({ path }) => path)).toEqual([countPath, messagePath])
     expect((await status()).used).toEqual({ run: 0, job: 0, day: 0 })
+  })
+})
+
+describe('RealAnthropicClient effort', () => {
+  const toolReply = () =>
+    Response.json({
+      content: [{ type: 'tool_use', id: 't1', name: memoryTool.name, input: {} }],
+      usage: {
+        input_tokens: 4,
+        cache_creation_input_tokens: 3,
+        cache_read_input_tokens: 2,
+        output_tokens: 2,
+      },
+    })
+
+  const withEffort = (s: Awaited<ReturnType<typeof setup>>, effort?: 'low' | 'medium' | 'high') =>
+    new RealAnthropicClient('test-key', { id: model, effort }, s.budget, scope)
+  const bodies = (s: Awaited<ReturnType<typeof setup>>) =>
+    Promise.all(
+      s.requests.filter(r => r.path === messagePath).map(({ request }) => request.clone().json()),
+    )
+
+  it.each([
+    { effort: 'low', max: 2048 },
+    { effort: 'medium', max: 4096 },
+    { effort: 'high', max: 8192 },
+  ] as const)(
+    'complete sends output_config and the $max cap for $effort',
+    async ({ effort, max }) => {
+      const s = await setup(() => modelReply('hi'))
+      await setLimit(s.store, 'run', 20 + 2 * max) // exact worst case: refused one token lower.
+      await withEffort(s, effort).complete('p')
+      expect(await bodies(s)).toMatchObject([{ max_tokens: max, output_config: { effort } }])
+    },
+  )
+
+  it('complete refuses when the raised cap does not fit', async () => {
+    const s = await setup(() => modelReply('hi'))
+    await setLimit(s.store, 'run', 20 + 2 * 8192 - 1)
+    await expect(withEffort(s, 'high').complete('p')).rejects.toThrow(BudgetRefusal)
+    expect(await bodies(s)).toEqual([])
+  })
+
+  it('complete adds the allowance to options.maxOutputTokens', async () => {
+    const s = await setup(() => modelReply('hi'))
+    await setLimit(s.store, 'run', 20 + 2 * 1280)
+    await withEffort(s, 'low').complete('p', undefined, { maxOutputTokens: 256, system: 's' })
+    expect(await bodies(s)).toMatchObject([{ max_tokens: 1280, output_config: { effort: 'low' } }])
+  })
+
+  it('memoryReply raises the cap on both requests', async () => {
+    let calls = 0
+    const s = await setup(() => (calls++ ? modelReply('done') : toolReply()))
+    await setLimit(s.store, 'run', 13 + 20 + 2 * 4096) // second check fits only at the same cap.
+    await withEffort(s, 'medium').memoryReply('p', async () => 'r')
+    expect(await bodies(s)).toMatchObject([
+      { max_tokens: 4096, output_config: { effort: 'medium' } },
+      { max_tokens: 4096, output_config: { effort: 'medium' } },
+    ])
+  })
+
+  it('memoryReply second request is checked with the raised cap', async () => {
+    let calls = 0
+    const s = await setup(() => (calls++ ? modelReply('done') : toolReply()))
+    await setLimit(s.store, 'run', 13 + 20 + 2 * 4096 - 1)
+    await expect(withEffort(s, 'medium').memoryReply('p', async () => 'r')).rejects.toThrow(
+      BudgetRefusal,
+    )
+    expect(await bodies(s)).toHaveLength(1)
+  })
+
+  it('no effort => no output_config key, body as before', async () => {
+    const s = await setup(() => modelReply('hi'))
+    await withEffort(s).complete('p')
+    const [body] = await bodies(s)
+    expect('output_config' in body).toBe(false)
+    expect(body).toEqual({
+      model,
+      messages: [{ role: 'user', content: 'p' }],
+      max_tokens: 1024,
+    })
   })
 })

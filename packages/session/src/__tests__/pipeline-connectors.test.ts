@@ -9,7 +9,7 @@ import {
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { handleMention, type ConnectorTools, type MentionPipelineDeps } from '../pipeline.js'
-import { FakeToolClient, isClassifyPrompt } from '../test-utils/index.js'
+import { FakeAnthropicClient, FakeToolClient, isClassifyPrompt } from '../test-utils/index.js'
 
 const answerable = { verdict: 'answerable', confidence: 'high' }
 const base = makeTestConfig({ commandAllowlist: ['U_HUMAN'] })
@@ -66,7 +66,7 @@ function setup({
   const say = (channelId: string, text: string, overrides: Partial<ChannelMessage> = {}) =>
     handleMention(deps, makeChannelMessage({ channelId, text, ...overrides }))
   const triagePrompt = () => anthropic.prompts.find(isClassifyPrompt) ?? ''
-  return { anthropic, publisher, callers, runs, say, triagePrompt }
+  return { deps, anthropic, publisher, callers, runs, say, triagePrompt }
 }
 
 describe.each([
@@ -151,5 +151,20 @@ describe('Connector tools beside existing routing', () => {
     const { callers, say } = setup({ verdict })
     await say(chatOnly, 'fix the bug')
     expect(callers).toEqual([])
+  })
+})
+
+describe.each([
+  ['bound', bound],
+  ['chat-only', chatOnly],
+])('Answer model without Connector tools, %s channel', (_, channelId) => {
+  it('is not announced to triage and gathers no tools', async () => {
+    const { deps, publisher, callers, say, triagePrompt } = setup()
+    const client = new FakeAnthropicClient({ reply: 'plain' })
+    deps.answerModel = async () => ({ ok: true, client })
+    await say(channelId, 'Where is the login work?')
+    expect(triagePrompt()).not.toMatch(/linear/)
+    expect(callers).toEqual([])
+    expect(publisher.replies.map(r => r.text)).toEqual(['plain'])
   })
 })

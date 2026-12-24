@@ -1,5 +1,7 @@
 import { z } from 'zod'
+import { legacyProviderSettings, providerSettingsItemSchema } from './provider-settings.js'
 import { connectorDefinitionSchema, type ConnectorDefinition } from './connector-config.js'
+import { loadLinkConfig, type LinkConfig } from './console-config.js'
 
 export const slackUserIdSchema = z
   .string()
@@ -66,6 +68,11 @@ export const configSchema = z
       apiKey: z.string().min(1),
       model: z.string().min(1),
     }),
+    /** Optional providers: a key turns the provider on. */
+    openai: z.object({ apiKey: z.string().min(1) }).optional(),
+    openrouter: z.object({ apiKey: z.string().min(1) }).optional(),
+    /** Allowed models and defaults; `loadConfig` always fills it. */
+    providers: providerSettingsItemSchema.optional(),
     /** Configured channels without a repository support chat only. An empty list disables all channels. */
     channels: z
       .array(channelBindingSchema)
@@ -144,6 +151,16 @@ export const configSchema = z
     path: ['slack'],
   })
   .superRefine((config, ctx) => {
+    config.providers?.models.forEach(({ provider }, index) => {
+      if (provider !== 'anthropic' && !config[provider])
+        ctx.addIssue({
+          code: 'custom',
+          path: ['providers', 'models', index, 'provider'],
+          message: `provider ${provider} has no API key`,
+        })
+    })
+  })
+  .superRefine((config, ctx) => {
     config.channels.forEach((binding, index) => {
       const schema =
         config.telegram && isTelegramChat(binding.channelId)
@@ -185,6 +202,7 @@ export const configSchema = z
 /** Neutral bot identity the core reads, whichever client serves the chat. Slack wins when both run. */
 export type AppConfig = z.infer<typeof configSchema> & {
   channel: { botUserId: string; botName: string }
+  link?: LinkConfig
 }
 
 /**
@@ -214,6 +232,9 @@ const ENV_KEYS = {
   slackThreadFollowHours: 'SLACK_THREAD_FOLLOW_HOURS',
   anthropicApiKey: 'ANTHROPIC_API_KEY',
   anthropicModel: 'ANTHROPIC_MODEL',
+  openaiApiKey: 'OPENAI_API_KEY',
+  openrouterApiKey: 'OPENROUTER_API_KEY',
+  providers: 'FOO_TAG_PROVIDERS',
   channels: 'FOO_TAG_CHANNELS',
   connectors: 'FOO_TAG_CONNECTORS',
   channelId: 'FOO_TAG_CHANNEL_ID',
@@ -278,6 +299,26 @@ function loadBindings(env: NodeJS.ProcessEnv): unknown[] {
   ]
 }
 
+/** Provider key section; a blank key leaves the provider off. */
+function keySection(value: string | undefined) {
+  const apiKey = value?.trim()
+  return apiKey ? { apiKey } : undefined
+}
+
+/** `FOO_TAG_PROVIDERS` (JSON); unset derives one Anthropic model. Bad JSON: fixed message. */
+function loadProviders(env: NodeJS.ProcessEnv): unknown {
+  const raw = env[ENV_KEYS.providers]?.trim()
+  if (!raw) {
+    const model = env[ENV_KEYS.anthropicModel]
+    return model ? legacyProviderSettings(model) : undefined
+  }
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw new Error(`${ENV_KEYS.providers} must be a JSON object of provider settings`)
+  }
+}
+
 /**
  * Build the config object from an environment map, then validate it with the
  * schema. Invalid or missing values raise a ZodError with a clear path.
@@ -297,6 +338,9 @@ export function loadConfig(
       apiKey: env[ENV_KEYS.anthropicApiKey],
       model: env[ENV_KEYS.anthropicModel],
     },
+    openai: keySection(env[ENV_KEYS.openaiApiKey]),
+    openrouter: keySection(env[ENV_KEYS.openrouterApiKey]),
+    providers: loadProviders(env),
     channels: loadBindings(env),
     ...connectorsSection(env),
     github: githubSection(env),
@@ -312,7 +356,12 @@ export function loadConfig(
   })
   const identity = parsed.slack ?? parsed.telegram
   if (!identity) throw new Error('unreachable: a chat client is required by the schema')
-  return { ...parsed, channel: { botUserId: identity.botUserId, botName: identity.botName } }
+  const link = loadLinkConfig(env)
+  return {
+    ...parsed,
+    channel: { botUserId: identity.botUserId, botName: identity.botName },
+    ...(link && { link }),
+  }
 }
 
 /** Connector definitions of `FOO_TAG_CONNECTORS`, validated; empty when unset. */

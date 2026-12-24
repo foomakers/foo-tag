@@ -1,20 +1,29 @@
 import {
   completeSignIn,
   googleOverFetch,
+  previewLink,
+  requestLinkConfirmation,
   resolveSession,
   signOut,
   startSignIn,
   type GooglePort,
+  type LinkConfirmation,
+  type LinkPage,
   type SignInAttempt,
 } from '@learnn/collaboration'
 import {
   createLogger,
   loadConsoleConfig,
+  loadLinkConfig,
   type ConsoleConfig,
   type ConsoleIdentityStore,
+  type ConsoleUser,
+  type IdentityLinkStore,
+  type LinkConfig,
   type Logger,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
+import { conversationGroup, sqsQueue, type Queue } from './queue.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
 export interface ConsoleRequest {
@@ -25,6 +34,8 @@ export interface ConsoleRequest {
   /** `name=value` pairs. */
   cookies?: string[] | undefined
   requestContext: { http: { method: string } }
+  body?: string | undefined
+  isBase64Encoded?: boolean | undefined
 }
 
 export interface ConsoleResponse {
@@ -41,12 +52,19 @@ export interface ConsoleDeps {
   /** Epoch ms. */
   now: () => number
   logger: Logger
+  links: IdentityLinkStore
+  /** Missing ⇒ linking is off. */
+  link?: LinkConfig | undefined
+  /** The chat queue: the confirmation question is raised by the worker. */
+  queue?: Queue | undefined
 }
 
 type Handler = (req: ConsoleRequest) => Promise<ConsoleResponse>
 
 const START = 'GET /api/auth/start'
 const CALLBACK = 'GET /api/auth/callback'
+const PREVIEW = 'POST /api/link/preview'
+const CONFIRM = 'POST /api/link/confirm'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -125,17 +143,60 @@ async function callback(deps: ConsoleDeps, req: ConsoleRequest): Promise<Console
   ])
 }
 
-async function route(deps: ConsoleDeps, req: ConsoleRequest): Promise<ConsoleResponse> {
+function linkToken(req: ConsoleRequest): string | undefined {
+  try {
+    const raw = req.isBase64Encoded ? Buffer.from(req.body ?? '', 'base64').toString() : req.body
+    const { token } = JSON.parse(raw ?? '') as { token?: unknown }
+    return typeof token === 'string' ? token : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Telegram's workspace id is this literal; Slack's are team ids. */
+const platformOf = (teamId: string) => (teamId === 'telegram' ? 'Telegram' : 'Slack')
+
+const linkAnswer = (page: LinkPage): ConsoleResponse => {
+  if (page.status !== 'refused') {
+    const { teamId, userId } = page.user
+    return json(200, { status: page.status, user: { id: userId, platform: platformOf(teamId) } })
+  }
+  return page.reason === 'invalid'
+    ? json(400, { error: 'invalid_link' })
+    : json(409, { error: 'already_linked' })
+}
+
+/** The account is the session's, never the request's. */
+async function link(
+  { links, link: config, queue, now }: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  if (!config || !queue) return json(503, { error: 'unavailable' })
+  const token = linkToken(req)
+  if (!token) return json(400, { error: 'invalid_link' })
+  const account = { id: user.id, email: user.email }
+  const handOff = (confirmation: LinkConfirmation) =>
+    queue.send({
+      message: { kind: 'link-confirmation', confirmation },
+      groupId: conversationGroup({ ...confirmation, ts: confirmation.threadTs }),
+      deduplicationId: `link-${confirmation.tokenId}`,
+    })
+  const deps = { store: links, config, now, handOff }
+  return linkAnswer(
+    routeOf(req) === PREVIEW
+      ? await previewLink(deps, token, account)
+      : await requestLinkConfirmation(deps, token, account),
+  )
+}
+
+async function signedIn(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  token: string,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
   const name = routeOf(req)
-  if (name === START) return start(deps, req)
-  if (name === CALLBACK) return callback(deps, req)
-
-  const token = readCookie(req, SESSION_COOKIE)
-  const user = await resolveSession(deps.store, token, deps.now())
-  if (!token || !user) return json(401, { error: 'unauthorized' })
-  if (req.requestContext.http.method === 'POST' && req.headers['origin'] !== deps.config.url)
-    return json(403, { error: 'forbidden' })
-
   if (name === 'GET /api/session')
     return json(200, { user: { email: user.email, name: user.name } })
   if (name === 'POST /api/auth/sign-out') {
@@ -146,7 +207,21 @@ async function route(deps: ConsoleDeps, req: ConsoleRequest): Promise<ConsoleRes
       cookies: [setCookie(SESSION_COOKIE, '', 0)],
     }
   }
+  if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
   return json(404, { error: 'not found' })
+}
+
+async function route(deps: ConsoleDeps, req: ConsoleRequest): Promise<ConsoleResponse> {
+  const name = routeOf(req)
+  if (name === START) return start(deps, req)
+  if (name === CALLBACK) return callback(deps, req)
+
+  const token = readCookie(req, SESSION_COOKIE)
+  const user = await resolveSession(deps.store, token, deps.now())
+  if (!token || !user) return json(401, { error: 'unauthorized' })
+  if (req.requestContext.http.method === 'POST' && req.headers['origin'] !== deps.config.url)
+    return json(403, { error: 'forbidden' })
+  return signedIn(deps, req, token, user)
 }
 
 /** Log and answer a failure. Only the error's name and message: the request holds codes and tokens. */
@@ -178,12 +253,16 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
   const init = async (): Promise<Handler> => {
     const { env, ports } = await createBootstrap({ ...bootstrapDeps, seed: false })()
     const config = loadConsoleConfig(env)
+    const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
       store: ports.collaboration.consoleIdentity,
       google: googleOverFetch(config),
       now: Date.now,
       logger,
+      links: ports.collaboration.identityLinks,
+      link: loadLinkConfig(env),
+      queue: queueUrl ? sqsQueue(queueUrl) : undefined,
     })
   }
   return async req => {

@@ -18,11 +18,14 @@ export {
 export {
   generateReply,
   RealAnthropicClient,
-  type AnthropicClient,
+  type ModelClient,
   type AnswerTool,
   type AnswerTools,
   type ReplyResult,
 } from './coordinator.js'
+export { allowedModels, resolveModel, type ModelChoice } from './model-settings.js'
+export { applySettingsCommand, type ModelSettingsDeps } from './settings-command.js'
+export { OpenAiCompatibleClient } from './providers/openai-compatible.js'
 export { SandboxQueue } from './sandbox-queue.js'
 export {
   handleMention,

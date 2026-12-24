@@ -3,20 +3,41 @@ import { expect, test } from '@playwright/experimental-ct-react'
 import { ConsoleApp } from './App.story'
 
 const user = { email: 'ada@example.com', name: 'Ada Rossi' }
-const screens = [
+const chatUser = { id: 'U0123', platform: 'Slack' }
+const screens: { name: string; path: string; heading: string; preview?: object }[] = [
   { name: 'sign-in', path: '/sign-in', heading: 'Accedi alla console' },
   { name: 'sign-in retry', path: '/sign-in?error=retry', heading: 'Accedi alla console' },
   { name: 'signed out', path: '/sign-in?signed-out=1', heading: 'Accedi alla console' },
   { name: 'access refused', path: '/access-refused', heading: 'Accesso rifiutato' },
   { name: 'shell', path: '/', heading: 'Dashboard' },
+  {
+    name: 'link',
+    path: '/link#t',
+    heading: 'Collega identità',
+    preview: { json: { status: 'confirm', user: chatUser } },
+  },
+  {
+    name: 'link already there',
+    path: '/link#t',
+    heading: 'Collega identità',
+    preview: { json: { status: 'linked', user: chatUser } },
+  },
+  {
+    name: 'link refused',
+    path: '/link#t',
+    heading: 'Collega identità',
+    preview: { status: 400, json: { error: 'invalid_link' } },
+  },
 ]
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const { name, path, heading } of screens) {
+  for (const { name, path, heading, preview } of screens) {
     test(`${name} passes axe, contrast included, in ${theme}`, async ({ mount, page }) => {
       await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/link/preview', route => route.fulfill(preview ?? { status: 404 }))
       const app = await mount(<ConsoleApp path={path} theme={theme} />)
       await expect(app.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+      if (preview) await expect(app.getByRole('main')).toContainText(/U0123|nuovo link/)
       await expect(page.locator('html')).toHaveClass(theme)
       const { violations, passes } = await new AxeBuilder({ page }).analyze()
       expect(violations).toEqual([])

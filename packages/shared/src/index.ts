@@ -8,7 +8,6 @@ export {
   type AppConfig,
   type ChannelBinding,
 } from './config.js'
-export { loadConsoleConfig, type ConsoleConfig } from './console-config.js'
 export {
   CONNECTOR_PRESETS,
   connectorDefinitionSchema,
@@ -19,6 +18,12 @@ export {
   type CatalogWriteTool,
   type ConnectorWriteTool,
 } from './connector-config.js'
+export {
+  loadConsoleConfig,
+  loadLinkConfig,
+  type ConsoleConfig,
+  type LinkConfig,
+} from './console-config.js'
 export { UNAVAILABLE, type Readable } from './read.js'
 export { createLogger, REDACT_PATHS, type Logger } from './logging.js'
 export {
@@ -30,6 +35,16 @@ export {
   type SandboxProviderName,
   type SandboxConfig,
 } from './sandbox-config.js'
+export {
+  efforts,
+  legacyProviderSettings,
+  providerSettingsItemSchema,
+  threadSettingsPatchSchema,
+  type Effort,
+  type ModelEntry,
+  type ProviderId,
+  type ProviderSettings,
+} from './provider-settings.js'
 export {
   TRACKER_IDS,
   parseTrackerId,
@@ -89,7 +104,15 @@ export {
   type InputCandidate,
   type InputKey,
   type ThreadKey,
+  type ThreadSettings,
+  type ThreadSettingsStore,
   type RegisterResult,
+  type ChatIdentity,
+  type ChatUser,
+  type GoogleAccount,
+  type IdentityLinkStore,
+  type LinkAttempt,
+  type LinkOutcome,
   type ConsoleIdentityStore,
   type ConsoleSession,
   type ConsoleUser,

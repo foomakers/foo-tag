@@ -1,8 +1,13 @@
-import { untrusted } from '@learnn/shared'
+import { link, untrusted } from '@learnn/shared'
 
 /** In-thread presentation of a generated answer. */
 export function presentAnswer(text: string): string {
   return text.trim()
+}
+
+/** Refusal for a thread model that is no longer allowed; ids only. */
+export function presentModelRefused(requested: string, allowed: readonly string[]): string {
+  return `Model \`${requested}\` is not available. Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one or \`model default\` to reset.`
 }
 
 export function presentUnauthorized(): string {
@@ -354,4 +359,128 @@ export function presentRecoveryBlocks(blocks: readonly RecoveryBlockView[]): str
         )),
   ])
   return `After a restart I blocked ${blocks.length} run(s) that had already written externally. Writes already done:\n${lines.join('\n')}\nCheck them, then unblock to decide.`
+}
+
+/** What `model` / `effort` replies describe: the value in effect and where it comes from. */
+export interface SettingView {
+  readonly field: 'model' | 'effort'
+  readonly action: 'show' | 'set' | 'clear'
+  /** The value in effect; absent for an effort left to the provider default. */
+  readonly value?: string | undefined
+  readonly origin: 'thread' | 'default'
+  readonly allowed: readonly string[]
+  /** The model in effect is no longer allowed. */
+  readonly unavailable?: boolean
+  /** An effort is in effect but the model does not take one. */
+  readonly notSent?: boolean
+}
+
+const allowedList = (allowed: readonly string[]) => allowed.map(a => `\`${a}\``).join(', ')
+
+/** Refused `model` / `effort` value: nothing saved, the value itself is never echoed. */
+export function presentSettingRefused(field: 'model' | 'effort', allowed: readonly string[]) {
+  return `Not saved: that ${field} is not allowed. Allowed: ${allowedList(allowed)}.`
+}
+
+/** Reply to a `model` / `effort` show, set or clear. */
+export function presentSetting(view: SettingView): string {
+  const { field, action, value, origin, allowed } = view
+  if (view.unavailable) {
+    return `The thread ${field} is no longer available. Allowed: ${allowedList(allowed)}. Use \`${field} <value>\` to pick one or \`${field} default\` to reset.`
+  }
+  const prefix = { show: '', set: 'Saved. ', clear: 'Cleared. ' }[action]
+  const current = value === undefined ? 'provider default' : `\`${value}\` (${origin})`
+  const note = view.notSent ? ' The current model takes no effort, so it is not sent.' : ''
+  const choices = action === 'show' ? ` Allowed: ${allowedList(allowed)}.` : ''
+  return `${prefix}${field === 'model' ? 'Model' : 'Effort'}: ${current}.${note}${choices}`
+}
+
+/** The signed console link; single use. */
+export function presentLinkIssued(url: string, minutes: number): string {
+  return `Open ${link('this link', url)} to link your Google account. It works once, for ${minutes} minutes. Then confirm here in the thread.`
+}
+
+export function presentLinked(email: string): string {
+  return `You are already linked to ${untrusted(email)}.`
+}
+
+export function presentLinkDisabled(): string {
+  return 'Linking is not configured here. Ask an operator to set it up.'
+}
+
+/** The question in the thread: only the link's chat user may confirm. */
+export function presentLinkPrompt(email: string): string {
+  return `Link this chat user to the Google account ${untrusted(email)}? Confirm only if it is yours.`
+}
+
+export function presentLinkConfirmed(email: string): string {
+  return `Linked to ${untrusted(email)}.`
+}
+
+export function presentLinkCancelled(): string {
+  return 'Nothing was linked. Send `link` to start again.'
+}
+
+/** Expired or already used confirmation. */
+export function presentLinkExpired(): string {
+  return 'This link confirmation expired or was already used, so nothing was linked. Send `link` again.'
+}
+
+export function presentLinkAlreadyLinked(): string {
+  return 'Nothing was linked: this user or that Google account is already linked. Send `unlink` first, then `link` again.'
+}
+
+/** The chat user was unlinked since the link was issued. */
+export function presentLinkStale(): string {
+  return 'Nothing was linked: the link is out of date. Send `link` again.'
+}
+
+export function presentLinkFailed(): string {
+  return 'Nothing was linked: something went wrong. Send `link` again.'
+}
+
+/** Notice for a click by anyone but the link's chat user (≤ 200 characters; no mention of admins). */
+export function presentLinkRefused(): string {
+  return 'Only the chat user this link was issued for can answer this. Send `link` to link your own account.'
+}
+
+export function presentNotLinked(): string {
+  return 'Nothing to unlink: this user is not linked. Send `link` to link a Google account.'
+}
+
+/** The question in the thread: only the linked chat user may confirm. */
+export function presentUnlinkPrompt(email: string): string {
+  return `Unlink this chat user from the Google account ${untrusted(email)}?`
+}
+
+export function presentUnlinked(): string {
+  return 'Unlinked. Send `link` to link a Google account again.'
+}
+
+export function presentUnlinkCancelled(): string {
+  return 'Nothing was unlinked.'
+}
+
+/** The link changed since the question was asked. */
+export function presentUnlinkStale(): string {
+  return 'Nothing was changed: this user is not linked any more. Send `link` to link again.'
+}
+
+export function presentUnlinkFailed(): string {
+  return 'Nothing was unlinked: something went wrong. Send `unlink` again.'
+}
+
+/** Notice for a click by anyone but the linked chat user (≤ 200 characters). */
+export function presentUnlinkRefused(): string {
+  return 'Only the linked chat user can answer this. Send `unlink` to unlink your own account.'
+}
+
+/** Notice after an expired unlink confirmation was clicked. */
+export function presentUnlinkClickExpired(): string {
+  return 'This confirmation has expired, so nothing was unlinked. Send `unlink` again.'
+}
+
+/** Notice after an expired confirmation was clicked. */
+export function presentLinkClickExpired(): string {
+  return 'This confirmation has expired, so nothing was linked. Send `link` again.'
 }

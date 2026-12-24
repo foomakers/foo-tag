@@ -15,7 +15,7 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 3. **MinIO** (S3-compatible storage) container for DB replication and job output (host mode; the serverless stack has no host, see § 7).
 4. **Litestream v0.5.8+** for SQLite replication (not needed with `STORAGE=dynamodb`).
 5. **Env file**: a git-ignored `.env` at the repo root with all keys (Slack, Linear, GitHub App,
-   Anthropic, storage). **Never committed, never bundled into the artifact, never mounted into a
+   Anthropic and optional AI providers, storage). **Never committed, never bundled into the artifact, never mounted into a
    container** (infrastructure.md § Secrets). `.env*` is git-ignored.
    Add both `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` from the App installed on selected
    repositories. The App uses Contents read and Issues read/write. Follow the
@@ -130,6 +130,26 @@ On the host, set `SLACK_THREAD_FOLLOW_HOURS=off` in `.env` and restart the servi
 
 The current build keeps stored passive exchanges out of direct prompts and author-specific routing. Use the setting before considering a binary rollback, since an older build can interpret those records as direct conversation history. Verify an authorized mention still gets normal handling and an ordinary reply from a different allowlisted member stays quiet while no job is active. To re-enable following, remove the override or set a positive duration and restart or refresh the Worker again. Passive checks use the existing thread budget, including model calls that choose silence. They use no tools or sandbox.
 
+### AI providers and models
+
+[ADR-017](../.pair/adoption/tech/adr/adr-017-multi-provider-model-access.md). Not yet exercised against the real OpenAI and OpenRouter APIs.
+
+**Turn on**
+
+1. Put `OPENAI_API_KEY`, `OPENROUTER_API_KEY` or both next to `ANTHROPIC_API_KEY`: in `.env` on the host, in the SSM SecureString `/foo-tag/<provider>/env` on EC2 or `/foo-tag/serverless/env` on Lambda.
+2. Set a tariff for every model before listing it, `agent budget set-tariff <model id> <input> <output>`. Without one, its answers are blocked. OpenRouter can route a model to upstreams with different prices: use the highest.
+3. Set `FOO_TAG_PROVIDERS` in the same place ([format](https://tag.foomakers.com/docs/operations/configuration#model-and-budget)). Listing a model whose provider has no key stops the startup.
+4. Restart the service. On Lambda, replace the warm Worker environments so bootstrap reloads the SecureString.
+5. In a thread, send `model` and check the allowed list, then set each new model and ask a question.
+
+Triage always runs on `defaultModel` without effort, whatever a thread chose. Its cost counts against the same budget. Docker pi and Managed Agents ignore these settings.
+
+**Revert**
+
+1. Unset `FOO_TAG_PROVIDERS` to return to `ANTHROPIC_MODEL` alone, or remove single models from it.
+2. Remove `OPENAI_API_KEY` and `OPENROUTER_API_KEY` in the same change if no listed model uses them, restart as above, then revoke the keys at the provider.
+3. Threads that had chosen a removed model get a refusal with the allowed values. `model default` in the thread clears the choice.
+
 ## 5. Backup and restore on an empty host
 
 No IaC for the POC (infrastructure.md § IaC). Targets: **RPO ≤ 15 min** (continuous replication,
@@ -212,7 +232,8 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 1. Create SSM SecureString `/foo-tag/serverless/env` (unverified on AWS) as a JSON object of strings.
    Include `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` (placeholder, unused on Lambda),
    `SLACK_SIGNING_SECRET`, `SLACK_BOT_USER_ID`, `SLACK_BOT_NAME`, `ANTHROPIC_API_KEY`,
-   `ANTHROPIC_MODEL` and the `FOO_TAG_*` channel bindings. Add both GitHub App fields.
+   `ANTHROPIC_MODEL` and the `FOO_TAG_*` channel bindings. Add both GitHub App fields. For other
+   [AI providers](#ai-providers-and-models), add their keys and `FOO_TAG_PROVIDERS` as a JSON string.
 
    ```json
    {
@@ -330,3 +351,28 @@ The console ships with `FooTag-serverless`. Exercised: CDK synth, deploy on the 
 - Someone who leaves the company keeps an open session until it expires (at most 8 hours by default).
 - Rollback: redeploy a version without the console. Its resources are removed; chat, table and queues stay.
 - Emulator: `deploy:local` runs a real Lambda to upload the site, so the emulator container needs the Docker socket (`-v /var/run/docker.sock:/var/run/docker.sock`).
+
+### 7.3 Link chat users to Google accounts ([ADL](../.pair/adoption/decision-log/2026-12-24-account-link-confirmation.md))
+
+Needs the console of §7.2. **Unverified**: real AWS, live Slack and Telegram.
+
+1. Generate a key: `openssl rand -base64 48`.
+2. Add it to the `/foo-tag/serverless/env` JSON, keeping the other keys. Any other service host that answers `link` needs the same values in its env file, plus the stack's table (`STORAGE=dynamodb`).
+
+   | Key | Value |
+   | --- | --- |
+   | `LINK_SIGNING_KEY` | the key, at least 32 characters |
+   | `CONSOLE_URL` | already set in §7.2 |
+   | `LINK_TTL_MINUTES` | optional, whole minutes, default `10` |
+
+3. Restart what already loaded the parameter: worker and console Lambdas (§7.2, step 4), hosts.
+4. Owner check: `link` in a thread → open the address → **Conferma utente chat** → **Confirm** in the thread. `link` again names the account. `unlink` → confirm → `link` offers a new address.
+
+![Console page asking to link a Slack user to the signed-in Google account](../apps/website/public/images/console/link.png)
+![Console page after the web confirmation, sending the user back to the chat](../apps/website/public/images/console/link-sent.png)
+
+- `link` says linking is not configured: the key is missing or shorter than 32 characters, or `CONSOLE_URL` or `LINK_TTL_MINUTES` is invalid. Chat keeps working.
+- No question appears in the thread after the web confirmation: check the worker log and the DLQ. The address is spent: ask for a new one with `link`.
+- Rotating the key voids the addresses not yet used; existing links stay.
+- Disable: remove `LINK_SIGNING_KEY` and restart. Links stay stored and `unlink` still works.
+- Rollback: a version without the feature ignores the stored links; no data migration to undo.
