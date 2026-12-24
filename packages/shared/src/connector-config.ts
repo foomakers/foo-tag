@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import { PRESET_WRITE_TOOLS, type CatalogWriteTool } from './connector-writes.js'
-import { isSecretRef, keyHintSchema, secretRefSchema } from './storage/secrets.js'
+import { isSecretRef, keyHintSchema, newKeySchema, secretRefSchema } from './storage/secrets.js'
 
 /** Catalog presets a definition can name instead of a URL (their endpoints live in the gateway). */
 export const CONNECTOR_PRESETS = ['linear', 'github', 'notion', 'posthog', 'stripe'] as const
 
 const toolName = z.string().regex(/^[A-Za-z0-9_-]{1,90}$/)
+
+const connectorId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/)
 
 const isPlainHttps = (value: string): boolean => {
   const url = URL.parse(value)
@@ -54,7 +56,7 @@ const keyProblems = (d: { id: string; keyRef: string; keyHint?: string | undefin
  */
 export const connectorDefinitionSchema = z
   .strictObject({
-    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+    id: connectorId,
     preset: z.enum(CONNECTOR_PRESETS).optional(),
     url: z.string().refine(isPlainHttps).optional(),
     keyRef: z.union([z.string().regex(/^[A-Z][A-Z0-9_]*$/), secretRefSchema]),
@@ -95,6 +97,21 @@ export const connectorDefinitionSchema = z
     for (const message of problems) ctx.addIssue({ code: 'custom', message })
   })
 export type ConnectorDefinition = z.infer<typeof connectorDefinitionSchema>
+
+/** What an admin saves about one Connector (#157); `url` only when adding a custom server. */
+export const connectorChangeSchema = z.strictObject({
+  id: connectorId,
+  url: z.string().refine(isPlainHttps).optional(),
+  on: z.boolean(),
+  /** `read` counts for a custom server only: a catalog knows its own reads and writes. */
+  tools: z.array(z.strictObject({ name: toolName, read: z.boolean(), enabled: z.boolean() })),
+  channels: z.array(z.string().min(1)),
+  key: newKeySchema.optional(),
+})
+export type ConnectorChange = z.infer<typeof connectorChangeSchema>
+export type ConnectorToolChoice = ConnectorChange['tools'][number]
+
+export const isToolName = (name: string): boolean => toolName.safeParse(name).success
 
 /** The write tools a definition offers: its preset's catalog, or its own list. */
 export const writeToolsOf = (

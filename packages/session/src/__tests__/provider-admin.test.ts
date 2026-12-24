@@ -195,3 +195,9 @@ describe('change log', () => {
     expect(JSON.stringify(records)).not.toMatch(/sentinel|7f2a|gpt-x|99/)
   })
 })
+
+it('refuses a key repeated in a model id, which would be stored and shown', async () => {
+  const { save } = setup()
+  const models = [{ ...gpt, id: KEY }]
+  expect(await save({ ...openai, models })).toEqual({ status: 'invalid', field: 'key' })
+})

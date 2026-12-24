@@ -105,5 +105,12 @@ export {
   type McpTool,
   type McpToolResult,
 } from './gateway/mcp-client.js'
+export {
+  listConnectors,
+  saveConnector,
+  type ConnectorAdminDeps,
+  type ConnectorSaveOutcome,
+  type ConnectorView,
+} from './admin.js'
 export { gatewayWriteConnectors } from './gateway/write-connector.js'
 export { CATALOG, type CatalogEntry } from './gateway/catalog.js'

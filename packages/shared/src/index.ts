@@ -11,11 +11,15 @@ export {
 } from './config.js'
 export {
   CONNECTOR_PRESETS,
+  connectorChangeSchema,
   connectorDefinitionSchema,
+  isToolName,
   operationList,
   PRESET_WRITE_TOOLS,
   writeToolsOf,
+  type ConnectorChange,
   type ConnectorDefinition,
+  type ConnectorToolChoice,
   type CatalogWriteTool,
   type ConnectorWriteTool,
 } from './connector-config.js'

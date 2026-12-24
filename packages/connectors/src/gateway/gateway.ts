@@ -84,7 +84,8 @@ type Outcome = ConnectorCallRecord['outcome']
 const TTL_MS = 5 * 60_000
 const ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const TOOL = /^[A-Za-z0-9_-]{1,128}$/
-const stateKey = (id: string) => `mcp:${id}`
+/** Entry of a Connector in `ConnectorStateStore`, apart from the tracker connectors'. */
+export const stateKey = (id: string) => `mcp:${id}`
 
 function parseName(name: string): { connector: string; tool: string } {
   const at = name.indexOf('__')
@@ -116,6 +117,16 @@ function failure({ kind, status }: McpError): string {
 function refusedArg(tool: CatalogWriteTool | undefined, input: unknown): string | undefined {
   const args = (input ?? {}) as Record<string, unknown>
   return tool?.refusedArgs?.find(a => (args[a] ?? false) !== false)
+}
+
+/** The server's tools seen with `key`, without any that repeats it. */
+export async function usableTools(
+  client: McpClient,
+  def: ConnectorDefinition,
+  key: string,
+): Promise<McpTool[]> {
+  const listed = await client.listTools({ ...target(def).server, key })
+  return listed.filter(t => !JSON.stringify(t).includes(key))
 }
 
 export class ConnectorGateway {
@@ -227,8 +238,7 @@ export class ConnectorGateway {
     const key = this.key(def)
     if (!key) return { ok: false, reason: `${def.keyRef} is not set` }
     try {
-      const tools = await this.client.listTools({ ...target(def).server, key })
-      const usable = this.remember(def, key, tools)
+      const usable = await this.askTools(def, key)
       const names = operations(def).filter(op => usable.some(t => t.name === op))
       if (!names.some(op => target(def).readTools.includes(op)))
         return { ok: false, reason: 'none of its read tools exist upstream' }
@@ -241,8 +251,8 @@ export class ConnectorGateway {
     }
   }
 
-  private remember(def: ConnectorDefinition, key: string, listed: McpTool[]): McpTool[] {
-    const tools = listed.filter(t => !JSON.stringify(t).includes(key))
+  private async askTools(def: ConnectorDefinition, key: string): Promise<McpTool[]> {
+    const tools = await usableTools(this.client, def, key)
     this.cache.set(def.id, { at: this.now().getTime(), tools })
     return tools
   }
@@ -279,7 +289,7 @@ export class ConnectorGateway {
     const key = this.key(def)
     if (!key || (await this.options.state.isBlocked(stateKey(def.id)))) return undefined
     try {
-      return this.remember(def, key, await this.client.listTools({ ...target(def).server, key }))
+      return await this.askTools(def, key)
     } catch (error) {
       if (!(error instanceof McpError)) throw error
       await this.onError(def.id, error)

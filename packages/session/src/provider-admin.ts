@@ -126,6 +126,8 @@ function refusal(
   const { id, on, key } = change
   if (!key && !settings.access?.[id]?.keyRef && !deps.environment.hasKey(id))
     return { status: 'key-required' }
+  // It would be stored and shown with the setting.
+  if (key && JSON.stringify(change.models).includes(key)) return invalid('key')
   const { success } = providerSettingsItemSchema.safeParse(applied(deps, settings, change, { on }))
   return success ? undefined : invalid('models')
 }
