@@ -1,4 +1,9 @@
-import type { ConnectorCallRecord, IntegrityStore, OperationStatus } from '@learnn/shared'
+import type {
+  ConnectorCallRecord,
+  IntegrityStore,
+  OperationState,
+  OperationStatus,
+} from '@learnn/shared'
 import { classifyWriteError } from '../write.js'
 import { McpError, type McpToolResult } from './mcp-client.js'
 
@@ -83,23 +88,55 @@ function recorded(state: OperationStatus): { ok: boolean; content: string } {
   return { ok: false, content: UNKNOWN }
 }
 
+type Op = (id: number, state: OperationStatus) => GatewayOperation
+type Begun = { id: number } | { stop: WriteReport }
+const ATTEMPTS = 5
+
+const stopWith = (op: Op, id: number, state: OperationStatus): Begun => ({
+  stop: {
+    result: { ...recorded(state), operation: op(id, state) },
+    outcome: 'not-sent',
+  },
+})
+
+/** Acts on a row another call left: undefined means its state moved under us, plan again. */
+async function claimFound(
+  w: WriteCall,
+  op: Op,
+  row: { id: number; state: OperationStatus; runId: string },
+): Promise<Begun | undefined> {
+  const { id, state } = row
+  const move = (from: OperationState, to: OperationState, detail?: string) =>
+    w.ledger.transitionOperation(id, { from, to }, detail ? { detail } : undefined)
+  if (state === 'in_flight')
+    return (await move(state, 'uncertain')) ? stopWith(op, id, 'uncertain') : undefined
+  if (state === 'uncertain' && w.idempotent)
+    return (await move(state, 'in_flight')) ? { id } : stopWith(op, id, state)
+  if (state !== 'planned') return stopWith(op, id, state)
+  if (row.runId === w.runId) return (await move(state, 'in_flight')) ? { id } : undefined
+  await move(state, 'failed', 'never sent')
+  return undefined
+}
+
 /** Plans the row and moves it in flight; the report when the call must not be sent. */
-async function begin(w: WriteCall, op: (id: number, s: OperationStatus) => GatewayOperation) {
+async function begin(w: WriteCall, op: Op): Promise<Begun> {
   try {
-    const plan = await w.ledger.planCall({
-      runId: w.runId,
-      type: w.type,
-      input: w.input,
-      callKey: w.callKey,
-      ...(w.idempotent && { idempotencyKey: w.callKey }),
-    })
-    if (!plan.planned) {
-      const result = { ...recorded(plan.state), operation: op(plan.id, plan.state) }
-      return { stop: { result, outcome: 'not-sent' } as WriteReport }
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+      const plan = await w.ledger.planCall({
+        runId: w.runId,
+        type: w.type,
+        input: w.input,
+        callKey: w.callKey,
+        ...(w.idempotent && { idempotencyKey: w.callKey }),
+      })
+      const moved = plan.planned
+        ? (await w.ledger.transitionOperation(plan.id, { from: 'planned', to: 'in_flight' })) && {
+            id: plan.id,
+          }
+        : await claimFound(w, op, plan)
+      if (moved) return moved
     }
-    const moved = await w.ledger.transitionOperation(plan.id, { from: 'planned', to: 'in_flight' })
-    if (moved) return { id: plan.id }
-    return { stop: notSent('the write was not sent: its record is not ready') }
+    return { stop: notSent('the write was not sent: the record is contended') }
   } catch {
     return { stop: notSent('the write was not sent: the operations ledger is unavailable') }
   }
