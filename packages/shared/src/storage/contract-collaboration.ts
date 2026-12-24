@@ -205,6 +205,36 @@ function uncertainNoticeTest(factory: StorageFactory): void {
   })
 }
 
+function closeUncertainNoticeTest(factory: StorageFactory): void {
+  it('closes uncertain notices of one thread on a declaration, audited and never reopened', async () => {
+    const { inputs, reads } = await fresh(factory)
+    const by = { operatorId: 'U_ADMIN', declaration: 'reply seen in the thread' }
+    for (const n of [1, 2, 3, 4]) {
+      await inputs.register({ ...input(n), ...(n === 4 && { threadTs: 'other' }) })
+      await inputs.rejectWithRepositoryNotice(key(n), 'denied')
+    }
+    for (const n of [1, 2, 4]) await inputs.claimRepositoryNotice(key(n), `claim-${n}`)
+    await inputs.confirmRepositoryNotice(key(2), 'claim-2')
+
+    const closed = (await many(3, () => inputs.closeUncertainRepositoryNotices(conv, by))).flat()
+    expect(closed).toEqual([
+      {
+        ...key(1),
+        closedBy: by.operatorId,
+        closedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+        declaration: by.declaration,
+      },
+    ])
+    // Neither the original sender nor a retry can reopen or resend a closed notice.
+    await inputs.releaseRepositoryNotice(key(1), 'claim-1')
+    expect(await inputs.claimRepositoryNotice(key(1), 'claim-1')).toBe(false)
+    expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+    expect(await inputs.claimRepositoryNotice(key(3), 'claim-3')).toBe('denied')
+    const left = await reads.uncertainRepositoryNotices()
+    expect(left.available && left.value.map(n => n.eventId).sort()).toEqual(['E3', 'E4'])
+  })
+}
+
 function pendingAddressingTest(factory: StorageFactory): void {
   it('R179-09 retains explicit addressing on queued inputs and accepts legacy rows', async () => {
     const { inputs, pendingInputs } = await fresh(factory)
@@ -368,6 +398,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     passiveInputTests(factory)
     repositoryNoticeTest(factory)
     uncertainNoticeTest(factory)
+    closeUncertainNoticeTest(factory)
     pendingTests(factory)
     pendingAddressingTest(factory)
     allowlistTests(factory)

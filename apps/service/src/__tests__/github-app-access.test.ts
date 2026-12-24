@@ -5,6 +5,7 @@ import {
   presentResumeConfirmed,
   presentStopConfirmed,
   presentUnauthorized,
+  presentUnauthorizedCommand,
 } from '@learnn/collaboration'
 import { GitHubAppTokenProvider, type InstallationTokenProvider } from '@learnn/connectors'
 import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
@@ -535,6 +536,54 @@ it.each(['before post', 'after post'])(
 
     run.assertNoJob()
     expect(publisher.replies.map(r => r.text)).toEqual([expect.stringContaining(installUrl)])
+  },
+)
+
+it.each(['slack', 'telegram'] as const)(
+  'closes an uncertain %s refusal only on an admin declaration, without resending',
+  async channel => {
+    const tokens = new FakeInstallationTokenProvider({
+      ok: false,
+      reason: 'app-missing',
+      cause: 'not-installed',
+      installUrl,
+    })
+    let interrupted = false
+    const run = await wire(tokens, { app }, () => {
+      if (interrupted) return
+      interrupted = true
+      throw new Error('channel reply lost')
+    })
+    const { allowlist, reads } = run.ports.collaboration
+    const { channelId } = channels[channel]
+    await allowlist.add(channelId, 'U_ADMIN', 'admin')
+    const uncertain = async () => {
+      const list = await reads.uncertainRepositoryNotices()
+      return list.available && list.value.map(n => n.eventId)
+    }
+    const replies = () => run.publishers[channel].replies.map(r => r.text)
+    const refused = { eventId: 'refused' }
+    const say = (eventId: string, userId: string, text: string) =>
+      run.deliver(channel, { eventId, userId, text })
+    await expect(run.deliver(channel, refused)).rejects.toThrow('channel reply lost')
+    expect(await uncertain()).toEqual(['refused'])
+
+    await say('member', 'U_HUMAN', 'close refusal: seen')
+    expect(replies()).toEqual([presentUnauthorizedCommand()])
+    await say('empty', 'U_ADMIN', 'close refusal:')
+    expect(replies()[1]).toContain('close refusal: <')
+    expect(await uncertain()).toEqual(['refused'])
+
+    await say('admin', 'U_ADMIN', 'close refusal: reply missing, requester told in person')
+    expect(await uncertain()).toEqual([])
+    expect(replies()[2]).toMatch(/closed.*not resent/i)
+    await say('again', 'U_ADMIN', 'close refusal: twice')
+    expect(replies()[3]).toMatch(/no unconfirmed/i)
+
+    await run.deliver(channel, refused)
+    expect(replies()).toHaveLength(4)
+    expect(replies().join()).not.toContain(installUrl)
+    run.assertNoJob()
   },
 )
 
