@@ -84,9 +84,8 @@ export const configSchema = z
       token: z.string().min(1).optional(),
     }),
     dbPath: z.string().min(1),
-    slackThreadFollowHours: z.coerce
-      .number<string | number>()
-      .positive()
+    slackThreadFollowHours: z
+      .union([z.literal('off'), z.coerce.number<string | number>().positive()])
       .default(DEFAULT_SLACK_THREAD_FOLLOW_HOURS),
     /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
     admission: z

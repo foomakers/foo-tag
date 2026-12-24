@@ -6,6 +6,7 @@ import {
   type AppConfig,
   type ChannelMessage,
   type Logger,
+  type MessageRoute,
   type RawEventStore,
 } from '@learnn/shared'
 import { loadSkillSnapshotFromGitHub } from '@learnn/execution'
@@ -37,7 +38,10 @@ import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
 
 export interface WorkerCore {
   dispatch: Dispatch
-  hooks: Pick<ClientHooks, 'processChange' | 'isActiveThread' | 'questionActions'>
+  hooks: Pick<
+    ClientHooks,
+    'processChange' | 'isActiveThread' | 'questionActions' | 'routeSlackMessage'
+  >
   /** Stops the run serving the message's thread. */
   stop: (message: ChannelMessage) => Promise<void>
   rawEvents: RawEventStore
@@ -90,21 +94,63 @@ async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Prom
   return true
 }
 
+async function workerMessageRoute(
+  core: WorkerCore,
+  message: ChannelMessage,
+): Promise<MessageRoute> {
+  const route = await core.hooks?.routeSlackMessage?.(message)
+  if (route) return route
+  const accepted = message.addressed !== false || (await core.hooks.isActiveThread(message))
+  return accepted ? { kind: 'normal', authorized: true } : { kind: 'ignore' }
+}
+
 async function runMessage(
   core: WorkerCore,
   m: Extract<QueueMessage, { kind: 'message' }>,
   context: WorkerContext,
 ): Promise<void> {
-  const { message } = m
-  if (m.source === 'thread_reply') {
-    if (!(await core.hooks.isActiveThread(message))) return
-    // The ingress did not store unrelated chat; an active thread's reply is stored here, once.
+  const threadReply = m.source === 'thread_reply'
+  const message = threadReply ? { ...m.message, addressed: false } : m.message
+  const route = await workerMessageRoute(core, message)
+  if (route.kind === 'ignore') return
+  if (threadReply) {
+    // The ingress leaves thread-reply storage to the worker after routing.
     await core.rawEvents.persist(message, message, false)
   }
-  if (await recordRunnerStop(core, message)) return
-  await stopCheckpointedRun(core, message)
-  const marginMs = core.marginMs ?? DEADLINE_MARGIN_MS
+  if (route.kind === 'passive') return runPassiveMessage(core, message, context)
+  return runNormalMessage(core, message, context, route)
+}
+
+async function runPassiveMessage(
+  core: WorkerCore,
+  message: ChannelMessage,
+  context: WorkerContext,
+) {
   const remainingMs = context.getRemainingTimeInMillis()
+  const marginMs = core.marginMs ?? DEADLINE_MARGIN_MS
+  if (remainingMs <= marginMs) return
+  const controller = new AbortController()
+  await withDeadline({
+    remainingMs,
+    marginMs,
+    run: () =>
+      core.dispatch(message, async () => {}, { kind: 'passive', signal: controller.signal }),
+    onDeadline: async () => controller.abort(),
+  })
+}
+
+async function runNormalMessage(
+  core: WorkerCore,
+  message: ChannelMessage,
+  context: WorkerContext,
+  route: Extract<MessageRoute, { kind: 'normal' }>,
+) {
+  if (route.authorized) {
+    if (await recordRunnerStop(core, message)) return
+    await stopCheckpointedRun(core, message)
+  }
+  const remainingMs = context.getRemainingTimeInMillis()
+  const marginMs = core.marginMs ?? DEADLINE_MARGIN_MS
   const { continuation } = core
   // A run yields at `remaining − margin`; the backstop below only catches what never yields.
   continuation?.control.begin({
@@ -114,7 +160,7 @@ async function runMessage(
   await withDeadline({
     remainingMs,
     marginMs: continuation ? marginMs / 2 : marginMs,
-    run: () => core.dispatch(message, () => acknowledge(core, message)),
+    run: () => core.dispatch(message, () => acknowledge(core, message), route),
     onDeadline: async () => {
       await core.stop(message).catch(() => {})
       await core.chat.publisher.publishInThread({

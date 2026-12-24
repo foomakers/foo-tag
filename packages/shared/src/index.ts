@@ -135,6 +135,7 @@ export {
   publishRefusal,
   type ConversationKey,
   type ChannelMessage,
+  type MessageRoute,
   type ChannelChange,
   type ChannelAnswer,
   type ThreadReply,
