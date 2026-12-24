@@ -51,6 +51,14 @@ export {
 } from './lifecycle-command.js'
 export { parseSettingsCommand, type SettingsCommand } from './settings-command.js'
 export {
+  resolveThreadSettings,
+  validateTuneValues,
+  type EffectiveSettings,
+  type SettingLevel,
+  type TuneAllowedValues,
+  type TuneScope,
+} from './thread-settings.js'
+export {
   ingestThreadMessage,
   isModelInput,
   isThreadControl,
@@ -72,6 +80,7 @@ export {
   presentError,
   presentLinkDisabled,
   presentLinkIssued,
+  presentTuneIssued,
   presentLinked,
   presentLinkPrompt,
   presentLinkConfirmed,
@@ -187,7 +196,20 @@ export {
   type AccountCommand,
   type IssuedLink,
   type IssueLinkDeps,
+  type Requester,
 } from './link-command.js'
+export { isTuneCommand, issueTuneLink } from './tune-command.js'
+export { applyTune, type ApplyTuneDeps } from './tune-apply.js'
+export {
+  authorizeTune,
+  readTune,
+  requestTune,
+  type TuneAccess,
+  type TuneDenied,
+  type TuneDeps,
+  type TuneSave,
+  type TuneView,
+} from './tune.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'
 export {
   LINK_ACTION,

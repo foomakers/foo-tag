@@ -1165,8 +1165,15 @@ export class SqlitePublishLedger implements PublishLedger {
 
 const THREAD_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS thread_settings (
   team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
-  model TEXT, effort TEXT,
+  model TEXT, effort TEXT, connectors TEXT,
   PRIMARY KEY (team_id, channel_id, thread_ts))`
+
+function runThreadSettingsMigration(db: Db): void {
+  db.exec(THREAD_SETTINGS_SCHEMA)
+  const cols = db.prepare('PRAGMA table_info(thread_settings)').all() as { name: string }[]
+  if (!cols.some(c => c.name === 'connectors'))
+    db.exec('ALTER TABLE thread_settings ADD COLUMN connectors TEXT')
+}
 
 class SqliteThreadSettings implements ThreadSettingsStore {
   constructor(private readonly db: Db) {}
@@ -1174,14 +1181,20 @@ class SqliteThreadSettings implements ThreadSettingsStore {
   async getThreadSettings(t: ThreadKey): Promise<ThreadSettings> {
     const row = this.db
       .prepare(
-        'SELECT model, effort FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
+        'SELECT model, effort, connectors FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
       )
       .get(t.teamId, t.channelId, t.threadTs) as
-      | { model: string | null; effort: ThreadSettings['effort'] | null }
+      | {
+          model: string | null
+          effort: ThreadSettings['effort'] | null
+          /** JSON array. */
+          connectors: string | null
+        }
       | undefined
     return {
       ...(row?.model != null && { model: row.model }),
       ...(row?.effort != null && { effort: row.effort }),
+      ...(row?.connectors != null && { connectors: JSON.parse(row.connectors) as string[] }),
     }
   }
 
@@ -1191,22 +1204,23 @@ class SqliteThreadSettings implements ThreadSettingsStore {
   ): Promise<void> {
     threadSettingsPatchSchema.parse(patch)
     const key = [t.teamId, t.channelId, t.threadTs]
+    const row = { ...patch, connectors: patch.connectors && JSON.stringify(patch.connectors) }
     this.db.transaction(() => {
       this.db
         .prepare(
           'INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts) VALUES (?, ?, ?)',
         )
         .run(...key)
-      for (const f of ['model', 'effort'] as const)
+      for (const f of ['model', 'effort', 'connectors'] as const)
         if (f in patch)
           this.db
             .prepare(
               `UPDATE thread_settings SET ${f} = ? WHERE team_id = ? AND channel_id = ? AND thread_ts = ?`,
             )
-            .run(patch[f] ?? null, ...key)
+            .run(row[f] ?? null, ...key)
       this.db
         .prepare(
-          'DELETE FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND model IS NULL AND effort IS NULL',
+          'DELETE FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND model IS NULL AND effort IS NULL AND connectors IS NULL',
         )
         .run(...key)
     })()
@@ -1533,7 +1547,7 @@ export class SqliteOrgRoles implements OrgRoleStore {
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
   runPublishLedgerMigration(db)
-  db.exec(THREAD_SETTINGS_SCHEMA)
+  runThreadSettingsMigration(db)
   runConsoleIdentityMigration(db)
   db.exec(IDENTITY_LINK_MIGRATION)
   db.exec(ORG_ROLE_MIGRATION)

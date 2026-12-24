@@ -11,6 +11,7 @@ import { LanguageSelect } from './LanguageSelect'
 import { NavLink } from './NavLink'
 import { Badge } from './Badge'
 import { Checkbox } from './Checkbox'
+import { FormControls } from './FormControls.story'
 import { Select } from './Select'
 import { Table } from './Table'
 
@@ -250,6 +251,26 @@ describe('Checkbox', () => {
     const { container } = render(<Checkbox label='Linear' checked onChange={onChange} disabled />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Linear' }))
     expect(onChange).not.toHaveBeenCalled()
+    expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('form control states', () => {
+  it.each([
+    ['combobox', 'Locked model', 'Refused model', 'Model'],
+    ['checkbox', 'Locked', 'Refused', 'Linear'],
+  ])('%s can be disabled or marked invalid', (role, locked, refused, plain) => {
+    render(<FormControls />)
+    const named = (name: string) => screen.getByRole(role, { name }) as HTMLInputElement
+    expect(named(locked).disabled).toBe(true)
+    expect(named(refused).getAttribute('aria-invalid')).toBe('true')
+    expect(named(refused).className).not.toBe(named(plain).className)
+    expect(named(plain).disabled).toBe(false)
+    expect(named(plain).getAttribute('aria-invalid')).not.toBe('true')
+  })
+
+  it('have no axe violations', async () => {
+    const { container } = render(<FormControls />)
     expect((await axe(container)).violations).toEqual([])
   })
 })

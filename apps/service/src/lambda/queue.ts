@@ -1,5 +1,5 @@
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs'
-import type { LinkConfirmation } from '@learnn/collaboration'
+import type { LinkConfirmation, TuneSave } from '@learnn/collaboration'
 import {
   conversationKey,
   type ChannelAnswer,
@@ -16,6 +16,8 @@ export type QueueMessage =
   | { kind: 'continue'; message: ChannelMessage; runId: string; n: number }
   /** The console redeemed a link: the worker asks its chat user to confirm, in the thread. */
   | { kind: 'link-confirmation'; confirmation: LinkConfirmation }
+  /** The console accepted a Tune save: the worker checks it again, applies and notes it. */
+  | { kind: 'tune'; save: TuneSave }
 
 /** SQS FIFO group of a conversation: its messages are served in order, one at a time. */
 export function conversationGroup(

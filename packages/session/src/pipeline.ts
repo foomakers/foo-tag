@@ -36,6 +36,9 @@ import {
   issueLink,
   unlinkQuestion,
   parseAccountCommand,
+  isTuneCommand,
+  issueTuneLink,
+  presentTuneIssued,
   presentLinkDisabled,
   presentLinkIssued,
   presentLinked,
@@ -138,15 +141,18 @@ export interface JobStore {
 
 /** Tools of the Connectors enabled per channel (reads, and the writes the admin enabled), gathered only when an answer is generated. */
 export interface ConnectorTools {
-  enabledFor(channelId: string): Promise<readonly string[]>
-  /** Enabled writes of the channel, as `<connector>.<tool>`. */
-  writesFor(channelId: string): Promise<readonly string[]>
+  /** `selected` is the thread's own selection; absent ⇒ the channel default. */
+  enabledFor(channelId: string, selected?: readonly string[]): Promise<readonly string[]>
+  /** Their enabled writes, as `<connector>.<tool>`. */
+  writesFor(channelId: string, selected?: readonly string[]): Promise<readonly string[]>
   toolsFor(caller: {
     channelId: string
     threadTs: string
     userId: string
     /** Ledger run id of the turn: stable across redeliveries of the same event. */
     turnId: string
+    /** The thread's own selection; absent ⇒ the channel default. */
+    connectors?: readonly string[] | undefined
   }): Promise<AnswerTools & { uncertain(): readonly UncertainOperationView[] }>
 }
 
@@ -456,6 +462,8 @@ interface Conversation {
   eventTs: string
   /** Connectors enabled for the channel; unset for passive context. */
   connectors?: readonly string[]
+  /** The thread's own Connector selection, read once per answer. */
+  selected?: readonly string[] | undefined
 }
 
 /** message ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
@@ -607,7 +615,13 @@ async function answerText(
   const { teamId, channelId, threadTs, eventId, authorId: userId } = conv
   const turnId = JSON.stringify([teamId, channelId, eventId])
   const tools = conv.connectors?.length
-    ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId, turnId })
+    ? await deps.connectorTools?.toolsFor({
+        channelId,
+        threadTs,
+        userId,
+        turnId,
+        connectors: conv.selected,
+      })
     : undefined
   const result = await generateWithNotice(deps, conv, request, tools)
   const notice = noticeOf(tools)
@@ -778,10 +792,10 @@ async function dispatchSettings(
 async function dispatchControl(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  control: LifecycleCommand | { kind: ThreadCommand } | { kind: AccountCommand },
+  control: LifecycleCommand | { kind: ThreadCommand } | { kind: ConsoleCommand },
   threadTs: string,
 ): Promise<void> {
-  if (isAccountCommand(control)) return dispatchAccount(deps, event, control.kind, threadTs)
+  if (isConsoleCommand(control)) return dispatchConsole[control.kind](deps, event, threadTs)
   // Closing needs no repository: a refusal outlives its channel's binding.
   if (control.kind === 'close-refusal') {
     return closeRefusals(deps, event, control.declaration, threadTs)
@@ -806,12 +820,10 @@ async function dispatchControl(
   return dispatchLifecycle(deps, event, control, threadTs)
 }
 
-const dispatchAccount = (
-  deps: MentionPipelineDeps,
-  event: ChannelMessage,
-  kind: AccountCommand,
-  threadTs: string,
-) => (kind === 'link' ? dispatchLink : dispatchUnlink)(deps, event, threadTs)
+/** Commands whose rest happens in the console. */
+type ConsoleCommand = AccountCommand | 'tune'
+
+const dispatchConsole = { link: dispatchLink, unlink: dispatchUnlink, tune: dispatchTune }
 
 /** Needs channel access only: no allowlist of commands, no repository. */
 async function dispatchLink(
@@ -831,6 +843,28 @@ async function dispatchLink(
     return reply(presentLinkIssued(issued.url, Math.round(link.ttlMs / 60_000)))
   } catch (error) {
     deps.logger.error({ event: 'link.failed', err: error }, 'link failed')
+    return reply(presentError(deps.config.channel.botName))
+  }
+}
+
+/** Needs channel access only, like `link`; the link opens Tune for this thread and requester. */
+async function dispatchTune(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  threadTs: string,
+): Promise<void> {
+  const { teamId, userId, channelId } = event
+  const reply = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
+  const { identityLinks: store } = deps
+  const { link } = deps.config
+  if (!store) return reply(presentLinkDisabled())
+  try {
+    const who = { teamId, userId, channelId, threadTs }
+    const url = await issueTuneLink({ store, config: link }, who)
+    if (!url || !link) return reply(presentLinkDisabled())
+    return reply(presentTuneIssued(url, Math.round(link.ttlMs / 60_000)))
+  } catch (error) {
+    deps.logger.error({ event: 'tune.failed', err: error }, 'tune failed')
     return reply(presentError(deps.config.channel.botName))
   }
 }
@@ -875,8 +909,8 @@ async function closeRefusals(
   return reply(closed.length ? presentRefusalsClosed(closed.length) : presentNoUnconfirmedRefusal())
 }
 
-const isAccountCommand = (c: { kind: string }): c is { kind: AccountCommand } =>
-  c.kind === 'link' || c.kind === 'unlink'
+const isConsoleCommand = (c: { kind: string }): c is { kind: ConsoleCommand } =>
+  c.kind in dispatchConsole
 
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
@@ -896,8 +930,10 @@ function inputRoute(
   // The channel allowlist already authorized the user; no input, triage or model call.
   if (settings) return { settings, requiresAuth: false }
   const thread = parseThreadCommand(prompt)
-  const account = parseAccountCommand(prompt)
-  if (account) return { control: { kind: account }, requiresAuth: false }
+  const inConsole: ConsoleCommand | null = isTuneCommand(prompt)
+    ? 'tune'
+    : parseAccountCommand(prompt)
+  if (inConsole) return { control: { kind: inConsole }, requiresAuth: false }
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
   if (control || skill) {
@@ -1551,17 +1587,18 @@ async function coordinateMention(
   const coordinate = async () => {
     const answerDeps = await withAnswerModel(deps, prompt)
     if (typeof answerDeps === 'string') return answerDeps
-    const connectors = await enabledConnectors(answerDeps, event.channelId)
-    const writes = await enabledWrites(answerDeps, event.channelId, connectors)
+    const { teamId, channelId } = event
+    const thread = { teamId, channelId, threadTs }
+    const offered = await threadConnectors(answerDeps, thread)
+    const { connectors } = offered
+    const writes = await enabledWrites(answerDeps, channelId, offered)
     const conv = {
-      teamId: event.teamId,
-      channelId: event.channelId,
-      threadTs,
+      ...thread,
       eventId: event.eventId,
       proposeMemory,
       authorId: event.userId,
       eventTs: event.ts,
-      connectors,
+      ...offered,
     }
     const history =
       chatOnly && prompt.trim() && !isDeterministicCommand(prompt)
@@ -1583,20 +1620,26 @@ async function coordinateMention(
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }
 
-/** None when the answer model's client cannot call tools, so triage does not count on them. */
-async function enabledConnectors(
-  { anthropic, connectorTools }: MentionPipelineDeps,
-  channelId: string,
-): Promise<readonly string[]> {
-  return connectorTools && anthropic.toolReply ? connectorTools.enabledFor(channelId) : []
+/**
+ * The enabled Connectors the thread keeps, and its own selection if any. None when the answer
+ * model's client cannot call tools, so triage does not count on them.
+ */
+async function threadConnectors(
+  { anthropic, connectorTools, modelSettings }: MentionPipelineDeps,
+  thread: ThreadKey,
+): Promise<{ connectors: readonly string[]; selected?: readonly string[] | undefined }> {
+  if (!connectorTools || !anthropic.toolReply) return { connectors: [] }
+  const selected = (await modelSettings?.threads.getThreadSettings(thread))?.connectors
+  return { connectors: await connectorTools.enabledFor(thread.channelId, selected), selected }
 }
 
 async function enabledWrites(
   { connectorTools }: MentionPipelineDeps,
   channelId: string,
-  connectors: readonly string[],
+  { connectors, selected }: Awaited<ReturnType<typeof threadConnectors>>,
 ): Promise<readonly string[]> {
-  return connectors.length && connectorTools ? connectorTools.writesFor(channelId) : []
+  if (!connectors.length || !connectorTools) return []
+  return connectorTools.writesFor(channelId, selected)
 }
 
 async function postAnswer(

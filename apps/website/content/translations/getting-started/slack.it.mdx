@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 609f4a193686
+sourceRevision: 2cbebee7bc93
 ---
 
 ## Menzione, poi thread
@@ -43,6 +43,7 @@ Scrivili nel thread (o dopo una menzione):
 | `redo`                     | Ripete l'ultimo passo                          |
 | `close` / `reopen`         | Chiude il job del thread, o lo riapre          |
 | `model` / `effort`         | Mostra o cambia cosa risponde nel thread       |
+| `tune`                     | Cambia modello, effort e Connectors da una pagina |
 | `link` / `unlink`          | Collega il tuo account Google, o lo scollega   |
 
 `run`, `stop`, `resume`, `redo`, `close` e `reopen` richiedono un permesso assegnato da un operatore. In un canale solo chat, questi comandi e `skills` spiegano come configurare un repository.
@@ -95,6 +96,43 @@ FooTag  Unlink this chat user from the Google account ada@example.com?
         [Unlink] [Cancel]           Ada: Unlink
 FooTag  Unlinked. Send `link` to link a Google account again.
 ```
+
+## Regola un thread con Tune
+
+`tune` apre una pagina della [console](/docs/operations/configuration#web-console) con il modello, l'effort e i Connectors di un thread. Può usarlo chiunque sia nell'allowlist del canale.
+
+1. Scrivi `tune` nel thread (menziona il bot se serve). La risposta contiene un link personale per quel thread. Vale 10 minuti per impostazione predefinita, tutte le volte che ti serve.
+2. Aprilo e accedi con Google. Se il tuo utente chat non è ancora collegato, la pagina ti porta prima al [collegamento dell'account](#collega-il-tuo-account-google); poi riapri il link di Tune.
+3. Scegli i valori e premi **Salva**. La modifica vale dalla risposta successiva.
+
+![Pagina Tune: modello sul default dell'org, effort high e Connector linear impostati per questo thread, e il pulsante Salva](/images/console/tune.png)
+
+L'etichetta accanto a ogni campo dice da dove arriva il valore: **Thread** è la scelta di questo thread, **Canale** il default del canale, **Org** il default dell'org, in quest'ordine di precedenza. I Connectors non hanno un default dell'org: senza una scelta nel thread né un [default del canale](/docs/operations/configuration#default-del-canale), il thread usa tutti quelli abilitati per il canale. Puoi scegliere solo modelli consentiti e Connectors abilitati.
+
+Alcuni modelli non prevedono l'effort. La tua scelta resta salvata ma non viene inviata, e lo dicono sia la pagina sia la nota del bot. Torna a valere quando il thread usa un modello che lo prevede.
+
+**Annulla una scelta.** Scegli **Default (…)** nel menu del modello o dell'effort, o spunta **Usa il default** per i Connectors, poi salva. Il thread torna a seguire il default.
+
+I salvataggi aspettano il loro turno nel thread, e vale l'ultimo. Il bot scrive nel thread una sola nota, visibile a tutti i presenti, con chi ha cambiato cosa. Un salvataggio senza modifiche non pubblica nulla.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+        (Ada sceglie effort high, tiene solo linear e salva)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada riporta entrambi al default e salva)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**Il link è scaduto.** La pagina non mostra nulla del thread e niente cambia. Succede lo stesso con il link di un'altra persona, con un altro account Google o se non sei più nell'allowlist, che viene ricontrollata a ogni apertura e salvataggio. Scrivi `tune` per un nuovo link.
+
+![Pagina Tune per un link scaduto: invita a scrivere tune nella chat per averne uno nuovo e non mostra impostazioni](/images/console/tune-refused.png)
+
+Se hai salvato e non compare nessuna nota, un controllo non è riuscito o non c'era nulla di diverso. Scrivi di nuovo `tune` per vedere i valori attuali.
 
 ## Dove finiscono i risultati
 

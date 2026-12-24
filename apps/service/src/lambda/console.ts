@@ -10,6 +10,7 @@ import {
   type LinkConfirmation,
   type LinkPage,
   type SignInAttempt,
+  type TuneDeps,
 } from '@learnn/collaboration'
 import {
   createLogger,
@@ -27,11 +28,14 @@ import {
   type LinkConfig,
   type Logger,
   type OrgRoleStore,
+  type ThreadSettingsStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
 import { channelsAnswer, saveChannelAnswer } from './console-channels.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
+import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { tuneScopes } from '../tune-scope.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
 export interface ConsoleRequest {
@@ -73,8 +77,11 @@ export interface ConsoleDeps {
   links: IdentityLinkStore
   /** Missing ⇒ linking is off. */
   link?: LinkConfig | undefined
-  /** The chat queue: the confirmation question is raised by the worker. */
+  /** The chat queue: the worker raises the confirmation question and applies a Tune save. */
   queue?: Queue | undefined
+  /** Read only: the worker writes them. */
+  threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
+  tuneScope: TuneDeps['scopeOf']
 }
 
 type Handler = (req: ConsoleRequest) => Promise<ConsoleResponse>
@@ -83,6 +90,8 @@ const START = 'GET /api/auth/start'
 const CALLBACK = 'GET /api/auth/callback'
 const PREVIEW = 'POST /api/link/preview'
 const CONFIRM = 'POST /api/link/confirm'
+const TUNE_VIEW = 'POST /api/tune/view'
+const TUNE_SAVE = 'POST /api/tune/save'
 const USERS = 'GET /api/users'
 const ROLES = 'POST /api/roles'
 const CHANNELS = 'GET /api/channels'
@@ -213,6 +222,22 @@ async function link(
   )
 }
 
+async function tune(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const { links, allowlist, link: config, queue, now, threads, tuneScope: scopeOf } = deps
+  if (!config || !queue) return json(503, { error: 'unavailable' })
+  const access = { links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf }
+  const body = jsonBody(req)
+  return json(
+    ...(routeOf(req) === TUNE_VIEW
+      ? await tuneViewAnswer(access, user, body)
+      : await tuneSaveAnswer(access, queue, user, body)),
+  )
+}
+
 async function signedIn(
   deps: ConsoleDeps,
   req: ConsoleRequest,
@@ -231,6 +256,7 @@ async function signedIn(
     }
   }
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
+  if (name === TUNE_VIEW || name === TUNE_SAVE) return tune(deps, req, user)
   return adminRoutes(deps, req, user)
 }
 
@@ -312,7 +338,8 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
   const init = async (): Promise<Handler> => {
     const { env, ports, config: chat } = await createBootstrap({ ...bootstrapDeps, seed: false })()
     const config = loadConsoleConfig(env)
-    const { consoleIdentity, orgRoles, allowlist, identityLinks } = ports.collaboration
+    const { consoleIdentity, orgRoles, allowlist, identityLinks, threadSettings } =
+      ports.collaboration
     await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
     const { settings, isOn } = providerAccess(chat)
     const queueUrl = env['QUEUE_URL']
@@ -330,6 +357,8 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
       links: identityLinks,
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
+      threads: threadSettings,
+      tuneScope: tuneScopes(chat),
     })
   }
   return async req => {

@@ -77,6 +77,62 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+const tuneView = {
+  settings: {
+    model: { value: 'claude-opus', level: 'thread' },
+    effort: { value: 'medium', level: 'org' },
+    connectors: { value: ['linear'], level: 'thread' },
+  },
+  defaults: {
+    model: { value: 'claude-sonnet', level: 'org' },
+    effort: { value: 'medium', level: 'org' },
+    connectors: { value: ['linear', 'posthog'], level: 'channel' },
+  },
+  allowed: {
+    models: ['claude-sonnet', 'claude-opus'],
+    efforts: ['low', 'medium', 'high'],
+    connectors: ['linear', 'posthog'],
+    withoutEffort: [],
+  },
+}
+const narrowed = { ...tuneView.allowed, models: ['claude-sonnet'] }
+const linkUrl = 'https://console.example/link#t'
+const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[] = [
+  { name: 'saved', view: { json: tuneView }, save: { json: { status: 'sent' } }, shows: /inviato/ },
+  {
+    name: 'with a value refused',
+    view: { json: tuneView },
+    save: { status: 422, json: { error: 'invalid_value', allowed: narrowed } },
+    shows: /non più consentito/,
+  },
+  { name: 'refused', view: { status: 403, json: { error: 'refused' } }, shows: /non valido/ },
+  {
+    name: 'before the account link',
+    view: { status: 409, json: { error: 'link_required', linkUrl } },
+    shows: /collega la tua identità/,
+  },
+]
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const { name, view, save, shows } of tuneStates) {
+    test(`Tune ${name} passes axe, contrast included, in ${theme}`, async ({ mount, page }) => {
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/tune/view', route => route.fulfill(view))
+      await page.route('**/api/tune/save', route => route.fulfill(save ?? { status: 404 }))
+      const app = await mount(<ConsoleApp path='/tune#t' theme={theme} />)
+      if (save) {
+        await expect(app.getByRole('combobox', { name: 'Modello' })).toHaveValue('claude-opus')
+        await app.getByRole('button', { name: 'Salva' }).click()
+      }
+      await expect(app.getByRole('main')).toContainText(shows)
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
+}
+
 const channel = {
   channelId: 'C1',
   platform: 'Slack',

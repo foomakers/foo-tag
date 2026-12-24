@@ -3,6 +3,7 @@ import { DARK, LIGHT } from '../tokens/colors'
 import { Button } from './Button'
 import { Card } from './Card'
 import { Callout } from './Callout'
+import { FormControls } from './FormControls.story'
 import { Checkbox } from './Checkbox'
 import { Select } from './Select'
 import { ThemeToggleDark, ThemeToggleLight } from './ThemeToggle.story'
@@ -153,6 +154,33 @@ for (const mode of ['light', 'dark'] as const) {
     await trigger.click()
     await page.getByRole('button', { name: 'Italiano' }).click()
     await expect(page.getByLabel('Language: Italiano')).toBeVisible()
+  })
+}
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`Select and Checkbox ${mode}: keyboard, visible focus, axe`, async ({
+    mount,
+    page,
+    setMode,
+    checkA11y,
+  }) => {
+    await mount(<FormControls />)
+    await setMode(mode)
+    const select = page.getByRole('combobox', { name: 'Model', exact: true })
+    const unfocused = await select.evaluate(e => getComputedStyle(e).boxShadow)
+    await page.keyboard.press('Tab')
+    await expect(select).toBeFocused()
+    await expect(select).not.toHaveCSS('box-shadow', unfocused)
+    await page.keyboard.press('b')
+    await expect(select).toHaveValue('b')
+    const box = page.getByRole('checkbox', { name: 'Linear' })
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(box).toBeFocused()
+    await expect(box).not.toHaveCSS('box-shadow', 'none')
+    await page.keyboard.press('Space')
+    await expect(box).toBeChecked()
+    await checkA11y()
   })
 }
 

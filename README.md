@@ -252,7 +252,7 @@ The [web console](docs/runbook-deploy.md) of the serverless stack adds roles on 
 | Channel admin | Also the defaults of that channel |
 | Org admin | Everything, in every channel. The only role that changes roles |
 
-`FOO_TAG_ORG_ADMINS` names the first org admins by email and is [applied once](docs/runbook-deploy.md#74-org-admins-and-roles-adl). Later changes happen on the console page **Utenti e ruoli**.
+`FOO_TAG_ORG_ADMINS` names the first org admins by email and is [applied once](docs/runbook-deploy.md#74-org-admins-and-roles-adl). Later changes happen on the console page **Utenti e ruoli**. Tuning a thread starts from `tune` in the chat, so org admins need the allowlist entry for it too.
 
 ![Console page "Utenti e ruoli": three synthetic users with chat accounts, role and a control to change it](apps/website/public/images/console/users.png)
 
