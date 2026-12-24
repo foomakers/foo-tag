@@ -1,7 +1,7 @@
 ---
 title: 'Ein Repository anbinden'
 description: 'Einen Kanal mit minimalen Rechten an ein Repository binden und dann prüfen.'
-sourceRevision: cf40bcbd3e46
+sourceRevision: 41051f86c2b5
 ---
 
 Die Anbindung ist Konfiguration: Nichts im Code nennt ein Repository oder einen Kanal. Erste Installation? Mach zuerst [Setup von Grund auf](/docs/getting-started/setup). Schlüssel: [Konfigurationsreferenz](/docs/operations/configuration).
@@ -21,6 +21,18 @@ Hänge einen Eintrag an das JSON-Array `FOO_TAG_CHANNELS` in der `.env` des Dien
 ```
 
 Setze `LINEAR_API_TOKEN` und `LINEAR_TEAM_KEY`, wenn eine Anbindung Linear nutzt. Der erste nicht leere Seed initialisiert einen Kanal einmalig; spätere Änderungen laufen über `agent allowlist` und `agent admin`.
+
+### Reinen Chat konfigurieren
+
+Füge demselben Array einen Eintrag ohne `repo` hinzu. Behalte einen Admin und die Zugriffsliste wie bei jedem konfigurierten Kanal.
+
+```json
+{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
+```
+
+Berechtigte Mitglieder können [einen Chat-Thread ausprobieren](/docs/getting-started/slack). Für den Backlog füge ein autorisiertes Repository hinzu und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren.
+
+![Lokale Ausgabe von agent init und agent doctor mit C_CHAT_ONLY als „(no repository)“ und simulierten Verbindungsprüfungen](/images/chat-only/onboarding.png)
 
 ## 2. Den Tracker im Repository festlegen
 
@@ -42,7 +54,7 @@ Erzeuge einen privaten Schlüssel und setze `GITHUB_APP_ID` und `GITHUB_APP_PRIV
 
 ```bash
 agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, slack, connectors, storage
+agent doctor   # config, database, migrations, binding, slack, connectors, storage
 ```
 
 Beide enden mit Exit 0, wenn jede Zeile OK ist, und nennen sonst die fehlerhafte Stelle. Beide sind idempotent.

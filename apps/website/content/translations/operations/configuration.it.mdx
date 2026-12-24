@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 02bb61d738ba
+sourceRevision: 54031c4705f7
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -23,11 +23,19 @@ Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavv
 
 | Chiave | Obbligatoria | Default | Significato |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | no | nessuno | Array JSON di collegamenti `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` è `owner/name`; `tracker` è `github` o `linear`; gli ID sono member ID Slack (`U…`/`W…`). Un `channelId` duplicato è rifiutato. Nessun collegamento: il bot non agisce da nessuna parte. |
+| `FOO_TAG_CHANNELS` | no | nessuno | Array JSON di collegamenti `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` è `owner/name`; `tracker` è `github` o `linear`; gli ID sono member ID Slack (`U…`/`W…`). Un `channelId` duplicato è rifiutato. Ometti `repo` per i canali solo chat. Un array vuoto non configura alcun canale. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | no | nessuno | Collegamento singolo legacy, usato solo se `FOO_TAG_CHANNELS` non è impostata. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | no | nessuno | Seed legacy per quel collegamento, member ID separati da virgola. |
 
 Il primo seed non vuoto inizializza un canale una sola volta; poi vale il database.
+
+Per la sola chat, mantieni gli stessi seed di accesso e ometti `repo`. Se hai già configurato dei canali, aggiungi la voce all’array esistente.
+
+```dotenv
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+```
+
+I membri autorizzati ricevono risposte nel thread senza sandbox. Per il backlog, configura un repository autorizzato e segui le regole del suo tracker. Rimuovi la voce per disabilitare il canale. Le variabili legacy per un singolo canale richiedono ancora `FOO_TAG_REPO`.
 
 ## Slack
 
@@ -40,6 +48,7 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 | `SLACK_SIGNING_SECRET` | sì | Signing secret dell'app. |
 | `SLACK_BOT_USER_ID` | sì | Member ID del bot; una menzione arriva come `<@ID>`. |
 | `SLACK_BOT_NAME` | sì | Nome visualizzato usato nei messaggi. |
+| `SLACK_THREAD_FOLLOW_HOURS` | no | Durata del monitoraggio passivo nei canali collegati a un repository, dall’ultima menzione autorizzata. Valore predefinito: 24 ore. Usa `off` per ripristinare l’instradamento per autore. |
 | `SLACK_USER_TOKEN` | solo operatore | Token utente di un admin del canale, usato da `agent allowlist` e `agent admin` per verificare chi sei. Tienilo fuori dall'ambiente del servizio. |
 
 ## GitHub
@@ -48,7 +57,7 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 | --- | --- | --- |
 | `GITHUB_APP_ID` | modalità App | ID numerico dell’App. Imposta entrambe le variabili dell’App nell’ambiente del servizio. |
 | `GITHUB_APP_PRIVATE_KEY` | modalità App | Chiave privata PEM. Sono supportati gli a capo scritti come `\n`. |
-| `GITHUB_TOKEN` | modalità legacy | Token di lettura per i repository collegati. Necessario per `agent init` e `agent doctor` in modalità legacy. |
+| `GITHUB_TOKEN` | modalità legacy | Token di lettura per i repository collegati. In modalità legacy è necessario per i repository privati e per `agent init` e `agent doctor` se ci sono repository collegati. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | modalità legacy, facoltativo | Token separato e limitato al repository per aggiornare le issue GitHub. |
 | `GITHUB_CREATOR_LOGIN` | no | Autore preferito per la riconciliazione delle issue. Se il marker non compare, la ricerca controlla tutti gli autori, anche dopo la migrazione alla App o il rollback. |
 

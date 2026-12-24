@@ -16,6 +16,7 @@ import {
   type InputCandidate,
   type InputKey,
   type InputStore,
+  type LegacyThreadQueue,
   type MessageKey,
   type MessageOrigin,
   type Origin,
@@ -658,10 +659,24 @@ export class SqlitePendingInputs implements PendingInputs {
     return this.pendingRows(jobId).map(r => r.text ?? r.standalone)
   }
 
-  async countPending(jobId: string, previousId?: string): Promise<number> {
+  async countPending(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<number> {
     const row = this.db
-      .prepare('SELECT COUNT(*) AS n FROM pending_inputs WHERE job_id IN (?, ?)')
-      .get(jobId, previousId ?? jobId) as { n: number }
+      .prepare(
+        `SELECT COUNT(*) AS n FROM pending_inputs WHERE job_id IN (?, ?)
+        OR (job_id = ? AND team_id = ? AND channel_id = ? AND thread_ts = ?)`,
+      )
+      .get(
+        jobId,
+        previousId ?? jobId,
+        legacyThread?.jobId ?? null,
+        legacyThread?.teamId ?? null,
+        legacyThread?.channelId ?? null,
+        legacyThread?.threadTs ?? null,
+      ) as { n: number }
     return row.n
   }
 
@@ -700,19 +715,28 @@ export class SqlitePendingInputs implements PendingInputs {
       return texts
     })()
   }
-  async forDelivery(jobId: string, previousId?: string): Promise<DeliveryRow[]> {
+  async forDelivery(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<DeliveryRow[]> {
     // Older runs used the provider session ID. Keep their place in the same FIFO.
     if (previousId && previousId !== jobId) {
       this.db
         .prepare('UPDATE pending_inputs SET job_id = ? WHERE job_id = ?')
         .run(jobId, previousId)
     }
+    if (legacyThread) {
+      const { jobId: previous, teamId, channelId, threadTs } = legacyThread
+      this.db
+        .prepare(
+          'UPDATE pending_inputs SET job_id = ? WHERE job_id = ? AND team_id = ? AND channel_id = ? AND thread_ts = ?',
+        )
+        .run(jobId, previous, teamId, channelId, threadTs)
+    }
     this.dropAccepted(jobId)
     const rows = this.db
-      .prepare(
-        `SELECT p.seq, p.text FROM pending_inputs p
-         WHERE p.job_id = ? ORDER BY p.seq`,
-      )
+      .prepare('SELECT seq, text FROM pending_inputs WHERE job_id = ? ORDER BY seq')
       .all(jobId) as { seq: number; text: string }[]
     const run = (sql: string, seq: number) => this.db.prepare(sql).run(seq)
     return rows.map(({ seq, text }) => ({

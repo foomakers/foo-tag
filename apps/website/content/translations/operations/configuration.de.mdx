@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 02bb61d738ba
+sourceRevision: 54031c4705f7
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -23,11 +23,19 @@ Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen
 
 | Schlüssel | Pflicht | Standard | Bedeutung |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Keine Anbindung: Der Bot handelt nirgends. |
+| `FOO_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Lass `repo` für reine Chat-Kanäle weg. Ein leeres Array konfiguriert keine Kanäle. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | nein | keiner | Veraltete einzelne Anbindung, nur genutzt, wenn `FOO_TAG_CHANNELS` nicht gesetzt ist. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | nein | keiner | Veraltete Seeds für diese Anbindung, kommagetrennte Member-IDs. |
 
 Der erste nicht leere Seed initialisiert einen Kanal einmalig; danach gilt die Datenbank.
+
+Für Chat bleiben die Zugriffs-Seeds gleich. Lass `repo` weg. Füge den Eintrag bei vorhandenen Kanälen zum bestehenden Array hinzu.
+
+```dotenv
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+```
+
+Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `FOO_TAG_REPO`.
 
 ## Slack
 
@@ -40,6 +48,7 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 | `SLACK_SIGNING_SECRET` | ja | Signing Secret der App. |
 | `SLACK_BOT_USER_ID` | ja | Member-ID des Bots; eine Erwähnung kommt als `<@ID>` an. |
 | `SLACK_BOT_NAME` | ja | Anzeigename, der in Nachrichten verwendet wird. |
+| `SLACK_THREAD_FOLLOW_HOURS` | nein | Zeitfenster für passives Folgen in Kanälen mit Repository, gerechnet ab der letzten berechtigten Erwähnung. Standard: 24 Stunden. `off` stellt die Weiterleitung nach Autor wieder her. |
 | `SLACK_USER_TOKEN` | nur Operator | User-Token eines Kanal-Admins, das `agent allowlist` und `agent admin` nutzen, um zu prüfen, wer du bist. Halte es aus der Umgebung des Dienstes heraus. |
 
 ## GitHub
@@ -48,7 +57,7 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 | --- | --- | --- |
 | `GITHUB_APP_ID` | App-Modus | Numerische App-ID. Setze beide App-Variablen in der Dienstumgebung. |
 | `GITHUB_APP_PRIVATE_KEY` | App-Modus | Privater PEM-Schlüssel. Die Zeichenfolge `\n` wird als Zeilenumbruch erkannt. |
-| `GITHUB_TOKEN` | Legacy-Modus | Lesetoken für angebundene Repositorys. Im Legacy-Modus für `agent init` und `agent doctor` erforderlich. |
+| `GITHUB_TOKEN` | Legacy-Modus | Lesetoken für angebundene Repositorys. Im Legacy-Modus für private Repositorys sowie bei angebundenen Repositorys für `agent init` und `agent doctor` erforderlich. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | Legacy-Modus, optional | Separates Token pro Repository für Änderungen an GitHub Issues. |
 | `GITHUB_CREATOR_LOGIN` | nein | Bevorzugter Autor beim Abgleich von Issues. Fehlt der Marker, werden alle Autoren geprüft, auch nach der App-Migration oder einem Rollback. |
 

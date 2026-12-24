@@ -10,7 +10,6 @@ import {
   presentAlreadyStopped,
   presentStopConfirmed,
   type ProgressSink,
-  type ProgressTarget,
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
@@ -74,7 +73,7 @@ class RecordingSink implements ProgressSink {
 
 const logger = createLogger('silent')
 const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
-const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_FOO_TAG', threadTs })
+const targetFor = (threadTs: string) => ({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20))
 
 function setup() {

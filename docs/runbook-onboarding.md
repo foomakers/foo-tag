@@ -33,6 +33,20 @@ COMMAND_ALLOWLIST=<IDs allowed run/stop/resume>
   nonempty seed initializes the channel once; later changes go through `agent allowlist|admin`
   (README § Channel access).
 
+### Chat-only channel
+
+Add a channel entry without `repo` and keep existing entries in the array.
+
+```json
+[
+  {"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
+]
+```
+
+Use the same admins and allowlist. Mention the bot from an allowed account and ask how to start a team workshop. The reply stays in the thread and uses no sandbox. Follow up with “What is on the backlog?” The bot asks which repository to use. An admin can configure a repository the channel is authorized to use. Repeat the question once it is configured and the repository’s tracker rules apply. Until then, general chat continues and repository work and skills wait. Remove the entry to disable the channel.
+
+![Local output from agent init and agent doctor listing C_CHAT_ONLY as “(no repository)” with simulated connectivity checks](../apps/website/public/images/chat-only/onboarding.png)
+
 ### Required in `learnn-com/learnn` (adoption)
 
 `.pair/adoption/tech/way-of-working.md`, under `## Project Management`, a line:
@@ -67,12 +81,14 @@ over all three legacy tokens. The runner bootstrap `clone-token` keeps its exist
 
 ```bash
 agent init     # config, slack, binding, connectors, storage, sandbox → exit 0
-agent doctor   # config, database, migrations, slack, connectors, storage → exit 0
+agent doctor   # config, database, migrations, binding, slack, connectors, storage → exit 0
 ```
 
 In App mode, both commands report one connector result per bound repository. Each installed repo
 should pass, and an inaccessible repo should report the cause and installation link. Fix any
-reported failure and re-run. Successful checks exit 0.
+reported failure and re-run.
+
+Both commands exit 0 when their checks pass and show `channel -> (no repository)` for a chat-only entry. A failure names the failing surface and returns a non-zero exit code.
 
 ### Interrupted GitHub App refusal delivery
 

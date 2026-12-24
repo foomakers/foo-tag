@@ -87,6 +87,16 @@ describe('loadConfig', () => {
   delete base.FOO_TAG_CHANNEL_ID
   delete base.FOO_TAG_REPO
 
+  it('accepts a chat-only channel alongside a bound one', () => {
+    const chat = { channelId: 'C3', allowlist: ['U3'], admins: [] }
+    const channels = JSON.stringify([chat, two[0]])
+    expect(loadConfig({ ...base, FOO_TAG_CHANNELS: channels }).channels[0]).toStrictEqual(chat)
+  })
+
+  it('still requires a repository for a legacy single channel', () => {
+    expect(() => loadConfig({ ...base, FOO_TAG_CHANNEL_ID: 'C1' })).toThrow(/repo/)
+  })
+
   it('loads two bindings from FOO_TAG_CHANNELS, each channel to its own repo', () => {
     const { channels } = loadConfig({ ...base, FOO_TAG_CHANNELS: JSON.stringify(two) })
     expect(channels.map(b => [b.channelId, b.repo])).toEqual([

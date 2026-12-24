@@ -2,21 +2,23 @@ import { describe, expect, it, vi } from 'vitest'
 import { IdleStop, idleStopMs } from '../idle.js'
 import { InMemoryStopStore, pollStops } from '../stop.js'
 
+const target = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
+
 describe('pollStops', () => {
   it('stops each recorded thread once and clears it', async () => {
     const store = new InMemoryStopStore()
-    await store.request({ channelId: 'C1', threadTs: '1.1' })
-    await store.request({ channelId: 'C1', threadTs: '1.1' })
+    await store.request(target)
+    await store.request(target)
     const stop = vi.fn(async () => {})
     await pollStops(store, stop)
     await pollStops(store, stop)
     expect(stop).toHaveBeenCalledTimes(1)
-    expect(stop).toHaveBeenCalledWith({ channelId: 'C1', threadTs: '1.1' })
+    expect(stop).toHaveBeenCalledWith(target)
   })
 
   it('keeps the record when the stop fails', async () => {
     const store = new InMemoryStopStore()
-    await store.request({ channelId: 'C1', threadTs: '1.1' })
+    await store.request(target)
     await expect(
       pollStops(store, async () => {
         throw new Error('docker down')

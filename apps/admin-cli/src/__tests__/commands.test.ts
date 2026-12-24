@@ -231,7 +231,7 @@ describe('agent doctor', () => {
       githubFetch: appFetch(),
     }
     const r = await run(['doctor'], options)
-    const lines = r.output.split('\n')
+    const lines = r.output.split('\n').filter(line => line.includes(' connectors'))
     for (const repo of ['org/repo', 'org/other']) {
       const matching = lines.filter(line => line.includes(repo))
       expect(matching).toEqual([expect.stringMatching(/^PASS .*\bapp\b/i)])
@@ -246,7 +246,7 @@ describe('agent doctor', () => {
       githubFetch: appFetch(404),
     }
     const r = await run(['doctor'], options)
-    const lines = r.output.split('\n')
+    const lines = r.output.split('\n').filter(line => line.includes(' connectors'))
     const missing = lines.filter(line => line.includes('org/other'))
     expect(missing).toEqual([expect.stringMatching(/^FAIL .*not[- ]installed/i)])
     expect(missing[0]).toContain(installUrl)
@@ -254,6 +254,17 @@ describe('agent doctor', () => {
       expect.stringMatching(/^PASS .*\bapp\b/i),
     ])
     expect(r.code).toBe(1)
+  })
+
+  it('R179-11 passes App mode without a bound repository', async () => {
+    const options = {
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: '[{"channelId":"C1"}]' })),
+      githubFetch: appFetch(),
+    }
+    const r = await run(['doctor'], options)
+    expect(r.output).toContain('C1 -> (no repository)')
+    expect(r.output).toMatch(/^PASS .*connectors.*no repositories bound/m)
+    expect(r.code).toBe(0)
   })
 
   it('R179-02 reports missing Issues write even when App reads succeed', async () => {
@@ -363,6 +374,43 @@ describe('agent doctor', () => {
     new SqliteInputStore(db)
     runMigrations(db)
     expect(migrationsCurrent(db).ok).toBe(true)
+  })
+})
+
+describe.each(['init', 'doctor'])('agent %s with chat-only channels', command => {
+  it('passes without a GitHub token and lists the channel', async () => {
+    const env = envFor(tmpDb(), {
+      FOO_TAG_CHANNELS: JSON.stringify([{ channelId: 'CCHAT' }]),
+      GITHUB_TOKEN: undefined,
+    })
+    const fetch = vi.fn(okFetch)
+
+    const result = await run([command], deps(env, fetch))
+
+    expect.soft(result.code, result.output).toBe(0)
+    expect.soft(result.output).toContain('CCHAT -> (no repository)')
+    expect(fetch.mock.calls.map(([url]) => url)).not.toContainEqual(
+      expect.stringContaining('api.github.com'),
+    )
+  })
+
+  it('lists both channels and probes only the bound repository', async () => {
+    const env = envFor(tmpDb(), {
+      FOO_TAG_CHANNELS: JSON.stringify([
+        { channelId: 'CCHAT' },
+        { channelId: 'C1', repo: 'org/repo' },
+      ]),
+    })
+    const fetch = vi.fn(okFetch)
+
+    const result = await run([command], deps(env, fetch))
+
+    expect.soft(result.code, result.output).toBe(0)
+    expect.soft(result.output).toContain('CCHAT -> (no repository)')
+    expect.soft(result.output).toContain('C1 -> org/repo')
+    expect(
+      fetch.mock.calls.map(([url]) => url).filter(url => url.includes('api.github.com')),
+    ).toEqual(['https://api.github.com/repos/org/repo'])
   })
 })
 

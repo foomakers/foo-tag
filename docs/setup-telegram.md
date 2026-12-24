@@ -24,11 +24,17 @@ Bind the group in `FOO_TAG_CHANNELS` (chat id is negative, e.g. `-1001234567890`
 [{"channelId":"-1001234567890","repo":"org/repo","allowlist":["123456"],"admins":["123456"]}]
 ```
 
+For a chat-only group, omit `repo` from its entry and keep the same access seeds.
+
+```json
+[{"channelId":"-1001234567890","allowlist":["123456"],"admins":["123456"]}]
+```
+
 The token never leaves the env file and is redacted from logs.
 
 ## 3. Use it
 
-Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It answers in the same reply chain, or in the same topic. Questions appear as inline buttons; only allowlisted users can answer (others get an alert). An unbound chat or a user not on the allowlist starts no job.
+Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It answers in the same reply chain, or in the same topic. Questions appear as inline buttons; only allowlisted users can answer (others get an alert). The bot stays silent in chats absent from configuration. The allowlist still governs access in configured groups. In a chat-only group, general questions get replies without a sandbox or skills. For a backlog question the bot asks which repository to use and explains how to configure one. It waits for an authorized binding, then uses that repository’s tracker rules when you repeat the question. A mixed request also gets its general answer. Remove the entry to disable the group.
 
 ## Limits
 
@@ -43,5 +49,6 @@ Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It a
 
 1. Start the service with Telegram config; confirm `getUpdates` polling in the logs (no token in any line).
 2. Mention the bot from an allowlisted account → reply in the same chain.
-3. From a non-allowlisted account → no job. In an unbound group → silence.
-4. `run <skill>:` → acknowledgement (👀), progress edits, an inline-button question, the final text and any files.
+3. From a non-allowlisted account → no job. In a group absent from configuration → silence.
+4. In a chat-only group, ask a general question, then ask what is on the backlog. Expect an answer, then a repository question, both in the same chain. No sandbox starts.
+5. In a repo-bound group, `run <skill>:` → acknowledgement (👀), progress edits, an inline-button question, the final text and any files.

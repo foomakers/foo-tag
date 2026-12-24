@@ -51,12 +51,22 @@ export async function slackCheck(config: AppConfig, fetch: Fetch): Promise<Check
   }
 }
 
+export function bindingListing(config: AppConfig): Check {
+  return pass(
+    'binding',
+    config.channels.map(b => `${b.channelId} -> ${b.repo ?? '(no repository)'}`).join(', ') ||
+      'no channels bound',
+  )
+}
+
 /** GitHub token can read the bound repository. */
 export async function connectorCheck(config: AppConfig, fetch: Fetch): Promise<Check> {
+  const repos = config.channels.map(b => b.repo).filter(repo => repo !== undefined)
+  if (repos.length === 0) return pass('connectors', 'no repositories bound')
   const token = config.github.token
   if (!token) return fail('connectors', 'GITHUB_TOKEN not set')
   try {
-    for (const repo of new Set(config.channels.map(binding => binding.repo))) {
+    for (const repo of new Set(repos)) {
       const res = await fetch(`https://api.github.com/repos/${repo}`, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
       })
@@ -66,14 +76,16 @@ export async function connectorCheck(config: AppConfig, fetch: Fetch): Promise<C
           `github HTTP ${res.status} for ${repo}; check GITHUB_TOKEN access`,
         )
     }
-    return pass('connectors', `github reads ${config.channels.map(b => b.repo).join(', ')}`)
+    return pass('connectors', `github reads ${repos.join(', ')}`)
   } catch (err) {
     return fail('connectors', `unreachable: ${cause(err)}`)
   }
 }
 
 async function connectorChecks(config: AppConfig, deps: Deps): Promise<Check[]> {
-  if (!config.github.app) return [await connectorCheck(config, deps.fetch)]
+  if (!config.github.app || !config.channels.some(c => c.repo !== undefined)) {
+    return [await connectorCheck(config, deps.fetch)]
+  }
 
   const provider = new GitHubAppTokenProvider({
     ...config.github.app,
@@ -81,6 +93,7 @@ async function connectorChecks(config: AppConfig, deps: Deps): Promise<Check[]> 
   })
   const repos = new Map<string, string>()
   for (const { repo } of config.channels) {
+    if (repo === undefined) continue
     const key = repo.toLowerCase()
     if (!repos.has(key)) repos.set(key, repo)
   }

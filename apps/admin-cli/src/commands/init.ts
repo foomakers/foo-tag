@@ -1,21 +1,17 @@
-import { boundRepo } from '@learnn/collaboration'
 import { loadSandboxConfig, type AppConfig } from '@learnn/shared'
 import { ZodError } from 'zod'
 import { bootstrapConfig } from '../bootstrap.js'
 import { fail, pass, type Check, type CommandResult } from '../check.js'
-import { reachability, type Deps } from '../probes.js'
+import { bindingListing, reachability, type Deps } from '../probes.js'
 import { runChecks } from '../render.js'
 
 function bindingCheck(config: AppConfig): Check {
   const bad = config.channels.find(
-    ({ channelId }) => !/^[^/\s]+\/[^/\s]+$/.test(boundRepo(config, channelId) ?? ''),
+    ({ repo }) => repo !== undefined && !/^[^/\s]+\/[^/\s]+$/.test(repo),
   )
   if (bad)
     return fail('binding', `channel ${bad.channelId} must bind to owner/repo, got "${bad.repo}"`)
-  return pass(
-    'binding',
-    config.channels.map(b => `${b.channelId} -> ${b.repo}`).join(', ') || 'no channels bound',
-  )
+  return bindingListing(config)
 }
 
 function sandboxCheck(env: NodeJS.ProcessEnv): Check {

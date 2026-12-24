@@ -28,6 +28,14 @@ export function presentMixed(answer: string, deferred: string): string {
   return `${presentAnswer(answer)}\n\nThe rest needs a sandbox I can't start yet: ${deferred}. I haven't created one.`
 }
 
+export function presentRepositorySetup(): string {
+  return 'Ask an operator to configure a repository for this channel using `repo` in `FOO_TAG_CHANNELS`, then ask again.'
+}
+
+export function presentBacklogRepositoryQuestion(): string {
+  return `Which repository should I use for the backlog? ${presentRepositorySetup()}`
+}
+
 /** In-thread presentation asking for more detail on an empty or non-actionable mention. */
 export function presentClarification(botName: string): string {
   return `${botName} needs a bit more detail — what would you like help with?`

@@ -1,7 +1,7 @@
 ---
 title: 'Lier un dépôt'
 description: 'Liez un canal à un dépôt avec le moindre privilège, puis vérifiez.'
-sourceRevision: cf40bcbd3e46
+sourceRevision: 41051f86c2b5
 ---
 
 La liaison est de la configuration : rien dans le code ne nomme un dépôt ou un canal. Première installation ? Faites d’abord [Installation de zéro](/docs/getting-started/setup). Clés : [référence de configuration](/docs/operations/configuration).
@@ -21,6 +21,18 @@ Ajoutez une entrée au tableau JSON `FOO_TAG_CHANNELS` dans le `.env` du service
 ```
 
 Définissez `LINEAR_API_TOKEN` et `LINEAR_TEAM_KEY` dès qu’une liaison utilise Linear. Le premier seed non vide initialise un canal une seule fois ; les modifications ultérieures passent par `agent allowlist` et `agent admin`.
+
+### Configurer la discussion sans dépôt
+
+Ajoutez une entrée sans `repo` au même tableau. Conservez un administrateur et la liste d’accès comme pour tout canal configuré.
+
+```json
+{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
+```
+
+Les membres autorisés peuvent [essayer un fil de discussion](/docs/getting-started/slack). Pour le backlog, ajoutez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimez l’entrée pour désactiver le canal.
+
+![Sortie locale de agent init et agent doctor avec C_CHAT_ONLY indiqué comme « (no repository) » et des vérifications de connexion simulées](/images/chat-only/onboarding.png)
 
 ## 2. Déclarer le gestionnaire de tickets dans le dépôt
 
@@ -42,7 +54,7 @@ Générez une clé privée et placez `GITHUB_APP_ID` et `GITHUB_APP_PRIVATE_KEY`
 
 ```bash
 agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, slack, connectors, storage
+agent doctor   # config, database, migrations, binding, slack, connectors, storage
 ```
 
 Les deux se terminent avec le code 0 quand toutes les lignes sont OK, et nomment sinon la surface en échec. Les deux sont idempotentes.

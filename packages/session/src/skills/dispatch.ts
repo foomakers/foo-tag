@@ -20,8 +20,9 @@ import { refinementTarget } from './refinement.js'
 import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
 import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
-import { previousQueueId, queueKey } from '../next-run-input.js'
+import { legacyThreadQueue, previousQueueId, queueKey } from '../next-run-input.js'
 import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
+import { jobKey } from '../job-key.js'
 import {
   probeAndResume,
   type ConnectorNotice,
@@ -96,17 +97,16 @@ export interface SkillExecutor {
 
 /** What the admission queue persists: a run bound to its thread, minus live callbacks. */
 export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput'> & {
+  readonly teamId?: string
   readonly threadTs: string
 }
 
 export interface SkillCommandContext extends RunContext {
-  readonly teamId?: string
   /** The mention being handled, for pilot KPIs. */
   readonly eventId?: string
   /** When the mention arrived; repository preparation counts toward the ready sample. */
   readonly requestedMs?: number
   readonly proposeMemory?: ProposeMemory | undefined
-  readonly channelId: string
   readonly userId?: string
   readonly repo: string
   /** The mention being handled is already registered as an input (excluded from status's pending count). */
@@ -324,11 +324,12 @@ async function dispatchRun(
   input: string,
 ): Promise<boolean> {
   if (!canStartRun(ctx)) return refuseBlockedRun(deps, ctx, name, input)
-  const starting = beginStart(ctx.jobs, ctx.threadTs)
+  const key = jobKey(ctx)
+  const starting = beginStart(ctx.jobs, key)
   let cancelled = false
   starting.cancelDiscovery = () => {
     cancelled = true
-    endStart(ctx.jobs, ctx.threadTs, starting)
+    endStart(ctx.jobs, key, starting)
   }
   let invocation: SkillRunInvocation | undefined
   try {
@@ -338,9 +339,9 @@ async function dispatchRun(
       if (await ctx.refuseRun?.(invocation)) return true
       if (await postIfBlocked(deps, ctx, skill)) return true
     }
-    await waitForCommands(ctx.jobs, ctx.threadTs)
+    await waitForCommands(ctx.jobs, key)
   } finally {
-    endStart(ctx.jobs, ctx.threadTs, starting)
+    endStart(ctx.jobs, key, starting)
   }
   if (cancelled) return true
   if (!invocation) {
@@ -381,7 +382,7 @@ async function runSkill(
 }
 
 function skillFailure(ctx: SkillCommandContext, result: SkillRunResult, botName: string): string {
-  const job = ctx.jobs?.get(ctx.threadTs)
+  const job = ctx.jobs?.get(jobKey(ctx))
   if (job?.stopPending) return 'The session may still be running. Retry `stop` before resuming.'
   if (result.reason !== 'open_failed') return presentError(botName)
   const retry = job?.blocks.includes('manual_stop')
@@ -446,6 +447,7 @@ async function submitSkillJob(
     skill,
     input,
     grants,
+    ...(ctx.teamId && { teamId: ctx.teamId }),
     threadTs: ctx.threadTs,
     ...(request.manifestPath && { manifestPath: request.manifestPath }),
   }
@@ -470,10 +472,10 @@ export async function runSkillJob(
     live?: LiveRun | undefined
   },
 ): Promise<void> {
-  const { threadTs, ...persisted } = job
+  const { teamId, threadTs, ...persisted } = job
   const live = lifecycle?.live
   const out = live ? { ...deps, publisher: live.publisher } : deps
-  const ctx = live?.ctx ?? { channelId: job.channelId, threadTs, repo: job.repo }
+  const ctx = live?.ctx ?? { teamId, channelId: job.channelId, threadTs, repo: job.repo }
   const invocation = live?.request ?? persisted
   const execute = async () => {
     try {
@@ -555,11 +557,12 @@ export async function postStatus(
     0,
     (await deps.inputs.pendingCount(ctx.channelId, ctx.threadTs)) - (ctx.registered ? 1 : 0),
   )
-  const job = ctx.jobs?.get(ctx.threadTs)
+  const job = ctx.jobs?.get(jobKey(ctx))
   const queued =
     (await ctx.pending?.countPending(
-      queueKey(ctx.channelId, ctx.threadTs),
+      queueKey(ctx),
       previousQueueId(job),
+      legacyThreadQueue(ctx),
     )) ?? 0
   const connectors = await connectorViews(deps)
   await post(
@@ -664,7 +667,12 @@ function runContext(invocation: SkillRunInvocation, ctx?: SkillRunContext): RunC
   const { requestedMs, timings, activity, ...rest } = ctx ?? {}
   const startedMs = requestedMs ?? timings?.now() ?? Date.now()
   const skill = { repo: invocation.repo, name: invocation.skill }
-  return { threadTs: '', ...rest, metrics: { startedMs, timings, activity, skill } }
+  return {
+    threadTs: '',
+    ...rest,
+    channelId: invocation.channelId,
+    metrics: { startedMs, timings, activity, skill },
+  }
 }
 
 /**

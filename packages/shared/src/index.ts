@@ -86,6 +86,7 @@ export {
   type MessageOrigin,
   type Origin,
   type PendingInputs,
+  type LegacyThreadQueue,
   type DeliveryRow,
   type ChannelSeed,
   type AllowlistGrant,

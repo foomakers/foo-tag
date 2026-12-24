@@ -1,17 +1,17 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 0f0ce3be42ea
+sourceRevision: a03c63796a46
 ---
 
 ## D’abord la mention, puis le fil
 
-**Mentionnez** le bot dans un canal lié à un dépôt. Il réagit en quelques secondes pour indiquer qu’il a reçu le message, puis :
+Mentionnez le bot dans un canal configuré. Il confirme la réception en quelques secondes, puis agit selon la demande.
 
 - il répond directement aux **demandes simples**, sans sandbox ;
-- le **travail sur le dépôt** ouvre un **job** et un **fil**. Le job reçoit un sandbox avec un clone du dépôt et ses skills.
+- le **travail sur le dépôt** dans un canal lié ouvre un **job**. Il reçoit un sandbox avec un clone du dépôt et ses skills.
 
-Une mention autorisée dans le message initial ou dans une réponse lance ou renouvelle le suivi de **24 heures** par défaut. Pendant cette période, le bot évalue les réponses ordinaires des membres autorisés du canal avec jusqu’à dix messages précédents admissibles, dans l’ordre d’envoi. Il intervient une fois dans le fil s’il peut apporter une réponse, une correction ou une suggestion utile. Remerciements, bavardages et échecs d’évaluation restent sans message, réaction ou avis de progression. Le bot ignore les notes commençant par `//`. Après expiration, il ignore les réponses ordinaires jusqu’à la prochaine mention autorisée.
+Dans un canal lié à un dépôt, une mention autorisée dans le message initial ou dans une réponse lance ou renouvelle le suivi de **24 heures** par défaut. Pendant cette période, le bot évalue les réponses ordinaires des membres autorisés du canal avec jusqu’à dix messages précédents admissibles, dans l’ordre d’envoi. Il intervient une fois dans le fil s’il peut apporter une réponse, une correction ou une suggestion utile. Remerciements, bavardages et échecs d’évaluation restent sans message, réaction ou avis de progression. Le bot ignore les notes commençant par `//`. Après expiration, il ignore les réponses ordinaires jusqu’à la prochaine mention autorisée.
 
 Les commandes et les messages destinés à un job actif suivent leur traitement habituel. Les évaluations passives utilisent le budget partagé du fil, même lorsque l’appel au modèle débouche sur le silence. Elles n’utilisent ni outils ni sandbox.
 
@@ -20,6 +20,14 @@ Si une GitHub App est configurée, une mention autorisée peut lancer le suivi m
 Dans cette simulation, les remerciements de Bea restent sans réponse et FooTag corrige une seule fois le port HTTPS. La mention de 10 h 05 maintient le suivi jusqu’à 10 h 05 le lendemain.
 
 ![Simulation d’un fil Slack montrant des remerciements sans réponse, une correction vers le port 443, une expiration à 10 h 05 le lendemain et une réactivation par une nouvelle mention.](/images/slack-follow-replay.png)
+
+### Essayer un fil de discussion
+
+[Configurez un canal sans `repo`](/docs/operations/onboarding). Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Demandez à un administrateur de configurer un dépôt autorisé et d’appliquer la configuration mise à jour du service. Répétez ensuite la question. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
+
+Dans un canal de discussion sans dépôt, le bot traite les réponses ordinaires des personnes autorisées qui se sont déjà adressées à lui dans ce fil.
+
+![Relecture synthétique d’un fil Slack montrant une réponse sur un atelier et une question sur le dépôt du backlog](/images/chat-only/slack-thread.png)
 
 ## Commandes
 
@@ -35,7 +43,7 @@ Tapez-les dans le fil (ou après une mention) :
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
 
-`run`, `stop` et `resume` exigent une autorisation explicite donnée par un opérateur.
+`run`, `stop`, `resume`, `redo`, `close` et `reopen` exigent une autorisation donnée par un opérateur. Dans un canal de discussion sans dépôt, ces commandes et `skills` expliquent comment configurer un dépôt.
 
 ## Où vont les résultats
 

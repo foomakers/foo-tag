@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import { jobKey } from '../job-key.js'
 import {
   makeTestConfig,
   FakeConversationPublisher,
@@ -29,6 +30,8 @@ import {
 import type { SaveResult } from '../lifecycle.js'
 import type { JobState } from '../stop-resume.js'
 import { scriptCoordinator } from '../test-utils/index.js'
+
+const keyFor = (threadTs: string) => jobKey({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
 
 class NullSink implements ProgressSink {
   async open(): Promise<string> {
@@ -123,12 +126,12 @@ describe('lifecycle commands through handleMention', () => {
     const t = setup()
     const started = await t.provider.startJob({ channelId: 'c', repo: 'r', prompt: 'old' })
     t.log.length = 0
-    t.jobs.set('1.1', job({ status: 'open', activeRunId: 'run-1', jobId: started.jobId }))
+    t.jobs.set(keyFor('1.1'), job({ status: 'open', activeRunId: 'run-1', jobId: started.jobId }))
     t.provider.log.length = 0
     await t.say('redo: try again', '1.1')
     expect(t.log).toEqual(['provider-stop', 'save', 'start:try again'])
     expect(t.anthropic.prompts).toEqual([])
-    expect(t.jobs.get('1.1')?.blocks).toEqual([])
+    expect(t.jobs.get(keyFor('1.1'))?.blocks).toEqual([])
     expect(t.publisher.replies.map(r => r.text).join('\n')).toMatch(/Stopped and saved/)
   })
 
@@ -137,23 +140,23 @@ describe('lifecycle commands through handleMention', () => {
     const issued: number[] = []
     const issue = t.execution.issue.bind(t.execution)
     t.execution.issue = (c, g) => (issued.push(c.generation), issue(c, g))
-    t.jobs.set('10.1', job({ generation: 3 }))
+    t.jobs.set(keyFor('10.1'), job({ generation: 3 }))
     await t.say('redo: x', '10.1')
     await vi.waitFor(() => expect(issued.length).toBe(1))
-    expect(t.jobs.get('10.1')?.generation).toBe(3)
+    expect(t.jobs.get(keyFor('10.1'))?.generation).toBe(3)
     expect(issued).toEqual([3])
   })
 
   it('redo with empty text starts with no input', async () => {
     const t = setup()
-    t.jobs.set('2.1', job())
+    t.jobs.set(keyFor('2.1'), job())
     await t.say('redo:', '2.1')
     expect(t.log).toEqual(['save', 'start:'])
   })
 
   it('redo without sandbox deps neither stops nor says a run starts (F3)', async () => {
     const t = setup(undefined, { sandbox: false })
-    t.jobs.set('8.1', job())
+    t.jobs.set(keyFor('8.1'), job())
     await t.say('redo: x', '8.1')
     expect(t.log).toEqual([])
     expect(last(t.publisher)).not.toMatch(/Starting a new run/)
@@ -161,14 +164,14 @@ describe('lifecycle commands through handleMention', () => {
 
   it('redo does not leave the job marked as starting (F2)', async () => {
     const t = setup()
-    t.jobs.set('9.1', job())
+    t.jobs.set(keyFor('9.1'), job())
     await t.say('redo: x', '9.1')
-    expect(t.jobs.get('9.1')?.runPending).toBeFalsy()
+    expect(t.jobs.get(keyFor('9.1'))?.runPending).toBeFalsy()
   })
 
   it('redo does not start when the save is unverified, and says so', async () => {
     const t = setup(async () => ({ verified: false, reason: 'checkpoint_failed' }))
-    t.jobs.set('3.1', job())
+    t.jobs.set(keyFor('3.1'), job())
     await t.say('redo: x', '3.1')
     expect(t.log).toEqual(['save'])
     expect(last(t.publisher)).toMatch(/checkpoint_failed/)
@@ -176,7 +179,7 @@ describe('lifecycle commands through handleMention', () => {
 
   it('close raises a confirmation and archives nothing', async () => {
     const t = setup()
-    t.jobs.set('4.1', job())
+    t.jobs.set(keyFor('4.1'), job())
     await t.say('close', '4.1')
     expect(t.confirms).toEqual([
       {
@@ -187,16 +190,16 @@ describe('lifecycle commands through handleMention', () => {
         requesterId: 'U_ALICE',
       },
     ])
-    expect(t.jobs.get('4.1')?.status).toBe('done')
+    expect(t.jobs.get(keyFor('4.1'))?.status).toBe('done')
     expect(t.log).toEqual([])
   })
 
   it('close notices: already closed, active run', async () => {
     const t = setup()
-    t.jobs.set('5.1', job({ status: 'closed' }))
+    t.jobs.set(keyFor('5.1'), job({ status: 'closed' }))
     await t.say('close', '5.1')
     expect(last(t.publisher)).toBe(presentAlreadyClosed())
-    t.jobs.set('5.2', job({ status: 'open', activeRunId: 'r' }))
+    t.jobs.set(keyFor('5.2'), job({ status: 'open', activeRunId: 'r' }))
     await t.say('close', '5.2')
     expect(last(t.publisher)).toBe(presentCloseNeedsStop())
     expect(t.confirms).toEqual([])
@@ -204,20 +207,20 @@ describe('lifecycle commands through handleMention', () => {
 
   it('reopen advances the generation; on a non-closed job it is a no-op notice', async () => {
     const t = setup()
-    t.jobs.set('6.1', job({ status: 'closed', generation: 1 }))
+    t.jobs.set(keyFor('6.1'), job({ status: 'closed', generation: 1 }))
     await t.say('reopen', '6.1')
     expect(last(t.publisher)).toBe(presentReopened(2))
-    expect(t.jobs.get('6.1')).toMatchObject({ status: 'done', generation: 2 })
+    expect(t.jobs.get(keyFor('6.1'))).toMatchObject({ status: 'done', generation: 2 })
     await t.say('reopen', '6.1')
     expect(last(t.publisher)).toBe(presentNotClosed())
-    expect(t.jobs.get('6.1')?.generation).toBe(2)
+    expect(t.jobs.get(keyFor('6.1'))?.generation).toBe(2)
   })
 
   it('unauthorized users trigger no lifecycle action', async () => {
     const t = setup()
     const closed = job({ status: 'closed' })
-    t.jobs.set('7.1', closed)
-    t.jobs.set('7.2', job())
+    t.jobs.set(keyFor('7.1'), closed)
+    t.jobs.set(keyFor('7.2'), job())
     for (const [text, ts] of [
       ['reopen', '7.1'],
       ['redo: x', '7.2'],
@@ -226,14 +229,14 @@ describe('lifecycle commands through handleMention', () => {
       await t.say(text, ts, 'U_MALLORY')
       expect(last(t.publisher)).toBe(presentUnauthorizedCommand())
     }
-    expect(t.jobs.get('7.1')).toEqual(closed)
+    expect(t.jobs.get(keyFor('7.1'))).toEqual(closed)
     expect(t.log).toEqual([])
     expect(t.confirms).toEqual([])
   })
 
   it('unaddressed thread replies from unauthorized users are dropped silently (F1)', async () => {
     const t = setup()
-    t.jobs.set('9.1', job())
+    t.jobs.set(keyFor('9.1'), job())
     await handleMention(
       t.deps,
       makeChannelMessage({

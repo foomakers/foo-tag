@@ -22,11 +22,19 @@ All configuration is environment variables, read at start (restart after a chang
 
 | Key | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | no | none | JSON array of bindings `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` is `owner/name`; `tracker` is `github` or `linear`; IDs are Slack member IDs (`U…`/`W…`). Duplicate `channelId` is rejected. No binding: the bot acts nowhere. |
+| `FOO_TAG_CHANNELS` | no | none | JSON array of bindings `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` is `owner/name`; `tracker` is `github` or `linear`; IDs are Slack member IDs (`U…`/`W…`). Duplicate `channelId` is rejected. Omit `repo` for a chat-only channel. An empty array configures no channels. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | no | none | Legacy single binding, used only when `FOO_TAG_CHANNELS` is unset. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | no | none | Legacy seeds for that binding, comma-separated member IDs. |
 
 The first non-empty seed initializes a channel once; afterwards the database wins.
+
+For chat only, keep the same access seeds and omit `repo`. The example configures one channel. Append the entry to the existing array if other channels are already configured.
+
+```dotenv
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
+```
+
+An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Remove the entry to disable the channel. The legacy single-channel environment variables still require `FOO_TAG_REPO`.
 
 ## Slack
 
@@ -39,6 +47,7 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 | `SLACK_SIGNING_SECRET` | yes | Signing secret of the app. |
 | `SLACK_BOT_USER_ID` | yes | Bot member ID; a mention arrives as `<@ID>`. |
 | `SLACK_BOT_NAME` | yes | Display name used in messages. |
+| `SLACK_THREAD_FOLLOW_HOURS` | no | Passive follow window in repository-bound channels, measured from the latest authorized mention. Default: 24 hours. Set `off` to restore author-specific routing. |
 | `SLACK_USER_TOKEN` | operator only | User token of a channel admin, used by `agent allowlist` and `agent admin` to verify who you are. Keep it out of the service environment. |
 
 ## GitHub
@@ -47,7 +56,7 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 | --- | --- | --- |
 | `GITHUB_APP_ID` | App mode | Numeric App ID. Set both App variables in the service environment. |
 | `GITHUB_APP_PRIVATE_KEY` | App mode | App private key as PEM. Literal `\n` line breaks are supported. |
-| `GITHUB_TOKEN` | legacy mode | Read token for bound repositories, required by `agent init` and `agent doctor` in legacy mode. |
+| `GITHUB_TOKEN` | legacy mode | Read token for bound repositories, required in legacy mode for private repositories, and by `agent init` and `agent doctor` when repositories are bound. |
 | `GITHUB_ISSUES_WRITE_TOKEN` | legacy mode, optional | Separate repository-scoped token for GitHub issue updates. |
 | `GITHUB_CREATOR_LOGIN` | no | Preferred author for issue reconciliation. If no marker matches, the lookup checks all authors, including across App migration or rollback. |
 

@@ -218,6 +218,61 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
 
 1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY` and docker-pi/proxy settings) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
 2. Optional CDK context: `idleStopMinutes` (default 5), `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
-3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager.
+3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
 5. Rollback: set the provider to managed-agents; `cdk destroy FooTag-serverless` removes runner resources (table retained).
+
+#### Changing the runner stop protocol
+
+Upgrade and rollback across this boundary require a maintenance window. Deploy the Lambda
+worker and the EC2 `runner.service` as a pair before reopening traffic. An existing EC2 volume
+keeps its first-boot checkout and build across instance restarts.
+
+| Release | Stop partition | Sort key |
+| --- | --- | --- |
+| Before #149 | `RUNNER_STOPS` | `[channelId, threadTs]` |
+| #178 reviewed head `7b06ac3` | `RUNNER_STOPS` | `[teamId, channelId, threadTs]` |
+| FOO149-05 fix | `RUNNER_STOPS_V2` | `[teamId, channelId, threadTs]` |
+
+The fixed pair reads and writes `RUNNER_STOPS_V2` only. Each stop request uses one partition.
+A two-part key carries no workspace identity, so it cannot be migrated
+to the scoped format. The reviewed head shares the original partition with pre-#149 runners.
+Keep those versions apart even when both precede the fix.
+
+1. Pause ingress and any direct producers or DLQ redrives. Leave the outgoing worker and
+   runner running as a matched pair to finish queued work and its stops. Verify both the
+   worker FIFO and runner queue have zero visible, invisible and delayed messages. Check
+   the DLQs for unresolved work, wait for invoked workers to finish, and confirm the runner
+   has no active jobs or containers. Queue counts alone are insufficient.
+2. Verify both stop partitions are empty on the retained table. Set `TABLE` to the worker's
+   `DYNAMODB_TABLE` in the deployment account and region. Each query below must return `0`.
+
+   ```sh
+   for partition in RUNNER_STOPS RUNNER_STOPS_V2; do
+     aws dynamodb query --table-name "$TABLE" --consistent-read \
+       --key-condition-expression 'pk = :pk' \
+       --expression-attribute-values "{\":pk\":{\"S\":\"$partition\"}}" \
+       --no-paginate --limit 1 --query Count --output text
+   done
+   ```
+
+   If there are rows left, inspect their exact `pk` and `sk`. Drain legacy rows with their
+   corresponding generation while its runs still exist. If versions were already mixed or
+   both key shapes are present in `RUNNER_STOPS`, keep traffic paused and reconcile live runs
+   on the owning host before allowing either consumer to poll that partition again. Once
+   every associated run has ended and writers are quiescent, record and remove any stale rows
+   by exact primary key, then repeat both checks. Never copy or reissue a stored stop across
+   versions. It could hit a later run in the same thread.
+3. Keep ingress paused. Disable the worker's SQS event source mapping and wait for it to
+   reach `Disabled`. Stop `runner.service` and ensure the old build cannot boot again. Deploy
+   from the target commit with `-c ref=<target-commit>`. On a retained instance, use SSM to
+   check out that same commit in `/opt/foo-tag/app` and rebuild with `pnpm install --frozen-lockfile`
+   and `pnpm turbo run build --filter=@learnn/service...` before restarting the service.
+   Verify the Lambda update completed and the runner is executing the build from the target SHA.
+4. Recheck both partitions with traffic still paused. Enable the event source mapping and
+   admit a controlled canary. Start a docker-pi run and send `stop` while it is active. Verify
+   the container stops once and the stop row clears. Reopen traffic after the canary passes.
+
+For rollback, repeat the same sequence in reverse, draining the fixed pair before restoring
+a matched previous pair. Keep the table and queues. A pre-#149 pair lacks workspace-scoped
+job lookup, so keep docker-pi disabled on that rollback if the stack serves multiple workspaces.

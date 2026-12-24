@@ -10,7 +10,7 @@ import {
 import { GitHubAppTokenProvider, type InstallationTokenProvider } from '@learnn/connectors'
 import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
 import { ManagedAgentsSandboxProvider } from '@learnn/execution'
-import { RealAnthropicClient } from '@learnn/session'
+import { jobKey, RealAnthropicClient } from '@learnn/session'
 import { FakeSkillExecutor, scriptCoordinator } from '@learnn/session/test-utils'
 import { createLogger, type AppConfig, type ChannelMessage } from '@learnn/shared'
 import {
@@ -39,6 +39,12 @@ const channels = {
     repo: 'org/telegram-project',
     allowlist: ['U_HUMAN', '7'],
   },
+}
+
+const { teamId } = makeChannelMessage()
+const jobKeys = {
+  slack: jobKey({ teamId, channelId: channels.slack.channelId, threadTs }),
+  telegram: jobKey({ teamId, channelId: channels.telegram.channelId, threadTs }),
 }
 
 const refinementCatalog = {
@@ -148,7 +154,9 @@ async function wire(
   const assertNoJob = () => {
     expect.soft(start).not.toHaveBeenCalled()
     expect.soft(runSkill).not.toHaveBeenCalled()
-    expect.soft(core.jobControl.jobs.get(threadTs)).toBeNull()
+    for (const key of Object.values(jobKeys)) {
+      expect.soft(core.jobControl.jobs.get(key)).toBeNull()
+    }
     expect.soft(db.prepare('SELECT type FROM operations').all()).toEqual([])
   }
   return {
@@ -288,13 +296,13 @@ it('does not disclose App access to a non-member', async () => {
 it('preserves stop and resume while App access is unavailable', async () => {
   const tokens = new FakeInstallationTokenProvider('unavailable')
   const run = await wire(tokens)
-  run.jobs.set(threadTs, { status: 'open', blocks: [], activeRunId: null, queuedInputs: [] })
+  run.jobs.set(jobKeys.slack, { status: 'open', blocks: [], activeRunId: null, queuedInputs: [] })
   await run.deliver('slack', { text: 'stop' })
   await run.deliver('slack', { eventId: 'resume', text: 'resume' })
 
   expect(tokens.calls).toEqual([])
   expect(run.start).not.toHaveBeenCalled()
-  expect(run.jobs.get(threadTs)?.blocks).toEqual([])
+  expect(run.jobs.get(jobKeys.slack)?.blocks).toEqual([])
   expect(run.publishers.slack.replies.map(r => r.text)).toEqual([
     presentStopConfirmed(),
     presentResumeConfirmed(),
@@ -635,7 +643,7 @@ it.each([true, false])(
           : { ok: true, value: 'read-fixture' },
     }
     const run = await wire(tokens)
-    run.jobs.set(threadTs, {
+    run.jobs.set(jobKeys.slack, {
       status: 'open',
       blocks: ['manual_stop'],
       activeRunId: null,
@@ -645,7 +653,7 @@ it.each([true, false])(
 
     expect.soft(run.start).not.toHaveBeenCalled()
     expect.soft(run.executor.invocations).toEqual([])
-    expect.soft(run.jobs.get(threadTs)?.blocks).toEqual(['manual_stop'])
+    expect.soft(run.jobs.get(jobKeys.slack)?.blocks).toEqual(['manual_stop'])
     const reply = run.publishers.slack.replies[0]?.text
     if (denied) {
       expect.soft(reply).toContain(installUrl)

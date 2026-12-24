@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { jobKey } from '../job-key.js'
 import {
   makeTestConfig,
   FakeConversationPublisher,
@@ -13,7 +14,6 @@ import {
   presentResumeStillBlocked,
   presentStopConfirmed,
   type ProgressSink,
-  type ProgressTarget,
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
@@ -93,7 +93,8 @@ class NullSink implements ProgressSink {
 
 const logger = createLogger('silent')
 const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
-const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_FOO_TAG', threadTs })
+const targetFor = (threadTs: string) => ({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
+const keyFor = (threadTs: string) => jobKey(targetFor(threadTs))
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20))
 
 function setupWith<P extends InMemoryFakeSandboxProvider>(provider: P) {
@@ -140,7 +141,7 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     await say(pipeline, '600.1', 'stop')
     await outcome.conversation.done
 
-    expect(jobs.get('600.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('600.1'))?.blocks).toContain('manual_stop')
     await say(pipeline, '600.1', 'stop')
 
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
@@ -154,7 +155,7 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     await outcome.conversation.done
     await say(pipeline, '601.1', 'resume')
 
-    const status = jobs.get('601.1')?.status
+    const status = jobs.get(keyFor('601.1'))?.status
     if (status !== 'open') {
       expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
     }
@@ -167,8 +168,8 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     await say(pipeline, '602.1', 'stop')
     await outcome.conversation.done
 
-    expect(jobs.get('602.1')?.blocks).toContain('manual_stop')
-    expect(jobs.get('602.1')?.activeRunId).toBeNull()
+    expect(jobs.get(keyFor('602.1'))?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('602.1'))?.activeRunId).toBeNull()
   })
 
   it('r1-2-c2: control — natural completion (no stop) is terminal and a later stop is job-closed', async () => {
@@ -179,7 +180,7 @@ describe('stopped job stays stopped after its stream ends (finding r1-2)', () =>
     await outcome.conversation.done
     await say(pipeline, '603.1', 'stop')
 
-    expect(jobs.get('603.1')?.status).toBe('done')
+    expect(jobs.get(keyFor('603.1'))?.status).toBe('done')
     expect(publisher.replies.at(-1)?.text).toBe(presentJobClosed())
   })
 })
@@ -192,7 +193,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
       const thread = '703.1'
       provider.hold()
       const opening = openSandboxConversation(producer, request, targetFor(thread))
-      jobs.set(thread, {
+      jobs.set(keyFor(thread), {
         status: 'open',
         activeRunId: null,
         blocks: ['budget'],
@@ -207,7 +208,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
 
       expect(execution.issued).toEqual([])
       expect(provider.stopped).toHaveLength(1)
-      expect(jobs.get(thread)).toMatchObject({
+      expect(jobs.get(keyFor(thread))).toMatchObject({
         activeRunId: null,
         blocks: ['budget'],
         queuedInputs: ['later'],
@@ -236,7 +237,7 @@ describe('stop during startup is honoured (finding r1-3)', () => {
     const texts = publisher.replies.map(reply => reply.text)
     expect(texts).toContain(presentStopConfirmed())
     expect(texts).not.toContain(presentJobClosed())
-    expect(jobs.get('700.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('700.1'))?.blocks).toContain('manual_stop')
     expect(provider.stopped).toContain(outcome.conversation.jobId)
     for (const runId of execution.issued) {
       expect(await execution.isCapabilityValid(runId)).toBe(false)
@@ -257,13 +258,13 @@ describe('stop during startup is honoured (finding r1-3)', () => {
     await provider.complete(outcome.conversation.jobId) // no-op when the stop already ended it
     await outcome.conversation.done
 
-    expect(jobs.get('702.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('702.1'))?.blocks).toContain('manual_stop')
     await say(pipeline, '702.1', 'stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
-    expect(jobs.get('702.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('702.1'))?.blocks).toContain('manual_stop')
 
     await say(pipeline, '702.1', 'resume')
-    if (jobs.get('702.1')?.status !== 'open') {
+    if (jobs.get(keyFor('702.1'))?.status !== 'open') {
       expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
     }
   })
@@ -280,9 +281,11 @@ describe('stop during startup is honoured (finding r1-3)', () => {
 
     expect(publisher.replies.at(-1)?.text).toBe(presentJobClosed())
     expect(provider.stopped).toEqual([])
-    expect(jobs.get('701.1')?.blocks).toEqual([])
-    expect(jobs.get('701.1')?.status).toBe('open')
-    expect(await execution.isCapabilityValid(jobs.get('701.1')?.activeRunId ?? '')).toBe(true)
+    expect(jobs.get(keyFor('701.1'))?.blocks).toEqual([])
+    expect(jobs.get(keyFor('701.1'))?.status).toBe('open')
+    expect(await execution.isCapabilityValid(jobs.get(keyFor('701.1'))?.activeRunId ?? '')).toBe(
+      true,
+    )
   })
 })
 
@@ -298,7 +301,7 @@ describe('a resume before the stopped run stream ends keeps the job open (findin
     await provider.endStream(outcome.conversation.jobId)
     await outcome.conversation.done
 
-    expect(jobs.get('800.1')?.status).toBe('open')
+    expect(jobs.get(keyFor('800.1'))?.status).toBe('open')
     await say(pipeline, '800.1', 'stop')
     expect(publisher.replies.at(-1)?.text).not.toBe(presentJobClosed())
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
@@ -313,8 +316,8 @@ describe('a resume before the stopped run stream ends keeps the job open (findin
     await provider.endStream(outcome.conversation.jobId)
     await outcome.conversation.done
 
-    expect(jobs.get('801.1')?.status).toBe('open')
-    expect(jobs.get('801.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('801.1'))?.status).toBe('open')
+    expect(jobs.get(keyFor('801.1'))?.blocks).toContain('manual_stop')
     await say(pipeline, '801.1', 'stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
   })

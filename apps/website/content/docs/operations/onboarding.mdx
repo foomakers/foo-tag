@@ -21,6 +21,18 @@ Append one entry to the `FOO_TAG_CHANNELS` JSON array in the service `.env`, kee
 
 Set `LINEAR_API_TOKEN` and `LINEAR_TEAM_KEY` when any binding uses Linear. The first non-empty seed initializes a channel once; later changes go through `agent allowlist` and `agent admin`.
 
+### Configure chat only
+
+Append an entry without `repo` to the same array. Keep an admin and the allowlist as on any configured channel.
+
+```json
+{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
+```
+
+An allowed member can [try a chat-only thread](/docs/getting-started/slack#try-a-chat-only-thread). For backlog work, add an authorized repository to the entry and follow its tracker rules. Remove the entry to disable the channel.
+
+![Local output from agent init and agent doctor listing C_CHAT_ONLY as “(no repository)” with simulated connectivity checks](/images/chat-only/onboarding.png)
+
 ## 2. Declare the tracker in the repository
 
 Refinement writes follow the target repository's own adoption, not the binding. In the repository's `.pair/adoption/tech/way-of-working.md`, under `## Project Management`:
@@ -44,7 +56,7 @@ or its SSM env parameter. [GitHub configuration](/docs/operations/configuration#
 
 ```bash
 agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, slack, connectors, storage
+agent doctor   # config, database, migrations, binding, slack, connectors, storage
 ```
 
 Both exit 0 when every row is OK, and name the failing surface otherwise. Both are idempotent.

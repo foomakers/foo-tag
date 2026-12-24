@@ -154,3 +154,48 @@ it('R179-07 mounts the recovered snapshot without an explicit skills refresh', a
   ])
   expect(checkout).toHaveBeenCalledTimes(2)
 })
+
+it('resolves skill runtimes only for repository bindings', async () => {
+  const { startCommands, UNBOUND } = await import('../skills.js')
+  const config = makeTestConfig({
+    channels: [
+      { channelId: 'C1', repo: 'org/a', allowlist: [], admins: [] },
+      { channelId: 'C2', allowlist: [], admins: [] },
+    ],
+  })
+  const runtime: SkillRuntime = {
+    skills: async () => ({ runnable: [], errors: [] }),
+    executor: { run: async () => ({ status: 'completed', output: 'bound' }) },
+  }
+  const resolveRuntime = vi.fn(() => runtime)
+  const db = openTestDb()
+  try {
+    const { commandsFor } = await startCommands(
+      {
+        config,
+        ports: sqlitePorts(db),
+        dataDir: dirname(db.name),
+        publisher: new RecordingPublisher(),
+        logger: recordingLogger().logger,
+      },
+      resolveRuntime,
+    )
+    if (!commandsFor) throw new Error('Expected routed commands')
+
+    expect.soft(resolveRuntime.mock.calls).toEqual([['C1']])
+    for (const channelId of ['C2', 'unknown']) {
+      const { skills, executor } = commandsFor(channelId)
+      const invocation = {
+        channelId,
+        repo: 'org/a',
+        skill: 'x',
+        input: '',
+        grants: { connectors: [], levels: [] },
+      }
+      expect.soft(await skills()).toEqual(UNBOUND.skills)
+      expect.soft(await executor.run(invocation)).toEqual(await UNBOUND.executor.run(invocation))
+    }
+  } finally {
+    db.close()
+  }
+})

@@ -32,6 +32,15 @@ export function describeConfigContract(factory: StorageFactory): void {
       expect((await config.listBindings()).map(b => b.channelId)).toEqual(['C1', 'C2'])
     })
 
+    it('replaces a bound channel with chat-only configuration without retaining the repo', async () => {
+      const config = await fresh(factory)
+      const chat = { channelId: 'C1', allowlist: ['U1'], admins: [] }
+      await config.putBinding(binding)
+      await config.putBinding(chat)
+      expect(await config.getBinding('C1')).toStrictEqual(chat)
+      expect(await config.listBindings()).toStrictEqual([chat])
+    })
+
     it('re-putting the same document is idempotent; a change replaces it', async () => {
       const config = await fresh(factory)
       await config.putBinding(binding)

@@ -1,17 +1,17 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 0f0ce3be42ea
+sourceRevision: a03c63796a46
 ---
 
 ## Mención y después hilo
 
-**Menciona** al bot en un canal vinculado a un repositorio. Reacciona en segundos para que sepas que te ha oído y luego:
+Menciona al bot en un canal configurado. Confirma la recepción en segundos y luego actúa según la petición.
 
 - responde directamente a las **peticiones sencillas**, sin sandbox;
-- el **trabajo sobre el repositorio** abre un **job** y un **hilo**. El job recibe un sandbox con un clon del repositorio y sus skills.
+- el **trabajo sobre el repositorio** en un canal vinculado abre un **job**. El job recibe un sandbox con un clon del repositorio y sus skills.
 
-Una mención autorizada en el mensaje inicial o en una respuesta inicia o renueva el seguimiento de **24 horas** por defecto. Durante ese período, el bot evalúa las respuestas normales de las personas autorizadas del canal con hasta diez mensajes anteriores aptos, en orden de envío. Publica una vez en el hilo si puede aportar una respuesta, corrección o sugerencia útil. Los agradecimientos, las charlas y los errores de evaluación quedan sin mensaje, reacción ni aviso de progreso. El bot omite las notas que empiezan por `//`. Al terminar el plazo, ignora las respuestas normales hasta la próxima mención autorizada.
+En un canal vinculado a un repositorio, una mención autorizada en el mensaje inicial o en una respuesta inicia o renueva el seguimiento de **24 horas** por defecto. Durante ese período, el bot evalúa las respuestas normales de las personas autorizadas del canal con hasta diez mensajes anteriores aptos, en orden de envío. Publica una vez en el hilo si puede aportar una respuesta, corrección o sugerencia útil. Los agradecimientos, las charlas y los errores de evaluación quedan sin mensaje, reacción ni aviso de progreso. El bot omite las notas que empiezan por `//`. Al terminar el plazo, ignora las respuestas normales hasta la próxima mención autorizada.
 
 Los comandos y los mensajes destinados a un job activo se procesan como siempre. Las evaluaciones pasivas usan el presupuesto compartido del hilo, incluso cuando la llamada al modelo decide guardar silencio. No usan herramientas ni sandbox.
 
@@ -20,6 +20,14 @@ Si hay una GitHub App configurada, una mención autorizada puede iniciar el segu
 En esta simulación, el agradecimiento de Bea queda sin respuesta y FooTag corrige una sola vez el puerto HTTPS. La mención de las 10:05 mantiene activo el seguimiento hasta las 10:05 del día siguiente.
 
 ![Simulación de un hilo de Slack con un agradecimiento sin respuesta, una corrección al puerto 443, el fin del seguimiento a las 10:05 del día siguiente y su reactivación con una nueva mención.](/images/slack-follow-replay.png)
+
+### Prueba un hilo de conversación
+
+[Configura un canal sin `repo`](/docs/operations/onboarding). Desde una cuenta autorizada, pregunta a FooTag cómo empezar un taller de equipo. Responde en el hilo sin sandbox. Después pregunta qué hay en el backlog. El bot pregunta qué repositorio usar. Pide a un administrador que configure un repositorio autorizado y aplique la configuración actualizada del servicio. Después, repite la pregunta. Se aplican las reglas del gestor de incidencias del repositorio. En peticiones mixtas también responde a la parte general.
+
+En un canal de solo chat, el bot procesa las respuestas normales de las personas autorizadas que ya se han dirigido a él en ese hilo.
+
+![Reproducción sintética de un hilo de Slack con una respuesta sobre el taller y una pregunta sobre qué repositorio usar para el backlog](/images/chat-only/slack-thread.png)
 
 ## Comandos
 
@@ -35,7 +43,7 @@ Escríbelos en el hilo (o después de una mención):
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
 
-`run`, `stop` y `resume` requieren un permiso explícito asignado por un operador.
+`run`, `stop`, `resume`, `redo`, `close` y `reopen` requieren un permiso asignado por un operador. En un canal de solo chat, esos comandos y `skills` explican cómo configurar un repositorio.
 
 ## Dónde van los resultados
 
