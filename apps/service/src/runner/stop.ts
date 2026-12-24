@@ -3,7 +3,7 @@ import { jobKey } from '@learnn/session'
 
 /** A thread whose run must stop. */
 export interface StopTarget {
-  teamId?: string
+  teamId: string
   channelId: string
   threadTs: string
 }
@@ -18,36 +18,43 @@ export interface StopStore {
 /** Runner poll interval; stop latency is this plus the container stop, within 15 s. */
 export const STOP_POLL_MS = 5_000
 
-const PK = 'RUNNER_STOPS'
-const key = (target: StopTarget): string =>
-  target.teamId === undefined ? JSON.stringify([target.channelId, target.threadTs]) : jobKey(target)
+// Old runners query all of RUNNER_STOPS and acknowledge by a two-part key.
+// Keep scoped stops in their own partition. See the runbook for cutover and rollback.
+const PK = 'RUNNER_STOPS_V2'
 
 export class InMemoryStopStore implements StopStore {
   private readonly targets = new Map<string, StopTarget>()
   async request(target: StopTarget): Promise<void> {
-    this.targets.set(key(target), target)
+    this.targets.set(jobKey(target), target)
   }
   async pending(): Promise<StopTarget[]> {
     return [...this.targets.values()]
   }
   async clear(target: StopTarget): Promise<void> {
-    this.targets.delete(key(target))
+    this.targets.delete(jobKey(target))
   }
 }
 
 export function dynamoStopStore(table: Table): StopStore {
   return {
     request: async target => {
-      await table.put({ pk: PK, sk: key(target), ...target })
+      if (!target.teamId) throw new Error('Runner stop requires a workspace id')
+      await table.put({ pk: PK, sk: jobKey(target), ...target })
     },
     pending: async () =>
-      (await table.query(PK)).map(item => ({
-        ...(typeof item['teamId'] === 'string' && { teamId: item['teamId'] }),
-        channelId: String(item['channelId']),
-        threadTs: String(item['threadTs']),
-      })),
+      (await table.query(PK)).flatMap(({ sk, teamId, channelId, threadTs }) => {
+        if (
+          typeof teamId !== 'string' ||
+          !teamId ||
+          typeof channelId !== 'string' ||
+          typeof threadTs !== 'string'
+        )
+          return []
+        const target = { teamId, channelId, threadTs }
+        return sk === jobKey(target) ? [target] : []
+      }),
     clear: async target => {
-      await table.delete(PK, key(target))
+      await table.delete(PK, jobKey(target))
     },
   }
 }
