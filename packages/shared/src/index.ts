@@ -12,7 +12,10 @@ export {
   CONNECTOR_PRESETS,
   connectorDefinitionSchema,
   operationList,
+  PRESET_WRITE_TOOLS,
+  writeToolsOf,
   type ConnectorDefinition,
+  type ConnectorWriteTool,
 } from './connector-config.js'
 export { UNAVAILABLE, type Readable } from './read.js'
 export { createLogger, REDACT_PATHS, type Logger } from './logging.js'

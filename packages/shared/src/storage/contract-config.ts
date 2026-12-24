@@ -29,6 +29,7 @@ const custom: ConnectorDefinition = {
 export function describeConfigContract(factory: StorageFactory): void {
   describeConfigSecrets(factory)
   describeConnectorConfig(factory)
+  describeConnectorWrites(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -149,6 +150,29 @@ function describeConnectorConfig(factory: StorageFactory): void {
       await seedFromConfig(config, app)
       expect(await config.listConnectors()).toStrictEqual([custom, connector])
       expect((await config.getBinding('C9'))?.connectors).toEqual(['crm'])
+    })
+  })
+}
+
+function describeConnectorWrites(factory: StorageFactory): void {
+  describe('Connector writes', () => {
+    it('reads the write lists back equal; enabling an unlisted write is rejected', async () => {
+      const config = await fresh(factory)
+      const lookup = { tool: 'get_account', args: { filter: { id: '{ref}' } } }
+      const writable: ConnectorDefinition = {
+        ...custom,
+        writeTools: [
+          { name: 'create_account', lookup },
+          { name: 'set_owner', idempotent: true },
+        ],
+        enabledWrites: ['create_account'],
+      }
+      await config.putConnector(writable)
+      expect(await config.getConnector('crm')).toStrictEqual(writable)
+      await expect(
+        config.putConnector({ ...writable, enabledWrites: ['drop_account'] }),
+      ).rejects.toThrow()
+      expect(await config.getConnector('crm')).toStrictEqual(writable)
     })
   })
 }
