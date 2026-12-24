@@ -18,7 +18,7 @@ Design
 
 ## Decision
 
-- **Derived from what is stored.** A thread is running while one of its inputs is consumed and not completed, or a Managed Agents run is checkpointed. It is queued while an input waits. It is blocked while a budget block of today names it.
+- **Derived from what is stored.** A thread is running while one of its inputs is consumed and not completed, or a Managed Agents run is checkpointed. It is queued while an input waits. It is blocked while a budget block of today names it. Budget ids name the thread: docker-pi bills `<team>/<channel>/<thread>/<run or container id>`, each container still its own job.
 - **One record for skill runs.** Skills waiting in admission and docker-pi runs on the EC2 runner leave no other trace, so they write a `ThreadRun` (id, thread, state, time): queued, running, then deleted. The write is best effort and never stops a run.
 - **24 hours.** Work without a sign of life for 24 hours is not listed: its process is gone.
 - **Who sees a thread.** Org admins see all. Everyone else, channel admins included, sees the threads where one of their linked chat users wrote to the bot. The filter runs in the read model, before the answer leaves the API.

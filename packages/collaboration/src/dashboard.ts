@@ -131,7 +131,7 @@ function checkpointWork({ conversation, startedAt }: ActiveRun): Work {
 
 const limitOf = ({ scope }: ActiveBlock) => scope.slice(0, scope.indexOf(':'))
 
-/** The thread of a `job:<team>/<channel>/<thread>` or `run:<job>/<event>` block, when known. */
+/** The thread of a `job` or `run` block, when known: its key starts with `<team>/<channel>/<thread>`. */
 function blockedThread({ scope }: ActiveBlock, traces: InputTrace[]): ThreadKey | undefined {
   const job = scope
     .slice(scope.indexOf(':') + 1)
