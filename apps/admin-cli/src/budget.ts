@@ -1,9 +1,10 @@
 import { getLimits, getTariff, setLimit, setTariff } from '@learnn/session'
 import { bootstrapConfig } from './bootstrap.js'
-import type { CommandResult } from './check.js'
+import { fail, type CommandResult } from './check.js'
 import type { Deps } from './probes.js'
 import { runChecks } from './render.js'
 import { monthKey, providerIds, type SessionStore } from '@learnn/shared'
+import { openDynamoPorts } from '@learnn/storage-dynamodb'
 import { openDb, sessionStore, type Db } from '@learnn/storage-sqlite'
 
 const USAGE = `usage:
@@ -100,10 +101,29 @@ export async function runBudgetCommand(
   return command.run(store, args)
 }
 
+/** Budget of the serverless stack: needs the table and AWS credentials, not the service keys. */
+async function dynamoBudget(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+): Promise<CommandResult> {
+  try {
+    const { session } = await openDynamoPorts(env)
+    return { output: await runBudgetCommand(session, argv), code: 0 }
+  } catch (err) {
+    if (err instanceof SyntaxError) return { output: err.message, code: 2 }
+    return runChecks([fail('budget', err instanceof Error ? err.message : String(err))])
+  }
+}
+
+/** Writes the store that `STORAGE` selects, as the service does. */
 export async function budget(
   argv: readonly string[],
   deps: Pick<Deps, 'env'>,
 ): Promise<CommandResult> {
+  const storage = deps.env['STORAGE'] ?? 'sqlite'
+  if (storage === 'dynamodb') return dynamoBudget(argv, deps.env)
+  if (storage !== 'sqlite')
+    return runChecks([fail('budget', `STORAGE must be "sqlite" or "dynamodb", got "${storage}"`)])
   const { value: config, check } = bootstrapConfig(deps.env)
   if (!config) return runChecks([check])
   let db: Db | undefined

@@ -3,11 +3,11 @@ import { resolveProviderName } from '@learnn/execution'
 import {
   clientProbes,
   loadSandboxConfig,
-  providerAccess,
   providerIds,
   type Dashboard,
   type Logger,
 } from '@learnn/shared'
+import { currentProviders } from '../provider-access.js'
 import type { Bootstrapped } from './bootstrap.js'
 
 /** The sandbox only names a column here: a config the runs would refuse leaves it out. */
@@ -25,14 +25,17 @@ export function dashboardReader(
   fetch: typeof globalThis.fetch,
   logger: Logger,
 ): (accountId: string) => Promise<Dashboard> {
+  const access = currentProviders(ports.config, config)
   const deps = {
     ports,
     channels: config.channels,
     sandboxOf: sandboxNames(env),
-    providers: providerIds.filter(providerAccess(config).isOn),
     probes: clientProbes(config, fetch),
     now: Date.now,
     logger,
   }
-  return accountId => readDashboard(deps, accountId)
+  return async accountId => {
+    const { isOn } = await access()
+    return readDashboard({ ...deps, providers: providerIds.filter(isOn) }, accountId)
+  }
 }

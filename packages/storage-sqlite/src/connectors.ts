@@ -75,6 +75,14 @@ const toState = (r: Row): ConnectorState => ({
   updatedAt: r.updated_at,
 })
 
+/** Synchronous, so a caller can include it in its transaction. */
+export function writeAvailable(db: Db, connector: string): void {
+  db.prepare(
+    `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'available', NULL)
+         ON CONFLICT(connector) DO UPDATE SET status = 'available', reason = NULL, updated_at = datetime('now')`,
+  ).run(connector)
+}
+
 export class SqliteConnectorState implements ConnectorStateStore {
   constructor(private readonly db: Db) {}
 
@@ -88,12 +96,7 @@ export class SqliteConnectorState implements ConnectorStateStore {
   }
 
   async markAvailable(connector: string): Promise<void> {
-    this.db
-      .prepare(
-        `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'available', NULL)
-         ON CONFLICT(connector) DO UPDATE SET status = 'available', reason = NULL, updated_at = datetime('now')`,
-      )
-      .run(connector)
+    writeAvailable(this.db, connector)
   }
 
   async get(connector: string): Promise<ConnectorState> {

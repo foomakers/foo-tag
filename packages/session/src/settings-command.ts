@@ -11,14 +11,20 @@ import {
 } from '@learnn/shared'
 import { allowedModels, resolveField } from './model-settings.js'
 
-export interface ModelSettingsDeps {
+/** The provider settings in force and which providers are on. */
+export interface ModelAccess {
   settings: ProviderSettings
   isOn: (p: ProviderId) => boolean
+}
+
+export interface ModelSettingsDeps {
+  /** Asked on every use: an admin can change the settings at any time. */
+  access: () => Promise<ModelAccess>
   threads: ThreadSettingsStore
   channels: Pick<ConfigStore, 'getChannelDefaults'>
 }
 
-const allowedValues = ({ settings, isOn }: ModelSettingsDeps, field: 'model' | 'effort') =>
+const allowedValues = ({ settings, isOn }: ModelAccess, field: 'model' | 'effort') =>
   field === 'model' ? allowedModels(settings, isOn) : [...efforts]
 
 /** Show, set or clear the thread's model or effort and return the reply text. */
@@ -28,9 +34,10 @@ export async function applySettingsCommand(
   command: SettingsCommand,
 ): Promise<string> {
   const { threads } = deps
+  const access = await deps.access()
   const { field } = command
   if (command.action === 'set') {
-    const allowed = allowedValues(deps, field)
+    const allowed = allowedValues(access, field)
     if (!allowed.includes(command.value)) return presentSettingRefused(field, allowed)
     const { value } = command
     await threads.setThreadSettings(
@@ -41,7 +48,7 @@ export async function applySettingsCommand(
     await threads.setThreadSettings(thread, { [field]: undefined })
   }
   return describeSetting(
-    deps,
+    access,
     command,
     await threads.getThreadSettings(thread),
     (await deps.channels.getChannelDefaults(thread.channelId)) ?? {},
@@ -49,12 +56,12 @@ export async function applySettingsCommand(
 }
 
 function describeSetting(
-  deps: ModelSettingsDeps,
+  access: ModelAccess,
   { field, action }: SettingsCommand,
   saved: ThreadSettings,
   channel: Partial<ChannelDefaults>,
 ): string {
-  const { settings, isOn } = deps
+  const { settings, isOn } = access
   const shownModel = resolveField(saved.model, channel.model, settings.defaultModel)
   const shownEffort = resolveField(saved.effort, channel.effort, settings.defaultEffort)
   const modelId = shownModel.value
@@ -64,7 +71,7 @@ function describeSetting(
   return presentSetting({
     field,
     action,
-    allowed: allowedValues(deps, field),
+    allowed: allowedValues(access, field),
     value: field === 'model' ? modelId : effort,
     origin: (field === 'model' ? shownModel : shownEffort).origin,
     unavailable: field === 'model' && !usable,

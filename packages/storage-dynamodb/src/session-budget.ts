@@ -189,6 +189,13 @@ async function tariffOf(t: Table, model: string): Promise<Tariff | undefined> {
   return i && { inputMicroPerToken: i['in'] as number, outputMicroPerToken: i['out'] as number }
 }
 
+/** The write behind a cap change: a removed cap has no item. */
+export function providerCapOp(provider: string, capMicro: number | undefined): TxOp {
+  if (capMicro === undefined) return { del: { pk: P.providerCaps, sk: provider } }
+  assertMicro(capMicro, 'cap')
+  return { put: { pk: P.providerCaps, sk: provider, capMicro } }
+}
+
 const config = (t: Table) => ({
   setLimit: async (scope: LimitScope, limitMicro: number) => {
     assertMicro(limitMicro, 'limit')
@@ -196,9 +203,7 @@ const config = (t: Table) => ({
   },
   getLimits: () => limits(t),
   setProviderCap: async (provider: string, capMicro: number | undefined) => {
-    if (capMicro === undefined) return void (await t.delete(P.providerCaps, provider))
-    assertMicro(capMicro, 'cap')
-    await t.put({ pk: P.providerCaps, sk: provider, capMicro })
+    await t.transact([providerCapOp(provider, capMicro)])
   },
   getProviderCaps: () => caps(t),
   setTariff: async (model: string, tariff: Tariff) => {

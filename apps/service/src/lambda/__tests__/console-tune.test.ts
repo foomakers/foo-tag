@@ -7,6 +7,7 @@ import { recordingProgress } from '@learnn/slack/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { routeChat } from '../../chat.js'
 import { compose } from '../../compose.js'
+import { repositoriesReader } from '../../repositories.js'
 import { tuneScopes } from '../../tune-scope.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 import type { QueueEnvelope } from '../queue.js'
@@ -52,6 +53,7 @@ const defaults = { model: null, effort: null, connectors: null }
 async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) {
   const { ports } = openSqliteStorage()
   const { consoleIdentity, identityLinks, allowlist, threadSettings } = ports.collaboration
+  for (const connector of connectors) await ports.config.putConnector(connector)
   const clock = { now: START }
   const now = () => clock.now
   const sent: QueueEnvelope[] = []
@@ -71,7 +73,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     },
     store: consoleIdentity,
     allowlist,
-    channels: chat.channels,
+    repositories: repositoriesReader(chat, ports.config),
     google: { exchangeCode: () => Promise.reject(new Error('unused')) },
     now,
     logger: { info: log, warn: log, error: log, debug: log } as unknown as Logger,
@@ -80,7 +82,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     queue: { send: async envelope => void sent.push(envelope) },
     threads: threadSettings,
     channelDefaults: ports.config,
-    tuneScope: tuneScopes(chat),
+    tuneScope: tuneScopes(chat, ports.config),
     ...over,
   } as ConsoleDeps)
   const token =

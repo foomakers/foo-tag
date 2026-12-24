@@ -17,6 +17,16 @@ agent budget show
 
 The values are examples. Omitted limits have no cap. A refusal leaves the balance available for a smaller request. The day total starts over at midnight Europe/Rome; run and job totals persist.
 
+## Serverless stack
+
+`agent budget` writes to the store that `STORAGE` selects, SQLite by default. The serverless stack reads its DynamoDB table, so name that table and use AWS credentials that can read and write it. No service key is needed.
+
+```sh
+STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff gpt-example 3 15
+```
+
+`agent status` reads only SQLite: here, check the values with `agent budget show`.
+
 ## Monthly cap per provider
 
 A cap limits what one provider (`anthropic`, `openai` or `openrouter`) can spend in a calendar month, in whole micro-dollars. Without a cap nothing changes for that provider.

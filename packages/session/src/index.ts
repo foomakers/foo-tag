@@ -24,8 +24,21 @@ export {
   type ReplyResult,
 } from './coordinator.js'
 export { allowedModels, resolveModel, type ModelChoice } from './model-settings.js'
-export { applySettingsCommand, type ModelSettingsDeps } from './settings-command.js'
+export {
+  applySettingsCommand,
+  type ModelAccess,
+  type ModelSettingsDeps,
+} from './settings-command.js'
 export { OpenAiCompatibleClient } from './providers/openai-compatible.js'
+export { checkProviderKey } from './providers/key-check.js'
+export {
+  listProviders,
+  saveProvider,
+  type KeyVerdict,
+  type ProviderAdminDeps,
+  type ProviderSaveOutcome,
+  type ProviderView,
+} from './provider-admin.js'
 export { SandboxQueue } from './sandbox-queue.js'
 export {
   handleMention,

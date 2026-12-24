@@ -41,3 +41,4 @@ export {
   FakeResultPublisher,
   makeChannelMessage,
 } from './channel-fakes.js'
+export { InMemorySecrets } from './in-memory-secrets.js'

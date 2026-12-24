@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: bc6f0e50146d
+sourceRevision: 2641e34c35fa
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -45,7 +45,7 @@ Chaque champ est résolu séparément, à chaque réponse : le choix du fil (`mo
 
 | Champ sur la page | Modèle ou effort | Connectors |
 | --- | --- | --- |
-| `Default org` | La valeur de l’organisation dans `FOO_TAG_PROVIDERS` | Tous les Connectors activés pour le canal |
+| `Default org` | La valeur de l’organisation, depuis `FOO_TAG_PROVIDERS` ou **Provider AI** | Tous les Connectors activés pour le canal |
 | Une valeur | Cette valeur | **Personalizza** : seulement ceux cochés |
 | Rien de coché | – | Aucun |
 
@@ -57,10 +57,10 @@ Exemple : l’organisation utilise `claude-example` avec l’effort `medium`, et
 | Modèle `claude-other`, Connectors `linear` | Aucun | `claude-other`, `medium`, `linear` |
 | Modèle `claude-other`, aucun Connector coché | `effort high` | `claude-other`, `high`, aucun Connector |
 
-- Une valeur par défaut n’ajoute jamais de Connector. Un Connector retiré des `connectors` du canal n’est plus proposé, même s’il figure encore dans la valeur par défaut.
+- Une valeur par défaut n’ajoute jamais de Connector. Un Connector qui n’est plus activé pour le canal n’est pas proposé, même s’il figure encore dans la valeur par défaut.
 - Les Connectors ne fonctionnent que si un modèle Anthropic répond. Avec un modèle d’un autre fournisseur, la réponse arrive sans eux, quelle que soit la valeur par défaut.
 - Un modèle qui n’accepte pas l’effort répond sans.
-- Si le modèle par défaut quitte la liste autorisée, ou si son fournisseur perd sa clé, les réponses sont refusées avec les modèles autorisés : aucun remplacement silencieux. La page signale le canal jusqu’à ce qu’un admin choisisse un autre modèle. Un fil peut toujours choisir le sien.
+- Si le modèle par défaut quitte la liste autorisée, ou si son fournisseur est désactivé ou perd sa clé, les réponses sont refusées avec les modèles autorisés : aucun remplacement silencieux. La page signale le canal jusqu’à ce qu’un admin choisisse un autre modèle. Un fil peut toujours choisir le sien.
 - Un redémarrage ou un nouveau `FOO_TAG_CHANNELS` laisse telles quelles ces valeurs et la liste de dépôts enregistrée.
 
 ![Page « Canali » de la console, modifiée par un admin du canal : modèle gpt-example, effort « Default org », Connectors « Personalizza » sans rien de coché, donc aucun n’est utilisé ; deux dépôts autorisés, example-org/web par défaut](/images/console/channel-edit.png)
@@ -134,6 +134,24 @@ Voir [Écritures enregistrées](/docs/concepts/security#écritures-enregistrées
 
 Un refus (`rejected-grant`) signifie que cet outil n’a jamais été accordé au canal. Une révocation signifie que l’outil a refusé la clé : remplacez-la et redémarrez. Pour désactiver un Connector, retirez son id de `connectors` et redémarrez. Le gestionnaire de tickets ci-dessus est distinct. Voir [Proxy d’identifiants](/docs/concepts/security#proxy-didentifiants).
 
+### Connectors dans la console
+
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) gère les Connectors dans la page **Connectors** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
+
+1. Choisissez **Attiva** sur un Connector du catalogue, ou **+ Server MCP** pour un autre serveur HTTPS, puis collez la clé de service. Si le serveur refuse la clé ou ne répond pas, rien n’est enregistré.
+2. Cochez les outils et les canaux, puis choisissez **Salva**.
+3. Dès le tour suivant, les canaux choisis reçoivent exactement ces outils et les autres canaux aucun.
+
+![Panneau de la console pour le Connector synthétique crm : clé affichée par ses 4 derniers caractères, get_account marqué en lecture et activé, deux outils d’écriture désactivés, canal C1 choisi](/images/console/connector.png)
+
+- Les outils d’écriture restent désactivés tant que vous ne les cochez pas. Ceux d’un nouveau serveur sont tous désactivés au départ et comptent comme écriture (**scrittura**) tant que vous ne les marquez pas en lecture (**lettura**).
+- **chiave scaduta** signifie que le serveur a refusé la clé pendant un appel. Enregistrer une clé acceptée réactive le Connector.
+- Un Connector peut être désactivé, en conservant sa clé, ses outils et ses canaux. Il ne peut pas être supprimé.
+- Une [valeur par défaut du canal](#valeurs-par-défaut-du-canal) peut restreindre les Connectors d’un canal, jamais en ajouter.
+- Une fois enregistré dans la console, un Connector ne suit plus `FOO_TAG_CONNECTORS` ni les listes `connectors` des canaux.
+
+![Page Connectors de la console : crm et Linear actifs, avec leur nombre d’outils, et le reste du catalogue désactivé](/images/console/connectors.png)
+
 ## Modèle et budget
 
 | Clé | Requise | Signification |
@@ -168,6 +186,26 @@ Les membres changent le modèle et l’effort de chaque fil [avec des commandes]
 Tarifs et limites ne sont pas des clés d’environnement : définissez-les avec `agent budget`, voir [Budgets du modèle](/docs/operations/budgets). Chaque modèle listé a besoin de son propre tarif, sinon ses réponses sont bloquées. OpenRouter peut diriger un modèle vers des fournisseurs aux prix différents : définissez le plus élevé.
 
 ![Terminal avec des tarifs d’exemple pour trois modèles, un par fournisseur, une limite journalière et le tarif enregistré de gpt-example.](/images/providers/tariffs.png)
+
+### Fournisseurs dans la console
+
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) modifie les fournisseurs dans la page **Provider AI** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
+
+1. Choisissez **Modifica**, ou **+ Aggiungi provider** pour un fournisseur sans clé.
+2. Collez la clé, listez les modèles autorisés et fixez le plafond mensuel en dollars américains. Un plafond vide signifie aucun plafond.
+3. Choisissez **Salva**. La prochaine requête de chat utilise les nouveaux réglages.
+
+![Page Provider AI de la console : Anthropic avec la clé de l’environnement, OpenAI avec une clé affichée par ses 4 derniers caractères et un plafond de 150 USD, OpenCode Go en lecture seule](/images/console/providers.png)
+
+- La clé est vérifiée auprès du fournisseur, puis conservée comme secret. Seuls ses 4 derniers caractères sont affichés : elle peut être remplacée, jamais relue.
+- Si le fournisseur refuse la clé ou ne répond pas, rien n’est enregistré et la clé précédente reste utilisée.
+- Les workers utilisent une clé remplacée dans les 60 secondes. Révoquez ensuite l’ancienne chez le fournisseur.
+- Un fournisseur peut être désactivé, pas supprimé. Si le modèle par défaut devient inutilisable, le premier modèle utilisable le remplace et la page l’indique.
+- Un nouveau modèle a toujours besoin de son [tarif](/docs/operations/budgets#stack-serverless), écrit dans la table de la stack.
+- Les clés enregistrées ici servent aux réponses du chat. Les sandboxes continuent d’utiliser `ANTHROPIC_API_KEY`.
+- Après le premier enregistrement dans la console, `FOO_TAG_PROVIDERS` n’est plus appliqué.
+
+![Formulaire d’OpenAI après un remplacement refusé : le message du champ de la clé indique que la clé se terminant par 7f2a reste utilisée](/images/console/provider-refused.png)
 
 ## Telegram
 

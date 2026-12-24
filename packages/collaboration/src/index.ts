@@ -26,6 +26,7 @@ export {
   type Role,
   type RoleChange,
   type RoleChangeOutcome,
+  type RolesStores,
   type UserRoles,
 } from './roles.js'
 export {
