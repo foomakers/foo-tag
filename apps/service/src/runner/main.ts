@@ -38,6 +38,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     provider: jobControl.provider,
     publisher: chat.publisher,
     botName: config.channel.botName,
+    runs: ports.session,
     logger,
   }
   const drain = dynamoDrainMarkerFromEnv(env)

@@ -82,7 +82,10 @@ describe.skipIf(!testEndpoint())('dynamodb contract', () => {
     await connectors.state.list()
 
     expect(sent.length).toBeGreaterThanOrEqual(10)
-    expect([...new Set(sent.map(s => s.command))].sort()).toEqual(['GetItemCommand', 'QueryCommand'])
+    expect([...new Set(sent.map(s => s.command))].sort()).toEqual([
+      'GetItemCommand',
+      'QueryCommand',
+    ])
     const textOf = { INPUTS: 'text', OPS: 'input', RUN_CHECKPOINTS: 'body' }
     for (const [partition, attribute] of Object.entries(textOf)) {
       const read = sent.filter(s => s.input.includes(`"${partition}"`))

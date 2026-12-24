@@ -73,6 +73,7 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
       },
       provider: fake,
       publisher,
+      runs: ports.session,
       botName: config.channel.botName,
     }
   })

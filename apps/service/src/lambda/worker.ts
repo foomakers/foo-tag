@@ -211,7 +211,7 @@ export function createWorker(core: WorkerCore) {
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
 /** docker-pi channels hand runs to the on-demand runner, when the stack provides one (#141). */
-function runnerWiring() {
+function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
   const queueUrl = process.env['RUNNER_QUEUE_URL']
   const instanceId = process.env['RUNNER_INSTANCE_ID']
   if (!queueUrl || !instanceId) return {}
@@ -220,6 +220,8 @@ function runnerWiring() {
   const executor = handoffExecutor({
     queue: sqsRunQueue(queueUrl),
     starter: ec2Starter(instanceId, undefined, undefined, dynamoDrainMarkerFromEnv(process.env)),
+    runs,
+    logger,
   })
   return {
     handoff: handoffRuntime(isDockerPi, executor),
@@ -249,7 +251,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const queueUrl = process.env['QUEUE_URL']
   if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
-  const { handoff, runner } = runnerWiring()
+  const { handoff, runner } = runnerWiring(ports.session, logger)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const telegram = telegramChat(config, ports, logger)
   const routed = routeChat({ slack: chat, ...(telegram && { telegram }) })

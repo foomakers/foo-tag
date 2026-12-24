@@ -26,6 +26,14 @@ export {
   type ConsoleConfig,
   type LinkConfig,
 } from './console-config.js'
+export {
+  channelPlatform,
+  dashboardSchema,
+  type Dashboard,
+  type DashboardAlert,
+  type DashboardThread,
+} from './dashboard.js'
+export { clientProbes, slackAuthTest, type ClientProbe } from './probes.js'
 export { UNAVAILABLE, type Readable } from './read.js'
 export { createLogger, REDACT_PATHS, type Logger } from './logging.js'
 export {

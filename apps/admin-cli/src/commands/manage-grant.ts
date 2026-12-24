@@ -1,7 +1,7 @@
-import { slackUserIdSchema } from '@learnn/shared'
+import { slackAuthTest, slackUserIdSchema } from '@learnn/shared'
 import { z } from 'zod'
 import type { CommandResult } from '../check.js'
-import { slackAuthTest, type Deps, type Fetch } from '../probes.js'
+import type { Deps, Fetch } from '../probes.js'
 import { operatorPorts } from '../ports.js'
 import { openExistingDb, type Db } from '@learnn/storage-sqlite'
 
