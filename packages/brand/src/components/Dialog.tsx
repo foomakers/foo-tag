@@ -1,3 +1,5 @@
+'use client'
+
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Button } from './Button'
 import { Callout } from './Callout'

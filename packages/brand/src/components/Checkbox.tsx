@@ -1,3 +1,5 @@
+'use client'
+
 import { useFieldNotes } from './fieldNotes'
 
 export interface CheckboxProps {
