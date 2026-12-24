@@ -244,7 +244,7 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('limits the API to the identity and role partitions of the table (#155, #156)', () => {
+  it('limits the API to the identity, role and channel default partitions of the table (#155, #156, #158)', () => {
     const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
       policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
     const reach = statements
@@ -270,6 +270,7 @@ describe('web console (ADR-015)', () => {
         ['ORG_ROLES', 'ALLOWLIST'],
       ],
       ['dynamodb:Query', ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST']],
+      [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],
     ])
   })
 

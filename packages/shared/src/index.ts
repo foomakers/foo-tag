@@ -38,8 +38,10 @@ export {
   type SandboxConfig,
 } from './sandbox-config.js'
 export {
+  allowedModels,
   efforts,
   legacyProviderSettings,
+  providerAccess,
   providerSettingsItemSchema,
   threadSettingsPatchSchema,
   providerIds,
@@ -226,7 +228,9 @@ export {
   seedFromConfig,
   workspaceIdentitySchema,
   channelBindingItemSchema,
+  channelDefaultsSchema,
   type ConfigStore,
   type WorkspaceIdentity,
   type ChannelBindingItem,
+  type ChannelDefaults,
 } from './storage/config.js'

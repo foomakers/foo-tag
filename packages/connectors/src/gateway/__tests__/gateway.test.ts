@@ -55,6 +55,30 @@ describe('ConnectorGateway tools', () => {
   })
 })
 
+describe('ConnectorGateway channel default (#158)', () => {
+  it('narrows the enabled Connectors, never widens them', async () => {
+    const { gateway, bind, setDefault } = await setup()
+    await bind('C1', ['linear', 'other'])
+    await setDefault(['other', 'not-enabled'])
+    expect(await gateway.enabledFor('C1')).toEqual(['other'])
+    expect((await gateway.toolsFor('C1')).map(t => t.name)).toEqual(['other__get', 'other__list'])
+    expect((await gateway.call(caller, 'linear__get', {})).ok).toBe(false)
+    await bind('C1', ['linear'])
+    expect(await gateway.enabledFor('C1')).toEqual([])
+  })
+
+  it('an empty list offers none and refuses calls; no list offers every enabled one', async () => {
+    const { gateway, server, audit, setDefault } = await setup()
+    await setDefault([])
+    expect(await gateway.toolsFor('C1')).toEqual([])
+    await gateway.call(caller, 'linear__get', {})
+    expect(await audit.list()).toEqual([record('rejected-grant')])
+    expect(server.calls).toEqual([])
+    await setDefault()
+    expect(await gateway.enabledFor('C1')).toEqual(['linear'])
+  })
+})
+
 describe('ConnectorGateway grant check', () => {
   it.each([
     ['a write tool', 'linear__create', 'linear', 'create'],

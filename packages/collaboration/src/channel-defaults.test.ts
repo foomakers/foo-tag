@@ -1,0 +1,159 @@
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { describe, expect, it } from 'vitest'
+import {
+  listChannelDefaults,
+  saveChannelDefaults,
+  type ChannelDefaultsDeps,
+} from './channel-defaults.js'
+
+const ada = { id: 'g-1', email: 'ada@example.com', name: 'Ada' }
+const bob = { id: 'g-2', email: 'bob@example.com', name: 'Bob' }
+const eve = { id: 'g-3', email: 'eve@example.com', name: 'Eve' }
+const efforts = ['low', 'medium', 'high']
+const models = ['claude-a', 'gpt-b']
+const allowed = { models, efforts, connectors: ['linear', 'crm'] }
+const defaults = { model: 'gpt-b', effort: 'low' as const, connectors: ['crm'] }
+const full = { channelId: 'C1', ...defaults }
+
+/** Ada is org admin; Bob is admin of C1 on Slack; Eve is a member. */
+async function setup(over: Partial<ChannelDefaultsDeps> = {}) {
+  const { collaboration: roles, config } = openSqliteStorage().ports
+  for (const user of [ada, bob, eve]) await roles.consoleIdentity.recordUser(user)
+  await roles.orgRoles.seedOrgAdmins([ada.email])
+  await roles.orgRoles.claimSeed(ada)
+  await roles.identityLinks.link({
+    user: { teamId: 'T1', userId: 'U2' },
+    generation: 0,
+    account: bob,
+  })
+  await roles.allowlist.add('C1', 'U2', 'admin')
+  const logs: unknown[][] = []
+  const deps: ChannelDefaultsDeps = {
+    roles,
+    defaults: config,
+    channels: [{ channelId: 'C1', connectors: ['linear', 'crm'] }, { channelId: '-1001' }],
+    models,
+    logger: { info: (...entry: unknown[]) => void logs.push(entry) },
+    ...over,
+  }
+  const save = (who: { id: string }, change: unknown) => saveChannelDefaults(deps, who.id, change)
+  const list = (who: { id: string }) => listChannelDefaults(deps, who.id)
+  return { deps, roles, config, logs, save, list }
+}
+
+describe('save channel defaults', () => {
+  it.each([
+    ['an org admin, in any channel', ada, '-1001'],
+    ['the admin of the channel', bob, 'C1'],
+  ])('is allowed to %s', async (_, who, channelId) => {
+    const { config, save } = await setup()
+    expect(await save(who, { channelId, model: 'gpt-b' })).toEqual({ status: 'saved' })
+    expect(await config.listChannelDefaults()).toEqual([{ channelId, model: 'gpt-b' }])
+  })
+
+  it.each([
+    ['a member', eve, 'C1'],
+    ['the admin of another channel', bob, '-1001'],
+  ])('is refused to %s, whatever the values', async (_, who, channelId) => {
+    const { config, logs, save } = await setup()
+    for (const model of ['gpt-b', 'gone'])
+      expect(await save(who, { channelId, model })).toEqual({ status: 'admin-required' })
+    expect(await config.listChannelDefaults()).toEqual([])
+    expect(logs).toEqual([])
+  })
+
+  it('reads the role at every save: a lost grant refuses the next one', async () => {
+    const { roles, config, save } = await setup()
+    await save(bob, full)
+    await roles.allowlist.remove('C1', 'U2', 'admin')
+    expect(await save(bob, { channelId: 'C1' })).toEqual({ status: 'admin-required' })
+    expect(await config.getChannelDefaults('C1')).toEqual(full)
+  })
+
+  it.each([
+    ['a model that is not allowed', { model: 'gone' }],
+    ['an unknown effort', { effort: 'max' }],
+    ['a Connector not enabled for the channel', { connectors: ['crm', 'stripe'] }],
+    ['an unknown field', { token: 'x' }],
+  ])('refuses %s with the allowed values, changing nothing', async (_, values) => {
+    const { config, logs, save } = await setup()
+    await config.putChannelDefaults(full)
+    expect(await save(ada, { channelId: 'C1', ...values })).toEqual({
+      status: 'not-allowed',
+      allowed,
+    })
+    expect(await config.getChannelDefaults('C1')).toEqual(full)
+    expect(logs).toEqual([])
+  })
+
+  it.each([{ channelId: 'C9' }, { model: 'gpt-b' }, null, undefined, 'C1'])(
+    'refuses %j: no such channel',
+    async change => {
+      const { config, save } = await setup()
+      expect(await save(ada, change)).toEqual({ status: 'unknown' })
+      expect(await config.listChannelDefaults()).toEqual([])
+    },
+  )
+
+  it('clears an absent field and keeps an empty Connector list; the last save wins', async () => {
+    const { config, save } = await setup()
+    await save(ada, full)
+    await save(bob, { channelId: 'C1', connectors: [] })
+    expect(await config.getChannelDefaults('C1')).toEqual({ channelId: 'C1', connectors: [] })
+  })
+
+  it('logs one line per change: actor, channel and changed fields, never values', async () => {
+    const { logs, save } = await setup()
+    await save(ada, full)
+    await save(bob, { ...full, effort: 'high', connectors: undefined })
+    await save(bob, { ...full, effort: 'high', connectors: undefined })
+    expect(logs.map(([entry]) => entry)).toEqual([
+      { actor: ada.id, channel: 'C1', fields: ['model', 'effort', 'connectors'] },
+      { actor: bob.id, channel: 'C1', fields: ['effort', 'connectors'] },
+    ])
+    expect(JSON.stringify(logs)).not.toMatch(/gpt-b|high|crm/)
+  })
+
+  it('a failing store changes and logs nothing', async () => {
+    const { deps, config, logs } = await setup()
+    const failing = {
+      ...config,
+      putChannelDefaults: () => Promise.reject(new Error('store down')),
+    }
+    await expect(saveChannelDefaults({ ...deps, defaults: failing }, ada.id, full)).rejects.toThrow(
+      'down',
+    )
+    expect(await config.getChannelDefaults('C1')).toBeUndefined()
+    expect(logs).toEqual([])
+  })
+})
+
+describe('list channel defaults', () => {
+  it.each([
+    ['an org admin', ada, [true, true]],
+    ['a channel admin', bob, [true, false]],
+    ['a member', eve, [false, false]],
+  ])('shows every channel to %s, editable where they are admin', async (_, who, editable) => {
+    const { config, list } = await setup()
+    await config.putChannelDefaults(full)
+    expect(await list(who)).toEqual([
+      { channelId: 'C1', defaults, allowed, editable: editable[0], staleModel: false },
+      {
+        channelId: '-1001',
+        defaults: {},
+        allowed: { ...allowed, connectors: [] },
+        editable: editable[1],
+        staleModel: false,
+      },
+    ])
+  })
+
+  it('flags a default model no longer allowed and drops a Connector no longer enabled', async () => {
+    const { config, list } = await setup()
+    await config.putChannelDefaults({ channelId: 'C1', model: 'gone', connectors: ['old', 'crm'] })
+    expect((await list(eve))[0]).toMatchObject({
+      defaults: { model: 'gone', connectors: ['crm'] },
+      staleModel: true,
+    })
+  })
+})

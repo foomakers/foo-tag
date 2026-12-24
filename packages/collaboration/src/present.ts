@@ -5,9 +5,16 @@ export function presentAnswer(text: string): string {
   return text.trim()
 }
 
-/** Refusal for a thread model that is no longer allowed; ids only. */
-export function presentModelRefused(requested: string, allowed: readonly string[]): string {
-  return `Model \`${requested}\` is not available. Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one or \`model default\` to reset.`
+/** Refusal for a model that is no longer allowed; ids only. A thread reset cannot clear a channel default. */
+export function presentModelRefused(
+  requested: string,
+  allowed: readonly string[],
+  origin: SettingView['origin'],
+): string {
+  const list = `Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one`
+  return origin === 'channel'
+    ? `The channel default model \`${requested}\` is not available. ${list} for this thread, or ask a channel admin to change it.`
+    : `Model \`${requested}\` is not available. ${list} or \`model default\` to reset.`
 }
 
 export function presentUnauthorized(): string {
@@ -372,7 +379,7 @@ export interface SettingView {
   readonly action: 'show' | 'set' | 'clear'
   /** The value in effect; absent for an effort left to the provider default. */
   readonly value?: string | undefined
-  readonly origin: 'thread' | 'default'
+  readonly origin: 'thread' | 'channel' | 'default'
   readonly allowed: readonly string[]
   /** The model in effect is no longer allowed. */
   readonly unavailable?: boolean
@@ -391,7 +398,10 @@ export function presentSettingRefused(field: 'model' | 'effort', allowed: readon
 export function presentSetting(view: SettingView): string {
   const { field, action, value, origin, allowed } = view
   if (view.unavailable) {
-    return `The thread ${field} is no longer available. Allowed: ${allowedList(allowed)}. Use \`${field} <value>\` to pick one or \`${field} default\` to reset.`
+    const pick = `Use \`${field} <value>\` to pick one`
+    return origin === 'channel'
+      ? `The channel default ${field} is no longer available. Allowed: ${allowedList(allowed)}. ${pick} for this thread, or ask a channel admin to change it.`
+      : `The thread ${field} is no longer available. Allowed: ${allowedList(allowed)}. ${pick} or \`${field} default\` to reset.`
   }
   const prefix = { show: '', set: 'Saved. ', clear: 'Cleared. ' }[action]
   const current = value === undefined ? 'provider default' : `\`${value}\` (${origin})`

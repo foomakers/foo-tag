@@ -61,3 +61,24 @@ export type Effort = NonNullable<ProviderSettings['defaultEffort']>
 export function legacyProviderSettings(anthropicModel: string): ProviderSettings {
   return { models: [{ id: anthropicModel, provider: 'anthropic' }], defaultModel: anthropicModel }
 }
+
+/** Ids of the listed models whose provider is on, in settings order. */
+export function allowedModels(
+  settings: ProviderSettings,
+  isOn: (p: ProviderId) => boolean,
+): string[] {
+  return settings.models.filter(m => isOn(m.provider)).map(m => m.id)
+}
+
+/** The configured models and which providers are on: Anthropic always, the others with a key. */
+export function providerAccess(config: {
+  anthropic: { model: string }
+  providers?: ProviderSettings | undefined
+  openai?: unknown
+  openrouter?: unknown
+}): { settings: ProviderSettings; isOn: (p: ProviderId) => boolean } {
+  return {
+    settings: config.providers ?? legacyProviderSettings(config.anthropic.model),
+    isOn: p => p === 'anthropic' || config[p] !== undefined,
+  }
+}

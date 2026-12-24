@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { ChannelsPage } from './ChannelsPage'
 import { LinkPage } from './LinkPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
@@ -36,6 +37,7 @@ export function App({ path, fetch, navigate }: AppProps) {
   const props = { path, fetch, navigate }
   const pages: Record<string, ReactNode> = {
     '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
+    '/canali': <ChannelsPage {...props} />,
     '/utenti': <UsersPage {...props} />,
   }
   return (

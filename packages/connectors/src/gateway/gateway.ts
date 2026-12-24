@@ -69,7 +69,7 @@ const operations = (def: ConnectorDefinition) =>
   operationList(target(def).readTools, def.allowTools, writeToolsOf(def), def.enabledWrites)
 
 export interface ConnectorGatewayOptions {
-  config: Pick<ConfigStore, 'getBinding' | 'getConnector'>
+  config: Pick<ConfigStore, 'getBinding' | 'getConnector' | 'getChannelDefaults'>
   state: ConnectorStateStore
   audit: ConnectorAuditLog
   ledger: WriteLedger
@@ -259,11 +259,13 @@ export class ConnectorGateway {
     }
   }
 
+  /** Enabled Connectors, narrowed by the channel default, never widened. */
   private async definitions(channelId: string): Promise<ConnectorDefinition[]> {
-    const binding = await this.options.config.getBinding(channelId)
-    const found = await Promise.all(
-      (binding?.connectors ?? []).map(id => this.options.config.getConnector(id)),
-    )
+    const { config } = this.options
+    const binding = await config.getBinding(channelId)
+    const { connectors: narrowed } = (await config.getChannelDefaults(channelId)) ?? {}
+    const ids = (binding?.connectors ?? []).filter(id => !narrowed || narrowed.includes(id))
+    const found = await Promise.all(ids.map(id => config.getConnector(id)))
     return found.filter((d): d is ConnectorDefinition => d !== undefined)
   }
 

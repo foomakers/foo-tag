@@ -37,6 +37,14 @@ describe('Connectors in the composed service', () => {
     expect(await s.audit.list()).toEqual([])
   })
 
+  it('offers only the default Connectors of the channel (#158)', async () => {
+    const s = await setup()
+    await s.config.putChannelDefaults({ channelId: 'C_CHAT', connectors: [] })
+    expect(await s.ask('C_CHAT')).toContain('No tools.')
+    await s.config.putChannelDefaults({ channelId: 'C_CHAT' })
+    expect(await s.ask('C_CHAT', undefined, 'Ev2')).toContain('Found: Acme renews in May')
+  })
+
   it('starts unchanged when no Connector is configured', async () => {
     const s = await setup({ enabled: null })
     expect(await s.ask()).toContain('No tools.')

@@ -53,6 +53,11 @@ const CONSOLE_ACCESS = [
     actions: ['dynamodb:Query'],
     partitions: ['CONSOLE_USERS', 'IDLINK_ACCOUNTS', 'ALLOWLIST'],
   },
+  {
+    // Channel defaults: apart from the CONFIG partition, which holds bindings and provider settings.
+    actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'],
+    partitions: ['CHANNEL_DEFAULTS'],
+  },
 ]
 const WORKER_TABLE_ACTIONS = [
   ...INGRESS_TABLE_ACTIONS,

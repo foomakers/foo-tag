@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 95eec0dbba85
+sourceRevision: 609f4a193686
 ---
 
 ## D’abord la mention, puis le fil
@@ -49,19 +49,20 @@ Tapez-les dans le fil (ou après une mention) :
 
 ### Modèle et effort
 
-Toute personne de l’allowlist du canal peut choisir le modèle et l’effort des prochaines réponses du chat dans un fil. Les autres fils gardent les leurs. Les modèles autorisés viennent de la [configuration](/docs/operations/configuration#modèle-et-budget) ; l’effort vaut `low`, `medium` ou `high`.
+Toute personne de l’allowlist du canal peut choisir le modèle et l’effort des prochaines réponses du chat dans un fil. Les autres fils gardent les leurs. Un fil sans choix propre utilise la [valeur par défaut du canal](/docs/operations/configuration#valeurs-par-défaut-du-canal), puis celle de l’organisation. Les modèles autorisés viennent de la [configuration](/docs/operations/configuration#modèle-et-budget) ; l’effort vaut `low`, `medium` ou `high`.
 
 | Commande | Effet |
 | --- | --- |
-| `model` / `effort` | Affiche la valeur actuelle et celles autorisées |
+| `model` / `effort` | Affiche la valeur actuelle, son origine (`thread`, `channel` ou `default`) et celles autorisées |
 | `model <id>` / `effort <niveau>` | La définit pour ce fil |
-| `model default` / `effort default` | Efface le choix du fil et revient à la valeur par défaut |
+| `model default` / `effort default` | Efface le choix du fil et revient à la valeur par défaut du canal ou, si le canal n’en a pas, à celle de l’organisation |
 
 ![Simulation d’un fil Slack : model liste les valeurs autorisées, model gpt-example est enregistré, un modèle inconnu ne l’est pas et model default efface le choix.](/images/providers/model-commands.png)
 
 - Une valeur hors liste n’est pas enregistrée et la réponse liste celles autorisées.
 - Certains modèles n’acceptent pas d’effort. Le choix est conservé, la réponse indique qu’il n’est pas envoyé, et il s’applique de nouveau quand le fil passe à un modèle qui l’accepte.
 - Si le modèle du fil est retiré de la configuration, le bot refuse la question suivante et liste les modèles autorisés. Aucun autre modèle ne répond à sa place. Choisissez-en un ou envoyez `model default`.
+- Si le modèle par défaut du canal n’est plus autorisé, les fils sans choix propre sont refusés de la même façon. Dans ce cas, `model default` ne sert à rien : choisissez un modèle pour le fil ou demandez à un admin du canal de changer la valeur par défaut.
 
 Ces commandes ne changent que les réponses du chat. Les [jobs en sandbox](https://github.com/foomakers/foo-tag/issues/163) gardent le modèle défini par l’opérateur et les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
 

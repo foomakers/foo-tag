@@ -1,5 +1,6 @@
 import {
   channelBindingItemSchema,
+  channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
   workspaceIdentitySchema,
@@ -31,6 +32,13 @@ const read = (db: Db, kind: string, id: string): unknown => {
   return r && JSON.parse(r.json)
 }
 
+const list = (db: Db, kind: string): unknown[] =>
+  (
+    db.prepare(`SELECT json FROM config_items WHERE kind = ? ORDER BY id`).all(kind) as {
+      json: string
+    }[]
+  ).map(r => JSON.parse(r.json))
+
 export const configStore = (db: Db): ConfigStore => ({
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
@@ -48,12 +56,7 @@ export const configStore = (db: Db): ConfigStore => ({
     const doc = read(db, 'binding', channelId)
     return doc === undefined ? undefined : channelBindingItemSchema.parse(doc)
   },
-  listBindings: async () =>
-    (
-      db.prepare(`SELECT json FROM config_items WHERE kind = 'binding' ORDER BY id`).all() as {
-        json: string
-      }[]
-    ).map(r => channelBindingItemSchema.parse(JSON.parse(r.json))),
+  listBindings: async () => list(db, 'binding').map(d => channelBindingItemSchema.parse(d)),
   putProviderSettings: async settings => {
     upsert(db, 'providers', 'default', providerSettingsItemSchema.parse(settings))
   },
@@ -69,10 +72,15 @@ export const configStore = (db: Db): ConfigStore => ({
     const doc = read(db, 'connector', id)
     return doc === undefined ? undefined : connectorDefinitionSchema.parse(doc)
   },
-  listConnectors: async () =>
-    (
-      db.prepare(`SELECT json FROM config_items WHERE kind = 'connector' ORDER BY id`).all() as {
-        json: string
-      }[]
-    ).map(r => connectorDefinitionSchema.parse(JSON.parse(r.json))),
+  listConnectors: async () => list(db, 'connector').map(d => connectorDefinitionSchema.parse(d)),
+  putChannelDefaults: async defaults => {
+    const doc = channelDefaultsSchema.parse(defaults)
+    upsert(db, 'channel-defaults', doc.channelId, doc)
+  },
+  getChannelDefaults: async channelId => {
+    const doc = read(db, 'channel-defaults', channelId)
+    return doc === undefined ? undefined : channelDefaultsSchema.parse(doc)
+  },
+  listChannelDefaults: async () =>
+    list(db, 'channel-defaults').map(d => channelDefaultsSchema.parse(d)),
 })
