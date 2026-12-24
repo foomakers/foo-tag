@@ -348,13 +348,14 @@ function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettings
   return {
     access: currentProviders(ports.config, config),
     threads: ports.collaboration.threadSettings,
+    channels: ports.config,
   }
 }
 
 function coordinatorFor(
   ports: StoragePorts,
   { logger, key }: { logger: Logger; key: (s: ProviderSettings, p: ProviderId) => Promise<string> },
-  { access, threads }: ModelSettingsDeps,
+  { access, threads, channels }: ModelSettingsDeps,
 ) {
   const store = ports.session
   const budget = createBudget({ store, logger })
@@ -362,14 +363,14 @@ function coordinatorFor(
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
     const run = { runId, jobId }
-    const thread = { teamId: event.teamId, channelId: event.channelId, threadTs }
     const resolve = async () => {
-      const [{ settings, isOn }, own] = await Promise.all([
+      const [{ settings, isOn }, thread, channel] = await Promise.all([
         access(),
-        threads.getThreadSettings(thread),
+        threads.getThreadSettings({ teamId: event.teamId, channelId: event.channelId, threadTs }),
+        channels.getChannelDefaults(event.channelId),
       ])
       const org = resolveModel(settings, {}, isOn)
-      return { settings, chosen: resolveModel(settings, own, isOn), org }
+      return { settings, chosen: resolveModel(settings, thread, isOn, channel), org }
     }
     const clientFor = async (settings: ProviderSettings, choice: ModelChoice) => {
       if (!choice.ok) throw new Error(`model ${choice.requested} is not available`)

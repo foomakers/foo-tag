@@ -12,6 +12,7 @@ import {
   openTestDb,
   SqliteInputStore,
   SqlitePendingInputs,
+  sqlitePorts,
 } from '@learnn/storage-sqlite'
 import type { Budget } from '../budget/index.js'
 import { BudgetRefusal, RealAnthropicClient } from '../coordinator.js'
@@ -82,7 +83,11 @@ function pipeline(client: RealAnthropicClient | OpenAiCompatibleClient) {
     runs: new ThreadRuns(new SqlitePendingInputs(db)),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),
     answerModel: async () => ({ ok: true, client }),
-    modelSettings: { access: async () => ({ settings, isOn: () => true }), threads },
+    modelSettings: {
+      access: async () => ({ settings, isOn: () => true }),
+      threads,
+      channels: sqlitePorts(db).config,
+    },
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger,

@@ -17,8 +17,8 @@ const forbidden = [403, { error: 'org_admin_required' }]
 
 /** Ada is org admin; Bob is linked on Slack and channel admin of C2; Eve is a member with no link. */
 async function setup(over: Partial<ConsoleDeps> = {}) {
-  const { consoleIdentity, identityLinks, orgRoles, allowlist } =
-    openSqliteStorage().ports.collaboration
+  const { collaboration, config } = openSqliteStorage().ports
+  const { consoleIdentity, identityLinks, orgRoles, allowlist } = collaboration
   for (const user of [ada, bob, eve]) await consoleIdentity.recordUser(user)
   await orgRoles.seedOrgAdmins([ada.email])
   await orgRoles.claimSeed(ada)
@@ -36,6 +36,8 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     orgRoles,
     allowlist,
     channels: ['C1', 'C2', '-1001'],
+    channelDefaults: config,
+    offered: async () => ({ models: [], channels: [] }),
     google: { exchangeCode: () => Promise.reject(new Error('unused')) },
     now: () => NOW,
     logger: { info() {}, warn() {}, error() {}, debug() {} } as unknown as Logger,

@@ -23,7 +23,7 @@ export function Checkbox(props: CheckboxProps) {
           type='checkbox'
           checked={checked}
           disabled={disabled}
-          onChange={e => onChange(e.target.checked)}
+          onChange={e => !disabled && onChange(e.target.checked)}
           {...aria}
           className={`h-4 w-4 rounded accent-tag-primary ${focus}`}
         />

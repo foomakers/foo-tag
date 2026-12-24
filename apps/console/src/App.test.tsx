@@ -43,12 +43,13 @@ describe('shell', () => {
       '/',
       '/provider-ai',
       '/connectors',
+      '/canali',
       '/utenti',
     ])
   })
 
   it('says so when a page does not exist', async () => {
-    open('/canali', { 'GET /api/session': ada })
+    open('/nessuna', { 'GET /api/session': ada })
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Pagina non trovata' }),
     ).toBeDefined()

@@ -1,5 +1,6 @@
 import {
   channelBindingItemSchema,
+  channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
   workspaceIdentitySchema,
@@ -24,7 +25,15 @@ const seed = (t: Table, sk: string, doc: object, field: string) =>
     '#field': field,
   })
 
-type ChatConfig = 'putWorkspace' | 'getWorkspace' | 'putBinding' | 'getBinding' | 'listBindings'
+type ChatConfig =
+  | 'putWorkspace'
+  | 'getWorkspace'
+  | 'putBinding'
+  | 'getBinding'
+  | 'listBindings'
+  | 'putChannelDefaults'
+  | 'getChannelDefaults'
+  | 'listChannelDefaults'
 
 const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
   putWorkspace: async identity => {
@@ -45,6 +54,16 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
   },
   listBindings: async () =>
     (await t.query(P.config, CH)).map(i => channelBindingItemSchema.parse(i['doc'])),
+  putChannelDefaults: async defaults => {
+    const doc = channelDefaultsSchema.parse(defaults)
+    await t.put({ pk: P.channelDefaults, sk: doc.channelId, doc })
+  },
+  getChannelDefaults: async channelId => {
+    const item = await t.get(P.channelDefaults, channelId)
+    return item && channelDefaultsSchema.parse(item['doc'])
+  },
+  listChannelDefaults: async () =>
+    (await t.query(P.channelDefaults)).map(i => channelDefaultsSchema.parse(i['doc'])),
 })
 
 const assistantConfig = (t: Table): Omit<ConfigStore, ChatConfig> => ({

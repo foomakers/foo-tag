@@ -20,6 +20,7 @@ import {
   type ConsoleConfig,
   type ConsoleIdentityStore,
   type ConsoleUser,
+  type ConfigStore,
   type IdentityLinkStore,
   type LinkConfig,
   type Logger,
@@ -27,6 +28,7 @@ import {
   type SecretStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
+import { channelsAnswer, offeredNow, saveChannelAnswer, type Offered } from './console-channels.js'
 import {
   isSettingsRoute,
   settingsAnswer,
@@ -64,6 +66,12 @@ export interface ConsoleDeps {
   allowlist: AllowlistStore
   /** Ids of the configured channels. */
   channels: string[]
+  channelDefaults: Pick<
+    ConfigStore,
+    'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
+  >
+  /** Asked on every use: the console changes models and Connectors at any time. */
+  offered: () => Promise<Offered>
   google: GooglePort
   /** Epoch ms. */
   now: () => number
@@ -85,6 +93,8 @@ const PREVIEW = 'POST /api/link/preview'
 const CONFIRM = 'POST /api/link/confirm'
 const USERS = 'GET /api/users'
 const ROLES = 'POST /api/roles'
+const CHANNELS = 'GET /api/channels'
+const CHANNEL_SAVE = 'PUT /api/channels'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -229,14 +239,42 @@ async function signedIn(
     }
   }
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
-  const { orgRoles, allowlist, links: identityLinks, channels } = deps
-  const roles = { stores: { orgRoles, allowlist, identityLinks }, channels }
+  return adminRoutes(deps, req, user)
+}
+
+async function adminRoutes(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const name = routeOf(req)
+  const { orgRoles, allowlist, links: identityLinks } = deps
+  const stores = { orgRoles, allowlist, identityLinks }
   if (isSettingsRoute(name)) {
     const request = { route: name, body: jsonBody(req) }
-    return json(...(await settingsAnswer(roles.stores, deps.settings, user, request)))
+    return json(...(await settingsAnswer(stores, deps.settings, user, request)))
   }
-  if (name === USERS) return json(...(await usersAnswer(roles, user)))
-  if (name === ROLES) return json(...(await rolesAnswer(roles, user, jsonBody(req))))
+  if (name === CHANNELS || name === CHANNEL_SAVE) {
+    const defaults = {
+      roles: stores,
+      defaults: deps.channelDefaults,
+      ...(await deps.offered()),
+      logger: deps.logger,
+    }
+    return json(
+      ...(name === CHANNELS
+        ? await channelsAnswer(defaults, user)
+        : await saveChannelAnswer(defaults, user, jsonBody(req))),
+    )
+  }
+  if (name === USERS || name === ROLES) {
+    const roles = { stores, channels: deps.channels }
+    return json(
+      ...(name === USERS
+        ? await usersAnswer(roles, user)
+        : await rolesAnswer(roles, user, jsonBody(req))),
+    )
+  }
   return json(404, { error: 'not found' })
 }
 
@@ -248,7 +286,7 @@ async function route(deps: ConsoleDeps, req: ConsoleRequest): Promise<ConsoleRes
   const token = readCookie(req, SESSION_COOKIE)
   const user = await resolveSession(deps.store, token, deps.now())
   if (!token || !user) return json(401, { error: 'unauthorized' })
-  if (req.requestContext.http.method === 'POST' && req.headers['origin'] !== deps.config.url)
+  if (req.requestContext.http.method !== 'GET' && req.headers['origin'] !== deps.config.url)
     return json(403, { error: 'forbidden' })
   return signedIn(deps, req, token, user)
 }
@@ -296,6 +334,8 @@ export function createConsoleHandler(
       orgRoles,
       allowlist,
       channels: chat.channels.map(c => c.channelId),
+      channelDefaults: ports.config,
+      offered: offeredNow(ports.config, chat),
       google: googleOverFetch(config),
       now: Date.now,
       logger,

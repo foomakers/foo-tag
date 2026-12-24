@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { legacyProviderSettings, providerSettingsItemSchema } from '../provider-settings.js'
+import {
+  allowedModels,
+  legacyProviderSettings,
+  providerSettingsItemSchema,
+  type ProviderSettings,
+} from '../provider-settings.js'
 
 const valid = {
   models: [
@@ -46,5 +51,13 @@ describe('legacyProviderSettings', () => {
       defaultModel: 'claude-x',
     })
     expect(providerSettingsItemSchema.safeParse(legacy).success).toBe(true)
+  })
+})
+
+describe('allowedModels', () => {
+  it('lists the models whose provider is on', () => {
+    const settings = valid as ProviderSettings
+    expect(allowedModels(settings, () => true)).toEqual(['claude-x', 'gpt-x'])
+    expect(allowedModels(settings, p => p === 'anthropic')).toEqual(['claude-x'])
   })
 })

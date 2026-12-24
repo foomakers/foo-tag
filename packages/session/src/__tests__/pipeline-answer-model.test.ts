@@ -25,7 +25,12 @@ const prompt = 'What is photosynthesis?'
 const answerable = { verdict: 'answerable', confidence: 'high' }
 const mixed = { verdict: 'mixed', confidence: 'high', deferred: 'run the tests' }
 const needsSandbox = { verdict: 'needs-sandbox', confidence: 'high' }
-const refusal = { ok: false as const, requested: 'gpt-gone', allowed: ['claude-a', 'gpt-b'] }
+const refusal = {
+  ok: false as const,
+  requested: 'gpt-gone',
+  origin: 'thread' as const,
+  allowed: ['claude-a', 'gpt-b'],
+}
 const decision = JSON.stringify({ decision: 'reply', text: 'Passive answer' })
 
 function setup({

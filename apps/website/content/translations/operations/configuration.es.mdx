@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 3982fd61cdcc
+sourceRevision: e079f846f1d8
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -36,6 +36,38 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 ```
 
 Los miembros autorizados reciben respuestas en el hilo sin sandbox. Para el backlog, configura un repositorio autorizado y sigue las reglas de su gestor de incidencias. Elimina la entrada para desactivar el canal. Las variables heredadas para un solo canal siguen requiriendo `FOO_TAG_REPO`.
+
+### Valores predeterminados del canal
+
+En el stack serverless, la página **Canali** de la consola define el modelo, el effort y los Connectors predeterminados de cada canal configurado. Los cambia un administrador de ese canal o un administrador de la organización; el rol se comprueba de nuevo en cada guardado. Cualquier otra persona con sesión iniciada lee los mismos valores y no puede guardar.
+
+Cada campo se resuelve por separado, en cada respuesta: la elección del hilo (`model`, `effort`), luego el valor del canal y luego el de la organización. No se copia nada al empezar un hilo, así que un cambio llega a los hilos abiertos desde su próxima respuesta.
+
+| Campo en la página | Modelo o effort | Connectors |
+| --- | --- | --- |
+| `Default org` | El valor de la organización, de `FOO_TAG_PROVIDERS` o **Provider AI** | Todos los Connectors habilitados para el canal |
+| Un valor | Ese valor | **Personalizza**: solo los marcados |
+| Nada marcado | – | Ninguno |
+
+Ejemplo: la organización usa `claude-example` con effort `medium` y el canal habilita `linear` y `github`.
+
+| Valor del canal | Elección del hilo | La respuesta usa |
+| --- | --- | --- |
+| Ninguno | Ninguna | `claude-example`, `medium`, `linear` y `github` |
+| Modelo `claude-other`, Connectors `linear` | Ninguna | `claude-other`, `medium`, `linear` |
+| Modelo `claude-other`, ningún Connector marcado | `effort high` | `claude-other`, `high`, ningún Connector |
+
+- Un valor predeterminado nunca añade un Connector. Uno que ya no está habilitado para el canal no se ofrece, aunque siga en el valor predeterminado.
+- Los Connectors funcionan solo cuando responde un modelo de Anthropic. Con un modelo de otro proveedor la respuesta llega sin ellos, diga lo que diga el valor predeterminado.
+- Un modelo que no acepta effort responde sin él.
+- Si el modelo predeterminado sale de la lista permitida, o su proveedor está apagado o pierde la clave, las respuestas se rechazan con los modelos permitidos: no hay sustitución silenciosa. La página señala el canal hasta que un administrador elija otro modelo. Un hilo puede elegir el suyo igualmente.
+- Un reinicio o un nuevo `FOO_TAG_CHANNELS` deja los valores como están.
+
+![Página “Canali” de la consola, editada por un administrador del canal: modelo gpt-example, effort “Default org”, Connectors “Personalizza” sin nada marcado, así que no se usa ninguno](/images/console/channel-edit.png)
+
+![El mismo canal abierto por un miembro: “Sola lettura” (solo lectura), los controles están desactivados y no hay botón para guardar](/images/console/channel-read.png)
+
+Al volver a una versión sin esta página desaparece el nivel del canal: los hilos conservan sus elecciones y se aplican los valores de la organización.
 
 ## Slack
 
@@ -115,6 +147,7 @@ En la pila serverless, un [administrador de la organización](/docs/getting-star
 - Las herramientas de escritura están desactivadas hasta que las marcas. Las de un servidor nuevo empiezan todas desactivadas y cuentan como escritura (**scrittura**) hasta que las marcas como lectura (**lettura**).
 - **chiave scaduta** significa que el servidor rechazó la clave durante una llamada. Guardar una clave aceptada reactiva el Connector.
 - Un Connector se puede apagar, y conserva su clave, herramientas y canales. No se puede eliminar.
+- Un [valor predeterminado del canal](#valores-predeterminados-del-canal) puede reducir los Connectors de un canal, nunca añadir uno.
 - Una vez guardado en la consola, un Connector ya no sigue `FOO_TAG_CONNECTORS` ni las listas `connectors` de los canales.
 
 ![Página Connectors de la consola: crm y Linear activos, con su número de herramientas, y el resto del catálogo apagado](/images/console/connectors.png)

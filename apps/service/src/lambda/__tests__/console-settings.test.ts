@@ -231,6 +231,36 @@ describe('Connectors', () => {
   })
 })
 
+describe('Canali offers what the two pages saved (#158)', () => {
+  it('lists the allowed models and the Connectors of each channel, with no restart', async () => {
+    const { as } = await setup()
+    const api = await as(ada)
+    const offered = async () => {
+      const [, { channels }] = await api('GET', '/api/channels')
+      return channels.map((c: { allowed: { models: string[]; connectors: string[] } }) => [
+        c.allowed.models,
+        c.allowed.connectors,
+      ])
+    }
+    expect(await offered()).toEqual([
+      [['claude-x'], ['env']],
+      [['claude-x'], []],
+    ])
+    await api('POST', PROVIDERS, openai)
+    await api('POST', CONNECTORS, crm)
+    expect(await offered()).toEqual([
+      [['claude-x', 'gpt-x'], ['env']],
+      [['claude-x', 'gpt-x'], ['crm']],
+    ])
+    await api('POST', PROVIDERS, { ...openai, key: undefined, on: false })
+    await api('POST', CONNECTORS, { ...crm, url: undefined, key: undefined, on: false })
+    expect(await offered()).toEqual([
+      [['claude-x'], ['env']],
+      [['claude-x'], []],
+    ])
+  })
+})
+
 describe('failures', () => {
   it('answers 503 and keeps the previous key when the secrets service fails', async () => {
     const { as, secrets, ports } = await setup()

@@ -72,8 +72,18 @@ const cacheKey = (def: ConnectorDefinition) =>
 const operations = (def: ConnectorDefinition) =>
   operationList(target(def).readTools, def.allowTools, writeToolsOf(def), def.enabledWrites)
 
+/** The Connectors a channel can use: the channels saved in the console, else those of its binding. */
+export const enabledConnectors = (
+  all: readonly ConnectorDefinition[],
+  { channelId, connectors }: { channelId: string; connectors?: readonly string[] | undefined },
+): ConnectorDefinition[] =>
+  all.filter(
+    d =>
+      d.on !== false && (d.channels ? d.channels.includes(channelId) : connectors?.includes(d.id)),
+  )
+
 export interface ConnectorGatewayOptions {
-  config: Pick<ConfigStore, 'getBinding' | 'getConnector' | 'listConnectors'>
+  config: Pick<ConfigStore, 'getBinding' | 'getConnector' | 'listConnectors' | 'getChannelDefaults'>
   state: ConnectorStateStore
   audit: ConnectorAuditLog
   ledger: WriteLedger
@@ -276,16 +286,16 @@ export class ConnectorGateway {
     await this.options.state.markUnavailable(stateKey(id), 'revoked')
   }
 
+  /** Enabled Connectors, narrowed by the channel default, never widened. */
   private async definitions(channelId: string): Promise<ConnectorDefinition[]> {
     const { config } = this.options
-    const [binding, all] = await Promise.all([
+    const [binding, all, defaults] = await Promise.all([
       config.getBinding(channelId),
       config.listConnectors(),
+      config.getChannelDefaults(channelId),
     ])
-    return all.filter(
-      d =>
-        d.on !== false &&
-        (d.channels ? d.channels.includes(channelId) : binding?.connectors?.includes(d.id)),
+    return enabledConnectors(all, { channelId, connectors: binding?.connectors }).filter(
+      d => defaults?.connectors?.includes(d.id) ?? true,
     )
   }
 

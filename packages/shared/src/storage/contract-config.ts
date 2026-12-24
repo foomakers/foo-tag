@@ -41,6 +41,7 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeProviderSettings(factory)
   describeProviderSeed(factory)
   describeConnectorConfig(factory)
+  describeChannelDefaults(factory)
   describeConnectorWrites(factory)
   describeConsoleSaves(factory)
   describeConsoleSavesFailing(factory)
@@ -227,6 +228,57 @@ function describeConnectorConfig(factory: StorageFactory): void {
       await seedFromConfig(config, app)
       expect(await config.listConnectors()).toStrictEqual([custom, connector])
       expect((await config.getBinding('C9'))?.connectors).toEqual(['crm'])
+    })
+  })
+}
+
+function describeChannelDefaults(factory: StorageFactory): void {
+  const full = { channelId: 'C1', model: 'claude-x', effort: 'high' as const, connectors: ['crm'] }
+
+  describe('config port channel defaults (#158)', () => {
+    it('are absent until put, then read back equal and list by channel id', async () => {
+      const config = await fresh(factory)
+      expect(await config.getChannelDefaults('C1')).toBeUndefined()
+      expect(await config.listChannelDefaults()).toEqual([])
+      const other = { channelId: '-1001', effort: 'low' as const }
+      await config.putChannelDefaults(full)
+      await config.putChannelDefaults(other)
+      expect(await config.getChannelDefaults('C1')).toStrictEqual(full)
+      expect(await config.listChannelDefaults()).toStrictEqual([other, full])
+      expect(await config.listBindings()).toEqual([])
+    })
+
+    it('a put replaces the whole item: an absent field is cleared, an empty list is kept', async () => {
+      const config = await fresh(factory)
+      await config.putChannelDefaults(full)
+      await config.putChannelDefaults({ channelId: 'C1', connectors: [] })
+      expect(await config.getChannelDefaults('C1')).toStrictEqual({
+        channelId: 'C1',
+        connectors: [],
+      })
+      await config.putChannelDefaults({ channelId: 'C1' })
+      expect(await config.getChannelDefaults('C1')).toStrictEqual({ channelId: 'C1' })
+    })
+
+    it('are untouched by the config seed', async () => {
+      const config = await fresh(factory)
+      await config.putChannelDefaults(full)
+      await seedFromConfig(config, {
+        channels: [{ ...binding, connectors: ['linear'] }],
+        providers: settings,
+        connectors: [connector],
+      } as never)
+      expect(await config.listChannelDefaults()).toStrictEqual([full])
+    })
+
+    it.each([
+      ['an unknown field', { token: 'xoxb-secret' }],
+      ['an unknown effort', { effort: 'max' }],
+      ['an empty model', { model: '' }],
+    ])('reject %s, writing nothing', async (_, extra) => {
+      const config = await fresh(factory)
+      await expect(config.putChannelDefaults({ ...full, ...extra } as never)).rejects.toThrow()
+      expect(await config.getChannelDefaults('C1')).toBeUndefined()
     })
   })
 }

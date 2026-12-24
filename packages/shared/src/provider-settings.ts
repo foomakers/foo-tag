@@ -112,3 +112,11 @@ export function providerIsOn(
   const access = settings.access?.[id]
   return (access?.on ?? true) && (access?.keyRef !== undefined || hasEnvironmentKey(id))
 }
+
+/** Ids of the listed models whose provider is on, in settings order. */
+export function allowedModels(
+  settings: ProviderSettings,
+  isOn: (p: ProviderId) => boolean,
+): string[] {
+  return settings.models.filter(m => isOn(m.provider)).map(m => m.id)
+}

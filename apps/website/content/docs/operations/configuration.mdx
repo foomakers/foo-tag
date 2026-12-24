@@ -36,6 +36,38 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 
 An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Remove the entry to disable the channel. The legacy single-channel environment variables still require `FOO_TAG_REPO`.
 
+### Channel defaults
+
+On the serverless stack, the console page **Canali** sets the default model, effort and Connectors of each configured channel. An admin of that channel or an org admin changes them, the role is checked again at every save. Everyone else signed in reads the same values and cannot save.
+
+Each field is resolved on its own, at every answer: the thread choice (`model`, `effort`), then the channel default, then the org default. Nothing is copied when a thread starts, so a change reaches open threads from their next answer.
+
+| Field on the page | Model or effort | Connectors |
+| --- | --- | --- |
+| `Default org` | The org default, from `FOO_TAG_PROVIDERS` or **Provider AI** | Every Connector enabled for the channel |
+| A value | That value | **Personalizza**: the ticked ones only |
+| Nothing ticked | – | None |
+
+Example: the org default is `claude-example` with effort `medium`, and the channel enables `linear` and `github`.
+
+| Channel default | Thread choice | Answer uses |
+| --- | --- | --- |
+| None | None | `claude-example`, `medium`, `linear` and `github` |
+| Model `claude-other`, Connectors `linear` | None | `claude-other`, `medium`, `linear` |
+| Model `claude-other`, no Connector ticked | `effort high` | `claude-other`, `high`, no Connector |
+
+- A default never adds a Connector. One no longer enabled for the channel is not offered, even if it is still in the default.
+- Connectors work only when an Anthropic model answers. With a model of another provider the answer comes without them, whatever the default says.
+- A model that takes no effort answers without it.
+- If the default model leaves the allowed list, or its provider is switched off or loses its key, answers are refused with the allowed models: there is no silent fallback. The page flags the channel until an admin picks another model. A thread can still choose its own.
+- A restart or a new `FOO_TAG_CHANNELS` leaves the defaults as they are.
+
+![Console page “Canali”, edited by a channel admin: model gpt-example, effort “Default org”, Connectors “Personalizza” with nothing ticked, so none is used](/images/console/channel-edit.png)
+
+![The same channel opened by a member: “Sola lettura” (read-only), the controls are disabled and there is no save button](/images/console/channel-read.png)
+
+Rolling back to a version without this page removes the channel level: threads keep their own choices and the org defaults apply.
+
 ## Slack
 
 Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN` is used only by Socket Mode on a host.
@@ -114,6 +146,7 @@ On the serverless stack, an [org admin](/docs/getting-started/setup#organization
 - Write tools are off until you tick them. The tools of a new server all start off and count as writes (**scrittura**) until you mark them read (**lettura**).
 - **chiave scaduta** means the server refused the key during a call. Saving a key it accepts reactivates the Connector.
 - A Connector can be switched off, which keeps its key, tools and channels. It cannot be deleted.
+- A [channel default](#channel-defaults) can narrow the Connectors of a channel, never add one.
 - Once saved in the console, a Connector no longer follows `FOO_TAG_CONNECTORS` or the `connectors` lists of the channels.
 
 ![Console page Connectors: crm and Linear on, with their tool counts, and the rest of the catalog off](/images/console/connectors.png)

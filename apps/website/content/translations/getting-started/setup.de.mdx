@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: 5e051f6bd573
+sourceRevision: fcd95d52b839
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -142,7 +142,7 @@ Im angebundenen Kanal, als Admin:
 
 ## 11. Webkonsole und Google-Anmeldung (nur Serverless-Stack)
 
-Die Webkonsole gehört zum [Serverless-Stack](/docs/operations/infrastructure); im Host-Modus gibt es sie nicht. Mitglieder des Unternehmens melden sich mit Google an. Sie bietet die Anmeldung, Benutzer und Rollen sowie ein leeres Dashboard. Echtes AWS und eine echte Google-Anmeldung sind **nicht verifiziert**.
+Die Webkonsole gehört zum [Serverless-Stack](/docs/operations/infrastructure); im Host-Modus gibt es sie nicht. Mitglieder des Unternehmens melden sich mit Google an. Sie bietet die Anmeldung, [Kanalstandards](/docs/operations/configuration#kanalstandards), Benutzer und Rollen sowie ein leeres Dashboard. Echtes AWS und eine echte Google-Anmeldung sind **nicht verifiziert**.
 
 1. Stelle `FooTag-serverless` bereit und lies die Ausgabe `ConsoleUrl`.
 2. Setze in Google Cloud den OAuth-Zustimmungsbildschirm auf **Intern** und erstelle eine OAuth-Client-ID vom Typ **Webanwendung**.
@@ -158,7 +158,7 @@ Nur verifizierte Konten der Unternehmensdomain kommen hinein. Jedes andere Konto
 
 Nach der Anmeldung zeigt die Konsole die Navigation, den Namen der Person, den Themenwechsel und **Esci** (abmelden):
 
-![Grundgerüst der Konsole mit den Einträgen Dashboard, Provider AI, Connectors und Utenti e ruoli in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
+![Grundgerüst der Konsole mit den Einträgen Dashboard, Provider AI, Connectors, Canali und Utenti e ruoli in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
 
 **Esci** beendet die Sitzung auf diesem Gerät, nicht die Google-Sitzung. Andernfalls dauert eine Sitzung 8 Stunden. Ohne gültige Sitzung öffnet eine Seite die Anmeldung und kehrt danach zum angeforderten Link zurück, während die API mit 401 antwortet. Schlägt eine Anmeldung fehl, ist ein neuer Versuch unbedenklich. Das Entfernen der Konsole aus dem Stack berührt den Chat nicht.
 

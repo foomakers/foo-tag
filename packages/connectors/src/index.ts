@@ -95,6 +95,7 @@ export {
   type GatewayEnableResult,
   type GatewayResult,
   type GatewayTool,
+  enabledConnectors,
 } from './gateway/gateway.js'
 export {
   HttpMcpClient,

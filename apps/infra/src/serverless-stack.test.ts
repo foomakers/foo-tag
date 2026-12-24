@@ -269,7 +269,7 @@ describe('web console (ADR-015)', () => {
     expect(api?.Properties.Timeout).toBe(25)
   })
 
-  it('limits the API to the identity and role partitions of the table (#155, #156)', () => {
+  it('limits the API to the identity, role, settings and channel default partitions of the table (#155, #156, #157, #158)', () => {
     const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
       policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
     const reach = statements
@@ -300,6 +300,7 @@ describe('web console (ADR-015)', () => {
         ['CONFIG', 'BUDGET_PROVIDER_CAPS', 'CONN_STATE'],
       ],
       ['dynamodb:DeleteItem', ['BUDGET_PROVIDER_CAPS']],
+      [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],
     ])
   })
 

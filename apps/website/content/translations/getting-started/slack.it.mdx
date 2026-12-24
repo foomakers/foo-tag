@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 95eec0dbba85
+sourceRevision: 609f4a193686
 ---
 
 ## Menzione, poi thread
@@ -49,19 +49,20 @@ Scrivili nel thread (o dopo una menzione):
 
 ### Modello ed effort
 
-Chiunque sia nella allowlist del canale può scegliere il modello e l'effort delle prossime risposte in chat di un thread. Gli altri thread mantengono i propri. I modelli ammessi vengono dalla [configurazione](/docs/operations/configuration#modello-e-budget); l'effort è `low`, `medium` o `high`.
+Chiunque sia nella allowlist del canale può scegliere il modello e l'effort delle prossime risposte in chat di un thread. Gli altri thread mantengono i propri. Un thread senza una scelta propria usa il [default del canale](/docs/operations/configuration#default-del-canale), poi quello dell'organizzazione. I modelli ammessi vengono dalla [configurazione](/docs/operations/configuration#modello-e-budget); l'effort è `low`, `medium` o `high`.
 
 | Comando | Effetto |
 | --- | --- |
-| `model` / `effort` | Mostra il valore attuale e quelli ammessi |
+| `model` / `effort` | Mostra il valore attuale, la sua origine (`thread`, `channel` o `default`) e quelli ammessi |
 | `model <id>` / `effort <livello>` | Lo imposta per questo thread |
-| `model default` / `effort default` | Annulla la scelta del thread e torna al valore predefinito |
+| `model default` / `effort default` | Annulla la scelta del thread e torna al default del canale o, se il canale non ne ha, a quello dell'organizzazione |
 
 ![Replay sintetico di un thread Slack: model elenca i valori ammessi, model gpt-example viene salvato, un modello sconosciuto non viene salvato e model default annulla la scelta.](/images/providers/model-commands.png)
 
 - Un valore fuori elenco non viene salvato e la risposta elenca quelli ammessi.
 - Alcuni modelli non accettano l'effort. La scelta resta, la risposta dice che non viene inviata e torna valida quando il thread passa a un modello che la accetta.
 - Se il modello del thread viene rimosso dalla configurazione, il bot rifiuta la domanda successiva ed elenca i modelli ammessi. Nessun altro modello risponde al suo posto. Scegline uno o invia `model default`.
+- Se il modello predefinito del canale non è più ammesso, i thread senza una scelta propria vengono rifiutati allo stesso modo. In quel caso `model default` non serve: scegli un modello per il thread o chiedi a un admin del canale di cambiare il default.
 
 Questi comandi cambiano solo le risposte in chat. I [job in sandbox](https://github.com/foomakers/foo-tag/issues/163) mantengono il modello impostato dall'operatore e gli [abbonamenti](https://github.com/foomakers/foo-tag/issues/170) non fanno parte di questa scelta.
 

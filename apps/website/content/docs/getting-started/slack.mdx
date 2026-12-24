@@ -48,19 +48,20 @@ Type them in the thread (or after a mention):
 
 ### Model and effort
 
-Anyone on the channel allowlist can choose the model and the effort for the next chat answers in a thread. Other threads keep theirs. The allowed models come from the [configuration](/docs/operations/configuration#model-and-budget), and effort is `low`, `medium` or `high`.
+Anyone on the channel allowlist can choose the model and the effort for the next chat answers in a thread. Other threads keep theirs. A thread without its own choice uses the [channel default](/docs/operations/configuration#channel-defaults), then the org default. The allowed models come from the [configuration](/docs/operations/configuration#model-and-budget), and effort is `low`, `medium` or `high`.
 
-| Command                            | Effect                                         |
-| ---------------------------------- | ---------------------------------------------- |
-| `model` / `effort`                 | Show the current value and the allowed ones    |
-| `model <id>` / `effort <level>`    | Set it for this thread                         |
-| `model default` / `effort default` | Clear the thread's choice, back to the default |
+| Command                            | Effect                                                                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `model` / `effort`                 | Show the current value, its origin (`thread`, `channel` or `default`) and the allowed ones         |
+| `model <id>` / `effort <level>`    | Set it for this thread                                                                             |
+| `model default` / `effort default` | Clear the thread's choice, back to the channel default, or the org default if the channel has none |
 
 ![Synthetic Slack thread replay: model lists the allowed values, model gpt-example is saved, an unknown model is not saved, and model default clears the choice.](/images/providers/model-commands.png)
 
 - A value outside the list is not saved, and the reply lists the allowed ones.
 - Some models take no effort. The choice is kept, the reply says it is not sent, and it applies again when the thread moves to a model that takes it.
 - If the thread's model is removed from the configuration, the bot refuses the next question and lists the allowed models. No other model answers in its place. Pick one, or send `model default`.
+- If the channel default is no longer allowed, threads without their own choice are refused in the same way. `model default` does not help there: pick a model for the thread, or ask a channel admin to change the default.
 
 These commands change chat answers only. [Sandbox jobs](https://github.com/foomakers/foo-tag/issues/163) keep the model set by the operator, and [subscriptions](https://github.com/foomakers/foo-tag/issues/170) are not part of this choice.
 

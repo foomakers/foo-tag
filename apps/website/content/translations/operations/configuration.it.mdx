@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 3982fd61cdcc
+sourceRevision: e079f846f1d8
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -36,6 +36,38 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 ```
 
 I membri autorizzati ricevono risposte nel thread senza sandbox. Per il backlog, configura un repository autorizzato e segui le regole del suo tracker. Rimuovi la voce per disabilitare il canale. Le variabili legacy per un singolo canale richiedono ancora `FOO_TAG_REPO`.
+
+### Default del canale
+
+Nello stack serverless, la pagina **Canali** della console imposta modello, effort e Connectors predefiniti di ogni canale configurato. Li cambia un admin di quel canale o un admin org; il ruolo è ricontrollato a ogni salvataggio. Chiunque altro abbia fatto l’accesso legge gli stessi valori e non può salvare.
+
+Ogni campo si risolve da solo, a ogni risposta: la scelta del thread (`model`, `effort`), poi il default del canale, poi il default org. Nulla viene copiato all’avvio di un thread, quindi una modifica vale anche nei thread aperti dalla risposta successiva.
+
+| Campo nella pagina | Modello o effort | Connectors |
+| --- | --- | --- |
+| `Default org` | Il default org, da `FOO_TAG_PROVIDERS` o **Provider AI** | Tutti i Connectors abilitati per il canale |
+| Un valore | Quel valore | **Personalizza**: solo quelli spuntati |
+| Nessuna spunta | – | Nessuno |
+
+Esempio: il default org è `claude-example` con effort `medium` e il canale abilita `linear` e `github`.
+
+| Default del canale | Scelta del thread | La risposta usa |
+| --- | --- | --- |
+| Nessuno | Nessuna | `claude-example`, `medium`, `linear` e `github` |
+| Modello `claude-other`, Connectors `linear` | Nessuna | `claude-other`, `medium`, `linear` |
+| Modello `claude-other`, nessun Connector spuntato | `effort high` | `claude-other`, `high`, nessun Connector |
+
+- Un default non aggiunge mai un Connector. Uno non più abilitato per il canale non viene offerto, anche se è ancora nel default.
+- I Connectors funzionano solo quando risponde un modello Anthropic. Con un modello di un altro provider la risposta arriva senza, qualunque sia il default.
+- Un modello che non accetta l’effort risponde senza.
+- Se il modello predefinito esce dalla lista ammessa, o il suo provider è spento o perde la chiave, le risposte sono rifiutate con l’elenco dei modelli ammessi: nessun ripiego silenzioso. La pagina segnala il canale finché un admin non sceglie un altro modello. Un thread può comunque scegliere il proprio.
+- Un riavvio o un nuovo `FOO_TAG_CHANNELS` lascia i default come sono.
+
+![Pagina “Canali” della console, modificata da un admin del canale: modello gpt-example, effort “Default org”, Connectors “Personalizza” senza spunte, quindi nessuno in uso](/images/console/channel-edit.png)
+
+![Lo stesso canale aperto da un membro: “Sola lettura”, i controlli sono disabilitati e manca il pulsante per salvare](/images/console/channel-read.png)
+
+Tornando a una versione senza questa pagina il livello del canale sparisce: i thread tengono le proprie scelte e valgono i default org.
 
 ## Slack
 
@@ -115,6 +147,7 @@ Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-
 - I tool di scrittura sono spenti finché non li spunti. I tool di un nuovo server partono tutti spenti e contano come **scrittura** finché non li segni come **lettura**.
 - **chiave scaduta** significa che il server ha rifiutato la chiave durante una chiamata. Salvare una chiave accettata riattiva il Connector.
 - Un Connector si può spegnere, conservando chiave, tool e canali. Non si può eliminare.
+- Un [default del canale](#default-del-canale) può restringere i Connectors di un canale, mai aggiungerne.
 - Una volta salvato nella console, un Connector non segue più `FOO_TAG_CONNECTORS` né gli elenchi `connectors` dei canali.
 
 ![Pagina Connectors della console: crm e Linear attivi, con il numero di tool, e il resto del catalogo spento](/images/console/connectors.png)

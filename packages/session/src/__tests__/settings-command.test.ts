@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { ProviderSettings, ThreadSettings } from '@learnn/shared'
-import { collaborationStore, openTestDb } from '@learnn/storage-sqlite'
+import type { ChannelDefaults, ProviderSettings, ThreadSettings } from '@learnn/shared'
+import { collaborationStore, openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { applySettingsCommand } from '../settings-command.js'
 
 const settings: ProviderSettings = {
@@ -17,15 +17,21 @@ const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
 const allowedModels = ['claude-a', 'claude-plain', 'gpt-b']
 const efforts = ['low', 'medium', 'high']
 
-async function setup(saved: ThreadSettings = {}, org = settings) {
+async function setup(
+  saved: ThreadSettings = {},
+  org = settings,
+  defaults: Omit<ChannelDefaults, 'channelId'> = {},
+) {
   const db = openTestDb()
   onTestFinished(() => {
     db.close()
   })
   const { threadSettings: threads } = collaborationStore(db)
   await threads.setThreadSettings(thread, saved)
+  const channels = sqlitePorts(db).config
+  await channels.putChannelDefaults({ channelId: thread.channelId, ...defaults })
   const access = { settings: org, isOn: (p: string) => p !== 'openrouter' }
-  const deps = { access: async () => access, threads }
+  const deps = { access: async () => access, threads, channels }
   const apply = (command: Parameters<typeof applySettingsCommand>[2]) =>
     applySettingsCommand(deps, thread, command)
   return { apply, stored: () => threads.getThreadSettings(thread) }
@@ -116,6 +122,32 @@ describe('clear', () => {
     const { apply, stored } = await setup(saved, org)
     expect(await apply(clear(field))).toMatch(now)
     expect(await stored()).toEqual(left)
+  })
+})
+
+describe('channel defaults (#158)', () => {
+  const defaults = { model: 'gpt-b', effort: 'low' as const }
+
+  it('are shown with their origin; a thread value wins', async () => {
+    const inherited = await setup({}, withEffort, defaults)
+    expect(await inherited.apply(show('model'))).toContain('`gpt-b` (channel)')
+    expect(await inherited.apply(show('effort'))).toContain('`low` (channel)')
+    const overridden = await setup({ model: 'claude-a' }, withEffort, defaults)
+    expect(await overridden.apply(show('model'))).toContain('`claude-a` (thread)')
+    expect(await overridden.apply(show('effort'))).toContain('`low` (channel)')
+  })
+
+  it('are what a cleared thread value falls back to', async () => {
+    const { apply } = await setup({ model: 'claude-a' }, settings, defaults)
+    expect(await apply(clear('model'))).toContain('`gpt-b` (channel)')
+  })
+
+  it('no longer allowed: says so, naming the channel and the allowed models', async () => {
+    const { apply } = await setup({}, settings, { model: 'gpt-gone' })
+    const reply = await apply(show('model'))
+    expect(reply).toMatch(/channel.*no longer available/i)
+    expect(reply).not.toContain('`model default`')
+    for (const id of allowedModels) expect(reply).toContain(id)
   })
 })
 

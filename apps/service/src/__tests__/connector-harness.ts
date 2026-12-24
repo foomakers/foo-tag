@@ -128,7 +128,9 @@ export async function setup({
   }
   const { audit, state } = ports.connectors
   const { integrity } = ports
-  return { ask, server, modelRequests, logs, audit, state, publisher, integrity, ...views }
+  const { config: configStore } = ports
+  const io = { modelRequests, logs, publisher }
+  return { ask, server, audit, state, integrity, config: configStore, ...io, ...views }
 }
 
 export const outcomes = async ({ audit }: Pick<Awaited<ReturnType<typeof setup>>, 'audit'>) =>

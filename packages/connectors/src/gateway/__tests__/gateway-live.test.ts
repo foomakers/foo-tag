@@ -63,6 +63,15 @@ describe('settings saved in the console', () => {
     expect(await offered('C2')).toEqual([])
   })
 
+  it('a channel default narrows them, never widens them (#158)', async () => {
+    const { config, offered } = await setup()
+    await config.putChannelDefaults({ channelId: 'C1', connectors: [] })
+    await config.putChannelDefaults({ channelId: 'C2', connectors: ['linear'] })
+    expect([await offered('C1'), await offered('C2')]).toEqual([[], []])
+    await config.putChannelDefaults({ channelId: 'C1', connectors: ['linear'] })
+    expect(await offered('C1')).toEqual(['linear__ListIssues'])
+  })
+
   it('asks the server again when an enabled write changes its endpoint', async () => {
     const { config, server, offered } = await setup()
     server.options.tools = [{ name: 'ListIssues' }]

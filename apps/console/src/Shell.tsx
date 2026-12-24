@@ -18,6 +18,7 @@ const NAV = [
   { href: '/', label: 'Dashboard' },
   { href: '/provider-ai', label: 'Provider AI' },
   { href: '/connectors', label: 'Connectors' },
+  { href: '/canali', label: 'Canali' },
   { href: '/utenti', label: 'Utenti e ruoli' },
 ]
 

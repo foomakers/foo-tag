@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { ChannelsPage } from './ChannelsPage'
 import { LinkPage } from './LinkPage'
 import { ConnectorsPage } from './pages/connectors/ConnectorsPage'
 import { ProvidersPage } from './pages/providers/ProvidersPage'
@@ -40,6 +41,7 @@ export function App({ path, fetch, navigate }: AppProps) {
     '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
     '/provider-ai': <ProvidersPage {...props} />,
     '/connectors': <ConnectorsPage {...props} />,
+    '/canali': <ChannelsPage {...props} />,
     '/utenti': <UsersPage {...props} />,
   }
   return (

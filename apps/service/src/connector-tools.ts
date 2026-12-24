@@ -1,13 +1,12 @@
-import { ConnectorGateway, gatewayWriteConnectors, type GatewayResult } from '@learnn/connectors'
+import {
+  ConnectorGateway,
+  gatewayWriteConnectors,
+  type ConnectorGatewayOptions,
+  type GatewayResult,
+} from '@learnn/connectors'
 import type { UncertainOperationView } from '@learnn/collaboration'
 import type { ConnectorTools } from '@learnn/session'
-import type {
-  AppConfig,
-  ConfigStore,
-  ConnectorDefinition,
-  Logger,
-  StoragePorts,
-} from '@learnn/shared'
+import type { AppConfig, ConnectorDefinition, Logger, StoragePorts } from '@learnn/shared'
 
 export type ConnectorKey = (ref: string) => string | undefined | Promise<string | undefined>
 
@@ -49,10 +48,11 @@ export function connectorToolsFor(
   logger: Logger,
 ): ConnectorToolsWiring {
   const definitions = () => ports.config.listConnectors()
-  const store: Pick<ConfigStore, 'getBinding' | 'getConnector' | 'listConnectors'> = {
+  const store: ConnectorGatewayOptions['config'] = {
     getBinding: async id => channels.find(c => c.channelId === id),
     getConnector: id => ports.config.getConnector(id),
     listConnectors: definitions,
+    getChannelDefaults: id => ports.config.getChannelDefaults(id),
   }
   const gateway = new ConnectorGateway({
     config: store,

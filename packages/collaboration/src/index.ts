@@ -12,6 +12,14 @@ export {
   type UserRoles,
 } from './roles.js'
 export {
+  listChannelDefaults,
+  saveChannelDefaults,
+  type AllowedValues,
+  type ChannelDefaultsDeps,
+  type ChannelDefaultsRow,
+  type SaveChannelDefaultsOutcome,
+} from './channel-defaults.js'
+export {
   isAllowedAnswerer,
   type AllowlistEntry,
   type AllowlistGrant,

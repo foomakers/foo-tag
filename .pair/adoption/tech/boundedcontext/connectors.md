@@ -50,7 +50,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Connector | One external tool reached as an MCP server: definition, key reference, read list |
 | Tracker connector | Direct client for a repository's issue tracker (Linear, GitHub); not an MCP Connector |
 | Operation list | Connector read list ∩ admin-allowed tools; everything else is rejected. Tracker connectors list their reads and writes |
-| Enabled | A channel names the Connector id in its binding, or the console saved the channel in the definition, which then replaces the bindings |
+| Enabled | A channel names the Connector id in its binding, or the console saved the channel in the definition, which then replaces the bindings. A channel default ([collaboration](./collaboration.md)) narrows them, never widens |
 | Catalog Connector | One of the presets: its tools and their types are ours |
 | Custom server | Any other MCP server over HTTPS: its tools count as writes, off, until the admin marks them read |
 | Revoked | The server answered HTTP 401; calls stop until a key is accepted, at a service start or when the admin saves a new one |
