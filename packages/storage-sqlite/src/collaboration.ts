@@ -1176,7 +1176,6 @@ export function collaborationReads(db: Db): CollaborationReads {
   }
 }
 
-/** The collaboration ports over one database, with their tables applied. */
 export const CONSOLE_IDENTITY_MIGRATION = `CREATE TABLE IF NOT EXISTS console_users (
    id TEXT PRIMARY KEY NOT NULL,
    email TEXT NOT NULL,
@@ -1226,6 +1225,7 @@ export class SqliteConsoleIdentity implements ConsoleIdentityStore {
   }
 }
 
+/** The collaboration ports over one database, with their tables applied. */
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
   runPublishLedgerMigration(db)

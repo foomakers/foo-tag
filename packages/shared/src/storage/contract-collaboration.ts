@@ -410,7 +410,6 @@ function ledgerTests(factory: StorageFactory): void {
   })
 }
 
-/** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 function consoleIdentityTests(factory: StorageFactory): void {
   const ada = { id: 'g-1', email: 'ada@example.com', name: 'Ada' }
   const session = { tokenHash: 'hash-1', userId: ada.id, expiresAt: 2_000 }
@@ -445,6 +444,7 @@ function consoleIdentityTests(factory: StorageFactory): void {
   })
 }
 
+/** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
     threadFollowTests(factory)
