@@ -8,6 +8,7 @@ import { Card } from './Card'
 import { Callout } from './Callout'
 import { ThemeToggle } from './ThemeToggle'
 import { LanguageSelect } from './LanguageSelect'
+import { NavLink } from './NavLink'
 
 const theme = vi.hoisted(() => ({ value: 'light', resolved: 'light', set: vi.fn() }))
 vi.mock('next-themes', () => ({
@@ -110,6 +111,36 @@ describe('ThemeToggle', () => {
   it('honors reduced motion', () => {
     render(<ThemeToggle />)
     expect(screen.getByRole('button').className).toContain('motion-reduce:transition-none')
+  })
+})
+
+describe('ThemeToggle inline', () => {
+  it('sits in the flow and shows its label, translated by the caller', () => {
+    theme.value = theme.resolved = 'light'
+    render(<ThemeToggle inline labels={{ light: 'Tema chiaro', dark: 'Tema scuro' }} />)
+    const button = screen.getByRole('button', { name: 'Tema scuro' })
+    expect(button.textContent).toBe('Tema scuro')
+    expect(button.className).not.toContain('fixed')
+  })
+})
+
+describe('NavLink', () => {
+  it('marks only the current page', () => {
+    render(
+      <nav>
+        <NavLink href='/' current>
+          Dashboard
+        </NavLink>
+        <NavLink href='/canali'>Canali</NavLink>
+      </nav>,
+    )
+    const current = screen.getByRole('link', { name: 'Dashboard' })
+    expect(current.getAttribute('aria-current')).toBe('page')
+    expect(current.className).toContain('bg-tag-primary')
+    const other = screen.getByRole('link', { name: 'Canali' })
+    expect(other.getAttribute('href')).toBe('/canali')
+    expect(other.hasAttribute('aria-current')).toBe(false)
+    expect(other.className).not.toContain('bg-tag-primary')
   })
 })
 

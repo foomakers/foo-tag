@@ -1,0 +1,40 @@
+{
+  "name": "@learnn/console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FooTag web console (static site, ADR-014)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "ct": "playwright test -c playwright-ct.config.ts",
+    "test": "vitest run",
+    "ts:check": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --config eslint.config.cjs",
+    "lint:fix": "eslint . --config eslint.config.cjs --fix",
+    "clean": "rm -rf dist test-results playwright/.cache .turbo"
+  },
+  "dependencies": {
+    "@learnn/brand": "workspace:*",
+    "next-themes": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "catalog:",
+    "@learnn/eslint-config": "workspace:*",
+    "@playwright/experimental-ct-react": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "autoprefixer": "catalog:",
+    "jsdom": "catalog:",
+    "postcss": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
