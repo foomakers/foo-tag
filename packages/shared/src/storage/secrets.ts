@@ -6,6 +6,9 @@ export const SECRET_TTL_MS = 60_000
 /** `<owner>/<id>:<version>`: names a console-managed key, never holds it. */
 export const secretRefSchema = z.string().regex(/^(provider|connector)\/[a-z0-9-]{1,32}:[1-9]\d*$/)
 
+/** The last 4 characters of a key. */
+export const keyHintSchema = z.string().length(4)
+
 export const isSecretRef = (ref: string): boolean => secretRefSchema.safeParse(ref).success
 
 /** Console-managed keys, outside the store (ADR-018). */

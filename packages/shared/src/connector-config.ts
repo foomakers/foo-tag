@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { PRESET_WRITE_TOOLS, type CatalogWriteTool } from './connector-writes.js'
+import { isSecretRef, keyHintSchema, secretRefSchema } from './storage/secrets.js'
 
 /** Catalog presets a definition can name instead of a URL (their endpoints live in the gateway). */
 export const CONNECTOR_PRESETS = ['linear', 'github', 'notion', 'posthog', 'stripe'] as const
@@ -38,31 +39,52 @@ const writeProblems = (w: ConnectorWriteTool, reads: readonly string[]): string[
     : []),
 ]
 
+const keyProblems = (d: { id: string; keyRef: string; keyHint?: string | undefined }): string[] => [
+  ...(isSecretRef(d.keyRef) === (d.keyHint === undefined)
+    ? ['a keyHint goes with a key saved in the console']
+    : []),
+  ...(isSecretRef(d.keyRef) && !d.keyRef.startsWith(`connector/${d.id}:`)
+    ? ['keyRef of another Connector']
+    : []),
+]
+
 /**
- * A Connector (MCP server) definition. Non-secret: `keyRef` names an environment variable,
- * and `strict` rejects any field that could carry a key.
+ * A Connector (MCP server) definition. Non-secret: `keyRef` names an environment variable or a
+ * key saved in the console, and `strict` rejects any field that could carry a key.
  */
 export const connectorDefinitionSchema = z
   .strictObject({
     id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
     preset: z.enum(CONNECTOR_PRESETS).optional(),
     url: z.string().refine(isPlainHttps).optional(),
-    keyRef: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+    keyRef: z.union([z.string().regex(/^[A-Z][A-Z0-9_]*$/), secretRefSchema]),
+    keyHint: keyHintSchema.optional(),
     readTools: z.array(toolName).optional(),
     allowTools: z.array(toolName).optional(),
     writeTools: z.array(writeToolSchema).optional(),
     enabledWrites: z.array(toolName).optional(),
+    /** Off keeps the tools and channels but offers nothing; absent means on. */
+    on: z.boolean().optional(),
+    /**
+     * Channels the console enabled it for, in place of the channel bindings' `connectors`.
+     * Set once the console saved it; the environment seed then leaves the item alone.
+     */
+    channels: z.array(z.string().min(1)).optional(),
   })
   .refine(
     d =>
       d.preset !== undefined
         ? d.url === undefined && d.readTools === undefined
-        : d.url !== undefined && d.readTools !== undefined && d.readTools.length > 0,
+        : d.url !== undefined &&
+          d.readTools !== undefined &&
+          // In the console every tool of a new server is a write until the admin marks it read.
+          (d.readTools.length > 0 || d.channels !== undefined),
     { message: 'a Connector is a preset, or a url with a non-empty readTools list' },
   )
   .superRefine((d, ctx) => {
     const writes = writeToolsOf(d)
     const problems = [
+      ...keyProblems(d),
       ...(d.preset && d.writeTools ? ['a preset cannot declare writeTools: its catalog does'] : []),
       // A preset's read tools live in the connectors catalog, which checks them.
       ...(d.preset ? [] : writes.flatMap(w => writeProblems(w, d.readTools ?? []))),

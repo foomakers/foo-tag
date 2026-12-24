@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { keyHintSchema, secretRefSchema } from './storage/secrets.js'
 
 export const providerIds = ['anthropic', 'openai', 'openrouter'] as const
 export const efforts = ['low', 'medium', 'high'] as const
@@ -21,13 +22,33 @@ const modelEntrySchema = z
     path: ['inputLimit'],
   })
 
+/** What the console saved about a provider: a reference to its key, never the key (ADR-018). */
+const providerAccessSchema = z
+  .strictObject({
+    on: z.boolean(),
+    keyRef: secretRefSchema.optional(),
+    keyHint: keyHintSchema.optional(),
+  })
+  .refine(a => (a.keyRef === undefined) === (a.keyHint === undefined), {
+    message: 'keyRef and keyHint go together',
+  })
+
 export const providerSettingsItemSchema = z
   .strictObject({
     models: z.array(modelEntrySchema).min(1),
     defaultModel: z.string().min(1),
     defaultEffort: z.enum(efforts).optional(),
+    /** Set once the console saved a provider; the environment seed then leaves the item alone. */
+    access: z.partialRecord(z.enum(providerIds), providerAccessSchema).optional(),
   })
   .superRefine((s, ctx) => {
+    for (const [id, access] of Object.entries(s.access ?? {}))
+      if (access.keyRef && !access.keyRef.startsWith(`provider/${id}:`))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['access', id, 'keyRef'],
+          message: 'keyRef of another provider',
+        })
     const seen = new Set<string>()
     s.models.forEach((m, index) => {
       if (seen.has(m.id))
@@ -54,6 +75,7 @@ export const threadSettingsPatchSchema = z.strictObject({
 
 export type ProviderSettings = z.infer<typeof providerSettingsItemSchema>
 export type ModelEntry = ProviderSettings['models'][number]
+export type ProviderAccess = z.infer<typeof providerAccessSchema>
 export type ProviderId = ModelEntry['provider']
 export type Effort = NonNullable<ProviderSettings['defaultEffort']>
 

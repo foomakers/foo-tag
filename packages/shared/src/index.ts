@@ -227,6 +227,7 @@ export {
   workspaceIdentitySchema,
   channelBindingItemSchema,
   type ConfigStore,
+  type ProviderCapChange,
   type WorkspaceIdentity,
   type ChannelBindingItem,
 } from './storage/config.js'
