@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { InMemoryObjectStore, saveRun } from '@learnn/integrity'
 import { type Question } from '@learnn/collaboration'
-import { QuestionBroker, type JobState } from '@learnn/session'
+import { jobKey, QuestionBroker, type JobState } from '@learnn/session'
 import type { SandboxProvider } from '@learnn/execution'
 import { archivingSave, closeClick, lifecycleDeps } from '../lifecycle.js'
 import { FakeQuestionPublisher } from '@learnn/shared/test-utils'
@@ -18,6 +18,7 @@ const unused = async (): Promise<never> => {
   throw new Error('unused')
 }
 
+const key = jobKey({ teamId: 'T1', channelId: 'C1', threadTs: '1.0' })
 const job: JobState = {
   status: 'done',
   blocks: [],
@@ -44,7 +45,7 @@ describe('close confirmation button', () => {
     now = 100
     result = async () => ({ jobId: 'job-1', status: 'stopped' as const, output: 'partial' })
     allowlist = ['U_REQ']
-    jobs = new Map([['1.0', job]])
+    jobs = new Map([[key, job]])
     said = []
     logged = []
     handled = []
@@ -94,10 +95,10 @@ describe('close confirmation button', () => {
   }
 
   it('a stopped run is archived by the click, then closed (F9)', async () => {
-    jobs.set('1.0', { ...job, status: 'open' })
+    jobs.set(key, { ...job, status: 'open' })
     const id = await issue()
     await click('U_REQ', id, 'Close job')
-    expect(jobs.get('1.0')?.status).toBe('closed')
+    expect(jobs.get(key)?.status).toBe('closed')
     const saved = db.prepare('SELECT verified FROM manifests WHERE run_id = ?').get('job-1')
     expect(saved).toEqual({ verified: 1 })
   })
@@ -105,14 +106,14 @@ describe('close confirmation button', () => {
   it('issuing the button archives nothing', async () => {
     await issue()
     expect(slack.posts[0]?.options).toEqual(['Close job', 'Cancel'])
-    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(jobs.get(key)?.status).toBe('done')
   })
 
   it('an authorized click archives after a verified save', async () => {
     await saveRun(integrityStore(db), { runId: 'job-1', output: 'result', workspace: [] })
     const id = await issue()
     await click('U_REQ', id, 'Close job')
-    expect(jobs.get('1.0')?.status).toBe('closed')
+    expect(jobs.get(key)?.status).toBe('closed')
     expect(said.at(-1)).toMatch(/is closed/)
     const saved = db.prepare('SELECT verified FROM manifests WHERE run_id = ?').get('job-1')
     expect(saved).toEqual({ verified: 1 })
@@ -122,7 +123,7 @@ describe('close confirmation button', () => {
     result = unused
     const id = await issue()
     await click('U_REQ', id, 'Close job')
-    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(jobs.get(key)?.status).toBe('done')
     expect(said.join()).not.toMatch(/is closed/)
     expect(said.at(-1)).toMatch(/NOT closed/)
   })
@@ -131,7 +132,7 @@ describe('close confirmation button', () => {
     const id = await issue()
     allowlist.length = 0
     await click('U_REQ', id, 'Close job')
-    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(jobs.get(key)?.status).toBe('done')
     expect(slack.ephemerals.at(-1)?.text).toMatch(/not authorized/)
     expect(handled).toEqual([])
   })
@@ -140,14 +141,14 @@ describe('close confirmation button', () => {
     const id = await issue()
     now = 5000
     await click('U_REQ', id, 'Close job')
-    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(jobs.get(key)?.status).toBe('done')
     expect(slack.ephemerals.at(-1)?.text).toMatch(/Send `close` again/)
   })
 
   it('an unauthorized clicker changes nothing', async () => {
     const id = await issue()
     await click('U_X', id, 'Close job')
-    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(jobs.get(key)?.status).toBe('done')
     expect(handled).toEqual([])
   })
 
@@ -156,7 +157,7 @@ describe('close confirmation button', () => {
     const id = await issue()
     db.exec('DROP TABLE manifests')
     await click('U_REQ', id, 'Close job')
-    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(jobs.get(key)?.status).toBe('done')
     expect(said.at(-1)).toMatch(/NOT closed/)
     expect(said.join()).not.toMatch(/is closed/)
   })
@@ -175,7 +176,7 @@ describe('close confirmation button', () => {
   it('Cancel leaves the job unchanged', async () => {
     const id = await issue()
     await click('U_REQ', id, 'Cancel')
-    expect(jobs.get('1.0')?.status).toBe('done')
+    expect(jobs.get(key)?.status).toBe('done')
     expect(said.at(-1)).toMatch(/cancelled/)
   })
 })

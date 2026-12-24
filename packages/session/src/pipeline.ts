@@ -81,6 +81,7 @@ import {
   type StartingRun,
 } from './stop-resume.js'
 import { runLifecycleCommand, type LifecycleDeps } from './lifecycle.js'
+import { jobKey } from './job-key.js'
 import {
   isNote,
   type ChannelChange,
@@ -97,8 +98,8 @@ export type { LifecycleDeps }
 
 /** The per-thread job store the pipeline reads/writes to apply `stop`/`resume`. */
 export interface JobStore {
-  get(threadTs: string): JobState | null
-  set(threadTs: string, job: JobState): void
+  get(key: string): JobState | null
+  set(key: string, job: JobState): void
 }
 
 export interface MentionPipelineDeps {
@@ -187,10 +188,11 @@ async function dispatchThreadCommand(
 
   if (!jobs || !execution) return publish(presentError(deps.config.channel.botName))
 
-  const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
-  const reply = await serializeCommand(jobs, threadTs, () => {
-    const job = jobs.get(threadTs)
+  const key = jobKey({ ...event, threadTs })
+  const post = (text: string) => serializeReply(jobs, key, () => publish(text))
+  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
+  const reply = await serializeCommand(jobs, key, () => {
+    const job = jobs.get(key)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
   })
   await post(reply)
@@ -208,14 +210,15 @@ async function dispatchLifecycle(
     deps.publisher.publishInThread({ channelId: event.channelId, threadTs, text })
   if (!jobs || !execution || !lifecycle || (command.kind === 'redo' && !deps.sandbox))
     return publish(presentError(deps.config.channel.botName))
-  const post = (text: string) => serializeReply(jobs, threadTs, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, threadTs, channelId: event.channelId, post }
+  const key = jobKey({ ...event, threadTs })
+  const post = (text: string) => serializeReply(jobs, key, () => publish(text))
+  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
   const stop = async (job: JobState): Promise<boolean> => {
     await applyStop(deps, ctx, job)
-    const current = jobs.get(threadTs)
+    const current = jobs.get(key)
     return current !== null && current.activeRunId === null && !current.stopPending
   }
-  const { reply, startRun } = await serializeCommand(jobs, threadTs, () =>
+  const { reply, startRun } = await serializeCommand(jobs, key, () =>
     runLifecycleCommand({ jobs, lifecycle, stop }, command, {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -244,22 +247,23 @@ async function startRedoRun(
       deps.reaction ?? Promise.resolve(),
     )
   } finally {
-    const current = jobs.get(threadTs)
-    if (current?.runPending) jobs.set(threadTs, { ...current, runPending: false })
+    const key = jobKey({ ...event, threadTs })
+    const current = jobs.get(key)
+    if (current?.runPending) jobs.set(key, { ...current, runPending: false })
   }
 }
 
 interface CommandCtx {
   jobs: JobStore
   execution: RunCapabilityStore
-  threadTs: string
+  key: string
   channelId: string
   post: (text: string) => Promise<void>
 }
 
 /** Apply the block to the latest state of the same run, preserving concurrent updates. */
 function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
-  const current = ctx.jobs.get(ctx.threadTs)
+  const current = ctx.jobs.get(ctx.key)
   if (
     current?.status !== 'open' ||
     current.jobId !== job.jobId ||
@@ -267,13 +271,13 @@ function recordStop(ctx: CommandCtx, job: JobState, pending: boolean): boolean {
   ) {
     return false
   }
-  ctx.jobs.set(ctx.threadTs, withManualStop(current, pending))
+  ctx.jobs.set(ctx.key, withManualStop(current, pending))
   return true
 }
 
-function stopBeforeOpen({ jobs, threadTs }: CommandCtx): string {
-  const job = jobs.get(threadTs) ?? { blocks: [], queuedInputs: [] }
-  jobs.set(threadTs, withManualStop({ ...job, status: 'open', activeRunId: null }, false))
+function stopBeforeOpen({ jobs, key }: CommandCtx): string {
+  const job = jobs.get(key) ?? { blocks: [], queuedInputs: [] }
+  jobs.set(key, withManualStop({ ...job, status: 'open', activeRunId: null }, false))
   return presentStopConfirmed()
 }
 
@@ -282,15 +286,15 @@ function stopDuringStart(
   ctx: CommandCtx,
   starting: StartingRun,
 ): string {
-  const { jobs, threadTs, post } = ctx
+  const { jobs, key, post } = ctx
   if (starting.cancelDiscovery) {
     starting.cancelDiscovery()
     return stopBeforeOpen(ctx)
   }
   starting.stop = async started => {
-    const reply = await serializeCommand(jobs, threadTs, () => {
+    const reply = await serializeCommand(jobs, key, () => {
       if (!started) return stopBeforeOpen(ctx)
-      if (jobs.get(threadTs)?.activeRunId !== started.activeRunId) return undefined
+      if (jobs.get(key)?.activeRunId !== started.activeRunId) return undefined
       return applyStop(deps, ctx, started)
     })
     if (reply) await post(reply)
@@ -303,8 +307,8 @@ async function applyStop(
   ctx: CommandCtx,
   job: JobState | null,
 ): Promise<string> {
-  const { jobs, execution, threadTs } = ctx
-  const starting = startingRun(jobs, threadTs)
+  const { jobs, execution, key } = ctx
+  const starting = startingRun(jobs, key)
   if (starting) return stopDuringStart(deps, ctx, starting)
   if (job === null) return presentJobClosed()
   const botName = deps.config.channel.botName
@@ -326,8 +330,8 @@ async function applyStop(
   return recordStop(ctx, job, false) ? presentStopConfirmed() : presentError(botName)
 }
 
-function applyResume({ jobs, threadTs }: CommandCtx, job: JobState | null): string {
-  const starting = startingRun(jobs, threadTs)
+function applyResume({ jobs, key }: CommandCtx, job: JobState | null): string {
+  const starting = startingRun(jobs, key)
   if (starting?.stop) {
     delete starting.stop
     return job?.blocks.length ? presentResumeStillBlocked() : presentResumeConfirmed()
@@ -335,7 +339,7 @@ function applyResume({ jobs, threadTs }: CommandCtx, job: JobState | null): stri
   if (job === null) return presentNothingToResume()
   if (job.stopPending) return 'Stop is pending. Retry `stop` before resuming.'
   const result = resumeJob(job)
-  jobs.set(threadTs, result.job)
+  jobs.set(key, result.job)
   return resumeReply(result.outcome)
 }
 
@@ -629,7 +633,7 @@ function dispatchControl(
   control: LifecycleCommand | { kind: ThreadCommand },
   threadTs: string,
 ): Promise<void> {
-  if (control.kind === 'redo' && !isBoundChannel(deps.config, event.channelId)) {
+  if (!isBoundChannel(deps.config, event.channelId)) {
     return deps.publisher.publishInThread({
       channelId: event.channelId,
       threadTs,
@@ -646,7 +650,7 @@ const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
 
 function inputRoute(
   deps: MentionPipelineDeps,
-  channelId: string,
+  event: ChannelMessage,
   threadTs: string,
   prompt: string,
 ) {
@@ -656,20 +660,21 @@ function inputRoute(
   if (control || skill) {
     return { control, requiresAuth: control !== null || skill?.kind === 'run' }
   }
-  const queue = activeSandboxJob(deps, channelId, threadTs) ? deps.pending : undefined
+  const queue = activeSandboxJob(deps, event, threadTs) ? deps.pending : undefined
   return { queue, requiresAuth: !!queue }
 }
 
 function activeSandboxJob(
   deps: Pick<MentionPipelineDeps, 'config' | 'jobs'>,
-  channelId: string,
+  event: ChannelMessage,
   threadTs: string,
 ): boolean {
   const { jobs } = deps
+  const key = jobKey({ ...event, threadTs })
   return (
-    isBoundChannel(deps.config, channelId) &&
+    isBoundChannel(deps.config, event.channelId) &&
     !!jobs &&
-    (jobs.get(threadTs)?.status === 'open' || !!startingRun(jobs, threadTs))
+    (jobs.get(key)?.status === 'open' || !!startingRun(jobs, key))
   )
 }
 
@@ -722,7 +727,7 @@ async function routeStoredReply(
   const { followHours: hours, inputs } = deps
   const passiveText = isPassiveText(event.text)
   // Keep legacy author eligibility when falling back to the job store.
-  const legacy = hours === 'off' || !passiveText || activeSandboxJob(deps, thread.channelId, thread.threadTs)
+  const legacy = hours === 'off' || !passiveText || activeSandboxJob(deps, event, thread.threadTs)
   if (legacy && (await inputs.hasAddressed({ ...thread, authorId: event.userId }))) return normal
   if (hours === 'off') return ignore
 
@@ -779,7 +784,7 @@ export async function handleMention(
     return refuseUnauthorized(deps, event, threadTs)
   }
   const prompt = event.text
-  const { control, queue, requiresAuth } = inputRoute(deps, event.channelId, threadTs, prompt)
+  const { control, queue, requiresAuth } = inputRoute(deps, event, threadTs, prompt)
   if (requiresAuth && !authorized(deps, event.userId)) return refuseCommand(deps, event, threadTs)
   if (control) {
     await onRegistered?.()
@@ -1108,16 +1113,12 @@ async function queueMention(
 ): Promise<void> {
   if (!(await deps.inputs.lease(event))) return
   if (event.hasAttachments) await notifyAttachments(deps, event)
-  const job = deps.jobs?.get(event.threadTs)
+  const key = jobKey(event)
+  const job = deps.jobs?.get(key)
   const { botUserId } = deps.config.channel
   // Idle inputs join the same FIFO without a queued-during-run notice.
   if (!job?.activeRunId) {
-    await pending.append(
-      queueKey(event.channelId, event.threadTs),
-      prompt,
-      standalone(event),
-      botUserId,
-    )
+    await pending.append(queueKey(event), prompt, standalone(event), botUserId)
     return completeMention(deps.inputs, event)
   }
   const firstInRun = !job.hasQueuedFollowUp
@@ -1126,10 +1127,10 @@ async function queueMention(
       pending,
       firstInRun,
       onQueued() {
-        if (firstInRun) deps.jobs?.set(event.threadTs, { ...job, hasQueuedFollowUp: true })
+        if (firstInRun) deps.jobs?.set(key, { ...job, hasQueuedFollowUp: true })
         return completeMention(deps.inputs, event)
       },
-      runs: { activeJobId: queueKey },
+      runs: { activeJobId: () => queueKey(event) },
       isAuthorized: message => authorized(deps, message.userId),
       publisher: deps.publisher,
       botUserId,
@@ -1277,7 +1278,7 @@ async function runSandbox(
           prompt,
           ...(proposeMemory ? { proposeMemory } : {}),
         },
-        { channelId: event.channelId, threadTs },
+        { teamId: event.teamId, channelId: event.channelId, threadTs },
         reaction,
       )
       if (opened.ok) await opened.conversation.done

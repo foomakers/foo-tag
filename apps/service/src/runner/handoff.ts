@@ -31,7 +31,7 @@ export function handoffExecutor({
       void proposeMemory
       const input = consumeInput ? await consumeInput() : rest.input
       if (input === false) return { status: 'stopped', output: '' }
-      const teamId = (ctx as { teamId?: string } | undefined)?.teamId
+      const teamId = ctx?.teamId
       try {
         await starter.start()
         await queue.send({

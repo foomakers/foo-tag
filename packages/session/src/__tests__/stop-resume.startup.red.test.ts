@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { jobKey } from '../job-key.js'
 import {
   makeTestConfig,
   FakeConversationPublisher,
@@ -12,7 +13,6 @@ import {
   presentResumeConfirmed,
   presentStopConfirmed,
   type ProgressSink,
-  type ProgressTarget,
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
@@ -78,7 +78,8 @@ class NullSink implements ProgressSink {
 
 const logger = createLogger('silent')
 const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
-const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_FOO_TAG', threadTs })
+const targetFor = (threadTs: string) => ({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
+const keyFor = (threadTs: string) => jobKey(targetFor(threadTs))
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20))
 
 function setup() {
@@ -130,7 +131,7 @@ describe('resume during startup honours the starting run (finding r2-4)', () => 
 
     expect(resumeReply).not.toBe(presentNothingToResume())
     if (resumeReply === presentResumeConfirmed()) {
-      expect(jobs.get('900.1')?.blocks).not.toContain('manual_stop')
+      expect(jobs.get(keyFor('900.1'))?.blocks).not.toContain('manual_stop')
       expect(provider.stopped).toEqual([])
     }
   })
@@ -146,7 +147,7 @@ describe('resume during startup honours the starting run (finding r2-4)', () => 
     if (!outcome.ok) throw new Error('expected an open conversation')
 
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
-    expect(jobs.get('901.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('901.1'))?.blocks).toContain('manual_stop')
     expect(provider.stopped).toContain(outcome.conversation.jobId)
   })
 
@@ -160,7 +161,7 @@ describe('resume during startup honours the starting run (finding r2-4)', () => 
     await opening
 
     expect(publisher.replies.at(-1)?.text).toBe(presentNothingToResume())
-    expect(jobs.get('902.1')?.blocks).toEqual([])
+    expect(jobs.get(keyFor('902.1'))?.blocks).toEqual([])
   })
 })
 
@@ -176,7 +177,7 @@ describe('a failing provider.stop during startup keeps the started job tracked (
     provider.release()
     const outcome = await opening
 
-    const tracked = jobs.get('910.1')
+    const tracked = jobs.get(keyFor('910.1'))
     if (!tracked) throw new Error('lost job')
     expect(tracked.jobId).toBeDefined()
     expect(tracked.blocks).toContain('manual_stop')
@@ -184,7 +185,7 @@ describe('a failing provider.stop during startup keeps the started job tracked (
     if (!outcome.ok) throw new Error('lost the live session')
     expect((await outcome.conversation.send('blocked')).ok).toBe(false)
     await say(pipeline, '910.1', 'resume')
-    expect(jobs.get('910.1')).toEqual(tracked)
+    expect(jobs.get(keyFor('910.1'))).toEqual(tracked)
     expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
 
     await say(pipeline, '910.1', 'stop')
@@ -196,7 +197,7 @@ describe('a failing provider.stop during startup keeps the started job tracked (
     await say(pipeline, '910.1', 'stop')
     expect(provider.stopped).toHaveLength(3)
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
-    expect(jobs.get('910.1')).toMatchObject({ activeRunId: null })
+    expect(jobs.get(keyFor('910.1'))).toMatchObject({ activeRunId: null })
     await outcome.conversation.done
     await say(pipeline, '910.1', 'stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentAlreadyStopped())
@@ -213,7 +214,7 @@ describe('a failing provider.stop during startup keeps the started job tracked (
     if (!outcome.ok) throw new Error('expected an open conversation')
 
     expect(provider.stopped).toEqual([])
-    expect(jobs.get('911.1')?.blocks).toEqual([])
-    expect(jobs.get('911.1')?.jobId).toBe(outcome.conversation.jobId)
+    expect(jobs.get(keyFor('911.1'))?.blocks).toEqual([])
+    expect(jobs.get(keyFor('911.1'))?.jobId).toBe(outcome.conversation.jobId)
   })
 })

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { jobKey } from '../job-key.js'
 import {
   makeTestConfig,
   FakeConversationPublisher,
@@ -17,6 +18,8 @@ import { FakeSkillExecutor } from '../test-utils/fake-skill-executor.js'
 import { FakeAnthropicClient } from '../test-utils/index.js'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import type { JobState } from '../stop-resume.js'
+
+const keyFor = (threadTs: string) => jobKey({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
 
 // r7-8: handleMention must be the UNION of origin/main (#17 note gate, #22 status/skills
 // commands, markProcessed) and the story stop/resume dispatch — all with the stop deps wired.
@@ -63,13 +66,18 @@ describe('pipeline union of main #17/#22 and story stop/resume (r7-8)', () => {
 
   it('r7-8-w1: an allowlisted note " // stop" never stops the run: capability valid, no reply, no model call', async () => {
     const { deps, publisher, anthropic, jobs, execution } = unionDeps()
-    jobs.set('700.2', { status: 'open', blocks: [], activeRunId: 'run-1', queuedInputs: [] })
+    jobs.set(keyFor('700.2'), {
+      status: 'open',
+      blocks: [],
+      activeRunId: 'run-1',
+      queuedInputs: [],
+    })
     await handleMention(
       deps,
       makeChannelMessage({ userId: 'U_ALICE', ts: '700.2', text: '// stop' }),
     )
     expect(await execution.isCapabilityValid('run-1')).toBe(true)
-    expect(jobs.get('700.2')?.blocks).toEqual([])
+    expect(jobs.get(keyFor('700.2'))?.blocks).toEqual([])
     expect(publisher.replies).toEqual([])
     expect(anthropic.prompts).toEqual([])
   })
@@ -126,7 +134,12 @@ describe('pipeline union of main #17/#22 and story stop/resume (r7-8)', () => {
   it('r7-8-c1: allowlisted stop with commands wired still revokes and confirms (stop before routeCommand)', async () => {
     const { deps, publisher, jobs, execution } = unionDeps()
     wire(deps)
-    jobs.set('706.1', { status: 'open', blocks: [], activeRunId: 'run-1', queuedInputs: [] })
+    jobs.set(keyFor('706.1'), {
+      status: 'open',
+      blocks: [],
+      activeRunId: 'run-1',
+      queuedInputs: [],
+    })
     await handleMention(deps, makeChannelMessage({ userId: 'U_ALICE', ts: '706.1', text: 'stop' }))
     expect(await execution.isCapabilityValid('run-1')).toBe(false)
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
@@ -135,7 +148,7 @@ describe('pipeline union of main #17/#22 and story stop/resume (r7-8)', () => {
   it('r7-8-c1: allowlisted resume with commands wired lifts manual_stop (resume before routeCommand)', async () => {
     const { deps, publisher, jobs } = unionDeps()
     wire(deps)
-    jobs.set('707.1', {
+    jobs.set(keyFor('707.1'), {
       status: 'open',
       blocks: ['manual_stop'],
       activeRunId: null,
@@ -145,7 +158,7 @@ describe('pipeline union of main #17/#22 and story stop/resume (r7-8)', () => {
       deps,
       makeChannelMessage({ userId: 'U_ALICE', ts: '707.1', text: 'resume' }),
     )
-    expect(jobs.get('707.1')?.blocks).not.toContain('manual_stop')
+    expect(jobs.get(keyFor('707.1'))?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
   })
 
@@ -153,7 +166,7 @@ describe('pipeline union of main #17/#22 and story stop/resume (r7-8)', () => {
     const { deps, publisher, jobs, execution } = unionDeps()
     wire(deps)
     const job: JobState = { status: 'open', blocks: [], activeRunId: 'run-1', queuedInputs: [] }
-    jobs.set('708.1', job)
+    jobs.set(keyFor('708.1'), job)
     for (const [i, word] of ['stop', 'resume'].entries()) {
       await handleMention(
         deps,
@@ -169,7 +182,7 @@ describe('pipeline union of main #17/#22 and story stop/resume (r7-8)', () => {
     }
     expect(publisher.replies).toHaveLength(2)
     expect(await execution.isCapabilityValid('run-1')).toBe(true)
-    expect(jobs.get('708.1')).toEqual(job)
+    expect(jobs.get(keyFor('708.1'))).toEqual(job)
   })
 
   it('r7-8-w9: bare status with commands wired is answered once with Pending inputs, no model', async () => {

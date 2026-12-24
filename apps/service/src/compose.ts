@@ -18,6 +18,9 @@ import { MemoryProposals, RunTracker } from '@learnn/execution'
 import type { ResumeCore } from './lambda/continue.js'
 import {
   CLOSE_ACTION,
+  authorize,
+  isBoundChannel,
+  isCommandAuthorized,
   renderMemoryProposal,
   presentConnectorNotice,
   presentRepositorySetup,
@@ -698,6 +701,14 @@ function stopThread({ mentionDeps, jobControl }: Pick<Parts, 'mentionDeps' | 'jo
   }
 }
 
+function canStopThread({ mentionDeps: { config, allowlist } }: Pick<Parts, 'mentionDeps'>) {
+  return async (message: ChannelMessage) =>
+    !message.retryRefusal &&
+    isBoundChannel(config, message.channelId) &&
+    isCommandAuthorized(message.userId, config.commandAllowlist) &&
+    (await authorize(allowlist, message.channelId, message.userId).catch(() => false))
+}
+
 type Parts = Awaited<ReturnType<typeof pipelineParts>>
 
 export type Dispatch = SlackTransportDeps['process']
@@ -798,7 +809,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   refs.publisher = chat.publisher
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
-  const stop = stopThread(parts)
+  const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }
   const resume = resumeCore(jobControl, memory)
-  return { ports, dispatch, hooks, stop, runtimeFor, jobControl, resume }
+  return { ports, dispatch, hooks, ...controls, runtimeFor, jobControl, resume }
 }

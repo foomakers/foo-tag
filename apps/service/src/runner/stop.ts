@@ -1,7 +1,9 @@
 import { Table, createDocClient, configFromEnv } from '@learnn/storage-dynamodb'
+import { jobKey } from '@learnn/session'
 
 /** A thread whose run must stop. */
 export interface StopTarget {
+  teamId?: string
   channelId: string
   threadTs: string
 }
@@ -17,7 +19,8 @@ export interface StopStore {
 export const STOP_POLL_MS = 5_000
 
 const PK = 'RUNNER_STOPS'
-const key = ({ channelId, threadTs }: StopTarget): string => JSON.stringify([channelId, threadTs])
+const key = (target: StopTarget): string =>
+  target.teamId === undefined ? JSON.stringify([target.channelId, target.threadTs]) : jobKey(target)
 
 export class InMemoryStopStore implements StopStore {
   private readonly targets = new Map<string, StopTarget>()
@@ -39,6 +42,7 @@ export function dynamoStopStore(table: Table): StopStore {
     },
     pending: async () =>
       (await table.query(PK)).map(item => ({
+        ...(typeof item['teamId'] === 'string' && { teamId: item['teamId'] }),
         channelId: String(item['channelId']),
         threadTs: String(item['threadTs']),
       })),

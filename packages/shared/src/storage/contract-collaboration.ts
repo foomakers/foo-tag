@@ -193,6 +193,27 @@ function pendingTests(factory: StorageFactory): void {
   })
 }
 
+function legacyQueueTests(factory: StorageFactory): void {
+  it('migrates only the matching conversation and keeps sequence across queue IDs', async () => {
+    const { pendingInputs } = await fresh(factory)
+    const legacy = { ...conv, jobId: 'old-channel-queue' }
+    await pendingInputs.append(legacy.jobId, 'older', { ...conv, messageTs: '101.0' })
+    await pendingInputs.append(legacy.jobId, 'another workspace', {
+      ...conv,
+      teamId: 'T2',
+      messageTs: '102.0',
+    })
+    await pendingInputs.append('previous-session', 'previous session')
+    await pendingInputs.append(legacy.jobId, 'unscoped')
+    await pendingInputs.append('new-thread-queue', 'newer', { ...conv, messageTs: '103.0' })
+
+    expect(await pendingInputs.countPending('new-thread-queue', 'previous-session', legacy)).toBe(3)
+    const rows = await pendingInputs.forDelivery('new-thread-queue', 'previous-session', legacy)
+    expect(rows.map(row => row.text)).toEqual(['older', 'previous session', 'newer'])
+    expect(await pendingInputs.listPending(legacy.jobId)).toEqual(['another workspace', 'unscoped'])
+  })
+}
+
 function allowlistTests(factory: StorageFactory): void {
   it('manageGrant is a conditional write: a non-admin changes nothing', async () => {
     const { allowlist } = await fresh(factory)
@@ -287,6 +308,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     inputTests(factory)
     passiveInputTests(factory)
     pendingTests(factory)
+    legacyQueueTests(factory)
     allowlistTests(factory)
     questionTests(factory)
     ledgerTests(factory)

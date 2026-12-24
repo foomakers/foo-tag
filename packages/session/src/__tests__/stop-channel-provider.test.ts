@@ -33,7 +33,7 @@ it('F6: stop passes the job channel to the provider', async () => {
   const outcome = await openSandboxConversation(
     { provider: sandbox, progress: sink, logger, jobs, execution },
     { channelId: 'C2', repo: 'org/b', prompt: 'do it' },
-    { channelId: 'C2', threadTs: '1.1' },
+    { teamId: 'T1', channelId: 'C2', threadTs: '1.1' },
   )
   if (!outcome.ok) throw new Error('expected an open conversation')
   await handleMention(

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
-import { SandboxSkillExecutor } from '@learnn/session'
+import { jobKey, SandboxSkillExecutor } from '@learnn/session'
 import { recordingLogger } from '@learnn/session/test-utils'
 import { boundChannel, FakeConversationPublisher, makeTestConfig } from '@learnn/shared/test-utils'
 import { recordingProgress } from '@learnn/slack/test-utils'
@@ -20,6 +20,7 @@ const config = makeTestConfig()
 const { channelId } = boundChannel(config)
 const request = (id: string): RunRequest => ({
   id,
+  teamId: 'T1',
   threadTs: '1.1',
   invocation: {
     channelId,
@@ -90,9 +91,14 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
 
   it('a recorded stop reaches the container and ends the run silently (AC4)', async () => {
     const stops = dynamoStopStore(table)
-    const run = executeRequest(deps, request('r2'))
-    await until(() => deps.scope.jobs.get('1.1')?.jobId !== undefined)
-    await stops.request({ channelId, threadTs: '1.1' })
+    const r = request('r2')
+    const target = { teamId: 'T1', channelId, threadTs: r.threadTs }
+    const run = executeRequest(deps, r)
+    await until(() => deps.scope.jobs.get(jobKey(target))?.jobId !== undefined)
+    await stops.request({ ...target, teamId: 'T2' })
+    await pollStops(stops, other => stopRun(deps, other))
+    await expect(fake.result('fake-job-1')).rejects.toThrow('has no result yet')
+    await stops.request(target)
     await pollStops(stops, target => stopRun(deps, target))
     await run
     expect(publisher.replies).toEqual([])

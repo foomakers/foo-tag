@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { jobKey } from '@learnn/session'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
@@ -15,6 +16,8 @@ import { handleMention, type MentionPipelineDeps } from '@learnn/session'
 import type { JobState } from '@learnn/session'
 import { scriptCoordinator } from '@learnn/session/test-utils'
 import { openTestDb, SqliteInputStore, SqliteRawEventStore } from '@learnn/storage-sqlite'
+
+const keyFor = (threadTs: string) => jobKey({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
 
 /**
  * Finding r0-1 (Critical): the stop/resume kill-switch must be reachable through
@@ -91,39 +94,39 @@ function makeDeps(jobs: FakeJobStore): {
 describe('handleMention wires stop/resume into the production pipeline (finding r0-1)', () => {
   it('r0-1-w1: an allowlisted `stop` revokes the run, blocks the job, keeps queued inputs, confirms', async () => {
     const jobs = new FakeJobStore()
-    jobs.seed('111.1', openJob())
+    jobs.seed(keyFor('111.1'), openJob())
     const { deps, publisher, execution } = makeDeps(jobs)
 
     await handleMention(deps, makeMentionEvent({ userId: 'U_ALICE', ts: '111.1', text: 'stop' }))
 
     expect(await execution.isCapabilityValid('run-1')).toBe(false)
     expect(execution.grantsFor('run-1')).toEqual([])
-    expect(jobs.get('111.1')?.blocks).toContain('manual_stop')
-    expect(jobs.get('111.1')?.queuedInputs).toEqual(['q1'])
+    expect(jobs.get(keyFor('111.1'))?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('111.1'))?.queuedInputs).toEqual(['q1'])
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
   })
 
   it('r0-1-w2: an allowlisted `resume` lifts manual_stop in the production pipeline and confirms', async () => {
     const jobs = new FakeJobStore()
-    jobs.seed('112.1', openJob(['manual_stop']))
+    jobs.seed(keyFor('112.1'), openJob(['manual_stop']))
     const { deps, publisher } = makeDeps(jobs)
 
     await handleMention(deps, makeMentionEvent({ userId: 'U_ALICE', ts: '112.1', text: 'resume' }))
 
-    expect(jobs.get('112.1')?.blocks).not.toContain('manual_stop')
+    expect(jobs.get(keyFor('112.1'))?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
   })
 
   it('r0-1-w3: an unauthorized `stop` is refused in the production path — no revoke, no state change', async () => {
     const jobs = new FakeJobStore()
     const job = openJob()
-    jobs.seed('113.1', job)
+    jobs.seed(keyFor('113.1'), job)
     const { deps, publisher, execution } = makeDeps(jobs)
 
     await handleMention(deps, makeMentionEvent({ userId: 'U_MALLORY', ts: '113.1', text: 'stop' }))
 
     expect(await execution.isCapabilityValid('run-1')).toBe(true)
-    expect(jobs.get('113.1')).toEqual(job)
+    expect(jobs.get(keyFor('113.1'))).toEqual(job)
     expect(publisher.replies.at(-1)?.text).toBe(presentUnauthorizedCommand())
   })
 })

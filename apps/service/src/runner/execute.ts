@@ -1,5 +1,5 @@
 import { presentAnswer, presentError } from '@learnn/collaboration'
-import type { SkillCommandContext } from '@learnn/session'
+import { jobKey, type SkillCommandContext } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { ConversationPublisher } from '@learnn/shared'
 import type { SkillRuntime } from '../skills.js'
@@ -58,7 +58,7 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
 }
 
 /** Stops the container serving the thread; a thread with no run here is a no-op. */
-export async function stopRun(deps: ExecuteDeps, { channelId, threadTs }: StopTarget) {
-  const jobId = deps.scope.jobs.get(threadTs)?.jobId
-  if (jobId) await deps.provider.stop(jobId, channelId)
+export async function stopRun(deps: ExecuteDeps, target: StopTarget) {
+  const jobId = deps.scope.jobs.get(jobKey(target))?.jobId
+  if (jobId) await deps.provider.stop(jobId, target.channelId)
 }

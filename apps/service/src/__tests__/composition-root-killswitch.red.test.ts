@@ -1,8 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { jobKey } from '@learnn/session'
 import { presentStopConfirmed, presentUnauthorizedCommand } from '@learnn/collaboration'
 import type { MentionPipelineDeps, JobState } from '@learnn/session'
 import { type ChannelMessage } from '@learnn/shared'
 import { makeChannelMessage } from '@learnn/shared/test-utils'
+
+const keyFor = (threadTs: string) => jobKey({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
 
 /**
  * Finding r0-1 (Critical), repair of r2-g1 attempt 1 (rejection v2-1).
@@ -167,7 +170,7 @@ describe('production composition root wires the stop/resume kill-switch (finding
     expect(jobs, 'main() must compose a job store into the deps').toBeDefined()
     if (execution === undefined || jobs === undefined) throw new Error('kill-switch deps unwired')
 
-    jobs.set('111.1', openJob())
+    jobs.set(keyFor('111.1'), openJob())
     const revokeSpy = vi.spyOn(execution, 'revokeCapability')
     h.callThrough = true
 
@@ -182,8 +185,8 @@ describe('production composition root wires the stop/resume kill-switch (finding
 
     expect(revokeSpy).toHaveBeenCalledWith('run-1')
     expect(await execution.isCapabilityValid('run-1')).toBe(false)
-    expect(jobs.get('111.1')?.blocks).toContain('manual_stop')
-    expect(jobs.get('111.1')?.queuedInputs).toEqual(['q1'])
+    expect(jobs.get(keyFor('111.1'))?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('111.1'))?.queuedInputs).toEqual(['q1'])
     expect(h.replies.at(-1)?.text).toBe(presentStopConfirmed())
   })
 
@@ -198,7 +201,7 @@ describe('production composition root wires the stop/resume kill-switch (finding
     if (execution === undefined || jobs === undefined) throw new Error('kill-switch deps unwired')
 
     const seeded = openJob()
-    jobs.set('113.1', seeded)
+    jobs.set(keyFor('113.1'), seeded)
     const revokeSpy = vi.spyOn(execution, 'revokeCapability')
     h.callThrough = true
 
@@ -212,7 +215,7 @@ describe('production composition root wires the stop/resume kill-switch (finding
     )
 
     expect(revokeSpy).not.toHaveBeenCalled()
-    expect(jobs.get('113.1')).toEqual(seeded)
+    expect(jobs.get(keyFor('113.1'))).toEqual(seeded)
     expect(h.replies.at(-1)?.text).toBe(presentUnauthorizedCommand())
   })
 })

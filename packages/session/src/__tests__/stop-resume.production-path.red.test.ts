@@ -1,4 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { jobKey } from '../job-key.js'
+import { queueKey } from '../next-run-input.js'
 import { tmpdir } from 'node:os'
 import { testAdmission } from '../test-utils/test-admission.js'
 import { join } from 'node:path'
@@ -18,7 +20,6 @@ import {
   presentRepositorySetup,
   presentStopConfirmed,
   type ProgressSink,
-  type ProgressTarget,
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
@@ -96,7 +97,8 @@ const settle = async () => {
 }
 const ALLOWLIST = ['U_ALICE'] as const
 const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
-const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_FOO_TAG', threadTs })
+const targetFor = (threadTs: string) => ({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
+const keyFor = (threadTs: string) => jobKey(targetFor(threadTs))
 
 function setup(execution: InMemoryRunCapabilityStore = new InMemoryRunCapabilityStore()): {
   provider: SpyProvider
@@ -175,7 +177,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const { provider, jobs, execution, publisher, producer, pipeline } = setup()
     const threadTs = '42'
     const jobId = await start(producer, threadTs)
-    const runId = jobs.get(threadTs)?.activeRunId ?? ''
+    const runId = jobs.get(keyFor(threadTs))?.activeRunId ?? ''
     if (channelId !== 'C_FOO_TAG') {
       pipeline.config = {
         ...pipeline.config,
@@ -210,7 +212,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const { jobs, execution, producer } = setup()
     await start(producer, '300.1')
 
-    const job = jobs.get('300.1')
+    const job = jobs.get(keyFor('300.1'))
     expect(job?.status).toBe('open')
     expect(job?.activeRunId).not.toBeNull()
     expect(await execution.isCapabilityValid(job?.activeRunId ?? '')).toBe(true)
@@ -219,25 +221,25 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
   it('r0-1-w2: `stop` after a real start stops via the provider, revokes, blocks, confirms', async () => {
     const { provider, jobs, execution, publisher, producer, pipeline } = setup()
     const jobId = await start(producer, '301.1')
-    const runId = jobs.get('301.1')?.activeRunId ?? ''
+    const runId = jobs.get(keyFor('301.1'))?.activeRunId ?? ''
 
     await say(pipeline, '301.1', 'stop')
 
     expect(provider.stopped).toEqual([jobId])
     expect((await provider.result(jobId)).status).toBe('stopped')
     expect(await execution.isCapabilityValid(runId)).toBe(false)
-    expect(jobs.get('301.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('301.1'))?.blocks).toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
   })
 
   it('r0-1-w3: `resume` after a real start + stop lifts manual_stop and confirms', async () => {
     const { jobs, publisher, producer, pipeline } = setup()
     await start(producer, '302.1')
-    expect(jobs.get('302.1')?.status).toBe('open')
+    expect(jobs.get(keyFor('302.1'))?.status).toBe('open')
     await say(pipeline, '302.1', 'stop')
     await say(pipeline, '302.1', 'resume')
 
-    expect(jobs.get('302.1')?.blocks).not.toContain('manual_stop')
+    expect(jobs.get(keyFor('302.1'))?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentResumeConfirmed())
   })
 
@@ -246,24 +248,24 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const jobId = await start(producer, '308.1')
     await say(pipeline, '308.1', 'stop')
     await say(pipeline, '308.1', 'resume')
-    expect(jobs.get('308.1')).toMatchObject({ jobId, activeRunId: null, blocks: [] })
+    expect(jobs.get(keyFor('308.1'))).toMatchObject({ jobId, activeRunId: null, blocks: [] })
 
     await say(pipeline, '308.1', 'stop')
 
     expect(provider.stopped).toEqual([jobId])
-    expect(jobs.get('308.1')?.blocks).toContain('manual_stop')
+    expect(jobs.get(keyFor('308.1'))?.blocks).toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
   })
 
   it('r0-1-w4: a failed revoke is fail-closed — provider NOT stopped, no block, error reply', async () => {
     const { provider, jobs, publisher, producer, pipeline } = setup(new FailingRevokeStore())
     await start(producer, '303.1')
-    expect(jobs.get('303.1')?.status).toBe('open')
+    expect(jobs.get(keyFor('303.1'))?.status).toBe('open')
 
     await say(pipeline, '303.1', 'stop')
 
     expect(provider.stopped).toEqual([])
-    expect(jobs.get('303.1')?.blocks).not.toContain('manual_stop')
+    expect(jobs.get(keyFor('303.1'))?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.channel.botName))
   })
 
@@ -277,7 +279,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     await say(pipeline, '309.1', 'stop')
 
     expect(provider.stopped).toEqual([])
-    expect(jobs.get('309.1')?.blocks).not.toContain('manual_stop')
+    expect(jobs.get(keyFor('309.1'))?.blocks).not.toContain('manual_stop')
     expect(publisher.replies.at(-1)?.text).toBe(presentError(pipeline.config.channel.botName))
   })
 
@@ -285,14 +287,14 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const { provider, jobs, execution, producer, pipeline } = setup()
     await start(producer, '304.1')
     const otherJob = await start(producer, '304.2')
-    const otherRun = jobs.get('304.2')?.activeRunId ?? ''
+    const otherRun = jobs.get(keyFor('304.2'))?.activeRunId ?? ''
     expect(otherRun).not.toBe('')
 
     await say(pipeline, '304.1', 'stop')
 
     expect(provider.stopped).not.toContain(otherJob)
     expect(await execution.isCapabilityValid(otherRun)).toBe(true)
-    expect(jobs.get('304.2')?.blocks).toEqual([])
+    expect(jobs.get(keyFor('304.2'))?.blocks).toEqual([])
   })
 
   it('r0-1-finished: a job whose session already finished leaves `open`; a later stop is job-closed', async () => {
@@ -302,7 +304,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     await provider.complete(outcome.conversation.jobId)
     await outcome.conversation.done
 
-    expect(['done', 'closed']).toContain(jobs.get('307.1')?.status)
+    expect(['done', 'closed']).toContain(jobs.get(keyFor('307.1'))?.status)
     await say(pipeline, '307.1', 'stop')
     expect(provider.stopped).toEqual([])
     expect(publisher.replies.at(-1)?.text).toBe(presentJobClosed())
@@ -324,7 +326,7 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const outcome = await openSandboxConversation(producer, request, targetFor('306.1'))
 
     expect(outcome.ok).toBe(false)
-    expect(jobs.get('306.1')).toBeNull()
+    expect(jobs.get(keyFor('306.1'))).toBeNull()
   })
 })
 
@@ -350,14 +352,14 @@ it('r9-19 cancels a skill stopped during cold discovery before any session opens
   await say(pipeline, thread, 'stop')
   lookup.resolve()
   await new Promise(resolve => setImmediate(resolve))
-  const id = jobs.get(thread)?.jobId
+  const id = jobs.get(keyFor(thread))?.jobId
   if (id) await provider.complete(id)
   await run
   expect(provider.startedChannels).toEqual([])
-  expect(jobs.get(thread)).toMatchObject({ blocks: ['manual_stop'], activeRunId: null })
+  expect(jobs.get(keyFor(thread))).toMatchObject({ blocks: ['manual_stop'], activeRunId: null })
   expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
   await say(pipeline, thread, 'resume')
-  expect(jobs.get(thread)?.blocks).toEqual([])
+  expect(jobs.get(keyFor(thread))?.blocks).toEqual([])
 })
 
 it.each(['discovery', 'open'])(
@@ -393,7 +395,7 @@ it.each(['discovery', 'open'])(
     reply.resolve()
     await resume
     await new Promise(resolve => setImmediate(resolve))
-    const jobId = jobs.get(thread)?.jobId
+    const jobId = jobs.get(keyFor(thread))?.jobId
     expect(jobId).toBeDefined()
     await provider.complete(jobId!)
     await run
@@ -493,21 +495,21 @@ it('r8-10 checks every job block before dispatch and preserves queued inputs', a
   const thread = '310.1'
   await start(producer, thread)
   await say(pipeline, thread, 'stop')
-  const stopped = jobs.get(thread)!
+  const stopped = jobs.get(keyFor(thread))!
   const run = () => say(pipeline, thread, 'run refine: story 28')
   await run()
   expect(executor.invocations).toHaveLength(0)
   expect(publisher.replies.at(-1)?.text).toMatch(/blocked/i)
 
   for (const block of ['budget', 'policy', 'question', 'uncertain_operation'] as const) {
-    jobs.set(thread, { ...stopped, blocks: ['manual_stop', block], queuedInputs: ['keep'] })
+    jobs.set(keyFor(thread), { ...stopped, blocks: ['manual_stop', block], queuedInputs: ['keep'] })
     await say(pipeline, thread, 'resume')
     await run()
     expect(executor.invocations).toHaveLength(0)
-    expect(jobs.get(thread)).toMatchObject({ blocks: [block], queuedInputs: ['keep'] })
+    expect(jobs.get(keyFor(thread))).toMatchObject({ blocks: [block], queuedInputs: ['keep'] })
   }
 
-  jobs.set(thread, stopped)
+  jobs.set(keyFor(thread), stopped)
   await say(pipeline, thread, 'resume')
   await run()
   expect(executor.invocations).toHaveLength(1)
@@ -561,7 +563,7 @@ describe('r8-11 serializes thread transitions', () => {
       await Promise.all([opening, stopping, resuming, other])
 
       expect(independent).toBe(true)
-      expect(await execution.isCapabilityValid(jobs.get(thread)!.activeRunId!)).toBe(true)
+      expect(await execution.isCapabilityValid(jobs.get(keyFor(thread))!.activeRunId!)).toBe(true)
       await provider.complete(replacement)
       const replies = publisher.replies.filter(reply => reply.threadTs === thread)
       expect(replies.slice(-2).map(reply => reply.text)).toEqual([
@@ -577,7 +579,7 @@ describe('r8-11 serializes thread transitions', () => {
     const opened = await openSandboxConversation(producer, request, targetFor(thread))
     if (!opened.ok) throw new Error('open failed')
     const { conversation } = opened
-    const runId = jobs.get(thread)!.activeRunId!
+    const runId = jobs.get(keyFor(thread))!.activeRunId!
     const reply = Promise.withResolvers<void>()
     const entered = Promise.withResolvers<void>()
     const publish = publisher.publishInThread.bind(publisher)
@@ -598,7 +600,7 @@ describe('r8-11 serializes thread transitions', () => {
 
     expect(valid).toBe(false)
     expect(provider.stopped).toEqual([conversation.jobId])
-    expect(jobs.get(thread)).toMatchObject({ status: 'open', blocks: ['manual_stop'] })
+    expect(jobs.get(keyFor(thread))).toMatchObject({ status: 'open', blocks: ['manual_stop'] })
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
   })
 
@@ -624,7 +626,7 @@ describe('r8-11 serializes thread transitions', () => {
     release.resolve()
     await Promise.all([stop, conversation.done])
 
-    expect(jobs.get(thread)).toMatchObject({ status: 'open', blocks: ['manual_stop'] })
+    expect(jobs.get(keyFor(thread))).toMatchObject({ status: 'open', blocks: ['manual_stop'] })
   })
 
   it('closes once for overlapping stops, then applies resume in order', async () => {
@@ -635,31 +637,35 @@ describe('r8-11 serializes thread transitions', () => {
     release()
     await Promise.all([stopping, again, resume])
     expect(provider.stopped).toEqual([jobId])
-    expect(jobs.get(thread)).toMatchObject({ activeRunId: null, blocks: [] })
+    expect(jobs.get(keyFor(thread))).toMatchObject({ activeRunId: null, blocks: [] })
   })
 
   it('never overwrites a replacement job after a delayed close', async () => {
     const { jobs, thread, stopping, release, publisher } = await delayedStop()
-    const newer = { ...jobs.get(thread)!, jobId: 'new', activeRunId: 'run-new', blocks: [] }
-    jobs.set(thread, newer)
+    const newer = { ...jobs.get(keyFor(thread))!, jobId: 'new', activeRunId: 'run-new', blocks: [] }
+    jobs.set(keyFor(thread), newer)
     release()
     await stopping
-    expect(jobs.get(thread)).toEqual(newer)
+    expect(jobs.get(keyFor(thread))).toEqual(newer)
     expect(publisher.replies.at(-1)?.text).not.toBe(presentStopConfirmed())
   })
 
   it('keeps new inputs and blocks for the same run and leaves other threads independent', async () => {
     const { jobs, producer, thread, stopping, release } = await delayedStop()
     const other = await start(producer, '312.1')
-    jobs.set(thread, { ...jobs.get(thread)!, blocks: ['budget'], queuedInputs: ['new'] })
+    jobs.set(keyFor(thread), {
+      ...jobs.get(keyFor(thread))!,
+      blocks: ['budget'],
+      queuedInputs: ['new'],
+    })
     release()
     await stopping
-    expect(jobs.get(thread)).toMatchObject({
+    expect(jobs.get(keyFor(thread))).toMatchObject({
       activeRunId: null,
       blocks: ['budget', 'manual_stop'],
       queuedInputs: ['new'],
     })
-    expect(jobs.get('312.1')?.jobId).toBe(other)
+    expect(jobs.get(keyFor('312.1'))?.jobId).toBe(other)
   })
 
   it('prevents a second provider session while close is pending', async () => {
@@ -725,10 +731,10 @@ it.each(['stop', 'failed close', 'queue failure'])(
     await reopening
     writer.exec('ROLLBACK')
 
-    expect(jobs.get(thread)?.jobId).toBe(second)
+    expect(jobs.get(keyFor(thread))?.jobId).toBe(second)
     expect(await execution.isCapabilityValid(`run-${second}`)).toBe(false)
     if (scenario === 'failed close') {
-      expect(jobs.get(thread)?.stopPending).toBe(true)
+      expect(jobs.get(keyFor(thread))?.stopPending).toBe(true)
       await say(pipeline, thread, 'resume')
       expect(publisher.replies.at(-1)?.text).not.toBe(presentResumeConfirmed())
       provider.stop = close
@@ -792,7 +798,7 @@ it('r10-25 retries only deletion when SQLite was locked after provider acceptanc
   const { producer, pipeline, provider } = setup()
   const { pending, writer } = sharedQueue()
   const thread = '328.1'
-  const key = `${request.channelId}:${thread}`
+  const key = queueKey(targetFor(thread))
   const deps = { ...producer, pending }
   const first = await openSandboxConversation(deps, request, targetFor(thread))
   if (!first.ok) throw new Error('open failed')
@@ -834,7 +840,7 @@ it('r10-25 never replays an input whose acceptance was lost with the response', 
   const { producer, pipeline, provider } = setup()
   const { pending } = sharedQueue()
   const thread = '325.2'
-  const key = `${request.channelId}:${thread}`
+  const key = queueKey(targetFor(thread))
   const deps = { ...producer, pending }
   const first = await openSandboxConversation(deps, request, targetFor(thread))
   if (!first.ok) throw new Error('open failed')
@@ -868,7 +874,7 @@ it('r10-25 does not resend an accepted input after a restart lost the reservatio
   const { producer, pipeline, provider } = setup()
   const { pending, writer, reopen } = sharedQueue()
   const thread = '325.3'
-  const key = `${request.channelId}:${thread}`
+  const key = queueKey(targetFor(thread))
   const deps = { ...producer, pending }
   const first = await openSandboxConversation(deps, request, targetFor(thread))
   if (!first.ok) throw new Error('open failed')
@@ -907,7 +913,7 @@ it('r10-25 preserves distinct identical queued inputs when the first acknowledge
   const { conversation } = opened
   await say(pipeline, thread, 'stop')
   await conversation.done
-  jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['same', 'same'] })
+  jobs.set(keyFor(thread), { ...jobs.get(keyFor(thread))!, queuedInputs: ['same', 'same'] })
   await say(pipeline, thread, 'resume')
   const entered = Promise.withResolvers<string>()
   const release = Promise.withResolvers<void>()
@@ -933,7 +939,7 @@ it('r10-25 preserves distinct identical queued inputs when the first acknowledge
 
   expect((await provider.result(old)).output).toBe('echo: same')
   expect((await provider.result(fresh.conversation.jobId)).output).toBe('echo: same')
-  expect(jobs.get(thread)?.queuedInputs).toEqual([])
+  expect(jobs.get(keyFor(thread))?.queuedInputs).toEqual([])
 })
 
 it('r11-31 announces the first active follow-up while idle input drains on resume', async () => {
@@ -976,7 +982,30 @@ it('r11-31 announces the first active follow-up while idle input drains on resum
   await provider.complete(third)
   expect(notices()).toHaveLength(2)
   expect((await provider.result(third)).output).toBe('echo: one\necho: two\necho: three')
-  expect(await pending.listPending(`${request.channelId}:${thread}`)).toEqual(['four'])
+  expect(await pending.listPending(queueKey(targetFor(thread)))).toEqual(['four'])
+})
+
+it('delivers legacy channel-queued inputs in workspace order when conversation IDs collide', async () => {
+  const { producer, provider } = setup()
+  const pending = new SqlitePendingInputs(openTestDb())
+  const threadTs = '332.1'
+  const target = targetFor(threadTs)
+  const other = { ...target, teamId: 'T2' }
+  const legacyQueue = `${target.channelId}:${threadTs}`
+  await pending.append(legacyQueue, 'first', { ...target, messageTs: '333.1' })
+  await pending.append(legacyQueue, 'other workspace', { ...other, messageTs: '333.1' })
+  await pending.append(legacyQueue, 'second', { ...target, messageTs: '333.2' })
+
+  const deliver = async (destination: typeof target) => {
+    const outcome = await openSandboxConversation({ ...producer, pending }, request, destination)
+    if (!outcome.ok) throw new Error('expected an open conversation')
+    const { conversation } = outcome
+    await provider.complete(conversation.jobId)
+    await conversation.done
+    return (await provider.result(conversation.jobId)).output
+  }
+  expect.soft(await deliver(target)).toBe('echo: first\necho: second')
+  expect(await deliver(other)).toBe('echo: other workspace')
 })
 
 it('r10-27 counts each input once while its queue notice is in flight', async () => {
@@ -985,7 +1014,7 @@ it('r10-27 counts each input once while its queue notice is in flight', async ()
   const pending = new SqlitePendingInputs(openTestDb())
   const jobId = await start(producer, thread)
   const deps = { ...pipeline, pending }
-  jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['memory'] })
+  jobs.set(keyFor(thread), { ...jobs.get(keyFor(thread))!, queuedInputs: ['memory'] })
   await pending.append(jobId, 'legacy')
   const notice = Promise.withResolvers<void>()
   const publish = publisher.publishInThread.bind(publisher)
@@ -1012,7 +1041,10 @@ it('r9-23 only clears inputs accepted by the provider', async () => {
   const { conversation } = opened
   await say(pipeline, thread, 'stop')
   await conversation.done
-  jobs.set(thread, { ...jobs.get(thread)!, queuedInputs: ['accepted', 'retry', 'later'] })
+  jobs.set(keyFor(thread), {
+    ...jobs.get(keyFor(thread))!,
+    queuedInputs: ['accepted', 'retry', 'later'],
+  })
   await say(pipeline, thread, 'resume')
   const send = provider.sendInput.bind(provider)
   provider.sendInput = async (id, text) => {
@@ -1020,8 +1052,8 @@ it('r9-23 only clears inputs accepted by the provider', async () => {
     await send(id, text)
   }
   expect((await conversation.send('new')).ok).toBe(false)
-  expect(jobs.get(thread)?.queuedInputs).toEqual(['retry', 'later'])
-  expect(jobs.get(thread)?.activeRunId).toBeNull()
+  expect(jobs.get(keyFor(thread))?.queuedInputs).toEqual(['retry', 'later'])
+  expect(jobs.get(keyFor(thread))?.activeRunId).toBeNull()
   provider.sendInput = send
   expect((await conversation.send('again')).ok).toBe(true)
   await provider.complete(conversation.jobId)
@@ -1064,7 +1096,7 @@ it('r9-23 drains the previous session queue on reopen and keeps later messages f
   await provider.complete(conversation.jobId)
   await conversation.done
   expect((await provider.result(conversation.jobId)).output).toBe('echo: later\necho: last')
-  expect(jobs.get(thread)?.queuedInputs).toEqual([])
+  expect(jobs.get(keyFor(thread))?.queuedInputs).toEqual([])
 })
 
 describe('r8-13 sends input after resume', () => {
@@ -1094,7 +1126,7 @@ describe('r8-13 sends input after resume', () => {
     expect((await opening).ok).toBe(false)
 
     const stopped = last === 'stop'
-    expect(jobs.get(thread)?.blocks ?? []).toEqual(stopped ? ['manual_stop'] : [])
+    expect(jobs.get(keyFor(thread))?.blocks ?? []).toEqual(stopped ? ['manual_stop'] : [])
     expect(publisher.replies.at(-1)?.text).toBe(
       stopped ? presentStopConfirmed() : presentResumeConfirmed(),
     )
@@ -1125,7 +1157,7 @@ describe('r8-13 sends input after resume', () => {
     expect((await sending).ok).toBe(false)
     provider.startJob = original
 
-    expect(jobs.get(thread)).toMatchObject({ activeRunId: null, blocks: ['manual_stop'] })
+    expect(jobs.get(keyFor(thread))).toMatchObject({ activeRunId: null, blocks: ['manual_stop'] })
     expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
     expect((await conversation.send('too soon')).ok).toBe(false)
     expect(provider.startedChannels).toHaveLength(1)
@@ -1142,7 +1174,7 @@ describe('r8-13 sends input after resume', () => {
     if (!opened.ok) throw new Error('open failed')
     const { conversation } = opened
     const oldJob = conversation.jobId
-    const oldRun = jobs.get(thread)!.activeRunId!
+    const oldRun = jobs.get(keyFor(thread))!.activeRunId!
     await say(pipeline, thread, 'stop')
     await conversation.done
     expect((await conversation.send('still blocked')).ok).toBe(false)
@@ -1150,7 +1182,7 @@ describe('r8-13 sends input after resume', () => {
     expect(provider.startedChannels).toHaveLength(1)
 
     expect(await conversation.send('new work')).toEqual({ ok: true })
-    const fresh = jobs.get(thread)!
+    const fresh = jobs.get(keyFor(thread))!
     expect(fresh.jobId).not.toBe(oldJob)
     expect(conversation.jobId).toBe(fresh.jobId)
     expect(await execution.isCapabilityValid(oldRun)).toBe(false)
@@ -1170,13 +1202,13 @@ describe('r8-13 sends input after resume', () => {
     const opened = await openSandboxConversation(producer, request, targetFor(thread))
     if (!opened.ok) throw new Error('open failed')
     const { conversation } = opened
-    jobs.set(thread, { ...jobs.get(thread)!, blocks: ['budget'] })
+    jobs.set(keyFor(thread), { ...jobs.get(keyFor(thread))!, blocks: ['budget'] })
     await say(pipeline, thread, 'stop')
     await conversation.done
     await say(pipeline, thread, 'resume')
     expect((await conversation.send('blocked')).ok).toBe(false)
     expect(provider.startedChannels).toHaveLength(1)
-    jobs.set(thread, { ...jobs.get(thread)!, blocks: [] })
+    jobs.set(keyFor(thread), { ...jobs.get(keyFor(thread))!, blocks: [] })
     expect((await conversation.send('ready')).ok).toBe(true)
     await provider.complete(conversation.jobId)
     await conversation.done
@@ -1189,7 +1221,7 @@ it('r8-14 revokes a conversation run after natural completion', async () => {
   const { producer, provider, jobs, execution } = setup()
   const opened = await openSandboxConversation(producer, request, targetFor('315.1'))
   if (!opened.ok) throw new Error('open failed')
-  const run = jobs.get('315.1')!.activeRunId!
+  const run = jobs.get(keyFor('315.1'))!.activeRunId!
   expect(await execution.isCapabilityValid(run)).toBe(true)
   await provider.complete(opened.conversation.jobId)
   await opened.conversation.done
@@ -1200,7 +1232,7 @@ it('r8-14 refuses input when the run no longer has a valid capability', async ()
   const { producer, pipeline, jobs, execution } = setup()
   const opened = await openSandboxConversation(producer, request, targetFor('316.1'))
   if (!opened.ok) throw new Error('open failed')
-  await execution.revokeCapability(jobs.get('316.1')!.activeRunId!)
+  await execution.revokeCapability(jobs.get(keyFor('316.1'))!.activeRunId!)
   expect((await opened.conversation.send('late')).ok).toBe(false)
   await say(pipeline, '316.1', 'stop')
   await opened.conversation.done
