@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 399b606e4244
+sourceRevision: 34c7346e1072
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -124,6 +124,7 @@ Pile serverless uniquement : placez ces clés dans le paramètre SSM `/foo-tag/s
 | `CONSOLE_COMPANY_DOMAIN` | pour la console | Domaine Google Workspace de l’entreprise, par exemple `example.com`. Les comptes d’autres domaines sont refusés. |
 | `CONSOLE_URL` | pour la console | Sortie `ConsoleUrl` de la pile : `https`, sans chemin ni barre oblique finale. |
 | `CONSOLE_SESSION_HOURS` | non | Durée de la session en heures entières (8 par défaut). |
+| `FOO_TAG_ORG_ADMINS` | non | Adresses e-mail des premiers [administrateurs de l’organisation](/docs/getting-started/setup#administrateurs-de-lorganisation), séparées par des virgules. Enregistrées une seule fois ; les changements ultérieurs sont sans effet. |
 | `LINK_SIGNING_KEY` | pour `link` | Signe les adresses qui [lient un utilisateur de chat à un compte Google](/docs/getting-started/slack). Au moins 32 caractères aléatoires. Jamais dans les logs. |
 | `LINK_TTL_MINUTES` | non | Durée d’utilisation de l’adresse, puis de sa confirmation, en minutes entières (10 par défaut). |
 

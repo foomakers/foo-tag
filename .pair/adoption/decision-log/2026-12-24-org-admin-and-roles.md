@@ -37,7 +37,7 @@ Security
 
 - An account already signed in when the seed is deployed must sign in again to become org admin.
 - With no seed nobody is org admin: roles are refused to everyone, chat and CLI grants keep working.
-- A wrong first list cannot be fixed from configuration once stored: any seeded admin corrects it from the page.
+- A stored list is not corrected by changing the variable: an org admin does it from the page or, if nobody listed can sign in, the operator deletes the stored item (runbook §7.4).
 - An unlink suspends the channel roles in the console; the grant stays with the chat user.
 - Removing the roles routes leaves every grant valid for chat and CLI.
 - The console role gains access to the `ORG_ROLES` and `ALLOWLIST` partitions and may list accounts and links.

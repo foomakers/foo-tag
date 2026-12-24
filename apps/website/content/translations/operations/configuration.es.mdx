@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 399b606e4244
+sourceRevision: 34c7346e1072
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -124,6 +124,7 @@ Solo stack serverless: pon estas claves en el parámetro SSM `/foo-tag/serverles
 | `CONSOLE_COMPANY_DOMAIN` | para la consola | Dominio de Google Workspace de la empresa, por ejemplo `example.com`. Las cuentas de otros dominios se rechazan. |
 | `CONSOLE_URL` | para la consola | Salida `ConsoleUrl` del stack: `https`, sin ruta ni barra final. |
 | `CONSOLE_SESSION_HOURS` | no | Duración de la sesión en horas enteras (por defecto 8). |
+| `FOO_TAG_ORG_ADMINS` | no | Correos de los primeros [administradores de la organización](/docs/getting-started/setup#administradores-de-la-organización), separados por comas. Se guardan una sola vez; los cambios posteriores no tienen efecto. |
 | `LINK_SIGNING_KEY` | para `link` | Firma las direcciones que [vinculan un usuario de chat con una cuenta de Google](/docs/getting-started/slack). Al menos 32 caracteres aleatorios. Nunca en los logs. |
 | `LINK_TTL_MINUTES` | no | Durante cuánto tiempo se pueden usar la dirección y después su confirmación, en minutos enteros (por defecto 10). |
 

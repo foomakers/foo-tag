@@ -293,6 +293,7 @@ The console ships with `FooTag-serverless`. Exercised: CDK synth, deploy on the 
    | `CONSOLE_COMPANY_DOMAIN` | primary Workspace domain, e.g. `example.com` |
    | `CONSOLE_URL` | the `ConsoleUrl` output: `https`, no path or trailing slash |
    | `CONSOLE_SESSION_HOURS` | optional, whole hours, default `8` |
+   | `FOO_TAG_ORG_ADMINS` | emails of the first org admins, comma-separated ([§7.4](#74-org-admins-and-roles-adl)) |
 
    An unconfigured console picks the values up without a redeploy. A configured one keeps the values it loaded until its Lambda restarts, and `cdk deploy` does not restart it when only the SSM value changed: after a change or a secret rotation, update the function's configuration (for example an environment variable) to replace the running containers.
 5. Owner check, in a private window:
@@ -335,3 +336,21 @@ Needs the console of §7.2. **Unverified**: real AWS, live Slack and Telegram.
 - Rotating the key voids the addresses not yet used; existing links stay.
 - Disable: remove `LINK_SIGNING_KEY` and restart. Links stay stored and `unlink` still works.
 - Rollback: a version without the feature ignores the stored links; no data migration to undo.
+
+### 7.4 Org admins and roles ([ADL](../.pair/adoption/decision-log/2026-12-24-org-admin-and-roles.md))
+
+Needs the console of §7.2; channel admins also need §7.3. **Unverified**: real AWS and live Google sign-in.
+
+1. Before the first sign-in, add `FOO_TAG_ORG_ADMINS` (for example `ada@example.com,bruno@example.com`) to `/foo-tag/serverless/env`. A console already configured must restart (§7.2, step 4).
+2. The console stores the list once, at its first start with a nonempty one. Later starts and later lists write nothing.
+3. Those people sign in (again, if they already were) and become org admins. Each email counts for one account, once.
+4. Owner check on `ConsoleUrl/utenti`:
+   - the list shows every account that has signed in, its linked clients and its highest role;
+   - removing the only org admin answers "Deve restare almeno un admin org.";
+   - give org admin to a second account: its next request opens the page, without a new sign-in;
+   - remove it again: its next request is refused.
+
+- Hand off: make the new org admin first, then remove the old one.
+- "Serve un account chat collegato": the person writes `link` in that client (§7.3), then retry.
+- Nobody on the list can sign in (for example a typo): delete the item `pk = ORG_ROLES`, `sk = ORG` of the table, fix the variable, restart the console. This removes every org admin; channel grants stay.
+- Rollback: a version without the page ignores the org admins; channel admin grants stay valid for chat and CLI.
