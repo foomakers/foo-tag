@@ -8,6 +8,7 @@ description = "Project-specific false-positive exceptions"
 regexes = [
   '''test-secret-0123456789''', # fake fixture in credential-proxy capability tests
   '''^lin_api_0123456789$''', # fake keyRef rejected in connector-config tests
+  '''^ftl1\.eyJhIjoxfQ-_\.c2ln-_x$''', # fake link token in the log-redaction test
 ]
 paths = [
   '''\.gitleaks\.toml''', # this file itself contains example patterns

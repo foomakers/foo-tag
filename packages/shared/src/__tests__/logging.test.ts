@@ -45,3 +45,17 @@ it('redacts App keys and installation tokens in log records and messages', () =>
   expect(out).not.toContain('payload')
   expect(out).not.toContain('ghs_')
 })
+
+describe('chat identity link redaction (#155)', () => {
+  it('never logs the signing key or a link token', () => {
+    const lines: string[] = []
+    const logger = createLogger('info', { write: line => void lines.push(line) })
+    const token = 'ftl1.eyJhIjoxfQ-_.c2ln-_x'
+    logger.info({ link: { signingKey: 'KEY-1' }, signingKey: 'KEY-1', LINK_SIGNING_KEY: 'KEY-1' })
+    logger.error(new Error(`failed for https://console.example/link#${token}`))
+    logger.info(`sent ${token}`)
+    const out = lines.join('')
+    expect(out).toContain('failed for')
+    expect(out).not.toMatch(/KEY-1|eyJhIjoxfQ|c2ln/)
+  })
+})

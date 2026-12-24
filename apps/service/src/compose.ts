@@ -19,6 +19,8 @@ import { MemoryProposals, RunTracker } from '@learnn/execution'
 import type { ResumeCore } from './lambda/continue.js'
 import {
   CLOSE_ACTION,
+  LINK_ACTION,
+  UNLINK_ACTION,
   authorize,
   isBoundChannel,
   isCommandAuthorized,
@@ -72,6 +74,7 @@ import {
 import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
+import { linkClick } from './account-links.js'
 import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
@@ -291,6 +294,12 @@ function questionBroker(
       publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
     onError: err => logger.error({ err }, 'close click failed'),
   })
+  const link = linkClick({
+    store: ports.collaboration.identityLinks,
+    publish: (q, text) =>
+      publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
+    onError: err => logger.error({ err }, 'link confirmation failed'),
+  })
   return new QuestionBroker({
     questions: trackers.questions,
     publisher: {
@@ -302,7 +311,8 @@ function questionBroker(
       (await allowlist.list(channelId)).filter(e => e.isAdmin).map(e => e.slackUserId),
     permit: close.permit,
     handBack: async q => {
-      if (q.action === CLOSE_ACTION) void close.handBack(q)
+      if (q.action === LINK_ACTION || q.action === UNLINK_ACTION) await link(q)
+      else if (q.action === CLOSE_ACTION) void close.handBack(q)
       else if (!(await trackers.answered(q)))
         await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
@@ -380,6 +390,7 @@ async function mentionBase(
 ) {
   return {
     config,
+    identityLinks: ports.collaboration.identityLinks,
     ...(await openThreadInputs(ports.collaboration)),
     logger,
     ...extras,
@@ -829,6 +840,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
         backlog: backlogFor(backlogDeps, event, chat.publisher),
         publisher: chat.publisher,
         lifecycle,
+        confirmUnlink: async q => void (await hooks.questionActions.raise(q)),
         ...jobControl,
         ...started,
         ...(started.commandsFor && { commands: started.commandsFor(event.channelId) }),

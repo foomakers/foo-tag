@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 4744070bb338
+sourceRevision: 93ee80062d76
 ---
 
 ## Erst erwähnen, dann Thread
@@ -42,8 +42,39 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 | `resume`                 | Setzt einen gestoppten Job fort                     |
 | `redo`                   | Wiederholt den letzten Schritt                      |
 | `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
+| `link` / `unlink`        | Verknüpft dein Google-Konto oder löst die Verknüpfung |
 
 `run`, `stop`, `resume`, `redo`, `close` und `reopen` erfordern eine Berechtigung durch einen Operator. In einem reinen Chat-Kanal erklären diese Befehle und `skills`, wie du ein Repository einrichtest.
+
+## Dein Google-Konto verknüpfen
+
+`link` verknüpft deinen Slack- oder Telegram-Benutzer mit dem Google-Konto, das du für die [Webkonsole](/docs/operations/configuration) verwendest. Alle auf der Allowlist des Kanals können es nutzen, nur für den eigenen Benutzer. Die Verknüpfung gibt keine zusätzlichen Rechte.
+
+1. Schreibe `link` in den Thread (erwähne bei Bedarf den Bot). Er antwortet mit einer persönlichen Adresse, die einmal und standardmäßig 10 Minuten gültig ist.
+2. Öffne sie, melde dich mit Google an und prüfe den angezeigten Chat-Benutzer und das Konto. Wähle **Conferma utente chat** (bestätigen) oder **Annulla** (abbrechen).
+3. Kehre in den Thread zurück und wähle **Confirm**. Nur du kannst antworten, auch Kanal-Admins nicht. **Cancel** verknüpft nichts.
+
+![Konsolenseite, die fragt, ob der Slack-Benutzer U0123 mit ada@example.com verknüpft werden soll, mit Bestätigungsschaltfläche und Link zum Abbrechen](/images/console/link.png)
+
+Ist die Adresse oder die Frage abgelaufen oder hat jemand anderes die Adresse benutzt, wird nichts verknüpft: Schreibe erneut `link`. In jedem Workspace gehört ein Chat-Benutzer zu genau einem Google-Konto. Hast du bereits eines, zeigt `link` es an.
+
+Um das Konto zu wechseln, schreibe `unlink`, wähle im Thread **Unlink** und beginne wieder mit `link`. Adressen und Fragen aus der Zeit vor dem `unlink` funktionieren nicht mehr.
+
+Derselbe Ablauf im Thread, mit synthetischen Daten:
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
 
 ## Wohin die Ergebnisse gehen
 

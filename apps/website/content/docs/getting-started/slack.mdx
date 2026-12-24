@@ -41,8 +41,39 @@ Type them in the thread (or after a mention):
 | `resume`                 | Resume a stopped job                    |
 | `redo`                   | Run the last step again                 |
 | `close` / `reopen`       | Close the thread's job, or reopen it    |
+| `link` / `unlink`        | Link your Google account, or unlink it  |
 
 `run`, `stop`, `resume`, `redo`, `close`, and `reopen` require permission from an operator. In a chat-only channel, those commands and `skills` explain how to configure a repository.
+
+## Link your Google account
+
+`link` ties your Slack or Telegram user to the Google account you use for the [web console](/docs/operations/configuration#web-console). Anyone on the channel allowlist can use it, for their own user only. Linking gives no extra permission.
+
+1. Write `link` in the thread (mention the bot if needed). It answers with a personal address, valid once and for 10 minutes by default.
+2. Open it, sign in with Google and check the chat user and the account shown. Choose **Conferma utente chat**, or **Annulla** to stop.
+3. Go back to the thread and choose **Confirm**. Only you can answer; channel admins cannot do it for you. **Cancel** links nothing.
+
+![Console page that asks to link the Slack user U0123 to ada@example.com, with a confirm button and a cancel link](/images/console/link.png)
+
+If the address or the question expired, or someone else used the address, nothing is linked: write `link` again. One chat user goes with one Google account in each workspace. `link` shows the account when you already have one.
+
+To change account, write `unlink`, choose **Unlink** in the thread, then start again with `link`. Addresses and questions from before the `unlink` stop working.
+
+The same exchange in the thread, with synthetic data:
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
 
 ## Where results go
 

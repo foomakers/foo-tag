@@ -13,6 +13,8 @@ Owns the collaborative conversation on Slack: channel↔repository binding and c
 
 Also owns who may enter the web console: Google sign-in rules, console users and sessions ([ADR-015](../adr/adr-015-web-console-and-identity.md)). Signing in grants no role.
 
+Also owns the link between a chat user and a Google account: signed tokens, the two confirmations, unlink ([ADL](../../decision-log/2026-12-24-account-link-confirmation.md)). Linking grants no role.
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Channel Collaboration** — conversation rules, channel configuration, questions and presentation
@@ -37,6 +39,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 - Persisted through `CollaborationStore` (`packages/shared/src/storage/collaboration.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - Channel bindings and configuration, channel allowlists, thread inputs, questions and button bindings.
 - Console users (keyed by Google `sub`) and console sessions (token hash, user, expiry), through `CollaborationStore.consoleIdentity`.
+- Identity links (chat user ↔ Google account per workspace, generation) and redeemed link tokens until they expire, through `CollaborationStore.identityLinks`.
 - [Queued replies](../../decision-log/2026-12-12-slack-input-delivery.md) reference the registered input. Its author can edit or remove it until delivery. A later deletion revokes the retained row.
 
 ## Team Alignment
@@ -54,16 +57,18 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Question | Persistent clarification request with buttons, bound to job, action, expiry |
 | Console user | Company member recorded at the first Google sign-in to the console |
 | Console session | Server-side proof of a sign-in, ends at sign-out or after 8 hours |
+| Identity link | One chat user and one Google account of the same workspace, each confirmed by its owner |
+| Generation | Count of a chat user's unlinks; tokens and confirmations of an earlier one are void |
 
 ## Quality Attributes
 
 - Performance: reaction p95 <= 3 s; first progress p95 <= 15 s.
 - Reliability: an input is accepted only once registered; duplicates collapse to one input.
-- Security: commands and buttons authorized by Slack user ID, never by name or text. Console access requires a verified Google account of the company domain, checked server-side.
+- Security: commands and buttons authorized by Slack user ID, never by name or text. Console access requires a verified Google account of the company domain, checked server-side. An identity link needs both the Google account's and the chat user's confirmation; channel admins cannot answer for them.
 
 ## Encapsulated Knowledge
 
-Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules.
+Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules, identity link rules.
 
 ## Change Vectors
 
