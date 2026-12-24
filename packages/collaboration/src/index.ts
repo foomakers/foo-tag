@@ -192,6 +192,16 @@ export {
   type Requester,
 } from './link-command.js'
 export { isTuneCommand, issueTuneLink } from './tune-command.js'
+export {
+  authorizeTune,
+  readTune,
+  requestTune,
+  type TuneAccess,
+  type TuneDenied,
+  type TuneDeps,
+  type TuneSave,
+  type TuneView,
+} from './tune.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'
 export {
   LINK_ACTION,
