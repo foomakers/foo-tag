@@ -8,7 +8,7 @@ import {
 import type { Table } from './client.js'
 import { P } from './keys.js'
 
-const FIELDS = ['model', 'effort', 'connectors'] as const
+const FIELDS = ['model', 'effort', 'connectors', 'environmentId'] as const
 const sk = (t: ThreadKey): string => `${t.teamId}#${t.channelId}#${t.threadTs}`
 
 export class DynamoThreadSettings implements ThreadSettingsStore {
@@ -20,6 +20,7 @@ export class DynamoThreadSettings implements ThreadSettingsStore {
     if (typeof i?.['model'] === 'string') out.model = i['model']
     if (typeof i?.['effort'] === 'string') out.effort = i['effort'] as Effort
     if (Array.isArray(i?.['connectors'])) out.connectors = i['connectors'] as string[]
+    if (typeof i?.['environmentId'] === 'string') out.environmentId = i['environmentId']
     return out
   }
 

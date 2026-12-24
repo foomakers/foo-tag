@@ -59,6 +59,7 @@ export {
   type TuneAllowedValues,
   type TuneScope,
 } from './thread-settings.js'
+export { resolveEffectiveEnvironment, type EffectiveEnvironment } from './effective-environment.js'
 export {
   ingestThreadMessage,
   isModelInput,
