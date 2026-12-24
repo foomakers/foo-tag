@@ -31,7 +31,7 @@ describe('shell', () => {
     expect(await screen.findByText('Ada Rossi')).toBeDefined()
     expect(screen.getByRole('img', { name: 'FooTag' })).toBeDefined()
     expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('Dashboard')
-    expect(screen.getByRole('button', { name: /^Tema/ })).toBeDefined()
+    expect(await screen.findByRole('button', { name: /^Tema/ })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Esci' })).toBeDefined()
     expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeDefined()
   })
