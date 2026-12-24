@@ -11,7 +11,7 @@ export type RolesStores = Pick<CollaborationStore, 'orgRoles' | 'identityLinks' 
 
 export type Permission =
   | { action: 'tune' | 'channel-defaults'; channelId: string }
-  | { action: 'org-defaults' | 'roles' | 'keys' }
+  | { action: 'org-defaults' | 'roles' | 'keys' | 'link' }
 
 export type Role = { kind: 'org-admin' } | { kind: 'channel-admin'; channelId: string }
 
@@ -38,7 +38,7 @@ export interface UserRoles extends ConsoleUser {
 }
 
 /** The account's chat user on the channel's client; undefined when unlinked or not exactly one. */
-function chatUserIn(
+export function chatUserIn(
   links: IdentityLink[],
   accountId: string,
   channelId: string,
@@ -101,5 +101,5 @@ export async function changeRole(
   const links = await stores.identityLinks.listLinks()
   const targetId = chatUserIn(links, change.targetId, channelId)
   if (!targetId) return 'link-required'
-  return stores.allowlist.changeChannelAdmin({ ...change, channelId, targetId })
+  return stores.allowlist.changeGrantAsOrgAdmin({ ...change, channelId, targetId, grant: 'admin' })
 }

@@ -2,9 +2,9 @@ import type {
   AllowlistEntry,
   AllowlistGrant,
   AllowlistStore,
-  ChannelAdminChange,
   ChannelSeed,
   GrantChange,
+  OrgGrantChange,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
 import { isOrgAdmin, orgAdminCheck } from './collab-org-roles.js'
@@ -13,28 +13,36 @@ import { P } from './keys.js'
 const sk = (channelId: string, userId: string): string => `${channelId}#${userId}`
 const column = (grant: AllowlistGrant): string => (grant === 'admin' ? 'isAdmin' : 'isAllowed')
 
-const grantOp = (channelId: string, userId: string, grant: AllowlistGrant, on: boolean) => {
-  const other = grant === 'admin' ? 'isAllowed' : 'isAdmin'
+const otherColumn = (grant: AllowlistGrant): string => (grant === 'admin' ? 'isAllowed' : 'isAdmin')
+
+const grantOp = (channelId: string, userId: string, grant: AllowlistGrant): TxOp => {
+  const other = otherColumn(grant)
   return {
     update: { pk: P.allowlist, sk: sk(channelId, userId) },
     expr: `SET ${column(grant)} = :v, ${other} = if_not_exists(${other}, :f)`,
-    values: { ':v': on, ':f': false },
+    values: { ':v': true, ':f': false },
   }
 }
 
-/** Drops the admin grant of the row as read, and the row itself when no other grant remains. */
-function revokeAdminOp(channelId: string, userId: string, row: Item | undefined): TxOp {
+/** Drops the grant of the row as read, and the row itself when no other grant remains. */
+function revokeOp(
+  channelId: string,
+  userId: string,
+  grant: AllowlistGrant,
+  row: Item | undefined,
+): TxOp {
   const key = { pk: P.allowlist, sk: sk(channelId, userId) }
-  return row?.['isAllowed'] === true
+  const other = otherColumn(grant)
+  return row?.[other] === true
     ? {
         update: key,
-        expr: 'SET isAdmin = :f',
-        cond: 'isAllowed = :t',
+        expr: `SET ${column(grant)} = :f`,
+        cond: `${other} = :t`,
         values: { ':f': false, ':t': true },
       }
     : {
         del: key,
-        cond: 'attribute_not_exists(pk) OR isAllowed = :f',
+        cond: `attribute_not_exists(pk) OR ${other} = :f`,
         values: { ':f': false },
       }
 }
@@ -65,19 +73,30 @@ export class DynamoAllowlistStore implements AllowlistStore {
   }
 
   async add(channelId: string, userId: string, grant: AllowlistGrant): Promise<void> {
-    const { update, ...rest } = grantOp(channelId, userId, grant, true)
-    await this.t.update(update.pk, update.sk, rest)
+    await this.change({ channelId, targetId: userId, grant, action: 'add' })
   }
 
   async remove(channelId: string, userId: string, grant: AllowlistGrant): Promise<void> {
-    const { update, ...rest } = grantOp(channelId, userId, grant, false)
-    await this.t.update(update.pk, update.sk, rest)
-    await this.dropEmpty(channelId, userId)
+    await this.change({ channelId, targetId: userId, grant, action: 'remove' })
   }
 
-  /** Delete the row once no grant remains. */
-  private async dropEmpty(channelId: string, userId: string): Promise<void> {
-    await this.t.delete(P.allowlist, sk(channelId, userId), 'isAllowed = :f AND isAdmin = :f')
+  /**
+   * One transaction, removal of an emptied row included: a failure leaves the grant as it was.
+   * False when `actor` no longer passes its check, made in the same write.
+   */
+  private async change(
+    { channelId, targetId, grant, action }: Omit<GrantChange, 'operatorId'>,
+    actor?: { guard: (op: TxOp) => TxOp[]; holds: () => Promise<boolean> },
+  ): Promise<boolean> {
+    for (;;) {
+      const op =
+        action === 'add'
+          ? grantOp(channelId, targetId, grant)
+          : revokeOp(channelId, targetId, grant, await this.lookup(channelId, targetId))
+      if (await this.t.transact(actor ? actor.guard(op) : [op])) return true
+      // The actor still holds ⇒ the row changed after it was read: read it again.
+      if (actor && !(await actor.holds())) return false
+    }
   }
 
   private lookup = (channelId: string, userId: string): Promise<Item | undefined> =>
@@ -97,35 +116,31 @@ export class DynamoAllowlistStore implements AllowlistStore {
 
   /** The operator's admin role is checked in the same write as the change. */
   async manageGrant(change: GrantChange): Promise<'applied' | 'admin-required'> {
-    const { channelId, operatorId, targetId, action, grant } = change
-    const op = grantOp(channelId, targetId, grant, action === 'add')
-    const self = operatorId === targetId
-    const ops: TxOp[] = self
-      ? [{ ...op, cond: 'isAdmin = :t', values: { ...op.values, ':t': true } }]
-      : [
-          {
-            check: { pk: P.allowlist, sk: sk(channelId, operatorId) },
-            cond: 'isAdmin = :t',
-            values: { ':t': true },
-          },
-          op,
-        ]
-    if (!(await this.t.transact(ops))) return 'admin-required'
-    if (action === 'remove') await this.dropEmpty(channelId, targetId)
-    return 'applied'
+    const { channelId, operatorId, targetId } = change
+    const cond = 'isAdmin = :t'
+    const check: TxOp = {
+      check: { pk: P.allowlist, sk: sk(channelId, operatorId) },
+      cond,
+      values: { ':t': true },
+    }
+    // One transaction cannot name an item twice: on their own row the check joins the change.
+    const onSelf = (op: TxOp): TxOp => ({
+      ...op,
+      cond: op.cond ? `(${op.cond}) AND ${cond}` : cond,
+      values: { ...op.values, ':t': true },
+    })
+    const applied = await this.change(change, {
+      guard: op => (operatorId === targetId ? [onSelf(op)] : [check, op]),
+      holds: () => this.isAdmin(channelId, operatorId),
+    })
+    return applied ? 'applied' : 'admin-required'
   }
 
-  /** One transaction, removal of an emptied row included: a failure leaves the grant as it was. */
-  async changeChannelAdmin(change: ChannelAdminChange): Promise<'applied' | 'org-admin-required'> {
-    const { actorId, channelId, targetId, action } = change
-    for (;;) {
-      const op =
-        action === 'add'
-          ? grantOp(channelId, targetId, 'admin', true)
-          : revokeAdminOp(channelId, targetId, await this.lookup(channelId, targetId))
-      if (await this.t.transact([orgAdminCheck(actorId), op])) return 'applied'
-      // Still org admin ⇒ the row changed after it was read: read it again.
-      if (!(await isOrgAdmin(this.t, actorId))) return 'org-admin-required'
-    }
+  async changeGrantAsOrgAdmin(change: OrgGrantChange): Promise<'applied' | 'org-admin-required'> {
+    const applied = await this.change(change, {
+      guard: op => [orgAdminCheck(change.actorId), op],
+      holds: () => isOrgAdmin(this.t, change.actorId),
+    })
+    return applied ? 'applied' : 'org-admin-required'
   }
 }

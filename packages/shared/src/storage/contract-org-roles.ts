@@ -97,15 +97,15 @@ function orgAdminTests(factory: StorageFactory): void {
 }
 
 function channelAdminTests(factory: StorageFactory): void {
-  const change = { actorId: ada.id, channelId: 'C1', targetId: 'U1' }
+  const change = { actorId: ada.id, channelId: 'C1', targetId: 'U1', grant: 'admin' } as const
 
   it('lets an org admin give and remove channel admin of any channel', async () => {
     const { allowlist } = await seeded(factory)
-    expect(await allowlist.changeChannelAdmin({ ...change, action: 'add' })).toBe('applied')
+    expect(await allowlist.changeGrantAsOrgAdmin({ ...change, action: 'add' })).toBe('applied')
     expect(await allowlist.isAdmin('C1', 'U1')).toBe(true)
     expect(await allowlist.isAdmin('C2', 'U1')).toBe(false)
-    expect(await allowlist.changeChannelAdmin({ ...change, action: 'remove' })).toBe('applied')
-    expect(await allowlist.changeChannelAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await allowlist.changeGrantAsOrgAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await allowlist.changeGrantAsOrgAdmin({ ...change, action: 'remove' })).toBe('applied')
     expect(await allowlist.isAllowed('C1', 'U1')).toBe(false)
     expect(await allowlist.list('C1')).toEqual([])
   })
@@ -113,7 +113,7 @@ function channelAdminTests(factory: StorageFactory): void {
   it('keeps the explicit allowlist entry when channel admin is removed', async () => {
     const { allowlist } = await seeded(factory)
     await allowlist.seedFromConfig({ channelId: 'C1', allowlist: ['U1'], admins: ['U1'] })
-    expect(await allowlist.changeChannelAdmin({ ...change, action: 'remove' })).toBe('applied')
+    expect(await allowlist.changeGrantAsOrgAdmin({ ...change, action: 'remove' })).toBe('applied')
     expect(await allowlist.isAdmin('C1', 'U1')).toBe(false)
     expect(await allowlist.isAllowed('C1', 'U1')).toBe(true)
   })
@@ -125,11 +125,30 @@ function channelAdminTests(factory: StorageFactory): void {
     await orgRoles.changeOrgAdmin({ actorId: bob.id, targetId: ada.id, action: 'remove' })
     for (const actorId of ['U1', eve.id, ada.id]) {
       const give = { ...change, actorId, targetId: 'U2', action: 'add' } as const
-      expect(await allowlist.changeChannelAdmin(give)).toBe('org-admin-required')
+      expect(await allowlist.changeGrantAsOrgAdmin(give)).toBe('org-admin-required')
+      const entry = { ...give, grant: 'allowlist' } as const
+      expect(await allowlist.changeGrantAsOrgAdmin(entry)).toBe('org-admin-required')
       const remove = { ...change, actorId, action: 'remove' } as const
-      expect(await allowlist.changeChannelAdmin(remove)).toBe('org-admin-required')
+      expect(await allowlist.changeGrantAsOrgAdmin(remove)).toBe('org-admin-required')
     }
     expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'U1', isAdmin: true }])
+  })
+}
+
+function explicitEntryTest(factory: StorageFactory): void {
+  it('lets an org admin change the explicit entry, leaving channel admin alone (#176)', async () => {
+    const { allowlist } = await seeded(factory)
+    const entry = { actorId: ada.id, channelId: 'C1', targetId: 'U1', grant: 'allowlist' } as const
+    expect(await allowlist.changeGrantAsOrgAdmin({ ...entry, action: 'add' })).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'U1', isAdmin: false }])
+    expect(await allowlist.changeGrantAsOrgAdmin({ ...entry, action: 'remove' })).toBe('applied')
+    expect(await allowlist.isAllowed('C1', 'U1')).toBe(false)
+    await allowlist.add('C1', 'U1', 'admin')
+    await allowlist.changeGrantAsOrgAdmin({ ...entry, action: 'add' })
+    await allowlist.changeGrantAsOrgAdmin({ ...entry, action: 'remove' })
+    expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'U1', isAdmin: true }])
+    await allowlist.remove('C1', 'U1', 'admin')
+    expect(await allowlist.isAllowed('C1', 'U1')).toBe(false)
   })
 }
 
@@ -158,5 +177,6 @@ export function orgRoleTests(factory: StorageFactory): void {
   seedTests(factory)
   orgAdminTests(factory)
   channelAdminTests(factory)
+  explicitEntryTest(factory)
   linkListTest(factory)
 }

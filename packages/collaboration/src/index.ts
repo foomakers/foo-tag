@@ -19,6 +19,22 @@ export {
   type ChannelDefaultsRow,
   type SaveChannelDefaultsOutcome,
 } from './channel-defaults.js'
+export {
+  linkChannel,
+  lookUpChannel,
+  type ChannelLinkOutcome,
+  type ChannelLookUpOutcome,
+  type ChannelRef,
+  type ChatClient,
+  type LinkChannelDeps,
+} from './link-channel.js'
+export {
+  changeChannelAccess,
+  channelAccess,
+  type ChannelAccess,
+  type ChannelAccessDeps,
+  type ChannelAccessOutcome,
+} from './change-channel-access.js'
 export { readDashboard, type DashboardDeps } from './dashboard.js'
 export {
   isAllowedAnswerer,
