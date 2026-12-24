@@ -1,4 +1,4 @@
-import { untrusted } from '@learnn/shared'
+import { link, untrusted } from '@learnn/shared'
 
 /** In-thread presentation of a generated answer. */
 export function presentAnswer(text: string): string {
@@ -348,4 +348,17 @@ export function presentRecoveryBlocks(blocks: readonly RecoveryBlockView[]): str
         )),
   ])
   return `After a restart I blocked ${blocks.length} run(s) that had already written externally. Writes already done:\n${lines.join('\n')}\nCheck them, then unblock to decide.`
+}
+
+/** The signed console link; single use. */
+export function presentLinkIssued(url: string, minutes: number): string {
+  return `Open ${link('this link', url)} to link your Google account. It works once, for ${minutes} minutes. Then confirm here in the thread.`
+}
+
+export function presentLinked(email: string): string {
+  return `You are already linked to ${untrusted(email)}.`
+}
+
+export function presentLinkDisabled(): string {
+  return 'Linking is not configured here. Ask an operator to set it up.'
 }

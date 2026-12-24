@@ -380,6 +380,7 @@ async function mentionBase(
 ) {
   return {
     config,
+    identityLinks: ports.collaboration.identityLinks,
     ...(await openThreadInputs(ports.collaboration)),
     logger,
     ...extras,

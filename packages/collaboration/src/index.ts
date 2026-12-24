@@ -47,6 +47,9 @@ export {
   type RecoveryBlockView,
   presentUnauthorized,
   presentError,
+  presentLinkDisabled,
+  presentLinkIssued,
+  presentLinked,
   presentStopConfirmed,
   presentAlreadyStopped,
   presentResumeConfirmed,
@@ -142,4 +145,11 @@ export {
   type SignInDeps,
   type SignInResult,
 } from './console/sign-in.js'
+export {
+  issueLink,
+  parseAccountCommand,
+  type AccountCommand,
+  type IssuedLink,
+  type IssueLinkDeps,
+} from './link-command.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'
