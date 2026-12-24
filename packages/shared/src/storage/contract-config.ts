@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { seedFromConfig, type ChannelBindingItem, type WorkspaceIdentity } from './config.js'
+import type { ProviderSettings } from '../provider-settings.js'
 import type { StorageFactory } from './index.js'
 
 const fresh = async (factory: StorageFactory) => (await factory()).ports.config
@@ -13,8 +14,19 @@ const binding: ChannelBindingItem = {
   tracker: 'linear',
 }
 
+const settings: ProviderSettings = {
+  models: [
+    { id: 'claude-x', provider: 'anthropic', effort: true },
+    { id: 'gpt-x', provider: 'openai', inputLimit: 100_000 },
+  ],
+  defaultModel: 'claude-x',
+  defaultEffort: 'high',
+}
+
 export function describeConfigContract(factory: StorageFactory): void {
   describeConfigSecrets(factory)
+  describeProviderSettings(factory)
+  describeProviderSeed(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -89,6 +101,69 @@ function describeConfigSecrets(factory: StorageFactory): void {
       ])
       expect(second).toBe(first)
       expect(first).not.toMatch(/xoxb|secret|signingSecret/)
+    })
+  })
+}
+
+function describeProviderSettings(factory: StorageFactory): void {
+  describe('config port provider settings', () => {
+    it('is absent until put, then reads back equal', async () => {
+      const config = await fresh(factory)
+      expect(await config.getProviderSettings()).toBeUndefined()
+      await config.putProviderSettings(settings)
+      expect(await config.getProviderSettings()).toEqual(settings)
+    })
+
+    it('a second put replaces the whole item', async () => {
+      const config = await fresh(factory)
+      await config.putProviderSettings(settings)
+      const next: ProviderSettings = {
+        models: [{ id: 'm2', provider: 'anthropic' }],
+        defaultModel: 'm2',
+      }
+      await config.putProviderSettings(next)
+      expect(await config.getProviderSettings()).toStrictEqual(next)
+    })
+
+    it.each([
+      ['top level', { ...settings, apiKey: 'sk-secret' }],
+      ['in a model', { ...settings, models: [{ ...settings.models[0], apiKey: 'sk-secret' }] }],
+    ])('rejects an apiKey %s and writes nothing', async (_where, item) => {
+      const config = await fresh(factory)
+      await expect(config.putProviderSettings(item as never)).rejects.toThrow()
+      expect(await config.getProviderSettings()).toBeUndefined()
+      await config.putProviderSettings(settings)
+      await expect(config.putProviderSettings(item as never)).rejects.toThrow()
+      expect(await config.getProviderSettings()).toEqual(settings)
+    })
+  })
+}
+
+function describeProviderSeed(factory: StorageFactory): void {
+  describe('config port provider seed', () => {
+    it('seeds config.providers, overwrites an earlier value, stores no provider key', async () => {
+      const config = await fresh(factory)
+      const app = {
+        channels: [],
+        openai: { apiKey: 'sk-openai-secret' },
+        openrouter: { apiKey: 'sk-or-secret' },
+        anthropic: { apiKey: 'sk-ant-secret' },
+        providers: settings,
+      } as never
+      await config.putProviderSettings({
+        models: [{ id: 'old', provider: 'anthropic' }],
+        defaultModel: 'old',
+      })
+      await seedFromConfig(config, app)
+      expect(await config.getProviderSettings()).toEqual(settings)
+      expect(JSON.stringify(await config.getProviderSettings())).not.toMatch(/secret|apiKey/)
+    })
+
+    it('seeding without config.providers leaves the stored item', async () => {
+      const config = await fresh(factory)
+      await config.putProviderSettings(settings)
+      await seedFromConfig(config, { channels: [] } as never)
+      expect(await config.getProviderSettings()).toEqual(settings)
     })
   })
 }

@@ -1,4 +1,9 @@
-import { channelBindingItemSchema, workspaceIdentitySchema, type ConfigStore } from '@learnn/shared'
+import {
+  channelBindingItemSchema,
+  providerSettingsItemSchema,
+  workspaceIdentitySchema,
+  type ConfigStore,
+} from '@learnn/shared'
 import type { Db } from './open.js'
 
 /** Additive: one JSON document per (kind, id); strict schemas keep secrets out. */
@@ -48,4 +53,11 @@ export const configStore = (db: Db): ConfigStore => ({
         json: string
       }[]
     ).map(r => channelBindingItemSchema.parse(JSON.parse(r.json))),
+  putProviderSettings: async settings => {
+    upsert(db, 'providers', 'default', providerSettingsItemSchema.parse(settings))
+  },
+  getProviderSettings: async () => {
+    const doc = read(db, 'providers', 'default')
+    return doc === undefined ? undefined : providerSettingsItemSchema.parse(doc)
+  },
 })

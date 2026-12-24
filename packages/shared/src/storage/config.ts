@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
+import type { ProviderSettings } from '../provider-settings.js'
 
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
@@ -32,6 +33,9 @@ export interface ConfigStore {
   getBinding(channelId: string): Promise<ChannelBindingItem | undefined>
   /** Bindings ordered by `channelId`. */
   listBindings(): Promise<ChannelBindingItem[]>
+  /** Single-row upsert; rejects (nothing written) settings that fail the schema. */
+  putProviderSettings(settings: ProviderSettings): Promise<void>
+  getProviderSettings(): Promise<ProviderSettings | undefined>
 }
 
 /**
@@ -43,6 +47,7 @@ export async function seedFromConfig(store: ConfigStore, config: AppConfig): Pro
     const c = config[client]
     if (c) await store.putWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
   }
+  if (config.providers) await store.putProviderSettings(config.providers)
   for (const b of config.channels)
     await store.putBinding({
       channelId: b.channelId,

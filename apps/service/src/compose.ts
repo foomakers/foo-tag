@@ -689,6 +689,7 @@ async function pipelineParts(
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
+  if (config.providers) await ports.config.putProviderSettings(config.providers)
   const coordinator = coordinatorFor(ports.session, config.anthropic)
   const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
