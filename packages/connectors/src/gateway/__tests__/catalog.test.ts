@@ -99,7 +99,10 @@ describe('catalog', () => {
     const { gateway, server, audit, events } = await notionUpdate()
     const input = { page_id: 'p', command: 'replace_content', allow_deleting_content: flag }
     const result = await gateway.call(caller, 'linear__notion-update-page', input)
-    expect(result).toEqual({ ok: false, content: expect.stringContaining('allow_deleting_content') })
+    expect(result).toEqual({
+      ok: false,
+      content: expect.stringContaining('allow_deleting_content'),
+    })
     expect([server.calls, events]).toEqual([[], []])
     expect((await audit.list()).map(r => r.outcome)).toEqual(['rejected-grant'])
   })
