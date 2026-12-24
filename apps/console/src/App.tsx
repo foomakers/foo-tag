@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { LinkPage } from './LinkPage'
+import { ConnectorsPage } from './pages/connectors/ConnectorsPage'
+import { ProvidersPage } from './pages/providers/ProvidersPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
 import { UsersPage } from './UsersPage'
@@ -36,6 +38,8 @@ export function App({ path, fetch, navigate }: AppProps) {
   const props = { path, fetch, navigate }
   const pages: Record<string, ReactNode> = {
     '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
+    '/provider-ai': <ProvidersPage {...props} />,
+    '/connectors': <ConnectorsPage {...props} />,
     '/utenti': <UsersPage {...props} />,
   }
   return (

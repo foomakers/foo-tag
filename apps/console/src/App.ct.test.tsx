@@ -77,6 +77,88 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+const providers = {
+  defaultModel: 'claude-example',
+  subscriptions: ['opencode-go'],
+  providers: [
+    {
+      id: 'openai',
+      key: { source: 'console', hint: '7f2a' },
+      on: true,
+      models: [{ id: 'gpt-example', inputLimit: 100_000 }],
+      capUsd: 150,
+    },
+    { id: 'openrouter', key: null, on: false, models: [], capUsd: null },
+  ],
+}
+const connectors = {
+  channels: ['C1', 'C2'],
+  connectors: [
+    {
+      id: 'crm',
+      preset: false,
+      url: 'https://mcp.example.com/mcp',
+      key: { source: 'console', hint: '19cd' },
+      on: true,
+      status: 'revoked',
+      tools: [
+        { name: 'get_account', read: true, enabled: true },
+        { name: 'create_account', read: false, enabled: false },
+      ],
+      channels: ['C1'],
+    },
+    {
+      id: 'notion',
+      preset: true,
+      key: null,
+      on: false,
+      status: 'available',
+      tools: [],
+      channels: [],
+    },
+  ],
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`Provider AI passes axe, refused key included, in ${theme}`, async ({ mount, page }) => {
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/providers', route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 422, json: { error: 'key_refused' } })
+        : route.fulfill({ json: providers }),
+    )
+    const app = await mount(<ConsoleApp path='/provider-ai' theme={theme} />)
+    await expect(app.getByRole('table', { name: 'Provider' })).toContainText('••••7f2a')
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    await app.getByRole('button', { name: 'Modifica: OpenAI' }).click()
+    const dialog = page.getByRole('dialog', { name: 'OpenAI' })
+    await dialog.getByLabel('Chiave API').fill('example-key-0001')
+    await dialog.getByRole('button', { name: 'Salva' }).click()
+    await expect(dialog).toContainText('rifiutato la chiave')
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
+
+  test(`Connectors passes axe, panel and error included, in ${theme}`, async ({ mount, page }) => {
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/connectors', route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 422, json: { error: 'no_tools' } })
+        : route.fulfill({ json: connectors }),
+    )
+    const app = await mount(<ConsoleApp path='/connectors' theme={theme} />)
+    await app.getByRole('button', { name: 'Aggiorna chiave: crm' }).click()
+    const panel = app.getByRole('region', { name: 'crm · tool e permessi' })
+    await expect(panel.getByRole('heading')).toBeFocused()
+    await panel.getByRole('button', { name: 'Salva' }).click()
+    await expect(app.getByRole('alert')).toContainText('nessuno dei tool')
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
+}
+
 test('is set in the brand font', async ({ mount, page }) => {
   const app = await mount(<ConsoleApp path='/sign-in' theme='light' />)
   await expect(app.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^"?Manrope/)

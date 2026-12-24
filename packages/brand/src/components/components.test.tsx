@@ -31,6 +31,17 @@ describe('Button', () => {
     expect(screen.getByRole('button').className).toContain('bg-tag-primary')
   })
 
+  it('submits a form only when asked to', () => {
+    render(
+      <>
+        <Button>add</Button>
+        <Button type='submit'>save</Button>
+      </>,
+    )
+    const types = screen.getAllByRole('button').map(b => b.getAttribute('type'))
+    expect(types).toEqual(['button', 'submit'])
+  })
+
   it('renders an anchor with as="a"', () => {
     render(
       <Button as='a' href='/x'>
