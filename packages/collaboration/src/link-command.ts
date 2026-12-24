@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { GoogleAccount, IdentityLinkStore, LinkConfig } from '@learnn/shared'
-import { mintLinkToken } from './link-token.js'
+import { mintLinkToken, type LinkClaims } from './link-token.js'
 
 export type AccountCommand = 'link' | 'unlink'
 
@@ -20,10 +20,25 @@ export type IssuedLink =
   | { kind: 'linked'; account: GoogleAccount }
   | { kind: 'disabled' }
 
-/** The existing link, or a new signed console link for this chat user; shared with #159. */
+/** A chat user in the thread they wrote in, as delivered by the platform. */
+export type Requester = Pick<LinkClaims, 'teamId' | 'userId' | 'channelId' | 'threadTs'>
+
+/** A console address carrying a new signed token, in the fragment. */
+export function signedUrl(
+  config: LinkConfig,
+  page: 'link' | 'tune',
+  now: number,
+  claims: Omit<LinkClaims, 'tokenId' | 'expiresAt'>,
+): string {
+  const expiresAt = now + config.ttlMs
+  const token = mintLinkToken(config.signingKey, { ...claims, tokenId: randomUUID(), expiresAt })
+  return `${config.consoleUrl}/${page}#${token}`
+}
+
+/** The existing link, or a new signed console link for this chat user. */
 export async function issueLink(
   { store, config, now = Date.now }: IssueLinkDeps,
-  who: { teamId: string; userId: string; channelId: string; threadTs: string },
+  who: Requester,
 ): Promise<IssuedLink> {
   const { generation, account } = await store.findByChatUser({
     teamId: who.teamId,
@@ -31,11 +46,5 @@ export async function issueLink(
   })
   if (account) return { kind: 'linked', account }
   if (!config) return { kind: 'disabled' }
-  const token = mintLinkToken(config.signingKey, {
-    ...who,
-    tokenId: randomUUID(),
-    generation,
-    expiresAt: now() + config.ttlMs,
-  })
-  return { kind: 'issued', url: `${config.consoleUrl}/link#${token}` }
+  return { kind: 'issued', url: signedUrl(config, 'link', now(), { ...who, generation }) }
 }

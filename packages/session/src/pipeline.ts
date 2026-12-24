@@ -36,6 +36,9 @@ import {
   issueLink,
   unlinkQuestion,
   parseAccountCommand,
+  isTuneCommand,
+  issueTuneLink,
+  presentTuneIssued,
   presentLinkDisabled,
   presentLinkIssued,
   presentLinked,
@@ -777,10 +780,10 @@ async function dispatchSettings(
 async function dispatchControl(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  control: LifecycleCommand | { kind: ThreadCommand } | { kind: AccountCommand },
+  control: LifecycleCommand | { kind: ThreadCommand } | { kind: ConsoleCommand },
   threadTs: string,
 ): Promise<void> {
-  if (isAccountCommand(control)) return dispatchAccount(deps, event, control.kind, threadTs)
+  if (isConsoleCommand(control)) return dispatchConsole[control.kind](deps, event, threadTs)
   // Closing needs no repository: a refusal outlives its channel's binding.
   if (control.kind === 'close-refusal') {
     return closeRefusals(deps, event, control.declaration, threadTs)
@@ -805,12 +808,10 @@ async function dispatchControl(
   return dispatchLifecycle(deps, event, control, threadTs)
 }
 
-const dispatchAccount = (
-  deps: MentionPipelineDeps,
-  event: ChannelMessage,
-  kind: AccountCommand,
-  threadTs: string,
-) => (kind === 'link' ? dispatchLink : dispatchUnlink)(deps, event, threadTs)
+/** Commands whose rest happens in the console. */
+type ConsoleCommand = AccountCommand | 'tune'
+
+const dispatchConsole = { link: dispatchLink, unlink: dispatchUnlink, tune: dispatchTune }
 
 /** Needs channel access only: no allowlist of commands, no repository. */
 async function dispatchLink(
@@ -830,6 +831,28 @@ async function dispatchLink(
     return reply(presentLinkIssued(issued.url, Math.round(link.ttlMs / 60_000)))
   } catch (error) {
     deps.logger.error({ event: 'link.failed', err: error }, 'link failed')
+    return reply(presentError(deps.config.channel.botName))
+  }
+}
+
+/** Needs channel access only, like `link`; the link opens Tune for this thread and requester. */
+async function dispatchTune(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  threadTs: string,
+): Promise<void> {
+  const { teamId, userId, channelId } = event
+  const reply = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
+  const { identityLinks: store } = deps
+  const { link } = deps.config
+  if (!store) return reply(presentLinkDisabled())
+  try {
+    const who = { teamId, userId, channelId, threadTs }
+    const url = await issueTuneLink({ store, config: link }, who)
+    if (!url || !link) return reply(presentLinkDisabled())
+    return reply(presentTuneIssued(url, Math.round(link.ttlMs / 60_000)))
+  } catch (error) {
+    deps.logger.error({ event: 'tune.failed', err: error }, 'tune failed')
     return reply(presentError(deps.config.channel.botName))
   }
 }
@@ -874,8 +897,8 @@ async function closeRefusals(
   return reply(closed.length ? presentRefusalsClosed(closed.length) : presentNoUnconfirmedRefusal())
 }
 
-const isAccountCommand = (c: { kind: string }): c is { kind: AccountCommand } =>
-  c.kind === 'link' || c.kind === 'unlink'
+const isConsoleCommand = (c: { kind: string }): c is { kind: ConsoleCommand } =>
+  c.kind in dispatchConsole
 
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
@@ -895,8 +918,8 @@ function inputRoute(
   // The channel allowlist already authorized the user; no input, triage or model call.
   if (settings) return { settings, requiresAuth: false }
   const thread = parseThreadCommand(prompt)
-  const account = parseAccountCommand(prompt)
-  if (account) return { control: { kind: account }, requiresAuth: false }
+  const inConsole: ConsoleCommand | null = isTuneCommand(prompt) ? 'tune' : parseAccountCommand(prompt)
+  if (inConsole) return { control: { kind: inConsole }, requiresAuth: false }
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
   if (control || skill) {

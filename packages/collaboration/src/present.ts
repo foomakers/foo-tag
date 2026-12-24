@@ -405,6 +405,11 @@ export function presentLinkIssued(url: string, minutes: number): string {
   return `Open ${link('this link', url)} to link your Google account. It works once, for ${minutes} minutes. Then confirm here in the thread.`
 }
 
+/** The signed Tune address, for its requester only. */
+export function presentTuneIssued(url: string, minutes: number): string {
+  return `Open ${link('Tune', url)} to change the model, effort and Connectors of this thread. The link is yours only and works for ${minutes} minutes.`
+}
+
 export function presentLinked(email: string): string {
   return `You are already linked to ${untrusted(email)}.`
 }

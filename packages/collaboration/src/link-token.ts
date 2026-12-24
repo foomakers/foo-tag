@@ -10,6 +10,8 @@ export interface LinkClaims {
   threadTs: string
   generation: number
   expiresAt: number
+  /** Absent for the account link: a token serves one page only. */
+  purpose?: 'tune'
 }
 
 export type LinkVerdict =
@@ -26,7 +28,12 @@ export function mintLinkToken(key: string, claims: LinkClaims): string {
   return `${PREFIX}.${payload}.${sign(key, payload)}`
 }
 
-export function verifyLinkToken(key: string, token: string, now: number): LinkVerdict {
+export function verifyLinkToken(
+  key: string,
+  token: string,
+  now: number,
+  purpose?: LinkClaims['purpose'],
+): LinkVerdict {
   const parts = token.split('.')
   const [prefix, payload, signature] = parts
   if (parts.length !== 3 || prefix !== PREFIX || !payload || !signature)
@@ -37,5 +44,6 @@ export function verifyLinkToken(key: string, token: string, now: number): LinkVe
     return { status: 'tampered' }
   }
   const claims = JSON.parse(Buffer.from(payload, 'base64url').toString()) as LinkClaims
+  if (claims.purpose !== purpose) return { status: 'tampered' }
   return now >= claims.expiresAt ? { status: 'expired' } : { status: 'valid', claims }
 }

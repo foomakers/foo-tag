@@ -73,6 +73,7 @@ export {
   presentError,
   presentLinkDisabled,
   presentLinkIssued,
+  presentTuneIssued,
   presentLinked,
   presentLinkPrompt,
   presentLinkConfirmed,
@@ -188,7 +189,9 @@ export {
   type AccountCommand,
   type IssuedLink,
   type IssueLinkDeps,
+  type Requester,
 } from './link-command.js'
+export { isTuneCommand, issueTuneLink } from './tune-command.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'
 export {
   LINK_ACTION,
