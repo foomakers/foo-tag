@@ -64,10 +64,12 @@ export {
   agentIds,
   environmentItemSchema,
   environmentNameKey,
+  environmentSeed,
   sortEnvironments,
   type AgentId,
   type ConstraintRefusal,
   type EnvironmentItem,
+  type EnvironmentSeed,
   type SecretRefusal,
 } from './environment.js'
 export {

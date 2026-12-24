@@ -7,7 +7,9 @@ import {
   environmentNameKey,
   sortEnvironments,
   workspaceIdentitySchema,
+  type ChannelDefaults,
   type ConfigStore,
+  type EnvironmentSeed,
   type EnvironmentStore,
 } from '@learnn/shared'
 import type { Db } from './open.js'
@@ -45,6 +47,13 @@ const list = (db: Db, kind: string): unknown[] =>
 
 const environments = (db: Db) => list(db, 'environment').map(d => environmentItemSchema.parse(d))
 
+/** What the channel already chose wins. */
+const seedChannel = (db: Db, channel: EnvironmentSeed['channels'][number]): void => {
+  const current = read(db, 'channel-defaults', channel.channelId) as ChannelDefaults | undefined
+  const doc = channelDefaultsSchema.parse({ ...channel, ...current })
+  upsert(db, 'channel-defaults', doc.channelId, doc)
+}
+
 const environmentStore = (db: Db): EnvironmentStore => ({
   putEnvironment: async environment => {
     const doc = environmentItemSchema.parse(environment)
@@ -70,6 +79,18 @@ const environmentStore = (db: Db): EnvironmentStore => ({
   },
   getOrgDefaultEnvironment: async () =>
     read(db, 'environment-default', 'org') as string | undefined,
+  applyEnvironmentSeed: async seed => {
+    const docs = seed.environments.map(e => environmentItemSchema.parse(e))
+    return db
+      .transaction(() => {
+        if (list(db, 'environment').length > 0) return false
+        for (const doc of docs) upsert(db, 'environment', doc.id, doc)
+        upsert(db, 'environment-default', 'org', seed.orgDefault)
+        for (const channel of seed.channels) seedChannel(db, channel)
+        return true
+      })
+      .immediate()
+  },
 })
 
 export const configStore = (db: Db): ConfigStore => ({

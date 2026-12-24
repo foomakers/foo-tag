@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { efforts, providerIds } from './provider-settings.js'
+import type { SandboxConfig, SandboxProviderName } from './sandbox-config.js'
 
 export const agentIds = ['pi', 'managed-agents'] as const
 export type AgentId = (typeof agentIds)[number]
@@ -45,6 +46,43 @@ export const environmentNameKey = (name: string): string => name.trim().toLowerC
 /** In name order, ignoring case. */
 export const sortEnvironments = (items: EnvironmentItem[]): EnvironmentItem[] =>
   [...items].sort((a, b) => (environmentNameKey(a.name) < environmentNameKey(b.name) ? -1 : 1))
+
+/** The first environments and who uses them. */
+export interface EnvironmentSeed {
+  environments: EnvironmentItem[]
+  /** An environment id. */
+  orgDefault: string
+  channels: { channelId: string; environmentId: string }[]
+}
+
+const agentOf: Record<SandboxProviderName, AgentId> = {
+  'docker-pi': 'pi',
+  'managed-agents': 'managed-agents',
+}
+const agentNames: Record<AgentId, string> = { pi: 'pi', 'managed-agents': 'Managed Agents' }
+
+/** One environment per agent the sandbox configuration uses; the agent is its id. */
+export function environmentSeed(
+  { provider, channelOverrides }: SandboxConfig,
+  model: string,
+): EnvironmentSeed {
+  const orgDefault = agentOf[provider]
+  const channels = Object.entries(channelOverrides).map(([channelId, override]) => ({
+    channelId,
+    environmentId: agentOf[override],
+  }))
+  const agents = new Set([orgDefault, ...channels.map(c => c.environmentId)])
+  const environments = [...agents].map(agent => ({
+    id: agent,
+    name: agentNames[agent],
+    agent,
+    provider: 'anthropic' as const,
+    model,
+    setupScript: '',
+    variables: [],
+  }))
+  return { environments, orgDefault, channels }
+}
 
 /** Where a secret was found; never the value. */
 export type SecretRefusal =

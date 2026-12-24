@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import { efforts, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
-import type { EnvironmentItem } from '../environment.js'
+import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
@@ -50,6 +50,12 @@ export interface EnvironmentStore {
   setOrgDefaultEnvironment(id: string): Promise<boolean>
   /** Its id. */
   getOrgDefaultEnvironment(): Promise<string | undefined>
+  /**
+   * Idempotent claim: writes the whole seed only when no environment exists, else false (nothing
+   * written). A channel keeps its other defaults and an environment it already has. Rejects an
+   * environment that fails the schema.
+   */
+  applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
 }
 
 /** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */

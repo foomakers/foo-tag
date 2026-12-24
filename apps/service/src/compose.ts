@@ -10,6 +10,8 @@ import {
   type AllowlistStore,
   type InputStore,
   type StoragePorts,
+  environmentSeed,
+  loadSandboxConfig,
   providerAccess,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
@@ -750,6 +752,15 @@ async function bootCommands(
   return startCommands(commands, runtime)
 }
 
+/** A sandbox configuration the runs would refuse seeds nothing. */
+function sandboxConfig() {
+  try {
+    return loadSandboxConfig()
+  } catch {
+    return undefined
+  }
+}
+
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
 async function pipelineParts(
   config: AppConfig,
@@ -760,6 +771,9 @@ async function pipelineParts(
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
   if (config.providers) await ports.config.putProviderSettings(config.providers)
+  const sandbox = sandboxConfig()
+  if (sandbox)
+    await ports.config.applyEnvironmentSeed(environmentSeed(sandbox, config.anthropic.model))
   const modelSettings = modelSettingsFor(ports, config)
   const coordinator = coordinatorFor(ports, config, logger, modelSettings)
   const connectors = await openConnectors(ports.connectors)

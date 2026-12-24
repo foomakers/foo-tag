@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { environmentItemSchema, environmentNameKey } from '../environment.js'
+import { environmentItemSchema, environmentNameKey, environmentSeed } from '../environment.js'
 
 const full = {
   id: 'env-1',
@@ -106,5 +106,48 @@ describe('environmentNameKey', () => {
   it('ignores case and surrounding spaces', () => {
     expect(environmentNameKey(' Pi EC2 ')).toBe(environmentNameKey('pi ec2'))
     expect(environmentNameKey('Pi EC2')).not.toBe(environmentNameKey('Pi EC3'))
+  })
+})
+
+describe('environmentSeed', () => {
+  const pi = {
+    id: 'pi',
+    name: 'pi',
+    agent: 'pi',
+    provider: 'anthropic',
+    model: 'claude-x',
+    setupScript: '',
+    variables: [],
+  }
+  const managed = { ...pi, id: 'managed-agents', name: 'Managed Agents', agent: 'managed-agents' }
+
+  it.each([
+    ['docker-pi', pi],
+    ['managed-agents', managed],
+  ] as const)('%s alone gives one environment, the org default', (provider, environment) => {
+    expect(environmentSeed({ provider, channelOverrides: {} }, 'claude-x')).toStrictEqual({
+      environments: [environment],
+      orgDefault: environment.id,
+      channels: [],
+    })
+  })
+
+  it('gives one environment per agent in use and names the overridden channels', () => {
+    const channelOverrides = { C1: 'docker-pi', C2: 'managed-agents', C3: 'docker-pi' } as const
+    const seed = environmentSeed({ provider: 'managed-agents', channelOverrides }, 'claude-x')
+    expect(seed.orgDefault).toBe('managed-agents')
+    expect(seed.environments).toHaveLength(2)
+    expect(seed.environments).toEqual(expect.arrayContaining([pi, managed]))
+    expect(seed.channels).toStrictEqual([
+      { channelId: 'C1', environmentId: 'pi' },
+      { channelId: 'C2', environmentId: 'managed-agents' },
+      { channelId: 'C3', environmentId: 'pi' },
+    ])
+  })
+
+  it('gives items that pass the schema', () => {
+    const channelOverrides = { C1: 'docker-pi' } as const
+    const seed = environmentSeed({ provider: 'managed-agents', channelOverrides }, 'claude-x')
+    for (const e of seed.environments) expect(environmentItemSchema.parse(e)).toStrictEqual(e)
   })
 })
