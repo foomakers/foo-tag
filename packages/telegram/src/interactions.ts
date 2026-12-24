@@ -47,7 +47,7 @@ export function createCallbackHandler(
     try {
       if (!answer || !slot) return
       deps.alerts.set(slot, query.id)
-      await deps.answers.respond(answer, deps.answers.resolve(answer))
+      await deps.answers.respond(answer, await deps.answers.resolve(answer))
     } finally {
       // A consumed slot means a refusal already answered the callback with an alert.
       const alerted = slot !== undefined && !deps.alerts.has(slot)

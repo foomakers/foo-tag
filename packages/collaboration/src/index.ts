@@ -50,6 +50,15 @@ export {
   presentLinkDisabled,
   presentLinkIssued,
   presentLinked,
+  presentLinkPrompt,
+  presentLinkConfirmed,
+  presentLinkCancelled,
+  presentLinkExpired,
+  presentLinkAlreadyLinked,
+  presentLinkStale,
+  presentLinkFailed,
+  presentLinkRefused,
+  presentLinkClickExpired,
   presentStopConfirmed,
   presentAlreadyStopped,
   presentResumeConfirmed,
@@ -153,3 +162,15 @@ export {
   type IssueLinkDeps,
 } from './link-command.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'
+export {
+  LINK_ACTION,
+  LINK_CONFIRM,
+  LINK_CANCEL,
+  completeLink,
+  linkQuestion,
+  previewLink,
+  requestLinkConfirmation,
+  type LinkConfirmation,
+  type LinkConfirmationDeps,
+  type LinkPage,
+} from './link-confirmation.js'

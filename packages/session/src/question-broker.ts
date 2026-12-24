@@ -1,6 +1,9 @@
 import {
   CLOSE_ACTION,
+  LINK_ACTION,
   presentCloseExpired,
+  presentLinkClickExpired,
+  presentLinkRefused,
   presentUnauthorizedCommand,
 } from '@learnn/collaboration'
 import {
@@ -34,7 +37,10 @@ const NOTICES = {
 } as const
 
 function refusalNotice(asked: Question | undefined, kind: keyof typeof NOTICES): string {
-  if (asked?.action !== CLOSE_ACTION || kind === 'unknown') return NOTICES[kind]
+  if (kind === 'unknown') return NOTICES[kind]
+  if (asked?.action === LINK_ACTION)
+    return kind === 'expired' ? presentLinkClickExpired() : presentLinkRefused()
+  if (asked?.action !== CLOSE_ACTION) return NOTICES[kind]
   return kind === 'expired' ? presentCloseExpired() : presentUnauthorizedCommand()
 }
 
@@ -42,9 +48,9 @@ function refusalNotice(asked: Question | undefined, kind: keyof typeof NOTICES):
 export class QuestionBroker implements AnswerHandler<Outcome> {
   constructor(private readonly deps: QuestionBrokerDeps) {}
 
-  async raise(input: Omit<RaiseQuestion, 'expiresAt'>): Promise<Question> {
+  async raise(input: Omit<RaiseQuestion, 'expiresAt'> & { expiresAt?: number }): Promise<Question> {
     const { questions, publisher, now = Date.now, ttlMs } = this.deps
-    const q = await questions.raise({ ...input, expiresAt: now() + ttlMs })
+    const q = await questions.raise({ ...input, expiresAt: input.expiresAt ?? now() + ttlMs })
     const ts = await publisher.postQuestion({
       channelId: q.channelId,
       threadTs: q.threadTs,
@@ -64,7 +70,7 @@ export class QuestionBroker implements AnswerHandler<Outcome> {
     const outcome = await questions.answer(
       action.questionId,
       { actorId: action.userId, option: action.option, actionKey: action.actionKey },
-      await admins(action.channelId),
+      asked?.action === LINK_ACTION ? [] : await admins(action.channelId),
     )
     if (outcome.kind === 'closed') await handBack(outcome.question)
     return outcome
