@@ -92,6 +92,7 @@ export {
   ConnectorGateway,
   type ConnectorGatewayOptions,
   type GatewayCaller,
+  type GatewayEnableResult,
   type GatewayResult,
   type GatewayTool,
 } from './gateway/gateway.js'
@@ -104,3 +105,4 @@ export {
   type McpTool,
   type McpToolResult,
 } from './gateway/mcp-client.js'
+export { CATALOG, type CatalogEntry } from './gateway/catalog.js'

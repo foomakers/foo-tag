@@ -2,7 +2,10 @@ export type McpErrorKind = 'unauthorized' | 'timeout' | 'upstream'
 
 /** Carries a kind only: never the key, never an upstream body. */
 export class McpError extends Error {
-  constructor(readonly kind: McpErrorKind) {
+  constructor(
+    readonly kind: McpErrorKind,
+    readonly status?: number,
+  ) {
     super(`MCP ${kind} error`)
     this.name = 'McpError'
   }
@@ -159,7 +162,7 @@ export class HttpMcpClient implements McpClient {
         signal,
       })
       if (response.status === 401) throw new McpError('unauthorized')
-      if (!response.ok) throw upstream()
+      if (!response.ok) throw new McpError('upstream', response.status)
       const session = response.headers.get('mcp-session-id')
       if (session) headers['mcp-session-id'] = session
       if (id === undefined) return void (await response.body?.cancel())
