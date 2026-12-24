@@ -14,6 +14,8 @@ export interface InputCandidate {
   eventTs?: string
   /** message ts: the target of an edit or deletion. */
   messageTs?: string
+  /** Whether the adapter identified a direct address. Older inputs omit this. */
+  addressed?: boolean
   /** The attachment notice is still due, even if another event resumes delivery. */
   attachmentNoticePending?: boolean
   /** Retained as completed conversation context outside the job input queue. */
@@ -79,6 +81,19 @@ export interface InputStore {
   remove(key: MessageKey): Promise<RemoveOutcome>
   /** Idempotent claim on (team, channel, event). Passive inputs start completed. */
   register(input: InputCandidate): Promise<RegisterResult>
+  /** Atomically exclude a pending or leased input from routing and save its repository denial. */
+  rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean>
+  /** Returns the notice to its claimant, false for another claim, or undefined if never denied. */
+  claimRepositoryNotice(input: InputKey, claimId: string): Promise<string | false | undefined>
+  /** Reopens only this sender's claim when the reply is known to be unsent. */
+  releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void>
+  /** Records that the claimant's reply was delivered; only the claim's owner confirms. The notice stays claimed. */
+  confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void>
+  /** Conditional write: settles the thread's claimed, unconfirmed notices for good, without resending. */
+  closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    by: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]>
   /** Idempotent claim: the notice is taken once across immediate and queued delivery. */
   takeAttachmentNotice(input: InputKey): Promise<boolean>
   restoreAttachmentNotice(input: InputKey): Promise<void>
@@ -328,7 +343,27 @@ export interface PublishLedger {
   retryMeasurement?(runId: string): Promise<void>
 }
 
+/** A refusal claimed but never confirmed delivered: possibly sent, never resent. No text or author. */
+export interface UncertainRepositoryNotice {
+  teamId: string
+  channelId: string
+  threadTs: string
+  eventId: string
+  /** ISO time of the claim. */
+  claimedAt: string
+}
+
+/** An uncertain refusal settled by an operator's declaration. */
+export interface ClosedRepositoryNotice extends InputKey, ThreadKey {
+  closedBy: string
+  /** ISO time of the closing. */
+  closedAt: string
+  declaration: string
+}
+
 export interface CollaborationReads {
+  /** Claimed, unconfirmed repository notices not closed by an operator, oldest first. */
+  uncertainRepositoryNotices(): Promise<Readable<UncertainRepositoryNotice[]>>
   /** Queue depth: inputs registered but not yet processed. */
   queueDepth(): Promise<Readable<number>>
   /** Threads whose published refinement had more than one participant (0 when not measured). */

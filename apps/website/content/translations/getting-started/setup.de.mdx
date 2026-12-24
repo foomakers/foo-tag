@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: fe89249ceee8
+sourceRevision: e3a020af7302
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -57,9 +57,9 @@ Dann:
 
 ## 3. GitHub-Zugriff
 
-Gib dem Dienst ein Token, das das angebundene Repository liest: Inhalte nur lesend, Issues nur lesend, nur ausgewählte Repositorys. Sowohl ein Installations-Token einer GitHub App als auch ein Fine-grained-Token funktionieren. Installations-Tokens laufen nach etwa einer Stunde ab; auf einem dauerhaft laufenden Host solltest du daher ein Fine-grained-Token bevorzugen oder das Token rotieren und neu starten. Trage es in `GITHUB_TOKEN` ein.
+Registriere eine GitHub App mit Lesezugriff auf Inhalte und Lese- und Schreibzugriff auf Issues. Installiere sie für die ausgewählten Repositorys. Setze die numerische App-ID und den privaten PEM-Schlüssel im Dienst als `GITHUB_APP_ID` und `GITHUB_APP_PRIVATE_KEY`.
 
-Damit Verfeinerungen in GitHub Issues schreiben dürfen, füge `GITHUB_ISSUES_WRITE_TOKEN` hinzu: ein separates Token, das auf dieses Repository beschränkt ist. Es muss sich von allen anderen Secrets unterscheiden.
+Der Dienst erstellt getrennte Berechtigungen für Lesezugriffe, Issue-Änderungen und reine Inhalts-Mounts. Für den Legacy-Modus entferne beide App-Variablen und starte den Dienst neu. [GitHub-Konfiguration](/docs/operations/configuration#github)
 
 ## 4. Tracker
 
@@ -94,7 +94,8 @@ SLACK_BOT_NAME=FooTag
 ANTHROPIC_API_KEY=sk-ant-<key>
 ANTHROPIC_MODEL=replace-with-a-model-id
 DB_PATH=./data/foo-tag.db
-GITHUB_TOKEN=replace-me
+GITHUB_APP_ID=<app-id>
+GITHUB_APP_PRIVATE_KEY='<PEM>'
 SANDBOX_PROVIDER=docker-pi   # or managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```

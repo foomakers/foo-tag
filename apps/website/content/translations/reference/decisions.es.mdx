@@ -1,7 +1,7 @@
 ---
 title: 'Decisiones de arquitectura'
 description: 'Resumen de los ADR aceptados detrás de FooTag.'
-sourceRevision: bb7710424cf7
+sourceRevision: dc3183c07a53
 ---
 
 | ADR     | Decisión                                                                                                                                                                    |
@@ -19,5 +19,6 @@ sourceRevision: bb7710424cf7
 | ADR-011 | **Transporte serverless**: ingreso por Lambda Function URL, SQS FIFO (grupo = conversación, DLQ), Lambda worker sobre DynamoDB; secretos en un parámetro SSM. |
 | ADR-012 | **Runner docker-pi**: una instancia EC2 bajo demanda (detenida en reposo) alimentada por una cola SQS; el worker solo encola y la inicia. |
 | ADR-013 | **Ejecuciones entre invocaciones**: una ejecución larga de managed-agents guarda un checkpoint en DynamoDB y continúa por la cola, limitada por `maxRunMinutes`; custom tools en lugar de túnel en Lambda. |
+| ADR-014 | **Permisos de instalación de GitHub App** limitados a un repositorio y un propósito. El servicio renueva por separado el acceso de lectura, la escritura de incidencias y el montaje de contenido. |
 
 El propio sitio web es una exportación estática en Cloudflare Pages, registrada como una entrada del decision log.

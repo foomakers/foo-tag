@@ -1,7 +1,7 @@
 ---
 title: 'Collegare un repository'
 description: 'Collega un canale a un repository con il minimo privilegio, poi verifica.'
-sourceRevision: 3d684cef8e60
+sourceRevision: 41051f86c2b5
 ---
 
 Il collegamento è configurazione: nel codice nessun repository o canale è scritto per nome. Prima installazione? Fai prima [Setup da zero](/docs/getting-started/setup). Le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -46,10 +46,9 @@ Senza questa riga l'agente lo chiede nel thread invece di indovinare.
 
 ## 3. Installa la GitHub App con il minimo privilegio
 
-- Contenuti del repository: sola lettura.
-- Issue: sola lettura.
-- Nessun altro permesso; solo i repository selezionati.
-- Le credenziali restano nel `.env`, mai nella sandbox.
+Nelle impostazioni per sviluppatori dell’organizzazione registra una GitHub App privata e disattiva i webhook. Imposta **Contents** su **Read-only** e **Issues** su **Read and write**. GitHub aggiunge la lettura dei metadati. Installa l’App con **Only select repositories** e scegli i repository collegati.
+
+Genera una chiave privata e imposta `GITHUB_APP_ID` e `GITHUB_APP_PRIVATE_KEY` nel `.env` del servizio o nel suo parametro SSM. [Configurazione GitHub](/docs/operations/configuration#github)
 
 ## 4. Verifica
 
@@ -59,3 +58,5 @@ agent doctor   # config, database, migrations, binding, slack, connectors, stora
 ```
 
 Entrambi escono con 0 quando ogni riga è OK e indicano la parte che fallisce altrimenti. Sono idempotenti.
+
+Controlla lo stato dell’App per ogni repository collegato. In un repository di prova, leggi codice e una issue, verifica il mount in sola lettura con Managed Agents e conferma l’aggiornamento della issue. Menziona il bot in un canale con un repository fuori dall’installazione. Deve indicare causa e link di installazione senza avviare un job. Per verificare il rollback, rimuovi entrambe le variabili dell’App, ripristina i token legacy, riavvia e ripeti `agent doctor`.

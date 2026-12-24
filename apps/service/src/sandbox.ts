@@ -1,36 +1,30 @@
 import { loadSandboxConfig, type AppConfig } from '@learnn/shared'
-import { RestGitHubReadApi } from '@learnn/connectors'
+import { RestGitHubReadApi, type InstallationTokenProvider } from '@learnn/connectors'
 import {
   AnthropicManagedAgentsSdk,
   type AnthropicManagedAgentsOptions,
   createProviderResolver,
   type Continuation,
   ManagedAgentsSandboxProvider,
+  ManagedAgentsSessionError,
 } from '@learnn/execution'
 import { parseRepo } from '@learnn/session'
-
-function githubReadToken(config: AppConfig) {
-  const token = process.env['ANTHROPIC_GITHUB_READ_TOKEN']?.trim()
-  const serviceSecrets = [
-    config.github.token,
-    process.env['GITHUB_ISSUES_WRITE_TOKEN'],
-    config.anthropic.apiKey,
-    config.slack?.botToken,
-    config.slack?.appToken,
-    config.slack?.signingSecret,
-    config.telegram?.botToken,
-  ]
-  return token && !serviceSecrets.some(secret => secret?.trim() === token) ? token : undefined
-}
+import { githubTokensFor, readTokenFor } from './github-access.js'
 
 /** The one construction of the Managed Agents client, so every route mounts private repositories. */
 export function managedAgentsSdk(
   config: AppConfig,
   fetch?: AnthropicManagedAgentsOptions['fetch'],
+  tokens: InstallationTokenProvider = githubTokensFor(config),
 ) {
   return new AnthropicManagedAgentsSdk({
     apiKey: config.anthropic.apiKey,
-    githubReadToken: githubReadToken(config),
+    githubReadToken: async repo => {
+      const grant = await tokens.token(parseRepo(repo), 'mount')
+      if (grant.ok && grant.value) return grant.value
+      if (config.github.app) throw new ManagedAgentsSessionError('Repository mount unavailable')
+      return undefined
+    },
     agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
     environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
     ...(fetch && { fetch }),
@@ -47,15 +41,17 @@ export function configuredProvider(
   checkedOut?: (repo: string) => Promise<{ commit: string; skills: readonly string[] }> | null,
   /** Serverless: runs are read from history and continue across invocations. */
   continuation?: Continuation,
+  tokens: InstallationTokenProvider = githubTokensFor(config),
 ) {
-  const github = new RestGitHubReadApi(config.github.token ? { token: config.github.token } : {})
+  const token = readTokenFor(config, tokens)
+  const github = new RestGitHubReadApi(token ? { token } : {})
   // One instance keeps its sessions, so a later `stop` reaches a run an earlier mention started.
   let managed: ManagedAgentsSandboxProvider | undefined
   return (channelId: string) =>
     createProviderResolver(loadSandboxConfig(), {
       'managed-agents': () =>
         (managed ??= new ManagedAgentsSandboxProvider({
-          sdk: managedAgentsSdk(config),
+          sdk: managedAgentsSdk(config, undefined, tokens),
           ...(continuation && { continuation }),
           resolveMount: async repo => {
             const checkout = checkedOut?.(repo)

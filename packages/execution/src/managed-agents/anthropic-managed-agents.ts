@@ -33,7 +33,7 @@ export interface AnthropicManagedAgentsOptions {
   readonly agentId: string
   readonly environmentId: string
   /** Repository-scoped read grant for private checkouts only. */
-  readonly githubReadToken?: string | undefined
+  readonly githubReadToken?: string | ((repo: string) => Promise<string | undefined>) | undefined
   /** Managed Agents API base (default Anthropic cloud). */
   readonly baseUrl?: string
   /** Anthropic API version header. */
@@ -225,6 +225,8 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
     const { repo, commit } = definition.environment
     const { tools } = definition.agent
+    const grant = this.options.githubReadToken
+    const token = typeof grant === 'function' ? await grant(repo) : grant
     const response = await this.post('/v1/sessions', {
       agent: tools
         ? { type: 'agent_with_overrides', id: this.options.agentId, tools }
@@ -235,7 +237,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
           type: 'github_repository',
           url: `https://github.com/${repo}`,
           checkout: { type: 'commit', sha: commit },
-          authorization_token: this.options.githubReadToken,
+          authorization_token: token,
         },
       ],
     })

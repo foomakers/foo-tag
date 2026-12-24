@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: cf4edd00b2ed
+sourceRevision: 54031c4705f7
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -55,9 +55,13 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | nein (für `agent init`/`doctor` bei angebundenen Repositorys und für private Repositorys erforderlich) | Lesezugriff auf die angebundenen Repositorys: Backlog lesen, Skill-Checkout, Konnektor-Prüfungen. |
-| `GITHUB_ISSUES_WRITE_TOKEN` | nein | Auf das Repository beschränktes Token, um Verfeinerungen in GitHub Issues zu schreiben. Nicht gesetzt: keine GitHub-Schreibzugriffe. Bleibt auf dem Host. |
-| `GITHUB_CREATOR_LOGIN` | nein | Login, der Issues anlegt; schränkt die Suche ein, mit der ein unsicherer Issue-Schreibzugriff abgeglichen wird. |
+| `GITHUB_APP_ID` | App-Modus | Numerische App-ID. Setze beide App-Variablen in der Dienstumgebung. |
+| `GITHUB_APP_PRIVATE_KEY` | App-Modus | Privater PEM-Schlüssel. Die Zeichenfolge `\n` wird als Zeilenumbruch erkannt. |
+| `GITHUB_TOKEN` | Legacy-Modus | Lesetoken für angebundene Repositorys. Im Legacy-Modus für private Repositorys sowie bei angebundenen Repositorys für `agent init` und `agent doctor` erforderlich. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | Legacy-Modus, optional | Separates Token pro Repository für Änderungen an GitHub Issues. |
+| `GITHUB_CREATOR_LOGIN` | nein | Bevorzugter Autor beim Abgleich von Issues. Fehlt der Marker, werden alle Autoren geprüft, auch nach der App-Migration oder einem Rollback. |
+
+Setze beide App-Variablen gemeinsam. Im App-Modus ignoriert der Dienst die drei bisherigen GitHub-Tokens und erneuert jede Berechtigung bei Verwendung, sobald höchstens fünf Minuten verbleiben. Für ein Rollback entferne beide App-Variablen, stelle die bisherigen Tokens wieder her und starte den Dienst neu.
 
 ## Linear und Tracker
 
@@ -96,7 +100,7 @@ Telegram läuft neben Slack oder anstelle davon; eine reine Telegram-Konfigurati
 | `DYNAMODB_TABLE` | mit `STORAGE=dynamodb` | Einzelne Tabelle mit String-Schlüsseln `pk` und `sk`, außerhalb des Dienstes angelegt. Fehlt sie, verweigert der Dienst den Start und nennt die Tabelle. |
 | `DYNAMODB_ENDPOINT` | nein | Alternativer Endpoint, für DynamoDB Local in Entwicklung und CI. Region und Zugangsdaten stammen aus der Standardkette des AWS-SDK (`AWS_REGION`). |
 
-`DB_PATH`, Litestream und die folgenden Schlüssel gelten für SQLite. Im Serverless-Stack setzt das CDK-Template `STORAGE` und die Tabelle, die übrigen Schlüssel kommen aus einem einzigen SSM-Parameter, siehe [Infrastruktur](/docs/operations/infrastructure). Zwei Schlüssel zählen hier: `GITHUB_TOKEN` (nur Lesen; Skills werden über die GitHub-Contents-API gelesen) und `MAX_RUN_MINUTES` (Obergrenze eines Managed-Agents-Laufs über Invocations hinweg, Standard 60, CDK-Kontext `maxRunMinutes`).
+`DB_PATH`, Litestream und die folgenden Schlüssel gelten für SQLite. CDK setzt `STORAGE` und die Tabelle für den Serverless-Stack. Hinterlege `GITHUB_APP_ID` und `GITHUB_APP_PRIVATE_KEY` im SSM-Parameter der Dienstumgebung für die GitHub Contents API. `MAX_RUN_MINUTES` begrenzt einen Managed-Agents-Lauf über mehrere Aufrufe hinweg und ist standardmäßig 60. Das separate Bootstrap-Token `clone-token` klont weiterhin das Dienst-Repository. [Infrastruktur](/docs/operations/infrastructure)
 
 ## Speicher, S3 und Litestream
 
@@ -138,7 +142,7 @@ Wird nur für Kanäle validiert, deren wirksamer Provider `docker-pi` ist. Anlei
 | --- | --- | --- |
 | `ANTHROPIC_AGENT_ID` | ja | ID des Managed-Agents-Agenten. Leer: Das Öffnen einer Sitzung scheitert. |
 | `ANTHROPIC_ENVIRONMENT_ID` | ja | ID der Managed-Agents-Umgebung. |
-| `ANTHROPIC_GITHUB_READ_TOKEN` | private Repos | Auf das Repository beschränktes Lese-Token, das der Sitzung übergeben wird, um das Repository einzubinden. Wird ignoriert, wenn es einem anderen Secret des Dienstes entspricht. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | private Repositorys im Legacy-Modus | Repository-spezifisches Mount-Token. Im App-Modus und bei Übereinstimmung mit einem anderen Dienst-Secret wird es ignoriert. |
 | `CREDENTIAL_PROXY_SOCKET` | nur `pnpm deploy` | Socket-Pfad, dessen Existenz der Deploy-Preflight prüft. Der Dienst selbst liest ihn nicht. |
 
 Anleitung: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).

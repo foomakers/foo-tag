@@ -26,8 +26,9 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | `redo: <text>` | Stop, save, start a new run with that text as first input |
 | `close` | Archive after a verified save (confirmation, permission rechecked on click) |
 | `reopen` | Reopen the job with a new generation |
+| `close refusal: <declaration>` | Channel admins only: close the thread's GitHub App refusals with unconfirmed delivery, audited, never resent ([ADL](../decision-log/2026-12-23-github-app-refusal-delivery.md)) |
 
-Admin-only commands (`unblock`, `budget`, `connectors`) are available from the CLI.
+The other admin-only commands (`unblock`, `budget`, `connectors`) are available from the CLI.
 
 Channel admins use `agent allowlist add|remove` and `agent admin add|remove` with a channel ID and a Slack user ID. The CLI [verifies the operator's Slack identity](../decision-log/2026-12-12-channel-access.md) before each change.
 

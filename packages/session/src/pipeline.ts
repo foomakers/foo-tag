@@ -1,10 +1,18 @@
+import { randomUUID } from 'node:crypto'
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
 import type { AppConfig, Logger } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
-import type { ConnectorStateStore, BacklogApi, RepoRef, WorkQueue } from '@learnn/connectors'
+import type {
+  ConnectorStateStore,
+  BacklogApi,
+  InstallationTokenUse,
+  RepoRef,
+  WorkQueue,
+} from '@learnn/connectors'
 import {
   ingestThreadMessage,
   authorize,
+  isAdmin,
   isBoundChannel,
   isKnownChannel,
   boundRepo,
@@ -31,6 +39,9 @@ import {
   presentResumeStillBlocked,
   presentNothingToResume,
   presentUnauthorizedCommand,
+  presentRefusalsClosed,
+  presentNoUnconfirmedRefusal,
+  presentCloseRefusalUsage,
   presentAttachmentsIgnored,
   presentAlreadyActedOn,
   presentInputQueued,
@@ -57,7 +68,9 @@ import {
   postStatus,
   type SkillCommandContext,
   type SkillCommandDeps,
+  type SkillRunInvocation,
 } from './skills/dispatch.js'
+import { refinementTarget } from './skills/refinement.js'
 import {
   BudgetRefusal,
   decidePassiveReply,
@@ -80,7 +93,7 @@ import {
   type JobState,
   type StartingRun,
 } from './stop-resume.js'
-import { runLifecycleCommand, type LifecycleDeps } from './lifecycle.js'
+import { runLifecycleCommand, type JobCommand, type LifecycleDeps } from './lifecycle.js'
 import { jobKey } from './job-key.js'
 import {
   isNote,
@@ -90,6 +103,8 @@ import {
   type MessageRoute,
   type ThreadKey,
   publishRefusal,
+  UnsentRefusal,
+  UnsentRepositoryNotice,
   replyThreadTs,
   untrusted,
 } from '@learnn/shared'
@@ -104,7 +119,7 @@ export interface JobStore {
 
 export interface MentionPipelineDeps {
   config: AppConfig
-  allowlist: Pick<AllowlistStore, 'isAllowed'>
+  allowlist: Pick<AllowlistStore, 'isAllowed' | 'isAdmin'>
   memory?: MemoryProposals
   inputs: InputStore
   /** Service-wide in-flight requests and their registered replies. */
@@ -118,6 +133,8 @@ export interface MentionPipelineDeps {
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
+  /** Fresh repository access check. Resolves to a safe refusal reply when access is denied. */
+  repositoryAccess?: (repo: RepoRef, use: InstallationTokenUse) => Promise<string | undefined>
   sandbox?: SandboxConversationDeps
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
@@ -202,7 +219,7 @@ async function dispatchThreadCommand(
 async function dispatchLifecycle(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  command: LifecycleCommand,
+  command: JobCommand,
   threadTs: string,
 ): Promise<void> {
   const { jobs, execution, lifecycle } = deps
@@ -627,12 +644,16 @@ function authorized(deps: MentionPipelineDeps, userId: string): boolean {
   return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
 }
 
-function dispatchControl(
+async function dispatchControl(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
   control: LifecycleCommand | { kind: ThreadCommand },
   threadTs: string,
 ): Promise<void> {
+  // Closing needs no repository: a refusal outlives its channel's binding.
+  if (control.kind === 'close-refusal') {
+    return closeRefusals(deps, event, control.declaration, threadTs)
+  }
   if (!isBoundChannel(deps.config, event.channelId)) {
     return deps.publisher.publishInThread({
       channelId: event.channelId,
@@ -640,9 +661,35 @@ function dispatchControl(
       text: presentRepositorySetup(),
     })
   }
-  return isStopResume(control)
-    ? dispatchThreadCommand(deps, event, control.kind, threadTs)
-    : dispatchLifecycle(deps, event, control, threadTs)
+  if (isStopResume(control)) return dispatchThreadCommand(deps, event, control.kind, threadTs)
+  if (control.kind === 'redo' && deps.repositoryAccess && event.addressed !== false) {
+    if (await deliverRepositoryNotice(deps, event)) return
+    const text = await repositoryAccessNotice(deps, event)
+    if (text) {
+      const input = { ...event, threadTs }
+      await registerInput(deps, input)
+      return refuseRepositoryAccess(deps, input, text)
+    }
+  }
+  return dispatchLifecycle(deps, event, control, threadTs)
+}
+
+/** Only a channel admin settles uncertain refusals; the declaration is audited, nothing is resent. */
+async function closeRefusals(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  declaration: string,
+  threadTs: string,
+): Promise<void> {
+  if (!(await allowed(deps, event, isAdmin))) return refuseCommand(deps, event, threadTs)
+  const { teamId, channelId, userId: operatorId } = event
+  const reply = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
+  if (!declaration) return reply(presentCloseRefusalUsage())
+  const closed = await deps.inputs.closeUncertainRepositoryNotices(
+    { teamId, channelId, threadTs },
+    { operatorId, declaration },
+  )
+  return reply(closed.length ? presentRefusalsClosed(closed.length) : presentNoUnconfirmedRefusal())
 }
 
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
@@ -658,7 +705,9 @@ function inputRoute(
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
   if (control || skill) {
-    return { control, requiresAuth: control !== null || skill?.kind === 'run' }
+    // `close refusal` needs a channel admin instead, checked at dispatch.
+    const requiresAuth = control ? control.kind !== 'close-refusal' : skill?.kind === 'run'
+    return { control, requiresAuth }
   }
   const queue = activeSandboxJob(deps, event, threadTs) ? deps.pending : undefined
   return { queue, requiresAuth: !!queue }
@@ -786,6 +835,10 @@ export async function handleMention(
 ): Promise<void> {
   if (!isKnownChannel(deps.config, event.channelId)) return
   if (isNote(event.text)) return
+  if (event.repositoryNoticeOnly) {
+    await deliverRepositoryNotice(deps, event)
+    return
+  }
   const threadTs = replyThreadTs(event)
   if (event.retryRefusal || !(await allowed(deps, event))) {
     return refuseUnauthorized(deps, event, threadTs)
@@ -806,39 +859,112 @@ interface Registration {
   onRegistered?: (() => Promise<void> | void) | undefined
 }
 
-async function registerMention(
+async function repositoryAccessNotice(
   deps: MentionPipelineDeps,
-  event: ChannelMessage & { threadTs: string },
-  { prompt, queue, onRegistered }: Registration,
-): Promise<void> {
-  const { threadTs } = event
-  const registered = await deps.inputs.register({
+  event: ChannelMessage,
+): Promise<string | undefined> {
+  if (!deps.repositoryAccess || event.addressed === false) return
+  const bound = boundRepo(deps.config, event.channelId)
+  if (!bound) return
+  return deps.repositoryAccess(parseRepo(bound), 'read')
+}
+
+async function refuseRepositoryAccess(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  text: string,
+) {
+  if (await deps.inputs.rejectWithRepositoryNotice(event, text)) {
+    await deliverRepositoryNotice(deps, event)
+  }
+}
+
+function repositoryRunRefusal(deps: MentionPipelineDeps, event: ChannelMessage) {
+  const { repositoryAccess } = deps
+  if (!repositoryAccess || event.addressed === false) return
+  return async (invocation: SkillRunInvocation) => {
+    if (refinementTarget(invocation) === undefined) return false
+    const text = await repositoryAccess(parseRepo(invocation.repo), 'issue-write')
+    if (!text) return false
+    await refuseRepositoryAccess(deps, event, text)
+    return true
+  }
+}
+
+/** The claim survives an uncertain channel attempt, which cannot safely be repeated. */
+async function deliverRepositoryNotice(deps: MentionPipelineDeps, event: ChannelMessage) {
+  await deps.reaction
+  const claimId = randomUUID()
+  const text = await deps.inputs.claimRepositoryNotice(event, claimId).catch(async error => {
+    // The store may have committed the claim before losing its response.
+    await deps.inputs.releaseRepositoryNotice(event, claimId)
+    throw error
+  })
+  if (typeof text !== 'string') return text === false
+  try {
+    await publishRefusal(deps.publisher, {
+      channelId: event.channelId,
+      threadTs: replyThreadTs(event),
+      text,
+    })
+  } catch (error) {
+    if (!(error instanceof UnsentRefusal)) throw error
+    await deps.inputs.releaseRepositoryNotice(event, claimId)
+    throw new UnsentRepositoryNotice(error, () => deliverRepositoryNotice(deps, event))
+  }
+  // Delivered: a failed confirmation leaves the claim held and uncertain, never released or resent.
+  await deps.inputs.confirmRepositoryNotice(event, claimId).catch((err: unknown) => {
+    deps.logger.warn(
+      { event: 'repository_notice.unconfirmed', eventId: event.eventId, err },
+      'App refusal delivered, confirmation not saved',
+    )
+  })
+  return true
+}
+
+function registerInput(deps: MentionPipelineDeps, event: ChannelMessage & { threadTs: string }) {
+  return deps.inputs.register({
     channelId: event.channelId,
-    threadTs,
+    threadTs: event.threadTs,
     teamId: event.teamId,
     eventId: event.eventId,
     text: event.text,
     authorId: event.userId,
     eventTs: event.ts,
     messageTs: event.ts,
+    ...(event.addressed !== undefined && { addressed: event.addressed }),
     attachmentNoticePending: !!event.hasAttachments,
   })
-  if (!registered.isNew) return
+}
+
+async function registerMention(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage & { threadTs: string },
+  { prompt, queue, onRegistered }: Registration,
+): Promise<void> {
+  const registered = await registerInput(deps, event)
+  if (!registered.isNew) {
+    await deliverRepositoryNotice(deps, event)
+    return
+  }
   void deps.activity?.mention(event.eventId)
-  const route = (d: MentionPipelineDeps) =>
-    queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
+  const route = async (d: MentionPipelineDeps) => {
+    const text = await repositoryAccessNotice(d, event)
+    if (text) return refuseRepositoryAccess(d, event, text)
+    return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
+  }
   if (!onRegistered) return route(deps)
   const reaction = Promise.resolve(onRegistered()).then(() =>
     deps.timings?.capture(event.eventId, 'reaction', Math.round(Number(event.ts) * 1000)),
   )
-  // Nothing becomes visible before the acknowledgement reaction.
+  void reaction.catch(() => {})
   const gated: MentionPipelineDeps = {
     ...deps,
     reaction,
     publisher: {
-      publishInThread: async reply => {
+      publishInThread: async (reply, kind) => {
         await reaction
-        return deps.publisher.publishInThread(reply)
+        return deps.publisher.publishInThread(reply, kind)
       },
     },
   }
@@ -865,6 +991,7 @@ async function refuseUnauthorized(
   event: ChannelMessage,
   threadTs: string,
 ): Promise<void> {
+  if (event.retryRefusal && (await deliverRepositoryNotice(deps, event))) return
   if (!event.retryRefusal && event.addressed === false) return
   await publishRefusal(deps.publisher, {
     channelId: event.channelId,
@@ -1019,6 +1146,7 @@ function commandContext(
     teamId: event.teamId,
     userId: event.userId,
     eventId: event.eventId,
+    refuseRun: repositoryRunRefusal(deps, event),
     ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
     consumeInput: async () => {
@@ -1302,9 +1430,10 @@ async function runSandbox(
 async function allowed(
   deps: Pick<MentionPipelineDeps, 'allowlist' | 'logger'>,
   event: ChannelMessage,
+  check: typeof authorize | typeof isAdmin = authorize,
 ): Promise<boolean> {
   try {
-    return await authorize(deps.allowlist, event.channelId, event.userId)
+    return await check(deps.allowlist, event.channelId, event.userId)
   } catch {
     deps.logger.warn({ event: 'allowlist.unavailable' }, 'channel policy unavailable')
     return false

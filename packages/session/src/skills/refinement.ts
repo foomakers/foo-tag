@@ -2,7 +2,11 @@ import type { WriteRecord } from '@learnn/collaboration'
 import type { LinearTarget } from '@learnn/execution'
 import type { SkillRunInvocation } from './dispatch.js'
 
-export function refinementTarget({ skill, grants, input }: SkillRunInvocation) {
+export function refinementTarget({
+  skill,
+  grants,
+  input,
+}: Pick<SkillRunInvocation, 'skill' | 'grants' | 'input'>) {
   if (skill !== 'refine' && skill !== 'pair-process-refine-story') return
   if (!grants.connectors.includes('github') || !grants.levels.includes('write')) return
   const number = Number(/^(?:#|issue\s+)([1-9]\d*)$/i.exec(input)?.[1])

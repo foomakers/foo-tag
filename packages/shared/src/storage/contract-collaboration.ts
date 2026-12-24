@@ -145,6 +145,116 @@ function passiveInputTests(factory: StorageFactory): void {
   })
 }
 
+function repositoryNoticeTest(factory: StorageFactory): void {
+  it.each(['pending', 'leased'])(
+    'claims a repository notice once and excludes the %s input',
+    async state => {
+      const { inputs, pendingInputs } = await fresh(factory)
+      const registered = await inputs.register(input(1))
+      if (!registered.isNew) throw new Error('test input was already registered')
+      if (state === 'leased') {
+        await pendingInputs.append('refusal-job', 't1', { inputId: registered.inputId })
+        expect(await inputs.lease(key(1))).toBe(true)
+      }
+      expect(await inputs.claimRepositoryNotice(key(1), 'probe')).toBeUndefined()
+      expect(await inputs.rejectWithRepositoryNotice(key(1), 'denied')).toBe(true)
+      expect(await inputs.lease(key(1))).toBe(false)
+      expect(await inputs.readConversation({ ...conv, limit: 10, excludeRevoked: true })).toEqual(
+        [],
+      )
+      expect(await pendingInputs.countPending('refusal-job')).toBe(0)
+      const ids = ['one', 'two', 'three']
+      const claims = await Promise.all(ids.map(id => inputs.claimRepositoryNotice(key(1), id)))
+      expect(claims.filter(Boolean)).toEqual(['denied'])
+      const owner = ids[claims.indexOf('denied')]!
+      await inputs.releaseRepositoryNotice(key(1), 'other')
+      expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+      expect(await inputs.claimRepositoryNotice(key(1), owner)).toBe('denied')
+      await inputs.releaseRepositoryNotice(key(1), owner)
+      expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe('denied')
+      expect(await inputs.claimRepositoryNotice(key(1), owner)).toBe(false)
+    },
+  )
+}
+
+function uncertainNoticeTest(factory: StorageFactory): void {
+  it('lists a repository notice only while its claimed delivery is unconfirmed', async () => {
+    const { inputs, reads } = await fresh(factory)
+    const uncertain = async () => {
+      const list = await reads.uncertainRepositoryNotices()
+      if (!list.available) throw new Error('uncertain notices unavailable')
+      return list.value
+    }
+    for (const n of [1, 2]) {
+      await inputs.register(input(n))
+      await inputs.rejectWithRepositoryNotice(key(n), 'denied')
+    }
+    expect(await uncertain()).toEqual([])
+    await inputs.claimRepositoryNotice(key(1), 'one')
+    await inputs.claimRepositoryNotice(key(2), 'two')
+    const entry = (n: number) => ({ ...key(n), claimedAt: expect.any(String) })
+    expect(await uncertain()).toEqual([entry(1), entry(2)])
+    await inputs.confirmRepositoryNotice(key(1), 'other')
+    expect(await uncertain()).toHaveLength(2)
+    await inputs.confirmRepositoryNotice(key(1), 'one')
+    expect(await uncertain()).toEqual([entry(2)])
+    expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+    await inputs.releaseRepositoryNotice(key(2), 'two')
+    expect(await uncertain()).toEqual([])
+  })
+}
+
+function closeUncertainNoticeTest(factory: StorageFactory): void {
+  it('closes uncertain notices of one thread on a declaration, audited and never reopened', async () => {
+    const { inputs, reads } = await fresh(factory)
+    const by = { operatorId: 'U_ADMIN', declaration: 'reply seen in the thread' }
+    for (const n of [1, 2, 3, 4]) {
+      await inputs.register({ ...input(n), ...(n === 4 && { threadTs: 'other' }) })
+      await inputs.rejectWithRepositoryNotice(key(n), 'denied')
+    }
+    for (const n of [1, 2, 4]) await inputs.claimRepositoryNotice(key(n), `claim-${n}`)
+    await inputs.confirmRepositoryNotice(key(2), 'claim-2')
+
+    const closed = (await many(3, () => inputs.closeUncertainRepositoryNotices(conv, by))).flat()
+    expect(closed).toEqual([
+      {
+        ...key(1),
+        closedBy: by.operatorId,
+        closedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+        declaration: by.declaration,
+      },
+    ])
+    // Neither the original sender nor a retry can reopen or resend a closed notice.
+    await inputs.releaseRepositoryNotice(key(1), 'claim-1')
+    expect(await inputs.claimRepositoryNotice(key(1), 'claim-1')).toBe(false)
+    expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+    expect(await inputs.claimRepositoryNotice(key(3), 'claim-3')).toBe('denied')
+    const left = await reads.uncertainRepositoryNotices()
+    expect(left.available && left.value.map(n => n.eventId).sort()).toEqual(['E3', 'E4'])
+  })
+}
+
+function pendingAddressingTest(factory: StorageFactory): void {
+  it('R179-09 retains explicit addressing on queued inputs and accepts legacy rows', async () => {
+    const { inputs, pendingInputs } = await fresh(factory)
+    for (const [n, addressed] of [
+      [1, false],
+      [2, true],
+      [3, undefined],
+    ] as const) {
+      const row = await inputs.register({
+        ...input(n),
+        ...(addressed === undefined ? {} : { addressed }),
+      })
+      if (!row.isNew) throw new Error('test input was already registered')
+      await pendingInputs.append('J1', '', { inputId: row.inputId })
+      const queued = await pendingInputs.takeNext(conv)
+      expect.soft(queued && 'addressed' in queued ? queued.addressed : undefined).toBe(addressed)
+      await inputs.consumeText(key(n))
+    }
+  })
+}
+
 function pendingTests(factory: StorageFactory): void {
   it('pending inputs are FIFO by seq, never by timestamp', async () => {
     const { inputs, pendingInputs } = await fresh(factory)
@@ -306,7 +416,11 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     threadFollowTests(factory)
     inputTests(factory)
     passiveInputTests(factory)
+    repositoryNoticeTest(factory)
+    uncertainNoticeTest(factory)
+    closeUncertainNoticeTest(factory)
     pendingTests(factory)
+    pendingAddressingTest(factory)
     legacyQueueTests(factory)
     allowlistTests(factory)
     questionTests(factory)

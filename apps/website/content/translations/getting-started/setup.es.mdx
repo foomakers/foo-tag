@@ -1,7 +1,7 @@
 ---
 title: 'Configuración desde cero'
 description: 'Checklist de extremo a extremo para ejecutar FooTag en un host, con Docker o Claude Managed Agents.'
-sourceRevision: fe89249ceee8
+sourceRevision: e3a020af7302
 ---
 
 Esta página configura el **modo host** con Slack. Para Telegram, DynamoDB o el stack serverless en AWS Lambda, consulta [Infraestructura](/docs/operations/infrastructure) y la [referencia de configuración](/docs/operations/configuration). El servicio es un proceso Node que se ejecuta **en tu host**. No hay Dockerfile ni imagen del servicio. Docker solo lo usa el proveedor `docker-pi`, para los contenedores sandbox de cada job. Todas las claves están en la [referencia de configuración](/docs/operations/configuration).
@@ -57,9 +57,9 @@ Después:
 
 ## 3. Acceso a GitHub
 
-Dale al servicio un token que lea el repositorio vinculado: contenido en solo lectura, incidencias en solo lectura, solo repositorios seleccionados. Sirven tanto un token de instalación de una GitHub App como un token fine-grained. Los tokens de instalación caducan tras aproximadamente una hora, así que en un host de larga duración prefiere un token fine-grained, o rótalo y reinicia. Ponlo en `GITHUB_TOKEN`.
+Crea una GitHub App con lectura de contenido y lectura y escritura de incidencias. Instálala en los repositorios seleccionados. Configura el ID numérico y la clave privada PEM del servicio como `GITHUB_APP_ID` y `GITHUB_APP_PRIVATE_KEY`.
 
-Para que los refinamientos escriban en GitHub Issues, añade `GITHUB_ISSUES_WRITE_TOKEN`: un token aparte, limitado a ese repositorio. Debe ser distinto de cualquier otro secreto.
+El servicio emite permisos separados para lectura, escritura de incidencias y montaje de contenido en solo lectura. Para usar los tokens anteriores, elimina ambas variables de la App y reinicia el servicio. [Configuración de GitHub](/docs/operations/configuration#github)
 
 ## 4. Gestor de incidencias
 
@@ -94,7 +94,8 @@ SLACK_BOT_NAME=FooTag
 ANTHROPIC_API_KEY=sk-ant-<key>
 ANTHROPIC_MODEL=replace-with-a-model-id
 DB_PATH=./data/foo-tag.db
-GITHUB_TOKEN=replace-me
+GITHUB_APP_ID=<app-id>
+GITHUB_APP_PRIVATE_KEY='<PEM>'
 SANDBOX_PROVIDER=docker-pi   # or managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```

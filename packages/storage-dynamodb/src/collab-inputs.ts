@@ -1,4 +1,5 @@
 import type {
+  ClosedRepositoryNotice,
   ConversationQuery,
   DeliveredHistoryQuery,
   EditOutcome,
@@ -41,6 +42,12 @@ export function dropHistory(row: Item): TxOp {
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
 
+/** Claimed, never confirmed and not closed: possibly sent. */
+export const isUncertainNotice = (i: Item): boolean =>
+  i['repositoryNoticeClaimedAt'] !== undefined &&
+  i['repositoryNoticeConfirmed'] === undefined &&
+  i['repositoryNoticeClosedAt'] === undefined
+
 const revisionCondition = (previous: string | null | undefined) =>
   previous === undefined
     ? { condition: 'attribute_not_exists(editedTs)', values: {} }
@@ -55,6 +62,7 @@ export const toCandidate = (i: Item): InputCandidate => ({
   ...(i['authorId'] === undefined ? {} : { authorId: i['authorId'] as string }),
   ...(i['eventTs'] === '' ? {} : { eventTs: i['eventTs'] as string }),
   ...(i['messageTs'] === undefined ? {} : { messageTs: i['messageTs'] as string }),
+  ...(typeof i['addressed'] === 'boolean' && { addressed: i['addressed'] }),
   ...(i['attachmentNoticePending'] === true ? { attachmentNoticePending: true } : {}),
   ...(i['passive'] === true ? { passive: true } : {}),
 })
@@ -205,6 +213,90 @@ export class DynamoInputStore implements InputStore {
     )
   }
 
+  async rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean> {
+    const row = await this.t.get(P.inputs, inputSk(input))
+    if (!row || (row['state'] !== 'pending' && row['state'] !== 'leased')) return false
+    const links = await pendingLinks(this.t, row['id'] as number)
+    return this.t.transact([
+      {
+        update: { pk: row.pk, sk: row.sk },
+        expr: 'SET #s = :c, handled = :t, consumedAt = :now, revokedAt = :now, repositoryNotice = :text',
+        cond: `#s IN (:p, :l) AND ${LIVE}`,
+        names: S,
+        values: {
+          ':p': 'pending',
+          ':l': 'leased',
+          ':c': 'completed',
+          ':t': true,
+          ':now': new Date().toISOString(),
+          ':text': text,
+        },
+      },
+      ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
+    ])
+  }
+
+  async claimRepositoryNotice(
+    input: InputKey,
+    claimId: string,
+  ): Promise<string | false | undefined> {
+    const sk = inputSk(input)
+    const claim = await this.t.update(P.inputs, sk, {
+      expr: 'SET repositoryNoticeClaimed = :claimed, repositoryNoticeClaimedAt = :now',
+      cond: 'attribute_exists(repositoryNotice) AND attribute_not_exists(repositoryNoticeConfirmed) AND attribute_not_exists(repositoryNoticeClosedAt) AND (attribute_not_exists(repositoryNoticeClaimed) OR repositoryNoticeClaimed = :claimed)',
+      values: { ':claimed': claimId, ':now': new Date().toISOString() },
+    })
+    if (claim) return claim['repositoryNotice'] as string
+    return (await this.t.get(P.inputs, sk))?.['repositoryNotice'] === undefined ? undefined : false
+  }
+
+  async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    await this.t.update(P.inputs, inputSk(input), {
+      expr: 'REMOVE repositoryNoticeClaimed, repositoryNoticeClaimedAt',
+      cond: 'repositoryNoticeClaimed = :claimed AND attribute_not_exists(repositoryNoticeClosedAt)',
+      values: { ':claimed': claimId },
+    })
+  }
+
+  async confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    await this.t.update(P.inputs, inputSk(input), {
+      expr: 'SET repositoryNoticeConfirmed = :t',
+      cond: 'repositoryNoticeClaimed = :claimed',
+      values: { ':claimed': claimId, ':t': true },
+    })
+  }
+
+  async closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    { operatorId, declaration }: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]> {
+    const closedAt = new Date().toISOString()
+    const rows = (await this.t.query(P.inputs)).filter(
+      i => inThread(i, thread) && isUncertainNotice(i),
+    )
+    const closed: ClosedRepositoryNotice[] = []
+    for (const row of rows) {
+      // The read is only a candidate list: a confirmed, released or closed notice fails the write.
+      const written = await this.t.update(row.pk, row.sk, {
+        expr: 'SET repositoryNoticeClosedBy = :by, repositoryNoticeClosedAt = :at, repositoryNoticeDeclaration = :declaration',
+        cond: 'attribute_exists(repositoryNoticeClaimed) AND attribute_not_exists(repositoryNoticeConfirmed) AND attribute_not_exists(repositoryNoticeClosedAt)',
+        values: { ':by': operatorId, ':at': closedAt, ':declaration': declaration },
+      })
+      if (!written) continue
+      const { teamId, channelId, threadTs, eventId } = toCandidate(written)
+      closed.push({
+        teamId,
+        channelId,
+        threadTs,
+        eventId,
+        closedBy: operatorId,
+        closedAt,
+        declaration,
+      })
+    }
+    return closed
+  }
+
   async markProcessed(input: InputKey): Promise<void> {
     await this.t.update(P.inputs, inputSk(input), {
       expr: 'SET handled = :t, #s = :c',
@@ -327,6 +419,7 @@ export class DynamoInputStore implements InputStore {
           eventTs: input.eventTs ?? '',
           messageTs: input.messageTs ?? input.eventTs,
           attachmentNoticePending: input.attachmentNoticePending ?? false,
+          addressed: input.addressed,
           state: passive ? 'completed' : 'pending',
           handled: passive,
           ...(passive && { passive }),

@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GitLocalCopy, PathNotInRepositoryError } from './git-local-copy.js'
-import { nodeGitRunner, git } from './git-runner.js'
+import { nodeGitRunner, git, gitTransport, type GitRunner } from './git-runner.js'
 
 /**
  * Integration proof of the Repository Workspace against REAL git on a small
@@ -74,4 +74,28 @@ describe('Repository Workspace integration (real git)', () => {
     expect(reopened.recordedCommit()).toBe(head2)
     expect(await reopened.readFile('README.md')).toContain('Updated content.')
   })
+})
+
+it.each(['GLOBAL', 'SYSTEM'])('disables host Trace2 from %s config (R179-01)', async scope => {
+  const dir = await tmp('ws-trace-')
+  const config = join(dir, 'gitconfig')
+  await writeFile(
+    config,
+    [
+      '[trace2]',
+      ...['normal', 'event', 'perf'].map(target => `  ${target}Target = ${join(dir, target)}`),
+    ].join('\n'),
+  )
+  const run: GitRunner = (args, cwd, env) =>
+    nodeGitRunner(args, cwd, {
+      ...env,
+      GIT_CONFIG_GLOBAL: scope === 'GLOBAL' ? config : '/dev/null',
+      GIT_CONFIG_SYSTEM: scope === 'SYSTEM' ? config : '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '0',
+    })
+  const transport = gitTransport('https://fixture:placeholder@example.invalid/repo', run)
+
+  await git(transport.run, ['version'], dir)
+
+  expect(await readdir(dir)).toEqual(['gitconfig'])
 })

@@ -3,12 +3,13 @@ import type { WriteConnector } from '@learnn/connectors'
 import { reconcileUncertain } from '@learnn/execution'
 import { operationsForRun, uncertainAfterRestart, uncertainRunIds } from '@learnn/integrity'
 import { recoverOnStartup, type RecoveryResult } from '@learnn/session'
-import { type IntegrityStore, type Logger } from '@learnn/shared'
+import { type CollaborationReads, type IntegrityStore, type Logger } from '@learnn/shared'
 
 export const RECONCILE_INTERVAL_MS = 5 * 60_000
 
 export interface OperationsBootDeps {
   integrity: IntegrityStore
+  notices: Pick<CollaborationReads, 'uncertainRepositoryNotices'>
   connectorFor: (operationType: string) => WriteConnector | undefined
   logger: Pick<Logger, 'info' | 'warn' | 'error'>
   /** Periodic trigger; defaults to an unref'd `setInterval`. */
@@ -24,12 +25,26 @@ const unrefInterval = (fn: () => void, ms: number): void => void setInterval(fn,
  * periodically. Only runs with writes are loaded, so nothing is ever replayed blindly.
  */
 export async function bootOperations(deps: OperationsBootDeps): Promise<RecoveryResult> {
-  const { integrity, connectorFor, logger, every = unrefInterval } = deps
+  const { integrity, notices, connectorFor, logger, every = unrefInterval } = deps
   const reconcile = async (): Promise<void> => {
     const { settled, remaining } = await reconcileUncertain(integrity, connectorFor)
     if (settled > 0)
       logger.info({ event: 'operations.reconciled', settled, remaining }, 'reconciled')
   }
+  // Visibility only: an App refusal claimed but never confirmed may have been sent; never resend.
+  const reportUncertainNotices = async (): Promise<void> => {
+    try {
+      const list = await notices.uncertainRepositoryNotices()
+      if (list.available && list.value.length > 0)
+        logger.warn(
+          { event: 'repository_notice.uncertain', notices: list.value },
+          'App refusals with unconfirmed delivery, not resent',
+        )
+    } catch (err) {
+      logger.error({ event: 'repository_notice.read_failed', err }, 'uncertain notices unreadable')
+    }
+  }
+  await reportUncertainNotices()
   return recoverOnStartup({
     restoreProcesses: async () => {
       // Provider processes do not survive a restart: their unsettled writes may have landed.

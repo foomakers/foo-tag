@@ -32,6 +32,8 @@ import {
   type BacklogApi,
   type RepoRef,
   type ConnectorNotice,
+  type GitHubTokenSource,
+  type InstallationTokenProvider,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
 import {
@@ -73,7 +75,14 @@ import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
-import { startCommands, UNBOUND, type SkillRuntime } from './skills.js'
+import { repositorySnapshot, startCommands, UNBOUND, type SkillRuntime } from './skills.js'
+import {
+  cloneUrlFor,
+  githubAccessNotice,
+  githubTokensFor,
+  issueWriteTokenFor,
+  remoteHeadFor,
+} from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
 
@@ -304,7 +313,7 @@ function jobWiring(
   { config, logger }: { config: AppConfig; logger: Logger },
   stores: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
-  o: Pick<ComposeOptions, 'checkout' | 'continuation'>,
+  o: CheckoutOptions,
 ) {
   const { sandbox: shared, ...jobControl } = wireJobControl(
     { config, logger },
@@ -413,7 +422,7 @@ function checkedProvider(
   logger: Logger,
   /** The checkout of a bound repository; `null` for a repository no channel is bound to. */
   load: (repo: string) => ReturnType<typeof checkoutSkills> | null,
-  continuation?: Continuation,
+  { continuation, githubTokens }: Pick<CheckoutOptions, 'continuation' | 'githubTokens'>,
 ) {
   const provider = configuredProvider(
     config,
@@ -428,6 +437,7 @@ function checkedProvider(
       )
     },
     continuation,
+    githubTokens,
   )
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue
@@ -484,22 +494,29 @@ function publishSkillVia(
   }
 }
 
-type Checkout = { load: () => ReturnType<typeof checkoutSkills>; reset: () => void }
+type Checkout = () => ReturnType<typeof checkoutSkills>
 
-/** One lazy checkout per bound repository. */
+/** One lazy checkout per bound repository, read again when `remoteHead` reports another commit. */
 function checkoutsFor(
   { channels }: AppConfig,
   read: (repo: string) => ReturnType<typeof checkoutSkills>,
+  remoteHead?: (repo: string) => Promise<string | undefined>,
 ): Map<string, Checkout> {
   const checkouts = new Map<string, Checkout>()
   for (const { repo } of channels) {
     if (repo === undefined || checkouts.has(repo)) continue
-    let checkout: ReturnType<typeof checkoutSkills> | undefined
-    checkouts.set(repo, {
-      load: () => (checkout ??= read(repo)),
-      reset: () => {
-        checkout = undefined
-      },
+    let snapshot: Awaited<ReturnType<Checkout>> | undefined
+    let pending: ReturnType<Checkout> | undefined
+    checkouts.set(repo, async () => {
+      if (snapshot && !pending) {
+        const head = await remoteHead?.(repo)
+        // An unreadable head keeps the last snapshot.
+        if (!head || head === snapshot.commit) return snapshot
+      }
+      pending ??= read(repo)
+        .then(fresh => (snapshot = fresh))
+        .finally(() => (pending = undefined))
+      return pending
     })
   }
   return checkouts
@@ -511,15 +528,15 @@ function bindingRuntime(
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
+      githubWrite: GitHubTokenSource | undefined
     },
 ): SkillRuntime {
   const { provider, logger, ports, trackers, publisher } = o
   return {
     skills: async () => {
       try {
-        return (await checkout.load()).skills
+        return (await checkout()).skills
       } catch {
-        checkout.reset()
         logger.error({ event: 'skills.unavailable' }, 'Bound checkout unavailable')
         return { runnable: [], errors: [], unavailable: true }
       }
@@ -534,8 +551,8 @@ function bindingRuntime(
       },
     },
     publishSkill: publishSkillVia(
-      checkout.load,
-      skillPublication(ports, repo),
+      checkout,
+      skillPublication(ports, repo, o.githubWrite),
       publisher,
       trackers,
     ),
@@ -557,28 +574,30 @@ function wireJobControl(
   { config, logger }: { config: AppConfig; logger: Logger },
   { ports, trackers }: Stores,
   publisher: () => ConversationPublisher & QuestionPublisher,
-  o: Pick<ComposeOptions, 'checkout' | 'continuation'>,
+  o: CheckoutOptions,
 ) {
+  const { githubTokens: tokens } = o
+  const cloneUrl = cloneUrlFor(config, tokens)
+  const appTokens = config.github.app ? tokens : undefined
   const checkouts = checkoutsFor(
     config,
-    o.checkout ?? (repo => checkoutSkills(repo, nodeGitRunner)),
+    o.checkout ??
+      (appTokens
+        ? repo => repositorySnapshot(cloneUrl, repo)
+        : repo => checkoutSkills(repo, nodeGitRunner)),
+    appTokens && remoteHeadFor(config, appTokens),
   )
-  const provider = checkedProvider(
-    config,
-    logger,
-    repo => checkouts.get(repo)?.load() ?? null,
-    o.continuation,
-  )
+  const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.() ?? null, o)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
+  const githubWrite = issueWriteTokenFor(config, tokens)
+  const deps = { provider, logger, ports, trackers, publisher, githubWrite }
   const runtimes = new Map<string, SkillRuntime>()
-  const runtimeDeps = { provider, logger, ports, trackers, publisher }
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue
     const checkout = checkouts.get(repo)
-    if (checkout)
-      runtimes.set(channelId, bindingRuntime({ channelId, repo }, checkout, runtimeDeps))
+    if (checkout) runtimes.set(channelId, bindingRuntime({ channelId, repo }, checkout, deps))
   }
   return {
     /** What the sandbox conversation shares with the thread controls. */
@@ -634,7 +653,8 @@ function recover(deps: {
 }
 
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
-const strictBacklog = (config: AppConfig) => strict(routedBacklogApi(config))
+const strictBacklog = (config: AppConfig, tokens: InstallationTokenProvider) =>
+  strict(routedBacklogApi(config, undefined, tokens))
 
 /** Process start: a `running` queue item has no live owner, so it is requeued (in place). */
 async function openConnectors({ state, queue }: StoragePorts['connectors']): Promise<Connectors> {
@@ -649,7 +669,12 @@ async function bootCommands(
 ) {
   await bootOperations({
     integrity: commands.ports.integrity,
-    connectorFor: writeConnectorsFromEnv(process.env, fetch),
+    notices: commands.ports.collaboration.reads,
+    connectorFor: writeConnectorsFromEnv(
+      process.env,
+      fetch,
+      commands.config.github.app ? commands.githubTokens : undefined,
+    ),
     logger: commands.logger,
   })
   return startCommands(commands, runtime)
@@ -660,7 +685,7 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: Pick<ComposeOptions, 'storage' | 'checkout' | 'continuation'>,
+  o: CheckoutOptions & Pick<ComposeOptions, 'storage'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
@@ -671,10 +696,13 @@ async function pipelineParts(
   const stores = { ports, trackers, dataDir }
   const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, o)
   const { runtimeFor, ...jobControl } = wiring.jobControl
-  const strictApi = strictBacklog(config)
+  const strictApi = strictBacklog(config, o.githubTokens)
   const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
   const pilot = await pilotState(ports, config, logger)
-  const mentionDeps = await mentionBase(ports, config, logger, { connectors, ...pilot })
+  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
+  const mentionDeps = config.github.app
+    ? { ...base, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
+    : base
   return {
     coordinator,
     connectors,
@@ -710,6 +738,9 @@ function canStopThread({ mentionDeps: { config, allowlist } }: Pick<Parts, 'ment
 }
 
 type Parts = Awaited<ReturnType<typeof pipelineParts>>
+type CheckoutOptions = Pick<ComposeOptions, 'checkout' | 'continuation'> & {
+  githubTokens: InstallationTokenProvider
+}
 
 export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
@@ -726,6 +757,8 @@ export interface ComposeOptions {
   recovery?: boolean
   /** The bound repository's revision and skills; default: the local git checkout (the host). */
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
+  /** Shared with the platform-specific checkout when it needs repository grants. */
+  githubTokens?: InstallationTokenProvider
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
@@ -768,7 +801,8 @@ function withSlackRouting(
  * booted (recovery of external writes, skill commands) before it returns.
  */
 export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
-  const parts = await pipelineParts(config, logger, chat, o)
+  const githubTokens = o.githubTokens ?? githubTokensFor(config)
+  const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
   const { strictApi, backlogDeps, pilot, mentionDeps } = parts
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
@@ -799,7 +833,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   // Clients attach before the memory store is built and boot awaits storage: the host's start order.
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
-  const commands = { config, ...stores, publisher: chat.publisher, logger, ...pilot }
+  const commands = { config, ...stores, publisher: chat.publisher, logger, githubTokens, ...pilot }
   const { runtime } = o
   const resolved =
     typeof runtime === 'function'

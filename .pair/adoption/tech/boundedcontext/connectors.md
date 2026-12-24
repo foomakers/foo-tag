@@ -27,11 +27,13 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Integration Patterns
 
 - Anti-corruption: each tool API is wrapped; GraphQL query vs mutation decided from the body.
+- The GitHub App provider mints separate repository-scoped read, issue-write and Contents-only mount grants. It keeps grants in memory and refreshes on use when at most five minutes remain. [ADR-014](../adr/adr-014-github-app-installation-tokens.md)
 
 ## Data Ownership
 
 - Persisted through `ConnectorsStore` (`packages/shared/src/storage/connectors.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - connector registry, operation lists (keys stay in the service environment).
+- GitHub App credentials and installation grants stay outside persisted connector state.
 
 ## Team Alignment
 

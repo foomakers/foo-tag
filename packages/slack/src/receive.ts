@@ -1,5 +1,6 @@
 import {
   UnsentRefusal,
+  retryRepositoryNotices,
   replyThreadTs,
   type AckFn,
   type ChannelChange,
@@ -19,6 +20,8 @@ export interface ReceiveDeps {
   botUserId: string
   /** Actionable mention, active thread reply, or a refusal-only retry on the original thread. */
   process: (message: ChannelMessage) => Promise<void>
+  /** Recover a persisted repository refusal on raw redelivery without routing a new input. */
+  processDuplicate?: ((message: ChannelMessage) => Promise<void>) | undefined
 }
 
 /**
@@ -45,16 +48,21 @@ async function deliverWithRefusalRetry(
   isNew: boolean,
 ): Promise<void> {
   for (let attempt = 0; ; attempt++) {
+    let process = deps.process
     // The timer and Slack redelivery compete for the same atomic claim.
     if (!isNew || attempt > 0) {
       const threadTs = await deps.rawEvents.claimRefusal(event)
-      if (threadTs === undefined) return
-      event = { ...event, threadTs, retryRefusal: true }
+      if (threadTs === undefined) {
+        if (!deps.processDuplicate) return
+        process = deps.processDuplicate
+      } else {
+        event = { ...event, threadTs, retryRefusal: true }
+      }
     }
     try {
-      return await deps.process(toChannelMessage(event, deps.botUserId))
+      return await process(toChannelMessage(event, deps.botUserId))
     } catch (error) {
-      if (!(error instanceof UnsentRefusal)) throw error
+      if (!(error instanceof UnsentRefusal)) return retryRepositoryNotices(error)
       await deps.rawEvents.deferRefusal(event, replyThreadTs(event))
       const { retryAt } = error
       if (attempt > 0 || retryAt === undefined) throw error.cause

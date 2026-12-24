@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: cf4edd00b2ed
+sourceRevision: 54031c4705f7
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -55,9 +55,13 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | no (richiesto da `agent init`/`doctor` se ci sono repository collegati e per i repository privati) | Lettura dei repository collegati: backlog, checkout delle skill, controlli dei connettori. |
-| `GITHUB_ISSUES_WRITE_TOKEN` | no | Token limitato al repository per scrivere le rifiniture su GitHub Issues. Non impostato: nessuna scrittura su GitHub. Resta sull'host. |
-| `GITHUB_CREATOR_LOGIN` | no | Login che crea le issue; restringe la ricerca usata per riconciliare una scrittura incerta. |
+| `GITHUB_APP_ID` | modalità App | ID numerico dell’App. Imposta entrambe le variabili dell’App nell’ambiente del servizio. |
+| `GITHUB_APP_PRIVATE_KEY` | modalità App | Chiave privata PEM. Sono supportati gli a capo scritti come `\n`. |
+| `GITHUB_TOKEN` | modalità legacy | Token di lettura per i repository collegati. In modalità legacy è necessario per i repository privati e per `agent init` e `agent doctor` se ci sono repository collegati. |
+| `GITHUB_ISSUES_WRITE_TOKEN` | modalità legacy, facoltativo | Token separato e limitato al repository per aggiornare le issue GitHub. |
+| `GITHUB_CREATOR_LOGIN` | no | Autore preferito per la riconciliazione delle issue. Se il marker non compare, la ricerca controlla tutti gli autori, anche dopo la migrazione alla App o il rollback. |
+
+Imposta entrambe le variabili dell’App. In modalità App il servizio ignora i tre token GitHub legacy e rinnova ciascun permesso all’uso quando restano cinque minuti o meno. Per il rollback, rimuovi entrambe le variabili dell’App, ripristina i token legacy e riavvia.
 
 ## Linear e tracker
 
@@ -96,7 +100,7 @@ Telegram gira accanto a Slack o al suo posto; una configurazione solo Telegram n
 | `DYNAMODB_TABLE` | con `STORAGE=dynamodb` | Tabella unica con chiavi stringa `pk` e `sk`, creata fuori dal servizio. Se manca, il servizio rifiuta di partire indicando la tabella. |
 | `DYNAMODB_ENDPOINT` | no | Endpoint alternativo, per DynamoDB Local in sviluppo e CI. Regione e credenziali arrivano dalla catena standard dell'SDK AWS (`AWS_REGION`). |
 
-`DB_PATH`, Litestream e le chiavi seguenti valgono per SQLite. Nello stack serverless `STORAGE` e la tabella sono impostati dal template CDK e le altre chiavi arrivano da un unico parametro SSM, vedi [Infrastruttura](/docs/operations/infrastructure). Due chiavi contano qui: `GITHUB_TOKEN` (sola lettura; le skill si leggono con la API contents di GitHub) e `MAX_RUN_MINUTES` (tetto di una esecuzione managed-agents tra invocazioni, default 60, contesto CDK `maxRunMinutes`).
+`DB_PATH`, Litestream e le chiavi sotto si applicano a SQLite. CDK imposta `STORAGE` e la tabella nello stack serverless. Inserisci `GITHUB_APP_ID` e `GITHUB_APP_PRIVATE_KEY` nel parametro SSM del servizio per accedere all’API Contents di GitHub. `MAX_RUN_MINUTES` limita un’esecuzione Managed Agents tra invocazioni e vale 60 per impostazione predefinita. Il token di bootstrap `clone-token` continua a clonare il repository del servizio. [Infrastruttura](/docs/operations/infrastructure)
 
 ## Storage, S3 e Litestream
 
@@ -138,7 +142,7 @@ Validate solo per i canali il cui provider effettivo è `docker-pi`. Guida: [San
 | --- | --- | --- |
 | `ANTHROPIC_AGENT_ID` | sì | ID dell'agent Managed Agents. Vuoto: l'apertura della sessione fallisce. |
 | `ANTHROPIC_ENVIRONMENT_ID` | sì | ID dell'environment Managed Agents. |
-| `ANTHROPIC_GITHUB_READ_TOKEN` | repository privati | Token di sola lettura limitato al repository, passato alla sessione per montare il repository. Ignorato se uguale a un altro segreto del servizio. |
+| `ANTHROPIC_GITHUB_READ_TOKEN` | repository privati in modalità legacy | Token di mount limitato al repository. Il servizio lo ignora in modalità App o se coincide con un altro segreto. |
 | `CREDENTIAL_PROXY_SOCKET` | solo `pnpm deploy` | Percorso del socket la cui esistenza è verificata dal preflight del deploy. Il servizio non lo legge. |
 
 Guida: [Sandbox Managed Agents](/docs/operations/sandbox-managed-agents).
