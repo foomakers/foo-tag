@@ -15,6 +15,7 @@ import {
   presentInputQueued,
   presentJobClosed,
   presentResumeConfirmed,
+  presentRepositorySetup,
   presentStopConfirmed,
   type ProgressSink,
   type ProgressTarget,
@@ -145,6 +146,66 @@ async function start(producer: ProducerDeps, threadTs: string): Promise<string> 
 }
 
 describe('stop on a job started through the real producer (finding r0-1)', () => {
+  it.each(['stop', 'resume', 'close', 'reopen', 'redo: retry'])(
+    'requires a repository for %s in a chat-only conversation',
+    async text => {
+      const { pipeline, publisher } = setup()
+      pipeline.config = {
+        ...pipeline.config,
+        channels: [{ channelId: 'C_FOO_TAG', allowlist: [], admins: [] }],
+      }
+
+      await say(pipeline, '42', text)
+
+      expect(publisher.replies.at(-1)?.text).toBe(presentRepositorySetup())
+    },
+  )
+
+  it.each([
+    ['chat-only group', { teamId: 'T1', channelId: '-1002' }, undefined, presentRepositorySetup()],
+    ['bound group', { teamId: 'T1', channelId: '-1002' }, 'org/second', presentJobClosed()],
+    [
+      'other workspace',
+      { teamId: 'T2', channelId: 'C_FOO_TAG' },
+      'foomakers/foo-tag',
+      presentJobClosed(),
+    ],
+  ])('keeps an active run isolated from the %s', async (_label, scope, repo, reply) => {
+    const { teamId, channelId } = scope
+    const { provider, jobs, execution, publisher, producer, pipeline } = setup()
+    const threadTs = '42'
+    const jobId = await start(producer, threadTs)
+    const runId = jobs.get(threadTs)?.activeRunId ?? ''
+    if (channelId !== 'C_FOO_TAG') {
+      pipeline.config = {
+        ...pipeline.config,
+        channels: [
+          ...pipeline.config.channels,
+          { channelId, ...(repo ? { repo } : {}), allowlist: [], admins: [] },
+        ],
+      }
+    }
+
+    await handleMention(
+      pipeline,
+      makeChannelMessage({
+        teamId,
+        channelId,
+        threadTs,
+        ts: '43',
+        userId: 'U_ALICE',
+        text: 'stop',
+      }),
+    )
+
+    expect.soft(await execution.isCapabilityValid(runId)).toBe(true)
+    expect.soft(provider.stopped).toEqual([])
+    expect.soft(publisher.replies.at(-1)).toEqual({ channelId, threadTs, text: reply })
+    await say(pipeline, threadTs, 'stop')
+    expect(publisher.replies.at(-1)?.text).toBe(presentStopConfirmed())
+    expect(provider.stopped).toEqual([jobId])
+  })
+
   it('r0-1-w1: starting a conversation registers an open JobState and issues the run capability', async () => {
     const { jobs, execution, producer } = setup()
     await start(producer, '300.1')
