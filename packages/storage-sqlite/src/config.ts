@@ -28,7 +28,7 @@ const upsert = (db: Db, kind: string, id: string, doc: unknown): void => {
 }
 
 /** The field that marks an item as saved in the console. */
-const SAVED = { providers: '$.access', connector: '$.channels' } as const
+const SAVED = { workspace: '$.access', providers: '$.access', connector: '$.channels' } as const
 
 /** Upsert that leaves an item saved in the console. */
 const seed = (db: Db, kind: keyof typeof SAVED, id: string, doc: unknown): void => {
@@ -55,6 +55,7 @@ const list = (db: Db, kind: string): unknown[] =>
 
 type ChatConfig =
   | 'putWorkspace'
+  | 'seedWorkspace'
   | 'getWorkspace'
   | 'putBinding'
   | 'getBinding'
@@ -67,6 +68,10 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
     upsert(db, 'workspace', doc.client, doc)
+  },
+  seedWorkspace: async identity => {
+    const doc = workspaceIdentitySchema.parse(identity)
+    seed(db, 'workspace', doc.client, doc)
   },
   getWorkspace: async client => {
     const doc = read(db, 'workspace', client)

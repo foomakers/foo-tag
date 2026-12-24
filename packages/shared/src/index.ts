@@ -250,6 +250,7 @@ export {
 export {
   seedFromConfig,
   workspaceIdentitySchema,
+  slackTokensSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
   type ConfigStore,
