@@ -23,7 +23,7 @@ describe('logo docs', () => {
     expect(
       /<source [^>]*media="\(prefers-color-scheme: dark\)"[^>]*srcset="([^"]+)"/.exec(pic)?.[1],
     ).toBe('packages/brand/public/logo-full-dark.svg')
-    expect(/<img [^>]*src="([^"]+)"[^>]*alt="LearnnTag"/.exec(pic)?.[1]).toBe(
+    expect(/<img [^>]*src="([^"]+)"[^>]*alt="FooTag"/.exec(pic)?.[1]).toBe(
       'packages/brand/public/logo-full-light.svg',
     )
   })
@@ -66,7 +66,7 @@ describe('brand SVG assets', () => {
     })
 
     it('has a title for assistive tech', () => {
-      expect(read(f)).toMatch(/<title>LearnnTag<\/title>/)
+      expect(read(f)).toMatch(/<title>FooTag<\/title>/)
     })
   })
 
@@ -103,12 +103,12 @@ describe('brand SVG assets', () => {
     expect(svg).toContain('prefers-color-scheme: dark')
   })
 
-  it('wordmark reads LearnnTag with Tag in the primary color', () => {
+  it('wordmark reads FooTag with Tag in the primary color', () => {
     for (const f of ['logo-navbar.svg', 'logo-full.svg', 'og-template.svg']) {
       const texts = [...read(f).matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(m =>
         (m[1] ?? '').replace(/<[^>]+>/g, ''),
       )
-      expect(texts).toContain('LearnnTag')
+      expect(texts).toContain('FooTag')
       expect(read(f)).toMatch(/<tspan [^>]*>Tag<\/tspan>/)
     }
   })

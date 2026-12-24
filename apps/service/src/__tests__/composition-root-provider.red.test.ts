@@ -31,14 +31,14 @@ const h = vi.hoisted(() => ({
       appToken: 'xapp-test',
       signingSecret: 'secret-test',
       botUserId: 'U_BOT',
-      botName: 'learnn-tag',
+      botName: 'foo-tag',
     },
-    channel: { botUserId: 'U_BOT', botName: 'learnn-tag' },
+    channel: { botUserId: 'U_BOT', botName: 'foo-tag' },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
     channels: [
       {
-        channelId: 'C_LEARNN_TAG',
-        repo: 'learnn-com/learnn-tag',
+        channelId: 'C_FOO_TAG',
+        repo: 'foomakers/foo-tag',
         allowlist: ['U_ALICE', 'U_MALLORY', 'U_HUMAN'],
         admins: [],
       },
@@ -70,7 +70,7 @@ vi.mock('@learnn/execution', async importOriginal => {
     },
     nodeGitRunner: async ([operation]: string[]) => {
       const stdout = {
-        remote: 'git@github.com:learnn-com/learnn-tag.git',
+        remote: 'git@github.com:foomakers/foo-tag.git',
         'rev-parse': 'a'.repeat(40),
         'ls-tree': `100644 blob ${'b'.repeat(40)}\t.agents/skills/refine/SKILL.md\0`,
         'cat-file': manifest,
@@ -187,7 +187,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
 
   it.each([
     ['docker-pi', undefined],
-    ['managed-agents', '{"C_LEARNN_TAG":"docker-pi"}'],
+    ['managed-agents', '{"C_FOO_TAG":"docker-pi"}'],
     ['managed-agents', 'invalid'],
     [undefined, undefined],
   ])('r9-18 refuses cloud execution for %s with overrides %s', async (provider, overrides) => {
@@ -207,7 +207,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
 
   it('r9-18 honors a managed channel override on a Docker host', async () => {
     vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
-    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', '{"C_LEARNN_TAG":"managed-agents"}')
+    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', '{"C_FOO_TAG":"managed-agents"}')
     const { deps } = await boot()
     expect(deps.commands?.executor).toBeDefined()
     expect(h.sdk).toBeDefined()
@@ -327,7 +327,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
         presentUnauthorizedCommand(),
         inputs.map(input => `echo: ${input}`).join(''),
       ])
-      expect(await deps.pending?.listPending('C_LEARNN_TAG:700.1')).toEqual([])
+      expect(await deps.pending?.listPending('C_FOO_TAG:700.1')).toEqual([])
     },
   )
 
@@ -369,7 +369,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       const third = dispatch(say('run refine: next', 'Ev-third'))
       await vi.waitFor(() => expect(sdk.opened).toHaveLength(3))
       const fresh = jobs.get('700.1')!.jobId!
-      const beforeAck = await deps.pending!.listPending('C_LEARNN_TAG:700.1')
+      const beforeAck = await deps.pending!.listPending('C_FOO_TAG:700.1')
       release.resolve()
       await second
       await vi.waitFor(() => expect(accepted.at(-1)).toEqual([fresh, 'next']))
@@ -382,7 +382,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
         [fresh, 'next'],
       ])
       expect(beforeAck).toEqual(['one', 'two'])
-      expect(await deps.pending!.listPending('C_LEARNN_TAG:700.1')).toEqual([])
+      expect(await deps.pending!.listPending('C_FOO_TAG:700.1')).toEqual([])
     },
   )
 
@@ -441,7 +441,7 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
     await dispatch(say('status', 'Ev-status'))
     expect(h.replies.at(-1)).toContain('Pending inputs: 2')
     await deps.inputs.register({ ...say('pending', 'Ev-pending'), threadTs: '700.1' })
-    await deps.pending!.append('C_LEARNN_TAG:another', 'unrelated')
+    await deps.pending!.append('C_FOO_TAG:another', 'unrelated')
     await dispatch(say('status', 'Ev-again'))
     expect(h.replies.at(-1)).toContain('Pending inputs: 3')
 

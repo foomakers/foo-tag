@@ -54,10 +54,10 @@ const env = {
   SLACK_BOT_NAME: 'Learnn',
   ANTHROPIC_API_KEY: 'x',
   ANTHROPIC_MODEL: 'm',
-  LEARNN_TAG_CHANNEL_ID: 'C1',
-  LEARNN_TAG_ALLOWLIST: 'U1',
-  LEARNN_TAG_ADMINS: '',
-  LEARNN_TAG_REPO: 'o/r',
+  FOO_TAG_CHANNEL_ID: 'C1',
+  FOO_TAG_ALLOWLIST: 'U1',
+  FOO_TAG_ADMINS: '',
+  FOO_TAG_REPO: 'o/r',
   DB_PATH: ':memory:',
 }
 

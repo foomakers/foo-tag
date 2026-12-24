@@ -1,8 +1,8 @@
 {
-  "name": "learnn-tag",
+  "name": "foo-tag",
   "version": "0.1.0",
   "private": true,
-  "description": "LearnnTag: Slack agent that runs company skills in a sandbox on top of pi",
+  "description": "FooTag: Slack agent that runs company skills in a sandbox on top of pi",
   "type": "module",
   "packageManager": "pnpm@12.15.0",
   "engines": {

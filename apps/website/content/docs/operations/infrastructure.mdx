@@ -5,13 +5,13 @@ description: The CDK app in apps/infra, two host stacks and a serverless stack o
 
 `apps/infra` is an AWS CDK app with two deployment modes. Only the CDK synthesis and a local emulator were exercised; nothing below has been deployed to a real AWS account, and each such step is labelled **unverified**.
 
-- **Host mode**: Slack over Socket Mode, SQLite and one long-lived process on an always-on EC2 instance (`LearnnTag-docker-pi`, `LearnnTag-managed-agents`).
-- **Serverless mode**: Slack over HTTP into Lambda, DynamoDB, and no host to keep on (`LearnnTag-serverless`). `docker-pi` jobs run on an on-demand EC2 runner.
+- **Host mode**: Slack over Socket Mode, SQLite and one long-lived process on an always-on EC2 instance (`FooTag-docker-pi`, `FooTag-managed-agents`).
+- **Serverless mode**: Slack over HTTP into Lambda, DynamoDB, and no host to keep on (`FooTag-serverless`). `docker-pi` jobs run on an on-demand EC2 runner.
 
 <Mermaid
   chart={`flowchart LR
   subgraph hostmode[Host mode]
-    slackA[Slack] -- Socket Mode --> ec2[EC2 host<br/>learnn-tag.service]
+    slackA[Slack] -- Socket Mode --> ec2[EC2 host<br/>foo-tag.service]
     ec2 --> sqlite[(SQLite + Litestream)]
     ec2 --> s3a[(S3-compatible storage)]
   end
@@ -33,8 +33,8 @@ description: The CDK app in apps/infra, two host stacks and a serverless stack o
 
 | Stack | Instance | Software installed at boot |
 | --- | --- | --- |
-| `LearnnTag-docker-pi` | `t4g.medium` | git, Node 22, Docker |
-| `LearnnTag-managed-agents` | `t4g.small` | git, Node 22 |
+| `FooTag-docker-pi` | `t4g.medium` | git, Node 22, Docker |
+| `FooTag-managed-agents` | `t4g.small` | git, Node 22 |
 
 Each stack has its own VPC with one public subnet, no NAT gateway, no inbound port, an encrypted EBS volume, IMDSv2 only and shell access through AWS Systems Manager.
 
@@ -44,7 +44,7 @@ Each stack has its own VPC with one public subnet, no NAT gateway, no inbound po
 | --- | --- | --- |
 | `instanceType` | per stack, see above | EC2 instance type (ARM) |
 | `volumeGib` | `30` | Root volume size in GiB |
-| `repoUrl` | `https://github.com/learnn-com/learnn-tag.git` | Git repository the host clones |
+| `repoUrl` | `https://github.com/foomakers/foo-tag.git` | Git repository the host clones |
 | `ref` | `main` | Branch or tag to check out |
 
 A context value applies to both host stacks:
@@ -57,24 +57,24 @@ pnpm --filter @learnn/infra synth -c volumeGib=50
 
 This creates billable resources. Set an AWS Budgets alert first.
 
-Before deploying, create two `SecureString` parameters in AWS Systems Manager for each provider: `/learnn-tag/<provider>/env` (the full `.env` content) and `/learnn-tag/<provider>/clone-token` (a read-only GitHub token).
+Before deploying, create two `SecureString` parameters in AWS Systems Manager for each provider: `/foo-tag/<provider>/env` (the full `.env` content) and `/foo-tag/<provider>/clone-token` (a read-only GitHub token).
 
 ```bash
 pnpm install
 pnpm --filter @learnn/infra build
 cd apps/infra
 pnpm exec cdk bootstrap
-pnpm exec cdk deploy LearnnTag-docker-pi
+pnpm exec cdk deploy FooTag-docker-pi
 ```
 
-Remove it with `pnpm exec cdk destroy LearnnTag-docker-pi`.
+Remove it with `pnpm exec cdk destroy FooTag-docker-pi`.
 
 ## Serverless stack
 
-`LearnnTag-serverless` creates a DynamoDB table (kept on destroy), the SQS FIFO queue with its dead-letter queue, an ingress Lambda behind a Function URL and a worker Lambda (arm64, Node 22). Decisions: ADR-011 and ADR-012.
+`FooTag-serverless` creates a DynamoDB table (kept on destroy), the SQS FIFO queue with its dead-letter queue, an ingress Lambda behind a Function URL and a worker Lambda (arm64, Node 22). Decisions: ADR-011 and ADR-012.
 
 - The ingress verifies the Slack signature before anything else, then queues the event. The worker runs the core for one conversation at a time, up to 15 minutes, and, when a managed-agents run outlasts one invocation, saves a checkpoint in DynamoDB and continues it through the queue, up to `maxRunMinutes` (default 60, `-c maxRunMinutes=<n>`); past that it interrupts the run (ADR-013).
-- Configuration is one SSM SecureString, `/learnn-tag/serverless/env`: a JSON object of strings with the Slack, model and GitHub keys. It is read at cold start and never enters the template.
+- Configuration is one SSM SecureString, `/foo-tag/serverless/env`: a JSON object of strings with the Slack, model and GitHub keys. It is read at cold start and never enters the template.
 - Lambda cannot run a skill itself. For `docker-pi` channels the worker queues a request and starts the stopped runner instance, which runs one container per job (at most four at once), then powers itself off after `idleStopMinutes` idle (default 5).
 
 | Context key | Default | Meaning |
@@ -85,16 +85,16 @@ Remove it with `pnpm exec cdk destroy LearnnTag-docker-pi`.
 
 Deploy, all **unverified** on AWS (the emulator path works):
 
-1. Create the SecureStrings `/learnn-tag/serverless/env` and `/learnn-tag/serverless/clone-token` (read-only repository token, used at the runner's first boot).
-2. `pnpm exec cdk deploy LearnnTag-serverless` from `apps/infra`.
+1. Create the SecureStrings `/foo-tag/serverless/env` and `/foo-tag/serverless/clone-token` (read-only repository token, used at the runner's first boot).
+2. `pnpm exec cdk deploy FooTag-serverless` from `apps/infra`.
 3. Set the Slack Request URL of Event Subscriptions and Interactivity to the `IngressUrl` output.
-4. Roll back with `cdk destroy LearnnTag-serverless`, then point Slack back to Socket Mode on a host.
+4. Roll back with `cdk destroy FooTag-serverless`, then point Slack back to Socket Mode on a host.
 
 The runner's cold start (instance start plus service boot) may exceed the 60 s job-start target; it has not been measured.
 
 ## Not covered yet
 
-- Host mode: at boot the host clones the repository, builds the service and runs it as `learnn-tag.service`. Docker and systemd do not run in the emulator.
+- Host mode: at boot the host clones the repository, builds the service and runs it as `foo-tag.service`. Docker and systemd do not run in the emulator.
 - Neither bootstrap has been verified on a real EC2 instance.
 - No S3 bucket, backup or budget alert is created. Docker and the runner are not exercised by the emulator.
 

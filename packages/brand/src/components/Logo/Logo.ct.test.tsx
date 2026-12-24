@@ -42,10 +42,7 @@ for (const [mode, palette] of modes) {
       const box = await mark.boundingBox()
       expect(box?.width).toBeGreaterThanOrEqual(6)
       expect(box?.height).toBeGreaterThanOrEqual(11)
-      await expect(component.getByRole('img', { name: 'LearnnTag' })).toHaveAttribute(
-        'height',
-        '16',
-      )
+      await expect(component.getByRole('img', { name: 'FooTag' })).toHaveAttribute('height', '16')
     })
 
     test('variants use brand tokens and pass axe', async ({ mount, setMode, checkA11y }) => {

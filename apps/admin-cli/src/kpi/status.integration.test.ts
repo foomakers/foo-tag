@@ -53,8 +53,8 @@ it('reads persisted pilot measurements and isolates a broken metric from the ope
     SLACK_BOT_NAME: 'bot',
     ANTHROPIC_API_KEY: 'secret',
     ANTHROPIC_MODEL: 'model',
-    LEARNN_TAG_CHANNEL_ID: 'C',
-    LEARNN_TAG_REPO: 'org/repo',
+    FOO_TAG_CHANNEL_ID: 'C',
+    FOO_TAG_REPO: 'org/repo',
   }
   const status = () =>
     run(['status'], {

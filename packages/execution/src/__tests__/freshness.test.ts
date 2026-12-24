@@ -4,7 +4,7 @@ import type { RepoRef } from '@learnn/connectors'
 import { checkFreshness } from '../repository-workspace/freshness.js'
 import { InMemoryLocalCopy } from '../test-utils/index.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag', branch: 'main' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag', branch: 'main' }
 
 describe('checkFreshness (AC-3)', () => {
   it('is up-to-date when recorded commit == remote head', async () => {

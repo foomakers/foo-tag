@@ -15,7 +15,7 @@ const TS = '10.000002'
 const change = (o: Partial<ChannelChange>): ChannelChange => ({
   kind: 'edited',
   teamId: 'T1',
-  channelId: 'C_LEARNN_TAG',
+  channelId: 'C_FOO_TAG',
   eventId: 'Ev-change',
   userId: 'U_HUMAN',
   messageTs: TS,
@@ -44,7 +44,7 @@ function setup() {
   const register = () =>
     inputs.register({
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       eventId: 'E1',
       threadTs: '10.000001',
       text: 'orig',
@@ -54,7 +54,7 @@ function setup() {
     (
       await inputs.readConversation({
         teamId: 'T1',
-        channelId: 'C_LEARNN_TAG',
+        channelId: 'C_FOO_TAG',
         threadTs: '10.000001',
         limit: 5,
       })
@@ -173,7 +173,7 @@ describe('edits and deletions in the pipeline', () => {
     await deliver()
     expect(attempts).toBe(2)
     expect(publisher.replies.slice(before)).toEqual([
-      { channelId: 'C_LEARNN_TAG', threadTs: '10.000001', text: expect.stringContaining('redo') },
+      { channelId: 'C_FOO_TAG', threadTs: '10.000001', text: expect.stringContaining('redo') },
     ])
     db.close()
   })

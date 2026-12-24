@@ -18,7 +18,7 @@ export const getLLMText = async (page: LlmPage): Promise<string> => {
 
 export const llmsIndex = (pages: LlmPage[]): string =>
   [
-    '# LearnnTag',
+    '# FooTag',
     '',
     '> Slack-native agent that refines work with the team in a thread — documentation index.',
     '',

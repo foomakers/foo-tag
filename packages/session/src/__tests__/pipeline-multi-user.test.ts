@@ -10,7 +10,7 @@ import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 import { scriptCoordinator, type FakeAnthropicClient } from '../test-utils/index.js'
 
-const conv = { teamId: 'T1', channelId: 'C_LEARNN_TAG', threadTs: '10.000001' }
+const conv = { teamId: 'T1', channelId: 'C_FOO_TAG', threadTs: '10.000001' }
 
 function setup() {
   const anthropic = scriptCoordinator({
@@ -62,7 +62,7 @@ describe('input lifecycle through the session (AC-3, AC-4)', () => {
     const { deps, inputs } = setup()
     await handleMention(deps, mention('UA', '10.000001', 'one', 'E1'))
     expect(await inputs.leaseConversation(conv)).toEqual([])
-    expect(await inputs.pendingCount('C_LEARNN_TAG', conv.threadTs)).toBe(0)
+    expect(await inputs.pendingCount('C_FOO_TAG', conv.threadTs)).toBe(0)
     await inputs.register({ ...conv, eventId: 'E2', text: 'late', eventTs: '10.000002' })
     expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E2'])
   })

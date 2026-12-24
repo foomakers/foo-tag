@@ -12,7 +12,7 @@ import { InMemoryLocalCopy } from '../test-utils/index.js'
  * the GitHub connector and #10's local copy; a real-repo / real-GitHub run is
  * exercised outside the fast gate.
  */
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag', branch: 'main' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag', branch: 'main' }
 
 async function ground(
   local: InMemoryLocalCopy,
@@ -25,7 +25,7 @@ async function ground(
 
 describe('coordinator read-path contract', () => {
   it('current local copy: cites files, states up-to-date source, performs no refresh (AC-1)', async () => {
-    const local = new InMemoryLocalCopy('sha-1', { 'README.md': '# learnn-tag' })
+    const local = new InMemoryLocalCopy('sha-1', { 'README.md': '# foo-tag' })
     const github = new FakeGitHubReadApi({ head: 'sha-1' })
     const reply = await ground(local, github, ['README.md'])
     expect(reply).toContain('Sources: README.md')

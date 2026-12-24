@@ -6,39 +6,59 @@ const validEnv = {
   SLACK_APP_TOKEN: 'xapp-1',
   SLACK_SIGNING_SECRET: 'sign-1',
   SLACK_BOT_USER_ID: 'U_BOT',
-  SLACK_BOT_NAME: 'learnn-tag',
+  SLACK_BOT_NAME: 'foo-tag',
   ANTHROPIC_API_KEY: 'sk-1',
   ANTHROPIC_MODEL: 'claude-x',
-  LEARNN_TAG_CHANNEL_ID: 'C1',
-  LEARNN_TAG_REPO: 'org/repo',
+  FOO_TAG_CHANNEL_ID: 'C1',
+  FOO_TAG_REPO: 'org/repo',
   DB_PATH: '/tmp/x.db',
 } satisfies NodeJS.ProcessEnv
 
 describe('loadConfig', () => {
+  it('accepts Foo Tag configuration and prefers it over legacy keys', () => {
+    const cfg = loadConfig({
+      ...validEnv,
+      FOO_TAG_CHANNEL_ID: 'C_NEW',
+      FOO_TAG_REPO: 'new/repo',
+      LEARNN_TAG_CHANNEL_ID: 'C_OLD',
+      LEARNN_TAG_REPO: 'old/repo',
+    })
+    expect(cfg.channels[0]).toMatchObject({ channelId: 'C_NEW', repo: 'new/repo' })
+    expect(
+      loadConfig({
+        ...validEnv,
+        FOO_TAG_CHANNEL_ID: undefined,
+        FOO_TAG_REPO: undefined,
+        LEARNN_TAG_CHANNEL_ID: 'C_OLD',
+        LEARNN_TAG_REPO: 'old/repo',
+      }).channels[0],
+    ).toMatchObject({ channelId: 'C_OLD', repo: 'old/repo' })
+  })
+
   it('defaults to empty grants and parses channel seed lists by Slack user ID', () => {
     expect(loadConfig(validEnv).channels[0]).toMatchObject({ allowlist: [], admins: [] })
     const config = loadConfig({
       ...validEnv,
-      LEARNN_TAG_ALLOWLIST: 'U123, W245',
-      LEARNN_TAG_ADMINS: 'U999',
+      FOO_TAG_ALLOWLIST: 'U123, W245',
+      FOO_TAG_ADMINS: 'U999',
     })
     expect(config.channels[0]?.allowlist).toEqual(['U123', 'W245'])
     expect(config.channels[0]?.admins).toEqual(['U999'])
-    expect(loadConfig({ ...validEnv, LEARNN_TAG_ALLOWLIST: '' }).channels[0]?.allowlist).toEqual([])
+    expect(loadConfig({ ...validEnv, FOO_TAG_ALLOWLIST: '' }).channels[0]?.allowlist).toEqual([])
   })
 
   it.each(['alice', '@alice', '<@U123>', 'U1, alice', 'B123', 'U1 U2'])(
     'rejects invalid channel seeds such as %s',
     value => {
-      expect(() => loadConfig({ ...validEnv, LEARNN_TAG_ADMINS: value })).toThrow(/admins/)
-      expect(() => loadConfig({ ...validEnv, LEARNN_TAG_ALLOWLIST: value })).toThrow(/allowlist/)
+      expect(() => loadConfig({ ...validEnv, FOO_TAG_ADMINS: value })).toThrow(/admins/)
+      expect(() => loadConfig({ ...validEnv, FOO_TAG_ALLOWLIST: value })).toThrow(/allowlist/)
     },
   )
 
   it('loads a complete, valid environment', () => {
     const cfg = loadConfig(validEnv)
     expect(cfg.slack?.botUserId).toBe('U_BOT')
-    expect(cfg.slack?.botName).toBe('learnn-tag')
+    expect(cfg.slack?.botName).toBe('foo-tag')
     expect(cfg.anthropic.model).toBe('claude-x')
     expect(cfg.channels[0]?.channelId).toBe('C1')
   })
@@ -48,11 +68,11 @@ describe('loadConfig', () => {
     { channelId: 'C2', repo: 'org/b', admins: ['U9'] },
   ]
   const base: NodeJS.ProcessEnv = { ...validEnv }
-  delete base.LEARNN_TAG_CHANNEL_ID
-  delete base.LEARNN_TAG_REPO
+  delete base.FOO_TAG_CHANNEL_ID
+  delete base.FOO_TAG_REPO
 
-  it('loads two bindings from LEARNN_TAG_CHANNELS, each channel to its own repo', () => {
-    const { channels } = loadConfig({ ...base, LEARNN_TAG_CHANNELS: JSON.stringify(two) })
+  it('loads two bindings from FOO_TAG_CHANNELS, each channel to its own repo', () => {
+    const { channels } = loadConfig({ ...base, FOO_TAG_CHANNELS: JSON.stringify(two) })
     expect(channels.map(b => [b.channelId, b.repo])).toEqual([
       ['C1', 'org/a'],
       ['C2', 'org/b'],
@@ -62,14 +82,14 @@ describe('loadConfig', () => {
 
   it('rejects a duplicate channel id with its path', () => {
     const dup = JSON.stringify([two[0], two[0]])
-    expect(() => loadConfig({ ...base, LEARNN_TAG_CHANNELS: dup })).toThrowError(
+    expect(() => loadConfig({ ...base, FOO_TAG_CHANNELS: dup })).toThrowError(
       /channels.*1.*channelId/s,
     )
   })
 
-  it('rejects malformed LEARNN_TAG_CHANNELS', () => {
-    expect(() => loadConfig({ ...base, LEARNN_TAG_CHANNELS: '{' })).toThrowError(/JSON array/)
-    expect(() => loadConfig({ ...base, LEARNN_TAG_CHANNELS: '{}' })).toThrowError(/JSON array/)
+  it('rejects malformed FOO_TAG_CHANNELS', () => {
+    expect(() => loadConfig({ ...base, FOO_TAG_CHANNELS: '{' })).toThrowError(/JSON array/)
+    expect(() => loadConfig({ ...base, FOO_TAG_CHANNELS: '{}' })).toThrowError(/JSON array/)
   })
 
   it('starts with zero bindings', () => {
@@ -127,7 +147,7 @@ describe('loadConfig tracker', () => {
   it('parses a Linear tracker with its token and team key', () => {
     const config = loadConfig({
       ...validEnv,
-      LEARNN_TAG_TRACKER: 'linear',
+      FOO_TAG_TRACKER: 'linear',
       LINEAR_API_TOKEN: 'lin_1',
       LINEAR_TEAM_KEY: 'ENG',
     })
@@ -136,12 +156,12 @@ describe('loadConfig tracker', () => {
   })
 
   it('requires the Linear token for a Linear tracker', () => {
-    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'linear' })).toThrow()
+    expect(() => loadConfig({ ...validEnv, FOO_TAG_TRACKER: 'linear' })).toThrow()
   })
 
   it('requires the Linear team key for a Linear tracker', () => {
     expect(() =>
-      loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'linear', LINEAR_API_TOKEN: 'lin_1' }),
+      loadConfig({ ...validEnv, FOO_TAG_TRACKER: 'linear', LINEAR_API_TOKEN: 'lin_1' }),
     ).toThrow(/LINEAR_TEAM_KEY/)
   })
 
@@ -156,13 +176,13 @@ describe('loadConfig tracker', () => {
 
   it('lets the repo declaration win over an unset env, and fails fast on a mismatch', () => {
     expect(loadConfig(validEnv, 'github').tracker).toBe('github')
-    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'github' }, 'linear')).toThrow(
-      /LEARNN_TAG_TRACKER/,
+    expect(() => loadConfig({ ...validEnv, FOO_TAG_TRACKER: 'github' }, 'linear')).toThrow(
+      /FOO_TAG_TRACKER/,
     )
   })
 
   it('rejects an unknown tracker', () => {
-    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_TRACKER: 'jira' })).toThrow()
+    expect(() => loadConfig({ ...validEnv, FOO_TAG_TRACKER: 'jira' })).toThrow()
   })
 
   it('requires Linear credentials when any binding is tracked by Linear', () => {
@@ -170,10 +190,10 @@ describe('loadConfig tracker', () => {
       { channelId: 'C1', repo: 'o/a', tracker: 'linear' },
       { channelId: 'C2', repo: 'o/b' },
     ])
-    expect(() => loadConfig({ ...validEnv, LEARNN_TAG_CHANNELS: channels })).toThrow(/LINEAR/)
+    expect(() => loadConfig({ ...validEnv, FOO_TAG_CHANNELS: channels })).toThrow(/LINEAR/)
     const cfg = loadConfig({
       ...validEnv,
-      LEARNN_TAG_CHANNELS: channels,
+      FOO_TAG_CHANNELS: channels,
       LINEAR_API_TOKEN: 't',
       LINEAR_TEAM_KEY: 'ENG',
     })
@@ -190,8 +210,8 @@ describe('loadConfig client matrix', () => {
   }
   const withoutSlack: NodeJS.ProcessEnv = { ...validEnv }
   for (const key of slackKeys) delete withoutSlack[key]
-  delete withoutSlack.LEARNN_TAG_CHANNEL_ID
-  delete withoutSlack.LEARNN_TAG_REPO
+  delete withoutSlack.FOO_TAG_CHANNEL_ID
+  delete withoutSlack.FOO_TAG_REPO
 
   it('accepts Telegram only, exposing the neutral channel identity', () => {
     const cfg = loadConfig({ ...withoutSlack, ...telegram })
@@ -202,14 +222,14 @@ describe('loadConfig client matrix', () => {
 
   it('keeps Slack only valid, channel from Slack', () => {
     expect(loadConfig(validEnv).telegram).toBeUndefined()
-    expect(loadConfig(validEnv).channel).toEqual({ botUserId: 'U_BOT', botName: 'learnn-tag' })
+    expect(loadConfig(validEnv).channel).toEqual({ botUserId: 'U_BOT', botName: 'foo-tag' })
   })
 
   it('accepts both, channel identity from Slack', () => {
     const cfg = loadConfig({ ...validEnv, ...telegram })
     expect(cfg.slack).toBeDefined()
     expect(cfg.telegram).toBeDefined()
-    expect(cfg.channel.botName).toBe('learnn-tag')
+    expect(cfg.channel.botName).toBe('foo-tag')
   })
 
   it('rejects no client at all', () => {
@@ -227,10 +247,10 @@ describe('loadConfig client matrix', () => {
       { channelId: '-100123', repo: 'o/a', allowlist: ['42'], admins: ['7'] },
       { channelId: 'C1', repo: 'o/b', allowlist: ['U1'] },
     ])
-    const cfg = loadConfig({ ...validEnv, ...telegram, LEARNN_TAG_CHANNELS: bindings })
+    const cfg = loadConfig({ ...validEnv, ...telegram, FOO_TAG_CHANNELS: bindings })
     expect(cfg.channels[0]?.allowlist).toEqual(['42'])
     const bad = JSON.stringify([{ channelId: '-100123', repo: 'o/a', allowlist: ['U1'] }])
-    expect(() => loadConfig({ ...validEnv, ...telegram, LEARNN_TAG_CHANNELS: bad })).toThrow(
+    expect(() => loadConfig({ ...validEnv, ...telegram, FOO_TAG_CHANNELS: bad })).toThrow(
       /allowlist/,
     )
   })

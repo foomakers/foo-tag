@@ -1,10 +1,10 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: a139122e6f91
+sourceRevision: 231d1149b39e
 ---
 
-Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
+Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
 
 **Obbligatoria** significa che servizio o `agent` non partono senza. **Provider** indica a quale sandbox si riferisce (tutti = entrambe).
 
@@ -16,16 +16,16 @@ Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavv
 | `SANDBOX_PROVIDER` | per le skill | nessuno | `managed-agents` o `docker-pi`. Non impostata: solo coordinatore, risposte in sola lettura, nessuna skill. Non valida: fallisce in modo chiuso. `pnpm deploy` assume `managed-agents` se manca. |
 | `SANDBOX_CHANNEL_PROVIDERS` | no | nessuno | Oggetto JSON `{"<channel id>":"docker-pi"}` che sostituisce il provider per canale. JSON malformato: la validazione fallisce. |
 | `COMMAND_ALLOWLIST` | no | vuota | Member ID Slack separati da virgola che possono usare `run`, `stop`, `resume`. Vuota nega tutti. |
-| `LEARNN_TAG_TRACKER` | no | GitHub | `github` o `linear`. Deve concordare con la dichiarazione nella directory di lavoro del servizio, altrimenti l'avvio fallisce. |
+| `FOO_TAG_TRACKER` | no | GitHub | `github` o `linear`. Deve concordare con la dichiarazione nella directory di lavoro del servizio, altrimenti l'avvio fallisce. |
 | `LOG_LEVEL` | no | `info` | Livello di log. |
 
 ## Canali e accessi
 
 | Chiave | Obbligatoria | Default | Significato |
 | --- | --- | --- | --- |
-| `LEARNN_TAG_CHANNELS` | no | nessuno | Array JSON di collegamenti `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` è `owner/name`; `tracker` è `github` o `linear`; gli ID sono member ID Slack (`U…`/`W…`). Un `channelId` duplicato è rifiutato. Nessun collegamento: il bot non agisce da nessuna parte. |
-| `LEARNN_TAG_CHANNEL_ID`, `LEARNN_TAG_REPO` | no | nessuno | Collegamento singolo legacy, usato solo se `LEARNN_TAG_CHANNELS` non è impostata. |
-| `LEARNN_TAG_ADMINS`, `LEARNN_TAG_ALLOWLIST` | no | nessuno | Seed legacy per quel collegamento, member ID separati da virgola. |
+| `FOO_TAG_CHANNELS` | no | nessuno | Array JSON di collegamenti `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` è `owner/name`; `tracker` è `github` o `linear`; gli ID sono member ID Slack (`U…`/`W…`). Un `channelId` duplicato è rifiutato. Nessun collegamento: il bot non agisce da nessuna parte. |
+| `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | no | nessuno | Collegamento singolo legacy, usato solo se `FOO_TAG_CHANNELS` non è impostata. |
+| `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | no | nessuno | Seed legacy per quel collegamento, member ID separati da virgola. |
 
 Il primo seed non vuoto inizializza un canale una sola volta; poi vale il database.
 
@@ -71,7 +71,7 @@ Tariffe e limiti non sono chiavi d'ambiente: si impostano con `agent budget`, ve
 
 ## Telegram
 
-Telegram gira accanto a Slack o al suo posto; una configurazione solo Telegram non richiede chiavi Slack. Collega il gruppo in `LEARNN_TAG_CHANNELS` con il suo chat id negativo (per esempio `-1001234567890`) e gli id numerici degli utenti Telegram come seed. Lascia attiva la modalità privacy di BotFather. Non verificato con un bot reale.
+Telegram gira accanto a Slack o al suo posto; una configurazione solo Telegram non richiede chiavi Slack. Collega il gruppo in `FOO_TAG_CHANNELS` con il suo chat id negativo (per esempio `-1001234567890`) e gli id numerici degli utenti Telegram come seed. Lascia attiva la modalità privacy di BotFather. Non verificato con un bot reale.
 
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |

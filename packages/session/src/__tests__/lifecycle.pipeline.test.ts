@@ -181,7 +181,7 @@ describe('lifecycle commands through handleMention', () => {
     expect(t.confirms).toEqual([
       {
         teamId: 'T1',
-        channelId: 'C_LEARNN_TAG',
+        channelId: 'C_FOO_TAG',
         threadTs: '4.1',
         jobId: 'job-1',
         requesterId: 'U_ALICE',

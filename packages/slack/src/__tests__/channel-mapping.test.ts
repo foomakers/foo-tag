@@ -13,7 +13,7 @@ describe('toChannelMessage', () => {
     expect(message).not.toHaveProperty('subtype')
     expect(message).toMatchObject({
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       ts: '1700000000.000100',
     })
   })

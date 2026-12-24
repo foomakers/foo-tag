@@ -3,8 +3,8 @@ import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue, RepoRef } from '@learnn/connectors'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from '../backlog.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
-const botName = 'learnn-tag'
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag' }
+const botName = 'foo-tag'
 
 const issues: BacklogIssue[] = [
   {
@@ -82,12 +82,12 @@ describe('answerBacklog', () => {
       { backlog, repo, botName },
       parseBacklogQuery('open P1 stories'),
     )
-    expect(listText).toBe('No matching issues found in learnn-com/learnn-tag.')
+    expect(listText).toBe('No matching issues found in foomakers/foo-tag.')
     const missText = await answerBacklog(
       { backlog, repo, botName },
       parseBacklogQuery('status of #999'),
     )
-    expect(missText).toBe('No issue #999 found in learnn-com/learnn-tag.')
+    expect(missText).toBe('No issue #999 found in foomakers/foo-tag.')
   })
 
   it('declines the write/sandbox part but still answers the read-only portion (AC-4)', async () => {
@@ -106,7 +106,7 @@ describe('answerBacklog', () => {
       { backlog, repo, botName },
       parseBacklogQuery('open issues'),
     )
-    expect(listText).toBe("learnn-tag couldn't reach the backlog right now. Please try again.")
+    expect(listText).toBe("foo-tag couldn't reach the backlog right now. Please try again.")
     const oneText = await answerBacklog(
       { backlog, repo, botName },
       parseBacklogQuery('status of #12'),

@@ -40,7 +40,7 @@ describe('provider differences', () => {
     const app = new App()
     const stacks = PROVIDERS.map(
       provider =>
-        new TagStack(app, `LearnnTag-${provider}`, { config: readConfig(app.node, provider) }),
+        new TagStack(app, `FooTag-${provider}`, { config: readConfig(app.node, provider) }),
     )
     const names = stacks.map(stack => {
       const found = Template.fromStack(stack).findResources('AWS::EC2::LaunchTemplate')
@@ -65,7 +65,7 @@ describe('provider differences', () => {
   it('bootstraps the service as a systemd unit with the provider set', () => {
     for (const provider of PROVIDERS) {
       const data = userData(synth(provider))
-      expect(data).toContain('learnn-tag.service')
+      expect(data).toContain('foo-tag.service')
       expect(data).toContain(`SANDBOX_PROVIDER=${provider}`)
       expect(data).toContain('apps/service/dist/main.js')
     }
@@ -74,7 +74,7 @@ describe('provider differences', () => {
   it('reads the env file from SSM, never embeds secrets', () => {
     const template = synth('docker-pi')
     expect(userData(template)).toContain('ssm get-parameter')
-    expect(userData(template)).toContain('/learnn-tag/docker-pi/env')
+    expect(userData(template)).toContain('/foo-tag/docker-pi/env')
     template.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {
         Statement: Match.arrayWith([
@@ -95,7 +95,7 @@ describe('provider differences', () => {
   it('writes the secret env file under umask 077 (F4)', () => {
     const data = userData(synth('docker-pi'))
     expect(data).toContain('umask 077')
-    expect(data.indexOf('umask 077')).toBeLessThan(data.indexOf('/opt/learnn-tag/app/.env'))
+    expect(data.indexOf('umask 077')).toBeLessThan(data.indexOf('/opt/foo-tag/app/.env'))
   })
 
   it('fails fast on any bootstrap error (F5)', () => {
@@ -105,10 +105,10 @@ describe('provider differences', () => {
   it('clones a private repo with a token from SSM, never in the URL (F2)', () => {
     const template = synth('docker-pi')
     const data = userData(template)
-    expect(data).toContain('/learnn-tag/docker-pi/clone-token')
+    expect(data).toContain('/foo-tag/docker-pi/clone-token')
     expect(data).toContain('http.extraheader')
     expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).toContain(
-      'parameter/learnn-tag/docker-pi/clone-token',
+      'parameter/foo-tag/docker-pi/clone-token',
     )
   })
 

@@ -19,7 +19,7 @@ describe('SITE_URL', () => {
   })
 
   it('uses the Pages domain for preview builds', async () => {
-    expect(await load('https://learnn-tag.pages.dev')).toBe('https://learnn-tag.pages.dev')
+    expect(await load('https://foo-tag.pages.dev')).toBe('https://foo-tag.pages.dev')
   })
 
   it('honours NEXT_PUBLIC_SITE_URL override', async () => {

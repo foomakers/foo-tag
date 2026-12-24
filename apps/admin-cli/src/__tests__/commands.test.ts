@@ -37,8 +37,8 @@ const envFor = (dbPath: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEn
   SLACK_BOT_NAME: 'bot',
   ANTHROPIC_API_KEY: 'sk-secret',
   ANTHROPIC_MODEL: 'm',
-  LEARNN_TAG_CHANNEL_ID: 'C1',
-  LEARNN_TAG_REPO: 'org/repo',
+  FOO_TAG_CHANNEL_ID: 'C1',
+  FOO_TAG_REPO: 'org/repo',
   GITHUB_TOKEN: 'ghp-secret',
   DB_PATH: dbPath,
   STORAGE_ENDPOINT: 'http://minio:9000',
@@ -161,7 +161,7 @@ describe('agent init', () => {
     expect(five.output).toContain('FAIL storage')
   })
   it('reports invalid binding and invalid sandbox config; docker-pi is valid', async () => {
-    const badRepo = await run(['init'], deps(envFor(tmpDb(), { LEARNN_TAG_REPO: 'norepo' })))
+    const badRepo = await run(['init'], deps(envFor(tmpDb(), { FOO_TAG_REPO: 'norepo' })))
     expect(badRepo.output).toContain('FAIL binding')
     const badSandbox = await run(['init'], deps(envFor(tmpDb(), { SANDBOX_PROVIDER: 'vm' })))
     expect(badSandbox.output).toContain('FAIL sandbox')

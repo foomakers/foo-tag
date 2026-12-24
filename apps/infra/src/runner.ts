@@ -21,7 +21,7 @@ export function readRunnerConfig(node: Construct['node']): RunnerConfig {
     instanceType: node.tryGetContext('runnerInstanceType') ?? 't4g.medium',
     volumeGib: Number(node.tryGetContext('volumeGib') ?? 30),
     idleStopMinutes,
-    repoUrl: node.tryGetContext('repoUrl') ?? 'https://github.com/learnn-com/learnn-tag.git',
+    repoUrl: node.tryGetContext('repoUrl') ?? 'https://github.com/foomakers/foo-tag.git',
     ref: node.tryGetContext('ref') ?? 'main',
   }
 }
@@ -30,7 +30,7 @@ export function readRunnerConfig(node: Construct['node']): RunnerConfig {
 const RUN_VISIBILITY = Duration.hours(6)
 
 /** Operator-created SecureString with the repository clone token (never in template or user data). */
-const CLONE_TOKEN_PARAMETER = 'learnn-tag/serverless/clone-token'
+const CLONE_TOKEN_PARAMETER = 'foo-tag/serverless/clone-token'
 
 /** Built once at first boot, then stopped when idle and restarted per run (ADR-012). */
 function userData(c: RunnerConfig, env: Record<string, string>, region: string): ec2.UserData {
@@ -43,15 +43,15 @@ function userData(c: RunnerConfig, env: Record<string, string>, region: string):
     'dnf install -y git nodejs22 nodejs22-npm docker',
     'systemctl enable --now docker',
     'npm install -g pnpm@12.15.0',
-    'install -d /opt/learnn-tag /etc/learnn-tag',
+    'install -d /opt/foo-tag /etc/foo-tag',
     `TOKEN=$(aws ssm get-parameter --name /${CLONE_TOKEN_PARAMETER} --with-decryption --region ${region} --query Parameter.Value --output text)`,
-    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" git clone ${c.repoUrl} /opt/learnn-tag/app`,
+    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" git clone ${c.repoUrl} /opt/foo-tag/app`,
     'unset TOKEN',
-    `git -C /opt/learnn-tag/app checkout ${c.ref}`,
-    'cd /opt/learnn-tag/app && pnpm install --frozen-lockfile && pnpm turbo run build --filter=@learnn/service...',
+    `git -C /opt/foo-tag/app checkout ${c.ref}`,
+    'cd /opt/foo-tag/app && pnpm install --frozen-lockfile && pnpm turbo run build --filter=@learnn/service...',
     // Only non-secret wiring: the service env (secrets) is read from SSM at start.
-    `cat > /etc/learnn-tag/runner.env <<'ENV'\n${envFile}\nENV`,
-    'cp /opt/learnn-tag/app/apps/service/src/runner/runner.service /opt/learnn-tag/app/apps/service/src/runner/runner-poweroff.service /etc/systemd/system/',
+    `cat > /etc/foo-tag/runner.env <<'ENV'\n${envFile}\nENV`,
+    'cp /opt/foo-tag/app/apps/service/src/runner/runner.service /opt/foo-tag/app/apps/service/src/runner/runner-poweroff.service /etc/systemd/system/',
     'systemctl daemon-reload',
     'systemctl enable --now runner.service',
   )

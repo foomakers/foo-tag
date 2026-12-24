@@ -10,7 +10,7 @@ const languages = [
 test('all localized routes are exported with translated page titles', async ({ request }) => {
   for (const [locale, slack, security] of languages) {
     for (const [path, title] of [
-      ['', 'LearnnTag'],
+      ['', 'FooTag'],
       ['/docs/getting-started/slack', slack],
       ['/docs/concepts/security', security],
     ]) {
@@ -28,7 +28,7 @@ test('mobile landing controls support keyboard focus and language switching', as
   await page.goto('/fr')
   const header = page.locator('header')
   const github = header.getByRole('link', { name: 'GitHub' })
-  await expect(github).toHaveAttribute('href', 'https://github.com/learnn-com/learnn-tag')
+  await expect(github).toHaveAttribute('href', 'https://github.com/foomakers/foo-tag')
   await expect(github.locator('svg')).toBeInViewport({ ratio: 1 })
   const trigger = header.getByRole('button', { name: 'Langue: Français' })
   await expect(trigger).toBeInViewport({ ratio: 1 })

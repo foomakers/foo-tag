@@ -10,10 +10,10 @@ const secrets = {
   SLACK_BOT_NAME: 'tag',
   ANTHROPIC_API_KEY: 'sk-1',
   ANTHROPIC_MODEL: 'claude-x',
-  LEARNN_TAG_CHANNEL_ID: 'C1',
-  LEARNN_TAG_REPO: 'o/r',
-  LEARNN_TAG_ALLOWLIST: 'U1',
-  LEARNN_TAG_ADMINS: 'U1',
+  FOO_TAG_CHANNEL_ID: 'C1',
+  FOO_TAG_REPO: 'o/r',
+  FOO_TAG_ALLOWLIST: 'U1',
+  FOO_TAG_ADMINS: 'U1',
 }
 
 describe.skipIf(!testEndpoint())('bootstrap on DynamoDB Local', () => {

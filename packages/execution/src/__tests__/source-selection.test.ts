@@ -4,7 +4,7 @@ import type { RepoRef } from '@learnn/connectors'
 import { selectAndRead } from '../repository-workspace/source-selection.js'
 import { InMemoryLocalCopy } from '../test-utils/index.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag', branch: 'main' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag', branch: 'main' }
 const paths = ['src/a.ts']
 
 describe('selectAndRead source selection', () => {

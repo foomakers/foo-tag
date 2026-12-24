@@ -76,10 +76,10 @@ export async function main(
     },
   })
   await created?.start()
-  logger.info({ channels: config.channels.map(b => b.channelId) }, 'learnn-tag service started')
+  logger.info({ channels: config.channels.map(b => b.channelId) }, 'foo-tag service started')
 }
 
 main().catch((error: unknown) => {
-  createLogger().error({ err: error }, 'learnn-tag service failed to start')
+  createLogger().error({ err: error }, 'foo-tag service failed to start')
   process.exitCode = 1
 })

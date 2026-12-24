@@ -19,7 +19,7 @@ import { recordingLogger } from '../test-utils/recording-logger.js'
 const manifest = (name: string): string =>
   `---\nname: ${name}\ndescription: the ${name} skill\n---\nbody`
 
-const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/learnn-tag' }
+const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/foo-tag' }
 
 describe('run <skill> integration (AC-1: no model triage)', () => {
   it('runs a clone skill from `run` with no triage and reports in the thread', async () => {

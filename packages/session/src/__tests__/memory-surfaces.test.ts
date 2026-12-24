@@ -80,13 +80,13 @@ const openBody = {
   resources: [
     {
       type: 'github_repository',
-      url: 'https://github.com/learnn-com/learnn-tag',
+      url: 'https://github.com/foomakers/foo-tag',
       checkout: { type: 'commit', sha: commit },
     },
   ],
 } satisfies SessionCreateParams
 
-const repoUrl = 'https://github.com/learnn-com/learnn-tag'
+const repoUrl = 'https://github.com/foomakers/foo-tag'
 const manifest =
   '---\nname: recap\ndescription: Done from the pinned recap manifest\n---\nSummarize changes.'
 const checkout = new InMemoryCloneSkillReader({ '.agents/skills': { recap: manifest } })
@@ -816,7 +816,7 @@ describe('repository memory tool surfaces', () => {
       })
       const { jobId } = await provider.startJob({
         channelId: 'C1',
-        repo: 'learnn-com/learnn-tag',
+        repo: 'foomakers/foo-tag',
         prompt,
         ...(options.withTool ? { proposeMemory: async () => 'posted' as const } : {}),
       })
@@ -872,10 +872,10 @@ describe('repository memory tool surfaces', () => {
       sdk,
       resolveMount: async () => ({ commit, skills: ['recap'] }),
     })
-    const source = { channelId: 'C_LEARNN_TAG', threadTs: '123.000001', authorId: 'U_HUMAN' }
+    const source = { channelId: 'C_FOO_TAG', threadTs: '123.000001', authorId: 'U_HUMAN' }
     const result = await new SandboxSkillExecutor(provider).run({
       ...source,
-      repo: 'learnn-com/learnn-tag',
+      repo: 'foomakers/foo-tag',
       skill: 'recap',
       input: '',
       grants: { connectors: [], levels: [] },
@@ -942,7 +942,7 @@ describe('repository memory tool surfaces', () => {
     expect(deps.publisher.replies.at(-1)?.text).toContain('Done from the pinned recap manifest')
     expect(deps.publisher.replies.filter(r => r.broadcast)).toEqual([
       {
-        channelId: 'C_LEARNN_TAG',
+        channelId: 'C_FOO_TAG',
         threadTs: '123.000001',
         broadcast: true,
         text: expect.stringContaining(mention('U_HUMAN')),

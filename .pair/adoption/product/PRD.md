@@ -2,14 +2,14 @@
 
 ## 1. Overview
 
-**Product Name:** LearnnTag  
+**Product Name:** FooTag  
 **Version:** 0.2 (POC increment 1; increments 2–3 planned)  
 **Date:** 2026-12-22  
 **Owner:** Gianluca Carucci (Learnn)
 
 ### Executive Summary
 
-LearnnTag turns Slack into the collaborative frontend of a sandboxed coding agent (pi) working on a company repository. Mentioning the bot opens a thread and, when code work is needed, starts a sandbox with a clone of a repository and its skills; the team works with the agent in the thread — doing from Slack what they would do locally, together. Increment 1 binds each channel to one repository. Initiative #145 (increments 2–3) makes LearnnTag a configurable team assistant: it chats without repository or sandbox using the configured AI providers and company tools (Connectors), is managed from a web console, and opens a code sandbox only when needed; the channel→repository binding becomes an optional default.
+FooTag turns Slack into the collaborative frontend of a sandboxed coding agent (pi) working on a company repository. Mentioning the bot opens a thread and, when code work is needed, starts a sandbox with a clone of a repository and its skills; the team works with the agent in the thread — doing from Slack what they would do locally, together. Increment 1 binds each channel to one repository. Initiative #145 (increments 2–3) makes FooTag a configurable team assistant: it chats without repository or sandbox using the configured AI providers and company tools (Connectors), is managed from a web console, and opens a code sandbox only when needed; the channel→repository binding becomes an optional default.
 
 ## 2. Product Vision & Mission
 
@@ -253,16 +253,16 @@ Target from epic #129 (ADR-009–012): storage ports over DynamoDB, serverless t
 
 ### Development Phases
 
-Every increment is released on the real services (dogfooding on `learnn-com/learnn-tag` first); local development and tests run in isolation against fakes.
+Every increment is released on the real services (dogfooding on `foomakers/foo-tag` first); local development and tests run in isolation against fakes.
 
 **Phase 1: First increment** (week 1)
 
-- E1 "Ask learnn-tag from Slack" (#4) released on real Slack, GitHub and Anthropic — gate A verified for these services.
+- E1 "Ask foo-tag from Slack" (#4) released on real Slack, GitHub and Anthropic — gate A verified for these services.
 
 **Phase 2: Core increments** (weeks 2-5)
 
 - E2 "Collaborative thread on Slack" (#5); E3 "Sandboxed refinement on Managed Agents" (#52) — first sandbox provider (ADR-004); E4 "Reliable, operable service" (#7) — crash, restore, budget; E5 "Docker + pi sandbox provider" (#6) — gate B (container isolation, pi RPC), multi-model.
-- Gate C (end of week 5): full flow on learnn-tag with T01-T21 passed; 3 days of week 5 reserved for fixes and failure tests.
+- Gate C (end of week 5): full flow on foo-tag with T01-T21 passed; 3 days of week 5 reserved for fixes and failure tests.
 
 **Phase 3: Pilot** (week 6)
 
@@ -276,7 +276,7 @@ Every increment is released on the real services (dogfooding on `learnn-com/lear
 ### Dependencies
 
 - #145: epic #129 complete (including #140 and #141); #126 (GitHub App); Google sign-in on the company domain; provider API keys.
-- Slack workspace, Slack app named as configured (default `LearnnTag`), private repository channels, admin and allowlists (Slack IDs).
+- Slack workspace, Slack app named as configured (default `FooTag`), private repository channels, admin and allowlists (Slack IDs).
 - Pilot repository with its skills (e.g. pair) and its declared issue tracker (Linear team or GitHub issues).
 - GitHub App installed on the pilot repositories; Linear technical user.
 - Model provider, model per executor and coordinator, pricing.

@@ -1,10 +1,10 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: a139122e6f91
+sourceRevision: 231d1149b39e
 ---
 
-Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
+Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
 
 **Requise** signifie que le service ou `agent` refuse de tourner sans elle. **Fournisseur** indique le sandbox concerné (all = les deux).
 
@@ -16,16 +16,16 @@ Toute la configuration passe par des variables d’environnement, lues au démar
 | `SANDBOX_PROVIDER` | pour les runs de skill | aucun | `managed-agents` ou `docker-pi`. Non défini : coordinateur seul, réponses en lecture seule, pas de run de skill. Invalide : échec fail-closed. `pnpm deploy` suppose `managed-agents` si non défini. |
 | `SANDBOX_CHANNEL_PROVIDERS` | non | aucun | Objet JSON `{"<channel id>":"docker-pi"}` qui remplace le fournisseur par canal. Un JSON mal formé échoue à la validation. |
 | `COMMAND_ALLOWLIST` | non | vide | Member IDs Slack séparés par des virgules autorisés à utiliser `run`, `stop`, `resume`. Vide : personne n’est autorisé. |
-| `LEARNN_TAG_TRACKER` | non | GitHub | `github` ou `linear`. Doit concorder avec la déclaration dans le répertoire de travail du service, sinon le démarrage échoue. |
+| `FOO_TAG_TRACKER` | non | GitHub | `github` ou `linear`. Doit concorder avec la déclaration dans le répertoire de travail du service, sinon le démarrage échoue. |
 | `LOG_LEVEL` | non | `info` | Niveau de log. |
 
 ## Canaux et accès
 
 | Clé | Requise | Défaut | Signification |
 | --- | --- | --- | --- |
-| `LEARNN_TAG_CHANNELS` | non | aucun | Tableau JSON de liaisons `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` est `owner/name` ; `tracker` est `github` ou `linear` ; les IDs sont des member IDs Slack (`U…`/`W…`). Un `channelId` en double est rejeté. Aucune liaison : le bot n’agit nulle part. |
-| `LEARNN_TAG_CHANNEL_ID`, `LEARNN_TAG_REPO` | non | aucun | Ancienne liaison unique, utilisée seulement si `LEARNN_TAG_CHANNELS` n’est pas défini. |
-| `LEARNN_TAG_ADMINS`, `LEARNN_TAG_ALLOWLIST` | non | aucun | Anciens seeds de cette liaison, member IDs séparés par des virgules. |
+| `FOO_TAG_CHANNELS` | non | aucun | Tableau JSON de liaisons `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` est `owner/name` ; `tracker` est `github` ou `linear` ; les IDs sont des member IDs Slack (`U…`/`W…`). Un `channelId` en double est rejeté. Aucune liaison : le bot n’agit nulle part. |
+| `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | non | aucun | Ancienne liaison unique, utilisée seulement si `FOO_TAG_CHANNELS` n’est pas défini. |
+| `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | non | aucun | Anciens seeds de cette liaison, member IDs séparés par des virgules. |
 
 Le premier seed non vide initialise un canal une seule fois ; ensuite, la base de données fait foi.
 
@@ -71,7 +71,7 @@ Tarifs et limites ne sont pas des clés d’environnement : définissez-les avec
 
 ## Telegram
 
-Telegram tourne à côté de Slack ou à sa place ; une configuration Telegram seule n’a besoin d’aucune clé Slack. Liez le groupe dans `LEARNN_TAG_CHANNELS` avec son chat id négatif (par exemple `-1001234567890`) et des ids numériques d’utilisateurs Telegram comme graines. Gardez le mode confidentialité de BotFather activé. Non vérifié avec un vrai bot.
+Telegram tourne à côté de Slack ou à sa place ; une configuration Telegram seule n’a besoin d’aucune clé Slack. Liez le groupe dans `FOO_TAG_CHANNELS` avec son chat id négatif (par exemple `-1001234567890`) et des ids numériques d’utilisateurs Telegram comme graines. Gardez le mode confidentialité de BotFather activé. Non vérifié avec un vrai bot.
 
 | Clé | Obligatoire | Signification |
 | --- | --- | --- |

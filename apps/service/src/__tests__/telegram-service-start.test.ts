@@ -26,12 +26,12 @@ const slack = {
   appToken: 'xapp-test',
   signingSecret: 'secret-test',
   botUserId: 'U_BOT',
-  botName: 'learnn-tag',
+  botName: 'foo-tag',
 }
 const telegram = { botToken: '123:tg', botUserId: '99', botName: 'learnn_tag_bot' }
 const base = {
   anthropic: { apiKey: 'sk-test', model: 'claude-test' },
-  channels: [{ channelId: '-100123', repo: 'learnn-com/learnn-tag', allowlist: [], admins: [] }],
+  channels: [{ channelId: '-100123', repo: 'foomakers/foo-tag', allowlist: [], admins: [] }],
   github: { token: 'ghp-test' },
   dbPath: ':memory:',
   commandAllowlist: [],

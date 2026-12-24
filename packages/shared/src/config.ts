@@ -147,7 +147,7 @@ export function effectiveTracker(
 ): string | undefined {
   if (declared && env && env !== declared)
     throw new Error(
-      `LEARNN_TAG_TRACKER=${env} contradicts the repo declaration (${declared}); fix one of them`,
+      `FOO_TAG_TRACKER=${env} contradicts the repo declaration (${declared}); fix one of them`,
     )
   return declared ?? env
 }
@@ -163,13 +163,13 @@ const ENV_KEYS = {
   botName: 'SLACK_BOT_NAME',
   anthropicApiKey: 'ANTHROPIC_API_KEY',
   anthropicModel: 'ANTHROPIC_MODEL',
-  channels: 'LEARNN_TAG_CHANNELS',
-  channelId: 'LEARNN_TAG_CHANNEL_ID',
-  repo: 'LEARNN_TAG_REPO',
-  allowlist: 'LEARNN_TAG_ALLOWLIST',
-  admins: 'LEARNN_TAG_ADMINS',
+  channels: 'FOO_TAG_CHANNELS',
+  channelId: 'FOO_TAG_CHANNEL_ID',
+  repo: 'FOO_TAG_REPO',
+  allowlist: 'FOO_TAG_ALLOWLIST',
+  admins: 'FOO_TAG_ADMINS',
   githubToken: 'GITHUB_TOKEN',
-  tracker: 'LEARNN_TAG_TRACKER',
+  tracker: 'FOO_TAG_TRACKER',
   linearToken: 'LINEAR_API_TOKEN',
   linearTeamKey: 'LINEAR_TEAM_KEY',
   dbPath: 'DB_PATH',
@@ -192,7 +192,7 @@ function splitIds(value: string | undefined): string[] | undefined {
 }
 
 /**
- * Bindings come from `LEARNN_TAG_CHANNELS` (a JSON array of bindings); without it the
+ * Bindings come from `FOO_TAG_CHANNELS` (a JSON array of bindings); without it the
  * legacy single-binding variables define at most one. Bad JSON fails with a clear message.
  */
 function loadBindings(env: NodeJS.ProcessEnv): unknown[] {
@@ -228,6 +228,10 @@ export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   declaredTracker?: 'github' | 'linear',
 ): AppConfig {
+  env = { ...env }
+  for (const suffix of ['CHANNELS', 'CHANNEL_ID', 'REPO', 'ALLOWLIST', 'ADMINS', 'TRACKER']) {
+    env[`FOO_TAG_${suffix}`] ??= env[`LEARNN_TAG_${suffix}`]
+  }
   const parsed = configSchema.parse({
     slack: slackSection(env),
     telegram: telegramSection(env),

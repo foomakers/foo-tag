@@ -4,7 +4,7 @@ import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 
 const delivery: InputCandidate = {
   teamId: 'T1',
-  channelId: 'C_LEARNN_TAG',
+  channelId: 'C_FOO_TAG',
   eventId: 'Ev1',
   threadTs: '1700000000.0001',
   text: 'hey help',

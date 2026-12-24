@@ -5,12 +5,12 @@ Telegram runs next to Slack or instead of it: each adapter starts when its confi
 ## 1. Create the bot
 
 1. In Telegram, talk to [@BotFather](https://t.me/BotFather) → `/newbot`; keep the token.
-2. **Keep privacy mode on** (the default; `/setprivacy` → Enable). The bot then receives only mentions, replies to its messages and commands — all LearnnTag needs.
+2. **Keep privacy mode on** (the default; `/setprivacy` → Enable). The bot then receives only mentions, replies to its messages and commands — all FooTag needs.
 3. Add the bot to the group. In a forum group, each topic is one conversation.
 
 ## 2. Configure the service
 
-Set in the service env file (on the host: the SSM SecureString `/learnn-tag/<provider>/env`):
+Set in the service env file (on the host: the SSM SecureString `/foo-tag/<provider>/env`):
 
 ```text
 TELEGRAM_BOT_TOKEN=<token from BotFather>
@@ -18,7 +18,7 @@ TELEGRAM_BOT_USER_ID=<numeric id: the token's part before the colon>
 TELEGRAM_BOT_NAME=<bot username without @>
 ```
 
-Bind the group in `LEARNN_TAG_CHANNELS` (chat id is negative, e.g. `-1001234567890`; seeds are numeric Telegram user ids):
+Bind the group in `FOO_TAG_CHANNELS` (chat id is negative, e.g. `-1001234567890`; seeds are numeric Telegram user ids):
 
 ```json
 [{"channelId":"-1001234567890","repo":"org/repo","allowlist":["123456"],"admins":["123456"]}]

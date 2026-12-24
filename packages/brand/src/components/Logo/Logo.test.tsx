@@ -12,10 +12,10 @@ describe('Logo', () => {
     expect(container.querySelector('text')).toBeNull()
   })
 
-  it.each(['navbar', 'full'] as const)('%s shows mark plus LearnnTag wordmark', v => {
+  it.each(['navbar', 'full'] as const)('%s shows mark plus FooTag wordmark', v => {
     const { container } = render(<Logo variant={v} />)
     expect(container.querySelector('[data-logo-mark]')).not.toBeNull()
-    expect(container.querySelector('text')?.textContent).toBe('LearnnTag')
+    expect(container.querySelector('text')?.textContent).toBe('FooTag')
   })
 
   it('defaults to navbar', () => {
@@ -23,9 +23,9 @@ describe('Logo', () => {
     expect(container.querySelector('text')).not.toBeNull()
   })
 
-  it.each(['favicon', 'navbar', 'full'] as const)('%s has accessible name LearnnTag', v => {
+  it.each(['favicon', 'navbar', 'full'] as const)('%s has accessible name FooTag', v => {
     render(<Logo variant={v} />)
-    expect(screen.getByRole('img', { name: 'LearnnTag' })).toBeDefined()
+    expect(screen.getByRole('img', { name: 'FooTag' })).toBeDefined()
   })
 
   it('merges className and sizes via height prop', () => {

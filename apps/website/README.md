@@ -1,6 +1,6 @@
 # @learnn/website
 
-The LearnnTag landing page and documentation site (Next.js + Fumadocs, static export). Pattern reused from the gilberto website.
+The FooTag landing page and documentation site (Next.js + Fumadocs, static export). Pattern reused from the gilberto website.
 
 ## Scripts
 
@@ -25,7 +25,7 @@ The root `pnpm build` skips the website; `scripts/workflows/deploy-website.sh` b
 Deploy workflows are gated: until step 4 they skip and CI stays green.
 
 1. Create the Cloudflare Pages project: Workers & Pages → Create → Pages → Direct Upload, production
-   branch `main` (suggested name `learnn-tag`).
+   branch `main` (suggested name `foo-tag`).
 2. Create an API token with the Pages edit permission and read the account id.
 3. Add repository secrets (Settings → Secrets and variables → Actions → Secrets):
    - `CLOUDFLARE_API_TOKEN`: the token
@@ -54,4 +54,4 @@ English remains at `/` and `/docs`. Italian, Spanish, German and French use `/it
 - Set `sourceRevision` to the first 12 hexadecimal characters of the English file’s SHA-256 hash (`shasum -a 256 content/docs/concepts/security.mdx`) after checking the translation against the current source.
 - Run `pnpm --filter @learnn/website docs:translations` to see coverage and stale files. A vitest contract fails on invalid or stale translations and requires full coverage for every localized language.
 
-Keep `LearnnTag`, `Slack`, command names and paths unchanged. Never put real Slack, channel or account IDs, tokens or internal URLs in the docs: `lib/contracts/docs-no-secrets.test.ts` enforces it.
+Keep `FooTag`, `Slack`, command names and paths unchanged. Never put real Slack, channel or account IDs, tokens or internal URLs in the docs: `lib/contracts/docs-no-secrets.test.ts` enforces it.

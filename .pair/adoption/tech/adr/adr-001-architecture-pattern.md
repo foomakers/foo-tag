@@ -10,7 +10,7 @@ Accepted
 
 ## Context
 
-- LearnnTag POC: one developer, 6-week timebox, Type A ([categorization](../../decision-log/2026-10-27-project-categorization.md)); one Linux host; N Slack channels bound to N repositories.
+- FooTag POC: one developer, 6-week timebox, Type A ([categorization](../../decision-log/2026-10-27-project-categorization.md)); one Linux host; N Slack channels bound to N repositories.
 - Logic must be shared by more than one frontend: Slack today, the admin CLI, possibly others later.
 - Many external integrations (Slack, Linear, GitHub, model provider, storage, sandbox) and fault-injection tests are required by the PRD.
 - Reference: the pair monorepo separates frontends (`apps/`) from shared logic (`packages/`) and binds each package to a bounded context (pair ADR-014).

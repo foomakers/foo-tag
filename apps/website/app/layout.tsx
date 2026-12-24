@@ -15,7 +15,7 @@ const mono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: 'LearnnTag', template: '%s | LearnnTag' },
+  title: { default: 'FooTag', template: '%s | FooTag' },
   description:
     'A Slack-native agent that refines work with your team in a thread, running repository skills in an isolated sandbox.',
   manifest: '/site.webmanifest',

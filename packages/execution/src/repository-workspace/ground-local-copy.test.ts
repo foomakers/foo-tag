@@ -7,7 +7,7 @@ import { CANNOT_GROUND } from '../coordinator/reply.js'
 import { InMemoryLocalCopy } from '../test-utils/index.js'
 import type { LocalCopy } from './local-copy.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag', branch: 'main' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag', branch: 'main' }
 
 /** A local copy whose refresh always fails — stands in for a clone/pull failure (AC-4). */
 class RefreshFailingLocalCopy implements LocalCopy {
@@ -25,11 +25,11 @@ class RefreshFailingLocalCopy implements LocalCopy {
 
 describe('groundFromLocalCopy', () => {
   it('up-to-date copy: reads directly, no refresh, cites files (AC-1)', async () => {
-    const local = new InMemoryLocalCopy('sha-1', { 'README.md': '# learnn-tag' })
+    const local = new InMemoryLocalCopy('sha-1', { 'README.md': '# foo-tag' })
     const github = new FakeGitHubReadApi({ head: 'sha-1' })
     const result = await groundFromLocalCopy({ local, github }, repo, ['README.md'])
     expect(result.source).toBe('local-current')
-    expect(result.files).toEqual([{ path: 'README.md', content: '# learnn-tag' }])
+    expect(result.files).toEqual([{ path: 'README.md', content: '# foo-tag' }])
     expect(local.refreshes).toEqual([])
     expect(result.missing).toEqual([])
   })

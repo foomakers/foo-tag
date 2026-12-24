@@ -13,8 +13,8 @@ import { answerBacklog, parseBacklogQuery } from '../backlog.js'
 // re-introduced for the issue-ref subset. At base b334d10 these phrasings parse
 // write:true (RED). The controls keep the genuine-write disambiguation (w-4) and the
 // read-direction narrowing (w-3) green: the fix must tighten the rule, not revert it.
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
-const botName = 'learnn-tag'
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag' }
+const botName = 'foo-tag'
 const issues: BacklogIssue[] = [
   {
     number: 12,

@@ -27,8 +27,8 @@ describe('presentation', () => {
   })
 
   it('surfaces a config-named error without leaking internals', () => {
-    const msg = presentError('learnn-tag')
-    expect(msg).toContain('learnn-tag')
+    const msg = presentError('foo-tag')
+    expect(msg).toContain('foo-tag')
     expect(msg).not.toContain('Error')
   })
 
@@ -46,7 +46,7 @@ describe('presentation', () => {
   })
 
   it('asks for more detail in a clarification reply', () => {
-    expect(presentClarification('learnn-tag')).toContain('learnn-tag')
+    expect(presentClarification('foo-tag')).toContain('foo-tag')
   })
 
   it('surfaces a session-open failure with its detail and states nothing is running', () => {

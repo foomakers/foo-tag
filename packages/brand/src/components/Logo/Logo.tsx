@@ -31,7 +31,7 @@ export function Logo({ variant = 'navbar', size, className = '' }: LogoProps) {
       width={width}
       height={height}
       role='img'
-      aria-label='LearnnTag'
+      aria-label='FooTag'
       className={`tag-logo ${className}`.trim()}>
       <g transform={`scale(${l.scale})`}>
         <path
@@ -51,7 +51,7 @@ export function Logo({ variant = 'navbar', size, className = '' }: LogoProps) {
           letterSpacing={text.spacing}
           fill='var(--tag-text)'
           style={{ fontFamily: 'var(--font-sans)' }}>
-          Learnn<tspan fill='var(--tag-primary)'>Tag</tspan>
+          Foo<tspan fill='var(--tag-primary)'>Tag</tspan>
         </text>
       )}
     </svg>

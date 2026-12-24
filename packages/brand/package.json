@@ -2,7 +2,7 @@
   "name": "@learnn/brand",
   "version": "0.1.0",
   "private": true,
-  "description": "LearnnTag brand system: design tokens, React components, Tailwind preset (pattern from @gilberto/brand and @pair/brand)",
+  "description": "FooTag brand system: design tokens, React components, Tailwind preset (pattern from @gilberto/brand and @pair/brand)",
   "type": "module",
   "exports": {
     ".": {

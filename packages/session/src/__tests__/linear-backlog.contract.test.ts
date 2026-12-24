@@ -23,7 +23,7 @@ const ask = async (
   const text = await answerBacklog(
     {
       backlog: new LinearBacklogApi({ token: TOKEN, fetch }),
-      repo: { owner: 'learnn', name: 'learnn-tag' },
+      repo: { owner: 'learnn', name: 'foo-tag' },
       botName: 'bot',
       logger: { error: (...a: unknown[]) => logs.push(a) } as never,
     },
@@ -40,11 +40,11 @@ describe('Linear-tracked backlog answers (fake Linear API)', () => {
 
   it('AC-2: single issue by identifier, or plainly not found', async () => {
     expect((await ask('what is ENG-1?')).text).toBe('ENG-1 — Issue 1 (open) [P0, bug]')
-    expect((await ask('what is ENG-9?')).text).toBe('No issue ENG-9 found in learnn/learnn-tag.')
+    expect((await ask('what is ENG-9?')).text).toBe('No issue ENG-9 found in learnn/foo-tag.')
   })
 
   it('AC-3: states that nothing matched', async () => {
-    expect((await ask('closed issues')).text).toBe('No matching issues found in learnn/learnn-tag.')
+    expect((await ask('closed issues')).text).toBe('No matching issues found in learnn/foo-tag.')
   })
 
   it('AC-4: outage is reported, one diagnostic log, no secret anywhere', async () => {

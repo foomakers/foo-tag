@@ -10,7 +10,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Environments
 
-- **Development (macOS)**: each package can be developed and tested **in isolation** in a `dev` profile where external dependencies (Slack, GitHub, Linear, Anthropic, Docker runtime, pi) are replaced by the fakes from the owning package's `test-utils`, selected by configuration — no full integration needed locally. Each increment is then **released on the real services**, dogfooding on `learnn-com/learnn-tag` first ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
+- **Development (macOS)**: each package can be developed and tested **in isolation** in a `dev` profile where external dependencies (Slack, GitHub, Linear, Anthropic, Docker runtime, pi) are replaced by the fakes from the owning package's `test-utils`, selected by configuration — no full integration needed locally. Each increment is then **released on the real services**, dogfooding on `foomakers/foo-tag` first ([development strategy](../decision-log/2026-10-27-development-strategy.md)).
 
 - **POC**: one local machine (macOS) running the service, Docker and MinIO ([ADR-002](./adr/adr-002-infrastructure-strategy.md)). No staging.
 - **Target after the POC**: a cloud VPC; storage is a follow-up decision. An AWS EC2 host per sandbox provider, provisioned by CDK, is available ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)).
@@ -31,18 +31,18 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## CI/CD
 
-- GitHub Actions on `learnn-com/learnn-tag` runs `pnpm quality-gate` on every pull request; the pipeline is provisioned by `/pair-capability-setup-gates`.
+- GitHub Actions on `foomakers/foo-tag` runs `pnpm quality-gate` on every pull request; the pipeline is provisioned by `/pair-capability-setup-gates`.
 - Deployment is manual for the POC: annotated-tag releases (`pnpm release`) and manual deploy from `main` to the local macOS host (`pnpm deploy`), with `pnpm deploy:rollback` for rollback. Strategy and five dimensions (target, artifact, versioning, trigger, rollback) in [ADR-002 "Release, deploy and continuous delivery"](./adr/adr-002-infrastructure-strategy.md); step-by-step in the [deploy runbook](../../../docs/runbook-deploy.md). Self-hosted-runner CD is deferred to the VPC move.
 
 ## Infrastructure as Code
 
-- AWS CDK (`apps/infra`, [ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)): one stack per provider (`LearnnTag-docker-pi`, `LearnnTag-managed-agents`); verified on a local AWS emulator. The macOS POC host has no IaC: the [deploy runbook](../../../docs/runbook-deploy.md) documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
-- Serverless stack `LearnnTag-serverless` ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): DynamoDB table, SQS FIFO + DLQ, ingress and worker Lambdas, Function URL; worker may `sqs:SendMessage` to its own queue (continuations, [ADR-013](./adr/adr-013-managed-agents-runs-across-invocations.md)), `MAX_RUN_MINUTES` via CDK context `maxRunMinutes` (default 60); secrets in SSM parameter `/learnn-tag/serverless/env`. Runbook: [deploy runbook §7](../../../docs/runbook-deploy.md).
-- docker-pi runner ([ADR-012](./adr/adr-012-ec2-runner-docker-pi.md)): one Graviton instance (IMDSv2, no inbound, stopped when idle) + standard queue + DLQ in `LearnnTag-serverless`; `idleStopMinutes` (default 5), `runnerInstanceType`, `volumeGib` CDK context. Runbook: [deploy runbook §7.1](../../../docs/runbook-deploy.md).
+- AWS CDK (`apps/infra`, [ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)): one stack per provider (`FooTag-docker-pi`, `FooTag-managed-agents`); verified on a local AWS emulator. The macOS POC host has no IaC: the [deploy runbook](../../../docs/runbook-deploy.md) documents host preparation (Docker, MinIO, Litestream, environment file) and restore on an empty host.
+- Serverless stack `FooTag-serverless` ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): DynamoDB table, SQS FIFO + DLQ, ingress and worker Lambdas, Function URL; worker may `sqs:SendMessage` to its own queue (continuations, [ADR-013](./adr/adr-013-managed-agents-runs-across-invocations.md)), `MAX_RUN_MINUTES` via CDK context `maxRunMinutes` (default 60); secrets in SSM parameter `/foo-tag/serverless/env`. Runbook: [deploy runbook §7](../../../docs/runbook-deploy.md).
+- docker-pi runner ([ADR-012](./adr/adr-012-ec2-runner-docker-pi.md)): one Graviton instance (IMDSv2, no inbound, stopped when idle) + standard queue + DLQ in `FooTag-serverless`; `idleStopMinutes` (default 5), `runnerInstanceType`, `volumeGib` CDK context. Runbook: [deploy runbook §7.1](../../../docs/runbook-deploy.md).
 
 ## Secrets
 
-- On the EC2 host, the env file and the git clone token are SSM SecureStrings (`/learnn-tag/<provider>/env`, `/learnn-tag/<provider>/clone-token`), read at boot with a least-privilege instance role.
+- On the EC2 host, the env file and the git clone token are SSM SecureStrings (`/foo-tag/<provider>/env`, `/foo-tag/<provider>/clone-token`), read at boot with a least-privilege instance role.
 - Service keys (Slack, Linear, GitHub App, Anthropic, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
 - The Telegram bot token (`TELEGRAM_BOT_TOKEN`, from BotFather) is a secret like the others: it lives in the same env file, an SSM SecureString on the host. The Bot API puts it in the request URL path, so the adapter redacts it from logs, errors and API failures (`@learnn/telegram` `redactToken`). Telegram uses outbound long polling only: no inbound port, no webhook, no new infrastructure.
 - For [channel access changes](../decision-log/2026-12-12-channel-access.md), supply the operator CLI with the workspace bot token and the operator's own `SLACK_USER_TOKEN`. Keep the user token in the operator shell only. Never pass tokens as command arguments.

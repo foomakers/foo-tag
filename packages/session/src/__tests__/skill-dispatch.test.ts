@@ -14,7 +14,7 @@ const skill = (name: string, connectors: string[] = [], levels: string[] = []) =
 })
 
 const set = (runnable: ReturnType<typeof skill>[]): SkillSet => ({ runnable, errors: [] })
-const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/learnn-tag' }
+const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/foo-tag' }
 
 async function deps(skills: SkillSet, executor = new FakeSkillExecutor(), pending = 0) {
   const publisher = new RecordingPublisher()
@@ -51,7 +51,7 @@ describe('handleSkillCommand (AC-1 run / AC-3 unknown / edge)', () => {
     expect(executor.invocations).toEqual([
       {
         channelId: 'C1',
-        repo: 'learnn/learnn-tag',
+        repo: 'learnn/foo-tag',
         skill: 'refine',
         manifestPath: '.agents/skills/refine/SKILL.md',
         input: 'story 13',
@@ -106,7 +106,7 @@ describe('handleSkillCommand status / skills connectors (AC-1..4)', () => {
     expect(await handleSkillCommand(d, ctx, '  STATUS  ')).toBe(true)
 
     const text = publisher.replies[0].text
-    expect(text).toContain('learnn/learnn-tag')
+    expect(text).toContain('learnn/foo-tag')
     expect(text).toContain('Pending inputs: 3')
     expect(text).toContain('Cost: not tracked yet (0)')
     expect(executor.invocations).toEqual([])
@@ -140,7 +140,7 @@ describe('SandboxSkillExecutor (drives a provider run, no model)', () => {
 
     const run = executor.run({
       channelId: 'C1',
-      repo: 'learnn/learnn-tag',
+      repo: 'learnn/foo-tag',
       skill: 'refine',
       input: 'story 13',
       grants: { connectors: [], levels: [] },

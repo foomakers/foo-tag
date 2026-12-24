@@ -159,7 +159,7 @@ it('r8-12 deduplicates raw commands without recording them as conversation input
   expect(anthropic.prompts.at(-1)).toBe('tell me more')
   const history = await deps.inputs.readConversation({
     teamId: 'T1',
-    channelId: 'C_LEARNN_TAG',
+    channelId: 'C_FOO_TAG',
     threadTs,
     limit: 10,
   })

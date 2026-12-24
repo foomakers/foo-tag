@@ -12,7 +12,7 @@ const skill = (name: string, connectors: string[]) => ({
   path: `.agents/skills/${name}/SKILL.md`,
   frontmatter: { name, description: `the ${name} skill`, connectors, levels: [] as string[] },
 })
-const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/learnn-tag' }
+const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/foo-tag' }
 
 async function setup(skills: ReturnType<typeof skill>[]) {
   const db = openTestDb()

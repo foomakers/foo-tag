@@ -1,7 +1,7 @@
 ---
 title: 'Cómo funciona'
 description: 'Adaptadores de canal, triaje, un sandbox por job, skills del repositorio, almacenamiento intercambiable.'
-sourceRevision: eb92922a6943
+sourceRevision: a7182ace7dcf
 ---
 
 ## Visión general del sistema
@@ -14,7 +14,7 @@ Un solo núcleo, tres bordes intercambiables: el **canal de chat** (Slack o Tele
   team --> telegram[Telegram adapter]
   slack --> core
   telegram --> core
-  subgraph service[LearnnTag service]
+  subgraph service[FooTag service]
     core[Core: triage, jobs, budgets, skills]
     proxy[Model and credential proxies]
     core --> proxy

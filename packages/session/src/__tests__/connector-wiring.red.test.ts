@@ -24,7 +24,7 @@ import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
 // r1-g4 / r0-3: production wiring of connector state — status reporting, notify→thread, recovery probe.
 // Helpers migrate explicitly so each witness fails only for its own wiring defect; r1-g4-w9 alone
 // covers "openDb applies the tables" at the session level.
-const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/learnn-tag' }
+const ctx = { channelId: 'C1', threadTs: 'T1', repo: 'learnn/foo-tag' }
 const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
 
 function stores() {

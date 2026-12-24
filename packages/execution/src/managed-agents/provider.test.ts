@@ -27,14 +27,14 @@ describe('ManagedAgentsSandboxProvider — session open (AC-1)', () => {
     const { provider, sdk } = makeProvider(mountOf('abc123', ['review', 'refactor']))
     await provider.startJob({
       channelId: 'C1',
-      repo: 'learnn-com/learnn-tag',
+      repo: 'foomakers/foo-tag',
       prompt: 'do the thing',
     })
 
     expect(sdk.opened).toEqual([
       {
         agent: { prompt: 'do the thing', skills: ['review', 'refactor'] },
-        environment: { repo: 'learnn-com/learnn-tag', commit: 'abc123' },
+        environment: { repo: 'foomakers/foo-tag', commit: 'abc123' },
       },
     ])
   })

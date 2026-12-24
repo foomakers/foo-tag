@@ -1,6 +1,6 @@
 # @learnn/brand
 
-Private workspace package (never published): design tokens, React components and Tailwind preset for LearnnTag surfaces. See [BRAND.md](./BRAND.md).
+Private workspace package (never published): design tokens, React components and Tailwind preset for FooTag surfaces. See [BRAND.md](./BRAND.md).
 
 Exports: `.` (tokens + components), `./colors`, `./tokens.css`, `./tailwind-preset`.
 

@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Führe jeden Job in einer von Anthropic verwalteten Cloud-Sitzung aus, ohne Sandbox-Infrastruktur auf deiner Seite.'
-sourceRevision: b56e05997a97
+sourceRevision: 715502cb7f73
 ---
 
 Mit `SANDBOX_PROVIDER=managed-agents` ist jeder Job eine Claude-Managed-Agents-Sitzung (Beta, Header `managed-agents-2026-04-01`) in einer Anthropic-Cloud-Umgebung, mit dem Repository bei einem festen Commit eingebunden. Der **Dienst selbst läuft weiterhin auf deinem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür, und du brauchst kein Docker.
@@ -43,7 +43,7 @@ Für `pnpm deploy` erwartet der Preflight zusätzlich, dass die Datei unter `CRE
 
 1. `agent init`: Die Zeile `sandbox` lautet `provider managed-agents` (nur Konfiguration).
 2. `agent budget show`: Es ist kein Lauf-, Job- oder Tageslimit gesetzt (siehe Grenzen).
-3. In Slack: `@LearnnTag run <skill>: <anfrage>` öffnet eine Sitzung und streamt Fortschritt und Ergebnis in den Thread.
+3. In Slack: `@FooTag run <skill>: <anfrage>` öffnet eine Sitzung und streamt Fortschritt und Ergebnis in den Thread.
 
 ## Fehlerbehebung
 

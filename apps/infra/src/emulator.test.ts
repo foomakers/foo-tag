@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { PROVIDERS } from './config.js'
 
-const STACKS = [...PROVIDERS.map(p => `LearnnTag-${p}`), 'LearnnTag-serverless']
+const STACKS = [...PROVIDERS.map(p => `FooTag-${p}`), 'FooTag-serverless']
 
 // Integration (AC2): runs only against a local AWS emulator, e.g. `pnpm deploy:local` env + AWS_ENDPOINT_URL.
 describe.skipIf(!process.env.AWS_ENDPOINT_URL)('emulator deploy', () => {
@@ -21,7 +21,7 @@ describe.skipIf(!process.env.AWS_ENDPOINT_URL)('emulator deploy', () => {
     const aws = (args: string) => execSync(`aws ${args} --output json`).toString()
     const resources = JSON.parse(
       aws(
-        'cloudformation describe-stack-resources --stack-name LearnnTag-serverless --query StackResources',
+        'cloudformation describe-stack-resources --stack-name FooTag-serverless --query StackResources',
       ),
     ) as { ResourceType: string; LogicalResourceId: string; PhysicalResourceId: string }[]
     const of = (type: string, id: RegExp) =>

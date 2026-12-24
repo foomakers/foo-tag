@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { RestGitHubBacklogApi } from '../github-backlog-rest.js'
 import type { RepoRef } from '../github.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag' }
 
 function jsonResponse(body: unknown, init?: { ok?: boolean; status?: number }): Response {
   return {
@@ -63,7 +63,7 @@ describe('RestGitHubBacklogApi (contract over a stubbed fetch)', () => {
       ],
     })
     expect(calls[0].method).toBe('GET')
-    expect(calls[0].url).toContain('/repos/learnn-com/learnn-tag/issues?')
+    expect(calls[0].url).toContain('/repos/foomakers/foo-tag/issues?')
     expect(calls[0].url).toContain('state=open')
     expect(calls[0].url).toContain('labels=P0')
   })
@@ -91,7 +91,7 @@ describe('RestGitHubBacklogApi (contract over a stubbed fetch)', () => {
         url: 'u12',
       },
     })
-    expect(calls[0].url).toContain('/repos/learnn-com/learnn-tag/issues/12')
+    expect(calls[0].url).toContain('/repos/foomakers/foo-tag/issues/12')
   })
 
   it('maps a 404 single issue to a grounded null, not a failure (AC-3)', async () => {

@@ -9,7 +9,7 @@ import { FakeInstallationTokenProvider } from '../test-utils/index.js'
  * throw, never a write/push surface. Reruns on connector-rule / provider changes
  * (testing strategy: contract test outside the fast gate).
  */
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag', branch: 'main' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag', branch: 'main' }
 
 describe('GitHubAppCloneSource contract', () => {
   it('embeds the installation token as x-access-token in an HTTPS clone URL', async () => {
@@ -20,7 +20,7 @@ describe('GitHubAppCloneSource contract', () => {
     expect(url.ok).toBe(true)
     if (url.ok) {
       expect(url.value).toBe(
-        'https://x-access-token:ghs_test_token@github.com/learnn-com/learnn-tag.git',
+        'https://x-access-token:ghs_test_token@github.com/foomakers/foo-tag.git',
       )
     }
   })
@@ -32,7 +32,7 @@ describe('GitHubAppCloneSource contract', () => {
     })
     const url = await source.cloneUrl(repo)
     expect(url.ok && url.value).toBe(
-      'https://x-access-token:ghs_test_token@ghe.internal/learnn-com/learnn-tag.git',
+      'https://x-access-token:ghs_test_token@ghe.internal/foomakers/foo-tag.git',
     )
   })
 

@@ -26,7 +26,7 @@ export function readConfig(node: Node, provider: Provider): TagConfig {
     provider,
     instanceType: node.tryGetContext('instanceType') ?? DEFAULT_INSTANCE_TYPE[provider],
     volumeGib,
-    repoUrl: node.tryGetContext('repoUrl') ?? 'https://github.com/learnn-com/learnn-tag.git',
+    repoUrl: node.tryGetContext('repoUrl') ?? 'https://github.com/foomakers/foo-tag.git',
     ref: node.tryGetContext('ref') ?? 'main',
   }
 }

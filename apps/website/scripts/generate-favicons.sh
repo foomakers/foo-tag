@@ -48,8 +48,8 @@ $IM "$TMP/social-preview.png" $STRIP "$TMP/social-preview.png"
 
 cat > "$TMP/site.webmanifest" <<'JSON'
 {
-  "name": "LearnnTag",
-  "short_name": "LearnnTag",
+  "name": "FooTag",
+  "short_name": "FooTag",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }

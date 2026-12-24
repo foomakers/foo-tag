@@ -1,6 +1,6 @@
 # Commit Message Template
 
-> **Project override (LearnnTag)**: story codes use the GitHub issue reference `#<number>` (e.g. `[#123]`) so GitHub links commits to issues automatically. Tasks are checklist items inside the story (`T-<n>`), not issues.
+> **Project override (FooTag)**: story codes use the GitHub issue reference `#<number>` (e.g. `[#123]`) so GitHub links commits to issues automatically. Tasks are checklist items inside the story (`T-<n>`), not issues.
 
 <!-- word-limits: Standard Commit Message Format=40; Commit Types=90; TDD Workflow Commit Patterns=120; Commit Message Example=80; Commit Message Guidelines=110; Story Code Format=70; Quality Checklist=90; Atomic Commit Principles=50; Branch and Merge Strategy=90; Common Anti-Patterns to Avoid=50; subject ≤50 chars, body ≤80 words -->
 

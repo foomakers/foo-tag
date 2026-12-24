@@ -14,7 +14,7 @@ Convention Adoption
 
 ## Context
 
-[Story #21](https://github.com/learnn-com/learnn-tag/issues/21) adds the first channel access commands to the operator CLI. Slack supplies the author of a delivered message. A local command has no equivalent sender.
+[Story #21](https://github.com/foomakers/foo-tag/issues/21) adds the first channel access commands to the operator CLI. Slack supplies the author of a delivered message. A local command has no equivalent sender.
 
 ## Decision
 

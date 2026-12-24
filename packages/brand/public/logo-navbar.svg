@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40">
-  <title>LearnnTag</title>
+  <title>FooTag</title>
   <style>
     .m{fill:#6D28D9;fill-rule:evenodd}
     .t{fill:#16131F;font-family:'Manrope',system-ui,-apple-system,sans-serif;font-weight:800}
@@ -7,5 +7,5 @@
     @media (prefers-color-scheme: dark){.m{fill:#C4B5FD}.t{fill:#F4F2FA}.a{fill:#C4B5FD}}
   </style>
   <g transform="scale(0.625)"><path class="m" d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z"/></g>
-  <text class="t" x="46" y="29" font-size="26" letter-spacing="-0.5">Learnn<tspan class="a">Tag</tspan></text>
+  <text class="t" x="46" y="29" font-size="26" letter-spacing="-0.5">Foo<tspan class="a">Tag</tspan></text>
 </svg>

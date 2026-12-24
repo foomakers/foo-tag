@@ -62,7 +62,7 @@ describe('conversation without a chat client (in-memory adapter)', () => {
     const { channel } = await wire()
     await channel.deliver({ ts: '10.1', text: 'what is up?' })
     expect(channel.publisher.replies).toEqual([
-      { channelId: 'C_LEARNN_TAG', threadTs: '10.1', text: 'the answer' },
+      { channelId: 'C_FOO_TAG', threadTs: '10.1', text: 'the answer' },
     ])
   })
 

@@ -6,8 +6,8 @@ import type { ProgressSink, ProgressTarget } from '@learnn/collaboration'
 import { openSandboxConversation, type SandboxConversationDeps } from '../sandbox-conversation.js'
 
 const logger = createLogger('silent')
-const target: ProgressTarget = { channelId: 'C_LEARNN_TAG', threadTs: '1700.0001' }
-const request = { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag', prompt: 'do it' }
+const target: ProgressTarget = { channelId: 'C_FOO_TAG', threadTs: '1700.0001' }
+const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
 
 interface Edit {
   readonly kind: 'open' | 'update'

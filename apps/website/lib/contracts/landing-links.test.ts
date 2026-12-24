@@ -29,7 +29,7 @@ describe('landing links', () => {
   })
 
   it('every other link is the GitHub repo', () => {
-    expect(GITHUB_URL).toBe('https://github.com/learnn-com/learnn-tag')
+    expect(GITHUB_URL).toBe('https://github.com/foomakers/foo-tag')
   })
 
   it('has landing copy for every localized language, same shape as Italian', () => {

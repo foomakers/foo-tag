@@ -73,8 +73,8 @@ class RecordingSink implements ProgressSink {
 }
 
 const logger = createLogger('silent')
-const request = { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag', prompt: 'do it' }
-const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_LEARNN_TAG', threadTs })
+const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
+const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_FOO_TAG', threadTs })
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20))
 
 function setup() {

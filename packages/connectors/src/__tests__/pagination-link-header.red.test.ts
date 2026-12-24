@@ -2,11 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { RestGitHubBacklogApi } from '../github-backlog-rest.js'
 import type { RepoRef } from '../github.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag' }
 
-const PAGE_1 = 'https://api.github.com/repos/learnn-com/learnn-tag/issues?state=open&per_page=100'
+const PAGE_1 = 'https://api.github.com/repos/foomakers/foo-tag/issues?state=open&per_page=100'
 const PAGE_2 =
-  'https://api.github.com/repos/learnn-com/learnn-tag/issues?state=open&per_page=100&page=2'
+  'https://api.github.com/repos/foomakers/foo-tag/issues?state=open&per_page=100&page=2'
 
 interface StubPage {
   body: unknown

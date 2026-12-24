@@ -6,7 +6,7 @@
 
 ## Context
 
-LearnnTag had no public-facing explanation beyond the README. The sibling projects gilberto and pair already ship a website and a brand package with a proven pattern (Next.js + Fumadocs static export, i18n, translation coverage, docs staleness, axe-checked components, Cloudflare Pages deploy gated by a repository variable).
+FooTag had no public-facing explanation beyond the README. The sibling projects gilberto and pair already ship a website and a brand package with a proven pattern (Next.js + Fumadocs static export, i18n, translation coverage, docs staleness, axe-checked components, Cloudflare Pages deploy gated by a repository variable).
 
 ## Decision
 
@@ -19,7 +19,7 @@ LearnnTag had no public-facing explanation beyond the README. The sibling projec
 
 ## Logo
 
-A luggage tag that is also a Slack thread: *tag* is the gesture that starts a job (you tag the bot), the eyelet is the mention, the two bars are a message and its indented reply. One filled path (even-odd) in Learnn violet, legible at 16px; wordmark `LearnnTag` with *Tag* in the primary color. Distinct from gilberto (stroked amber "g") and pair. Rules in `packages/brand/BRAND.md`.
+A luggage tag that is also a Slack thread: *tag* is the gesture that starts a job (you tag the bot), the eyelet is the mention, the two bars are a message and its indented reply. One filled path (even-odd) in Learnn violet, legible at 16px; wordmark `FooTag` with *Tag* in the primary color. Distinct from gilberto (stroked amber "g") and pair. Rules in `packages/brand/BRAND.md`.
 
 ## Consequences
 

@@ -1,13 +1,13 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="packages/brand/public/logo-full-dark.svg">
-    <img src="packages/brand/public/logo-full-light.svg" alt="LearnnTag" height="64">
+    <img src="packages/brand/public/logo-full-light.svg" alt="FooTag" height="64">
   </picture>
 </h1>
 
 > A chat channel (Slack or Telegram) as the collaborative frontend of a sandboxed coding agent.
 
-LearnnTag binds each Slack or Telegram channel to a GitHub repository. Mentioning the bot opens a job that, when needed, starts a sandbox with a clone of that repository and its own skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
+FooTag binds each Slack or Telegram channel to a GitHub repository. Mentioning the bot opens a job that, when needed, starts a sandbox with a clone of that repository and its own skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
 
 **Status:** POC (increment 1), 6-week timebox. See the [PRD](.pair/adoption/product/PRD.md).
 
@@ -28,7 +28,7 @@ flowchart LR
   user([Team in a repo channel]) -- "@bot mention / thread" --> chat[Slack or Telegram]
   admin([Operator]) --> cli[apps/admin-cli]
 
-  subgraph service["LearnnTag core — apps/service (host process or Lambda)"]
+  subgraph service["FooTag core — apps/service (host process or Lambda)"]
     adapters[channel adapters<br/>slack, telegram<br/>behind neutral ports]
     collab[collaboration<br/>channel↔repo, threads,<br/>commands, questions]
     session[session<br/>triage, jobs, runs, budget]
@@ -144,12 +144,12 @@ Tests use Vitest with in-memory SQLite (DynamoDB suites run against DynamoDB Loc
 
 ## Channel access
 
-Before the first start, set `LEARNN_TAG_ADMINS` for the channel in `LEARNN_TAG_CHANNEL_ID`. Optionally set `LEARNN_TAG_ALLOWLIST` for people who only need to use the bot. Both accept comma-separated Slack member IDs.
+Before the first start, set `FOO_TAG_ADMINS` for the channel in `FOO_TAG_CHANNEL_ID`. Optionally set `FOO_TAG_ALLOWLIST` for people who only need to use the bot. Both accept comma-separated Slack member IDs.
 
 ```dotenv
-LEARNN_TAG_CHANNEL_ID=C0123456789
-LEARNN_TAG_ADMINS=U0123456789
-LEARNN_TAG_ALLOWLIST=U1234567890,W1234567890
+FOO_TAG_CHANNEL_ID=C0123456789
+FOO_TAG_ADMINS=U0123456789
+FOO_TAG_ALLOWLIST=U1234567890,W1234567890
 ```
 
 An empty channel denies everyone. The first nonempty seed initializes that channel once. Include an admin in that seed so someone can manage access. The storage backend (SQLite by default) keeps later changes across restarts, including removals. Admins can use the bot even without a separate allowlist entry.
@@ -182,4 +182,4 @@ This repository is developed with [pair](https://pair.foomakers.com): AI assista
 | `.claude/skills/` (+ `.agents/skills/`) | pair Agent Skills |
 | `AGENTS.md` / `CLAUDE.md` | Agent entry points |
 
-Start a session with `/pair-next`. Backlog: [GitHub Project](https://github.com/orgs/learnn-com/projects/3) (Kanban, WIP 2).
+Start a session with `/pair-next`. Backlog: [GitHub Project](https://github.com/orgs/foomakers/projects/6) (Kanban, WIP 2).

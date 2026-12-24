@@ -177,7 +177,7 @@ it('lets another thread proceed while a same-thread follow-up queues behind the 
   expect(paths.filter(path => path === generate)).toHaveLength(4)
   expect(spent('job')).toEqual([2071, 2071])
   // E2 queues behind E1 in its thread, then meets the exhausted job limit.
-  expect(db.prepare('SELECT scope FROM blocks').pluck().all()).toEqual(['job:T1/C_LEARNN_TAG/1.1'])
+  expect(db.prepare('SELECT scope FROM blocks').pluck().all()).toEqual(['job:T1/C_FOO_TAG/1.1'])
 })
 
 it.each(['count', 'refusal', 'generation', 'model'])(

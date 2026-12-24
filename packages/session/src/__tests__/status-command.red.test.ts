@@ -79,7 +79,7 @@ describe('status command (r0-1, r0-2)', () => {
     }
     await deps.inputs.register({
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       eventId: 'EvOther',
       threadTs: '903.1',
       text: 'earlier',
@@ -96,7 +96,7 @@ describe('status command (r0-1, r0-2)', () => {
     const { deps, publisher } = productionShapedDeps()
     await deps.inputs.register({
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       eventId: 'EvOther',
       threadTs: '904.1',
       text: 'earlier',

@@ -17,7 +17,7 @@ This document defines the **validated development practices and team workflows**
 
 ## Project Management
 
-- GitHub Projects is adopted for project management. Project: **LearnnTag** (`learnn-com`, project number 3, https://github.com/orgs/learnn-com/projects/3), linked to repository `learnn-com/learnn-tag`. Access: `gh` CLI (no MCP); the token needs the `project` scope. See `.pair/knowledge/guidelines/collaboration/project-management-tool/github-implementation.md` for usage.
+- GitHub Projects is adopted for project management. Project: **FooTag** (`foomakers`, project number 6, https://github.com/orgs/foomakers/projects/6), linked to repository `foomakers/foo-tag`. Access: `gh` CLI (no MCP); the token needs the `project` scope. See `.pair/knowledge/guidelines/collaboration/project-management-tool/github-implementation.md` for usage.
 - Workflow: Kanban (see Methodology).
 - Board: a single `Status` field with the canonical macrostates `Draft`, `Ready`, `In Progress`, `Review`, `Done`.
 - Item types are labels: `initiative`, `epic`, `user story`, `bug`, `tech-debt`. Priority is a label: `P0`, `P1`, `P2`.

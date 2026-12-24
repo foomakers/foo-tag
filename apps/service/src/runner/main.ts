@@ -28,7 +28,7 @@ export async function main(env: Record<string, string | undefined> = process.env
   if (!slack) throw new Error('Slack config is required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
   const core = await compose(config, logger, routeChat({ slack: chat }), {
-    storage: () => ({ ports, dataDir: '/var/lib/learnn-tag' }),
+    storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
   })
   const { jobControl } = core

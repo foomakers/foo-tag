@@ -7,7 +7,7 @@ import { ServerlessStack } from './serverless-stack.js'
 
 /** Real esbuild bundling of both handlers, read back from the cloud assembly. */
 function bundles() {
-  const outdir = mkdtempSync(join(tmpdir(), 'learnn-tag-bundle-'))
+  const outdir = mkdtempSync(join(tmpdir(), 'foo-tag-bundle-'))
   const app = new App({ outdir, context: { 'aws:cdk:enable-asset-metadata': true } })
   new ServerlessStack(app, 'Bundle')
   const assembly = app.synth()

@@ -12,8 +12,8 @@ import { answerBacklog, parseBacklogQuery } from '../backlog.js'
 // so the gerund form needs its own discriminating witness (r1-g1-rev2-v1). These
 // witnesses are RED at the unfixed base (those phrasings parse write:false); the
 // controls keep the read-direction narrowing (w-3) green.
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
-const botName = 'learnn-tag'
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag' }
+const botName = 'foo-tag'
 const issues: BacklogIssue[] = [
   {
     number: 12,

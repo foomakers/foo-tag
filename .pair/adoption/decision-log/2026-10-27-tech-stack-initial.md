@@ -14,7 +14,7 @@ Library Choice
 
 ## Context
 
-Bootstrap stack assessment for LearnnTag (Type A, modular monolith per ADR-001). pi is the executor and runs on Node.js, so the runtime follows it. External integrations: Slack, Linear, GitHub, Anthropic, S3-compatible storage. The owner asked for fast persistence tests using in-memory SQLite.
+Bootstrap stack assessment for FooTag (Type A, modular monolith per ADR-001). pi is the executor and runs on Node.js, so the runtime follows it. External integrations: Slack, Linear, GitHub, Anthropic, S3-compatible storage. The owner asked for fast persistence tests using in-memory SQLite.
 
 ## Decision
 
