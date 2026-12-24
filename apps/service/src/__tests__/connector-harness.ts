@@ -22,8 +22,8 @@ const crm = {
   url: MCP_URL,
   keyRef: 'CRM_KEY',
   readTools: ['get_account'],
-  writeTools: [{ name: 'create_account' }],
 }
+const lookup = { tool: 'get_account', args: { id: '{ref}' } }
 const usage = { input_tokens: 10, output_tokens: 2 }
 
 type Block = Record<string, unknown>
@@ -42,12 +42,17 @@ function modelReply({ messages, tools }: ModelRequest, tool: string): Block[] {
   return [{ type: 'tool_use', id: 't1', name: tool, input: { id: 'acme' } }]
 }
 
-function appConfig(enabled: string[] | null, enabledWrites: string[]): AppConfig {
+function appConfig(
+  enabled: string[] | null,
+  enabledWrites: string[],
+  withLookup: boolean,
+): AppConfig {
   const base = makeTestConfig()
   const connectors = enabled && { connectors: enabled }
   const allowlist = ['U_HUMAN']
+  const writeTools = [{ name: 'create_account', ...(withLookup && { lookup }) }]
   return makeTestConfig({
-    ...(enabled && { connectors: [{ ...crm, enabledWrites }] }),
+    ...(enabled && { connectors: [{ ...crm, writeTools, enabledWrites }] }),
     channels: [
       { ...boundChannel(base), allowlist, ...connectors },
       { channelId: 'C_CHAT', allowlist, admins: [], ...connectors },
@@ -92,9 +97,10 @@ export async function setup({
   enabled = ['crm'] as string[] | null,
   key = KEY as string | null,
   writes = [] as string[],
+  withLookup = true,
 } = {}) {
   const { ports, ...views } = openStore()
-  const config = appConfig(enabled, writes)
+  const config = appConfig(enabled, writes, withLookup)
   await setTariff(ports.session, config.anthropic.model, {
     inputMicroPerToken: 1,
     outputMicroPerToken: 1,

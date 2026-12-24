@@ -150,6 +150,18 @@ describe('presentUncertainOperations', () => {
     )
     expect(out).not.toContain('agent op 7 retry')
   })
+  it('never suggests link for a write whose tool has no lookup', () => {
+    const op = { type: 'crm.note', unverifiable: true }
+    const out = plainText(
+      presentUncertainOperations([
+        { ...op, id: 4, keyed: true },
+        { ...op, id: 7, keyed: false },
+      ]),
+    )
+    expect(out).toContain('#4 `crm.note` — `agent op 4 retry` (no lookup)')
+    expect(out).toContain('#7 `crm.note` — no lookup: check by hand')
+    expect(out).not.toMatch(/\blink\b/)
+  })
   it('status view includes the block only when there are uncertain ops', () => {
     const base = { repo: 'o/r', channelId: 'C1', pending: 0 }
     expect(presentStatus(base)).not.toContain('uncertain')

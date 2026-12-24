@@ -47,6 +47,13 @@ describe('an uncertain Connector write', () => {
     expect(await s.ask('C_CHAT', 'status', 'Ev2')).toMatch(notice)
   })
 
+  it('without a lookup suggests no link in the reply nor in status', async () => {
+    const s = await setup({ tool, writes, mcp: lost, withLookup: false })
+    const byHand = /• #1 `crm\.create_account` — no lookup: check by hand/
+    expect(await s.ask()).toMatch(byHand)
+    expect(await s.ask('C_CHAT', 'status', 'Ev2')).toMatch(byHand)
+  })
+
   it('is not sent again by a redelivered message, even when its claim is lost', async () => {
     const s = await setup({ tool, writes, mcp: lost })
     await s.ask()

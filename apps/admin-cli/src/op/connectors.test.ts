@@ -86,6 +86,15 @@ describe('agent op retry on a Connector write', () => {
   })
 })
 
+describe('an uncertain write without a lookup', () => {
+  it('is refused by retry without suggesting link', async () => {
+    const { store, id, connector } = await setup('add_note', 'uncertain')
+    const { output } = await retryOperation(store, connector, { id, operatorId })
+    expect(output).toMatch(/no lookup.*check by hand/)
+    expect(output).not.toMatch(/\blink\b/)
+  })
+})
+
 describe('operationConnectors', () => {
   const none: typeof fetch = () => Promise.reject(new Error('no request expected'))
 
