@@ -16,7 +16,7 @@ const PAGE_FALLBACK = `function handler(event) {
   return request
 }`
 
-/** The web console (ADR-014): static site and API behind one CloudFront origin. */
+/** The web console (ADR-015): static site and API behind one CloudFront origin. */
 export function createConsoleSite(scope: Construct, api: lambda.FunctionUrl): void {
   const bucket = new s3.Bucket(scope, 'ConsoleSite', {
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,

@@ -152,7 +152,7 @@ describe('ServerlessStack', () => {
   })
 })
 
-describe('web console (ADR-014)', () => {
+describe('web console (ADR-015)', () => {
   const template = synth()
   const distribution = () => {
     const [only, ...rest] = Object.values(template.findResources('AWS::CloudFront::Distribution'))

@@ -2,7 +2,7 @@
   "name": "@learnn/console",
   "version": "0.1.0",
   "private": true,
-  "description": "FooTag web console (static site, ADR-014)",
+  "description": "FooTag web console (static site, ADR-015)",
   "type": "module",
   "scripts": {
     "dev": "vite dev",

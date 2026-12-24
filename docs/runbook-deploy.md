@@ -277,7 +277,7 @@ For rollback, repeat the same sequence in reverse, draining the fixed pair befor
 a matched previous pair. Keep the table and queues. A pre-#149 pair lacks workspace-scoped
 job lookup, so keep docker-pi disabled on that rollback if the stack serves multiple workspaces.
 
-### 7.2 Web console and Google sign-in ([ADR-014](../.pair/adoption/tech/adr/adr-014-web-console-and-identity.md))
+### 7.2 Web console and Google sign-in ([ADR-015](../.pair/adoption/tech/adr/adr-015-web-console-and-identity.md))
 
 The console ships with `FooTag-serverless`. Exercised: CDK synth, deploy on the emulator, the API Lambda before and after configuration. **Unverified**: real AWS (CloudFront included) and a live Google sign-in.
 

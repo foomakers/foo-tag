@@ -11,7 +11,7 @@ This document defines the **validated user experience and interface design decis
 ## Interface
 
 - Chat is where work happens: the thread is the session with the sandbox. Operators use the `agent` CLI.
-- The web console (`apps/console`) is for settings, never a second chat ([ADR-014](./adr/adr-014-web-console-and-identity.md)). Company members sign in with Google. Italian copy, no i18n, desktop layout.
+- The web console (`apps/console`) is for settings, never a second chat ([ADR-015](./adr/adr-015-web-console-and-identity.md)). Company members sign in with Google. Italian copy, no i18n, desktop layout.
 - The console uses only `packages/brand` tokens and components; a missing primitive is added there. Navigation follows the approved frames (`docs/mockups`) and shows only delivered pages.
 
 ## Commands

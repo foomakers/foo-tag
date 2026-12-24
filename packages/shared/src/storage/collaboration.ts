@@ -384,7 +384,7 @@ export interface ConsoleSession {
   expiresAt: number
 }
 
-/** Console users and their revocable sessions (ADR-014). */
+/** Console users and their revocable sessions (ADR-015). */
 export interface ConsoleIdentityStore {
   /** Idempotent claim on the user id: the first record wins, later ones write nothing. */
   recordUser(user: ConsoleUser): Promise<void>

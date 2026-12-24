@@ -1,4 +1,4 @@
-# ADR-014 — Web console and identity: static site + API Lambda on one origin, Google sign-in
+# ADR-015 — Web console and identity: static site + API Lambda on one origin, Google sign-in
 
 ## Status
 

@@ -1,7 +1,7 @@
 ---
 title: 'Decisiones de arquitectura'
 description: 'Resumen de los ADR aceptados detrás de FooTag.'
-sourceRevision: 14e1166b7fbd
+sourceRevision: edc6c368997d
 ---
 
 | ADR     | Decisión                                                                                                                                                                    |
@@ -20,6 +20,6 @@ sourceRevision: 14e1166b7fbd
 | ADR-012 | **Runner docker-pi**: una instancia EC2 bajo demanda (detenida en reposo) alimentada por una cola SQS; el worker solo encola y la inicia. |
 | ADR-013 | **Ejecuciones entre invocaciones**: una ejecución larga de managed-agents guarda un checkpoint en DynamoDB y continúa por la cola, limitada por `maxRunMinutes`; custom tools en lugar de túnel en Lambda. |
 | ADR-014 | **Permisos de instalación de GitHub App** limitados a un repositorio y un propósito. El servicio renueva por separado el acceso de lectura, la escritura de incidencias y el montaje de contenido. |
-| ADR-014 | **Consola web e identidad**: sitio estático y Lambda de API en un único origen CloudFront; acceso con Google y PKCE, dominio de la empresa verificado en el servidor; sesiones revocables de 8 horas guardadas como hash. |
+| ADR-015 | **Consola web e identidad**: sitio estático y Lambda de API en un único origen CloudFront; acceso con Google y PKCE, dominio de la empresa verificado en el servidor; sesiones revocables de 8 horas guardadas como hash. |
 
 El propio sitio web es una exportación estática en Cloudflare Pages, registrada como una entrada del decision log.

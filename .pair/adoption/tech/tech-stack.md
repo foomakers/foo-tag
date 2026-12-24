@@ -42,7 +42,7 @@ This document defines the **validated technology stack decisions** for the proje
 
 ## Web Console
 
-[ADR-014](./adr/adr-014-web-console-and-identity.md), `apps/console` only; versions in the `catalog:`.
+[ADR-015](./adr/adr-015-web-console-and-identity.md), `apps/console` only; versions in the `catalog:`.
 
 - Vite (`^7.0.0`, `@vitejs/plugin-react` `^4.7.0`), React 19.0.0, Tailwind CSS 3.4.17, `next-themes` 0.4.6. UI components and tokens come only from `@learnn/brand`.
 - Tests: Vitest with Testing Library and jsdom; Playwright component tests with axe (`@playwright/experimental-ct-react` 1.62.1, `@axe-core/playwright` 4.11.1).
@@ -66,7 +66,7 @@ This document defines the **validated technology stack decisions** for the proje
 
 ## Infrastructure as Code
 
-- AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the `catalog:`) is adopted in `apps/infra` to provision the EC2 host per sandbox provider ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)), and the serverless stack with the console's S3 bucket and CloudFront distribution ([ADR-014](./adr/adr-014-web-console-and-identity.md)).
+- AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the `catalog:`) is adopted in `apps/infra` to provision the EC2 host per sandbox provider ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)), and the serverless stack with the console's S3 bucket and CloudFront distribution ([ADR-015](./adr/adr-015-web-console-and-identity.md)).
 
 ## Testing
 

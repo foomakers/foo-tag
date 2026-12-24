@@ -23,7 +23,7 @@ const consoleConfigSchema = z
 export type ConsoleConfig = z.output<typeof consoleConfigSchema>
 
 /**
- * Web console configuration (ADR-014), apart from `loadConfig` so a console mistake never stops
+ * Web console configuration (ADR-015), apart from `loadConfig` so a console mistake never stops
  * chat. Errors name the variable, never its value.
  */
 export function loadConsoleConfig(env: Record<string, string | undefined>): ConsoleConfig {

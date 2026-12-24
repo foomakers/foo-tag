@@ -160,7 +160,7 @@ function failed(logger: Logger, req: ConsoleRequest, error: unknown): ConsoleRes
   return json(503, { error: 'unavailable' })
 }
 
-/** Console API (ADR-014): every route but the two sign-in ones needs a valid session. */
+/** Console API (ADR-015): every route but the two sign-in ones needs a valid session. */
 export function createConsoleApi(deps: ConsoleDeps): Handler {
   return async req => {
     try {
