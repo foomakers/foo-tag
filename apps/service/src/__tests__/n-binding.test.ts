@@ -154,6 +154,33 @@ it('explains how to retry a queued read after its channel becomes chat-only', as
   expect(queueStatus.all()).toEqual(['done'])
 })
 
+it.each([
+  ['removed', [bindings[1]]],
+  ['rebound', [{ ...bindings[0], repo: 'org/new' }, bindings[1]]],
+])('blocks the old queued read when its channel is %s', async (_change, remainingBindings) => {
+  await say('C1', 'U1', 'list open issues', 30_000)
+  await say('C2', 'U2', 'list open issues', 30_000)
+  const queueStatus = db.prepare('SELECT status FROM connector_queue ORDER BY id').pluck()
+  expect(queueStatus.all()).toEqual(['queued', 'queued'])
+
+  vi.clearAllTimers()
+  down = false
+  urls.length = 0
+  slack.replies.length = 0
+  const { main } = await import('../main.js')
+  await main(loadConfig({ ...env, FOO_TAG_CHANNELS: JSON.stringify(remainingBindings) }), db)
+  await vi.advanceTimersByTimeAsync(130_000)
+
+  expect.soft(urls.some(url => url.includes('/org/a/'))).toBe(false)
+  expect.soft(slack.replies.filter(reply => reply.channelId === 'C1')).toEqual([])
+  expect.soft(queueStatus.all()).toEqual(['blocked', 'done'])
+  expect(slack.replies).toContainEqual({
+    channelId: 'C2',
+    threadTs: '1700000000.200000',
+    text: expect.stringContaining('B-issue'),
+  })
+})
+
 it('blocks only the chat-only replay when its setup reply cannot be published', async () => {
   await say('C1', 'U1', 'list open issues', 30_000)
   await say('C2', 'U2', 'list open issues', 30_000)
