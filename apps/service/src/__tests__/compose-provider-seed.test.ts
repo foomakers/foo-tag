@@ -11,11 +11,19 @@ it('seeds the provider settings into the store at startup', async () => {
     models: [{ id: 'gpt-x', provider: 'openai' as const, inputLimit: 1000 }],
     defaultModel: 'gpt-x',
   }
-  await compose(makeTestConfig({ providers }), recordingLogger().logger, routeChat({}), {
-    storage: () => ({ ports, dataDir: '/tmp' }),
-    runtime: { skills: { runnable: [], errors: [] }, executor: { run: async () => ({}) as never } },
-    recovery: false,
-  })
+  await compose(
+    makeTestConfig({ openai: { apiKey: 'k' }, providers }),
+    recordingLogger().logger,
+    routeChat({}),
+    {
+      storage: () => ({ ports, dataDir: '/tmp' }),
+      runtime: {
+        skills: { runnable: [], errors: [] },
+        executor: { run: async () => ({}) as never },
+      },
+      recovery: false,
+    },
+  )
   expect(await ports.config.getProviderSettings()).toEqual(providers)
   await close()
 })

@@ -25,6 +25,7 @@ import {
   presentError,
   presentSandboxNeeded,
   presentMixed,
+  presentModelRefused,
   presentRepositorySetup,
   presentBacklogRepositoryQuestion,
   presentClarification,
@@ -127,9 +128,15 @@ export interface MentionPipelineDeps {
   /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
   anthropic: ModelClient
+  /** Client for answers (thread > org default); refused when the model is no longer allowed. */
+  answerModel?: () => Promise<
+    { ok: true; client: ModelClient } | { ok: false; requested: string; allowed: readonly string[] }
+  >
   tracker?: RunTracker
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
-  scope?: (event: ChannelMessage) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
+  scope?: (
+    event: ChannelMessage,
+  ) => Pick<MentionPipelineDeps, 'anthropic' | 'answerModel' | 'budget' | 'sandbox'>
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
@@ -506,14 +513,28 @@ export async function retainPassiveInput(
   }
 }
 
+/** The client for answers: the resolved model, or null when it was refused. */
+async function answerClient(
+  deps: Pick<MentionPipelineDeps, 'anthropic' | 'answerModel'>,
+): Promise<ModelClient | null> {
+  const chosen = await deps.answerModel?.()
+  if (!chosen) return deps.anthropic
+  return chosen.ok ? chosen.client : null
+}
+
 export async function handlePassiveReply(
-  deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs' | 'logger' | 'anthropic' | 'publisher'>,
+  deps: Pick<
+    MentionPipelineDeps,
+    'allowlist' | 'inputs' | 'logger' | 'anthropic' | 'answerModel' | 'publisher'
+  >,
   event: ChannelMessage,
   signal?: AbortSignal,
 ): Promise<void> {
   const context = await retainPassiveInput(deps, event)
   if (!context) return
-  const reply = await decidePassiveReply(deps.anthropic, context, signal)
+  const client = await answerClient(deps)
+  if (!client) return
+  const reply = await decidePassiveReply(client, context, signal)
   if (!reply || signal?.aborted) return
   if (!(await allowed(deps, event)) || signal?.aborted) return
   await deps.publisher.publishInThread({
@@ -1329,6 +1350,19 @@ async function processMention(
 
 const SANDBOX = Symbol('sandbox')
 
+/** Deps whose client is the resolved answer model, or the refusal text; resolved once per mention. */
+async function withAnswerModel(
+  deps: MentionPipelineDeps,
+  prompt: string,
+): Promise<MentionPipelineDeps | string> {
+  if (!prompt.trim() || isDeterministicCommand(prompt)) return deps
+  const chosen = await deps.answerModel?.()
+  if (!chosen) return deps
+  return chosen.ok
+    ? { ...deps, anthropic: chosen.client }
+    : presentModelRefused(chosen.requested, chosen.allowed)
+}
+
 /** Triage and reply under the coordinator slot; a sandbox run starts outside it. */
 async function coordinateMention(
   deps: MentionPipelineDeps,
@@ -1348,6 +1382,8 @@ async function coordinateMention(
       authorId: event.userId,
       eventTs: event.ts,
     }
+    const answerDeps = await withAnswerModel(deps, prompt)
+    if (typeof answerDeps === 'string') return answerDeps
     const history =
       chatOnly && prompt.trim() && !isDeterministicCommand(prompt)
         ? await conversationHistory(deps, conv)
@@ -1360,10 +1396,10 @@ async function coordinateMention(
     if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && sandbox && event.userId)
       return SANDBOX
     if (outcome.kind === 'answer') {
-      await postAnswer(deps, conv, prompt, history)
+      await postAnswer(answerDeps, conv, prompt, history)
       return null
     }
-    return replyFor(deps, outcome, conv, { prompt, chatOnly, history })
+    return replyFor(answerDeps, outcome, conv, { prompt, chatOnly, history })
   }
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }

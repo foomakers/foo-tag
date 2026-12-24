@@ -21,6 +21,7 @@ export {
   type ModelClient,
   type ReplyResult,
 } from './coordinator.js'
+export { allowedModels, resolveModel, type ModelChoice } from './model-settings.js'
 export { OpenAiCompatibleClient } from './providers/openai-compatible.js'
 export { SandboxQueue } from './sandbox-queue.js'
 export {

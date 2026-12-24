@@ -10,6 +10,8 @@ import {
   type AllowlistStore,
   type InputStore,
   type StoragePorts,
+  type ProviderId,
+  legacyProviderSettings,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
@@ -48,6 +50,7 @@ import {
   handleMention,
   handleMessageChange,
   handlePassiveReply,
+  resolveModel,
   routeFollowingMessage,
   type MentionPipelineDeps,
   managedBudgetBlock,
@@ -57,7 +60,6 @@ import {
   PilotActivity,
   QuestionBroker,
   readBacklogAnswer,
-  RealAnthropicClient,
   SandboxQueue,
   SandboxSkillExecutor,
   SessionTimings,
@@ -68,6 +70,7 @@ import {
   refinementProposal,
   type RefinementRoute,
 } from '@learnn/session'
+import { modelClientFor } from './model-client.js'
 import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
@@ -324,14 +327,40 @@ function jobWiring(
   return { sandbox: sandboxFor(stores.ports, logger, shared), jobControl }
 }
 
-function coordinatorFor(store: StoragePorts['session'], { apiKey, model }: AppConfig['anthropic']) {
+function coordinatorFor(ports: StoragePorts, config: AppConfig) {
+  const store = ports.session
   const budget = createBudget({ store })
+  const settings = config.providers ?? legacyProviderSettings(config.anthropic.model)
+  const isOn = (p: ProviderId) => p === 'anthropic' || config[p] !== undefined
+  const org = resolveModel(settings, {}, isOn)
+  if (!org.ok) throw new Error('the default model is not available')
   return (event: ChannelMessage, threadTs: string) => {
     const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
     const runId = `${jobId}/${event.eventId}`
+    const run = { runId, jobId }
+    const resolve = async () =>
+      resolveModel(
+        settings,
+        await ports.collaboration.threadSettings.getThreadSettings({
+          teamId: event.teamId,
+          channelId: event.channelId,
+          threadTs,
+        }),
+        isOn,
+      )
     return {
-      anthropic: new RealAnthropicClient(apiKey, model, budget, { runId, jobId }),
-      budget: () => threadBudgetStatus(store, jobId, model),
+      // Triage: the org default model, without effort.
+      anthropic: modelClientFor(config, { model: org.model }, budget, run),
+      answerModel: async () => {
+        const chosen = await resolve()
+        return chosen.ok
+          ? { ok: true as const, client: modelClientFor(config, chosen, budget, run) }
+          : chosen
+      },
+      budget: async () => {
+        const chosen = await resolve()
+        return threadBudgetStatus(store, jobId, (chosen.ok ? chosen : org).model.id)
+      },
       checkBudget: (provider: SandboxProvider) =>
         provider instanceof ManagedAgentsSandboxProvider
           ? managedBudgetBlock(store, runId)
@@ -690,7 +719,7 @@ async function pipelineParts(
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
   if (config.providers) await ports.config.putProviderSettings(config.providers)
-  const coordinator = coordinatorFor(ports.session, config.anthropic)
+  const coordinator = coordinatorFor(ports, config)
   const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
   const trackers = trackerRouting(ports, () => chat.publisher)
@@ -792,8 +821,12 @@ function withSlackRouting(
       routed ?? (event.addressed === undefined ? undefined : await routeSlackMessage(event))
     if (route?.kind === 'ignore') return
     if (route?.kind !== 'passive') return normal(event, acknowledge)
-    const { anthropic } = coordinator(event, replyThreadTs(event))
-    return handlePassiveReply({ ...mentionDeps, anthropic, publisher }, event, route.signal)
+    const { anthropic, answerModel } = coordinator(event, replyThreadTs(event))
+    return handlePassiveReply(
+      { ...mentionDeps, anthropic, answerModel, publisher },
+      event,
+      route.signal,
+    )
   }
 }
 

@@ -5,6 +5,11 @@ export function presentAnswer(text: string): string {
   return text.trim()
 }
 
+/** Refusal for a thread model that is no longer allowed; ids only. */
+export function presentModelRefused(requested: string, allowed: readonly string[]): string {
+  return `Model \`${requested}\` is not available. Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one or \`model default\` to reset.`
+}
+
 export function presentUnauthorized(): string {
   return 'Non hai accesso al bot in questo canale.'
 }

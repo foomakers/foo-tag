@@ -46,6 +46,7 @@ export {
   presentRecoveryBlocks,
   type RecoveryBlockView,
   presentUnauthorized,
+  presentModelRefused,
   presentError,
   presentStopConfirmed,
   presentAlreadyStopped,
