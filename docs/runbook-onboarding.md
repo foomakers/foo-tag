@@ -80,8 +80,8 @@ The [owner's delivery policy](../.pair/adoption/decision-log/2026-12-23-github-a
 permits automatic retry after confirmed non-delivery. Slack Socket Mode and Telegram keep the
 confirmed-unsent refusal's retry tied to the original request and thread even if a later FIFO read
 fails. The SQS worker can recover that refusal on replay of the original request. An interruption
-after claiming an attempt can leave delivery uncertain. Keep the case open for explicit, audited
-resolution and avoid resending based on a missing message, timeout or expired claim. The refused
+after claiming an attempt can leave delivery uncertain. The case stays open until an admin closes it;
+avoid resending based on a missing message, timeout or expired claim. The refused
 request starts zero jobs.
 
 `agent status` lists these cases under `uncertain App refusals`, with channel, thread, event and
@@ -89,10 +89,20 @@ claim time. It reads the SQLite store. At startup the service also logs a `repos
 warning with the same fields, on SQLite and DynamoDB. A case claimed seconds ago can be a delivery
 still in progress. Open the thread to see whether the reply arrived.
 
-Resolution of these refusals is pending under
-[#126 T-4](https://github.com/foomakers/foo-tag/issues/126), so a listed case stays listed. `agent
-doctor` reports repository access. The existing `agent op <id> link <external-ref>` requires a verifiable reference and
-currently covers other recorded operations.
+To close a case, as a channel admin (`agent admin add`, or the channel's `admins` seed):
+
+1. Open the listed thread and check whether the refusal reply is there. If it is missing, tell the
+   requester yourself: closing never resends it.
+2. Mention the bot in that thread with what you verified:
+   `@FooTag close refusal: reply missing, told the requester in person`.
+3. The bot replies `Closed 1 unconfirmed refusal, not resent.` The command closes every uncertain
+   refusal in the thread, and `agent status` stops listing them.
+
+Closing is final. It stores who, when and the declaration on the refused input:
+`repository_notice_closed_by`, `repository_notice_closed_at` and `repository_notice_declaration` in the
+SQLite `inputs` table; `repositoryNoticeClosedBy`, `repositoryNoticeClosedAt` and
+`repositoryNoticeDeclaration` on the DynamoDB item. The command works on Slack and Telegram and does
+not need `COMMAND_ALLOWLIST`. `agent op <id> link <external-ref>` covers other recorded operations.
 
 ## 4. Verifica live (pre-release)
 

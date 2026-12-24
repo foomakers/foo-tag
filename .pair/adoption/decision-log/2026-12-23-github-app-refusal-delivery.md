@@ -29,9 +29,15 @@ The FIFO fix preserves the confirmed-unsent retry when a later queue operation f
 delivered refusal is confirmed in the store, so a claim without confirmation is uncertain. `agent
 status` lists these cases on SQLite, and the service logs them at boot on SQLite and DynamoDB.
 
-Resolution remains to be implemented under T-4, per the owner decision above. The adopted SQLite CLI `agent op <id> link <ref>`
-requires a verifiable external reference. The Telegram bot transport has no read-only verifier
-for this refusal, and the CLI's authorization and data access are Slack and SQLite based. Closing
-needs no external reference.
+A channel admin closes them by writing `close refusal: <declaration>` in the refusal's thread:
+
+- It closes every uncertain refusal of that thread. Closing stores the admin's user ID, the time and
+  the declaration on the refused input. The declaration needs no external reference.
+- A closed refusal is final: it cannot be claimed, released or resent. If a delivery was still in
+  progress and then failed as unsent, it is not retried.
+- It is a chat command, an exception to operators using the `agent` CLI: the channel verifies the
+  admin's identity on Slack and Telegram, and the command works on SQLite and DynamoDB. The CLI
+  verifies only Slack identities and reads SQLite.
+- Authorization is the channel's admin grant, not `COMMAND_ALLOWLIST`.
 
 See the [onboarding runbook](../../../docs/runbook-onboarding.md#interrupted-github-app-refusal-delivery).
