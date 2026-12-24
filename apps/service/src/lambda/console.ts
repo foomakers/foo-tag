@@ -15,12 +15,14 @@ import {
   createLogger,
   loadConsoleConfig,
   loadLinkConfig,
+  loadOrgAdmins,
   type ConsoleConfig,
   type ConsoleIdentityStore,
   type ConsoleUser,
   type IdentityLinkStore,
   type LinkConfig,
   type Logger,
+  type OrgRoleStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
@@ -48,6 +50,7 @@ export interface ConsoleResponse {
 export interface ConsoleDeps {
   config: ConsoleConfig
   store: ConsoleIdentityStore
+  orgRoles: OrgRoleStore
   google: GooglePort
   /** Epoch ms. */
   now: () => number
@@ -253,14 +256,17 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
   const init = async (): Promise<Handler> => {
     const { env, ports } = await createBootstrap({ ...bootstrapDeps, seed: false })()
     const config = loadConsoleConfig(env)
+    const { consoleIdentity, orgRoles, identityLinks } = ports.collaboration
+    await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
     const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
-      store: ports.collaboration.consoleIdentity,
+      store: consoleIdentity,
+      orgRoles,
       google: googleOverFetch(config),
       now: Date.now,
       logger,
-      links: ports.collaboration.identityLinks,
+      links: identityLinks,
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
     })

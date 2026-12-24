@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Active. Revisited by [org admin and roles](./2026-12-24-org-admin-and-roles.md): an org admin changes the admin grants of any channel.
 
 ## Category
 

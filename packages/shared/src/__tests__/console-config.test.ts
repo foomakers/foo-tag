@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadConsoleConfig } from '../console-config.js'
+import { loadConsoleConfig, loadOrgAdmins } from '../console-config.js'
 
 const env = {
   CONSOLE_GOOGLE_CLIENT_ID: 'client-1',
@@ -49,5 +49,23 @@ describe('loadConsoleConfig', () => {
     ['CONSOLE_SESSION_HOURS', 'abc'],
   ])('rejects %s = %s', (key, value) => {
     expect(() => loadConsoleConfig({ ...env, [key]: value })).toThrow(key)
+  })
+})
+
+describe('loadOrgAdmins (#156)', () => {
+  it('reads the seeded emails in lower case, none by default', () => {
+    const seed = ' Ada@Example.com, ,bob@example.com '
+    expect(loadOrgAdmins({ FOO_TAG_ORG_ADMINS: seed })).toEqual([
+      'ada@example.com',
+      'bob@example.com',
+    ])
+    expect(loadOrgAdmins({})).toEqual([])
+    expect(loadOrgAdmins({ FOO_TAG_ORG_ADMINS: ' ' })).toEqual([])
+  })
+
+  it('rejects anything but emails, naming the variable and no value', () => {
+    const load = () => loadOrgAdmins({ FOO_TAG_ORG_ADMINS: 'ada@example.com,U0123' })
+    expect(load).toThrow('FOO_TAG_ORG_ADMINS')
+    expect(load).not.toThrow(/U0123/)
   })
 })

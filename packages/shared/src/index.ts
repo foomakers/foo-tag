@@ -16,6 +16,7 @@ export {
 } from './connector-config.js'
 export {
   loadConsoleConfig,
+  loadOrgAdmins,
   loadLinkConfig,
   type ConsoleConfig,
   type LinkConfig,

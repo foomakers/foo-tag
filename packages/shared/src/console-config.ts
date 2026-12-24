@@ -57,3 +57,22 @@ export function loadLinkConfig(env: Record<string, string | undefined>): LinkCon
   const parsed = linkConfigSchema.safeParse(env)
   return parsed.success ? parsed.data : undefined
 }
+
+const orgAdminsSchema = z.object({
+  FOO_TAG_ORG_ADMINS: z
+    .string()
+    .default('')
+    .transform(list =>
+      list
+        .toLowerCase()
+        .split(',')
+        .map(email => email.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.email())),
+})
+
+/** Emails of the first org admins (#156), lower case. Errors name the variable, never its value. */
+export function loadOrgAdmins(env: Record<string, string | undefined>): string[] {
+  return orgAdminsSchema.parse(env).FOO_TAG_ORG_ADMINS
+}

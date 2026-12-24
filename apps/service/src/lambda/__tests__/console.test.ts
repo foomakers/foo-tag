@@ -50,7 +50,7 @@ function browser(api: Api) {
 }
 
 function fixture(over: { claims?: object; store?: Partial<ConsoleIdentityStore> } = {}) {
-  const real = openSqliteStorage().ports.collaboration.consoleIdentity
+  const { consoleIdentity: real, orgRoles } = openSqliteStorage().ports.collaboration
   const store: ConsoleIdentityStore = {
     recordUser: u => real.recordUser(u),
     createSession: s => real.createSession(s),
@@ -82,6 +82,7 @@ function fixture(over: { claims?: object; store?: Partial<ConsoleIdentityStore> 
   const api = createConsoleApi({
     config,
     store,
+    orgRoles,
     google,
     now: () => clock.now,
     logger: { info: log, warn: log, error: log, debug: log } as unknown as Logger,
@@ -352,5 +353,26 @@ describe('console Lambda handler', () => {
     })
     expect(location(cold)).toBe('/sign-in?error=retry')
     expect(cold.cookies?.join()).toContain('Max-Age=0')
+  })
+
+  it('seeds the org admins at startup, once: a later startup with another list writes nothing', async () => {
+    const ports: StoragePorts = openSqliteStorage().ports
+    const { orgRoles } = ports.collaboration
+    const startup = (admins: string) =>
+      browser(
+        createConsoleHandler({
+          env: { ENV_PARAMETER: '/p/env' },
+          secrets: {
+            read: async () => JSON.stringify({ ...chat, ...identity, FOO_TAG_ORG_ADMINS: admins }),
+          },
+          openPorts: async () => ports,
+        }),
+      ).send('GET', '/api/session')
+    expect((await startup('not an email')).statusCode).toBe(503)
+    expect((await startup('ada@example.com')).statusCode).toBe(401)
+    expect((await startup('ada@example.com,eve@example.com')).statusCode).toBe(401)
+    await orgRoles.claimSeed({ id: 'g-3', email: 'eve@example.com' })
+    await orgRoles.claimSeed({ id: 'g-1', email: 'ada@example.com' })
+    expect(await orgRoles.listOrgAdmins()).toEqual(['g-1'])
   })
 })
