@@ -237,6 +237,8 @@ export {
   type ResultPublisher,
   type AckFn,
   type AnswerHandler,
+  type ChannelLookup,
+  type ChannelLookupResult,
 } from './channel.js'
 export {
   untrusted,
@@ -248,6 +250,7 @@ export {
   type MarkupRenderer,
 } from './markup.js'
 export {
+  seedBindings,
   seedFromConfig,
   workspaceIdentitySchema,
   channelBindingItemSchema,
