@@ -17,6 +17,13 @@ const statements = (template: Template) =>
     return Array.isArray(s) ? s : [s]
   })
 const flat = (v: unknown) => JSON.stringify(v)
+/** Our handlers; the CDK asset uploader is a Python function. */
+const handlers = (template: Template) =>
+  Object.entries(template.findResources('AWS::Lambda::Function')).filter(([, f]) =>
+    f.Properties.Runtime.startsWith('nodejs'),
+  )
+const policyOf = (template: Template, id: RegExp) =>
+  Object.entries(template.findResources('AWS::IAM::Policy')).find(([name]) => id.test(name))?.[1]
 
 describe('ServerlessStack', () => {
   const template = synth()
@@ -59,27 +66,29 @@ describe('ServerlessStack', () => {
     expect(queue?.Properties.VisibilityTimeout).toBeGreaterThanOrEqual(fn?.Properties.Timeout)
   })
 
-  it('runs two arm64 Node 22 functions', () => {
-    const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(f =>
-      f.Properties.Handler?.endsWith('handler'),
-    )
-    expect(fns).toHaveLength(2)
-    for (const f of fns) {
+  it('runs three arm64 Node 22 functions', () => {
+    const fns = handlers(template)
+    expect(fns).toHaveLength(3)
+    for (const [, f] of fns) {
       expect(f.Properties.Architectures).toEqual(['arm64'])
       expect(f.Properties.Runtime).toBe('nodejs22.x')
     }
   })
 
-  it('exposes the ingress through a Function URL, signature checked in code', () => {
-    template.resourceCountIs('AWS::Lambda::Url', 1)
+  it('exposes the ingress and the console API through Function URLs, checked in code', () => {
+    template.resourceCountIs('AWS::Lambda::Url', 2)
     template.hasResourceProperties('AWS::Lambda::Url', { AuthType: 'NONE' })
     template.hasOutput('IngressUrl', {})
   })
 
-  it('caps the public ingress concurrency', () => {
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      ReservedConcurrentExecutions: 10,
-    })
+  it('caps the concurrency of both public functions', () => {
+    const capped = handlers(template).filter(
+      ([, f]) => f.Properties.ReservedConcurrentExecutions === 10,
+    )
+    expect(capped.map(([id]) => id.replace(/[0-9A-F]{8}$/, '')).sort()).toEqual([
+      'ConsoleApi',
+      'Ingress',
+    ])
   })
 
   it('keeps every secret out of the template and the function environment', () => {
@@ -91,11 +100,10 @@ describe('ServerlessStack', () => {
       'SLACK_BOT_TOKEN',
       'SLACK_SIGNING_SECRET',
       'ANTHROPIC_API_KEY',
+      'CONSOLE_GOOGLE',
     ])
       expect(text).not.toContain(word)
-    const envs = Object.values(template.findResources('AWS::Lambda::Function')).map(
-      f => f.Properties.Environment?.Variables ?? {},
-    )
+    const envs = handlers(template).map(([, f]) => f.Properties.Environment?.Variables ?? {})
     for (const env of envs) expect(env.ENV_PARAMETER).toBe('/foo-tag/serverless/env')
   })
 
@@ -141,6 +149,99 @@ describe('ServerlessStack', () => {
       /Ingress/.test(id),
     )
     expect(flat(ingress?.[1])).not.toContain('dynamodb:DeleteItem')
+  })
+})
+
+describe('web console (ADR-014)', () => {
+  const template = synth()
+  const distribution = () => {
+    const [only, ...rest] = Object.values(template.findResources('AWS::CloudFront::Distribution'))
+    expect(rest).toEqual([])
+    return only?.Properties.DistributionConfig
+  }
+  const originOf = (behavior: { TargetOriginId: string }) =>
+    distribution().Origins.find((o: { Id: string }) => o.Id === behavior.TargetOriginId)
+
+  it('serves site and API from one HTTPS origin', () => {
+    const { DefaultCacheBehavior: site, CacheBehaviors, DefaultRootObject } = distribution()
+    expect(CacheBehaviors).toHaveLength(1)
+    const [api] = CacheBehaviors
+    expect(api.PathPattern).toBe('/api/*')
+    expect(DefaultRootObject).toBe('index.html')
+    expect(flat(originOf(site))).toContain('RegionalDomainName')
+    expect(flat(originOf(api))).toMatch(/ConsoleApi.*FunctionUrl/)
+    for (const behavior of [site, api])
+      expect(behavior.ViewerProtocolPolicy).toBe('redirect-to-https')
+    template.hasOutput('ConsoleUrl', {})
+  })
+
+  it('never caches the API and forwards cookies, Origin and every method', () => {
+    const [api] = distribution().CacheBehaviors
+    // Managed policies: CachingDisabled, AllViewerExceptHostHeader.
+    expect(api.CachePolicyId).toBe('4135ea2d-6df8-44a3-9df3-4b5a84be39ad')
+    expect(api.OriginRequestPolicyId).toBe('b689b0a8-53d0-40ab-baf2-68738e2966ac')
+    expect(api.AllowedMethods).toContain('POST')
+  })
+
+  it('keeps the bucket private, readable only by this distribution', () => {
+    template.resourceCountIs('AWS::S3::Bucket', 1)
+    template.hasResource('AWS::S3::Bucket', {
+      DeletionPolicy: 'Delete',
+      Properties: {
+        PublicAccessBlockConfiguration: {
+          BlockPublicAcls: true,
+          BlockPublicPolicy: true,
+          IgnorePublicAcls: true,
+          RestrictPublicBuckets: true,
+        },
+      },
+    })
+    template.resourceCountIs('AWS::CloudFront::OriginAccessControl', 1)
+    const policy = flat(template.findResources('AWS::S3::BucketPolicy'))
+    expect(policy).toContain('cloudfront.amazonaws.com')
+    expect(policy).toContain('AWS:SourceArn')
+    expect(policy).toContain('aws:SecureTransport')
+  })
+
+  it('falls back to the app on page paths only, leaving API errors alone', () => {
+    const { DefaultCacheBehavior: site, CacheBehaviors, CustomErrorResponses } = distribution()
+    expect(CustomErrorResponses).toBeUndefined()
+    expect(CacheBehaviors[0].FunctionAssociations).toBeUndefined()
+    expect(site.FunctionAssociations).toHaveLength(1)
+    const [fn] = Object.values(template.findResources('AWS::CloudFront::Function'))
+    const rewrite = new Function(`${fn?.Properties.FunctionCode}; return handler`)() as (e: {
+      request: { uri: string }
+    }) => { uri: string }
+    const uri = (path: string) => rewrite({ request: { uri: path } }).uri
+    expect(uri('/')).toBe('/index.html')
+    expect(uri('/sign-in')).toBe('/index.html')
+    expect(uri('/canali/C1')).toBe('/index.html')
+    expect(uri('/assets/index-1a2b.js')).toBe('/assets/index-1a2b.js')
+    expect(uri('/favicon.svg')).toBe('/favicon.svg')
+  })
+
+  it('uploads the site with the stack and removes it with the stack', () => {
+    template.hasResourceProperties('Custom::CDKBucketDeployment', { RetainOnDelete: false })
+  })
+
+  it('gives the API its table access and the one parameter, nothing else', () => {
+    const policy = policyOf(template, /^ConsoleApi/)
+    const actions = policy?.Properties.PolicyDocument.Statement.flatMap(
+      (s: { Action: string | string[] }) => s.Action,
+    )
+    expect(actions.sort()).toEqual([
+      'dynamodb:DeleteItem',
+      'dynamodb:DescribeTable',
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'ssm:GetParameter',
+    ])
+  })
+
+  it('lets the table collect expired sessions', () => {
+    template.hasResourceProperties('AWS::DynamoDB::Table', {
+      TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+    })
   })
 })
 
