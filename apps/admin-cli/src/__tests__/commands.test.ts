@@ -10,6 +10,7 @@ import { createBudget, getLimits, getTariff, setLimit, setTariff } from '@learnn
 import { sessionStore, runAllowlistMigration, SqliteInputStore } from '@learnn/storage-sqlite'
 import { exitCode, renderChecks } from '../render.js'
 import { run } from '../index.js'
+import { operationConnectors } from '../op/connectors.js'
 import { migrationsCurrent } from '../bootstrap.js'
 import type { Deps, Fetch } from '../probes.js'
 import { openDb, runMigrations, runIntegrityMigrations } from '@learnn/storage-sqlite'
@@ -481,6 +482,19 @@ describe('agent status', () => {
     expect(output).toMatch(/• channel C, thread 1\.0, event e1, claimed \d{4}-\d\d-\d\dT/)
     expect(output).not.toContain('private request')
   })
+  it('suggests no link for an uncertain Connector write without a lookup', async () => {
+    const path = tmpDb(db => {
+      db.exec(
+        `INSERT INTO operations (run_id, type, status) VALUES ('r','github.issue_write','uncertain')`,
+      )
+    })
+    const github = { id: 'github', preset: 'github', keyRef: 'K', enabledWrites: ['issue_write'] }
+    const env = envFor(path, { FOO_TAG_CONNECTORS: JSON.stringify([github]) })
+    const connectors = operationConnectors(env, okFetch)
+    const { output } = await run(['status'], { ...deps(env), connectors })
+    expect(output).toContain('• #1 `github.issue_write` — no lookup: check by hand')
+  })
+
   it('prints seeded values', async () => {
     const path = tmpDb(db => {
       db.exec('DROP TABLE admission_status') // legacy runs read-model

@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: dc14ae547548
+sourceRevision: fc1fbb9c6506
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -77,7 +77,7 @@ El gestor realmente usado procede de la declaración del repositorio; consulta [
 
 | Clave | Obligatoria | Significado |
 | --- | --- | --- |
-| `FOO_TAG_CONNECTORS` | no | Array JSON de definiciones `{id, preset, keyRef, allowTools?}`, o `{id, url, readTools, keyRef, allowTools?}` para otro servidor MCP. Los campos desconocidos se rechazan. |
+| `FOO_TAG_CONNECTORS` | no | Array JSON de definiciones `{id, preset, keyRef, allowTools?, enabledWrites?}`, o `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` para otro servidor MCP. Los campos desconocidos se rechazan. |
 | la variable indicada por `keyRef` | por Connector | Clave de servicio de la herramienta. Se queda en el servicio. |
 
 Un Connector permite al coordinator leer una herramienta de empresa. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Un canal habilita los Connectors por id; un id desconocido impide el arranque.
@@ -88,9 +88,17 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restringe la lista de lectura; una escritura se rechaza aunque esté en ella. Las herramientas de los Connectors solo funcionan cuando un modelo de Anthropic responde en el hilo; los demás modelos responden sin ellas. Al arrancar, cada Connector habilitado se comprueba con su clave y, si la comprobación falla, el log indica el motivo. Ningún preset se ha comprobado todavía con su servidor real.
+`allowTools` restringe la lista de lectura; nunca activa una escritura. Las herramientas de los Connectors solo funcionan cuando un modelo de Anthropic responde en el hilo; los demás modelos responden sin ellas. Al arrancar, cada Connector habilitado se comprueba con su clave y, si la comprobación falla, el log indica el motivo. Ningún preset se ha comprobado todavía con su servidor real.
 
 ![Reproducción sintética de un hilo: un miembro pide las incidencias abiertas y recibe el resultado concedido de Linear; después pide una eliminación y se le indica que la herramienta no está disponible](/images/connectors/thread-replay.png)
+
+Las escrituras están desactivadas por defecto. `enabledWrites` activa herramientas de creación o modificación del preset, una a una, o de `writeTools` para otro servidor. Se ejecutan sin confirmación: la clave necesita permiso de escritura y cualquier miembro permitido puede provocarlas:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
+```
+
+Consulta [Escrituras registradas](/docs/concepts/security#escrituras-registradas) para los resultados y la reconciliación.
 
 Una denegación (`rejected-grant`) significa que esa herramienta nunca se concedió al canal. Una revocación significa que la herramienta rechazó la clave: sustitúyela y reinicia. Para desactivar un Connector, quita su id de `connectors` y reinicia. El gestor de incidencias anterior es independiente. Consulta [Credential proxy](/docs/concepts/security#credential-proxy).
 
@@ -151,7 +159,7 @@ Solo stack serverless: pon estas claves en el parámetro SSM `/foo-tag/serverles
 | `CONSOLE_URL` | para la consola | Salida `ConsoleUrl` del stack: `https`, sin ruta ni barra final. |
 | `CONSOLE_SESSION_HOURS` | no | Duración de la sesión en horas enteras (por defecto 8). |
 | `FOO_TAG_ORG_ADMINS` | no | Correos de los primeros [administradores de la organización](/docs/getting-started/setup#administradores-de-la-organización), separados por comas. Se guardan una sola vez; los cambios posteriores no tienen efecto. |
-| `LINK_SIGNING_KEY` | para `link` | Firma las direcciones que [vinculan un usuario de chat con una cuenta de Google](/docs/getting-started/slack). Al menos 32 caracteres aleatorios. Nunca en los logs. |
+| `LINK_SIGNING_KEY` | para `link` | Firma las direcciones que [vinculan un usuario de chat con una cuenta de Google](/docs/getting-started/slack#vincula-tu-cuenta-de-google). Al menos 32 caracteres aleatorios. Nunca en los logs. |
 | `LINK_TTL_MINUTES` | no | Durante cuánto tiempo se pueden usar la dirección y después su confirmación, en minutos enteros (por defecto 10). |
 
 Si una de las cuatro claves obligatorias falta o no es válida, la consola rechaza el inicio de sesión y el chat sigue funcionando. La consola también carga el resto del parámetro, así que una clave de chat no válida detiene también la consola. Los valores ya cargados siguen en uso hasta que se reinicia la Lambda de la consola.

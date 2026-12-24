@@ -9,7 +9,7 @@
 
 ## Business Scope and Purpose
 
-Owns the Connector model: a Connector is one MCP server with a shared service key and an explicit read list. Owns the gateway that calls it, the default catalog (Linear, GitHub, Notion, PostHog, Stripe) and the call audit. Also owns the tracker connectors for Linear and GitHub (backlog, sandbox writes) and their reconciliation rules.
+Owns the Connector model: a Connector is one MCP server with a shared service key, an explicit read list and a write list the admin enables tool by tool. Owns the gateway that calls it, the default catalog (Linear, GitHub, Notion, PostHog, Stripe) and the call audit. Also owns the tracker connectors for Linear and GitHub (backlog, sandbox writes) and their reconciliation rules.
 
 ## Relationships Between Bounded Context and Sub Domains
 
@@ -22,14 +22,14 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Related Context | Integration Strength | Socio-Technical Distance | Volatility | Outcome | Pattern | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | execution | contract | low | High | balanced | contract | contract tests expected |
-| integrity | contract | low | Medium | balanced | contract | contract tests expected |
+| integrity | contract | low | Medium | balanced | contract (gateway → operations ledger) | the gateway declares its ledger port over `IntegrityStore` and never imports `packages/integrity`; contract tests expected |
 | session | contract | low | High | balanced | contract (tools offered to a channel, guarded calls) | session declares the executor type and never imports the gateway; the service wires them; contract tests expected |
 
 ## Integration Patterns
 
 - Anti-corruption: each tool API is wrapped; GraphQL query vs mutation decided from the body.
 - The GitHub App provider mints separate repository-scoped read, issue-write and Contents-only mount grants. It keeps grants in memory and refreshes on use when at most five minutes remain. [ADR-014](../adr/adr-014-github-app-installation-tokens.md)
-- Connector gateway: channel grant → availability → key → call → audit. MCP results are untrusted, capped and never widen a grant. [ADR-016](../adr/adr-016-connector-gateway.md)
+- Connector gateway: channel grant → availability → key → call → audit. MCP results are untrusted, capped and never widen a grant. A write adds the ledger between key and call: `planned` → `in_flight` → call → `succeeded`, `failed` or `uncertain`. The same call is never sent again while `uncertain`, unless the tool is idempotent. [ADR-016](../adr/adr-016-connector-gateway.md)
 
 ## Data Ownership
 

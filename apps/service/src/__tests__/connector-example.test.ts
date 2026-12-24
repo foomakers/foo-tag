@@ -17,6 +17,7 @@ const placeholders = {
   '<admin member id>': 'UADMIN',
   '<member id>': 'UALEX',
   '<read-only Linear API key>': KEY,
+  '<Linear API key that can create issues>': KEY,
 }
 const pages = [
   'README.md',
@@ -24,10 +25,10 @@ const pages = [
   'apps/website/content/docs/operations/configuration.mdx',
 ]
 
-/** The Connector example a page shows, with its placeholders filled in. */
-function example(page: string) {
+/** The nth Connector example a page shows, with its placeholders filled in. */
+function example(page: string, nth = 0) {
   const text = readFileSync(new URL(`../../../../${page}`, import.meta.url), 'utf8')
-  const block = /```dotenv\n(FOO_TAG_CONNECTORS=[^`]+)```/.exec(text)?.[1] ?? ''
+  const block = [...text.matchAll(/```dotenv\n(FOO_TAG_CONNECTORS=[^`]+)```/g)][nth]?.[1] ?? ''
   return parseEnv(
     Object.entries(placeholders).reduce((env, [from, to]) => env.replaceAll(from, to), block),
   )
@@ -39,7 +40,8 @@ function modelText(content: unknown) {
     return { type: 'text', text: (content as { content: string }[])[0]!.content }
   if (isClassifyPrompt(content))
     return { type: 'text', text: '{"verdict":"answerable","confidence":"high"}' }
-  const name = content.includes('Delete') ? 'linear__DeleteIssue' : 'linear__ListIssues'
+  const verb = /Delete|Create/.exec(content)?.[0]
+  const name = verb ? `linear__${verb}Issue` : 'linear__ListIssues'
   return { type: 'tool_use', id: 't1', name, input: {} }
 }
 
@@ -62,7 +64,12 @@ async function replay(env: NodeJS.Dict<string>) {
     outputMicroPerToken: 1,
   })
   const server = new FakeMcpServer({
-    tools: [{ name: 'ListIssues' }, { name: 'SearchEntities' }, { name: 'DeleteIssue' }],
+    tools: [
+      { name: 'ListIssues' },
+      { name: 'SearchEntities' },
+      { name: 'DeleteIssue' },
+      { name: 'CreateIssue' },
+    ],
     onCall: () => textResult('ENG-7 Export fails on empty reports\nENG-9 Update the login copy'),
     override: {},
   })
@@ -90,7 +97,7 @@ async function replay(env: NodeJS.Dict<string>) {
     connectorKey: ref => env[ref],
   })
   let count = 0
-  const ask = async (text: string) => {
+  const ask = async (text: string, threadTs?: string) => {
     const n = (count += 1)
     const event = makeChannelMessage({
       channelId: 'C_CHAT',
@@ -98,11 +105,12 @@ async function replay(env: NodeJS.Dict<string>) {
       text,
       eventId: `Ev${n}`,
       ts: `${n}.0`,
+      ...(threadTs && { threadTs }),
     })
     await core.dispatch(event, async () => {})
     return publisher.replies.at(-1)?.text
   }
-  return { ask, server, sent, publisher, audit: ports.connectors.audit }
+  return { ask, server, sent, publisher, ports, audit: ports.connectors.audit }
 }
 
 it.each(pages)('the Connector example in %s answers, denies and revokes as described', async p => {
@@ -132,3 +140,17 @@ it('a channel without the Connector id reads nothing', async () => {
   await s.ask('Which issues are open in ENG?')
   expect(s.server.requests).toEqual([])
 })
+
+it.each(['README.md', 'apps/website/content/docs/operations/configuration.mdx'])(
+  'the write example in %s records the write and never repeats an uncertain one',
+  async p => {
+    const s = await replay({ ...example(p), ...example(p, 1) })
+    s.server.options.override!['tools/call'] = () => new Response(null, { status: 502 })
+    const uncertain = expect.stringContaining('linear.CreateIssue')
+    expect(await s.ask('Create an issue: export fails', '1.0')).toEqual(uncertain)
+    expect(await s.ask('Create an issue: export fails', '1.0')).toEqual(uncertain)
+    expect(s.server.calls).toEqual(['CreateIssue'])
+    expect(await s.ports.integrity.getOperation(1)).toMatchObject({ state: 'uncertain' })
+    expect((await s.audit.list()).map(r => r.outcome)).toEqual(['uncertain', 'not-sent'])
+  },
+)

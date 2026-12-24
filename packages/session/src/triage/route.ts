@@ -22,6 +22,7 @@ export interface TriageDeps {
   chatOnly?: boolean
   history?: readonly string[] | undefined
   connectors?: readonly string[] | undefined
+  writes?: readonly string[] | undefined
 }
 
 /**
@@ -44,7 +45,7 @@ export async function triageMention(
 }
 
 async function decide(
-  { anthropic, chatOnly, history, connectors }: TriageDeps,
+  { anthropic, chatOnly, history, connectors, writes }: TriageDeps,
   text: string,
 ): Promise<TriageOutcome> {
   const trimmed = text.trim()
@@ -55,6 +56,7 @@ async function decide(
     chatOnly,
     history,
     connectors,
+    writes,
   })
   switch (classification.kind) {
     case 'answerable':

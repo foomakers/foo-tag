@@ -1,5 +1,6 @@
 export {
   configSchema,
+  connectorDefinitionsFromEnv,
   loadConfig,
   slackUserIdSchema,
   DEFAULT_MIN_DISK_BYTES,
@@ -12,7 +13,11 @@ export {
   CONNECTOR_PRESETS,
   connectorDefinitionSchema,
   operationList,
+  PRESET_WRITE_TOOLS,
+  writeToolsOf,
   type ConnectorDefinition,
+  type CatalogWriteTool,
+  type ConnectorWriteTool,
 } from './connector-config.js'
 export {
   loadConsoleConfig,
@@ -63,6 +68,8 @@ export {
   type OperationStatus,
   type OperationRow,
   type PlannedOperation,
+  type PlannedCall,
+  type CallPlan,
   type Operation,
   type TransitionExtras,
   type AuditRecord,

@@ -1,4 +1,5 @@
-import { ConnectorGateway } from '@learnn/connectors'
+import { ConnectorGateway, gatewayWriteConnectors, type GatewayResult } from '@learnn/connectors'
+import type { UncertainOperationView } from '@learnn/collaboration'
 import type { ConnectorTools } from '@learnn/session'
 import type { AppConfig, ConfigStore, Logger, StoragePorts } from '@learnn/shared'
 
@@ -9,10 +10,35 @@ export interface ConnectorToolsWiring extends ConnectorTools {
   enableAll(): Promise<void>
 }
 
+/** Marks the uncertain writes whose tool has no lookup, so `link` is not suggested for them. */
+export function lookupMarker({ connectors = [] }: Pick<AppConfig, 'connectors'>) {
+  const connectorOf = gatewayWriteConnectors(connectors, () => undefined)
+  return ({ id, type, keyed }: UncertainOperationView): UncertainOperationView => ({
+    id,
+    type,
+    keyed,
+    unverifiable: connectorOf(type)?.unverifiable === true,
+  })
+}
+
+/** Operations of one turn that ended `uncertain`; a later settle (an idempotent retry) removes one. */
+function collectUncertain(mark: ReturnType<typeof lookupMarker>) {
+  const found = new Map<number, UncertainOperationView>()
+  return {
+    note(result: GatewayResult): GatewayResult {
+      const { operation } = result
+      if (operation?.state === 'uncertain') found.set(operation.id, mark(operation))
+      else if (operation) found.delete(operation.id)
+      return result
+    },
+    list: () => [...found.values()],
+  }
+}
+
 /** The Connector gateway over the configured definitions; undefined when no channel enables one. */
 export function connectorToolsFor(
   config: AppConfig,
-  ports: Pick<StoragePorts, 'connectors'>,
+  ports: Pick<StoragePorts, 'connectors' | 'integrity'>,
   key: ConnectorKey,
   logger: Logger,
 ): ConnectorToolsWiring | undefined {
@@ -26,15 +52,22 @@ export function connectorToolsFor(
     config: store,
     state: ports.connectors.state,
     audit: ports.connectors.audit,
+    ledger: ports.integrity,
     key,
     logger,
   })
+  const mark = lookupMarker(config)
   return {
     enabledFor: id => gateway.enabledFor(id),
-    toolsFor: async caller => ({
-      tools: await gateway.toolsFor(caller.channelId),
-      run: (name, input) => gateway.call(caller, name, input),
-    }),
+    writesFor: id => gateway.writesFor(id),
+    toolsFor: async caller => {
+      const turn = collectUncertain(mark)
+      return {
+        tools: await gateway.toolsFor(caller.channelId),
+        run: async (name, input) => turn.note(await gateway.call(caller, name, input)),
+        uncertain: turn.list,
+      }
+    },
     enableAll: async () => {
       await Promise.all(
         enabled.map(async connector => {

@@ -1,7 +1,7 @@
 ---
 title: 'Modèle de sécurité'
 description: 'Pas de réseau et pas de secrets dans le sandbox, écritures enregistrées avant d’avoir lieu.'
-sourceRevision: 345fc6bca5f2
+sourceRevision: 000de266e1c0
 ---
 
 Le sandbox est traité comme non fiable : le contenu des outils peut porter des instructions hostiles, donc la conception ne repose jamais sur le bon comportement de l’agent.
@@ -35,6 +35,16 @@ L’agent n’accède au modèle que par un second socket Unix. Chaque conteneur
 ## Écritures enregistrées
 
 Chaque écriture externe est enregistrée dans la table `operations` **avant** l’appel. Après un crash, un job qui a peut-être déjà écrit est bloqué comme `uncertain` jusqu’à ce qu’un admin le réconcilie : rien n’est écrit deux fois et aucune entrée n’est perdue en silence.
+
+Les écritures des Connectors suivent la même règle :
+
+- **Désactivées par défaut** : un admin active des outils de création ou de modification un par un avec [`enabledWrites`](/docs/operations/configuration#connectors). Le catalogue ne contient aucune suppression.
+- **Sans confirmation** : une écriture activée s’exécute pour chaque membre autorisé d’un canal qui a le Connector. Un texte hostile peut en demander une : n’activez que ce que vous acceptez sans surveillance.
+- **Résultat** : un refus de l’outil est `failed`. Un délai dépassé, une erreur du serveur ou une réponse perdue est `uncertain` : la réponse et `agent status` l’indiquent.
+- **Pas de second envoi** : tant qu’un appel est `uncertain`, le même appel n’est pas renvoyé par le modèle, un message redistribué ou une demande ultérieure, sauf si l’outil est idempotent. Seule une entrée identique compte comme le même appel.
+- **Réconciliation** : `agent op <id> link <ref>` clôt l’écriture si la recherche de l’outil renvoie la référence ; sans recherche, la commande est refusée. `agent op <id> retry` est réservé aux outils idempotents.
+
+![Relecture synthétique : la réponse et agent status listent l’opération 1 comme uncertain ; link est refusé tant que la recherche ne confirme pas la référence, puis la clôt ; retry est refusé pour un outil non idempotent](/images/connectors/uncertain-write.png)
 
 ## Accès et budgets
 

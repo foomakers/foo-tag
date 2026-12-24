@@ -164,7 +164,7 @@ Remove the entry to disable the channel. The legacy single-channel variables sti
 
 ## Connectors
 
-A Connector lets the assistant read one company tool from the channels that enable it. It is an MCP server with a shared service key. Define it once, then name its id in a channel entry:
+A Connector lets the assistant read one company tool, and write to it where an admin allows, from the channels that enable it. It is an MCP server with a shared service key. Define it once, then name its id in a channel entry:
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -172,11 +172,34 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`preset` is `linear`, `github`, `notion`, `posthog` or `stripe`. For another MCP server use `url` (https) and `readTools` instead. `keyRef` is the name of the environment variable holding the key, never the key. `allowTools` narrows the read list; writes stay refused even if listed there.
+`preset` is `linear`, `github`, `notion`, `posthog` or `stripe`. For another MCP server use `url` (https) and `readTools` instead. `keyRef` is the name of the environment variable holding the key, never the key. `allowTools` narrows the read list; it never enables a write.
 
 Mention the bot from an allowed account and ask “Which issues are open in ENG?”. The reply uses the granted reads only. Everyone allowed in the channel reads what the shared key can read, so give the key the smallest scope. No preset has been checked against its real server yet: the start log says whether each Connector was enabled, or why not.
 
 Remove the id from the channel entry and restart to disable it. Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
+
+### Enable a write
+
+Writes are off by default. An admin turns on single create or update tools with `enabledWrites`:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
+LINEAR_MCP_KEY=<Linear API key that can create issues>
+```
+
+An enabled write runs **without confirmation** for every allowed member of every channel that lists the Connector. The assistant reads external text, which can ask for a write, so enable only what you would accept unattended. Each write is recorded in `operations` before it leaves. If the answer never arrives, it stays `uncertain`: the reply says so, `agent status` lists it and the same call is not sent again. See [uncertain writes](docs/runbook-deploy.md#uncertain-connector-writes).
+
+| Preset | Writes that can be enabled |
+| --- | --- |
+| `linear` | `CreateIssue`, `UpdateIssue`, `PostComment`, `CreateDocument`, `UpdateDocument`, `CreateProject`, `UpdateProject` |
+| `github` | `issue_write`, `add_issue_comment`, `update_issue_comment`, `create_pull_request`, `update_pull_request` |
+| `notion` | `notion-create-pages`, `notion-update-page`, `notion-create-database`, `notion-create-comment` |
+| `posthog` | `annotation-create`, `annotations-partial-update`, `dashboard-create`, `dashboard-update`, `insight-create`, `insight-update` |
+| `stripe` | none: its only write tool also deletes |
+
+`notion-update-page` refuses `allow_deleting_content`, which would delete child pages and databases.
+
+A server of your own declares them in `writeTools`: `{"name":"create_account","lookup":{"tool":"get_account","args":{"id":"{ref}"}}}`. The lookup confirms a reference only if its answer has it as `id`, `identifier`, `short_id` or `url`. Add `"idempotent":true` only if the server documents that repeating the call has no further effect. To disable a write, remove it from `enabledWrites` and restart.
 
 ## Channel access
 

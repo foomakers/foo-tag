@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: dc14ae547548
+sourceRevision: fc1fbb9c6506
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -77,7 +77,7 @@ Le gestionnaire de tickets réellement utilisé vient de la déclaration du dép
 
 | Clé | Requise | Signification |
 | --- | --- | --- |
-| `FOO_TAG_CONNECTORS` | non | Tableau JSON de définitions `{id, preset, keyRef, allowTools?}`, ou `{id, url, readTools, keyRef, allowTools?}` pour un autre serveur MCP. Les champs inconnus sont rejetés. |
+| `FOO_TAG_CONNECTORS` | non | Tableau JSON de définitions `{id, preset, keyRef, allowTools?, enabledWrites?}`, ou `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` pour un autre serveur MCP. Les champs inconnus sont rejetés. |
 | la variable nommée par `keyRef` | par Connector | Clé de service de l’outil. Elle reste dans le service. |
 
 Un Connector permet au coordinator de lire un outil de l’entreprise. Presets : `linear`, `github`, `notion`, `posthog`, `stripe`. Un canal active les Connectors par id ; un id inconnu bloque le démarrage.
@@ -88,11 +88,19 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restreint la liste de lecture ; une écriture reste refusée même si elle y figure. Les outils des Connectors ne fonctionnent que si un modèle Anthropic répond dans le fil ; les autres modèles répondent sans eux. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison. Aucun preset n’a encore été vérifié avec son serveur réel.
+`allowTools` restreint la liste de lecture ; il n’active jamais une écriture. Les outils des Connectors ne fonctionnent que si un modèle Anthropic répond dans le fil ; les autres modèles répondent sans eux. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison. Aucun preset n’a encore été vérifié avec son serveur réel.
 
 ![Relecture synthétique d’un fil : un membre demande les tickets ouverts et reçoit le résultat Linear accordé, puis demande une suppression et apprend que l’outil n’est pas disponible](/images/connectors/thread-replay.png)
 
-Un refus (`rejected-grant`) signifie que cet outil n’a jamais été accordé au canal. Une révocation signifie que l’outil a refusé la clé : remplacez-la et redémarrez. Pour désactiver un Connector, retirez son id de `connectors` et redémarrez. Le gestionnaire de tickets ci-dessus est distinct. Voir [Proxy d’identifiants](/docs/concepts/security).
+Les écritures sont désactivées par défaut. `enabledWrites` active un par un des outils de création ou de modification du preset, ou de `writeTools` pour un autre serveur. Elles s’exécutent sans confirmation : la clé doit pouvoir écrire et chaque membre autorisé peut en provoquer :
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
+```
+
+Voir [Écritures enregistrées](/docs/concepts/security#écritures-enregistrées) pour les résultats et la réconciliation.
+
+Un refus (`rejected-grant`) signifie que cet outil n’a jamais été accordé au canal. Une révocation signifie que l’outil a refusé la clé : remplacez-la et redémarrez. Pour désactiver un Connector, retirez son id de `connectors` et redémarrez. Le gestionnaire de tickets ci-dessus est distinct. Voir [Proxy d’identifiants](/docs/concepts/security#proxy-didentifiants).
 
 ## Modèle et budget
 
@@ -151,7 +159,7 @@ Pile serverless uniquement : placez ces clés dans le paramètre SSM `/foo-tag/s
 | `CONSOLE_URL` | pour la console | Sortie `ConsoleUrl` de la pile : `https`, sans chemin ni barre oblique finale. |
 | `CONSOLE_SESSION_HOURS` | non | Durée de la session en heures entières (8 par défaut). |
 | `FOO_TAG_ORG_ADMINS` | non | Adresses e-mail des premiers [administrateurs de l’organisation](/docs/getting-started/setup#administrateurs-de-lorganisation), séparées par des virgules. Enregistrées une seule fois ; les changements ultérieurs sont sans effet. |
-| `LINK_SIGNING_KEY` | pour `link` | Signe les adresses qui [lient un utilisateur de chat à un compte Google](/docs/getting-started/slack). Au moins 32 caractères aléatoires. Jamais dans les logs. |
+| `LINK_SIGNING_KEY` | pour `link` | Signe les adresses qui [lient un utilisateur de chat à un compte Google](/docs/getting-started/slack#lier-votre-compte-google). Au moins 32 caractères aléatoires. Jamais dans les logs. |
 | `LINK_TTL_MINUTES` | non | Durée d’utilisation de l’adresse, puis de sa confirmation, en minutes entières (10 par défaut). |
 
 Si l’une des quatre clés obligatoires manque ou n’est pas valide, la console refuse la connexion et le chat continue de fonctionner. La console charge aussi le reste du paramètre : une clé de chat non valide arrête donc aussi la console. Les valeurs déjà chargées restent utilisées jusqu’au redémarrage de la Lambda de la console.

@@ -2,6 +2,7 @@ import {
   StorageError,
   UNAVAILABLE,
   type AuditEntry,
+  type CallPlan,
   type IntegrityStore,
   type KeyOperation,
   type Operation,
@@ -9,7 +10,7 @@ import {
   type OperationStatus,
   type RecordedOperation,
 } from '@learnn/shared'
-import type { Item, Table } from './client.js'
+import type { Item, Table, TxOp } from './client.js'
 import { P, pad } from './keys.js'
 
 const now = (): string => new Date().toISOString()
@@ -85,6 +86,7 @@ const ledger = (t: Table) => {
   }
   return {
     recordOperation: record,
+    planCall: (c: Parameters<IntegrityStore['planCall']>[0]) => planCall(t, c),
     recordPlanned: async (op: Parameters<IntegrityStore['recordPlanned']>[0]) => {
       const id = await t.nextSeq('operations')
       await t.put({
@@ -158,6 +160,74 @@ const runs = (t: Table) => ({
     ...new Set((await allOperations(t)).filter(o => o.state === 'uncertain').map(o => o.runId)),
   ],
 })
+
+const UNSETTLED = new Set(['planned', 'in_flight', 'uncertain'])
+const PLAN_ATTEMPTS = 20
+
+const asPlan = (op: Operation): CallPlan => ({
+  planned: false,
+  id: op.id,
+  state: op.state,
+  runId: op.runId,
+})
+
+/** The row this run recorded for the key, else the key's unsettled latest row. */
+async function existingCall(t: Table, key: string, runId: string) {
+  const own = await t.get(P.callKey(key), `RUN#${runId}`)
+  const latest = own ?? (await t.get(P.callKey(key), 'LATEST'))
+  const op = latest && (await t.get(P.ops, pad(latest['opId'] as number)))
+  if (!op) return { latest }
+  const found = toOperation(op)
+  return own || UNSETTLED.has(found.state) ? { plan: asPlan(found) } : { latest }
+}
+
+const planWrites = (
+  c: Parameters<IntegrityStore['planCall']>[0],
+  id: number,
+  previous: unknown,
+): TxOp[] => {
+  const pk = P.callKey(c.callKey)
+  return [
+    {
+      put: {
+        pk: P.ops,
+        sk: pad(id),
+        id,
+        runId: c.runId,
+        type: c.type,
+        status: 'planned',
+        idempotencyKey: c.idempotencyKey ?? null,
+        input: JSON.stringify(c.input ?? {}),
+        detail: null,
+        externalRef: null,
+        plannedAt: now(),
+      },
+      cond: 'attribute_not_exists(pk)',
+    },
+    { put: { pk, sk: `RUN#${c.runId}`, opId: id }, cond: 'attribute_not_exists(pk)' },
+    {
+      put: { pk, sk: 'LATEST', opId: id },
+      cond: previous === undefined ? 'attribute_not_exists(pk)' : 'opId = :prev',
+      ...(previous === undefined ? {} : { values: { ':prev': previous } }),
+    },
+  ]
+}
+
+/** Row + run pointer + latest pointer in one transaction; a lost condition re-reads the winner. */
+async function planCall(t: Table, c: Parameters<IntegrityStore['planCall']>[0]): Promise<CallPlan> {
+  for (let attempt = 1; attempt <= PLAN_ATTEMPTS; attempt++) {
+    const { plan, latest } = await existingCall(t, c.callKey, c.runId)
+    if (plan) return plan
+    const id = await t.nextSeq('operations')
+    try {
+      if (await t.transact(planWrites(c, id, latest?.['opId']))) return { planned: true, id }
+    } catch (e) {
+      if (!(e instanceof StorageError && e.transient) || attempt === PLAN_ATTEMPTS) throw e
+      await new Promise(r => setTimeout(r, Math.random() * 10 * attempt))
+    }
+  }
+  throw new StorageError(`planCall ${c.callKey}: lost the plan ${PLAN_ATTEMPTS} times`)
+}
 
 async function claim(t: Table, key: string, runId: string) {
   const fresh = await t.put(

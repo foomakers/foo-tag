@@ -89,6 +89,15 @@ export interface UncertainOperationView {
   readonly id: number
   readonly type: string
   readonly keyed: boolean
+  /** The tool has no lookup: `agent op link` is always refused. */
+  readonly unverifiable?: boolean
+}
+
+function resolutionOf({ id, keyed, unverifiable }: UncertainOperationView): string {
+  const retry = `\`agent op ${id} retry\``
+  if (unverifiable) return keyed ? `${retry} (no lookup)` : 'no lookup: check by hand'
+  const link = `\`agent op ${id} link <external-ref>\``
+  return keyed ? `${retry} or ${link}` : `${link} (no idempotency key: link only)`
 }
 
 /** Operator-readable uncertain-operations block, shared by the channel message and `agent status`. */
@@ -96,10 +105,7 @@ export function presentUncertainOperations(ops: readonly UncertainOperationView[
   if (ops.length === 0) return 'No uncertain operations.'
   return [
     `:warning: ${ops.length} uncertain operation${ops.length === 1 ? '' : 's'} — outcome unknown, not repeated automatically:`,
-    ...ops.map(
-      o =>
-        `• #${o.id} \`${untrusted(o.type)}\` — ${o.keyed ? `\`agent op ${o.id} retry\` or ` : ''}\`agent op ${o.id} link <external-ref>\`${o.keyed ? '' : ' (no idempotency key: link only)'}`,
-    ),
+    ...ops.map(o => `• #${o.id} \`${untrusted(o.type)}\` — ${resolutionOf(o)}`),
   ].join('\n')
 }
 

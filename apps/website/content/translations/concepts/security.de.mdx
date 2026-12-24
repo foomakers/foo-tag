@@ -1,7 +1,7 @@
 ---
 title: 'Sicherheitsmodell'
 description: 'Kein Netzwerk und keine Secrets in der Sandbox, Schreibzugriffe werden protokolliert, bevor sie passieren.'
-sourceRevision: 345fc6bca5f2
+sourceRevision: 000de266e1c0
 ---
 
 Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindliche Anweisungen enthalten, daher verlässt sich das Design nie darauf, dass sich der Agent gut verhält.
@@ -35,6 +35,16 @@ Der Agent erreicht das Modell nur über einen zweiten Unix-Socket. Jeder Contain
 ## Protokollierte Schreibzugriffe
 
 Jeder externe Schreibzugriff wird **vor** dem Aufruf in der Tabelle `operations` protokolliert. Nach einem Absturz wird ein Job, der möglicherweise schon geschrieben hat, als `uncertain` blockiert, bis ein Admin ihn abgleicht; so wird nichts doppelt geschrieben, und keine Eingabe geht unbemerkt verloren.
+
+Für Schreibzugriffe über Connectors gilt dieselbe Regel:
+
+- **Standardmäßig aus**: Ein Admin aktiviert einzelne Tools zum Anlegen oder Ändern mit [`enabledWrites`](/docs/operations/configuration#connectors). Der Katalog enthält keine Löschungen.
+- **Keine Bestätigung**: Ein aktivierter Schreibzugriff läuft für jedes zugelassene Mitglied eines Kanals mit diesem Connector. Feindlicher Text kann ihn auslösen; aktiviere nur, was du unbeaufsichtigt akzeptierst.
+- **Ergebnis**: Eine Ablehnung durch das Tool ist `failed`. Eine Zeitüberschreitung, ein Serverfehler oder eine verlorene Antwort ist `uncertain`: Die Antwort und `agent status` zeigen es an.
+- **Kein zweites Senden**: Solange ein Aufruf `uncertain` ist, wird derselbe Aufruf weder vom Modell noch durch eine erneut zugestellte Nachricht oder eine spätere Anfrage noch einmal gesendet, außer das Tool ist idempotent. Nur eine identische Eingabe gilt als derselbe Aufruf.
+- **Abgleich**: `agent op <id> link <ref>` schließt den Schreibzugriff ab, wenn die Abfrage des Tools die Referenz liefert; ohne Abfrage wird der Befehl abgelehnt. `agent op <id> retry` gilt nur für idempotente Tools.
+
+![Synthetisches Replay: Die Antwort und agent status führen Operation 1 als uncertain; link wird abgelehnt, solange die Abfrage die Referenz nicht bestätigt, und schließt sie dann ab; retry wird für ein nicht idempotentes Tool abgelehnt](/images/connectors/uncertain-write.png)
 
 ## Zugriff und Budgets
 
