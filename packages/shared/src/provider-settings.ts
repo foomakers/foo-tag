@@ -46,6 +46,12 @@ export const providerSettingsItemSchema = z
       })
   })
 
+/** A change to a thread's settings: an absent field is untouched, `undefined` clears it. Strict. */
+export const threadSettingsPatchSchema = z.strictObject({
+  model: z.string().min(1).optional(),
+  effort: z.enum(efforts).optional(),
+})
+
 export type ProviderSettings = z.infer<typeof providerSettingsItemSchema>
 export type ModelEntry = ProviderSettings['models'][number]
 export type ProviderId = ModelEntry['provider']

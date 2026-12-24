@@ -10,6 +10,7 @@ import { DynamoAllowlistStore } from './collab-allowlist.js'
 import { DynamoInputStore, isUncertainNotice } from './collab-inputs.js'
 import { DynamoPendingInputs } from './collab-pending.js'
 import { DynamoQuestions } from './collab-questions.js'
+import { DynamoThreadSettings } from './collab-settings.js'
 import { P } from './keys.js'
 
 /** Authors of a thread across registered and queued inputs; more than one ⇒ collaborative. */
@@ -79,4 +80,5 @@ export const collaborationStore = (t: Table): CollaborationStore => ({
   questions: new DynamoQuestions(t),
   publishLedger: new DynamoPublishLedger(t),
   reads: reads(t),
+  threadSettings: new DynamoThreadSettings(t),
 })

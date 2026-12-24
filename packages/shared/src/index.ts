@@ -21,6 +21,7 @@ export {
 export {
   legacyProviderSettings,
   providerSettingsItemSchema,
+  threadSettingsPatchSchema,
   type Effort,
   type ModelEntry,
   type ProviderId,
@@ -83,6 +84,8 @@ export {
   type InputCandidate,
   type InputKey,
   type ThreadKey,
+  type ThreadSettings,
+  type ThreadSettingsStore,
   type RegisterResult,
   type ConversationQuery,
   type DeliveredHistoryQuery,

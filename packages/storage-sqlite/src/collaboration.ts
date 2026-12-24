@@ -31,6 +31,9 @@ import {
   type RegisterResult,
   type RemoveOutcome,
   type ThreadKey,
+  type ThreadSettings,
+  type ThreadSettingsStore,
+  threadSettingsPatchSchema,
   isAllowedAnswerer,
 } from '@learnn/shared'
 import type { Db } from './open.js'
@@ -1136,6 +1139,56 @@ export class SqlitePublishLedger implements PublishLedger {
   }
 }
 
+const THREAD_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS thread_settings (
+  team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
+  model TEXT, effort TEXT,
+  PRIMARY KEY (team_id, channel_id, thread_ts))`
+
+class SqliteThreadSettings implements ThreadSettingsStore {
+  constructor(private readonly db: Db) {}
+
+  async getThreadSettings(t: ThreadKey): Promise<ThreadSettings> {
+    const row = this.db
+      .prepare(
+        'SELECT model, effort FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
+      )
+      .get(t.teamId, t.channelId, t.threadTs) as
+      | { model: string | null; effort: ThreadSettings['effort'] | null }
+      | undefined
+    return {
+      ...(row?.model != null && { model: row.model }),
+      ...(row?.effort != null && { effort: row.effort }),
+    }
+  }
+
+  async setThreadSettings(
+    t: ThreadKey,
+    patch: Parameters<ThreadSettingsStore['setThreadSettings']>[1],
+  ): Promise<void> {
+    threadSettingsPatchSchema.parse(patch)
+    const key = [t.teamId, t.channelId, t.threadTs]
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          'INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts) VALUES (?, ?, ?)',
+        )
+        .run(...key)
+      for (const f of ['model', 'effort'] as const)
+        if (f in patch)
+          this.db
+            .prepare(
+              `UPDATE thread_settings SET ${f} = ? WHERE team_id = ? AND channel_id = ? AND thread_ts = ?`,
+            )
+            .run(patch[f] ?? null, ...key)
+      this.db
+        .prepare(
+          'DELETE FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND model IS NULL AND effort IS NULL',
+        )
+        .run(...key)
+    })()
+  }
+}
+
 /** Queue depth: inputs registered but not yet processed. Read-only. */
 function readQueueDepth(db: Db): Readable<number> {
   return readIfPresent(db, 'inputs', ['processed'], () => {
@@ -1177,6 +1230,7 @@ export function collaborationReads(db: Db): CollaborationReads {
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
   runPublishLedgerMigration(db)
+  db.exec(THREAD_SETTINGS_SCHEMA)
   return {
     inputs: new SqliteInputStore(db),
     pendingInputs: new SqlitePendingInputs(db),
@@ -1184,5 +1238,6 @@ export function collaborationStore(db: Db): CollaborationStore {
     questions: new SqliteQuestions(db),
     publishLedger: new SqlitePublishLedger(db),
     reads: collaborationReads(db),
+    threadSettings: new SqliteThreadSettings(db),
   }
 }

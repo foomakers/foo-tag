@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { CollaborationStore, InputCandidate, StorageFactory } from './index.js'
+import type {
+  CollaborationStore,
+  InputCandidate,
+  StorageFactory,
+  ThreadSettingsStore,
+} from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<CollaborationStore> =>
   (await factory()).ports.collaboration
@@ -410,6 +415,70 @@ function ledgerTests(factory: StorageFactory): void {
   })
 }
 
+const settingsOf = async (factory: StorageFactory): Promise<ThreadSettingsStore> =>
+  (await fresh(factory)).threadSettings
+
+function threadSettingsTests(factory: StorageFactory): void {
+  it('thread settings: absent reads {}; round-trip; partial update keeps the other field', async () => {
+    const s = await settingsOf(factory)
+    expect(await s.getThreadSettings(conv)).toEqual({})
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'high' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', effort: 'high' })
+    await s.setThreadSettings(conv, { model: 'm2' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm2', effort: 'high' })
+    await s.setThreadSettings(conv, { effort: 'low' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm2', effort: 'low' })
+  })
+
+  it('thread settings: undefined clears only that field; clearing both reads {}', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'medium' })
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ effort: 'medium' })
+    await s.setThreadSettings(conv, { model: 'm1', effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1' })
+    await s.setThreadSettings(conv, { model: undefined, effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+    await s.setThreadSettings(conv, { effort: 'high' })
+    expect(await s.getThreadSettings(conv)).toEqual({ effort: 'high' })
+  })
+}
+
+function threadSettingsIsolationTests(factory: StorageFactory): void {
+  it('thread settings: threads are isolated by team, channel and threadTs', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'low' })
+    for (const other of [
+      { ...conv, teamId: 'T2' },
+      { ...conv, channelId: 'C2' },
+      { ...conv, threadTs: '102.0' },
+    ]) {
+      expect(await s.getThreadSettings(other)).toEqual({})
+    }
+  })
+
+  it('thread settings: concurrent patches of different fields both survive', async () => {
+    const s = await settingsOf(factory)
+    await Promise.all([
+      s.setThreadSettings(conv, { model: 'm1' }),
+      s.setThreadSettings(conv, { effort: 'high' }),
+    ])
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', effort: 'high' })
+  })
+
+  it('thread settings: unknown field or effort is rejected and nothing is written', async () => {
+    const s = await settingsOf(factory)
+    const bad = [
+      { model: 'm1', apiKey: 'sk-secret' },
+      { model: 'm1', effort: 'turbo' },
+    ]
+    for (const patch of bad) {
+      await expect(s.setThreadSettings(conv, patch as never)).rejects.toThrow()
+      expect(await s.getThreadSettings(conv)).toEqual({})
+    }
+  })
+}
+
 /** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
@@ -425,5 +494,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     allowlistTests(factory)
     questionTests(factory)
     ledgerTests(factory)
+    threadSettingsTests(factory)
+    threadSettingsIsolationTests(factory)
   })
 }

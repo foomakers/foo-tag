@@ -1,4 +1,5 @@
 import type { AppConfig } from '../config.js'
+import type { Effort } from '../provider-settings.js'
 import type { Readable } from '../read.js'
 
 /** The fields of a delivered mention that become a registered input. */
@@ -370,6 +371,19 @@ export interface CollaborationReads {
   collaborativeRefinements(): Promise<number>
 }
 
+/** Model and effort chosen for one thread; an absent field means the org default. */
+export type ThreadSettings = { model?: string; effort?: Effort }
+
+export interface ThreadSettingsStore {
+  /** The thread's settings; `{}` when none. */
+  getThreadSettings(thread: ThreadKey): Promise<ThreadSettings>
+  /** Atomic partial update: absent field untouched, `undefined` clears it. Both cleared ⇒ no item. */
+  setThreadSettings(
+    thread: ThreadKey,
+    patch: { model?: string | undefined; effort?: Effort | undefined },
+  ): Promise<void>
+}
+
 /** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, reads. */
 export interface CollaborationStore {
   readonly inputs: InputStore
@@ -378,4 +392,5 @@ export interface CollaborationStore {
   readonly questions: QuestionStore
   readonly publishLedger: PublishLedger
   readonly reads: CollaborationReads
+  readonly threadSettings: ThreadSettingsStore
 }
