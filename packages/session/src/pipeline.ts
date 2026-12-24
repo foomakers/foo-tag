@@ -396,20 +396,74 @@ async function withContext(
   conv: Conversation,
   prompt: string,
 ): Promise<string> {
-  const prior = (
-    await deps.inputs.readConversation({
-      ...conv,
-      beforeEventId: conv.eventId,
-      limit: Number.MAX_SAFE_INTEGER,
-      excludeRevoked: true,
-      deliveredOnly: true,
-    })
-  )
-    .filter(i => sentBefore(i, conv) && isModelInput(i.text))
+  const prior = (await precedingInputs(deps.inputs, conv))
+    .filter(i => !i.passive && isModelInput(i.text))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, i.text))
   if (prior.length === 0) return prompt
   return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
+}
+
+async function precedingInputs(inputs: InputStore, conv: Conversation) {
+  const { teamId, channelId, threadTs, eventId } = conv
+  const rows = await inputs.readConversation({
+    teamId,
+    channelId,
+    threadTs,
+    beforeEventId: eventId,
+    limit: Number.MAX_SAFE_INTEGER,
+    excludeRevoked: true,
+    deliveredOnly: true,
+  })
+  return rows.filter(row => sentBefore(row, conv))
+}
+
+interface PassiveTurn {
+  authorId: string
+  text: string
+}
+
+export interface PassiveContext {
+  current: PassiveTurn
+  prior: PassiveTurn[]
+}
+
+function isPassiveText(text: string): boolean {
+  return text.trim() !== '' && isModelInput(text) && parseLifecycleCommand(text) === null
+}
+
+async function passiveHistory(
+  deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs'>,
+  conv: Conversation,
+): Promise<PassiveTurn[]> {
+  const prior: PassiveTurn[] = []
+  for (const row of (await precedingInputs(deps.inputs, conv)).reverse()) {
+    if (!row.authorId || !isPassiveText(row.text)) continue
+    if (!(await authorize(deps.allowlist, conv.channelId, row.authorId))) continue
+    prior.push({ authorId: row.authorId, text: row.text })
+    if (prior.length === CONTEXT_LIMIT) break
+  }
+  return prior.reverse()
+}
+
+/** Claim a passive reply once, retaining it even if context is unavailable. */
+export async function retainPassiveInput(
+  deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs' | 'logger'>,
+  event: ChannelMessage,
+): Promise<PassiveContext | undefined> {
+  const { teamId, channelId, eventId, userId: authorId, ts: eventTs, text } = event
+  if (!authorId || !isPassiveText(text)) return undefined
+  const conv = { teamId, channelId, threadTs: replyThreadTs(event), eventId, authorId, eventTs }
+  try {
+    if (!(await authorize(deps.allowlist, channelId, authorId))) return undefined
+    const claim = await deps.inputs.register({ ...conv, text, messageTs: eventTs, passive: true })
+    if (!claim.isNew) return undefined
+
+    return { current: { authorId, text }, prior: await passiveHistory(deps, conv) }
+  } catch {
+    deps.logger.warn({ event: 'passive.context.unavailable' }, 'passive context unavailable')
+    return undefined
+  }
 }
 
 /** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */

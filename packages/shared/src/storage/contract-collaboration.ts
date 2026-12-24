@@ -99,6 +99,51 @@ function inputTests(factory: StorageFactory): void {
   })
 }
 
+function passiveInputTests(factory: StorageFactory): void {
+  it('claims passive inputs once in completed history outside the recoverable queue', async () => {
+    const { ports, close } = await factory()
+    const { inputs, reads } = ports.collaboration
+    try {
+      const passive = { ...input(1), passive: true }
+      const claims = await many(5, () => inputs.register(passive))
+      expect(claims.filter(claim => claim.isNew)).toHaveLength(1)
+      expect(await inputs.recoverLeased()).toBe(0)
+      expect.soft(await inputs.leaseConversation(conv)).toEqual([])
+      expect.soft(await inputs.pendingCount(conv.channelId, conv.threadTs)).toBe(0)
+      expect.soft(await reads.queueDepth()).toEqual({ available: true, value: 0 })
+      expect.soft(await inputs.hasAddressed({ ...conv, authorId: 'U1' })).toBe(false)
+      expect.soft(await inputs.register(input(1))).toEqual({ isNew: false })
+      expect(await inputs.readConversation({ ...conv, limit: 5, deliveredOnly: true })).toEqual([
+        expect.objectContaining({ eventId: 'E1', text: 't1', authorId: 'U1' }),
+      ])
+    } finally {
+      await close()
+    }
+  })
+
+  it('edits completed passive inputs by the original author and excludes deleted text', async () => {
+    const { ports, close } = await factory()
+    const { inputs } = ports.collaboration
+    try {
+      const passive = { ...input(1), passive: true }
+      await inputs.register(passive)
+      const message = { ...conv, messageTs: '101.0', userId: 'U1', editedTs: '202.0' }
+      const query = { ...conv, limit: 5, excludeRevoked: true, deliveredOnly: true }
+      expect(await inputs.edit(message, 'updated')).toBe('replaced')
+      expect(await inputs.edit({ ...message, editedTs: '201.0' }, 'stale')).toBe('unknown')
+      expect(await inputs.edit({ ...message, userId: 'U2' }, 'foreign')).toBe('unknown')
+      expect(await inputs.readConversation(query)).toEqual([
+        expect.objectContaining({ eventId: 'E1', text: 'updated', authorId: 'U1' }),
+      ])
+      expect(await inputs.remove(message)).toBe('revoked')
+      expect(await inputs.readConversation(query)).toEqual([])
+      expect(await inputs.register(passive)).toEqual({ isNew: false })
+    } finally {
+      await close()
+    }
+  })
+}
+
 function pendingTests(factory: StorageFactory): void {
   it('pending inputs are FIFO by seq, never by timestamp', async () => {
     const { inputs, pendingInputs } = await fresh(factory)
@@ -238,6 +283,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
     threadFollowTests(factory)
     inputTests(factory)
+    passiveInputTests(factory)
     pendingTests(factory)
     allowlistTests(factory)
     questionTests(factory)

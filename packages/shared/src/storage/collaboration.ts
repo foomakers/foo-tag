@@ -16,6 +16,8 @@ export interface InputCandidate {
   messageTs?: string
   /** The attachment notice is still due, even if another event resumes delivery. */
   attachmentNoticePending?: boolean
+  /** Retained as completed conversation context outside the job input queue. */
+  passive?: boolean
 }
 
 /** Identifies one registered input. */
@@ -65,11 +67,11 @@ export interface InputStore {
   recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void>
   /** True from the most recent mention until the duration elapses. */
   isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean>
-  /** Conditional write: pending or leased (and a newer edit) → replace text, keeping the prior text until delivery. */
+  /** Conditional write: replace text on a newer edit of a pending, leased or live passive input. */
   edit(key: MessageKey, text: string): Promise<EditOutcome>
   /** Conditional write: pending or leased → delete; consumed or completed → revoke and keep for audit. */
   remove(key: MessageKey): Promise<RemoveOutcome>
-  /** Idempotent claim on (team, channel, event): of N concurrent registrations exactly one is new. */
+  /** Idempotent claim on (team, channel, event). Passive inputs start completed. */
   register(input: InputCandidate): Promise<RegisterResult>
   /** Idempotent claim: the notice is taken once across immediate and queued delivery. */
   takeAttachmentNotice(input: InputKey): Promise<boolean>
