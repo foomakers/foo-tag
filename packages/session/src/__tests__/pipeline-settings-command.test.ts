@@ -142,6 +142,33 @@ describe('settings commands in the pipeline', () => {
   })
 })
 
+describe.each(['C_FOO_TAG', 'C_CHAT_ONLY'])(
+  'settings commands without a mention in %s',
+  channelId => {
+    it.each([
+      ['model', {}],
+      ['model gpt-b', { model: 'gpt-b' }],
+      ['model gpt-gone', {}],
+      ['effort high', { effort: 'high' }],
+    ])('replies to %j and registers nothing', async (text, expected) => {
+      const { anthropic, inputs, publisher, say, saved } = setup()
+      await say(text, { channelId, addressed: false })
+      expect(publisher.replies).toHaveLength(1)
+      expect(anthropic.prompts).toEqual([])
+      expect(await inputs.count()).toBe(0)
+      expect(await saved(channelId)).toEqual(expected)
+    })
+
+    it('stays silent for a user not on the channel allowlist', async () => {
+      const { deps, publisher, say, saved } = setup()
+      deps.allowlist = { isAllowed: () => false }
+      await say('model gpt-b', { channelId, addressed: false })
+      expect(publisher.replies).toEqual([])
+      expect(await saved(channelId)).toEqual({})
+    })
+  },
+)
+
 describe('messages that are not settings commands', () => {
   it('refuses a user not on the channel allowlist, saving nothing', async () => {
     const { deps, anthropic, publisher, say, saved } = setup()
@@ -149,13 +176,6 @@ describe('messages that are not settings commands', () => {
     await say('model gpt-b')
     expect(publisher.replies.map(r => r.text)).toEqual([presentUnauthorized()])
     expect(anthropic.prompts).toEqual([])
-    expect(await saved()).toEqual({})
-  })
-
-  it('registers a reply not addressed to the bot', async () => {
-    const { inputs, say, saved } = setup()
-    await say('model gpt-b', { addressed: false })
-    expect(await inputs.count()).toBe(1)
     expect(await saved()).toEqual({})
   })
 
