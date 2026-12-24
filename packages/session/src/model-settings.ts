@@ -1,23 +1,18 @@
-import type {
-  ChannelDefaults,
-  Effort,
-  ModelEntry,
-  ProviderId,
-  ProviderSettings,
-  ThreadSettings,
+import {
+  allowedModels,
+  type ChannelDefaults,
+  type Effort,
+  type ModelEntry,
+  type ProviderId,
+  type ProviderSettings,
+  type ThreadSettings,
 } from '@learnn/shared'
 
 export type ModelChoice =
   | { ok: true; model: ModelEntry; effort?: Effort }
   | { ok: false; requested: string; allowed: string[] }
 
-/** Ids of the listed models whose provider is on, in settings order. */
-export function allowedModels(
-  settings: ProviderSettings,
-  isOn: (p: ProviderId) => boolean,
-): string[] {
-  return settings.models.filter(m => isOn(m.provider)).map(m => m.id)
-}
+export { allowedModels }
 
 export type SettingOrigin = 'thread' | 'channel' | 'default'
 

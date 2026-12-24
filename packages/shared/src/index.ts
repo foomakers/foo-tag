@@ -33,8 +33,10 @@ export {
   type SandboxConfig,
 } from './sandbox-config.js'
 export {
+  allowedModels,
   efforts,
   legacyProviderSettings,
+  providerAccess,
   providerSettingsItemSchema,
   threadSettingsPatchSchema,
   type Effort,
