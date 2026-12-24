@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { axe } from 'vitest-axe'
 import { describe, it, expect, vi } from 'vitest'
 import { Button } from './Button'
@@ -9,6 +9,9 @@ import { Callout } from './Callout'
 import { ThemeToggle } from './ThemeToggle'
 import { LanguageSelect } from './LanguageSelect'
 import { NavLink } from './NavLink'
+import { Badge } from './Badge'
+import { Select } from './Select'
+import { Table } from './Table'
 
 const theme = vi.hoisted(() => ({ value: 'light', resolved: 'light', set: vi.fn() }))
 vi.mock('next-themes', () => ({
@@ -141,6 +144,82 @@ describe('NavLink', () => {
     expect(other.getAttribute('href')).toBe('/canali')
     expect(other.hasAttribute('aria-current')).toBe(false)
     expect(other.className).not.toContain('bg-tag-primary')
+  })
+})
+
+describe('Table', () => {
+  const table = (
+    <Table
+      label='Users'
+      head={['User', 'Role']}
+      rows={[
+        ['Ada', <Badge key='b'>Admin</Badge>],
+        ['Bob', 'Member'],
+      ]}
+    />
+  )
+
+  it('names the table, its columns and its rows', () => {
+    render(table)
+    const el = screen.getByRole('table', { name: 'Users' })
+    expect(
+      within(el)
+        .getAllByRole('columnheader')
+        .map(h => h.textContent),
+    ).toEqual(['User', 'Role'])
+    expect(
+      within(el)
+        .getAllByRole('rowheader')
+        .map(h => h.textContent),
+    ).toEqual(['Ada', 'Bob'])
+    expect(
+      within(el)
+        .getAllByRole('cell')
+        .map(c => c.textContent),
+    ).toEqual(['Admin', 'Member'])
+  })
+
+  it('scrolls inside a region the keyboard can reach', () => {
+    render(table)
+    expect(screen.getByRole('region', { name: 'Users' }).tabIndex).toBe(0)
+  })
+
+  it('has no axe violations', async () => {
+    const { container } = render(table)
+    expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('Badge', () => {
+  it.each([
+    [undefined, 'border-tag-border'],
+    ['primary', 'bg-tag-primary'],
+  ] as const)('%s variant', (variant, cls) => {
+    render(<Badge variant={variant}>Admin</Badge>)
+    expect(screen.getByText('Admin').className).toContain(cls)
+  })
+})
+
+describe('Select', () => {
+  const options = [
+    { value: 'a', label: 'Alpha' },
+    { value: 'b', label: 'Beta' },
+  ]
+
+  it('is a labelled native select reporting the chosen value', () => {
+    const onChange = vi.fn()
+    render(<Select label='Role' options={options} value='a' onChange={onChange} />)
+    const select = screen.getByRole('combobox', { name: 'Role' }) as HTMLSelectElement
+    expect(select.value).toBe('a')
+    fireEvent.change(select, { target: { value: 'b' } })
+    expect(onChange).toHaveBeenCalledWith('b')
+  })
+
+  it('has no axe violations', async () => {
+    const { container } = render(
+      <Select label='Role' options={options} value='a' onChange={() => {}} />,
+    )
+    expect((await axe(container)).violations).toEqual([])
   })
 })
 

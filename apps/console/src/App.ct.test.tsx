@@ -4,6 +4,17 @@ import { ConsoleApp } from './App.story'
 
 const user = { email: 'ada@example.com', name: 'Ada Rossi' }
 const chatUser = { id: 'U0123', platform: 'Slack' }
+const users = [
+  { ...user, id: 'g-1', platforms: ['Slack', 'Telegram'], orgAdmin: true, adminOf: [] },
+  {
+    id: 'g-2',
+    email: 'bob@example.com',
+    name: 'Bob Neri',
+    platforms: [],
+    orgAdmin: false,
+    adminOf: [],
+  },
+]
 const screens: { name: string; path: string; heading: string; preview?: object }[] = [
   { name: 'sign-in', path: '/sign-in', heading: 'Accedi alla console' },
   { name: 'sign-in retry', path: '/sign-in?error=retry', heading: 'Accedi alla console' },
@@ -44,6 +55,26 @@ for (const theme of ['light', 'dark'] as const) {
       expect(passes.map(p => p.id)).toContain('color-contrast')
     })
   }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`users and roles passes axe, refusal included, in ${theme}`, async ({ mount, page }) => {
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/users', route => route.fulfill({ json: { users, channels: ['C1'] } }))
+    await page.route('**/api/roles', route =>
+      route.fulfill({ status: 409, json: { error: 'last_org_admin' } }),
+    )
+    const app = await mount(<ConsoleApp path='/utenti' theme={theme} />)
+    const ada = app.getByRole('table', { name: 'Utenti' }).getByRole('row', { name: /Ada/ })
+    await ada.getByRole('combobox').focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(app.getByRole('alert')).toContainText('almeno un admin org')
+    await expect(page.locator('html')).toHaveClass(theme)
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
 }
 
 test('is set in the brand font', async ({ mount, page }) => {
