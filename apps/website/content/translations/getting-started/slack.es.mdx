@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 3f1a09e1826a
+sourceRevision: f7e38d17e6da
 ---
 
 ## Mención y después hilo
@@ -21,7 +21,9 @@ En esta simulación, el agradecimiento de Bea queda sin respuesta y FooTag corri
 
 ### Prueba un hilo de conversación
 
-[Configura un canal sin `repo`](/docs/operations/onboarding). Desde una cuenta autorizada, pregunta a FooTag cómo empezar un taller de equipo. Responde en el hilo sin sandbox. Después pregunta qué hay en el backlog. El bot pregunta qué repositorio usar. Un administrador puede configurar un repositorio autorizado. Repite la pregunta cuando esté disponible. Se aplican las reglas del gestor de incidencias del repositorio. En peticiones mixtas también responde a la parte general.
+[Configura un canal sin `repo`](/docs/operations/onboarding). Desde una cuenta autorizada, pregunta a FooTag cómo empezar un taller de equipo. Responde en el hilo sin sandbox. Después pregunta qué hay en el backlog. El bot pregunta qué repositorio usar. Pide a un administrador que configure un repositorio autorizado y aplique la configuración actualizada del servicio. Después, repite la pregunta. Se aplican las reglas del gestor de incidencias del repositorio. En peticiones mixtas también responde a la parte general.
+
+En un canal de solo chat, el bot procesa las respuestas normales de las personas autorizadas que ya se han dirigido a él en ese hilo.
 
 ![Reproducción sintética de un hilo de Slack con una respuesta sobre el taller y una pregunta sobre qué repositorio usar para el backlog](/images/chat-only/slack-thread.png)
 

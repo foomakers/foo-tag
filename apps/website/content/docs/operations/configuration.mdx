@@ -47,6 +47,7 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 | `SLACK_SIGNING_SECRET` | yes | Signing secret of the app. |
 | `SLACK_BOT_USER_ID` | yes | Bot member ID; a mention arrives as `<@ID>`. |
 | `SLACK_BOT_NAME` | yes | Display name used in messages. |
+| `SLACK_THREAD_FOLLOW_HOURS` | no | Passive follow window in repository-bound channels, measured from the latest authorized mention. Default: 24 hours. Set `off` to restore author-specific routing. |
 | `SLACK_USER_TOKEN` | operator only | User token of a channel admin, used by `agent allowlist` and `agent admin` to verify who you are. Keep it out of the service environment. |
 
 ## GitHub

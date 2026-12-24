@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 3f1a09e1826a
+sourceRevision: f7e38d17e6da
 ---
 
 ## Menzione, poi thread
@@ -21,7 +21,9 @@ In questa simulazione, il ringraziamento di Bea resta senza risposta e FooTag co
 
 ### Prova un thread solo chat
 
-[Configura un canale senza `repo`](/docs/operations/onboarding). Da un account autorizzato, chiedi a FooTag come iniziare un workshop di squadra. Risponde nel thread senza sandbox. Poi chiedi cosa c’è nel backlog. Il bot chiede quale repository usare. Un amministratore può configurare un repository autorizzato. Ripeti la domanda quando è disponibile. A quel punto si applicano le regole del tracker del repository. In una richiesta mista, il bot risponde anche alla parte generale.
+[Configura un canale senza `repo`](/docs/operations/onboarding). Da un account autorizzato, chiedi a FooTag come iniziare un workshop di squadra. Risponde nel thread senza sandbox. Poi chiedi cosa c’è nel backlog. Il bot chiede quale repository usare. Chiedi a un amministratore di configurare un repository autorizzato e di applicare la configurazione aggiornata del servizio. Poi ripeti la domanda. A quel punto si applicano le regole del tracker del repository. In una richiesta mista, il bot risponde anche alla parte generale.
+
+In un canale solo chat, il bot elabora le risposte ordinarie delle persone autorizzate che si sono già rivolte a lui in quel thread.
 
 ![Replay sintetico di un thread Slack con una risposta sul workshop e una domanda sul repository da usare per il backlog](/images/chat-only/slack-thread.png)
 

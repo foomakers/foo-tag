@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 3f1a09e1826a
+sourceRevision: f7e38d17e6da
 ---
 
 ## D’abord la mention, puis le fil
@@ -21,7 +21,9 @@ Dans cette simulation, les remerciements de Bea restent sans réponse et FooTag 
 
 ### Essayer un fil de discussion
 
-[Configurez un canal sans `repo`](/docs/operations/onboarding). Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Un administrateur peut configurer un dépôt autorisé. Répétez la question après la configuration. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
+[Configurez un canal sans `repo`](/docs/operations/onboarding). Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Demandez à un administrateur de configurer un dépôt autorisé et d’appliquer la configuration mise à jour du service. Répétez ensuite la question. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
+
+Dans un canal de discussion sans dépôt, le bot traite les réponses ordinaires des personnes autorisées qui se sont déjà adressées à lui dans ce fil.
 
 ![Relecture synthétique d’un fil Slack montrant une réponse sur un atelier et une question sur le dépôt du backlog](/images/chat-only/slack-thread.png)
 

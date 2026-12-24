@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: f5108944b618
+sourceRevision: cf4edd00b2ed
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -48,6 +48,7 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 | `SLACK_SIGNING_SECRET` | ja | Signing Secret der App. |
 | `SLACK_BOT_USER_ID` | ja | Member-ID des Bots; eine Erwähnung kommt als `<@ID>` an. |
 | `SLACK_BOT_NAME` | ja | Anzeigename, der in Nachrichten verwendet wird. |
+| `SLACK_THREAD_FOLLOW_HOURS` | nein | Zeitfenster für passives Folgen in Kanälen mit Repository, gerechnet ab der letzten berechtigten Erwähnung. Standard: 24 Stunden. `off` stellt die Weiterleitung nach Autor wieder her. |
 | `SLACK_USER_TOKEN` | nur Operator | User-Token eines Kanal-Admins, das `agent allowlist` und `agent admin` nutzen, um zu prüfen, wer du bist. Halte es aus der Umgebung des Dienstes heraus. |
 
 ## GitHub

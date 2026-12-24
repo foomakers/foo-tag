@@ -693,7 +693,12 @@ function sentAtMillis(ts: string): number {
 
 async function renewFollow(deps: FollowRoutingDeps, thread: ThreadKey, ts: string) {
   const sentAtMs = sentAtMillis(ts)
-  if (deps.followHours === 'off' || !Number.isFinite(sentAtMs)) return
+  if (
+    deps.followHours === 'off' ||
+    !isBoundChannel(deps.config, thread.channelId) ||
+    !Number.isFinite(sentAtMs)
+  )
+    return
   try {
     await deps.inputs.recordMention(thread, sentAtMs)
   } catch {
@@ -709,10 +714,11 @@ async function routePlainReply(
   const { runs } = deps
   const { teamId, channelId, threadTs } = thread
   if (threadTs === event.ts || !event.text.trim()) return ignore
-  if (runs?.activeJobId(channelId, threadTs, teamId) !== undefined) return normal
+  const bound = isBoundChannel(deps.config, channelId)
+  if (bound && runs?.activeJobId(channelId, threadTs, teamId) !== undefined) return normal
 
   try {
-    return await routeStoredReply(deps, event, thread)
+    return await routeStoredReply(deps, event, thread, bound ? deps.followHours : 'off')
   } catch {
     deps.logger.warn({ event: 'thread.follow.unavailable' }, 'thread follow window unavailable')
     return ignore
@@ -723,8 +729,9 @@ async function routeStoredReply(
   deps: FollowRoutingDeps,
   event: ChannelMessage,
   thread: ThreadKey,
+  hours: FollowRoutingDeps['followHours'],
 ): Promise<MessageRoute> {
-  const { followHours: hours, inputs } = deps
+  const { inputs } = deps
   const passiveText = isPassiveText(event.text)
   // Keep legacy author eligibility when falling back to the job store.
   const legacy = hours === 'off' || !passiveText || activeSandboxJob(deps, event, thread.threadTs)
@@ -750,7 +757,7 @@ export async function routeFollowingMessage(
   const { config } = deps
   const { teamId, channelId, userId, ts, text, addressed, retryRefusal } = event
   if (
-    !isBoundChannel(config, channelId) ||
+    !isKnownChannel(config, channelId) ||
     !userId ||
     userId === config.channel.botUserId ||
     isNote(text.trim())
