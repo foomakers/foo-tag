@@ -80,14 +80,13 @@ function inputTests(factory: StorageFactory): void {
   it('leaseConversation: each pending input is won by exactly one caller, oldest first', async () => {
     const { inputs } = await fresh(factory)
     for (const n of [3, 1, 2]) await inputs.register(input(n))
-    const won = await many(3, () => inputs.leaseConversation(conv))
-    expect(
-      won
-        .flat()
-        .map(i => i.eventId)
-        .sort(),
-    ).toEqual(['E1', 'E2', 'E3'])
-    expect(won.find(w => w.length)?.map(i => i.eventId)).toEqual(['E1', 'E2', 'E3'])
+    const won = (await many(3, () => inputs.leaseConversation(conv))).map(claims =>
+      claims.map(i => i.eventId),
+    )
+    expect(won.flat().sort()).toEqual(['E1', 'E2', 'E3'])
+    for (const ids of won) expect(ids).toEqual([...ids].sort())
+    expect(await inputs.recoverLeased()).toBe(3)
+    expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E1', 'E2', 'E3'])
   })
 
   it('edit is a conditional write: an acted-on input keeps its text', async () => {
