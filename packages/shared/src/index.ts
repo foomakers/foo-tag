@@ -16,6 +16,7 @@ export {
   PRESET_WRITE_TOOLS,
   writeToolsOf,
   type ConnectorDefinition,
+  type CatalogWriteTool,
   type ConnectorWriteTool,
 } from './connector-config.js'
 export { UNAVAILABLE, type Readable } from './read.js'

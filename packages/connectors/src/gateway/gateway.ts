@@ -1,6 +1,7 @@
 import {
   operationList,
   writeToolsOf,
+  type CatalogWriteTool,
   type ConnectorAuditLog,
   type ConnectorCallRecord,
   type ConnectorDefinition,
@@ -111,6 +112,12 @@ function failure({ kind, status }: McpError): string {
   return status ? `the server failed (HTTP ${status})` : 'the server failed'
 }
 
+/** The first argument of the call that the catalog refuses, unless it is off. */
+function refusedArg(tool: CatalogWriteTool | undefined, input: unknown): string | undefined {
+  const args = (input ?? {}) as Record<string, unknown>
+  return tool?.refusedArgs?.find(a => (args[a] ?? false) !== false)
+}
+
 export class ConnectorGateway {
   private readonly client: McpClient
   private readonly now: () => Date
@@ -169,6 +176,8 @@ export class ConnectorGateway {
     if (!key) return fail('rejected-no-key', `connector ${connector} has no key configured`)
     const server = { ...target(def).server, key }
     const writeTool = writeToolsOf(def).find(w => w.name === tool)
+    const banned = refusedArg(writeTool, input)
+    if (banned) return fail('rejected-grant', `${banned} is not allowed for ${name}`)
     if (writeTool) {
       const call = { ...audited, connector, tool, key, server, input }
       const report = await this.write(turnId, writeTool.idempotent === true, call)

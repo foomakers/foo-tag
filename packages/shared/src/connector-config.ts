@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PRESET_WRITE_TOOLS } from './connector-writes.js'
+import { PRESET_WRITE_TOOLS, type CatalogWriteTool } from './connector-writes.js'
 
 /** Catalog presets a definition can name instead of a URL (their endpoints live in the gateway). */
 export const CONNECTOR_PRESETS = ['linear', 'github', 'notion', 'posthog', 'stripe'] as const
@@ -26,7 +26,7 @@ const writeToolSchema = z.strictObject({
 })
 export type ConnectorWriteTool = z.infer<typeof writeToolSchema>
 
-export { PRESET_WRITE_TOOLS }
+export { PRESET_WRITE_TOOLS, type CatalogWriteTool }
 
 const writeProblems = (w: ConnectorWriteTool, reads: readonly string[]): string[] => [
   ...(reads.includes(w.name) ? [`tool "${w.name}" is listed as both read and write`] : []),
@@ -77,7 +77,7 @@ export type ConnectorDefinition = z.infer<typeof connectorDefinitionSchema>
 /** The write tools a definition offers: its preset's catalog, or its own list. */
 export const writeToolsOf = (
   d: Pick<ConnectorDefinition, 'preset' | 'writeTools'>,
-): readonly ConnectorWriteTool[] => (d.preset ? PRESET_WRITE_TOOLS[d.preset] : (d.writeTools ?? []))
+): readonly CatalogWriteTool[] => (d.preset ? PRESET_WRITE_TOOLS[d.preset] : (d.writeTools ?? []))
 
 /** Tools a channel may call: the read list narrowed by the allow list, plus the writes the admin enabled. */
 export const operationList = (

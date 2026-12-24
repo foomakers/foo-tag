@@ -191,6 +191,8 @@ An enabled write runs **without confirmation** for every allowed member of every
 | `posthog` | `annotation-create`, `annotations-partial-update`, `dashboard-create`, `dashboard-update`, `insight-create`, `insight-update` |
 | `stripe` | none: its only write tool also deletes |
 
+`notion-update-page` refuses `allow_deleting_content`, which would delete child pages and databases.
+
 A server of your own declares them in `writeTools`: `{"name":"create_account","lookup":{"tool":"get_account","args":{"id":"{ref}"}}}`. Add `"idempotent":true` only if the server documents that repeating the call has no further effect. To disable a write, remove it from `enabledWrites` and restart.
 
 ## Channel access
