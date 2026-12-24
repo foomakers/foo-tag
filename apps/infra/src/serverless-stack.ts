@@ -308,6 +308,7 @@ export class ServerlessStack extends Stack {
     const url = ingress.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE })
     new CfnOutput(this, 'IngressUrl', { value: url.url })
 
-    createConsole(this, { environment, table, parameter, keys, queue })
+    const consoleEnv = { ...environment, INGRESS_URL: url.url }
+    createConsole(this, { environment: consoleEnv, table, parameter, keys, queue })
   }
 }

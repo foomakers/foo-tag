@@ -286,6 +286,11 @@ describe('web console (ADR-015)', () => {
     expect(flat(runner?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
   })
 
+  it('tells the console the ingress address for the Slack manifest (#174)', () => {
+    const [, api] = handlers(template).find(([id]) => /^ConsoleApi/.test(id)) ?? []
+    expect(flat(api?.Properties.Environment.Variables.INGRESS_URL)).toMatch(/Ingress.*FunctionUrl/)
+  })
+
   it('gives the console API time for one key check (#157)', () => {
     const [, api] = handlers(template).find(([id]) => /^ConsoleApi/.test(id)) ?? []
     expect(api?.Properties.Timeout).toBe(25)
