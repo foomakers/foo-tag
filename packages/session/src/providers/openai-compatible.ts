@@ -56,7 +56,7 @@ export class OpenAiCompatibleClient implements ModelClient {
       store: false,
     }
     const text = await budgetedRequest(
-      { budget: this.budget, run: this.run, model: id },
+      { budget: this.budget, run: this.run, model: id, provider: this.#id },
       {
         maxOutputTokens: cap,
         signal,

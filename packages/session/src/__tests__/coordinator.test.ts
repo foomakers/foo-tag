@@ -171,6 +171,7 @@ describe('decidePassiveReply', () => {
       ...scope,
       runId: 'direct-event',
       model,
+      provider: 'anthropic',
       inputTokens: 13,
       outputTokens: 2,
     })

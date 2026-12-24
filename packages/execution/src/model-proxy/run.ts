@@ -18,6 +18,7 @@ interface ModelProxyOptions {
   budget: BudgetContract
   socketRoot: string
   model: string
+  provider: string | undefined
   apiKey: string
   ttlMs: number
   transport?: typeof fetch
@@ -28,6 +29,7 @@ export function createModelProxy({
   budget,
   socketRoot,
   model,
+  provider,
   apiKey,
   ttlMs,
   transport,
@@ -45,6 +47,7 @@ export function createModelProxy({
           context,
           cap,
           model,
+          provider,
           budget,
           countTokens: forward.countTokens,
           inputBound: forward.inputBound,

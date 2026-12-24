@@ -237,12 +237,12 @@ export class RealAnthropicClient implements ModelClient {
     const { input_tokens } = await this.client.messages.countTokens(payload, options).catch(redact)
     signal?.throwIfAborted()
     return budgetedRequest(
-      { budget: this.budget, run: this.run, model: this.model },
+      { budget: this.budget, run: this.run, model: this.model, provider: 'anthropic' },
       {
         maxOutputTokens: cap,
         signal,
         promptTokens: async () =>
-          (await this.budget.requiresInputBound(this.model))
+          (await this.budget.requiresInputBound(this.model, 'anthropic'))
             ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
             : input_tokens,
         send: async () => {

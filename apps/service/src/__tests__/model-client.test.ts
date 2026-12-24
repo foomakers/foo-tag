@@ -56,7 +56,7 @@ describe('modelClientFor anthropic', () => {
       output_config: { effort: 'high' },
     })
     expect(budget.check).toHaveBeenCalledWith(
-      expect.objectContaining({ ...run, model: 'claude-a' }),
+      expect.objectContaining({ ...run, model: 'claude-a', provider: 'anthropic' }),
     )
     expect(client.memoryReply).toBeTypeOf('function')
   })
@@ -84,7 +84,7 @@ describe.each(['openai', 'openrouter'] as const)('modelClientFor %s', provider =
       max_output_tokens: 2048,
     })
     expect(budget.check).toHaveBeenCalledWith(
-      expect.objectContaining({ ...run, model: 'm-1', promptTokens: 1000 }),
+      expect.objectContaining({ ...run, model: 'm-1', provider, promptTokens: 1000 }),
     )
     expect(client.memoryReply).toBeUndefined()
   })

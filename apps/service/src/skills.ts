@@ -46,7 +46,7 @@ const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
 function dockerFactory(
   config: AppConfig,
-  ports: StoragePorts,
+  { ports, logger }: { ports: StoragePorts; logger: Logger },
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: {
     resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
@@ -59,9 +59,10 @@ function dockerFactory(
     image: docker.image,
     modelProxy: createModelProxy({
       audit: ports.execution.modelAudit,
-      budget: createBudget({ store: ports.session }),
+      budget: createBudget({ store: ports.session, logger }),
       socketRoot: tmpdir(),
       model: config.anthropic.model,
+      provider: 'anthropic',
       apiKey: config.anthropic.apiKey,
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
@@ -80,7 +81,7 @@ function dockerFactory(
 
 async function repositoryRuntime(
   config: AppConfig,
-  ports: StoragePorts,
+  deps: { ports: StoragePorts; logger: Logger },
   { channelId, repo: boundRepoName }: { channelId: string; repo: string },
   tokens: InstallationTokenProvider,
 ): Promise<SkillRuntime> {
@@ -101,7 +102,7 @@ async function repositoryRuntime(
         resolveMount,
       }),
     ...(docker && {
-      'docker-pi': dockerFactory(config, ports, docker, { resolveMount, workspace }),
+      'docker-pi': dockerFactory(config, deps, docker, { resolveMount, workspace }),
     }),
   })
   return { skills, executor: new SandboxSkillExecutor(providers.resolve(channelId)) }
@@ -145,7 +146,7 @@ export const UNBOUND: SkillRuntime = {
 
 async function bindingRuntimes(
   config: AppConfig,
-  ports: StoragePorts,
+  deps: { ports: StoragePorts; logger: Logger },
   runtime: SkillRuntime | ((channelId: string) => SkillRuntime) | undefined,
   tokens: InstallationTokenProvider,
 ): Promise<Map<string, SkillRuntime>> {
@@ -156,7 +157,7 @@ async function bindingRuntimes(
       channelId,
       typeof runtime === 'function'
         ? runtime(channelId)
-        : (runtime ?? (await repositoryRuntime(config, ports, { channelId, repo }, tokens))),
+        : (runtime ?? (await repositoryRuntime(config, deps, { channelId, repo }, tokens))),
     )
   }
   return runtimes
@@ -218,7 +219,7 @@ export async function startCommands(
   }
   const runtimes = await bindingRuntimes(
     config,
-    ports,
+    deps,
     runtime,
     deps.githubTokens ?? githubTokensFor(config),
   )
