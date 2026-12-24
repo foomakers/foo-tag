@@ -116,6 +116,23 @@ describe('ConnectorGateway calls', () => {
     expect(await state.isBlocked('mcp:linear')).toBe(false)
   })
 
+  it('a Connector the thread deselected offers no tool and refuses a call', async () => {
+    const { gateway, server, audit } = await setup()
+    expect(await gateway.toolsFor('C1', [])).toEqual([])
+    expect((await gateway.toolsFor('C1', ['linear', 'other'])).map(t => t.name)).toEqual([
+      'linear__get',
+      'linear__list',
+    ])
+    const calls = server.calls.length
+    const deselected = { ...caller, connectors: ['other'] }
+    expect((await gateway.call(deselected, 'linear__get', {})).ok).toBe(false)
+    expect(server.calls).toHaveLength(calls)
+    expect((await gateway.call({ ...caller, connectors: ['linear'] }, 'linear__get', {})).ok).toBe(
+      true,
+    )
+    expect(await audit.list()).toEqual([record('rejected-grant'), record('ok')])
+  })
+
   it('HTTP 401 revokes the Connector, not the tracker connector of the same name', async () => {
     const { gateway, server, audit, state } = await setup({
       override: { 'tools/call': () => new Response(null, { status: 401 }) },

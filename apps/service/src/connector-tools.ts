@@ -63,7 +63,7 @@ export function connectorToolsFor(
     toolsFor: async caller => {
       const turn = collectUncertain(mark)
       return {
-        tools: await gateway.toolsFor(caller.channelId),
+        tools: await gateway.toolsFor(caller.channelId, caller.connectors),
         run: async (name, input) => turn.note(await gateway.call(caller, name, input)),
         uncertain: turn.list,
       }

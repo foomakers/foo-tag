@@ -37,6 +37,15 @@ describe('Connectors in the composed service', () => {
     expect(await s.audit.list()).toEqual([])
   })
 
+  it('offers a thread only the Connectors it selected (#159 AC3)', async () => {
+    const s = await setup()
+    await s.tune({ connectors: [] })
+    expect(await s.ask()).toContain('No tools.')
+    expect(s.modelRequests.every(r => r.tools === undefined)).toBe(true)
+    await s.tune({ connectors: undefined } as never)
+    expect(await s.ask('C_CHAT', 'When does Acme renew?', 'Ev2')).toContain('Acme renews in May')
+  })
+
   it('starts unchanged when no Connector is configured', async () => {
     const s = await setup({ enabled: null })
     expect(await s.ask()).toContain('No tools.')

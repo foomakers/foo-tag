@@ -38,6 +38,7 @@ import {
   parseAccountCommand,
   isTuneCommand,
   issueTuneLink,
+  selectConnectors,
   presentTuneIssued,
   presentLinkDisabled,
   presentLinkIssued,
@@ -149,6 +150,8 @@ export interface ConnectorTools {
     userId: string
     /** Ledger run id of the turn: stable across redeliveries of the same event. */
     turnId: string
+    /** The thread's own selection; absent ⇒ every Connector enabled for the channel. */
+    connectors?: readonly string[] | undefined
   }): Promise<AnswerTools & { uncertain(): readonly UncertainOperationView[] }>
 }
 
@@ -458,6 +461,8 @@ interface Conversation {
   eventTs: string
   /** Connectors enabled for the channel; unset for passive context. */
   connectors?: readonly string[]
+  /** The thread's own Connector selection, read once per answer. */
+  selected?: readonly string[] | undefined
 }
 
 /** message ts order (seconds, then microseconds) — lexical compare breaks on differing digit counts. */
@@ -609,7 +614,13 @@ async function answerText(
   const { teamId, channelId, threadTs, eventId, authorId: userId } = conv
   const turnId = JSON.stringify([teamId, channelId, eventId])
   const tools = conv.connectors?.length
-    ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId, turnId })
+    ? await deps.connectorTools?.toolsFor({
+        channelId,
+        threadTs,
+        userId,
+        turnId,
+        connectors: conv.selected,
+      })
     : undefined
   const result = await generateWithNotice(deps, conv, request, tools)
   const notice = noticeOf(tools)
@@ -1575,17 +1586,18 @@ async function coordinateMention(
   const coordinate = async () => {
     const answerDeps = await withAnswerModel(deps, prompt)
     if (typeof answerDeps === 'string') return answerDeps
-    const connectors = await enabledConnectors(answerDeps, event.channelId)
-    const writes = await enabledWrites(answerDeps, event.channelId, connectors)
+    const { teamId, channelId } = event
+    const thread = { teamId, channelId, threadTs }
+    const offered = await threadConnectors(answerDeps, thread)
+    const { connectors } = offered
+    const writes = await enabledWrites(answerDeps, channelId, offered)
     const conv = {
-      teamId: event.teamId,
-      channelId: event.channelId,
-      threadTs,
+      ...thread,
       eventId: event.eventId,
       proposeMemory,
       authorId: event.userId,
       eventTs: event.ts,
-      connectors,
+      ...offered,
     }
     const history =
       chatOnly && prompt.trim() && !isDeterministicCommand(prompt)
@@ -1607,20 +1619,28 @@ async function coordinateMention(
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }
 
-/** None when the answer model's client cannot call tools, so triage does not count on them. */
-async function enabledConnectors(
-  { anthropic, connectorTools }: MentionPipelineDeps,
-  channelId: string,
-): Promise<readonly string[]> {
-  return connectorTools && anthropic.toolReply ? connectorTools.enabledFor(channelId) : []
+/**
+ * The enabled Connectors the thread keeps, and its own selection if any. None when the answer
+ * model's client cannot call tools, so triage does not count on them.
+ */
+async function threadConnectors(
+  { anthropic, connectorTools, modelSettings }: MentionPipelineDeps,
+  thread: ThreadKey,
+): Promise<{ connectors: readonly string[]; selected?: readonly string[] | undefined }> {
+  if (!connectorTools || !anthropic.toolReply) return { connectors: [] }
+  const enabled = await connectorTools.enabledFor(thread.channelId)
+  const selected = (await modelSettings?.threads.getThreadSettings(thread))?.connectors
+  return { connectors: selectConnectors(enabled, selected), selected }
 }
 
 async function enabledWrites(
   { connectorTools }: MentionPipelineDeps,
   channelId: string,
-  connectors: readonly string[],
+  { connectors, selected }: Awaited<ReturnType<typeof threadConnectors>>,
 ): Promise<readonly string[]> {
-  return connectors.length && connectorTools ? connectorTools.writesFor(channelId) : []
+  if (!connectors.length || !connectorTools) return []
+  const writes = await connectorTools.writesFor(channelId)
+  return selected ? writes.filter(w => selected.some(id => w.startsWith(`${id}.`))) : writes
 }
 
 async function postAnswer(

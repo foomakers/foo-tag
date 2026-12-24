@@ -37,6 +37,8 @@ export interface GatewayCaller {
   userId: string
   /** Ledger run id of the turn; never reaches the audit record. */
   turnId: string
+  /** The thread's own selection; absent ⇒ every Connector enabled for the channel. */
+  connectors?: readonly string[] | undefined
 }
 
 export interface GatewayResult {
@@ -139,9 +141,9 @@ export class ConnectorGateway {
     )
   }
 
-  async toolsFor(channelId: string): Promise<GatewayTool[]> {
+  async toolsFor(channelId: string, selected?: readonly string[]): Promise<GatewayTool[]> {
     const tools: GatewayTool[] = []
-    for (const def of await this.definitions(channelId)) {
+    for (const def of await this.definitions(channelId, selected)) {
       const ops = operations(def)
       const upstream = await this.upstreamTools(def)
       for (const op of ops) {
@@ -154,8 +156,8 @@ export class ConnectorGateway {
 
   async call(caller: GatewayCaller, name: string, input: unknown): Promise<GatewayResult> {
     const { connector, tool } = parseName(name)
-    const def = await this.granted(caller.channelId, connector, tool)
-    const { turnId, ...audited } = caller
+    const { turnId, connectors, ...audited } = caller
+    const def = await this.granted(caller.channelId, connector, tool, connectors)
     const record = async (outcome: Outcome, sent = false) => {
       const entry = { ...audited, connector, tool, outcome, at: this.now().toISOString() }
       if (!sent) return this.options.audit.append(entry)
@@ -259,16 +261,24 @@ export class ConnectorGateway {
     }
   }
 
-  private async definitions(channelId: string): Promise<ConnectorDefinition[]> {
+  /** Enabled Connectors, narrowed by the thread's selection, never widened. */
+  private async definitions(
+    channelId: string,
+    selected?: readonly string[],
+  ): Promise<ConnectorDefinition[]> {
     const binding = await this.options.config.getBinding(channelId)
-    const found = await Promise.all(
-      (binding?.connectors ?? []).map(id => this.options.config.getConnector(id)),
-    )
+    const ids = (binding?.connectors ?? []).filter(id => !selected || selected.includes(id))
+    const found = await Promise.all(ids.map(id => this.options.config.getConnector(id)))
     return found.filter((d): d is ConnectorDefinition => d !== undefined)
   }
 
-  private async granted(channelId: string, connector: string, tool: string) {
-    const def = (await this.definitions(channelId)).find(d => d.id === connector)
+  private async granted(
+    channelId: string,
+    connector: string,
+    tool: string,
+    selected?: readonly string[],
+  ) {
+    const def = (await this.definitions(channelId, selected)).find(d => d.id === connector)
     return def && operations(def).includes(tool) ? def : undefined
   }
 
