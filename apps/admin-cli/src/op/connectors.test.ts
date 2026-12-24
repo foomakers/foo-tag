@@ -35,7 +35,7 @@ async function setup(tool: string, state: OperationStatus, mcp: FakeMcpOptions =
   const { id } = await store.planCall(plan)
   await store.transitionOperation(id, { from: 'planned', to: 'in_flight' })
   await store.transitionOperation(id, { from: 'in_flight', to: state })
-  const server = new FakeMcpServer({ onCall: () => textResult('account acme-1'), ...mcp })
+  const server = new FakeMcpServer({ onCall: () => textResult('{"id":"acme-1"}'), ...mcp })
   const connector = operationConnectors(env, server.fetch)(type)
   const row = () => store.getOperation(id)
   const actions = async () => (await listAudit(store, id)).map(a => a.action)

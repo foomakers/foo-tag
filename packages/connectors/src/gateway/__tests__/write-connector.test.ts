@@ -52,10 +52,11 @@ describe('gatewayWriteConnectors', () => {
 })
 
 describe('verifyRef', () => {
-  const verify = (options: FakeMcpOptions, type = 'linear.create', key = KEY) => {
-    const { server, connectorFor } = setup(options, {}, key)
-    return { server, result: connectorFor(type)!.verifyRef(type, 'A-7') }
+  const verify = (options: FakeMcpOptions, type = 'linear.create', ref = 'A-7') => {
+    const { server, connectorFor } = setup(options)
+    return { server, result: connectorFor(type)!.verifyRef(type, ref) }
   }
+  const page = '195de922-1179-449f-ab80-75a27c979105'
 
   it('reads the reference through the declared lookup tool', async () => {
     const { server, result } = verify({ onCall: () => textResult('{"id":"A-7"}') })
@@ -64,6 +65,25 @@ describe('verifyRef', () => {
       method: 'tools/call',
       params: { name: 'get', arguments: { items: [{ type: 'Item', id: 'A-7' }] } },
     })
+  })
+
+  it.each([
+    ['a nested identifier', '{"entities":[{"id":"u-1","identifier":"A-7"}]}', 'A-7'],
+    ['a numeric id', '{"id":7}', '7'],
+    ['an id line', '<dashboard>\nid: 7\nname: Growth\n</dashboard>', '7'],
+    ['a page URL', `{"url":"https://www.notion.so/Plan-${page.replaceAll('-', '')}"}`, page],
+  ])('confirms %s', async (_, text, ref) => {
+    expect(await verify({ onCall: () => textResult(text) }, 'linear.create', ref).result).toBe(true)
+  })
+
+  it.each([
+    'Issue A-7 not found',
+    'Not found, id: A-7',
+    '{"message":"Issue A-7 not found"}',
+    '{"error":"not found","id":"A-7"}',
+    '{"entities":[{"id":"A-70","title":"A-7"}]}',
+  ])('does not confirm on %s', async text => {
+    expect(await verify({ onCall: () => textResult(text) }).result).toBe(false)
   })
 
   it.each<[string, FakeMcpOptions]>([
