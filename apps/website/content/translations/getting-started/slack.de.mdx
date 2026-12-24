@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: a03c63796a46
+sourceRevision: 4744070bb338
 ---
 
 ## Erst erwähnen, dann Thread
@@ -15,7 +15,7 @@ In einem Kanal mit Repository startet oder verlängert eine berechtigte Erwähnu
 
 Befehle und Eingaben für aktive Jobs werden wie gewohnt verarbeitet. Passive Prüfungen nutzen das gemeinsame Budget des Threads, auch wenn der Modellaufruf zu keiner Antwort führt. Sie verwenden weder Tools noch eine Sandbox.
 
-Wenn eine GitHub App konfiguriert ist, kann eine berechtigte Erwähnung das Zeitfenster auch dann öffnen, wenn die App keinen Zugriff auf das Repository hat. Der Bot erklärt den fehlenden Zugriff im Thread und startet keinen Job. Passive Antworten verwenden geeignete Nachrichten aus dem Thread und lassen die abgelehnte Anfrage aus.
+Wenn eine GitHub App konfiguriert ist, kann eine berechtigte Erwähnung das Zeitfenster auch dann öffnen, wenn die App keinen Zugriff auf das Repository hat. Der Bot erklärt den fehlenden Zugriff im Thread und startet keinen Job. Ist GitHub nicht erreichbar, sagt er das und bittet das Mitglied, die Anfrage erneut zu senden; nichts wird eingereiht oder fortgesetzt. Passive Antworten verwenden geeignete Nachrichten aus dem Thread und lassen die abgelehnte Anfrage aus.
 
 In diesem nachgestellten Verlauf bleibt Beas Dank unbeantwortet und FooTag korrigiert einmal den HTTPS-Port. Die Erwähnung um 10:05 Uhr hält das Zeitfenster bis 10:05 Uhr am nächsten Tag offen.
 

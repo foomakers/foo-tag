@@ -9,7 +9,7 @@ import {
   type InstallationTokenUse,
   type RepoRef,
 } from '@learnn/connectors'
-import { presentConnectorNotice, presentGitHubAppMissing } from '@learnn/collaboration'
+import { presentGitHubAppMissing, presentGitHubUnreachable } from '@learnn/collaboration'
 import type { AppConfig } from '@learnn/shared'
 
 export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
@@ -38,11 +38,7 @@ export async function githubAccessNotice(
   ) {
     return presentGitHubAppMissing(grant.cause, grant.installUrl)
   }
-  return presentConnectorNotice({
-    connector: 'github',
-    event: 'unavailable',
-    reason: 'transient-timeout',
-  })
+  return presentGitHubUnreachable()
 }
 
 function legacyIssueWriteToken(config: AppConfig) {

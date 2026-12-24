@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: a03c63796a46
+sourceRevision: 4744070bb338
 ---
 
 ## D’abord la mention, puis le fil
@@ -15,7 +15,7 @@ Dans un canal lié à un dépôt, une mention autorisée dans le message initial
 
 Les commandes et les messages destinés à un job actif suivent leur traitement habituel. Les évaluations passives utilisent le budget partagé du fil, même lorsque l’appel au modèle débouche sur le silence. Elles n’utilisent ni outils ni sandbox.
 
-Si une GitHub App est configurée, une mention autorisée peut lancer le suivi même si l’application n’a pas accès au dépôt. Le bot explique le défaut d’accès dans le fil et ne lance aucun job. Les réponses passives utilisent les messages admissibles du fil et excluent la demande refusée.
+Si une GitHub App est configurée, une mention autorisée peut lancer le suivi même si l’application n’a pas accès au dépôt. Le bot explique le défaut d’accès dans le fil et ne lance aucun job. Si GitHub est injoignable, il l’indique et demande au membre de renvoyer la demande ; rien n’est mis en file ni repris. Les réponses passives utilisent les messages admissibles du fil et excluent la demande refusée.
 
 Dans cette simulation, les remerciements de Bea restent sans réponse et FooTag corrige une seule fois le port HTTPS. La mention de 10 h 05 maintient le suivi jusqu’à 10 h 05 le lendemain.
 

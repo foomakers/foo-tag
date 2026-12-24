@@ -23,6 +23,11 @@ posting leave the same durable state.
 - Owner decision 2026-12-23: an operator's declaration is sufficient evidence to close an uncertain
   refusal. Closing is audited (who, when, declaration) and never resends the message.
 
+- Owner decision 2026-12-23 (R179-13): when GitHub is unreachable, the reply asks the member to
+  resend the request. Nothing is queued and no resume is promised; zero jobs start.
+- Owner decision 2026-12-23: `close refusal: <declaration>` as a chat command by a channel admin is
+  confirmed.
+
 ## Implementation status
 
 The FIFO fix preserves the confirmed-unsent retry when a later queue operation fails. A

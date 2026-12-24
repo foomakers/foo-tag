@@ -90,6 +90,11 @@ reported failure and re-run.
 
 Both commands exit 0 when their checks pass and show `channel -> (no repository)` for a chat-only entry. A failure names the failing surface and returns a non-zero exit code.
 
+### GitHub unreachable
+
+When the App grant cannot be checked because GitHub is unreachable, the bot replies that the request
+was not started or queued and asks the member to resend it. Nothing is resumed automatically.
+
 ### Interrupted GitHub App refusal delivery
 
 The [owner's delivery policy](../.pair/adoption/decision-log/2026-12-23-github-app-refusal-delivery.md)

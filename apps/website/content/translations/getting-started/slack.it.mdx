@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: a03c63796a46
+sourceRevision: 4744070bb338
 ---
 
 ## Menzione, poi thread
@@ -15,7 +15,7 @@ In un canale collegato a un repository, una menzione autorizzata nel messaggio i
 
 I comandi e i messaggi destinati a un job attivo seguono il flusso abituale. Le verifiche passive usano il budget condiviso del thread, anche quando il modello decide di restare in silenzio. Non usano strumenti o sandbox.
 
-Se è configurata una GitHub App, una menzione autorizzata può avviare il monitoraggio anche se l’app non può accedere al repository. Il bot spiega nel thread perché manca l’accesso e non avvia alcun job. Le risposte passive usano i messaggi idonei del thread ed escludono la richiesta rifiutata.
+Se è configurata una GitHub App, una menzione autorizzata può avviare il monitoraggio anche se l’app non può accedere al repository. Il bot spiega nel thread perché manca l’accesso e non avvia alcun job. Se GitHub non è raggiungibile, lo dice e chiede al membro di inviare di nuovo la richiesta; nulla viene messo in coda né ripreso. Le risposte passive usano i messaggi idonei del thread ed escludono la richiesta rifiutata.
 
 In questa simulazione, il ringraziamento di Bea resta senza risposta e FooTag corregge una sola volta la porta HTTPS. La menzione delle 10:05 mantiene attivo il monitoraggio fino alle 10:05 del giorno dopo.
 

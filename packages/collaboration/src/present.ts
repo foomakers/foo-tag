@@ -162,6 +162,11 @@ export function presentGitHubAppMissing(cause: keyof typeof APP_MISSING_TEXT, in
   return `${APP_MISSING_TEXT[cause]} Manage the installation at ${installUrl}`
 }
 
+/** GitHub could not be reached: nothing was started, so the member must resend. */
+export function presentGitHubUnreachable() {
+  return 'GitHub is unreachable right now. Your request was not started. Please resend it in a moment.'
+}
+
 /** In-thread presentation of the conversation state (deterministic, no model). */
 export function presentStatus(view: StatusView): string {
   const b = view.budget

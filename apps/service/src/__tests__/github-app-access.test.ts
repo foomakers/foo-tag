@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  presentConnectorNotice,
+  presentGitHubUnreachable,
   presentResumeConfirmed,
   presentStopConfirmed,
   presentUnauthorized,
@@ -200,7 +200,7 @@ it.each([
   },
 )
 
-it('reuses the #41 unavailable reply without starting a job', async () => {
+it('R179-13 asks the member to resend when GitHub is unreachable, without starting a job', async () => {
   const tokens = new FakeInstallationTokenProvider({
     ok: false,
     reason: 'unavailable',
@@ -215,13 +215,12 @@ it('reuses the #41 unavailable reply without starting a job', async () => {
     {
       channelId: channels.slack.channelId,
       threadTs,
-      text: presentConnectorNotice({
-        connector: 'github',
-        event: 'unavailable',
-        reason: 'transient-timeout',
-      }),
+      text: presentGitHubUnreachable(),
     },
   ])
+  const text = run.publishers.slack.replies[0]?.text ?? ''
+  expect(text).toMatch(/resend/i)
+  expect(text).not.toMatch(/queued|resume/i)
 })
 
 it('rechecks installation after a successful read grant was cached', async () => {

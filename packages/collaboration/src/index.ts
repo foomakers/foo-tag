@@ -90,6 +90,7 @@ export {
   presentBudgetBlock,
   presentConnectorNotice,
   presentGitHubAppMissing,
+  presentGitHubUnreachable,
   type ConnectorStatusView,
   type StatusView,
   type BudgetView,
