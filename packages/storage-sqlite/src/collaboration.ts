@@ -27,6 +27,7 @@ import {
   type InputCandidate,
   type InputKey,
   type InputStore,
+  type InputTrace,
   type LegacyThreadQueue,
   type MessageKey,
   type MessageOrigin,
@@ -50,7 +51,7 @@ import {
   isAllowedAnswerer,
 } from '@learnn/shared'
 import type { Db } from './open.js'
-import { readIfPresent, tableColumns } from './read.js'
+import { isoUtc, readIfPresent, tableColumns } from './read.js'
 
 export const QUEUED_PARTICIPANTS_SCHEMA = `CREATE TABLE IF NOT EXISTS queued_participants (
   team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL, author_id TEXT NOT NULL,
@@ -1241,10 +1242,35 @@ function readUncertainNotices(db: Db): Readable<UncertainRepositoryNotice[]> {
   )
 }
 
+/** Inputs that addressed the bot, without their text. Read-only. */
+function readInputTraces(db: Db): Readable<InputTrace[]> {
+  const columns = ['author_id', 'event_ts', 'state', 'consumed_at', 'revoked_at', 'passive']
+  return readIfPresent(db, 'inputs', columns, () =>
+    (
+      db
+        .prepare(
+          `SELECT team_id, channel_id, event_id, thread_ts, author_id, event_ts, state, consumed_at
+           FROM inputs WHERE revoked_at IS NULL AND passive = 0`,
+        )
+        .all() as (Omit<Row, 'text'> & { state: InputTrace['state']; consumed_at: string | null })[]
+    ).map(r => ({
+      teamId: r.team_id,
+      channelId: r.channel_id,
+      eventId: r.event_id,
+      threadTs: r.thread_ts,
+      ...(r.author_id === null ? {} : { authorId: r.author_id }),
+      ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
+      state: r.state,
+      ...(r.consumed_at === null ? {} : { consumedAt: isoUtc(r.consumed_at) }),
+    })),
+  )
+}
+
 /** Read-only collaboration reads; never migrates (safe on a read-only handle). */
 export function collaborationReads(db: Db): CollaborationReads {
   return {
     queueDepth: async () => readQueueDepth(db),
+    inputTraces: async () => readInputTraces(db),
     uncertainRepositoryNotices: async () => readUncertainNotices(db),
     collaborativeRefinements: async () => readCollaborativeRefinements(db),
   }

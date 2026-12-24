@@ -60,13 +60,18 @@ export const PILOT_MIGRATIONS: readonly string[] = [
       observed_ms INTEGER NOT NULL, PRIMARY KEY (correlation, kind))`,
 ]
 
+const THREAD_RUNS_MIGRATION = `CREATE TABLE IF NOT EXISTS thread_runs (
+  id TEXT PRIMARY KEY, team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running')), at TEXT NOT NULL)`
+
 export function applyBudgetSchema(db: Db): void {
   for (const statement of BUDGET_MIGRATIONS) db.exec(statement)
 }
 
-/** Apply the session schema (budget + pilot tables); idempotent. A read-only handle is left untouched. */
+/** Apply the session schema (budget, pilot and thread run tables); idempotent. A read-only handle is left untouched. */
 export function runSessionMigrations(db: Db): void {
   if (db.readonly) return
   applyBudgetSchema(db)
   for (const statement of PILOT_MIGRATIONS) db.exec(statement)
+  db.exec(THREAD_RUNS_MIGRATION)
 }

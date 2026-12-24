@@ -1,4 +1,5 @@
 import type { Readable } from '../read.js'
+import type { ThreadKey } from './collaboration.js'
 import type { LimitScope, Limits, Tariff, Totals } from './budget-arithmetic.js'
 
 /** Ledger keys of one request: the run, the job and the calendar day it is billed to. */
@@ -203,6 +204,24 @@ export interface PilotStore {
   timings(): Promise<{ kind: TimingSampleKind; ms: number }[]>
 }
 
+/** A skill run waiting in admission or running. Never its input. */
+export type ThreadRun = Readonly<ThreadKey> & {
+  readonly id: string
+  readonly state: 'queued' | 'running'
+  /** ISO UTC time the run entered `state`. */
+  readonly at: string
+}
+
+/** Skill runs in progress, one record per run. */
+export interface ThreadRunStore {
+  /** Single-row write: upsert by `id`. */
+  putThreadRun(run: ThreadRun): Promise<void>
+  /** Idempotent: ending an unknown run is not an error. */
+  endThreadRun(id: string): Promise<void>
+  /** In id order; `unavailable` on an older schema. */
+  threadRuns(): Promise<Readable<ThreadRun[]>>
+}
+
 export interface RunCounts {
   readonly active: number
   readonly blocked: number
@@ -216,4 +235,4 @@ export interface SessionReads {
   queuedJobs(includeStarting: boolean): Promise<Readable<number>>
 }
 
-export type SessionStore = BudgetStore & AdmissionStore & PilotStore & SessionReads
+export type SessionStore = BudgetStore & AdmissionStore & PilotStore & ThreadRunStore & SessionReads

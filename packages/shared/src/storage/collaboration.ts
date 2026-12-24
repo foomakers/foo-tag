@@ -375,11 +375,23 @@ export interface ClosedRepositoryNotice extends InputKey, ThreadKey {
   declaration: string
 }
 
+/** A registered input as the dashboard reads it: who, where and how far. Never the text. */
+export type InputTrace = ThreadKey &
+  InputKey & {
+    authorId?: string
+    eventTs?: string
+    state: 'pending' | 'leased' | 'consumed' | 'completed'
+    /** ISO UTC. */
+    consumedAt?: string
+  }
+
 export interface CollaborationReads {
   /** Claimed, unconfirmed repository notices not closed by an operator, oldest first. */
   uncertainRepositoryNotices(): Promise<Readable<UncertainRepositoryNotice[]>>
   /** Queue depth: inputs registered but not yet processed. */
   queueDepth(): Promise<Readable<number>>
+  /** Every input except passive and revoked ones, in no particular order. */
+  inputTraces(): Promise<Readable<InputTrace[]>>
   /** Threads whose published refinement had more than one participant (0 when not measured). */
   collaborativeRefinements(): Promise<number>
 }
