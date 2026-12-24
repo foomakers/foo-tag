@@ -153,6 +153,17 @@ const tuneView = {
 }
 const narrowed = { ...tuneView.allowed, models: ['claude-sonnet'] }
 const linkUrl = 'https://console.example/link#t'
+const repository = {
+  value: 'learnn/website',
+  defaultRepo: 'learnn/learnn',
+  allowed: ['learnn/learnn', 'learnn/website'],
+  locked: false,
+}
+const installUrl = 'https://github.com/apps/footag/installations/new'
+const appMissing = {
+  ...{ error: 'repository_refused', repo: 'learnn/website', problem: 'app-missing' },
+  ...{ cause: 'not-installed', installUrl },
+}
 const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[] = [
   { name: 'saved', view: { json: tuneView }, save: { json: { status: 'sent' } }, shows: /inviato/ },
   {
@@ -160,6 +171,17 @@ const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[]
     view: { json: tuneView },
     save: { status: 422, json: { error: 'invalid_value', allowed: narrowed } },
     shows: /non più consentito/,
+  },
+  {
+    name: 'with a repository refused',
+    view: { json: { ...tuneView, repository } },
+    save: { status: 422, json: appMissing },
+    shows: /GitHub App non è installata su learnn\/website/,
+  },
+  {
+    name: 'with the repository locked',
+    view: { json: { ...tuneView, repository: { ...repository, locked: true } } },
+    shows: /apri un nuovo thread/,
   },
   { name: 'refused', view: { status: 403, json: { error: 'refused' } }, shows: /non valido/ },
   {
@@ -204,7 +226,10 @@ for (const theme of ['light', 'dark'] as const) {
 const channel = {
   channelId: 'C1',
   platform: 'Slack',
-  defaults: { model: 'gone', connectors: ['crm'] },
+  defaults: {
+    ...{ model: 'gone', connectors: ['crm'] },
+    ...{ repos: ['learnn/learnn', 'learnn/website'], defaultRepo: 'learnn/learnn' },
+  },
   allowed: { models: ['claude-a'], efforts: ['low', 'high'], connectors: ['linear', 'crm'] },
   editable: true,
   staleModel: true,
@@ -236,6 +261,44 @@ for (const theme of ['light', 'dark'] as const) {
       expect(passes.map(p => p.id)).toContain('color-contrast')
     })
   }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`a repository is saved, then one without the App refused, in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const saves: { repos: string[]; defaultRepo?: string }[] = []
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/channels', route => {
+      if (route.request().method() !== 'PUT')
+        return route.fulfill({ json: { channels: [{ ...channel, staleModel: false }] } })
+      saves.push(route.request().postDataJSON())
+      return route.fulfill(
+        saves.length === 1
+          ? { json: { status: 'saved' } }
+          : { status: 422, json: { ...appMissing, repo: 'learnn/new' } },
+      )
+    })
+    const app = await mount(<ConsoleApp path='/canali' theme={theme} />)
+    await app.getByRole('button', { name: /Modifica/ }).press('Enter')
+    const list = app.getByRole('textbox', { name: 'Repo ammessi' })
+    await list.focus()
+    await list.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange(99, 99))
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('learnn/new')
+    await app.getByRole('combobox', { name: 'Repo di default' }).selectOption('learnn/new')
+    await app.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(app.getByRole('status')).toContainText('salvati')
+    const repos = ['learnn/learnn', 'learnn/website', 'learnn/new']
+    expect(saves[0]).toMatchObject({ repos, defaultRepo: 'learnn/new' })
+    await app.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(app.getByRole('alert').getByRole('link')).toHaveAttribute('href', installUrl)
+    await expect(page.locator('html')).toHaveClass(theme)
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
 }
 
 test('is set in the brand font', async ({ mount, page }) => {

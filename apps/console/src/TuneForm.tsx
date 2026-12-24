@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Badge, Button, Callout, Card, Checkbox, Select } from '@learnn/brand'
+import { Refusal } from './page'
 import {
   overridesOf,
   withShownConnectors,
   type Allowed,
   type Level,
+  type Repository,
   type SaveOutcome,
   type TuneValues,
   type TuneView,
@@ -98,6 +100,41 @@ function Connectors({ value, fallback, allowed, onChange }: ConnectorsProps) {
   )
 }
 
+/** Not a repository name, so never one of the options' values. */
+const DEFAULT = '*'
+
+interface RepositoryFieldProps {
+  repository: Repository
+  onChange: (value: string | null) => void
+}
+
+function RepositoryField({ repository, onChange }: RepositoryFieldProps) {
+  const { value, defaultRepo = 'nessuno', allowed, locked } = repository
+  // A locked one may have left the channel's list since.
+  const repos = value && !allowed.includes(value) ? [...allowed, value] : allowed
+  return (
+    <Field name='Repo' level={value === null ? 'channel' : 'thread'}>
+      <Select
+        label='Repo'
+        options={[
+          { value: DEFAULT, label: `Default (${defaultRepo})` },
+          { value: '', label: 'nessuno' },
+          ...repos.map(repo => ({ value: repo, label: repo })),
+        ]}
+        value={value ?? DEFAULT}
+        onChange={next => onChange(next === DEFAULT ? null : next)}
+        disabled={locked}
+      />
+      {locked && <Badge>Bloccato</Badge>}
+      {locked && (
+        <p className='order-last basis-full text-sm text-tag-muted'>
+          La sandbox è già stata creata: per un altro repository apri un nuovo thread.
+        </p>
+      )}
+    </Field>
+  )
+}
+
 function Outcome({ outcome }: { outcome: SaveOutcome }) {
   if (outcome === 'sent')
     return (
@@ -115,12 +152,20 @@ function Outcome({ outcome }: { outcome: SaveOutcome }) {
         </Callout>
       </div>
     )
-  const { models, efforts, connectors } = outcome.allowed
+  if ('notice' in outcome)
+    return (
+      <div role='alert'>
+        <Callout type='warning' title='Repository rifiutato'>
+          <Refusal {...outcome.notice} />
+        </Callout>
+      </div>
+    )
+  const { models, efforts, connectors, repos } = outcome.allowed
   return (
     <div role='alert'>
       <Callout type='warning' title='Un valore non è più consentito: niente è cambiato'>
         Modelli: {models.join(', ')}. Effort: {efforts.join(', ')}. Connectors:{' '}
-        {connectors.join(', ') || 'nessuno'}.
+        {connectors.join(', ') || 'nessuno'}.{repos && ` Repo: ${repos.join(', ') || 'nessuno'}.`}
       </Callout>
     </div>
   )
@@ -131,8 +176,12 @@ interface TuneFormProps {
   save: (values: TuneValues) => Promise<SaveOutcome>
 }
 
-export function TuneForm({ view: { settings, defaults, ...view }, save }: TuneFormProps) {
-  const [values, setValues] = useState(() => overridesOf(settings))
+function useTuneForm({ view, save }: TuneFormProps) {
+  const { settings, repository } = view
+  const [values, setValues] = useState<TuneValues>(() => ({
+    ...overridesOf(settings),
+    ...(repository && { repo: repository.value }),
+  }))
   const [allowed, setAllowed] = useState<Allowed>(view.allowed)
   const [outcome, setOutcome] = useState<SaveOutcome>()
   const [sending, setSending] = useState(false)
@@ -144,10 +193,16 @@ export function TuneForm({ view: { settings, defaults, ...view }, save }: TuneFo
   const submit = async () => {
     setSending(true)
     const result = await save(withShownConnectors(values, allowed))
-    if (typeof result === 'object') setAllowed(result.allowed)
+    if (typeof result === 'object' && 'allowed' in result) setAllowed(result.allowed)
     setOutcome(result)
     setSending(false)
   }
+  return { values, allowed, outcome, sending, edit, submit }
+}
+
+export function TuneForm(props: TuneFormProps) {
+  const { defaults, repository } = props.view
+  const { values, allowed, outcome, sending, edit, submit } = useTuneForm(props)
 
   return (
     <Card className='mt-6 flex max-w-xl flex-col gap-6'>
@@ -166,6 +221,12 @@ export function TuneForm({ view: { settings, defaults, ...view }, save }: TuneFo
         hint={allowed.withoutEffort.includes(values.model ?? defaults.model.value) && NOT_SENT}
         onChange={effort => edit({ effort })}
       />
+      {repository && (
+        <RepositoryField
+          repository={{ ...repository, value: values.repo ?? null }}
+          onChange={repo => edit({ repo })}
+        />
+      )}
       <Connectors
         value={values.connectors}
         fallback={defaults.connectors}

@@ -1,4 +1,5 @@
 import { Callout } from '@learnn/brand'
+import type { ReactNode } from 'react'
 
 export interface PageProps {
   path: string
@@ -20,9 +21,14 @@ export const requestOf =
     return { status: res.status, body: await res.json().catch(() => ({})) }
   }
 
-export type Notice = { ok: boolean; text: string }
+export type Notice = {
+  ok: boolean
+  text: string
+  /** Where a refusal is fixed. */
+  link?: { href: string; label: string }
+}
 
-export function Alert({ children }: { children: string }) {
+export function Alert({ children }: { children: ReactNode }) {
   return (
     <div role='alert' className='mt-6'>
       <Callout type='warning'>{children}</Callout>
@@ -30,9 +36,31 @@ export function Alert({ children }: { children: string }) {
   )
 }
 
+/** The reason, then the link that fixes it. */
+export function Refusal({ text, link }: Notice) {
+  return (
+    <>
+      {text}
+      {link && (
+        <>
+          {' '}
+          <a href={link.href} className='font-medium underline'>
+            {link.label}
+          </a>
+        </>
+      )}
+    </>
+  )
+}
+
 export function Outcome({ notice }: { notice: Notice | undefined }) {
   if (!notice) return null
-  if (!notice.ok) return <Alert>{notice.text}</Alert>
+  if (!notice.ok)
+    return (
+      <Alert>
+        <Refusal {...notice} />
+      </Alert>
+    )
   return (
     <div role='status' className='mt-6'>
       <Callout type='info'>{notice.text}</Callout>

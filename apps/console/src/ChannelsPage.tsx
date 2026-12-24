@@ -1,12 +1,15 @@
-import { Badge, Button, Card, Checkbox, Select, Table } from '@learnn/brand'
+import { Badge, Button, Card, Checkbox, Select, Table, TextArea } from '@learnn/brand'
 import { useEffect, useState } from 'react'
 import { Alert, Outcome, requestOf, type Notice, type PageProps, type Request } from './page'
+import { repositoryNotice, type RepositoryRefusal } from './repository'
 
-/** An absent field means the org default. */
+/** An absent field means the org default; absent `repos`, none yet. */
 interface Defaults {
   model?: string
   effort?: string
   connectors?: string[]
+  repos?: string[]
+  defaultRepo?: string
 }
 
 interface Allowed {
@@ -49,7 +52,10 @@ async function send(request: Request, channelId: string, defaults: Defaults): Pr
     })
     return status === 200
       ? { ok: true, text: `Default di ${channelId} salvati. Valgono dalla prossima risposta.` }
-      : { ok: false, text: refusal(channelId, body as object) }
+      : (repositoryNotice(body as RepositoryRefusal) ?? {
+          ok: false,
+          text: refusal(channelId, body as object),
+        })
   } catch {
     return { ok: false, text: FAILED }
   }
@@ -99,6 +105,10 @@ function connectorsLabel(channel: Channel) {
   const { connectors } = defaultsOf(channel)
   return connectors ? connectors.join(', ') || 'Nessuno' : 'Tutti gli abilitati'
 }
+
+/** The allowed repositories, the default marked with `*`. */
+const reposLabel = ({ defaults: { repos = [], defaultRepo } }: Channel) =>
+  repos.map(repo => (repo === defaultRepo ? `${repo}*` : repo)).join(', ') || '—'
 
 interface FieldProps {
   label: string
@@ -164,6 +174,51 @@ function Connectors({ enabled, value, onChange, disabled }: ConnectorsProps) {
 
 const same = (value: string) => ({ value, label: value })
 
+const namesIn = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+
+interface RepositoriesProps {
+  value: Pick<Defaults, 'repos' | 'defaultRepo'>
+  onChange: (value: Required<Pick<Defaults, 'repos'>> & Pick<Defaults, 'defaultRepo'>) => void
+  disabled: boolean
+}
+
+function Repositories({ value, onChange, disabled }: RepositoriesProps) {
+  const { repos = [], defaultRepo } = value
+  const [typed, setTyped] = useState('')
+  // What was typed, blank lines included, while it still says the same.
+  const text = namesIn(typed).join() === repos.join() ? typed : repos.join('\n')
+  const type = (next: string) => {
+    const names = namesIn(next)
+    setTyped(next)
+    onChange({ repos: names, defaultRepo: names.find(repo => repo === defaultRepo) })
+  }
+  return (
+    <>
+      <label className='flex w-full max-w-md flex-col gap-1 text-sm font-medium'>
+        Repo ammessi
+        <TextArea
+          label='Repo ammessi'
+          value={text}
+          onChange={type}
+          placeholder='owner/name'
+          disabled={disabled}
+        />
+      </label>
+      <p className='text-sm text-tag-muted'>
+        Uno per riga, come owner/name. La GitHub App deve essere installata su ognuno.
+      </p>
+      <Field
+        label='Repo di default'
+        unset='Nessuno'
+        options={repos.map(same)}
+        value={defaultRepo}
+        onChange={next => onChange({ repos, defaultRepo: next })}
+        disabled={disabled}
+      />
+    </>
+  )
+}
+
 function modelOptions({ allowed, defaults, staleModel }: Channel) {
   const options = allowed.models.map(same)
   if (!staleModel || !defaults.model) return options
@@ -220,6 +275,8 @@ function Panel({ channel, sending, save }: { channel: Channel; sending: boolean;
         onChange={connectors => change({ connectors })}
         disabled={disabled}
       />
+      <h2 className='text-lg font-semibold'>Codice</h2>
+      <Repositories value={draft} onChange={change} disabled={disabled} />
       {editable && (
         // aria-disabled, not disabled: a disabled button would drop the keyboard focus.
         <Button aria-disabled={sending} onClick={() => save(channelId, draft)}>
@@ -261,7 +318,7 @@ export function ChannelsPage(props: PageProps) {
   return (
     <>
       <h1 className='text-2xl font-bold'>Canali</h1>
-      <p className='mt-1 text-tag-muted'>Modello, effort e Connectors di default per canale</p>
+      <p className='mt-1 text-tag-muted'>Repo ammessi e default delle risposte per canale</p>
       {unavailable && <Alert>Elenco dei canali non disponibile. Riprova tra poco.</Alert>}
       <Outcome notice={notice} />
       {channels && (
@@ -269,14 +326,16 @@ export function ChannelsPage(props: PageProps) {
           <h2 className='text-lg font-semibold'>Canali</h2>
           <Table
             label='Canali'
-            head={['Canale', 'Client', 'Connectors', 'Azioni']}
+            head={['Canale', 'Client', 'Repo ammessi (* default)', 'Connectors', 'Azioni']}
             rows={channels.map(c => [
               <ChannelName {...c} />,
               c.platform,
+              reposLabel(c),
               connectorsLabel(c),
               action(c),
             ])}
           />
+          <p className='text-sm text-tag-muted'>Il repo di default è facoltativo.</p>
         </Card>
       )}
       {channel && <Panel key={channel.channelId} channel={channel} sending={sending} save={save} />}

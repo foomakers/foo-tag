@@ -187,6 +187,71 @@ describe('Tune save (AC3)', () => {
   })
 })
 
+describe('Tune: the repository of the thread (AC6)', () => {
+  const repository = {
+    value: null as string | null,
+    defaultRepo: 'org/web',
+    allowed: ['org/web', 'org/api'],
+    locked: false,
+  }
+  const withRepo = (over: Partial<typeof repository> = {}, saved?: Answer) => ({
+    [VIEW]: { status: 200, body: { ...view, repository: { ...repository, ...over } } },
+    [SAVE]: saved ?? { status: 200, body: { status: 'sent' } },
+  })
+  const shown = async () => (await select('Repo')).selectedOptions[0]?.text
+
+  it('is not offered where the channel has none', async () => {
+    open(filled)
+    await select('Modello')
+    expect(screen.queryByRole('combobox', { name: 'Repo' })).toBeNull()
+  })
+
+  it.each([
+    [null, 'Default (org/web)', 'Canale'],
+    ['org/api', 'org/api', 'Thread'],
+    ['', 'nessuno', 'Thread'],
+  ])('shows %j as %s', async (value, text, level) => {
+    open(withRepo({ value }))
+    expect(await shown()).toBe(text)
+    expect(group('Repo').getByText(level)).toBeTruthy()
+  })
+
+  it.each([
+    ['org/api', 'org/api'],
+    ['nessuno', ''],
+    ['Default (org/web)', null],
+  ])('sends %s', async (text, repo) => {
+    const { bodies } = open(withRepo({ value: 'org/web' }))
+    const field = await select('Repo')
+    const value = [...field.options].find(o => o.text === text)?.value
+    fireEvent.change(field, { target: { value } })
+    save()
+    await screen.findByRole('status')
+    expect(bodies.at(-1)?.[1]).toMatchObject({ values: { repo } })
+  })
+
+  it('is locked once the sandbox exists, and says how to use another', async () => {
+    open(withRepo({ value: 'org/api', locked: true }))
+    expect((await select('Repo')).disabled).toBe(true)
+    expect(await shown()).toBe('org/api')
+    expect(group('Repo').getByText(/nuovo thread/)).toBeTruthy()
+  })
+
+  it.each<[object, RegExp]>([
+    [{ error: 'repository_locked', repo: 'org/web' }, /org\/web.*nuovo thread/],
+    [
+      { error: 'repository_refused', repo: 'org/api', problem: 'unavailable' },
+      /verificare org\/api/,
+    ],
+    [{ error: 'invalid_value', allowed: { ...allowed, repos: ['org/web'] } }, /Repo: org\/web/],
+  ])('says why a save is refused: %j', async (body, text) => {
+    open(withRepo({ value: 'org/api' }, { status: 422, body }))
+    await select('Repo')
+    save()
+    expect((await screen.findByRole('alert')).textContent).toMatch(text)
+  })
+})
+
 describe('Tune access (AC4)', () => {
   const refused = { status: 403, body: { error: 'refused' } }
   const nothingShown = () => {
