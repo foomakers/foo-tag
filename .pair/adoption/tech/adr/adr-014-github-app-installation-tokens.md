@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted in story [#126](https://github.com/learnn-com/learnn-tag/issues/126), with live verification pending.
+Accepted in story [#126](https://github.com/foomakers/foo-tag/issues/126), with live verification pending.
 
 ## Date
 

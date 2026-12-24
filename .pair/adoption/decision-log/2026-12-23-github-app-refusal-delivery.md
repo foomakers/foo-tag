@@ -6,7 +6,7 @@
 
 ## Status
 
-Accepted by the owner in [#126, AC8 and T-4](https://github.com/learnn-com/learnn-tag/issues/126).
+Accepted by the owner in [#126, AC8 and T-4](https://github.com/foomakers/foo-tag/issues/126).
 
 ## Context
 

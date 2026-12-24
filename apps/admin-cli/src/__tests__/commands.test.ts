@@ -227,9 +227,7 @@ describe('agent doctor', () => {
 
   it('reports one passing App line per bound repository without a legacy token', async () => {
     const options = {
-      ...deps(
-        envFor(tmpDb(), { ...appEnv, LEARNN_TAG_CHANNELS: bindings, GITHUB_TOKEN: undefined }),
-      ),
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: bindings, GITHUB_TOKEN: undefined })),
       githubFetch: appFetch(),
     }
     const r = await run(['doctor'], options)
@@ -244,7 +242,7 @@ describe('agent doctor', () => {
 
   it('reports the installation remedy alongside passing App access for another repository', async () => {
     const options = {
-      ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_CHANNELS: bindings })),
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: bindings })),
       githubFetch: appFetch(404),
     }
     const r = await run(['doctor'], options)
@@ -281,7 +279,7 @@ describe('agent doctor', () => {
     const app = appFetch()
     const visited: string[] = []
     const result = run(['doctor'], {
-      ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_CHANNELS: bindings })),
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_CHANNELS: bindings })),
       githubFetch: async (input, init) => {
         const path = new URL(String(input)).pathname
         visited.push(path)
@@ -306,7 +304,7 @@ describe('agent doctor', () => {
 
   it('names the App credential variables on rejected authentication without printing secrets', async () => {
     const options = {
-      ...deps(envFor(tmpDb(), { ...appEnv, LEARNN_TAG_REPO: 'org/other' })),
+      ...deps(envFor(tmpDb(), { ...appEnv, FOO_TAG_REPO: 'org/other' })),
       githubFetch: appFetch(401),
     }
     const r = await run(['doctor'], options)
