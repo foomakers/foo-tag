@@ -421,5 +421,6 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 - **Failed replacement**: the previous key keeps working. A version written to SSM without its reference saved is never used.
 - **"chiave scaduta"**: the server answered 401 to the saved key. Save a new one: an accepted key makes the Connector available again.
 - **After a replacement**, revoke the old key at its vendor: SSM keeps earlier versions of a parameter.
+- **Service host outside the stack** on the same table (for example the one that polls Telegram): it follows the saved settings but cannot read the saved keys. It needs its own provider keys in the environment; Connectors with a saved key answer that no key is configured.
 - **Changes** are logged as `console setting saved` with actor, target and field names.
 - **Rollback**: remove the four routes (`/api/providers`, `/api/connectors`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `agent budget set-cap`.

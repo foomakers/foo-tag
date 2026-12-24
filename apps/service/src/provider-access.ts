@@ -31,7 +31,7 @@ export function currentProviders(
   }
 }
 
-/** The key saved in the console, else the environment's. */
+/** The key saved in the console, else the environment's; a host without the secrets keeps its own. */
 export async function providerKey(
   config: ProviderConfig,
   secrets: KeyReader | undefined,
@@ -39,7 +39,7 @@ export async function providerKey(
   id: ProviderId,
 ): Promise<string> {
   const ref = access?.[id]?.keyRef
-  const key = ref ? await secrets?.get(ref) : config[id]?.apiKey
+  const key = ref && secrets ? await secrets.get(ref) : config[id]?.apiKey
   return key ?? ''
 }
 
