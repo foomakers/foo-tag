@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 34c7346e1072
+sourceRevision: dc14ae547548
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -88,7 +88,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restreint la liste de lecture ; une écriture reste refusée même si elle y figure. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison. Aucun preset n’a encore été vérifié avec son serveur réel.
+`allowTools` restreint la liste de lecture ; une écriture reste refusée même si elle y figure. Les outils des Connectors ne fonctionnent que si un modèle Anthropic répond dans le fil ; les autres modèles répondent sans eux. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison. Aucun preset n’a encore été vérifié avec son serveur réel.
 
 ![Relecture synthétique d’un fil : un membre demande les tickets ouverts et reçoit le résultat Linear accordé, puis demande une suppression et apprend que l’outil n’est pas disponible](/images/connectors/thread-replay.png)
 
@@ -99,9 +99,35 @@ Un refus (`rejected-grant`) signifie que cet outil n’a jamais été accordé a
 | Clé | Requise | Signification |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | oui | Clé du modèle. Reste dans le service ; n’entre jamais dans un sandbox. |
-| `ANTHROPIC_MODEL` | oui | ID du modèle pour le coordinateur et pour Docker pi. Utilisez un ID fixe quand des budgets sont définis. |
+| `ANTHROPIC_MODEL` | oui | ID du modèle pour Docker pi, et seul modèle du chat si `FOO_TAG_PROVIDERS` n’est pas définie. Utilisez un ID fixe quand des budgets sont définis. |
+| `OPENAI_API_KEY` | non | Active OpenAI pour les réponses du chat. Même protection que la clé Anthropic. |
+| `OPENROUTER_API_KEY` | non | Active OpenRouter pour les réponses du chat. Même protection. |
+| `FOO_TAG_PROVIDERS` | non | JSON avec les modèles autorisés dans le chat et les valeurs par défaut. Ne contient aucune clé. |
 
-Tarifs et limites ne sont pas des clés d’environnement : définissez-les avec `agent budget`, voir [Budgets du modèle](/docs/operations/budgets).
+Exemple de `FOO_TAG_PROVIDERS`. Les ID de modèle sont fictifs, utilisez ceux que publient vos fournisseurs :
+
+```json
+{
+  "models": [
+    { "id": "claude-sonnet-5-6", "provider": "anthropic", "effort": true },
+    { "id": "gpt-example", "provider": "openai", "inputLimit": 200000, "effort": true },
+    { "id": "vendor/example", "provider": "openrouter", "inputLimit": 100000 }
+  ],
+  "defaultModel": "claude-sonnet-5-6",
+  "defaultEffort": "medium"
+}
+```
+
+- `provider` vaut `anthropic`, `openai` ou `openrouter`. Le service refuse de démarrer si le fournisseur d’un modèle listé n’a pas de clé.
+- `inputLimit` est la fenêtre d’entrée du modèle en tokens, requise pour OpenAI et OpenRouter. Avec une limite de dépense, chaque requête la réserve en entier.
+- `effort: true` signale un modèle qui accepte un niveau d’effort : `low`, `medium` ou `high`. Les autres modèles n’en reçoivent jamais.
+- `defaultModel` classe aussi les messages entrants, sans effort. `defaultEffort` est facultatif.
+
+Les membres changent le modèle et l’effort de chaque fil [avec des commandes](/docs/getting-started/slack#modèle-et-effort). Les exécutions en sandbox ignorent ces réglages.
+
+Tarifs et limites ne sont pas des clés d’environnement : définissez-les avec `agent budget`, voir [Budgets du modèle](/docs/operations/budgets). Chaque modèle listé a besoin de son propre tarif, sinon ses réponses sont bloquées. OpenRouter peut diriger un modèle vers des fournisseurs aux prix différents : définissez le plus élevé.
+
+![Terminal avec des tarifs d’exemple pour trois modèles, un par fournisseur, une limite journalière et le tarif enregistré de gpt-example.](/images/providers/tariffs.png)
 
 ## Telegram
 

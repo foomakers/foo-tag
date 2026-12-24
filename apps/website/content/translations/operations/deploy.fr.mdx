@@ -1,7 +1,7 @@
 ---
 title: 'Déploiement et reprise'
 description: 'Publier, déployer et revenir en arrière sur un seul hôte ; répliquer et restaurer la base SQLite.'
-sourceRevision: 666e319774d4
+sourceRevision: 8b9b8249bc8a
 ---
 
 La livraison du POC est manuelle, depuis `main`, vers un seul hôte. L’outillage se trouve dans `tools/delivery`. Le service tourne sur cet hôte comme un simple processus Node ; il n’y a pas d’image du service. Nouvelle installation ? Commencez par [Installation de zéro](/docs/getting-started/setup) ; toutes les clés sont dans la [référence de configuration](/docs/operations/configuration). Cette page couvre le mode hôte ; pour la pile serverless sur Lambda, voir [Infrastructure](/docs/operations/infrastructure).
@@ -12,7 +12,7 @@ La livraison du POC est manuelle, depuis `main`, vers un seul hôte. L’outilla
 2. Un runtime Docker (OrbStack ou Docker Desktop) pour le fournisseur `docker-pi`.
 3. Un stockage compatible S3 (MinIO en local) pour la réplication de la base et la sortie des jobs.
 4. Litestream 0.5.8 ou supérieur pour la réplication SQLite. (inutile avec `STORAGE=dynamodb`)
-5. Un `.env` ignoré par git avec toutes les clés (Slack, gestionnaire de tickets, GitHub App, fournisseur de modèle, stockage). Il n’est **jamais commité, jamais intégré dans un paquet, jamais monté dans un conteneur**.
+5. Un `.env` ignoré par git avec toutes les clés (Slack, gestionnaire de tickets, GitHub App, fournisseurs de modèles, stockage). Il n’est **jamais commité, jamais intégré dans un paquet, jamais monté dans un conteneur**.
 6. Choisir le fournisseur de sandbox : [Managed Agents](/docs/operations/sandbox-managed-agents) (`SANDBOX_PROVIDER=managed-agents`) ou [Docker](/docs/operations/sandbox-docker) (`docker-pi`, avec `PI_IMAGE` et le socket du proxy de modèle).
 7. Initialiser les accès au canal (admins, allowlist) avant le premier démarrage : un canal sans autorisations refuse tout.
 
@@ -34,6 +34,14 @@ pnpm deploy
 ```
 
 Le redémarrage utilise les scripts `start` et `stop` de `@learnn/service` (pidfile et log dans `var/`) ; définissez `LEARNN_START_CMD` et `LEARNN_STOP_CMD` seulement pour un autre gestionnaire de processus. Le preflight est fail-closed (arbre sale, commit sans tag, prérequis du fournisseur manquant), puis vient un build sur l’hôte, puis un redémarrage. Vérifiez que le bot répond depuis le nouveau build.
+
+## Activer un autre fournisseur d’IA
+
+1. Définissez un tarif pour chaque nouveau modèle avec `agent budget set-tariff`.
+2. Ajoutez `OPENAI_API_KEY` ou `OPENROUTER_API_KEY` à `.env` et listez les modèles dans `FOO_TAG_PROVIDERS` ([format](/docs/operations/configuration#modèle-et-budget)). Sur AWS, les deux vont dans le paramètre SSM d’environnement du service.
+3. Redémarrez, puis envoyez `model` dans un fil et vérifiez la liste des modèles autorisés.
+
+Pour revenir en arrière, retirez ensemble `FOO_TAG_PROVIDERS` et les clés ajoutées, redémarrez et révoquez les clés chez le fournisseur. Le chat revient à `ANTHROPIC_MODEL`. Un fil qui avait choisi un modèle retiré reçoit un refus jusqu’à ce que quelqu’un envoie `model default`.
 
 ## Revenir en arrière
 

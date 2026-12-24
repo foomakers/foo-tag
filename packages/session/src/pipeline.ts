@@ -25,11 +25,13 @@ import {
   presentError,
   presentSandboxNeeded,
   presentMixed,
+  presentModelRefused,
   presentRepositorySetup,
   presentBacklogRepositoryQuestion,
   presentClarification,
   parseThreadCommand,
   parseLifecycleCommand,
+  parseSettingsCommand,
   isCommandAuthorized,
   issueLink,
   unlinkQuestion,
@@ -64,6 +66,7 @@ import {
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
 import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
+import { applySettingsCommand, type ModelSettingsDeps } from './settings-command.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import {
   readBacklogAnswer,
@@ -83,8 +86,8 @@ import {
   BudgetRefusal,
   decidePassiveReply,
   generateReply,
+  type ModelClient,
   type AnswerTools,
-  type AnthropicClient,
 } from './coordinator.js'
 import type { ThreadRuns } from './next-run-input.js'
 import type { SandboxQueue } from './sandbox-queue.js'
@@ -146,10 +149,16 @@ export interface MentionPipelineDeps {
   runs?: ThreadRuns
   /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
-  anthropic: AnthropicClient
+  anthropic: ModelClient
+  /** Client for answers (thread > org default); refused when the model is no longer allowed. */
+  answerModel?: () => Promise<
+    { ok: true; client: ModelClient } | { ok: false; requested: string; allowed: readonly string[] }
+  >
   tracker?: RunTracker
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
-  scope?: (event: ChannelMessage) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>
+  scope?: (
+    event: ChannelMessage,
+  ) => Pick<MentionPipelineDeps, 'anthropic' | 'answerModel' | 'budget' | 'sandbox'>
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
   backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
@@ -184,6 +193,8 @@ export interface MentionPipelineDeps {
   provider?: { stop: (jobId: string, channelId: string) => ReturnType<SandboxProvider['stop']> }
   /** Verified save + close button for `redo`/`close`/`reopen`; absent ⇒ those commands report an error. */
   lifecycle?: LifecycleDeps
+  /** `model` / `effort` thread commands; absent ⇒ they are ordinary text. */
+  modelSettings?: ModelSettingsDeps
 }
 
 /** Map a `stopJob` outcome to its thread confirmation text. */
@@ -532,14 +543,28 @@ export async function retainPassiveInput(
   }
 }
 
+/** The client for answers: the resolved model, or null when it was refused. */
+async function answerClient(
+  deps: Pick<MentionPipelineDeps, 'anthropic' | 'answerModel'>,
+): Promise<ModelClient | null> {
+  const chosen = await deps.answerModel?.()
+  if (!chosen) return deps.anthropic
+  return chosen.ok ? chosen.client : null
+}
+
 export async function handlePassiveReply(
-  deps: Pick<MentionPipelineDeps, 'allowlist' | 'inputs' | 'logger' | 'anthropic' | 'publisher'>,
+  deps: Pick<
+    MentionPipelineDeps,
+    'allowlist' | 'inputs' | 'logger' | 'anthropic' | 'answerModel' | 'publisher'
+  >,
   event: ChannelMessage,
   signal?: AbortSignal,
 ): Promise<void> {
   const context = await retainPassiveInput(deps, event)
   if (!context) return
-  const reply = await decidePassiveReply(deps.anthropic, context, signal)
+  const client = await answerClient(deps)
+  if (!client) return
+  const reply = await decidePassiveReply(client, context, signal)
   if (!reply || signal?.aborted) return
   if (!(await allowed(deps, event)) || signal?.aborted) return
   await deps.publisher.publishInThread({
@@ -679,6 +704,25 @@ function authorized(deps: MentionPipelineDeps, userId: string): boolean {
   return isCommandAuthorized(userId, deps.commandAllowlist ?? deps.config.commandAllowlist)
 }
 
+const denied = (deps: MentionPipelineDeps, userId: string, requiresAuth: boolean) =>
+  requiresAuth && !authorized(deps, userId)
+
+/** Applies a `model` / `effort` command and replies; nothing is registered or queued. */
+async function dispatchSettings(
+  deps: MentionPipelineDeps,
+  input: ChannelMessage & { threadTs: string },
+  { command, modelSettings }: NonNullable<ReturnType<typeof settingsRoute>>,
+  onRegistered: (() => Promise<void> | void) | undefined,
+): Promise<void> {
+  await onRegistered?.()
+  const text = await applySettingsCommand(modelSettings, input, command)
+  return deps.publisher.publishInThread({
+    channelId: input.channelId,
+    threadTs: input.threadTs,
+    text,
+  })
+}
+
 async function dispatchControl(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
@@ -785,12 +829,20 @@ const isAccountCommand = (c: { kind: string }): c is { kind: AccountCommand } =>
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
   c.kind === 'stop' || c.kind === 'resume'
 
+function settingsRoute(deps: MentionPipelineDeps, prompt: string) {
+  const command = parseSettingsCommand(prompt)
+  return deps.modelSettings && command ? { command, modelSettings: deps.modelSettings } : null
+}
+
 function inputRoute(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
   threadTs: string,
   prompt: string,
 ) {
+  const settings = settingsRoute(deps, prompt)
+  // The channel allowlist already authorized the user; no input, triage or model call.
+  if (settings) return { settings, requiresAuth: false }
   const thread = parseThreadCommand(prompt)
   const account = parseAccountCommand(prompt)
   if (account) return { control: { kind: account }, requiresAuth: false }
@@ -936,8 +988,9 @@ export async function handleMention(
     return refuseUnauthorized(deps, event, threadTs)
   }
   const prompt = event.text
-  const { control, queue, requiresAuth } = inputRoute(deps, event, threadTs, prompt)
-  if (requiresAuth && !authorized(deps, event.userId)) return refuseCommand(deps, event, threadTs)
+  const { control, settings, queue, requiresAuth } = inputRoute(deps, event, threadTs, prompt)
+  if (denied(deps, event.userId, requiresAuth)) return refuseCommand(deps, event, threadTs)
+  if (settings) return dispatchSettings(deps, { ...event, threadTs }, settings, onRegistered)
   if (control) {
     await onRegistered?.()
     return dispatchControl(deps, event, control, threadTs)
@@ -1421,6 +1474,19 @@ async function processMention(
 
 const SANDBOX = Symbol('sandbox')
 
+/** Deps whose client is the resolved answer model, or the refusal text; resolved once per mention. */
+async function withAnswerModel(
+  deps: MentionPipelineDeps,
+  prompt: string,
+): Promise<MentionPipelineDeps | string> {
+  if (!prompt.trim() || isDeterministicCommand(prompt)) return deps
+  const chosen = await deps.answerModel?.()
+  if (!chosen) return deps
+  return chosen.ok
+    ? { ...deps, anthropic: chosen.client }
+    : presentModelRefused(chosen.requested, chosen.allowed)
+}
+
 /** Triage and reply under the coordinator slot; a sandbox run starts outside it. */
 async function coordinateMention(
   deps: MentionPipelineDeps,
@@ -1431,7 +1497,9 @@ async function coordinateMention(
   const chatOnly = !isBoundChannel(deps.config, event.channelId)
   const sandbox = chatOnly ? undefined : deps.sandbox
   const coordinate = async () => {
-    const connectors = await enabledConnectors(deps, event.channelId)
+    const answerDeps = await withAnswerModel(deps, prompt)
+    if (typeof answerDeps === 'string') return answerDeps
+    const connectors = await enabledConnectors(answerDeps, event.channelId)
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -1454,19 +1522,20 @@ async function coordinateMention(
     if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && sandbox && event.userId)
       return SANDBOX
     if (outcome.kind === 'answer') {
-      await postAnswer(deps, conv, prompt, history)
+      await postAnswer(answerDeps, conv, prompt, history)
       return null
     }
-    return replyFor(deps, outcome, conv, { prompt, chatOnly, history })
+    return replyFor(answerDeps, outcome, conv, { prompt, chatOnly, history })
   }
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }
 
+/** None when the answer model's client cannot call tools, so triage does not count on them. */
 async function enabledConnectors(
-  { connectorTools }: MentionPipelineDeps,
+  { anthropic, connectorTools }: MentionPipelineDeps,
   channelId: string,
 ): Promise<readonly string[]> {
-  return connectorTools ? connectorTools.enabledFor(channelId) : []
+  return connectorTools && anthropic.toolReply ? connectorTools.enabledFor(channelId) : []
 }
 
 async function postAnswer(

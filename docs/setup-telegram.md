@@ -36,6 +36,18 @@ The token never leaves the env file and is redacted from logs.
 
 Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It answers in the same reply chain, or in the same topic. Questions appear as inline buttons; only allowlisted users can answer (others get an alert). The bot stays silent in chats absent from configuration. The allowlist still governs access in configured groups. In a chat-only group, general questions get replies without a sandbox or skills. For a backlog question the bot asks which repository to use and explains how to configure one. It waits for an authorized binding, then uses that repository’s tracker rules when you repeat the question. A mixed request also gets its general answer. Remove the entry to disable the group.
 
+### Choose the model and effort
+
+Mention the bot with one of these commands. The choice applies to the next chat answers in that reply chain or topic.
+
+| Command | Reply |
+| --- | --- |
+| `model` / `effort` | The current value, its origin (thread or default) and the allowed values |
+| `model <id>` / `effort <level>` | `Saved.` with the new value. An unlisted value gets `Not saved` and the allowed ones |
+| `model default` / `effort default` | `Cleared.` with the default now in use |
+
+Effort is `low`, `medium` or `high`. A model that takes no effort keeps the choice without using it, and the reply says so. If the chosen model is removed from the configuration, the bot refuses questions in that chain and lists the allowed models: no other model answers in its place. Sandbox jobs keep their own model ([#163](https://github.com/foomakers/foo-tag/issues/163)) and subscriptions are separate ([#170](https://github.com/foomakers/foo-tag/issues/170)). [Configure the allowed models](https://tag.foomakers.com/docs/operations/configuration#model-and-budget).
+
 ### Link a user to a Google account
 
 Any allowlisted user, for their own Telegram user only. The grants of the group do not change.

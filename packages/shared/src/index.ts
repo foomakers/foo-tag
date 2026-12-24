@@ -33,6 +33,16 @@ export {
   type SandboxConfig,
 } from './sandbox-config.js'
 export {
+  efforts,
+  legacyProviderSettings,
+  providerSettingsItemSchema,
+  threadSettingsPatchSchema,
+  type Effort,
+  type ModelEntry,
+  type ProviderId,
+  type ProviderSettings,
+} from './provider-settings.js'
+export {
   TRACKER_IDS,
   parseTrackerId,
   isTrackerId,
@@ -89,6 +99,8 @@ export {
   type InputCandidate,
   type InputKey,
   type ThreadKey,
+  type ThreadSettings,
+  type ThreadSettingsStore,
   type RegisterResult,
   type ChatIdentity,
   type ChatUser,
