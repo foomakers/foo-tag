@@ -7,6 +7,14 @@ export {
   type ChannelRepositories,
   type RepositoryResolution,
 } from './repository.js'
+export {
+  completeRepository,
+  REPOSITORY_ACTION,
+  REPOSITORY_CANCEL,
+  REPOSITORY_CONFIRM,
+  repositoryQuestion,
+  type RepositoryAnswerDeps,
+} from './repository-question.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   can,
@@ -129,6 +137,13 @@ export {
   presentSandboxNeeded,
   presentMixed,
   presentRepositorySetup,
+  presentRepositoryAmbiguous,
+  presentRepositoryChoice,
+  presentRepositoryDefault,
+  presentRepositoryLocked,
+  presentRepositoryNotAllowed,
+  presentRepositorySelected,
+  presentTrackerSaved,
   presentBacklogRepositoryQuestion,
   presentClarification,
   presentSessionOpenFailed,
