@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 609f4a193686
+sourceRevision: 2cbebee7bc93
 ---
 
 ## D’abord la mention, puis le fil
@@ -43,6 +43,7 @@ Tapez-les dans le fil (ou après une mention) :
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
 | `model` / `effort`       | Affiche ou change ce qui répond dans le fil|
+| `tune`                   | Change modèle, effort et Connectors sur une page |
 | `link` / `unlink`        | Lie votre compte Google, ou le délie     |
 
 `run`, `stop`, `resume`, `redo`, `close` et `reopen` exigent une autorisation donnée par un opérateur. Dans un canal de discussion sans dépôt, ces commandes et `skills` expliquent comment configurer un dépôt.
@@ -95,6 +96,43 @@ FooTag  Unlink this chat user from the Google account ada@example.com?
         [Unlink] [Cancel]           Ada: Unlink
 FooTag  Unlinked. Send `link` to link a Google account again.
 ```
+
+## Régler un fil avec Tune
+
+`tune` ouvre une page de la [console](/docs/operations/configuration#web-console) avec le modèle, l’effort et les Connectors d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
+
+1. Écrivez `tune` dans le fil (mentionnez le bot si besoin). La réponse contient un lien personnel pour ce fil. Il est valable 10 minutes par défaut, autant de fois que nécessaire.
+2. Ouvrez-le et connectez-vous avec Google. Si votre utilisateur de chat n’est pas encore lié, la page vous conduit d’abord à la [liaison du compte](#lier-votre-compte-google) ; rouvrez ensuite le lien Tune.
+3. Choisissez les valeurs et appuyez sur **Salva**. La modification s’applique dès la réponse suivante.
+
+![Page Tune : modèle sur la valeur par défaut de l’organisation, effort high et Connector linear définis pour ce fil, et le bouton Salva](/images/console/tune.png)
+
+L’étiquette à côté de chaque champ indique d’où vient sa valeur : **Thread** est le choix de ce fil, **Canale** la valeur par défaut du canal, **Org** celle de l’organisation, dans cet ordre de priorité. Les Connectors n’ont pas de valeur par défaut d’organisation : sans choix dans le fil ni [valeur par défaut du canal](/docs/operations/configuration#valeurs-par-défaut-du-canal), le fil utilise tous ceux activés pour le canal. Seuls les modèles autorisés et les Connectors activés peuvent être choisis.
+
+Certains modèles n’acceptent pas d’effort. Votre choix est conservé mais pas envoyé, et la page comme la note du bot le signalent. Il s’applique de nouveau dès que le fil utilise un modèle qui l’accepte.
+
+**Annuler un choix.** Choisissez **Default (…)** dans le menu du modèle ou de l’effort, ou cochez **Usa il default** pour les Connectors, puis enregistrez. Le fil suit de nouveau la valeur par défaut.
+
+Les enregistrements attendent leur tour dans le fil, et le dernier l’emporte. Le bot écrit une seule note dans le fil, visible par tous ses participants, avec qui a changé quoi. Enregistrer sans changement ne publie rien.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+        (Ada choisit l’effort high, ne garde que linear, puis enregistre)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada remet les deux à la valeur par défaut, puis enregistre)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**Le lien a expiré.** La page ne montre rien du fil et rien ne change. Il en va de même avec le lien d’une autre personne, un autre compte Google, ou si vous n’êtes plus dans l’allowlist, revérifiée à chaque ouverture et enregistrement. Écrivez `tune` pour obtenir un nouveau lien.
+
+![Page Tune pour un lien expiré : elle invite à écrire tune dans le chat pour en obtenir un nouveau et ne montre aucun réglage](/images/console/tune-refused.png)
+
+Si vous avez enregistré et qu’aucune note n’apparaît, une vérification a échoué ou rien n’était différent. Écrivez de nouveau `tune` pour voir les valeurs actuelles.
 
 ## Où vont les résultats
 

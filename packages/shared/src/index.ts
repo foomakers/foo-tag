@@ -53,10 +53,12 @@ export {
   providerSettingsItemSchema,
   threadSettingsPatchSchema,
   providerIds,
+  tuneValuesSchema,
   type Effort,
   type ModelEntry,
   type ProviderId,
   type ProviderSettings,
+  type TuneValues,
 } from './provider-settings.js'
 export {
   TRACKER_IDS,

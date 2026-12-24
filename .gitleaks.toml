@@ -9,6 +9,9 @@ regexes = [
   '''test-secret-0123456789''', # fake fixture in credential-proxy capability tests
   '''^lin_api_0123456789$''', # fake keyRef rejected in connector-config tests
   '''^ftl1\.eyJhIjoxfQ-_\.c2ln-_x$''', # fake link token in the log-redaction test
+  '''^sk-sentinel-(12345678|12347f2a)$''', # fake keys the console key leak tests look for (#157)
+  '''^sentinel-key-19cd$''', # fake Connector key in the admin tests (#157)
+  '''^sk-secret-12345678$''', # fake key the settings schemas reject in the contract suite (#157)
 ]
 paths = [
   '''\.gitleaks\.toml''', # this file itself contains example patterns

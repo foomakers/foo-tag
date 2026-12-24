@@ -22,12 +22,15 @@ import {
   CLOSE_ACTION,
   LINK_ACTION,
   UNLINK_ACTION,
+  applyTune,
   authorize,
   isBoundChannel,
   isCommandAuthorized,
   renderMemoryProposal,
   presentConnectorNotice,
   presentRepositorySetup,
+  type ApplyTuneDeps,
+  type TuneSave,
 } from '@learnn/collaboration'
 import {
   ConnectorError,
@@ -78,6 +81,7 @@ import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { linkClick } from './account-links.js'
+import { tuneScopes } from './tune-scope.js'
 import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
@@ -345,6 +349,22 @@ function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettings
     threads: ports.collaboration.threadSettings,
     channels: ports.config,
   }
+}
+
+/** Applies a Tune save queued by the console and notes it in the thread. */
+function tuneApplier(config: AppConfig, ports: StoragePorts, publisher: ConversationPublisher) {
+  const { identityLinks, allowlist, threadSettings, publishLedger } = ports.collaboration
+  const deps: ApplyTuneDeps = {
+    links: identityLinks,
+    allowlist,
+    threads: threadSettings,
+    channels: ports.config,
+    ledger: publishLedger,
+    config: config.link,
+    scopeOf: tuneScopes(config),
+    publish: note => publisher.publishInThread(note),
+  }
+  return (save: TuneSave) => applyTune(deps, save)
 }
 
 function coordinatorFor(
@@ -914,5 +934,6 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }
   const resume = resumeCore(jobControl, memory)
-  return { ports, dispatch, hooks, ...controls, runtimeFor, jobControl, resume }
+  const tune = tuneApplier(config, ports, chat.publisher)
+  return { ports, dispatch, hooks, ...controls, runtimeFor, jobControl, resume, tune }
 }

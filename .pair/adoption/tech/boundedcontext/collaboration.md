@@ -21,6 +21,8 @@ Also owns channel defaults: per configured channel, an optional model, effort an
 
 Also owns the dashboard read model of the console and its thread visibility: org admins see every thread, everyone else those where their linked chat user wrote to the bot ([ADL](../../decision-log/2026-12-24-dashboard-running-work.md)). It reads the other contexts only through the storage ports.
 
+Also owns Tune ([ADL](../../decision-log/2026-12-24-tune-link-and-save.md)): a member changes one thread's model, effort and Connectors from a signed link bound to that thread and to them. The channel allowlist decides, on open, on save and when the worker applies the save. Each field takes the first level with a value: thread, channel, org. The bot notes who changed what.
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Channel Collaboration** — conversation rules, channel configuration, questions and presentation
@@ -48,6 +50,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 - Console users (keyed by Google `sub`) and console sessions (token hash, user, expiry), through `CollaborationStore.consoleIdentity`.
 - Identity links (chat user ↔ Google account per workspace, generation) and redeemed link tokens until they expire, through `CollaborationStore.identityLinks`.
 - Org admins (Google account ids) and the seeded emails not used yet, through `CollaborationStore.orgRoles`.
+- Thread settings (the thread's overrides of model, effort and Connectors), through `CollaborationStore.threadSettings`. An absent field follows the default.
 - [Queued replies](../../decision-log/2026-12-12-slack-input-delivery.md) reference the registered input. Its author can edit or remove it until delivery. A later deletion revokes the retained row.
 
 ## Team Alignment
@@ -68,6 +71,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Identity link | One chat user and one Google account of the same workspace, each confirmed by its owner |
 | Org admin | Google account that owns every setting and role; one always remains |
 | Channel admin | Chat user with the admin grant of a channel, given in chat, by the CLI or by an org admin |
+| Thread override | A thread's own model, effort or Connector selection; choosing the default clears it |
 | Channel default | Model, effort or Connector list a channel's answers use unless the thread overrides it |
 | Default org | A channel field with no default: the org default applies, for Connectors every enabled one |
 | Generation | Count of a chat user's unlinks; tokens and confirmations of an earlier one are void |
@@ -80,7 +84,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Encapsulated Knowledge
 
-Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules, identity link rules, roles and their permissions.
+Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules, identity link rules, roles and their permissions, Tune access and settings resolution.
 
 ## Change Vectors
 

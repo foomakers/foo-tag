@@ -53,7 +53,7 @@ Manrope (sans: headings and body, 800 for the wordmark) and IBM Plex Mono (mono:
 
 ## Components
 
-Button (primary, secondary, ghost, outline), Card (default, glass, glow), Callout (info, warning, tip), ThemeToggle (`inline` + `labels`: in the flow, visible translated label), NavLink (sidebar link: current page primary, others muted), Table (named, scrolls inside its own region), Badge (default, primary), Stat (labelled figure with a detail, inside a `<dl>`), Meter (value against a maximum, both shown as text), Select (labelled native select), Checkbox (native, visible label), GitHubIcon, Logo. They read `--tag-*` variables only: no hex colors, no `dark:` variants. Motion respects `prefers-reduced-motion`. ThemeToggle renders a neutral placeholder until hydrated.
+Button (primary, secondary, ghost, outline), Card (default, glass, glow), Callout (info, warning, tip), ThemeToggle (`inline` + `labels`: in the flow, visible translated label), NavLink (sidebar link: current page primary, others muted), Table (named, scrolls inside its own region), Badge (default, primary), Stat (labelled figure with a detail, inside a `<dl>`), Meter (value against a maximum, both shown as text), Select and Checkbox (labelled native controls; disabled, invalid), GitHubIcon, Logo. They read `--tag-*` variables only: no hex colors, no `dark:` variants. Motion respects `prefers-reduced-motion`. ThemeToggle renders a neutral placeholder until hydrated.
 
 ## Logo
 

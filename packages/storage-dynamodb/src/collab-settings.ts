@@ -8,7 +8,7 @@ import {
 import type { Table } from './client.js'
 import { P } from './keys.js'
 
-const FIELDS = ['model', 'effort'] as const
+const FIELDS = ['model', 'effort', 'connectors'] as const
 const sk = (t: ThreadKey): string => `${t.teamId}#${t.channelId}#${t.threadTs}`
 
 export class DynamoThreadSettings implements ThreadSettingsStore {
@@ -19,6 +19,7 @@ export class DynamoThreadSettings implements ThreadSettingsStore {
     const out: ThreadSettings = {}
     if (typeof i?.['model'] === 'string') out.model = i['model']
     if (typeof i?.['effort'] === 'string') out.effort = i['effort'] as Effort
+    if (Array.isArray(i?.['connectors'])) out.connectors = i['connectors'] as string[]
     return out
   }
 
@@ -43,11 +44,11 @@ export class DynamoThreadSettings implements ThreadSettingsStore {
       expr,
       ...(kept.length ? { values } : {}),
     })
-    if (item && item['model'] === undefined && item['effort'] === undefined)
+    if (item && FIELDS.every(f => item[f] === undefined))
       await this.t.delete(
         P.threadSettings,
         sk(thread),
-        'attribute_not_exists(model) AND attribute_not_exists(effort)',
+        FIELDS.map(f => `attribute_not_exists(${f})`).join(' AND '),
       )
   }
 }

@@ -59,12 +59,12 @@ export function connectorToolsFor(
   })
   const mark = lookupMarker(config)
   return {
-    enabledFor: id => gateway.enabledFor(id),
-    writesFor: id => gateway.writesFor(id),
+    enabledFor: (id, selected) => gateway.enabledFor(id, selected),
+    writesFor: (id, selected) => gateway.writesFor(id, selected),
     toolsFor: async caller => {
       const turn = collectUncertain(mark)
       return {
-        tools: await gateway.toolsFor(caller.channelId),
+        tools: await gateway.toolsFor(caller.channelId, caller.connectors),
         run: async (name, input) => turn.note(await gateway.call(caller, name, input)),
         uncertain: turn.list,
       }

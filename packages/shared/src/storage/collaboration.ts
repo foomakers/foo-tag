@@ -396,16 +396,23 @@ export interface CollaborationReads {
   collaborativeRefinements(): Promise<number>
 }
 
-/** Model and effort chosen for one thread; an absent field means the org default. */
-export type ThreadSettings = { model?: string; effort?: Effort }
+/**
+ * What one thread overrides; an absent field means the default.
+ * Empty `connectors` = none of those enabled for the channel.
+ */
+export type ThreadSettings = { model?: string; effort?: Effort; connectors?: string[] }
 
 export interface ThreadSettingsStore {
   /** The thread's settings; `{}` when none. */
   getThreadSettings(thread: ThreadKey): Promise<ThreadSettings>
-  /** Atomic partial update: absent field untouched, `undefined` clears it. Both cleared ⇒ no item. */
+  /** Atomic partial update: absent field untouched, `undefined` clears it. All cleared ⇒ no item. */
   setThreadSettings(
     thread: ThreadKey,
-    patch: { model?: string | undefined; effort?: Effort | undefined },
+    patch: {
+      model?: string | undefined
+      effort?: Effort | undefined
+      connectors?: string[] | undefined
+    },
   ): Promise<void>
 }
 
