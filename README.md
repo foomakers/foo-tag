@@ -162,6 +162,22 @@ Mention the bot from an allowed account and ask a general question. It answers i
 
 Remove the entry to disable the channel. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
 
+## Connectors
+
+A Connector lets the assistant read one company tool from the channels that enable it. It is an MCP server with a shared service key. Define it once, then name its id in a channel entry:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
+LINEAR_MCP_KEY=<read-only Linear API key>
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
+```
+
+`preset` is `linear`, `github`, `notion`, `posthog` or `stripe`. For another MCP server use `url` (https) and `readTools` instead. `keyRef` is the name of the environment variable holding the key, never the key. `allowTools` narrows the read list; writes stay refused even if listed there.
+
+Mention the bot from an allowed account and ask “Which issues are open in ENG?”. The reply uses the granted reads only. Everyone allowed in the channel reads what the shared key can read, so give the key the smallest scope. No preset has been checked against its real server yet: the start log says whether each Connector was enabled, or why not.
+
+Remove the id from the channel entry and restart to disable it. Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
+
 ## Channel access
 
 Before the first start, set `FOO_TAG_ADMINS` for the channel in `FOO_TAG_CHANNEL_ID`. Optionally set `FOO_TAG_ALLOWLIST` for people who only need to use the bot. Both accept comma-separated Slack member IDs.

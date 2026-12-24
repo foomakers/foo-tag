@@ -22,7 +22,7 @@ All configuration is environment variables, read at start (restart after a chang
 
 | Key | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | no | none | JSON array of bindings `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` is `owner/name`; `tracker` is `github` or `linear`; IDs are Slack member IDs (`U…`/`W…`). Duplicate `channelId` is rejected. Omit `repo` for a chat-only channel. An empty array configures no channels. |
+| `FOO_TAG_CHANNELS` | no | none | JSON array of bindings `{channelId, repo?, tracker?, admins?, allowlist?, connectors?}`. `repo` is `owner/name`; `tracker` is `github` or `linear`; IDs are Slack member IDs (`U…`/`W…`). Duplicate `channelId` is rejected. Omit `repo` for a chat-only channel. An empty array configures no channels. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | no | none | Legacy single binding, used only when `FOO_TAG_CHANNELS` is unset. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | no | none | Legacy seeds for that binding, comma-separated member IDs. |
 
@@ -71,6 +71,27 @@ Set both App fields or unset both. App mode ignores the three legacy GitHub toke
 | `LINEAR_ISSUES_WRITE_TOKEN` | no | Token to write refinements to Linear. Unset: no Linear writes. |
 
 The tracker actually used comes from the repository's declaration; see [Onboard a repository](/docs/operations/onboarding).
+
+## Connectors
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `FOO_TAG_CONNECTORS` | no | JSON array of Connector definitions `{id, preset, keyRef, allowTools?}`, or `{id, url, readTools, keyRef, allowTools?}` for another MCP server. Unknown fields are rejected. |
+| the variable named by `keyRef` | per Connector | Service key of the tool. Stays in the service. |
+
+A Connector lets the coordinator read one company tool. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. A channel enables Connectors by id; an unknown id stops the start.
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
+LINEAR_MCP_KEY=<read-only Linear API key>
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
+```
+
+`allowTools` narrows the read list; a write stays refused even if listed. At start each enabled Connector is checked with its key and the log gives the reason when that fails. No preset has been checked against its real server yet.
+
+![Synthetic thread replay: a member asks for open issues and gets the granted Linear result, then asks for a deletion and is told the tool is not available](/images/connectors/thread-replay.png)
+
+A denial (`rejected-grant`) means the channel was never granted that tool. A revocation means the tool refused the key: replace the key and restart. Remove the id from `connectors` and restart to disable a Connector. The issue tracker above is separate. See [Credential proxy](/docs/concepts/security#credential-proxy).
 
 ## Model and budget
 

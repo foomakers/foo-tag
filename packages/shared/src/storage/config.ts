@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import type { ProviderSettings } from '../provider-settings.js'
+import type { ConnectorDefinition } from '../connector-config.js'
 
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
@@ -20,6 +21,7 @@ export const channelBindingItemSchema = z.strictObject({
   allowlist: z.array(z.string()).default([]),
   admins: z.array(z.string()).default([]),
   tracker: z.enum(['github', 'linear']).optional(),
+  connectors: z.array(z.string().min(1)).optional(),
 })
 export type ChannelBindingItem = z.infer<typeof channelBindingItemSchema>
 
@@ -36,6 +38,11 @@ export interface ConfigStore {
   /** Single-row upsert; rejects (nothing written) settings that fail the schema. */
   putProviderSettings(settings: ProviderSettings): Promise<void>
   getProviderSettings(): Promise<ProviderSettings | undefined>
+  /** Single-row upsert by `id`; rejects (nothing written) a definition carrying any unknown field. */
+  putConnector(definition: ConnectorDefinition): Promise<void>
+  getConnector(id: string): Promise<ConnectorDefinition | undefined>
+  /** Definitions ordered by `id`. */
+  listConnectors(): Promise<ConnectorDefinition[]>
 }
 
 /**
@@ -55,5 +62,7 @@ export async function seedFromConfig(store: ConfigStore, config: AppConfig): Pro
       allowlist: b.allowlist,
       admins: b.admins,
       ...(b.tracker ? { tracker: b.tracker } : {}),
+      ...(b.connectors ? { connectors: b.connectors } : {}),
     })
+  for (const definition of config.connectors ?? []) await store.putConnector(definition)
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { legacyProviderSettings, providerSettingsItemSchema } from './provider-settings.js'
+import { connectorDefinitionSchema } from './connector-config.js'
 
 export const slackUserIdSchema = z
   .string()
@@ -29,6 +30,8 @@ const channelBindingSchema = z.object({
   admins: seedIds,
   /** Issue tracker of this binding's repository; unset falls back to the global `tracker`. */
   tracker: z.enum(['github', 'linear']).optional(),
+  /** Ids of the Connectors this channel enables. */
+  connectors: z.array(z.string().min(1)).optional(),
 })
 export type ChannelBinding = z.infer<typeof channelBindingSchema>
 
@@ -116,6 +119,22 @@ export const configSchema = z
       .default({ minDiskBytes: DEFAULT_MIN_DISK_BYTES, minMemoryBytes: DEFAULT_MIN_MEMORY_BYTES }),
     /** Slack user IDs allowed to run skills and issue stop/resume in the bound channel. */
     commandAllowlist: z.array(z.string()).default([]),
+    /** Connector (MCP server) definitions; keys stay in the service environment. */
+    connectors: z
+      .array(connectorDefinitionSchema)
+      .superRefine((definitions, ctx) => {
+        const seen = new Set<string>()
+        definitions.forEach(({ id }, index) => {
+          if (seen.has(id))
+            ctx.addIssue({
+              code: 'custom',
+              path: [index, 'id'],
+              message: `duplicate connector ${id}`,
+            })
+          seen.add(id)
+        })
+      })
+      .optional(),
     /** Issue tracker of the bound repositories; unset means GitHub. */
     tracker: z.enum(['github', 'linear']).optional(),
     /** Linear read access; the token stays in the service environment. */
@@ -156,6 +175,19 @@ export const configSchema = z
             })
         })
     })
+  })
+  .superRefine((config, ctx) => {
+    const known = new Set(config.connectors?.map(c => c.id))
+    config.channels.forEach((binding, index) =>
+      binding.connectors?.forEach((id, at) => {
+        if (!known.has(id))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['channels', index, 'connectors', at],
+            message: `unknown connector ${id} for channel ${binding.channelId}`,
+          })
+      }),
+    )
   })
   .refine(config => !usesLinear(config) || config.linear?.teamKey !== undefined, {
     message: 'LINEAR_TEAM_KEY is required when the tracker is linear',
@@ -202,6 +234,7 @@ const ENV_KEYS = {
   openrouterApiKey: 'OPENROUTER_API_KEY',
   providers: 'FOO_TAG_PROVIDERS',
   channels: 'FOO_TAG_CHANNELS',
+  connectors: 'FOO_TAG_CONNECTORS',
   channelId: 'FOO_TAG_CHANNEL_ID',
   repo: 'FOO_TAG_REPO',
   allowlist: 'FOO_TAG_ALLOWLIST',
@@ -233,23 +266,24 @@ function splitIds(value: string | undefined): string[] | undefined {
   return value?.trim() ? value.split(',') : undefined
 }
 
+function jsonArray(raw: string, name: string, what: string): unknown[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error(`${name} must be a JSON array of ${what}`)
+  }
+  if (!Array.isArray(parsed)) throw new Error(`${name} must be a JSON array of ${what}`)
+  return parsed
+}
+
 /**
  * Bindings come from `FOO_TAG_CHANNELS` (a JSON array of bindings); without it the
  * legacy single-binding variables define at most one. Bad JSON fails with a clear message.
  */
 function loadBindings(env: NodeJS.ProcessEnv): unknown[] {
   const raw = env[ENV_KEYS.channels]?.trim()
-  if (raw) {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      throw new Error(`${ENV_KEYS.channels} must be a JSON array of channel bindings`)
-    }
-    if (!Array.isArray(parsed))
-      throw new Error(`${ENV_KEYS.channels} must be a JSON array of channel bindings`)
-    return parsed
-  }
+  if (raw) return jsonArray(raw, ENV_KEYS.channels, 'channel bindings')
   const legacy = [ENV_KEYS.channelId, ENV_KEYS.repo].some(key => env[key] !== undefined)
   if (!legacy) return []
   return [
@@ -306,6 +340,7 @@ export function loadConfig(
     openrouter: keySection(env[ENV_KEYS.openrouterApiKey]),
     providers: loadProviders(env),
     channels: loadBindings(env),
+    ...connectorsSection(env),
     github: githubSection(env),
     tracker: effectiveTracker(env[ENV_KEYS.tracker], declaredTracker),
     linear: { token: env[ENV_KEYS.linearToken], teamKey: env[ENV_KEYS.linearTeamKey] },
@@ -320,6 +355,11 @@ export function loadConfig(
   const identity = parsed.slack ?? parsed.telegram
   if (!identity) throw new Error('unreachable: a chat client is required by the schema')
   return { ...parsed, channel: { botUserId: identity.botUserId, botName: identity.botName } }
+}
+
+function connectorsSection(env: NodeJS.ProcessEnv): { connectors?: unknown[] } {
+  const raw = env[ENV_KEYS.connectors]?.trim()
+  return raw ? { connectors: jsonArray(raw, ENV_KEYS.connectors, 'Connector definitions') } : {}
 }
 
 function githubSection(env: NodeJS.ProcessEnv) {

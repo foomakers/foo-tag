@@ -1,8 +1,11 @@
 import {
   UNAVAILABLE,
+  connectorCallRecordSchema,
   isTrackerId,
   parseTrackerId,
   type ChannelTrackerStore,
+  type ConnectorAuditLog,
+  type ConnectorCallRecord,
   type ConnectorReads,
   type ConnectorState,
   type ConnectorStateStore,
@@ -31,6 +34,16 @@ export const CONNECTOR_MIGRATIONS: readonly string[] = [
      payload TEXT NOT NULL,
      status TEXT NOT NULL DEFAULT 'queued',
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  `CREATE TABLE IF NOT EXISTS connector_audit (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     channel_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     user_id TEXT NOT NULL,
+     connector TEXT NOT NULL,
+     tool TEXT NOT NULL,
+     outcome TEXT NOT NULL,
+     at TEXT NOT NULL
    )`,
 ]
 
@@ -191,6 +204,43 @@ export class SqliteChannelTrackers implements ChannelTrackerStore {
   }
 }
 
+export class SqliteConnectorAudit implements ConnectorAuditLog {
+  constructor(private readonly db: Db) {}
+
+  async append(record: ConnectorCallRecord): Promise<void> {
+    const r = connectorCallRecordSchema.parse(record)
+    this.db
+      .prepare(
+        `INSERT INTO connector_audit (channel_id, thread_ts, user_id, connector, tool, outcome, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(r.channelId, r.threadTs, r.userId, r.connector, r.tool, r.outcome, r.at)
+  }
+
+  async list(): Promise<ConnectorCallRecord[]> {
+    const rows = this.db.prepare(`SELECT * FROM connector_audit ORDER BY id`).all() as Array<{
+      channel_id: string
+      thread_ts: string
+      user_id: string
+      connector: string
+      tool: string
+      outcome: ConnectorCallRecord['outcome']
+      at: string
+    }>
+    return rows.map(r =>
+      connectorCallRecordSchema.parse({
+        channelId: r.channel_id,
+        threadTs: r.thread_ts,
+        userId: r.user_id,
+        connector: r.connector,
+        tool: r.tool,
+        outcome: r.outcome,
+        at: r.at,
+      }),
+    )
+  }
+}
+
 /** Read-only per-connector state + queue counts; "not available" when the tables are absent. */
 function readConnectorStates(db: Db): Readable<ConnectorSummary[]> {
   if (!tableColumns(db, 'connector_queue').includes('status')) return UNAVAILABLE
@@ -229,5 +279,6 @@ export function connectorsStore(db: Db): ConnectorsStore {
     queue: new SqliteWorkQueue(db),
     channelTrackers: new SqliteChannelTrackers(db),
     reads: connectorReads(db),
+    audit: new SqliteConnectorAudit(db),
   }
 }

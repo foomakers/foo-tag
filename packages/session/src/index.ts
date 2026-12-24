@@ -19,6 +19,8 @@ export {
   generateReply,
   RealAnthropicClient,
   type ModelClient,
+  type AnswerTool,
+  type AnswerTools,
   type ReplyResult,
 } from './coordinator.js'
 export { allowedModels, resolveModel, type ModelChoice } from './model-settings.js'
@@ -31,6 +33,7 @@ export {
   handlePassiveReply,
   routeFollowingMessage,
   parseRepo,
+  type ConnectorTools,
   type MentionPipelineDeps,
   type LifecycleDeps,
   type JobStore,

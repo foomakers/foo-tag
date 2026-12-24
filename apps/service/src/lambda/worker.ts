@@ -221,7 +221,7 @@ function runnerWiring() {
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
 async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const logger = createLogger()
-  const { config, ports } = await createBootstrap({
+  const { config, ports, env } = await createBootstrap({
     env: process.env,
     secrets: ssmSecrets(),
   })()
@@ -241,6 +241,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     {
       storage: () => ({ ports, dataDir: '/tmp' }),
       recovery: false,
+      connectorKey: ref => env[ref],
       continuation: control,
       githubTokens,
       ...(handoff && { runtime: handoff }),

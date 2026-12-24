@@ -1,7 +1,10 @@
 import {
+  connectorCallRecordSchema,
   isTrackerId,
   parseTrackerId,
   type ChannelTrackerStore,
+  type ConnectorAuditLog,
+  type ConnectorCallRecord,
   type ConnectorReads,
   type ConnectorState,
   type ConnectorStateStore,
@@ -14,6 +17,7 @@ import {
   type WorkQueue,
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
+import { Appender } from './execution.js'
 import { P, pad, unpad } from './keys.js'
 
 const S = { '#s': 'status' }
@@ -184,6 +188,21 @@ class DynamoChannelTrackers implements ChannelTrackerStore {
   }
 }
 
+class DynamoConnectorAudit implements ConnectorAuditLog {
+  private readonly log: Appender
+  constructor(private readonly t: Table) {
+    this.log = new Appender(t, P.connAudit, 'connAudit')
+  }
+
+  async append(record: ConnectorCallRecord): Promise<void> {
+    await this.log.append({ doc: connectorCallRecordSchema.parse(record) })
+  }
+
+  async list(): Promise<ConnectorCallRecord[]> {
+    return (await this.t.query(P.connAudit)).map(i => connectorCallRecordSchema.parse(i['doc']))
+  }
+}
+
 function summaries(states: Item[], queue: Item[]): ConnectorSummary[] {
   const names = new Set([...states.map(s => s.sk), ...queue.map(q => q['connector'] as string)])
   const count = (c: string, status: string): number =>
@@ -213,4 +232,5 @@ export const connectorsStore = (t: Table): ConnectorsStore => ({
   queue: new DynamoWorkQueue(t),
   channelTrackers: new DynamoChannelTrackers(t),
   reads: connectorReads(t),
+  audit: new DynamoConnectorAudit(t),
 })

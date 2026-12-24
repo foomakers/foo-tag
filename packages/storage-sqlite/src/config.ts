@@ -1,6 +1,7 @@
 import {
   channelBindingItemSchema,
   providerSettingsItemSchema,
+  connectorDefinitionSchema,
   workspaceIdentitySchema,
   type ConfigStore,
 } from '@learnn/shared'
@@ -60,4 +61,18 @@ export const configStore = (db: Db): ConfigStore => ({
     const doc = read(db, 'providers', 'default')
     return doc === undefined ? undefined : providerSettingsItemSchema.parse(doc)
   },
+  putConnector: async definition => {
+    const doc = connectorDefinitionSchema.parse(definition)
+    upsert(db, 'connector', doc.id, doc)
+  },
+  getConnector: async id => {
+    const doc = read(db, 'connector', id)
+    return doc === undefined ? undefined : connectorDefinitionSchema.parse(doc)
+  },
+  listConnectors: async () =>
+    (
+      db.prepare(`SELECT json FROM config_items WHERE kind = 'connector' ORDER BY id`).all() as {
+        json: string
+      }[]
+    ).map(r => connectorDefinitionSchema.parse(JSON.parse(r.json))),
 })

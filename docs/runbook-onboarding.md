@@ -47,6 +47,30 @@ Use the same admins and allowlist. Mention the bot from an allowed account and a
 
 ![Local output from agent init and agent doctor listing C_CHAT_ONLY as “(no repository)” with simulated connectivity checks](../apps/website/public/images/chat-only/onboarding.png)
 
+### Connectors
+
+Let a channel read company tools, with or without a repository. Put the definition, the key and the channel entry in the service environment (the SSM parameter on Lambda) and restart:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
+LINEAR_MCP_KEY=<read-only Linear API key>
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
+```
+
+1. Create a read-only key in the tool, scoped to what every member of the channel may see.
+2. Check the start log: `connector enabled`, or `connector not enabled` with the reason.
+3. From an allowed account ask “Which issues are open in ENG?”.
+
+| What you see | Audit outcome | Meaning | Action |
+| --- | --- | --- | --- |
+| Answer with data | `ok` | Granted read | none |
+| The bot says the tool is not available | `rejected-grant` | Denied: tool or Connector not granted to this channel. The key was not read | add the tool to `allowTools` if it is a read, or the id to `connectors` |
+| The bot says the Connector is revoked | `upstream-error` once, then `rejected-no-key` | The tool answered HTTP 401: calls stop for every channel | replace the key, restart |
+| The bot says no key is configured | `rejected-no-key` | `keyRef` names an unset variable | set it, restart |
+| The bot says the Connector failed | `upstream-error` | Timeout (10 s) or upstream error | retry; check the tool's status |
+
+To disable a Connector remove its id from the channel entry and restart. The issue tracker is separate: `tracker`, `LINEAR_API_TOKEN` and the GitHub App keep serving backlog questions and skills.
+
 ### Required in `learnn-com/learnn` (adoption)
 
 `.pair/adoption/tech/way-of-working.md`, under `## Project Management`, a line:

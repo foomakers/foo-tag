@@ -25,7 +25,7 @@ This document defines the **validated technology stack decisions** for the proje
 
 - `@earendil-works/pi-coding-agent` v1.4.0 is adopted as the executor, **pinned exactly** (gate A); it runs as `pi --mode rpc` inside the sandbox.
 - `@slack/bolt` v5.1 is adopted for Slack (Socket Mode, ack, Block Kit).
-- `@linear/sdk` v99.0 is adopted for Linear; `@octokit/app` v16.1 and `@octokit/rest` v22.0 are adopted for GitHub (GitHub App). Connector clients are used **only inside the credential proxy**; the sandbox reaches local endpoints.
+- `@linear/sdk` v99.0 is adopted for Linear; `@octokit/app` v16.1 and `@octokit/rest` v22.0 are adopted for GitHub (GitHub App). A sandbox reaches connector clients **only through the credential proxy**, on local endpoints. The coordinator reads Connectors (MCP servers) through the connector gateway, with a minimal JSON-RPC client over `fetch` and no MCP SDK ([ADR-016](adr/adr-016-connector-gateway.md)).
 - `@anthropic-ai/sdk` v1.3 is adopted for coordinator calls and for the Claude Managed Agents API (beta header `managed-agents-2026-04-01`, pinned; `managed-agents` sandbox provider, ADR-004); the model proxy forwards executor traffic to Anthropic only.
 - OpenAI and OpenRouter, each with an API key, are optional providers for chat answers, called with the native `fetch` over the Responses API and no SDK ([ADR-016](./adr/adr-016-multi-provider-model-access.md)).
 - `zod` v4.6 is adopted for configuration and input validation.

@@ -15,6 +15,7 @@ import {
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
+import { connectorToolsFor, type ConnectorKey } from './connector-tools.js'
 import { resilient, trackerFor, type Connectors, type Queued, type Refs } from './resilient.js'
 import { MemoryProposals, RunTracker } from '@learnn/execution'
 import type { ResumeCore } from './lambda/continue.js'
@@ -726,7 +727,7 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions & Pick<ComposeOptions, 'storage'>,
+  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
@@ -744,9 +745,16 @@ async function pipelineParts(
   const pilot = await pilotState(ports, config, logger)
   const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const withSettings = { ...base, modelSettings }
-  const mentionDeps = config.github.app
+  const connectorTools = connectorToolsFor(
+    config,
+    ports,
+    o.connectorKey ?? (ref => process.env[ref]),
+    logger,
+  )
+  const withAccess = config.github.app
     ? { ...withSettings, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
     : withSettings
+  const mentionDeps = connectorTools ? { ...withAccess, connectorTools } : withAccess
   return {
     coordinator,
     connectors,
@@ -759,6 +767,7 @@ async function pipelineParts(
     backlogDeps,
     pilot,
     mentionDeps,
+    connectorTools,
   }
 }
 
@@ -805,6 +814,8 @@ export interface ComposeOptions {
   githubTokens?: InstallationTokenProvider
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
+  /** Reads a Connector key by its env name; default `process.env`. */
+  connectorKey?: ConnectorKey
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
 }
@@ -852,7 +863,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   const githubTokens = o.githubTokens ?? githubTokensFor(config)
   const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
   const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
-  const { strictApi, backlogDeps, pilot, mentionDeps } = parts
+  const { strictApi, backlogDeps, pilot, mentionDeps, connectorTools } = parts
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
   const normal: Dispatch = async (event, acknowledge) => {
     const scope = runScope(coordinator, wiring.sandbox, () => chat.progress)
@@ -889,6 +900,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
       : (runtime ?? runtimeFor)
   resolveReady(await bootCommands(commands, resolved))
   refs.publisher = chat.publisher
+  await connectorTools?.enableAll()
   if (o.recovery !== false)
     recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
   const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }
