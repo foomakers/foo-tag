@@ -221,7 +221,7 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
      "GITHUB_APP_PRIVATE_KEY": "<PEM with \n line breaks>"
    }
    ```
-2. `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
+2. `pnpm build` (the deploy uploads `apps/console/dist` as it is), then `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
 3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified).
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
@@ -297,3 +297,37 @@ Keep those versions apart even when both precede the fix.
 For rollback, repeat the same sequence in reverse, draining the fixed pair before restoring
 a matched previous pair. Keep the table and queues. A pre-#149 pair lacks workspace-scoped
 job lookup, so keep docker-pi disabled on that rollback if the stack serves multiple workspaces.
+
+### 7.2 Web console and Google sign-in ([ADR-015](../.pair/adoption/tech/adr/adr-015-web-console-and-identity.md))
+
+The console ships with `FooTag-serverless`. Exercised: CDK synth, deploy on the emulator, the API Lambda before and after configuration. **Unverified**: real AWS (CloudFront included) and a live Google sign-in.
+
+1. Deploy the stack (§7, step 2; its `pnpm build` builds the console site) and read the `ConsoleUrl` output. Until step 4 the console refuses every sign-in and asks to retry; chat is unaffected.
+2. In the Google Cloud project of the company Workspace, set the OAuth consent screen to **Internal**.
+3. Create an OAuth client ID of type **Web application** with exactly one authorized redirect URI: `<ConsoleUrl>/api/auth/callback`.
+4. Add to the `/foo-tag/serverless/env` JSON, keeping the other keys:
+
+   | Key | Value |
+   | --- | --- |
+   | `CONSOLE_GOOGLE_CLIENT_ID` | client ID of step 3 |
+   | `CONSOLE_GOOGLE_CLIENT_SECRET` | client secret of step 3 |
+   | `CONSOLE_COMPANY_DOMAIN` | primary Workspace domain, e.g. `example.com` |
+   | `CONSOLE_URL` | the `ConsoleUrl` output: `https`, no path or trailing slash |
+   | `CONSOLE_SESSION_HOURS` | optional, whole hours, default `8` |
+
+   An unconfigured console picks the values up without a redeploy. A configured one keeps the values it loaded until its Lambda restarts, and `cdk deploy` does not restart it when only the SSM value changed: after a change or a secret rotation, update the function's configuration (for example an environment variable) to replace the running containers.
+5. Owner check, in a private window:
+   - `ConsoleUrl` shows the sign-in page; a company account enters and sees its name.
+   - a personal Google account gets "Accesso rifiutato".
+   - after **Esci**, the back button and a reload return to the sign-in page.
+   - `curl -i <ConsoleUrl>/api/session` without a cookie answers `401`.
+
+![Console sign-in page with the "Continua con Google" button](../apps/website/public/images/console/sign-in.png)
+![Refusal page for an account outside the company domain, with "Usa un altro account"](../apps/website/public/images/console/access-refused.png)
+
+- "Accesso non riuscito" or a `503`: a `CONSOLE_*` key is missing or invalid, another key of the JSON is invalid (the console loads the whole service configuration), or Google or DynamoDB did not answer. Retrying is safe.
+- `redirect_uri_mismatch` from Google: the URI of step 3 differs from `CONSOLE_URL` + `/api/auth/callback`.
+- Without a valid session a page redirects to the sign-in and then back to the requested link; the API answers `401`. Sessions last 8 hours from sign-in, with no renewal.
+- Someone who leaves the company keeps an open session until it expires (at most 8 hours by default).
+- Rollback: redeploy a version without the console. Its resources are removed; chat, table and queues stay.
+- Emulator: `deploy:local` runs a real Lambda to upload the site, so the emulator container needs the Docker socket (`-v /var/run/docker.sock:/var/run/docker.sock`).

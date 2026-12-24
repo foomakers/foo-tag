@@ -384,13 +384,40 @@ export interface ThreadSettingsStore {
   ): Promise<void>
 }
 
-/** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, reads. */
+/** A company member who signed in to the console, keyed by Google `sub`. */
+export interface ConsoleUser {
+  id: string
+  email: string
+  name: string
+}
+
+/** A console session: only the SHA-256 of the cookie token is stored. `expiresAt` is epoch ms. */
+export interface ConsoleSession {
+  tokenHash: string
+  userId: string
+  expiresAt: number
+}
+
+/** Console users and their revocable sessions (ADR-015). */
+export interface ConsoleIdentityStore {
+  /** Idempotent claim on the user id: the first record wins, later ones write nothing. */
+  recordUser(user: ConsoleUser): Promise<void>
+  /** All-or-nothing write of one session. */
+  createSession(session: ConsoleSession): Promise<void>
+  /** The session's user while `now` is before its expiry; undefined when unknown, expired or the user is unrecorded (read-only). */
+  findSessionUser(tokenHash: string, now: number): Promise<ConsoleUser | undefined>
+  /** Idempotent claim: deletes this session only; deleting an absent one is a no-op. */
+  deleteSession(tokenHash: string): Promise<void>
+}
+
+/** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, console identity, reads. */
 export interface CollaborationStore {
   readonly inputs: InputStore
   readonly pendingInputs: PendingInputs
   readonly allowlist: AllowlistStore
   readonly questions: QuestionStore
   readonly publishLedger: PublishLedger
+  readonly consoleIdentity: ConsoleIdentityStore
   readonly reads: CollaborationReads
   readonly threadSettings: ThreadSettingsStore
 }

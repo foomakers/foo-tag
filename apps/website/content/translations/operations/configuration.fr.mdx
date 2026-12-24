@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 54031c4705f7
+sourceRevision: 476cd0bafb7f
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -91,6 +91,20 @@ Telegram tourne à côté de Slack ou à sa place ; une configuration Telegram s
 | `TELEGRAM_BOT_TOKEN` | pour activer Telegram | Token de @BotFather. Masqué dans les logs. |
 | `TELEGRAM_BOT_USER_ID` | pour activer Telegram | Id numérique du bot : la partie du token avant les deux-points. |
 | `TELEGRAM_BOT_NAME` | pour activer Telegram | Nom d’utilisateur du bot sans `@`. |
+
+## Console web
+
+Pile serverless uniquement : placez ces clés dans le paramètre SSM `/foo-tag/serverless/env`. Étapes de configuration : [guide d’installation](/docs/getting-started/setup).
+
+| Clé | Obligatoire | Signification |
+| --- | --- | --- |
+| `CONSOLE_GOOGLE_CLIENT_ID` | pour la console | ID du client OAuth Google (type Application Web). |
+| `CONSOLE_GOOGLE_CLIENT_SECRET` | pour la console | Son code secret. Jamais écrit dans les logs. |
+| `CONSOLE_COMPANY_DOMAIN` | pour la console | Domaine Google Workspace de l’entreprise, par exemple `example.com`. Les comptes d’autres domaines sont refusés. |
+| `CONSOLE_URL` | pour la console | Sortie `ConsoleUrl` de la pile : `https`, sans chemin ni barre oblique finale. |
+| `CONSOLE_SESSION_HOURS` | non | Durée de la session en heures entières (8 par défaut). |
+
+Si l’une des quatre clés obligatoires manque ou n’est pas valide, la console refuse la connexion et le chat continue de fonctionner. La console charge aussi le reste du paramètre : une clé de chat non valide arrête donc aussi la console. Les valeurs déjà chargées restent utilisées jusqu’au redémarrage de la Lambda de la console.
 
 ## Backend de stockage
 

@@ -91,6 +91,20 @@ Telegram runs next to Slack or instead of it; a Telegram-only configuration need
 | `TELEGRAM_BOT_USER_ID` | to enable Telegram | Numeric bot id: the part of the token before the colon. |
 | `TELEGRAM_BOT_NAME` | to enable Telegram | Bot username without `@`. |
 
+## Web console
+
+Serverless stack only: put these keys in the SSM parameter `/foo-tag/serverless/env`. Setup steps: [Setup from scratch](/docs/getting-started/setup).
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `CONSOLE_GOOGLE_CLIENT_ID` | for the console | Client ID of the Google OAuth client (type Web application). |
+| `CONSOLE_GOOGLE_CLIENT_SECRET` | for the console | Its client secret. Never logged. |
+| `CONSOLE_COMPANY_DOMAIN` | for the console | Company Google Workspace domain, for example `example.com`. Accounts of any other domain are refused. |
+| `CONSOLE_URL` | for the console | `ConsoleUrl` output of the stack: `https`, no path or trailing slash. |
+| `CONSOLE_SESSION_HOURS` | no | Session length in whole hours (default 8). |
+
+If one of the four required keys is missing or invalid, the console refuses sign-in and chat keeps working. The console also loads the rest of the parameter, so an invalid chat key stops the console too. Values already loaded stay in use until the console Lambda restarts.
+
 ## Storage backend
 
 | Key | Required | Meaning |

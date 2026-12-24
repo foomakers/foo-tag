@@ -1,7 +1,7 @@
 ---
 title: 'Installation de zéro'
 description: 'Checklist de bout en bout pour faire tourner FooTag sur un hôte, avec Docker ou Claude Managed Agents.'
-sourceRevision: e3a020af7302
+sourceRevision: 0a560f42857e
 ---
 
 Cette page met en place le **mode hôte** avec Slack. Pour Telegram, DynamoDB ou la pile serverless sur AWS Lambda, voir [Infrastructure](/docs/operations/infrastructure) et la [référence de configuration](/docs/operations/configuration). Le service est un processus Node qui tourne **sur votre hôte**. Il n’existe ni Dockerfile ni image pour le service. Docker ne sert qu’au fournisseur `docker-pi`, pour les conteneurs sandbox de chaque job. Toutes les clés sont listées dans la [référence de configuration](/docs/operations/configuration).
@@ -139,5 +139,29 @@ Dans le canal lié, en tant qu’admin :
 1. `@FooTag skills` : liste les skills du dépôt. Une réaction apparaît en quelques secondes, puis une réponse dans le fil.
 2. `@FooTag run <skill>: <demande>` : ouvre un job, démarre le sandbox et publie l’avancement dans le fil.
 3. Demandez à quelqu’un hors allowlist de mentionner le bot : il doit être refusé sans créer de job.
+
+## 11. Console web et connexion avec Google (pile serverless uniquement)
+
+La console web fait partie de la [pile serverless](/docs/operations/infrastructure) ; le mode hôte ne l’inclut pas. Les membres de l’entreprise se connectent avec Google. Aujourd’hui, elle offre la connexion et un tableau de bord vide. AWS réel et une vraie connexion Google **ne sont pas vérifiés**.
+
+1. Déployez `FooTag-serverless` et relevez la sortie `ConsoleUrl`.
+2. Dans Google Cloud, réglez l’écran de consentement OAuth sur **Interne** et créez un ID client OAuth de type **Application Web**.
+3. Ajoutez un seul URI de redirection autorisé : `<ConsoleUrl>/api/auth/callback`.
+4. Ajoutez les [clés `CONSOLE_*`](/docs/operations/configuration) au paramètre SSM `/foo-tag/serverless/env`. Tant qu’elles manquent, personne ne peut se connecter.
+5. Ouvrez `ConsoleUrl` et choisissez **Continua con Google** (la console est en italien).
+
+![Page de connexion de la console avec le logo FooTag et un seul bouton, « Continua con Google »](/images/console/sign-in.png)
+
+Seuls les comptes vérifiés du domaine de l’entreprise entrent. Tout autre compte est refusé et peut réessayer avec un autre :
+
+![Page « Accesso rifiutato » de la console : le compte est hors du domaine de l’entreprise ; bouton « Usa un altro account »](/images/console/access-refused.png)
+
+Après la connexion, la console affiche la navigation, le nom de la personne, le changement de thème et **Esci** (se déconnecter) :
+
+![Structure de la console avec l’entrée Dashboard dans la barre latérale, l’utilisateur fictif Ada Rossi et le bouton « Esci »](/images/console/shell.png)
+
+**Esci** ferme la session sur cet appareil, pas celle de Google. Sinon, une session dure 8 heures. Sans session valide, une page ouvre la connexion puis revient au lien demandé, tandis que l’API répond 401. Si une connexion échoue, réessayer est sans risque. Retirer la console de la pile ne touche pas au chat.
+
+![Page de connexion de la console après la déconnexion, avec l’avis « Sei uscito dalla console. »](/images/console/signed-out.png)
 
 Ensuite : [Référence de configuration](/docs/operations/configuration), [Budgets du modèle](/docs/operations/budgets), [Déploiement et reprise](/docs/operations/deploy).

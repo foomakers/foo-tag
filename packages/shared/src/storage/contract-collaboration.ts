@@ -479,6 +479,40 @@ function threadSettingsIsolationTests(factory: StorageFactory): void {
   })
 }
 
+function consoleIdentityTests(factory: StorageFactory): void {
+  const ada = { id: 'g-1', email: 'ada@example.com', name: 'Ada' }
+  const session = { tokenHash: 'hash-1', userId: ada.id, expiresAt: 2_000 }
+
+  it('records a console user once: later sign-ins keep the first record', async () => {
+    const { consoleIdentity } = await fresh(factory)
+    await consoleIdentity.createSession(session)
+    expect(await consoleIdentity.findSessionUser('hash-1', 0)).toBeUndefined()
+    await many(5, () => consoleIdentity.recordUser(ada))
+    await consoleIdentity.recordUser({ ...ada, name: 'Changed' })
+    expect(await consoleIdentity.findSessionUser('hash-1', 0)).toEqual(ada)
+  })
+
+  it('finds a session by token hash only until it expires', async () => {
+    const { consoleIdentity } = await fresh(factory)
+    await consoleIdentity.recordUser(ada)
+    await consoleIdentity.createSession(session)
+    expect(await consoleIdentity.findSessionUser('hash-1', 1_999)).toEqual(ada)
+    expect(await consoleIdentity.findSessionUser('hash-1', 2_000)).toBeUndefined()
+    expect(await consoleIdentity.findSessionUser('unknown', 0)).toBeUndefined()
+  })
+
+  it('deletes one session, leaving the user and their other sessions', async () => {
+    const { consoleIdentity } = await fresh(factory)
+    await consoleIdentity.recordUser(ada)
+    await consoleIdentity.createSession(session)
+    await consoleIdentity.createSession({ ...session, tokenHash: 'hash-2' })
+    await consoleIdentity.deleteSession('hash-1')
+    await consoleIdentity.deleteSession('hash-1')
+    expect(await consoleIdentity.findSessionUser('hash-1', 0)).toBeUndefined()
+    expect(await consoleIdentity.findSessionUser('hash-2', 0)).toEqual(ada)
+  })
+}
+
 /** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
@@ -496,5 +530,6 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     ledgerTests(factory)
     threadSettingsTests(factory)
     threadSettingsIsolationTests(factory)
+    consoleIdentityTests(factory)
   })
 }

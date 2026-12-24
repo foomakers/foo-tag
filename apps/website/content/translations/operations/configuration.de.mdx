@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 54031c4705f7
+sourceRevision: 476cd0bafb7f
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -91,6 +91,20 @@ Telegram läuft neben Slack oder anstelle davon; eine reine Telegram-Konfigurati
 | `TELEGRAM_BOT_TOKEN` | um Telegram zu aktivieren | Token von @BotFather. In Logs geschwärzt. |
 | `TELEGRAM_BOT_USER_ID` | um Telegram zu aktivieren | Numerische Bot-ID: der Teil des Tokens vor dem Doppelpunkt. |
 | `TELEGRAM_BOT_NAME` | um Telegram zu aktivieren | Bot-Benutzername ohne `@`. |
+
+## Webkonsole
+
+Nur Serverless-Stack: Lege diese Schlüssel im SSM-Parameter `/foo-tag/serverless/env` ab. Einrichtung: [Einrichtungsanleitung](/docs/getting-started/setup).
+
+| Schlüssel | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `CONSOLE_GOOGLE_CLIENT_ID` | für die Konsole | Client-ID des Google-OAuth-Clients (Typ Webanwendung). |
+| `CONSOLE_GOOGLE_CLIENT_SECRET` | für die Konsole | Das zugehörige Client-Secret. Wird nie geloggt. |
+| `CONSOLE_COMPANY_DOMAIN` | für die Konsole | Google-Workspace-Domain des Unternehmens, zum Beispiel `example.com`. Konten anderer Domains werden abgelehnt. |
+| `CONSOLE_URL` | für die Konsole | Ausgabe `ConsoleUrl` des Stacks: `https`, ohne Pfad und ohne abschließenden Schrägstrich. |
+| `CONSOLE_SESSION_HOURS` | nein | Sitzungsdauer in ganzen Stunden (Standard 8). |
+
+Fehlt einer der vier Pflichtschlüssel oder ist er ungültig, lehnt die Konsole die Anmeldung ab und der Chat läuft weiter. Die Konsole lädt auch den Rest des Parameters; ein ungültiger Chat-Schlüssel legt daher auch die Konsole lahm. Bereits geladene Werte bleiben in Gebrauch, bis die Lambda der Konsole neu startet.
 
 ## Storage-Backend
 

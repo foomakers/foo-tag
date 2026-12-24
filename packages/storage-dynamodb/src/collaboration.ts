@@ -7,6 +7,7 @@ import type {
 } from '@learnn/shared'
 import type { Table } from './client.js'
 import { DynamoAllowlistStore } from './collab-allowlist.js'
+import { DynamoConsoleIdentity } from './collab-console.js'
 import { DynamoInputStore, isUncertainNotice } from './collab-inputs.js'
 import { DynamoPendingInputs } from './collab-pending.js'
 import { DynamoQuestions } from './collab-questions.js'
@@ -79,6 +80,7 @@ export const collaborationStore = (t: Table): CollaborationStore => ({
   allowlist: new DynamoAllowlistStore(t),
   questions: new DynamoQuestions(t),
   publishLedger: new DynamoPublishLedger(t),
+  consoleIdentity: new DynamoConsoleIdentity(t),
   reads: reads(t),
   threadSettings: new DynamoThreadSettings(t),
 })

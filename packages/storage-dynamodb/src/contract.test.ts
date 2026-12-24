@@ -45,4 +45,15 @@ describe.skipIf(!testEndpoint())('dynamodb contract', () => {
     await table.put({ ...row, revokedAt: '2026-01-01' })
     expect(await Array.fromAsync(store.readDeliveredHistory(history))).toEqual([])
   })
+
+  it('lets DynamoDB TTL collect expired console sessions (epoch seconds)', async () => {
+    const { table, drop } = await openTestTable()
+    onTestFinished(drop)
+    await createStoragePorts(table).collaboration.consoleIdentity.createSession({
+      tokenHash: 'h',
+      userId: 'u',
+      expiresAt: 1_700_000_000_500,
+    })
+    expect((await table.get(P.consoleSessions, 'h'))?.['ttl']).toBe(1_700_000_001)
+  })
 })

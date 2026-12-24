@@ -8,6 +8,9 @@ import {
   type ClosedRepositoryNotice,
   type CollaborationReads,
   type CollaborationStore,
+  type ConsoleIdentityStore,
+  type ConsoleSession,
+  type ConsoleUser,
   type ConversationQuery,
   type DeliveredHistoryQuery,
   type DeliveryRow,
@@ -1226,17 +1229,68 @@ export function collaborationReads(db: Db): CollaborationReads {
   }
 }
 
+export const CONSOLE_IDENTITY_MIGRATION = `CREATE TABLE IF NOT EXISTS console_users (
+   id TEXT PRIMARY KEY NOT NULL,
+   email TEXT NOT NULL,
+   name TEXT NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS console_sessions (
+   token_hash TEXT PRIMARY KEY NOT NULL,
+   user_id TEXT NOT NULL,
+   expires_at INTEGER NOT NULL
+ )`
+
+export function runConsoleIdentityMigration(db: Db): void {
+  db.exec(CONSOLE_IDENTITY_MIGRATION)
+}
+
+export class SqliteConsoleIdentity implements ConsoleIdentityStore {
+  constructor(private readonly db: Db) {}
+
+  async recordUser({ id, email, name }: ConsoleUser): Promise<void> {
+    this.db
+      .prepare(
+        'INSERT INTO console_users (id, email, name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      )
+      .run(id, email, name)
+  }
+
+  async createSession({ tokenHash, userId, expiresAt }: ConsoleSession): Promise<void> {
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO console_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+      )
+      .run(tokenHash, userId, expiresAt)
+  }
+
+  async findSessionUser(tokenHash: string, now: number): Promise<ConsoleUser | undefined> {
+    return this.db
+      .prepare(
+        `SELECT u.id, u.email, u.name FROM console_sessions s
+         JOIN console_users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?`,
+      )
+      .get(tokenHash, now) as ConsoleUser | undefined
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    this.db.prepare('DELETE FROM console_sessions WHERE token_hash = ?').run(tokenHash)
+  }
+}
+
 /** The collaboration ports over one database, with their tables applied. */
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
   runPublishLedgerMigration(db)
   db.exec(THREAD_SETTINGS_SCHEMA)
+  runConsoleIdentityMigration(db)
   return {
     inputs: new SqliteInputStore(db),
     pendingInputs: new SqlitePendingInputs(db),
     allowlist: new SqliteAllowlistStore(db),
     questions: new SqliteQuestions(db),
     publishLedger: new SqlitePublishLedger(db),
+    consoleIdentity: new SqliteConsoleIdentity(db),
     reads: collaborationReads(db),
     threadSettings: new SqliteThreadSettings(db),
   }

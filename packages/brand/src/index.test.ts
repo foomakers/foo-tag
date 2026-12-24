@@ -16,16 +16,18 @@ describe('@learnn/brand package', () => {
     expect(pkg.private).toBe(true)
   })
 
-  it('exposes ., ./colors, ./tokens.css and ./tailwind-preset pointing to existing files', () => {
+  it('exposes ., ./colors, ./fonts.css, ./tokens.css and ./tailwind-preset pointing to existing files', () => {
     expect(Object.keys(pkg.exports).sort()).toEqual([
       '.',
       './colors',
+      './fonts.css',
       './tailwind-preset',
       './tokens.css',
     ])
     const targets = [
       (pkg.exports['.'] as { import: string }).import,
       pkg.exports['./colors'] as string,
+      pkg.exports['./fonts.css'] as string,
       pkg.exports['./tokens.css'] as string,
       pkg.exports['./tailwind-preset'] as string,
     ]
