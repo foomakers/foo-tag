@@ -23,6 +23,8 @@
 - [ADR: Infrastructure strategy — local POC, VPC target](.pair/adoption/tech/adr/adr-002-infrastructure-strategy.md)
 - [ADR: Sandbox isolation — one Docker container per job](.pair/adoption/tech/adr/adr-003-sandbox-isolation.md)
 - [ADR: Sandbox provider abstraction — Managed Agents first, Docker + pi second](.pair/adoption/tech/adr/adr-004-sandbox-provider-abstraction.md)
+- [ADR-005 — Pi model transport](.pair/adoption/tech/adr/adr-005-pi-model-transport.md)
+- [ADR-006 — Tracker-agnostic backlog port and issue identifier](.pair/adoption/tech/adr/adr-006-tracker-agnostic-backlog-identifier.md)
 - [Architecture](.pair/adoption/tech/architecture.md)
 - [Automation Policy](.pair/adoption/tech/automation.md)
 - [Bounded Context Catalog (Grouped)](.pair/adoption/tech/boundedcontext/README.md)
@@ -62,8 +64,18 @@
 - [Decision: Repository Workspace — git-backed local copy and a local-first grounding path, separate from the source-choice selection](.pair/adoption/decision-log/2026-10-29-local-copy-read-path.md)
 - [Decision: `run <skill>` — clone-scoped loader/validator in Execution, a deterministic command in Collaboration, and a model-free executor seam in Session](.pair/adoption/decision-log/2026-11-01-run-repository-skill.md)
 - [Decision: `agent init|status|doctor` — read-only CLI over per-context read helpers](.pair/adoption/decision-log/2026-11-02-admin-cli-read-only-surface.md)
+- [Decision: Check model spend in the service](.pair/adoption/decision-log/2026-11-02-budget-control.md)
+- [Decision: credential proxy for Managed Agents — in `execution`, HMAC capability tokens, thin MCP-over-HTTP, cloudflared tunnel](.pair/adoption/decision-log/2026-11-06-credential-proxy-managed-agents.md)
 - [Decision on autonomous epic delivery with Astra](.pair/adoption/decision-log/2026-12-11-astra-epic-delivery.md)
+- [Pilot KPI evidence](.pair/adoption/decision-log/2026-12-11-pilot-kpi-evidence.md)
+- [Decision: Verify the operator before changing channel access](.pair/adoption/decision-log/2026-12-12-channel-access.md)
 - [Decision on the Pair workflow migration](.pair/adoption/decision-log/2026-12-12-pair-pre3-workflows.md)
+- [Slack input delivery and change retries](.pair/adoption/decision-log/2026-12-12-slack-input-delivery.md)
+- [Decision: Hand-rolled SigV4 S3 client for the run archive](.pair/adoption/decision-log/2026-12-14-hand-rolled-sigv4-s3-client.md)
+- [Decision: Grant-path security review (#42) — grants come from the declaration only; denials audited in `proxy_audit`](.pair/adoption/decision-log/2026-12-14-hostile-content-grant-review.md)
+- [Decision: Linear backlog connector uses direct GraphQL fetch, not `@linear/sdk`](.pair/adoption/decision-log/2026-12-14-linear-connector-direct-graphql.md)
+- [Decision: Postpone live Slack check of #49 to pre-release](.pair/adoption/decision-log/2026-12-14-postpone-live-slack-check-49.md)
+- [Website and brand identity](.pair/adoption/decision-log/2026-12-15-website-and-brand-identity.md)
 
 ## How-To Guides
 
