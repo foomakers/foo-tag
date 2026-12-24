@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
-import type { ProviderSettings } from '../provider-settings.js'
+import { efforts, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 
 /**
@@ -25,6 +25,15 @@ export const channelBindingItemSchema = z.strictObject({
 })
 export type ChannelBindingItem = z.infer<typeof channelBindingItemSchema>
 
+/** Absent field = org default (connectors: every enabled one); empty `connectors` = none. */
+export const channelDefaultsSchema = z.strictObject({
+  channelId: z.string().min(1),
+  model: z.string().min(1).optional(),
+  effort: z.enum(efforts).optional(),
+  connectors: z.array(z.string().min(1)).optional(),
+})
+export type ChannelDefaults = z.infer<typeof channelDefaultsSchema>
+
 /** Workspace identity and channel bindings. Each is one JSON document. */
 export interface ConfigStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
@@ -43,6 +52,11 @@ export interface ConfigStore {
   getConnector(id: string): Promise<ConnectorDefinition | undefined>
   /** Definitions ordered by `id`. */
   listConnectors(): Promise<ConnectorDefinition[]>
+  /** Single-row upsert replacing the whole item; rejects (nothing written) an unknown field or value. */
+  putChannelDefaults(defaults: ChannelDefaults): Promise<void>
+  getChannelDefaults(channelId: string): Promise<ChannelDefaults | undefined>
+  /** Items ordered by `channelId`. */
+  listChannelDefaults(): Promise<ChannelDefaults[]>
 }
 
 /**

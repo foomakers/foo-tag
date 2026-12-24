@@ -209,7 +209,9 @@ export {
   seedFromConfig,
   workspaceIdentitySchema,
   channelBindingItemSchema,
+  channelDefaultsSchema,
   type ConfigStore,
   type WorkspaceIdentity,
   type ChannelBindingItem,
+  type ChannelDefaults,
 } from './storage/config.js'
