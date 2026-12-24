@@ -52,7 +52,7 @@ interface Target {
   readTools: readonly string[]
 }
 
-function target(def: ConnectorDefinition): Target {
+export function target(def: ConnectorDefinition): Target {
   if (def.preset) {
     const entry = CATALOG[def.preset]
     const { write, readTools } = entry

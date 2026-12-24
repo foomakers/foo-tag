@@ -27,6 +27,11 @@ export async function linkOperation(
   if (op.state !== 'uncertain')
     return reject('link-noop', `operation ${id} is ${op.state}, not uncertain; nothing changed`)
   if (!connector) return reject('link-noconnector', `no connector configured for ${op.type}`)
+  if (connector.unverifiable)
+    return reject(
+      'link-unverifiable',
+      `no lookup tool for ${op.type}: a reference cannot be confirmed; operation stays uncertain`,
+    )
   if (!(await connector.verifyRef(op.type, ref).catch(() => false)))
     return reject('link-rejected', `ref ${ref} not found for ${op.type}; operation stays uncertain`)
   if (

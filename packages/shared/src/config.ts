@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { connectorDefinitionSchema } from './connector-config.js'
+import { connectorDefinitionSchema, type ConnectorDefinition } from './connector-config.js'
 
 export const slackUserIdSchema = z
   .string()
@@ -313,6 +313,12 @@ export function loadConfig(
   const identity = parsed.slack ?? parsed.telegram
   if (!identity) throw new Error('unreachable: a chat client is required by the schema')
   return { ...parsed, channel: { botUserId: identity.botUserId, botName: identity.botName } }
+}
+
+/** Connector definitions of `FOO_TAG_CONNECTORS`, validated; empty when unset. */
+export function connectorDefinitionsFromEnv(env: NodeJS.ProcessEnv): ConnectorDefinition[] {
+  const { connectors } = connectorsSection(env)
+  return z.array(connectorDefinitionSchema).parse(connectors ?? [])
 }
 
 function connectorsSection(env: NodeJS.ProcessEnv): { connectors?: unknown[] } {

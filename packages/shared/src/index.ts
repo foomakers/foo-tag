@@ -1,5 +1,6 @@
 export {
   configSchema,
+  connectorDefinitionsFromEnv,
   loadConfig,
   slackUserIdSchema,
   DEFAULT_MIN_DISK_BYTES,

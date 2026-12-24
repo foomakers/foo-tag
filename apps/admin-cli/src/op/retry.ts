@@ -4,8 +4,10 @@ import { appendAudit, getOperation } from '@learnn/integrity'
 import type { CommandResult } from '../check.js'
 import type { IntegrityStore } from '@learnn/shared'
 
-const unsafeRetryMessage = (id: number) =>
-  `operation ${id} cannot be retried safely (no proof the write is absent); retry could duplicate it. Use: agent op ${id} link <external-ref>`
+const refusalMessage = (id: number, op: { type: string; state: string }) =>
+  op.state === 'uncertain'
+    ? `operation ${id} cannot be retried safely (no proof the write is absent); retry could duplicate it. Use: agent op ${id} link <external-ref>`
+    : `operation ${id} cannot be retried: ${op.type} is not idempotent. It was not applied; ask for it again in chat`
 
 function failureOf(id: number, error: unknown): [action: string, output: string] {
   const message = error instanceof Error ? error.message : String(error)
@@ -17,9 +19,9 @@ function failureOf(id: number, error: unknown): [action: string, output: string]
 
 /**
  * `agent op <id> retry`: re-execute a `failed` or `uncertain` write on its stored idempotency
- * key, so a write that actually landed collapses to one effect. An uncertain write with no key,
- * or on a key-less target (Slack: lookup cannot prove absence), is refused: the operator must
- * `link` instead.
+ * key, so a write that actually landed collapses to one effect. A write with no key is refused.
+ * So is an uncertain one on a key-less target (Slack: lookup cannot prove absence): the operator
+ * must `link` instead.
  */
 export async function retryOperation(
   store: IntegrityStore,
@@ -36,8 +38,8 @@ export async function retryOperation(
   if (op.state !== 'failed' && op.state !== 'uncertain')
     return reject('retry-noop', `operation ${id} is ${op.state}; nothing to retry`)
   if (!connector) return reject('retry-noconnector', `no connector configured for ${op.type}`)
-  if (op.state === 'uncertain' && (!op.idempotencyKey || connector.keyless))
-    return reject('retry-rejected', unsafeRetryMessage(id))
+  if (!op.idempotencyKey || (op.state === 'uncertain' && connector.keyless))
+    return reject('retry-rejected', refusalMessage(id, op))
   let outcome: string
   try {
     outcome = (await executeOperation({ integrity: store, connector }, id)).state

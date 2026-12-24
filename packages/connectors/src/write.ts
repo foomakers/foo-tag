@@ -24,6 +24,8 @@ export interface WriteConnector {
    * handle, so an `uncertain` write can never be retried safely (use `link`).
    */
   readonly keyless?: boolean
+  /** No read can confirm a reference: `link` is refused for this target. */
+  readonly unverifiable?: boolean
   execute(req: WriteRequest): Promise<{ readonly externalRef: string }>
   classifyError(error: unknown): WriteErrorClass
   reconcile(req: WriteRequest): Promise<ReconcileResult>

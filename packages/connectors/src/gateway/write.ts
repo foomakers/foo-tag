@@ -50,7 +50,7 @@ export function truncate(text: string): string {
 }
 
 /** Only an explicit refusal proves "not written"; 401 and a JSON-RPC error are refusals. */
-const refused = (e: unknown): boolean =>
+export const refused = (e: unknown): boolean =>
   e instanceof McpError
     ? e.rejected || e.kind === 'unauthorized' || classifyWriteError(e) === 'failed'
     : false
