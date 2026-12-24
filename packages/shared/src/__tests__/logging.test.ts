@@ -45,3 +45,14 @@ it('redacts App keys and installation tokens in log records and messages', () =>
   expect(out).not.toContain('payload')
   expect(out).not.toContain('ghs_')
 })
+
+it.each(['anthropic', 'openai', 'openrouter'])(
+  'redacts the %s key of a logged config',
+  provider => {
+    const lines: string[] = []
+    const logger = createLogger('info', { write: (line: string) => lines.push(line) })
+    logger.info({ [provider]: { apiKey: 'sk-secret' } }, 'config')
+    expect(lines.join('')).toContain('config')
+    expect(lines.join('')).not.toContain('sk-secret')
+  },
+)
