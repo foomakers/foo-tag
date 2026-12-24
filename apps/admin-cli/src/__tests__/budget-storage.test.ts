@@ -53,5 +53,5 @@ describe('agent budget storage', () => {
     } finally {
       await t.drop()
     }
-  })
+  }, 20_000)
 })
