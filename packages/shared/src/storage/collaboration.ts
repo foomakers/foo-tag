@@ -396,6 +396,49 @@ export interface ConsoleIdentityStore {
   deleteSession(tokenHash: string): Promise<void>
 }
 
+/** A chat user in one workspace, as delivered by the platform. */
+export interface ChatUser {
+  teamId: string
+  userId: string
+}
+
+/** A Google account: `sub` and email. */
+export interface GoogleAccount {
+  id: string
+  email: string
+}
+
+/** A chat user's link state. `generation` starts at 0 and grows at every unlink. */
+export interface ChatIdentity {
+  generation: number
+  account?: GoogleAccount
+}
+
+/** One link attempt: the token's claims plus the account that signed in. `expiresAt` is epoch ms. */
+export interface LinkAttempt {
+  tokenId: string
+  user: ChatUser
+  generation: number
+  account: GoogleAccount
+  expiresAt: number
+}
+
+export type LinkOutcome = 'linked' | 'chat-user-linked' | 'account-linked' | 'stale'
+
+/** Chat user ↔ Google account links, one-to-one per workspace, and single-use link redemptions. */
+export interface IdentityLinkStore {
+  /** The chat user's generation and linked account (read-only). */
+  findByChatUser(user: ChatUser): Promise<ChatIdentity>
+  /** The chat user linked to the account in that workspace (read-only). */
+  findByAccount(teamId: string, accountId: string): Promise<ChatUser | undefined>
+  /** Idempotent claim on the token id: true once, also after the redemption was taken; false when expired at `now`. */
+  redeemToken(attempt: LinkAttempt, now: number): Promise<boolean>
+  /** Idempotent claim: hands the redemption to one caller, before its expiry only; keeps no account behind. */
+  takeRedeemed(tokenId: string, now: number): Promise<LinkAttempt | undefined>
+  /** One conditional write: of N concurrent calls one wins. `stale` when the generation changed. */
+  link(attempt: Pick<LinkAttempt, 'user' | 'generation' | 'account'>): Promise<LinkOutcome>
+}
+
 /** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, console identity, reads. */
 export interface CollaborationStore {
   readonly inputs: InputStore
@@ -404,5 +447,6 @@ export interface CollaborationStore {
   readonly questions: QuestionStore
   readonly publishLedger: PublishLedger
   readonly consoleIdentity: ConsoleIdentityStore
+  readonly identityLinks: IdentityLinkStore
   readonly reads: CollaborationReads
 }

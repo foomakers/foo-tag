@@ -8,9 +8,14 @@ import {
   type ClosedRepositoryNotice,
   type CollaborationReads,
   type CollaborationStore,
+  type ChatIdentity,
+  type ChatUser,
   type ConsoleIdentityStore,
   type ConsoleSession,
   type ConsoleUser,
+  type IdentityLinkStore,
+  type LinkAttempt,
+  type LinkOutcome,
   type ConversationQuery,
   type DeliveredHistoryQuery,
   type DeliveryRow,
@@ -1225,11 +1230,138 @@ export class SqliteConsoleIdentity implements ConsoleIdentityStore {
   }
 }
 
+export const IDENTITY_LINK_MIGRATION = `CREATE TABLE IF NOT EXISTS identity_links (
+   team_id TEXT NOT NULL,
+   user_id TEXT NOT NULL,
+   generation INTEGER NOT NULL,
+   account_id TEXT,
+   account_email TEXT,
+   PRIMARY KEY (team_id, user_id)
+ );
+ CREATE UNIQUE INDEX IF NOT EXISTS identity_links_account
+   ON identity_links (team_id, account_id) WHERE account_id IS NOT NULL;
+ CREATE TABLE IF NOT EXISTS identity_link_redemptions (
+   token_id TEXT PRIMARY KEY NOT NULL,
+   team_id TEXT NOT NULL,
+   user_id TEXT NOT NULL,
+   generation INTEGER NOT NULL,
+   account_id TEXT,
+   account_email TEXT,
+   expires_at INTEGER NOT NULL,
+   taken INTEGER NOT NULL DEFAULT 0
+ )`
+
+interface LinkRow {
+  generation: number
+  account_id: string | null
+  account_email: string | null
+}
+
+export class SqliteIdentityLinks implements IdentityLinkStore {
+  constructor(private readonly db: Db) {}
+
+  private row({ teamId, userId }: ChatUser): LinkRow | undefined {
+    return this.db
+      .prepare(
+        'SELECT generation, account_id, account_email FROM identity_links WHERE team_id = ? AND user_id = ?',
+      )
+      .get(teamId, userId) as LinkRow | undefined
+  }
+
+  async findByChatUser(user: ChatUser): Promise<ChatIdentity> {
+    const r = this.row(user)
+    return {
+      generation: r?.generation ?? 0,
+      ...(r?.account_id && { account: { id: r.account_id, email: r.account_email as string } }),
+    }
+  }
+
+  async findByAccount(teamId: string, accountId: string): Promise<ChatUser | undefined> {
+    const r = this.db
+      .prepare('SELECT user_id FROM identity_links WHERE team_id = ? AND account_id = ?')
+      .get(teamId, accountId) as { user_id: string } | undefined
+    return r && { teamId, userId: r.user_id }
+  }
+
+  async redeemToken({ tokenId, user, generation, account, expiresAt }: LinkAttempt, now: number) {
+    if (expiresAt <= now) return false
+    return (
+      this.db
+        .prepare(
+          `INSERT INTO identity_link_redemptions
+           (token_id, team_id, user_id, generation, account_id, account_email, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        )
+        .run(tokenId, user.teamId, user.userId, generation, account.id, account.email, expiresAt)
+        .changes === 1
+    )
+  }
+
+  async takeRedeemed(tokenId: string, now: number): Promise<LinkAttempt | undefined> {
+    return this.db.transaction(() => {
+      const r = this.db
+        .prepare(
+          `SELECT team_id, user_id, generation, account_id, account_email, expires_at
+           FROM identity_link_redemptions WHERE token_id = ? AND taken = 0 AND expires_at > ?`,
+        )
+        .get(tokenId, now) as
+        | {
+            team_id: string
+            user_id: string
+            generation: number
+            account_id: string
+            account_email: string
+            expires_at: number
+          }
+        | undefined
+      if (!r) return undefined
+      this.db
+        .prepare(
+          'UPDATE identity_link_redemptions SET taken = 1, account_id = NULL, account_email = NULL WHERE token_id = ?',
+        )
+        .run(tokenId)
+      return {
+        tokenId,
+        user: { teamId: r.team_id, userId: r.user_id },
+        generation: r.generation,
+        account: { id: r.account_id, email: r.account_email },
+        expiresAt: r.expires_at,
+      }
+    })()
+  }
+
+  async link({ user, generation, account }: Pick<LinkAttempt, 'user' | 'generation' | 'account'>) {
+    return this.db
+      .transaction((): LinkOutcome => {
+        const r = this.row(user)
+        if ((r?.generation ?? 0) !== generation) return 'stale'
+        if (r?.account_id) return 'chat-user-linked'
+        if (
+          this.db
+            .prepare('SELECT 1 FROM identity_links WHERE team_id = ? AND account_id = ?')
+            .get(user.teamId, account.id)
+        )
+          return 'account-linked'
+        this.db
+          .prepare(
+            `INSERT INTO identity_links (team_id, user_id, generation, account_id, account_email)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (team_id, user_id) DO UPDATE SET account_id = excluded.account_id,
+             account_email = excluded.account_email`,
+          )
+          .run(user.teamId, user.userId, generation, account.id, account.email)
+        return 'linked'
+      })
+      .immediate()
+  }
+}
+
 /** The collaboration ports over one database, with their tables applied. */
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
   runPublishLedgerMigration(db)
   runConsoleIdentityMigration(db)
+  db.exec(IDENTITY_LINK_MIGRATION)
   return {
     inputs: new SqliteInputStore(db),
     pendingInputs: new SqlitePendingInputs(db),
@@ -1237,6 +1369,7 @@ export function collaborationStore(db: Db): CollaborationStore {
     questions: new SqliteQuestions(db),
     publishLedger: new SqlitePublishLedger(db),
     consoleIdentity: new SqliteConsoleIdentity(db),
+    identityLinks: new SqliteIdentityLinks(db),
     reads: collaborationReads(db),
   }
 }

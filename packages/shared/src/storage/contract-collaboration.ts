@@ -444,6 +444,80 @@ function consoleIdentityTests(factory: StorageFactory): void {
   })
 }
 
+const user = { teamId: 'T1', userId: 'U1' }
+const ada = { id: 'g-1', email: 'ada@example.com' }
+const bob = { id: 'g-2', email: 'bob@example.com' }
+const attempt = { tokenId: 't-1', user, generation: 0, account: ada, expiresAt: 2_000 }
+
+function identityLinkTests(factory: StorageFactory): void {
+  it('links one chat user to one account per workspace, found from both sides', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+    expect(await identityLinks.link(attempt)).toBe('linked')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toEqual(user)
+  })
+
+  it('refuses a second link for either side, in that workspace only', async () => {
+    const { identityLinks } = await fresh(factory)
+    const other = { teamId: 'T1', userId: 'U2' }
+    await identityLinks.link(attempt)
+    expect(await identityLinks.link({ ...attempt, account: bob })).toBe('chat-user-linked')
+    expect(await identityLinks.link({ ...attempt, user: other })).toBe('account-linked')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    expect(await identityLinks.findByChatUser(other)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', bob.id)).toBeUndefined()
+    expect(await identityLinks.link({ ...attempt, user: { teamId: 'T2', userId: 'U1' } })).toBe(
+      'linked',
+    )
+  })
+}
+
+function identityLinkRaceTests(factory: StorageFactory): void {
+  it('lets one of N concurrent links win, whichever side they share', async () => {
+    const { identityLinks } = await fresh(factory)
+    const accounts = await Promise.all(
+      [1, 2, 3, 4, 5].map(n =>
+        identityLinks.link({ ...attempt, account: { id: `g-${n}`, email: `${n}@example.com` } }),
+      ),
+    )
+    expect(accounts.sort()).toEqual([...Array(4).fill('chat-user-linked'), 'linked'])
+    const users = await Promise.all(
+      [1, 2, 3, 4, 5].map(n =>
+        identityLinks.link({ ...attempt, user: { teamId: 'T2', userId: `U${n}` } }),
+      ),
+    )
+    expect(users.sort()).toEqual([...Array(4).fill('account-linked'), 'linked'])
+  })
+
+  it('links nothing for another generation of the chat user', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.link({ ...attempt, generation: 1 })).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+  })
+}
+
+function linkTokenTests(factory: StorageFactory): void {
+  it('redeems a token once and hands the redemption out once', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.takeRedeemed('t-1', 0)).toBeUndefined()
+    const redeemed = await many(5, () => identityLinks.redeemToken(attempt, 0))
+    expect(redeemed.filter(Boolean)).toHaveLength(1)
+    const taken = await many(5, () => identityLinks.takeRedeemed('t-1', 1_999))
+    expect(taken.filter(Boolean)).toEqual([attempt])
+    expect(await identityLinks.redeemToken(attempt, 1_999)).toBe(false)
+    expect(await identityLinks.takeRedeemed('t-1', 1_999)).toBeUndefined()
+  })
+
+  it('never hands out an expired redemption', async () => {
+    const { identityLinks } = await fresh(factory)
+    await identityLinks.redeemToken(attempt, 0)
+    expect(await identityLinks.takeRedeemed('t-1', 2_000)).toBeUndefined()
+  })
+}
+
 /** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
@@ -460,5 +534,8 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     questionTests(factory)
     ledgerTests(factory)
     consoleIdentityTests(factory)
+    identityLinkTests(factory)
+    identityLinkRaceTests(factory)
+    linkTokenTests(factory)
   })
 }
