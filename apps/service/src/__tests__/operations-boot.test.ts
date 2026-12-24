@@ -49,13 +49,15 @@ function rig() {
       : type === 'slack.post'
         ? connector('unresolved')
         : undefined
+  const { integrity, collaboration } = sqlitePorts(db)
   const deps = {
-    integrity: sqlitePorts(db).integrity,
+    integrity,
+    notices: collaboration.reads,
     connectorFor,
     logger,
     every: (fn: () => void, ms: number) => void scheduled.push({ fn, ms }),
   }
-  return { db, logger, scheduled, deps }
+  return { db, logger, scheduled, deps, inputs: collaboration.inputs }
 }
 
 describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', () => {
@@ -77,6 +79,27 @@ describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', ()
       expect.objectContaining({ event: 'recovery.blocked' }),
       expect.stringContaining('Run r2'),
     )
+  })
+
+  it('reports App refusals left uncertain by the previous process without resending', async () => {
+    const { deps, logger, inputs } = rig()
+    const key = { teamId: 'T1', channelId: 'C1', eventId: 'E1' }
+    const message = { text: 'private request', authorId: 'U1', eventTs: '1.0', messageTs: '1.0' }
+    await inputs.register({ ...key, ...message, threadTs: '1.0' })
+    await inputs.rejectWithRepositoryNotice(key, 'denied')
+    await bootOperations(deps)
+    expect(logger.warn).not.toHaveBeenCalled()
+
+    await inputs.claimRepositoryNotice(key, 'crashed')
+    await bootOperations(deps)
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        event: 'repository_notice.uncertain',
+        notices: [{ ...key, threadTs: '1.0', claimedAt: expect.any(String) }],
+      },
+      expect.stringContaining('not resent'),
+    )
+    expect(await inputs.claimRepositoryNotice(key, 'other')).toBe(false)
   })
 
   it('starts the periodic reconcile last, which settles later uncertain writes', async () => {

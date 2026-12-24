@@ -323,6 +323,44 @@ it('keeps an uncertain App refusal for redo claimed across redelivery', async ()
   expect(publisher.replies.map(r => r.text)).toEqual([expect.stringContaining(installUrl)])
 })
 
+it.each(['slack', 'telegram'] as const)(
+  'exposes only the unconfirmed App refusals on %s',
+  async name => {
+    const run = await wire(
+      new FakeInstallationTokenProvider({
+        ok: false,
+        reason: 'app-missing',
+        cause: 'not-installed',
+        installUrl,
+      }),
+    )
+    const uncertain = () => run.ports.collaboration.reads.uncertainRepositoryNotices()
+    await run.deliver(name, { eventId: 'delivered' })
+    expect(await uncertain()).toEqual({ available: true, value: [] })
+
+    const publisher = run.publishers[name]
+    const post = publisher.publishInThread.bind(publisher)
+    publisher.publishInThread = async (...args) => {
+      await post(...args)
+      throw new Error('delivery response lost')
+    }
+    await expect(run.deliver(name, { eventId: 'lost' })).rejects.toThrow('delivery response lost')
+    await run.deliver(name, { eventId: 'lost' })
+    expect(await uncertain()).toEqual({
+      available: true,
+      value: [
+        expect.objectContaining({
+          channelId: channels[name].channelId,
+          threadTs,
+          eventId: 'lost',
+        }),
+      ],
+    })
+    expect(publisher.replies).toHaveLength(2)
+    run.assertNoJob()
+  },
+)
+
 it('R179-02 refuses GitHub refinement when the real provider grants reads only', async () => {
   const { privateKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,

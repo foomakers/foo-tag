@@ -411,6 +411,28 @@ describe('agent status', () => {
     expect(r.output).toContain('last backup age: not available')
     expect(r.output).toContain('uncertain operations: 0')
   })
+  it('lists App refusals whose delivery is unconfirmed', async () => {
+    const path = tmpDb()
+    const db = openDb(path)
+    const inputs = new SqliteInputStore(db)
+    const key = { teamId: 'T', channelId: 'C', eventId: 'e1' }
+    await inputs.register({
+      ...key,
+      threadTs: '1.0',
+      text: 'private request',
+      authorId: 'U',
+      eventTs: '1.0',
+      messageTs: '1.0',
+    })
+    await inputs.rejectWithRepositoryNotice(key, 'denied')
+    await inputs.claimRepositoryNotice(key, 'claim')
+    db.close()
+    const { output, code } = await run(['status'], deps(envFor(path), okFetch))
+    expect(code).toBe(0)
+    expect(output).toContain('uncertain App refusals: 1')
+    expect(output).toMatch(/• channel C, thread 1\.0, event e1, claimed \d{4}-\d\d-\d\dT/)
+    expect(output).not.toContain('private request')
+  })
   it('prints seeded values', async () => {
     const path = tmpDb(db => {
       db.exec('DROP TABLE admission_status') // legacy runs read-model
@@ -440,6 +462,7 @@ describe('agent status', () => {
         'uncertain operations: 1',
         ':warning: 1 uncertain operation — outcome unknown, not repeated automatically:',
         '• #1 `save` — `agent op 1 link <external-ref>` (no idempotency key: link only)',
+        'uncertain App refusals: 0',
         'budget consumed: $3.75',
         'last backup age: 30 min',
         'Pilot KPIs',

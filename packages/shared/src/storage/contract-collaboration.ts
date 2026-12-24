@@ -178,6 +178,33 @@ function repositoryNoticeTest(factory: StorageFactory): void {
   )
 }
 
+function uncertainNoticeTest(factory: StorageFactory): void {
+  it('lists a repository notice only while its claimed delivery is unconfirmed', async () => {
+    const { inputs, reads } = await fresh(factory)
+    const uncertain = async () => {
+      const list = await reads.uncertainRepositoryNotices()
+      if (!list.available) throw new Error('uncertain notices unavailable')
+      return list.value
+    }
+    for (const n of [1, 2]) {
+      await inputs.register(input(n))
+      await inputs.rejectWithRepositoryNotice(key(n), 'denied')
+    }
+    expect(await uncertain()).toEqual([])
+    await inputs.claimRepositoryNotice(key(1), 'one')
+    await inputs.claimRepositoryNotice(key(2), 'two')
+    const entry = (n: number) => ({ ...key(n), claimedAt: expect.any(String) })
+    expect(await uncertain()).toEqual([entry(1), entry(2)])
+    await inputs.confirmRepositoryNotice(key(1), 'other')
+    expect(await uncertain()).toHaveLength(2)
+    await inputs.confirmRepositoryNotice(key(1), 'one')
+    expect(await uncertain()).toEqual([entry(2)])
+    expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+    await inputs.releaseRepositoryNotice(key(2), 'two')
+    expect(await uncertain()).toEqual([])
+  })
+}
+
 function pendingAddressingTest(factory: StorageFactory): void {
   it('R179-09 retains explicit addressing on queued inputs and accepts legacy rows', async () => {
     const { inputs, pendingInputs } = await fresh(factory)
@@ -340,6 +367,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     inputTests(factory)
     passiveInputTests(factory)
     repositoryNoticeTest(factory)
+    uncertainNoticeTest(factory)
     pendingTests(factory)
     pendingAddressingTest(factory)
     allowlistTests(factory)

@@ -34,6 +34,7 @@ it('read ports on an older schema report unavailable and never throw', async () 
   try {
     const ports = readPorts(db)
     expect(await ports.collaboration.queueDepth()).toEqual(UNAVAILABLE)
+    expect(await ports.collaboration.uncertainRepositoryNotices()).toEqual(UNAVAILABLE)
     expect(await ports.connectors.states()).toEqual(UNAVAILABLE)
     expect(await ports.session.runCounts()).toEqual(UNAVAILABLE)
     expect(await ports.session.budgetConsumption()).toEqual(UNAVAILABLE)
@@ -72,6 +73,7 @@ it('status on an older schema prints "not available" lines and exits 0', async (
     'queued runs: not available',
     'blocked runs: not available',
     'uncertain operations: not available',
+    'uncertain App refusals: not available',
     'budget consumed: not available',
     'last backup age: not available',
     'connector: not available',
