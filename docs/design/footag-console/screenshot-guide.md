@@ -15,7 +15,7 @@ Per ripetere a mano, aprire di nuovo `index.html` a ogni prova. Impostare prima 
 Le scene aggregano P1 e P2. Le viste amministrative, i messaggi e i menu adiacenti illustrano il contesto. Restano validi i confini di ogni card. Dati, ID modello, importi e orari sono esempi indipendenti. Nessuna chiamata a servizi reali, nessuna modifica a permessi o flussi.
 
 - Le scene Slack e Telegram simulano il passaggio al web. Non dimostrano rinnovo o silenzio (#122), selezione del repo per il backlog (#149), comandi modello (#150), chiamate reali (#152, #153, #164) o ripristino patch (#166).
-- Il catalogo mostra il GitHub Connector. La configurazione della GitHub App (#177, Draft) non ha schermate. Il percorso tramite ambiente di #126 resta separato.
+- Il catalogo mostra il GitHub Connector. La configurazione della GitHub App (#177) non ha schermate in questa proposta: ha un [frame approvato](https://github.com/foomakers/foo-tag/blob/7d40063adc173d629cbeb81c7d55201d4e7fbc46/docs/design/github-app-177/README.md) separato. Il percorso tramite ambiente di #126 resta separato.
 - Le guide di prodotto useranno le schermate della UI effettivamente consegnata, con dati di prova e testo alternativo, dopo verifica dei percorsi. Queste immagini servono alla revisione del design.
 
 ## Dashboard
