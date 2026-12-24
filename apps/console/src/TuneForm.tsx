@@ -38,8 +38,12 @@ interface ChoiceProps {
 
 function Choice({ name, value, fallback, allowed, hint, onChange }: ChoiceProps) {
   const refused = value !== null && !allowed.includes(value)
+  const isStale = (id?: string) => id !== undefined && !allowed.includes(id)
   const options = [
-    { value: '', label: `Default (${fallback.value ?? 'del provider'})` },
+    {
+      value: '',
+      label: `Default (${fallback.value ?? 'del provider'}${isStale(fallback.value) ? ', non più consentito' : ''})`,
+    },
     ...allowed.map(id => ({ value: id, label: id })),
     ...(refused ? [{ value, label: `${value} (non più consentito)` }] : []),
   ]
@@ -49,7 +53,7 @@ function Choice({ name, value, fallback, allowed, hint, onChange }: ChoiceProps)
         label={name}
         options={options}
         value={value ?? ''}
-        invalid={refused}
+        invalid={isStale(value ?? fallback.value)}
         onChange={v => onChange(v || null)}
       />
       {hint && <p className='order-last basis-full text-sm text-tag-muted'>{hint}</p>}
