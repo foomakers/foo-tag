@@ -7,7 +7,7 @@ import type {
 } from '@learnn/shared'
 import type { Table } from './client.js'
 import { DynamoAllowlistStore } from './collab-allowlist.js'
-import { DynamoInputStore } from './collab-inputs.js'
+import { DynamoInputStore, isUncertainNotice } from './collab-inputs.js'
 import { DynamoPendingInputs } from './collab-pending.js'
 import { DynamoQuestions } from './collab-questions.js'
 import { P } from './keys.js'
@@ -58,11 +58,7 @@ const reads = (t: Table): CollaborationReads => ({
   uncertainRepositoryNotices: async () => ({
     available: true,
     value: (await t.query(P.inputs))
-      .filter(
-        i =>
-          i['repositoryNoticeClaimedAt'] !== undefined &&
-          i['repositoryNoticeConfirmed'] === undefined,
-      )
+      .filter(isUncertainNotice)
       .map(
         (i): UncertainRepositoryNotice => ({
           teamId: i['teamId'] as string,

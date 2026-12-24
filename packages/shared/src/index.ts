@@ -100,6 +100,7 @@ export {
   type PublishLedger,
   type CollaborationReads,
   type UncertainRepositoryNotice,
+  type ClosedRepositoryNotice,
   type CollaborationStore,
   type ProxyAuditOutcome,
   type ProxyAuditRecord,

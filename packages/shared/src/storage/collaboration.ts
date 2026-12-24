@@ -89,6 +89,11 @@ export interface InputStore {
   releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void>
   /** Records that the claimant's reply was delivered; only the claim's owner confirms. The notice stays claimed. */
   confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void>
+  /** Conditional write: settles the thread's claimed, unconfirmed notices for good, without resending. */
+  closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    by: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]>
   /** Idempotent claim: the notice is taken once across immediate and queued delivery. */
   takeAttachmentNotice(input: InputKey): Promise<boolean>
   restoreAttachmentNotice(input: InputKey): Promise<void>
@@ -335,8 +340,16 @@ export interface UncertainRepositoryNotice {
   claimedAt: string
 }
 
+/** An uncertain refusal settled by an operator's declaration. */
+export interface ClosedRepositoryNotice extends InputKey, ThreadKey {
+  closedBy: string
+  /** ISO time of the closing. */
+  closedAt: string
+  declaration: string
+}
+
 export interface CollaborationReads {
-  /** Claimed, unconfirmed repository notices, oldest first. */
+  /** Claimed, unconfirmed repository notices not closed by an operator, oldest first. */
   uncertainRepositoryNotices(): Promise<Readable<UncertainRepositoryNotice[]>>
   /** Queue depth: inputs registered but not yet processed. */
   queueDepth(): Promise<Readable<number>>

@@ -12,6 +12,7 @@ import type {
 import {
   ingestThreadMessage,
   authorize,
+  isAdmin,
   isBoundChannel,
   boundRepo,
   trackerOf,
@@ -35,6 +36,9 @@ import {
   presentResumeStillBlocked,
   presentNothingToResume,
   presentUnauthorizedCommand,
+  presentRefusalsClosed,
+  presentNoUnconfirmedRefusal,
+  presentCloseRefusalUsage,
   presentAttachmentsIgnored,
   presentAlreadyActedOn,
   presentInputQueued,
@@ -86,7 +90,7 @@ import {
   type JobState,
   type StartingRun,
 } from './stop-resume.js'
-import { runLifecycleCommand, type LifecycleDeps } from './lifecycle.js'
+import { runLifecycleCommand, type JobCommand, type LifecycleDeps } from './lifecycle.js'
 import {
   isNote,
   type ChannelChange,
@@ -111,7 +115,7 @@ export interface JobStore {
 
 export interface MentionPipelineDeps {
   config: AppConfig
-  allowlist: Pick<AllowlistStore, 'isAllowed'>
+  allowlist: Pick<AllowlistStore, 'isAllowed' | 'isAdmin'>
   memory?: MemoryProposals
   inputs: InputStore
   /** Service-wide in-flight requests and their registered replies. */
@@ -210,7 +214,7 @@ async function dispatchThreadCommand(
 async function dispatchLifecycle(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  command: LifecycleCommand,
+  command: JobCommand,
   threadTs: string,
 ): Promise<void> {
   const { jobs, execution, lifecycle } = deps
@@ -626,6 +630,9 @@ async function dispatchControl(
   threadTs: string,
 ): Promise<void> {
   if (isStopResume(control)) return dispatchThreadCommand(deps, event, control.kind, threadTs)
+  if (control.kind === 'close-refusal') {
+    return closeRefusals(deps, event, control.declaration, threadTs)
+  }
   if (control.kind === 'redo' && deps.repositoryAccess && event.addressed !== false) {
     if (await deliverRepositoryNotice(deps, event)) return
     const text = await repositoryAccessNotice(deps, event)
@@ -636,6 +643,24 @@ async function dispatchControl(
     }
   }
   return dispatchLifecycle(deps, event, control, threadTs)
+}
+
+/** Only a channel admin settles uncertain refusals; the declaration is audited, nothing is resent. */
+async function closeRefusals(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  declaration: string,
+  threadTs: string,
+): Promise<void> {
+  if (!(await allowed(deps, event, isAdmin))) return refuseCommand(deps, event, threadTs)
+  const { teamId, channelId, userId: operatorId } = event
+  const reply = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
+  if (!declaration) return reply(presentCloseRefusalUsage())
+  const closed = await deps.inputs.closeUncertainRepositoryNotices(
+    { teamId, channelId, threadTs },
+    { operatorId, declaration },
+  )
+  return reply(closed.length ? presentRefusalsClosed(closed.length) : presentNoUnconfirmedRefusal())
 }
 
 const isStopResume = (c: { kind: string }): c is { kind: ThreadCommand } =>
@@ -650,7 +675,9 @@ function inputRoute(deps: MentionPipelineDeps, threadTs: string, prompt: string)
   const control = thread ? { kind: thread } : parseLifecycleCommand(prompt)
   const skill = parseSkillCommand(prompt)
   if (control || skill) {
-    return { control, requiresAuth: control !== null || skill?.kind === 'run' }
+    // `close refusal` needs a channel admin instead, checked at dispatch.
+    const requiresAuth = control ? control.kind !== 'close-refusal' : skill?.kind === 'run'
+    return { control, requiresAuth }
   }
   const queue = openJob(deps.jobs, threadTs) ? deps.pending : undefined
   return { queue, requiresAuth: !!queue }
@@ -1315,9 +1342,10 @@ async function runSandbox(
 async function allowed(
   deps: Pick<MentionPipelineDeps, 'allowlist' | 'logger'>,
   event: ChannelMessage,
+  check: typeof authorize | typeof isAdmin = authorize,
 ): Promise<boolean> {
   try {
-    return await authorize(deps.allowlist, event.channelId, event.userId)
+    return await check(deps.allowlist, event.channelId, event.userId)
   } catch {
     deps.logger.warn({ event: 'allowlist.unavailable' }, 'channel policy unavailable')
     return false

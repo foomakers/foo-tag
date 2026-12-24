@@ -238,10 +238,13 @@ async function redoResult(
   return { reply: presentRedoStarted(), startRun: true }
 }
 
+/** Commands that act on the thread's job; `close refusal` acts on its refusals instead. */
+export type JobCommand = Exclude<LifecycleCommand, { kind: 'close-refusal' }>
+
 /** Run one lifecycle command against the thread's job. Call under the thread's command lock. */
 export async function runLifecycleCommand(
   run: LifecycleRun,
-  command: LifecycleCommand,
+  command: JobCommand,
   ctx: LifecycleCtx,
 ): Promise<LifecycleResult> {
   const job = run.jobs.get(ctx.threadTs)

@@ -297,6 +297,21 @@ export function presentCloseExpired(): string {
   return `This close confirmation has expired, so nothing was archived. Send \`close\` again.`
 }
 
+/** `close refusal` settled the thread's unconfirmed refusals on the admin's declaration. */
+export function presentRefusalsClosed(count: number): string {
+  return `Closed ${count} unconfirmed ${count === 1 ? 'refusal' : 'refusals'}, not resent.`
+}
+
+/** `close refusal` on a thread with nothing to close. */
+export function presentNoUnconfirmedRefusal(): string {
+  return `There's no unconfirmed refusal in this thread.`
+}
+
+/** `close refusal` without a declaration: nothing was closed. */
+export function presentCloseRefusalUsage(): string {
+  return `Nothing was closed. Send \`close refusal: <what you verified>\`.`
+}
+
 /** A run blocked by crash recovery, with the external writes already performed. */
 export interface RecoveryBlockView {
   readonly runId: string

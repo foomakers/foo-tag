@@ -1,4 +1,5 @@
 import type {
+  ClosedRepositoryNotice,
   ConversationQuery,
   DeliveredHistoryQuery,
   EditOutcome,
@@ -40,6 +41,12 @@ export function dropHistory(row: Item): TxOp {
 
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
+
+/** Claimed, never confirmed and not closed: possibly sent. */
+export const isUncertainNotice = (i: Item): boolean =>
+  i['repositoryNoticeClaimedAt'] !== undefined &&
+  i['repositoryNoticeConfirmed'] === undefined &&
+  i['repositoryNoticeClosedAt'] === undefined
 
 const revisionCondition = (previous: string | null | undefined) =>
   previous === undefined
@@ -236,7 +243,7 @@ export class DynamoInputStore implements InputStore {
     const sk = inputSk(input)
     const claim = await this.t.update(P.inputs, sk, {
       expr: 'SET repositoryNoticeClaimed = :claimed, repositoryNoticeClaimedAt = :now',
-      cond: 'attribute_exists(repositoryNotice) AND attribute_not_exists(repositoryNoticeConfirmed) AND (attribute_not_exists(repositoryNoticeClaimed) OR repositoryNoticeClaimed = :claimed)',
+      cond: 'attribute_exists(repositoryNotice) AND attribute_not_exists(repositoryNoticeConfirmed) AND attribute_not_exists(repositoryNoticeClosedAt) AND (attribute_not_exists(repositoryNoticeClaimed) OR repositoryNoticeClaimed = :claimed)',
       values: { ':claimed': claimId, ':now': new Date().toISOString() },
     })
     if (claim) return claim['repositoryNotice'] as string
@@ -246,7 +253,7 @@ export class DynamoInputStore implements InputStore {
   async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
     await this.t.update(P.inputs, inputSk(input), {
       expr: 'REMOVE repositoryNoticeClaimed, repositoryNoticeClaimedAt',
-      cond: 'repositoryNoticeClaimed = :claimed',
+      cond: 'repositoryNoticeClaimed = :claimed AND attribute_not_exists(repositoryNoticeClosedAt)',
       values: { ':claimed': claimId },
     })
   }
@@ -257,6 +264,37 @@ export class DynamoInputStore implements InputStore {
       cond: 'repositoryNoticeClaimed = :claimed',
       values: { ':claimed': claimId, ':t': true },
     })
+  }
+
+  async closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    { operatorId, declaration }: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]> {
+    const closedAt = new Date().toISOString()
+    const rows = (await this.t.query(P.inputs)).filter(
+      i => inThread(i, thread) && isUncertainNotice(i),
+    )
+    const closed: ClosedRepositoryNotice[] = []
+    for (const row of rows) {
+      // The read is only a candidate list: a confirmed, released or closed notice fails the write.
+      const written = await this.t.update(row.pk, row.sk, {
+        expr: 'SET repositoryNoticeClosedBy = :by, repositoryNoticeClosedAt = :at, repositoryNoticeDeclaration = :declaration',
+        cond: 'attribute_exists(repositoryNoticeClaimed) AND attribute_not_exists(repositoryNoticeConfirmed) AND attribute_not_exists(repositoryNoticeClosedAt)',
+        values: { ':by': operatorId, ':at': closedAt, ':declaration': declaration },
+      })
+      if (!written) continue
+      const { teamId, channelId, threadTs, eventId } = toCandidate(written)
+      closed.push({
+        teamId,
+        channelId,
+        threadTs,
+        eventId,
+        closedBy: operatorId,
+        closedAt,
+        declaration,
+      })
+    }
+    return closed
   }
 
   async markProcessed(input: InputKey): Promise<void> {

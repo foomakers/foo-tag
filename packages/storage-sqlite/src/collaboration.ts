@@ -5,6 +5,7 @@ import {
   type AnswerOutcome,
   type ChannelSeed,
   type Click,
+  type ClosedRepositoryNotice,
   type CollaborationReads,
   type CollaborationStore,
   type ConversationQuery,
@@ -68,6 +69,8 @@ const COLS =
 
 const DELIVERED = "revoked_at IS NULL AND state IN ('consumed', 'completed')"
 const SEND_TS = 'CAST(event_ts AS REAL)'
+const UNCERTAIN_NOTICE = `repository_notice IS NOT NULL AND repository_notice_claimed = 1
+         AND repository_notice_confirmed = 0 AND repository_notice_closed_at IS NULL`
 
 const toCandidate = (r: Row): InputCandidate => ({
   teamId: r.team_id,
@@ -109,6 +112,9 @@ export class SqliteInputStore implements InputStore {
       'repository_notice_claim_id TEXT',
       'repository_notice_claimed_at TEXT',
       'repository_notice_confirmed INTEGER NOT NULL DEFAULT 0',
+      'repository_notice_closed_by TEXT',
+      'repository_notice_closed_at TEXT',
+      'repository_notice_declaration TEXT',
     ]) {
       const name = ddl.split(' ')[0]
       if (!cols.some(c => c.name === name)) {
@@ -244,6 +250,7 @@ export class SqliteInputStore implements InputStore {
          repository_notice_claimed_at = ?
        WHERE team_id = ? AND channel_id = ? AND event_id = ?
        AND repository_notice IS NOT NULL AND repository_notice_confirmed = 0
+       AND repository_notice_closed_at IS NULL
        AND (repository_notice_claimed = 0 OR repository_notice_claim_id = ?)
        RETURNING repository_notice`,
       )
@@ -263,7 +270,8 @@ export class SqliteInputStore implements InputStore {
       .prepare(
         `UPDATE inputs SET repository_notice_claimed = 0, repository_notice_claim_id = NULL,
          repository_notice_claimed_at = NULL
-       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?`,
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?
+       AND repository_notice_closed_at IS NULL`,
       )
       .run(input.teamId, input.channelId, input.eventId, claimId)
   }
@@ -275,6 +283,29 @@ export class SqliteInputStore implements InputStore {
        WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?`,
       )
       .run(input.teamId, input.channelId, input.eventId, claimId)
+  }
+
+  async closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    by: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]> {
+    return this.db
+      .prepare<string[], ClosedRepositoryNotice>(
+        `UPDATE inputs SET repository_notice_closed_by = ?, repository_notice_closed_at = ?,
+         repository_notice_declaration = ?
+       WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND ${UNCERTAIN_NOTICE}
+       RETURNING team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs,
+         event_id AS eventId, repository_notice_closed_by AS closedBy,
+         repository_notice_closed_at AS closedAt, repository_notice_declaration AS declaration`,
+      )
+      .all(
+        by.operatorId,
+        new Date().toISOString(),
+        by.declaration,
+        thread.teamId,
+        thread.channelId,
+        thread.threadTs,
+      )
   }
 
   async markProcessed(input: InputKey): Promise<void> {
@@ -1091,19 +1122,18 @@ function readQueueDepth(db: Db): Readable<number> {
   })
 }
 
-/** Claimed, unconfirmed repository notices, oldest first. Read-only. */
+/** Claimed, unconfirmed, unclosed repository notices, oldest first. Read-only. */
 function readUncertainNotices(db: Db): Readable<UncertainRepositoryNotice[]> {
   return readIfPresent(
     db,
     'inputs',
-    ['repository_notice_claimed_at', 'repository_notice_confirmed'],
+    ['repository_notice_claimed_at', 'repository_notice_confirmed', 'repository_notice_closed_at'],
     () =>
       db
         .prepare(
           `SELECT team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs,
            event_id AS eventId, repository_notice_claimed_at AS claimedAt
-         FROM inputs WHERE repository_notice IS NOT NULL AND repository_notice_claimed = 1
-         AND repository_notice_confirmed = 0
+         FROM inputs WHERE ${UNCERTAIN_NOTICE}
          ORDER BY repository_notice_claimed_at, event_id`,
         )
         .all() as UncertainRepositoryNotice[],
