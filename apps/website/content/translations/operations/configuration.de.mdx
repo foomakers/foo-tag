@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 476cd0bafb7f
+sourceRevision: e8c9765e0c57
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -23,7 +23,7 @@ Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen
 
 | Schlüssel | Pflicht | Standard | Bedeutung |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Lass `repo` für reine Chat-Kanäle weg. Ein leeres Array konfiguriert keine Kanäle. |
+| `FOO_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo?, tracker?, admins?, allowlist?, connectors?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Lass `repo` für reine Chat-Kanäle weg. Ein leeres Array konfiguriert keine Kanäle. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | nein | keiner | Veraltete einzelne Anbindung, nur genutzt, wenn `FOO_TAG_CHANNELS` nicht gesetzt ist. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | nein | keiner | Veraltete Seeds für diese Anbindung, kommagetrennte Member-IDs. |
 
@@ -72,6 +72,27 @@ Setze beide App-Variablen gemeinsam. Im App-Modus ignoriert der Dienst die drei 
 | `LINEAR_ISSUES_WRITE_TOKEN` | nein | Token, um Verfeinerungen in Linear zu schreiben. Nicht gesetzt: keine Linear-Schreibzugriffe. |
 
 Der tatsächlich genutzte Tracker ergibt sich aus der Festlegung des Repositorys; siehe [Ein Repository anbinden](/docs/operations/onboarding).
+
+## Connectors
+
+| Schlüssel | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `FOO_TAG_CONNECTORS` | nein | JSON-Array von Definitionen `{id, preset, keyRef, allowTools?}` oder `{id, url, readTools, keyRef, allowTools?}` für einen anderen MCP-Server. Unbekannte Felder werden abgelehnt. |
+| die in `keyRef` genannte Variable | pro Connector | Dienstschlüssel des Tools. Bleibt im Dienst. |
+
+Mit einem Connector kann der Coordinator ein Firmen-Tool lesen. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Ein Kanal aktiviert Connectors per ID; eine unbekannte ID verhindert den Start.
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
+LINEAR_MCP_KEY=<read-only Linear API key>
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
+```
+
+`allowTools` schränkt die Leseliste ein; ein Schreibzugriff bleibt abgelehnt, auch wenn er dort steht. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
+
+![Synthetische Wiedergabe eines Threads: Ein Mitglied fragt nach offenen Issues und erhält das freigegebene Linear-Ergebnis, bittet dann um eine Löschung und erfährt, dass das Tool nicht verfügbar ist](/images/connectors/thread-replay.png)
+
+Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie freigegeben wurde. Ein Widerruf bedeutet, dass das Tool den Schlüssel abgelehnt hat: Ersetze ihn und starte neu. Zum Deaktivieren eines Connectors entferne seine ID aus `connectors` und starte neu. Der Tracker oben ist davon getrennt. Siehe [Credential Proxy](/docs/concepts/security#credential-proxy).
 
 ## Modell und Budget
 

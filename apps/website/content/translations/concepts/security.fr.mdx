@@ -1,7 +1,7 @@
 ---
 title: 'Modèle de sécurité'
 description: 'Pas de réseau et pas de secrets dans le sandbox, écritures enregistrées avant d’avoir lieu.'
-sourceRevision: b64311b3bc29
+sourceRevision: 345fc6bca5f2
 ---
 
 Le sandbox est traité comme non fiable : le contenu des outils peut porter des instructions hostiles, donc la conception ne repose jamais sur le bon comportement de l’agent.
@@ -16,6 +16,17 @@ Le sandbox est traité comme non fiable : le contenu des outils peut porter des 
 ## Proxy d’identifiants
 
 Les outils de l’entreprise ne sont accessibles que via le proxy d’identifiants, par un socket Unix monté en lecture seule dans le conteneur. Le proxy détient les clés, applique les autorisations par skill et par utilisateur et ne transmet que les appels permis. Seul le connecteur du gestionnaire de tickets résolu du dépôt reçoit l’autorisation d’écrire des issues.
+
+Hors de la sandbox, le coordinator lit les [Connectors](/docs/operations/configuration#connectors) via un gateway :
+
+- **Accès partagé** : chaque membre autorisé dans le canal lit ce que la clé de service partagée peut lire.
+- **L’autorisation avant la clé** : un outil absent de la liste de lecture du canal est refusé avant toute recherche de la clé. Le modèle ne voit jamais la clé et un résultat qui la contient est écarté.
+- **Audit sans contenu** : chaque appel enregistre le canal, le fil, l’utilisateur, le Connector, l’outil et l’issue de l’appel ; jamais les arguments ni les résultats.
+- **Limites** : 10 secondes par appel, 16 Ko par résultat, cinq tours d’outils par réponse. Les budgets s’appliquent à chaque tour.
+- **Révocation** : un HTTP 401 de l’outil marque le Connector comme révoqué et arrête ses appels jusqu’à ce qu’une nouvelle clé soit acceptée au démarrage. Ce n’est pas un refus, qui concerne l’autorisation d’un seul canal.
+- **Désactivation** : retirez l’id du Connector de l’entrée du canal.
+
+![Enregistrements d’audit d’une relecture synthétique : ok, rejected-grant pour un outil non accordé, upstream-error au HTTP 401, puis rejected-no-key tant qu’il est révoqué](/images/connectors/audit-replay.png)
 
 ## Proxy de modèle
 

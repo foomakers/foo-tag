@@ -20,5 +20,6 @@ description: Summary of the accepted ADRs behind FooTag.
 | ADR-013 | **Runs across invocations**: a long managed-agents run checkpoints in DynamoDB and continues through the queue, capped by `maxRunMinutes`; custom tools instead of a tunnel on Lambda. |
 | ADR-014 | **GitHub App installation grants** scoped to one repository and purpose. The service refreshes reads, issue writes and Contents-only mount grants separately. |
 | ADR-015 | **Web console and identity**: static site and API Lambda on one CloudFront origin; Google sign-in with PKCE, company domain checked server-side; revocable 8-hour sessions stored as hashes. |
+| ADR-016 | **Connector gateway**: a Connector is an MCP server with a shared service key; the coordinator calls granted read tools through one gateway that checks the grant before the key and audits each call without its content. |
 
 The website itself is a static export on Cloudflare Pages, recorded as a decision-log entry.

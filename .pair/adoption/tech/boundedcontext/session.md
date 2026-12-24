@@ -26,12 +26,14 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | execution | contract | low | High | balanced | contract (start/stop run, run events) | contract tests expected; narrow API contains both Core volatilities |
 | collaboration | contract | low | High | balanced | contract (inputs and commands in, results and questions out) | contract tests expected |
 | integrity | contract | low | Medium | balanced | contract (operations queries, save/manifest) | contract tests expected |
+| connectors | contract | low | Low | balanced | contract (tools of a channel, guarded calls) | executor injected by the service; contract tests expected |
 
 ## Integration Patterns
 
 - Synchronous: starts and stops runs through `execution`'s public API and consumes run events.
 - Inputs and commands arrive from `collaboration`; results and questions go back to it for presentation.
-- No external system is called directly.
+- Coordinator answers can use the channel's Connector tools through an injected executor: at most five rounds, budget checked on each request ([ADR-016](../adr/adr-016-connector-gateway.md)).
+- Apart from the model provider, no external system is called directly.
 
 ## Data Ownership
 

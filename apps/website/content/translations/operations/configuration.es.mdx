@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 476cd0bafb7f
+sourceRevision: e8c9765e0c57
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -23,7 +23,7 @@ Toda la configuración son variables de entorno, leídas al arrancar (reinicia t
 
 | Clave | Obligatoria | Por defecto | Significado |
 | --- | --- | --- | --- |
-| `FOO_TAG_CHANNELS` | no | ninguno | Array JSON de vinculaciones `{channelId, repo?, tracker?, admins?, allowlist?}`. `repo` es `owner/name`; `tracker` es `github` o `linear`; los IDs son member IDs de Slack (`U…`/`W…`). Un `channelId` duplicado se rechaza. Omite `repo` en los canales de solo chat. Un array vacío no configura ningún canal. |
+| `FOO_TAG_CHANNELS` | no | ninguno | Array JSON de vinculaciones `{channelId, repo?, tracker?, admins?, allowlist?, connectors?}`. `repo` es `owner/name`; `tracker` es `github` o `linear`; los IDs son member IDs de Slack (`U…`/`W…`). Un `channelId` duplicado se rechaza. Omite `repo` en los canales de solo chat. Un array vacío no configura ningún canal. |
 | `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | no | ninguno | Vinculación única heredada (legacy), usada solo cuando `FOO_TAG_CHANNELS` no está definida. |
 | `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | no | ninguno | Semillas heredadas para esa vinculación, member IDs separados por comas. |
 
@@ -72,6 +72,27 @@ Configura las dos variables de la App juntas. En el modo App, el servicio ignora
 | `LINEAR_ISSUES_WRITE_TOKEN` | no | Token para escribir refinamientos en Linear. Sin definir: no hay escrituras en Linear. |
 
 El gestor realmente usado procede de la declaración del repositorio; consulta [Vincular un repositorio](/docs/operations/onboarding).
+
+## Connectors
+
+| Clave | Obligatoria | Significado |
+| --- | --- | --- |
+| `FOO_TAG_CONNECTORS` | no | Array JSON de definiciones `{id, preset, keyRef, allowTools?}`, o `{id, url, readTools, keyRef, allowTools?}` para otro servidor MCP. Los campos desconocidos se rechazan. |
+| la variable indicada por `keyRef` | por Connector | Clave de servicio de la herramienta. Se queda en el servicio. |
+
+Un Connector permite al coordinator leer una herramienta de empresa. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Un canal habilita los Connectors por id; un id desconocido impide el arranque.
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
+LINEAR_MCP_KEY=<read-only Linear API key>
+FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
+```
+
+`allowTools` restringe la lista de lectura; una escritura se rechaza aunque esté en ella. Al arrancar, cada Connector habilitado se comprueba con su clave y, si la comprobación falla, el log indica el motivo. Ningún preset se ha comprobado todavía con su servidor real.
+
+![Reproducción sintética de un hilo: un miembro pide las incidencias abiertas y recibe el resultado concedido de Linear; después pide una eliminación y se le indica que la herramienta no está disponible](/images/connectors/thread-replay.png)
+
+Una denegación (`rejected-grant`) significa que esa herramienta nunca se concedió al canal. Una revocación significa que la herramienta rechazó la clave: sustitúyela y reinicia. Para desactivar un Connector, quita su id de `connectors` y reinicia. El gestor de incidencias anterior es independiente. Consulta [Credential proxy](/docs/concepts/security#credential-proxy).
 
 ## Modelo y presupuesto
 
