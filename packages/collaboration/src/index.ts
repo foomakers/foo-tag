@@ -5,6 +5,8 @@ export {
   matchRepository,
   resolveRepository,
   type ChannelRepositories,
+  type RepositoryCheck,
+  type RepositoryProblem,
   type RepositoryResolution,
 } from './repository.js'
 export {

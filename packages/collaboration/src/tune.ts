@@ -11,6 +11,7 @@ import type {
 import { authorize } from './authorize.js'
 import { signedUrl, type Requester } from './link-command.js'
 import { verifyLinkToken } from './link-token.js'
+import type { ChannelRepositories, RepositoryCheck } from './repository.js'
 import {
   allowedValues,
   resolveThreadSettings,
@@ -19,6 +20,12 @@ import {
   type TuneAllowedValues,
   type TuneScope,
 } from './thread-settings.js'
+import {
+  checkTuneRepository,
+  tuneRepository,
+  type TuneRepository,
+  type TuneRepositoryRefusal,
+} from './tune-repository.js'
 
 export interface TuneAccessDeps {
   links: Pick<IdentityLinkStore, 'findByChatUser'>
@@ -30,7 +37,14 @@ export interface TuneAccessDeps {
   scopeOf: (channelId: string) => TuneScope | undefined
 }
 
-export interface TuneDeps extends TuneAccessDeps {
+/** The channel's repositories; absent ⇒ Tune offers none. */
+export interface TuneRepositoryDeps {
+  repositories?: ((channelId: string) => Promise<ChannelRepositories>) | undefined
+}
+
+export interface TuneDeps extends TuneAccessDeps, TuneRepositoryDeps {
+  /** Checks a chosen repository; absent ⇒ GitHub answers at use. */
+  access?: RepositoryCheck | undefined
   threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
   channels: Pick<ConfigStore, 'getChannelDefaults'>
 }
@@ -75,7 +89,13 @@ export interface TuneView {
   /** What each field falls back to without the thread's override. */
   defaults: EffectiveSettings
   allowed: TuneAllowedValues
+  repository?: TuneRepository
 }
+
+export const tuneRepositories = async (
+  { repositories }: TuneRepositoryDeps,
+  channelId: string,
+): Promise<ChannelRepositories> => (await repositories?.(channelId)) ?? { allowed: [] }
 
 /** What Tune shows for the token's thread. */
 export async function readTune(
@@ -86,15 +106,18 @@ export async function readTune(
   const access = await authorizeTune(deps, token, accountId)
   if (access.status !== 'ok') return access
   const { requester, scope } = access
-  const [thread, channel = {}] = await Promise.all([
+  const [thread, channel = {}, repositories] = await Promise.all([
     deps.threads.getThreadSettings(requester),
     deps.channels.getChannelDefaults(requester.channelId),
+    tuneRepositories(deps, requester.channelId),
   ])
+  const repository = tuneRepository(repositories, thread)
   return {
     status: 'ok',
     settings: resolveThreadSettings(thread, channel, scope),
     defaults: resolveThreadSettings({}, channel, scope),
     allowed: allowedValues(scope),
+    ...(repository && { repository }),
   }
 }
 
@@ -108,18 +131,35 @@ export interface TuneSave {
   values: TuneValues
 }
 
+export type TuneRequested =
+  | { status: 'sent' }
+  | { status: 'invalid'; allowed: TuneAllowedValues & { repos?: readonly string[] } }
+  | Exclude<TuneRepositoryRefusal, { status: 'repository-not-allowed' }>
+  | TuneDenied
+
 /** Checks a save and hands it off; nothing is changed here. */
 export async function requestTune(
-  deps: TuneAccessDeps & { handOff: (save: TuneSave, thread: ThreadKey) => Promise<void> },
+  deps: TuneDeps & { handOff: (save: TuneSave, thread: ThreadKey) => Promise<void> },
   token: string,
   accountId: string,
   input: unknown,
-): Promise<{ status: 'sent' } | { status: 'invalid'; allowed: TuneAllowedValues } | TuneDenied> {
+): Promise<TuneRequested> {
   const acceptedAt = deps.now()
   const access = await authorizeTune({ ...deps, now: () => acceptedAt }, token, accountId)
   if (access.status !== 'ok') return access
   const checked = validateTuneValues(input, access.scope)
   if (!checked.ok) return { status: 'invalid', allowed: checked.allowed }
+  const [saved, repositories] = await Promise.all([
+    deps.threads.getThreadSettings(access.requester),
+    tuneRepositories(deps, access.requester.channelId),
+  ])
+  const refused = await checkTuneRepository(repositories, saved, checked.values.repo, deps.access)
+  if (refused?.status === 'repository-not-allowed')
+    return {
+      status: 'invalid',
+      allowed: { ...allowedValues(access.scope), repos: repositories.allowed },
+    }
+  if (refused) return refused
   const { teamId, channelId, threadTs } = access.requester
   await deps.handOff(
     { id: randomUUID(), token, accountId, acceptedAt, values: checked.values },

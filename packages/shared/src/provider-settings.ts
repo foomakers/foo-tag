@@ -59,6 +59,8 @@ export const tuneValuesSchema = z.strictObject({
   model: z.string().nullable(),
   effort: z.enum(efforts).nullable(),
   connectors: z.array(z.string()).nullable(),
+  /** Empty is no repository; absent leaves the thread's own. */
+  repo: z.string().nullable().optional(),
 })
 
 export type TuneValues = z.infer<typeof tuneValuesSchema>

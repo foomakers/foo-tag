@@ -9,6 +9,7 @@ import {
   type GooglePort,
   type LinkConfirmation,
   type LinkPage,
+  type RepositoryCheck,
   type SignInAttempt,
   type TuneDeps,
 } from '@learnn/collaboration'
@@ -38,6 +39,8 @@ import { dashboardReader } from './console-dashboard.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { githubTokensFor, repositoryCheckFor } from '../github-access.js'
+import { repositoriesReader } from '../repositories.js'
 import { tuneScopes } from '../tune-scope.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
@@ -65,8 +68,14 @@ export interface ConsoleDeps {
   store: ConsoleIdentityStore
   orgRoles: OrgRoleStore
   allowlist: AllowlistStore
-  /** The configured channels, with the Connectors enabled for each. */
-  channels: { channelId: string; connectors?: string[] | undefined }[]
+  /** The configured channels, with the Connectors enabled for each and the legacy repository. */
+  channels: {
+    channelId: string
+    connectors?: string[] | undefined
+    repo?: string | undefined
+  }[]
+  /** Whether the service reaches a repository; missing without a GitHub App. */
+  repositoryCheck?: RepositoryCheck | undefined
   channelDefaults: Pick<
     ConfigStore,
     'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
@@ -235,7 +244,11 @@ async function tune(
 ): Promise<ConsoleResponse> {
   const { links, allowlist, link: config, queue, now, threads, tuneScope: scopeOf } = deps
   if (!config || !queue) return json(503, { error: 'unavailable' })
-  const access = { links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf }
+  const access = {
+    ...{ links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf },
+    repositories: repositoriesReader(deps, deps.channelDefaults),
+    access: deps.repositoryCheck,
+  }
   const body = jsonBody(req)
   return json(
     ...(routeOf(req) === TUNE_VIEW
@@ -279,6 +292,7 @@ async function adminRoutes(
       roles: { orgRoles, allowlist, identityLinks },
       defaults: deps.channelDefaults,
       channels,
+      access: deps.repositoryCheck,
       models: deps.models,
       logger: deps.logger,
     }
@@ -360,6 +374,7 @@ export function createConsoleHandler(
       orgRoles,
       allowlist,
       channels: chat.channels,
+      repositoryCheck: repositoryCheckFor(chat, githubTokensFor(chat)),
       channelDefaults: ports.config,
       models: allowedModels(settings, isOn),
       google: googleOverFetch(config),

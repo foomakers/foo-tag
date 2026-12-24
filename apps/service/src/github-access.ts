@@ -11,7 +11,11 @@ import {
   type RepoRef,
   type RepositoryAccess,
 } from '@learnn/connectors'
-import { presentGitHubAppMissing, presentGitHubUnreachable } from '@learnn/collaboration'
+import {
+  presentGitHubAppMissing,
+  presentGitHubUnreachable,
+  type RepositoryCheck,
+} from '@learnn/collaboration'
 import type { AppConfig } from '@learnn/shared'
 
 export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
@@ -32,6 +36,22 @@ export const repositoryAccessFor = (
   tokens: InstallationTokenProvider,
 ): RepositoryAccess | undefined =>
   config.github.app ? new GitHubAppRepositoryAccess(tokens) : undefined
+
+/** The same check, for the console: it words the problem itself. */
+export const repositoryCheckFor = (
+  config: Pick<AppConfig, 'github'>,
+  tokens: InstallationTokenProvider,
+): RepositoryCheck | undefined => {
+  const access = repositoryAccessFor(config, tokens)
+  if (!access) return undefined
+  return async repo => {
+    const result = await access.check(parseRepoName(repo))
+    if (result.status === 'accessible') return undefined
+    if (result.status === 'unavailable') return { problem: 'unavailable' }
+    const { cause, installUrl } = result
+    return { problem: 'app-missing', cause, installUrl }
+  }
+}
 
 /** The refusal with its fix, or undefined when the repository is accessible. */
 export async function githubAccessNotice(

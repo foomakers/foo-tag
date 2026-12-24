@@ -2,10 +2,21 @@ import {
   listChannelDefaults,
   saveChannelDefaults,
   type ChannelDefaultsDeps,
+  type RepositoryProblem,
 } from '@learnn/collaboration'
 import { isTelegramChat, type ConsoleUser } from '@learnn/shared'
 
 type Answer = [status: number, body: unknown]
+
+/** The repository the service cannot reach, with what the page needs to word the fix. */
+export function repositoryRefused(refused: { repo: string } & RepositoryProblem): Answer {
+  const { repo, problem } = refused
+  const fix = refused.problem === 'app-missing' && {
+    cause: refused.cause,
+    installUrl: refused.installUrl,
+  }
+  return [422, { error: 'repository_refused', repo, problem, ...fix }]
+}
 
 export async function channelsAnswer(
   deps: ChannelDefaultsDeps,
@@ -37,6 +48,10 @@ export async function saveChannelAnswer(
       return [403, { error: 'channel_admin_required' }]
     case 'not-allowed':
       return [422, { error: 'not_allowed', allowed: outcome.allowed }]
+    case 'invalid-repository':
+      return [422, { error: 'invalid_repository', repo: outcome.repo }]
+    case 'repository-refused':
+      return repositoryRefused(outcome)
     case 'unknown':
       return [404, { error: 'unknown' }]
   }

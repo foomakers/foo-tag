@@ -1,4 +1,4 @@
-import { channelRepositories, findBinding, type ChannelRepositories } from '@learnn/collaboration'
+import { channelRepositories, type ChannelRepositories } from '@learnn/collaboration'
 import type { BacklogTracker, RepositoryDeps, RefinementRoute } from '@learnn/session'
 import type { AppConfig, ConfigStore, TrackerId } from '@learnn/shared'
 import type { trackerRouting } from './tracker-route.js'
@@ -7,9 +7,15 @@ export type ChannelRepositoriesReader = (channelId: string) => Promise<ChannelRe
 
 /** The list saved in the console, else the binding's own repository; read on every call. */
 export const repositoriesReader =
-  (config: AppConfig, store: Pick<ConfigStore, 'getChannelDefaults'>): ChannelRepositoriesReader =>
+  (
+    { channels }: { channels: readonly { channelId: string; repo?: string | undefined }[] },
+    store: Pick<ConfigStore, 'getChannelDefaults'>,
+  ): ChannelRepositoriesReader =>
   async channelId =>
-    channelRepositories(findBinding(config, channelId), await store.getChannelDefaults(channelId))
+    channelRepositories(
+      channels.find(c => c.channelId === channelId),
+      await store.getChannelDefaults(channelId),
+    )
 
 /** Whether any channel may use the repository: nothing else is ever mounted. */
 export async function isAllowedAnywhere(

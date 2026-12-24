@@ -6,6 +6,7 @@ import {
   type TuneSave,
 } from '@learnn/collaboration'
 import type { ConsoleUser, ThreadKey } from '@learnn/shared'
+import { repositoryRefused } from './console-channels.js'
 import { conversationGroup, type Queue } from './queue.js'
 
 type Answer = [status: number, body: unknown]
@@ -28,8 +29,8 @@ export async function tuneViewAnswer(
 ): Promise<Answer> {
   const view = await readTune(deps, tuneRequest(body).token, user.id)
   if (view.status !== 'ok') return denied(view)
-  const { settings, defaults, allowed } = view
-  return [200, { settings, defaults, allowed }]
+  const { settings, defaults, allowed, repository } = view
+  return [200, { settings, defaults, allowed, ...(repository && { repository }) }]
 }
 
 /** The worker applies the save, in the order of its thread. */
@@ -49,5 +50,8 @@ export async function tuneSaveAnswer(
   const result = await requestTune({ ...deps, handOff }, token, user.id, values)
   if (result.status === 'sent') return [200, { status: 'sent' }]
   if (result.status === 'invalid') return [422, { error: 'invalid_value', allowed: result.allowed }]
+  if (result.status === 'repository-locked')
+    return [422, { error: 'repository_locked', repo: result.repo }]
+  if (result.status === 'repository-refused') return repositoryRefused(result)
   return denied(result)
 }

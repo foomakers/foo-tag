@@ -410,6 +410,7 @@ function tuneApplier(config: AppConfig, ports: StoragePorts, publisher: Conversa
     ledger: publishLedger,
     config: config.link,
     scopeOf: tuneScopes(config),
+    repositories: repositoriesReader(config, ports.config),
     publish: note => publisher.publishInThread(note),
   }
   return (save: TuneSave) => applyTune(deps, save)

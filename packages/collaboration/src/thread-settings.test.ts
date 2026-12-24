@@ -76,7 +76,7 @@ describe('validateTuneValues (AC3, AC4)', () => {
     ['an unknown effort', { ...ok, effort: 'turbo' }],
     ['a Connector not enabled for the channel', { ...ok, connectors: ['crm', 'posthog'] }],
     ['a missing field', { model: null, effort: null }],
-    ['an unknown field', { ...ok, repo: 'x' }],
+    ['an unknown field', { ...ok, token: 'x' }],
     ['no object', 'm-org'],
     ['nothing', undefined],
   ])('refuses %s with the allowed values', (_, values) => {

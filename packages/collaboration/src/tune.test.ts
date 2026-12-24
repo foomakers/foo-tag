@@ -208,3 +208,70 @@ describe('Tune save (AC3, AC4)', () => {
     expect(sent).toEqual([])
   })
 })
+
+describe('the repository of a thread (AC6)', () => {
+  const repos = ['org/web', 'org/api']
+  const installUrl = 'https://github.com/apps/x/installations/new'
+  const missing = { problem: 'app-missing', cause: 'not-installed', installUrl } as const
+  const withRepos = async () => {
+    const s = await setup()
+    s.deps.repositories = async () => ({ allowed: repos, defaultRepo: 'org/web' })
+    return s
+  }
+
+  it('is not offered by a channel without repositories', async () => {
+    const { read } = await setup()
+    expect(await read()).not.toHaveProperty('repository')
+  })
+
+  it.each([
+    ['nothing chosen', {}, { value: null, locked: false }],
+    ['a choice', { repo: 'org/api' }, { value: 'org/api', locked: false }],
+    ['none', { repo: '' }, { value: '', locked: false }],
+    ['one no longer allowed', { repo: 'org/old' }, { value: null, locked: false }],
+  ])('shows %s, the default and the allowed ones', async (_, saved, shown) => {
+    const { read, threadSettings } = await withRepos()
+    await threadSettings.setThreadSettings(who, saved)
+    expect(await read()).toMatchObject({
+      repository: { ...shown, defaultRepo: 'org/web', allowed: repos },
+    })
+  })
+
+  it('shows the one of the sandbox as locked, and refuses another', async () => {
+    const { read, save, sent, threadSettings } = await withRepos()
+    await threadSettings.lockRepository(who, 'org/api')
+    expect(await read()).toMatchObject({ repository: { value: 'org/api', locked: true } })
+    for (const repo of ['org/web', '', null])
+      expect(await save({ ...defaults, repo })).toEqual({
+        ...{ status: 'repository-locked', repo: 'org/api' },
+      })
+    expect(sent).toEqual([])
+    expect(await save({ ...defaults, repo: 'org/api' })).toEqual({ status: 'sent' })
+    expect(await save(defaults)).toEqual({ status: 'sent' })
+  })
+
+  it.each(['org/api', '', null])('hands off %j', async repo => {
+    const { save, sent } = await withRepos()
+    expect(await save({ ...defaults, repo })).toEqual({ status: 'sent' })
+    expect(sent[0]?.save.values).toEqual({ ...defaults, repo })
+  })
+
+  it('refuses one that is not allowed', async () => {
+    const { save, sent } = await withRepos()
+    expect(await save({ ...defaults, repo: 'org/secret' })).toMatchObject({
+      status: 'invalid',
+      allowed: { repos },
+    })
+    expect(sent).toEqual([])
+  })
+
+  it('refuses one the service cannot reach', async () => {
+    const { deps, save, sent } = await withRepos()
+    deps.access = async () => missing
+    expect(await save({ ...defaults, repo: 'org/api' })).toEqual({
+      ...{ status: 'repository-refused', repo: 'org/api' },
+      ...missing,
+    })
+    expect(sent).toEqual([])
+  })
+})

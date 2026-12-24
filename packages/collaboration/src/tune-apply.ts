@@ -12,16 +12,24 @@ import {
   type EffectiveSettings,
   type TuneScope,
 } from './thread-settings.js'
-import { authorizeTune, type TuneAccessDeps, type TuneSave } from './tune.js'
+import { checkTuneRepository, repositoryChange } from './tune-repository.js'
+import {
+  authorizeTune,
+  tuneRepositories,
+  type TuneAccess,
+  type TuneAccessDeps,
+  type TuneRepositoryDeps,
+  type TuneSave,
+} from './tune.js'
 
-export interface ApplyTuneDeps extends Omit<TuneAccessDeps, 'now'> {
+export interface ApplyTuneDeps extends Omit<TuneAccessDeps, 'now'>, TuneRepositoryDeps {
   threads: ThreadSettingsStore
   channels: Pick<ConfigStore, 'getChannelDefaults'>
   ledger: Pick<PublishLedger, 'has' | 'record'>
   publish: (note: { channelId: string; threadTs: string; text: string }) => Promise<void>
 }
 
-/** Every field, so that an absent one is cleared. */
+/** Every field but the repository, so that an absent one is cleared. */
 const patchOf = ({ model, effort, connectors }: ThreadSettings | TuneValues) => ({
   model: model ?? undefined,
   effort: effort ?? undefined,
@@ -46,6 +54,31 @@ function changesOf(
   return { changes, effortNotSent }
 }
 
+/** The noted changes with their patch, or why there is nothing to apply. */
+async function planTune(
+  deps: ApplyTuneDeps,
+  { requester: { channelId }, scope }: Extract<TuneAccess, { status: 'ok' }>,
+  before: ThreadSettings,
+  input: TuneValues,
+) {
+  const checked = validateTuneValues(input, scope)
+  if (!checked.ok) return 'refused'
+  const { values } = checked
+  const repositories = await tuneRepositories(deps, channelId)
+  if (await checkTuneRepository(repositories, before, values.repo)) return 'refused'
+  const channel = (await deps.channels.getChannelDefaults(channelId)) ?? {}
+  const { changes, effortNotSent } = changesOf(before, values, channel, scope)
+  const repo = repositoryChange(repositories, before, values.repo)
+  const noted = [...changes, ...(repo ? [{ field: 'repo' as const, ...repo }] : [])]
+  if (!noted.length) return 'unchanged'
+  return {
+    noted,
+    effortNotSent,
+    patch: { ...patchOf(values), ...(repo && { repo: repo.repo }) },
+    undo: { ...patchOf(before), ...(repo && { repo: before.repo }) },
+  }
+}
+
 /**
  * Applies a queued save after checking it again, and notes the change in the thread once.
  * A failure throws with the previous settings in place, so a redelivery starts over.
@@ -60,19 +93,17 @@ export async function applyTune(
   const now = () => save.acceptedAt
   const access = await authorizeTune({ ...deps, now }, save.token, save.accountId)
   if (access.status !== 'ok') return 'refused'
-  const { requester, scope } = access
-  const checked = validateTuneValues(save.values, scope)
-  if (!checked.ok) return 'refused'
-  const before = await threads.getThreadSettings(requester)
-  const channel = (await deps.channels.getChannelDefaults(requester.channelId)) ?? {}
-  const { changes, effortNotSent } = changesOf(before, checked.values, channel, scope)
-  if (!changes.length) return 'unchanged'
-  await threads.setThreadSettings(requester, patchOf(checked.values))
+  const { requester } = access
+  const plan = await planTune(deps, access, await threads.getThreadSettings(requester), save.values)
+  if (typeof plan === 'string') return plan
+  // False once a sandbox locked another repository meanwhile.
+  if (!(await threads.setThreadSettings(requester, plan.patch))) return 'refused'
   const { channelId, threadTs, userId } = requester
   try {
-    await publish({ channelId, threadTs, text: presentTuneNote(userId, changes, effortNotSent) })
+    const text = presentTuneNote(userId, plan.noted, plan.effortNotSent)
+    await publish({ channelId, threadTs, text })
   } catch (error) {
-    await threads.setThreadSettings(requester, patchOf(before))
+    await threads.setThreadSettings(requester, plan.undo)
     throw error
   }
   await ledger.record(key)

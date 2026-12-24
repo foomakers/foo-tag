@@ -5,6 +5,19 @@ export interface ChannelRepositories {
   defaultRepo?: string | undefined
 }
 
+/** Why the service cannot use a repository. */
+export type RepositoryProblem =
+  | {
+      problem: 'app-missing'
+      cause: 'not-installed' | 'suspended' | 'permission-not-granted'
+      installUrl: string
+    }
+  /** The check itself failed. */
+  | { problem: 'unavailable' }
+
+/** Undefined when the service reaches the repository. */
+export type RepositoryCheck = (repo: string) => Promise<RepositoryProblem | undefined>
+
 /** The saved list, else the binding's legacy `repo`: allowed and default. An unknown channel has none. */
 export function channelRepositories(
   binding: { repo?: string | undefined } | undefined,
@@ -30,9 +43,9 @@ const GITHUB_URL = new RegExp(
   String.raw`(?:https?:\/\/)?(?:www\.)?github\.com\/${OWNER_NAME}\S*`,
   'gi',
 )
-const FULL_NAME = new RegExp(String.raw`(?<![\w./-])${OWNER_NAME}`, 'gi')
+const FULL_NAME = new RegExp(String.raw`(?<=^|[^\w./-])${OWNER_NAME}`, 'gi')
 const ANY_URL = /https?:\/\/\S+/gi
-const BARE_WORD = /(?<![\w./-])[\w.-]*[\w-](?![\w/-])/g
+const BARE_WORD = /(?<=^|[^\w./-])[\w.-]*[\w-](?![\w/-])/g
 /** Words that make a following `owner/name` a repository, when its owner is not a known one. */
 const INTRODUCED = /\b(?:repo|repository|use|using|usa|on|su)[\s:`]+$/i
 /** First segments of a path in the code, not an owner. */
