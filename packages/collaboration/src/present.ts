@@ -5,9 +5,16 @@ export function presentAnswer(text: string): string {
   return text.trim()
 }
 
-/** Refusal for a thread model that is no longer allowed; ids only. */
-export function presentModelRefused(requested: string, allowed: readonly string[]): string {
-  return `Model \`${requested}\` is not available. Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one or \`model default\` to reset.`
+/** Refusal for a model that is no longer allowed; ids only. A thread reset cannot clear a channel default. */
+export function presentModelRefused(
+  requested: string,
+  allowed: readonly string[],
+  origin: SettingView['origin'],
+): string {
+  const list = `Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one`
+  return origin === 'channel'
+    ? `The channel default model \`${requested}\` is not available. ${list} for this thread, or ask a channel admin to change it.`
+    : `Model \`${requested}\` is not available. ${list} or \`model default\` to reset.`
 }
 
 export function presentUnauthorized(): string {

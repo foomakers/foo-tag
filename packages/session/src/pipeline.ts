@@ -109,6 +109,7 @@ import {
 } from './stop-resume.js'
 import { runLifecycleCommand, type JobCommand, type LifecycleDeps } from './lifecycle.js'
 import { jobKey } from './job-key.js'
+import type { ModelChoice } from './model-settings.js'
 import {
   isNote,
   type ChannelChange,
@@ -162,9 +163,9 @@ export interface MentionPipelineDeps {
   /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
   anthropic: ModelClient
-  /** Client for answers (thread > org default); refused when the model is no longer allowed. */
+  /** Client for answers (thread > channel > org default); refused when the model is no longer allowed. */
   answerModel?: () => Promise<
-    { ok: true; client: ModelClient } | { ok: false; requested: string; allowed: readonly string[] }
+    { ok: true; client: ModelClient } | Extract<ModelChoice, { ok: false }>
   >
   tracker?: RunTracker
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
@@ -1535,7 +1536,7 @@ async function withAnswerModel(
   if (!chosen) return deps
   return chosen.ok
     ? { ...deps, anthropic: chosen.client }
-    : presentModelRefused(chosen.requested, chosen.allowed)
+    : presentModelRefused(chosen.requested, chosen.allowed, chosen.origin)
 }
 
 /** Triage and reply under the coordinator slot; a sandbox run starts outside it. */

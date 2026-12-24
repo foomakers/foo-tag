@@ -10,7 +10,7 @@ import {
 
 export type ModelChoice =
   | { ok: true; model: ModelEntry; effort?: Effort }
-  | { ok: false; requested: string; allowed: string[] }
+  | { ok: false; requested: string; origin: SettingOrigin; allowed: string[] }
 
 export { allowedModels }
 
@@ -34,10 +34,14 @@ export function resolveModel(
   isOn: (p: ProviderId) => boolean,
   channel: Partial<ChannelDefaults> = {},
 ): ModelChoice {
-  const requested = resolveField(thread.model, channel.model, settings.defaultModel).value
+  const { value: requested, origin } = resolveField(
+    thread.model,
+    channel.model,
+    settings.defaultModel,
+  )
   const model = settings.models.find(m => m.id === requested)
   if (!model || !isOn(model.provider)) {
-    return { ok: false, requested, allowed: allowedModels(settings, isOn) }
+    return { ok: false, requested, origin, allowed: allowedModels(settings, isOn) }
   }
   const effort = resolveField(thread.effort, channel.effort, settings.defaultEffort).value
   return model.effort && effort ? { ok: true, model, effort } : { ok: true, model }

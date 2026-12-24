@@ -62,6 +62,7 @@ describe('resolveModel', () => {
     expect(resolveModel(settings, { model: 'gone' }, all)).toStrictEqual({
       ok: false,
       requested: 'gone',
+      origin: 'thread',
       allowed: ['or-c', 'claude-a', 'gpt-b', 'claude-plain'],
     })
   })
@@ -70,6 +71,7 @@ describe('resolveModel', () => {
     expect(resolveModel(settings, { model: 'gpt-b' }, without('openai'))).toStrictEqual({
       ok: false,
       requested: 'gpt-b',
+      origin: 'thread',
       allowed: ['or-c', 'claude-a', 'claude-plain'],
     })
   })
@@ -78,6 +80,7 @@ describe('resolveModel', () => {
     expect(resolveModel(settings, {}, without('anthropic'))).toStrictEqual({
       ok: false,
       requested: 'claude-a',
+      origin: 'default',
       allowed: ['or-c', 'gpt-b'],
     })
   })
@@ -132,6 +135,7 @@ describe('resolveModel with channel defaults (#158)', () => {
     expect(resolveModel(settings, {}, all, gone)).toStrictEqual({
       ok: false,
       requested: 'gone',
+      origin: 'channel',
       allowed: ['or-c', 'claude-a', 'gpt-b', 'claude-plain'],
     })
     expect(resolveModel(settings, { model: 'gpt-b' }, all, gone)).toStrictEqual({
