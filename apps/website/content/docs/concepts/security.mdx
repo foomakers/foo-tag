@@ -35,6 +35,16 @@ The agent reaches the model only through a second Unix socket. Each container ge
 
 Every external write is recorded in the `operations` table **before** the call. After a crash, a job that may already have written is blocked as `uncertain` until an admin reconciles it, so nothing is written twice and no input is lost silently.
 
+Connector writes follow the same rule:
+
+- **Off by default**: an admin enables single create or update tools with [`enabledWrites`](/docs/operations/configuration#connectors). The catalog lists no deletion.
+- **No confirmation**: an enabled write runs for every member allowed in a channel that has the Connector. Hostile text can ask for one, so enable only what you accept unattended.
+- **Outcome**: a refusal by the tool is `failed`. A timeout, a server error or a lost answer is `uncertain`: the reply and `agent status` say so.
+- **No second send**: while a call is `uncertain`, the same call is not sent again by the model, a redelivered message or a later request, unless the tool is idempotent. Only identical input counts as the same call.
+- **Reconcile**: `agent op <id> link <ref>` settles the write if the tool's lookup returns the reference; a tool without a lookup is refused. `agent op <id> retry` is only for idempotent tools.
+
+![Synthetic replay: the reply and agent status list operation 1 as uncertain; link is refused while the lookup does not confirm the reference, then settles it; retry is refused for a tool that is not idempotent](/images/connectors/uncertain-write.png)
+
 ## Access and budgets
 
 Channels have admins and an allowlist; an empty channel denies everyone. Model spend is capped per run, job and day through the model proxy. See [Model budgets](/docs/operations/budgets).

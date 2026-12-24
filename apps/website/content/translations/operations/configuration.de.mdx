@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: e8c9765e0c57
+sourceRevision: 444c7292dbc6
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -77,7 +77,7 @@ Der tatsächlich genutzte Tracker ergibt sich aus der Festlegung des Repositorys
 
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |
-| `FOO_TAG_CONNECTORS` | nein | JSON-Array von Definitionen `{id, preset, keyRef, allowTools?}` oder `{id, url, readTools, keyRef, allowTools?}` für einen anderen MCP-Server. Unbekannte Felder werden abgelehnt. |
+| `FOO_TAG_CONNECTORS` | nein | JSON-Array von Definitionen `{id, preset, keyRef, allowTools?, enabledWrites?}` oder `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` für einen anderen MCP-Server. Unbekannte Felder werden abgelehnt. |
 | die in `keyRef` genannte Variable | pro Connector | Dienstschlüssel des Tools. Bleibt im Dienst. |
 
 Mit einem Connector kann der Coordinator ein Firmen-Tool lesen. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Ein Kanal aktiviert Connectors per ID; eine unbekannte ID verhindert den Start.
@@ -88,9 +88,17 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` schränkt die Leseliste ein; ein Schreibzugriff bleibt abgelehnt, auch wenn er dort steht. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
+`allowTools` schränkt die Leseliste ein; einen Schreibzugriff aktiviert es nie. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund. Noch kein Preset wurde mit seinem echten Server geprüft.
 
 ![Synthetische Wiedergabe eines Threads: Ein Mitglied fragt nach offenen Issues und erhält das freigegebene Linear-Ergebnis, bittet dann um eine Löschung und erfährt, dass das Tool nicht verfügbar ist](/images/connectors/thread-replay.png)
+
+Schreibzugriffe sind standardmäßig aus. `enabledWrites` aktiviert einzelne Tools zum Anlegen oder Ändern aus dem Preset oder, bei einem anderen Server, aus `writeTools`. Sie laufen ohne Bestätigung: Der Schlüssel braucht Schreibrechte, und jedes zugelassene Mitglied kann sie auslösen:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
+```
+
+Ergebnisse und Abgleich: [Protokollierte Schreibzugriffe](/docs/concepts/security).
 
 Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie freigegeben wurde. Ein Widerruf bedeutet, dass das Tool den Schlüssel abgelehnt hat: Ersetze ihn und starte neu. Zum Deaktivieren eines Connectors entferne seine ID aus `connectors` und starte neu. Der Tracker oben ist davon getrennt. Siehe [Credential Proxy](/docs/concepts/security#credential-proxy).
 

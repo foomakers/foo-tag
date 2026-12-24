@@ -64,10 +64,12 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 | What you see | Audit outcome | Meaning | Action |
 | --- | --- | --- | --- |
 | Answer with data | `ok` | Granted read | none |
-| The bot says the tool is not available | `rejected-grant` | Denied: tool or Connector not granted to this channel. The key was not read | add the tool to `allowTools` if it is a read, or the id to `connectors` |
+| The bot says the tool is not available | `rejected-grant` | Denied: tool or Connector not granted to this channel. The key was not read | add the tool to `allowTools` (read) or `enabledWrites` (write), or the id to `connectors` |
 | The bot says the Connector is revoked | `upstream-error` once, then `rejected-no-key` | The tool answered HTTP 401: calls stop for every channel | replace the key, restart |
 | The bot says no key is configured | `rejected-no-key` | `keyRef` names an unset variable | set it, restart |
 | The bot says the Connector failed | `upstream-error` | Timeout (10 s) or upstream error | retry; check the tool's status |
+
+Writes are off until an admin lists them in `enabledWrites` ([example](../README.md#enable-a-write)); the key then needs write access. The audit adds `uncertain` (sent, answer lost) and `not-sent` (repeat of a recorded write, or no ledger). [Resolve an uncertain write](runbook-deploy.md#uncertain-connector-writes).
 
 To disable a Connector remove its id from the channel entry and restart. The issue tracker is separate: `tracker`, `LINEAR_API_TOKEN` and the GitHub App keep serving backlog questions and skills.
 

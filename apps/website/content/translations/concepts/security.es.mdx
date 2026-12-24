@@ -1,7 +1,7 @@
 ---
 title: 'Modelo de seguridad'
 description: 'Sin red y sin secretos en el sandbox, escrituras registradas antes de producirse.'
-sourceRevision: 345fc6bca5f2
+sourceRevision: 000de266e1c0
 ---
 
 El sandbox se trata como no confiable: el contenido de las herramientas puede contener instrucciones hostiles, por lo que el diseño nunca depende de que el agente se porte bien.
@@ -35,6 +35,16 @@ El agente solo llega al modelo a través de un segundo socket Unix. Cada contene
 ## Escrituras registradas
 
 Cada escritura externa se registra en la tabla `operations` **antes** de la llamada. Tras una caída, un job que pudo haber escrito ya queda bloqueado como `uncertain` hasta que un admin lo reconcilia, de modo que nada se escribe dos veces y ninguna entrada se pierde en silencio.
+
+Las escrituras de los Connectors siguen la misma regla:
+
+- **Desactivadas por defecto**: un admin activa herramientas de creación o modificación una a una con [`enabledWrites`](/docs/operations/configuration#connectors). El catálogo no incluye eliminaciones.
+- **Sin confirmación**: una escritura activada se ejecuta para cada miembro permitido de un canal que tiene el Connector. Un texto hostil puede pedirla: activa solo lo que aceptes sin supervisión.
+- **Resultado**: un rechazo de la herramienta es `failed`. Un tiempo agotado, un error del servidor o una respuesta perdida es `uncertain`: lo indican la respuesta y `agent status`.
+- **Sin segundo envío**: mientras una llamada está `uncertain`, el modelo, un mensaje reentregado o una petición posterior no vuelven a enviar la misma llamada, salvo que la herramienta sea idempotente. Solo una entrada idéntica cuenta como la misma llamada.
+- **Reconciliación**: `agent op <id> link <ref>` cierra la escritura si la consulta de la herramienta devuelve la referencia; sin consulta, el comando se rechaza. `agent op <id> retry` es solo para herramientas idempotentes.
+
+![Replay sintético: la respuesta y agent status muestran la operación 1 como uncertain; link se rechaza mientras la consulta no confirma la referencia y después la cierra; retry se rechaza para una herramienta no idempotente](/images/connectors/uncertain-write.png)
 
 ## Accesos y presupuestos
 

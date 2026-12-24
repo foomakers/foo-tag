@@ -104,6 +104,26 @@ pnpm deploy:rollback
 
 Verify: confirm the bot answers from the restored (previous) build.
 
+### Uncertain Connector writes
+
+A [Connector write](../README.md#enable-a-write) that was sent but not confirmed (timeout, 5xx, lost answer, crash) is `uncertain`. It may or may not have happened. The service never sends the same call again: a redelivered message or the same request later in the thread only repeats the notice.
+
+![Synthetic replay: the reply and agent status list operation 1 as uncertain; link is refused while the lookup does not confirm the reference, then settles it; retry is refused for a tool that is not idempotent](../apps/website/public/images/connectors/uncertain-write.png)
+
+1. `agent status` lists the operation, its id and the commands it accepts.
+2. Look in the tool for the issue, page or comment.
+3. If it is there: `agent op <id> link <ref>`, with its id (`ENG-12`, a page or dashboard id). The tool's lookup must return that reference, otherwise nothing changes.
+4. If it is not there and the tool is idempotent: `agent op <id> retry` sends the recorded input again on the same row. It is refused for every other tool: ask again in chat with different wording or another thread.
+
+`agent op` reads `FOO_TAG_CONNECTORS` and the keys from its shell, plus `DB_PATH`, `SLACK_BOT_TOKEN` and your `SLACK_USER_TOKEN`. Only a channel admin can use it.
+
+| Lookup | Tools |
+| --- | --- |
+| yes | Linear issues, documents and projects; Notion pages and databases; PostHog dashboards and insights |
+| no: `link` is refused and the row stays listed | GitHub, comments, PostHog annotations |
+
+The guard compares the exact input. If the model rewords the title or body, it is a different write. `agent op` works on SQLite only; on the serverless stack an uncertain write stays listed until [#189](https://github.com/foomakers/foo-tag/issues/189).
+
 ### Restore prior Slack reply routing
 
 On the host, set `SLACK_THREAD_FOLLOW_HOURS=off` in `.env` and restart the service. On Lambda, set `"SLACK_THREAD_FOLLOW_HOURS": "off"` in `/foo-tag/serverless/env`. Apply the same value to the Worker function’s environment configuration, preserving its other variables, and wait for `LastUpdateStatus` to report `Successful`. The configuration update starts new Worker execution environments so they reload the SSM JSON. [AWS Lambda configuration updates](https://docs.aws.amazon.com/lambda/latest/api/API_UpdateFunctionConfiguration.html)
