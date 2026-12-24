@@ -445,6 +445,36 @@ function threadSettingsTests(factory: StorageFactory): void {
   })
 }
 
+function threadConnectorTests(factory: StorageFactory): void {
+  it('thread settings: the Connector selection is set, replaced and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { connectors: ['crm', 'linear'] })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: ['crm', 'linear'] })
+    await s.setThreadSettings(conv, { model: 'm1' })
+    await s.setThreadSettings(conv, { connectors: ['linear'] })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', connectors: ['linear'] })
+    expect(await s.getThreadSettings({ ...conv, threadTs: '102.0' })).toEqual({})
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: ['linear'] })
+    await s.setThreadSettings(conv, { connectors: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: an empty selection is kept, not read as none', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { connectors: [] })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: [] })
+  })
+
+  it('thread settings: a refused write leaves the previous settings intact', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', connectors: ['crm'] })
+    const bad = { model: 'm2', connectors: 'linear' }
+    await expect(s.setThreadSettings(conv, bad as never)).rejects.toThrow()
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', connectors: ['crm'] })
+  })
+}
+
 function threadSettingsIsolationTests(factory: StorageFactory): void {
   it('thread settings: threads are isolated by team, channel and threadTs', async () => {
     const s = await settingsOf(factory)
@@ -646,6 +676,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     questionTests(factory)
     ledgerTests(factory)
     threadSettingsTests(factory)
+    threadConnectorTests(factory)
     threadSettingsIsolationTests(factory)
     consoleIdentityTests(factory)
     identityLinkTests(factory)

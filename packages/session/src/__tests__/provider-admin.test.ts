@@ -66,6 +66,17 @@ describe('provider list', () => {
   })
 })
 
+describe('provider list after the variable is removed', () => {
+  it('ignores settings the environment seeded, which the console never saved', async () => {
+    const { deps, ports } = setup()
+    await ports.config.putProviderSettings({
+      models: [{ id: 'gpt-x', provider: 'openai', inputLimit: 1000 }],
+      defaultModel: 'gpt-x',
+    })
+    expect((await listProviders(deps)).defaultModel).toBe('claude-x')
+  })
+})
+
 describe('key save (AC1)', () => {
   it('stores an accepted key as a secret and shows its last 4 characters', async () => {
     const { save, view, secrets, checked, ports } = setup()

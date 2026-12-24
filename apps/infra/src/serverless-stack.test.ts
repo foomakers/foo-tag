@@ -300,6 +300,8 @@ describe('web console (ADR-015)', () => {
         ['CONFIG', 'BUDGET_PROVIDER_CAPS', 'CONN_STATE'],
       ],
       ['dynamodb:DeleteItem', ['BUDGET_PROVIDER_CAPS']],
+      // Tune reads the thread's settings; only the worker writes them (#159).
+      ['dynamodb:GetItem', ['THREAD_SETTINGS']],
       [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],
     ])
   })

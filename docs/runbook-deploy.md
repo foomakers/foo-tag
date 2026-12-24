@@ -425,3 +425,15 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 - **Service host outside the stack** on the same table (for example the one that polls Telegram): it follows the saved settings but cannot read the saved keys. It needs its own provider keys in the environment; Connectors with a saved key answer that no key is configured.
 - **Changes** are logged as `console setting saved` with actor, target and field names.
 - **Rollback**: remove the four routes (`/api/providers`, `/api/connectors`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-cap <provider> <micro-dollars>`.
+
+### 7.6 Tune a thread from the chat ([ADL](../.pair/adoption/decision-log/2026-12-24-tune-link-and-save.md))
+
+Needs §7.2 and §7.3: same signing key and `LINK_TTL_MINUTES`, no new secret. The deploy lets the console role read the `THREAD_SETTINGS` partition. **Unverified**: real AWS, live Slack and live Telegram.
+
+1. Owner check: `tune` in a thread → open the link → change the effort → **Salva**. The bot notes the change in the thread, and the next answer uses it.
+2. Save again without a change: no new note. Choose the default and save: the note shows the return to the default.
+3. Refusals, each showing "Link non valido" and changing nothing: another Google account, a link older than 10 minutes, a user removed from the allowlist. `tune` gives a new link.
+
+- "Salvataggio inviato" but no note: nothing was different, or the worker refused the save (`tune.refused` in its log) or could not finish it (worker log and DLQ).
+- `tune` says linking is not configured: see §7.3.
+- Rollback: a version without the `tune` routes stops new changes, but saved models and efforts stay in effect until cleared with `model default` and `effort default`. A version older than #159 ignores a saved Connector selection: the thread is back to the channel default, or to every Connector enabled for the channel without one.

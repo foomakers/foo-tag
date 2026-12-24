@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest'
+import type { LinkConfig, ThreadKey } from '@learnn/shared'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { issueLink } from './link-command.js'
+import { verifyLinkToken } from './link-token.js'
+import type { TuneScope } from './thread-settings.js'
+import { issueTuneLink } from './tune-command.js'
+import { readTune, requestTune, type TuneDeps, type TuneSave } from './tune.js'
+
+const config: LinkConfig = {
+  signingKey: 'k'.repeat(32),
+  consoleUrl: 'https://console.example',
+  ttlMs: 600_000,
+}
+const START = 1_000
+const who = { teamId: 'T1', userId: 'U1', channelId: 'C1', threadTs: '1.0' }
+const user = { teamId: 'T1', userId: 'U1' }
+const ada = { id: 'g-1', email: 'ada@example.com' }
+const scope: TuneScope = {
+  models: ['m-org', 'm-2'],
+  connectors: ['crm', 'linear'],
+  org: { model: 'm-org', effort: 'low' },
+  withoutEffort: ['m-2'],
+}
+const defaults = { model: null, effort: null, connectors: null }
+const refused = { status: 'refused' }
+
+/** U1 wrote `tune` in thread 1.0 of C1; they are allowed there and linked to Ada. */
+async function setup({ linked = true, by = who } = {}) {
+  const { ports } = openSqliteStorage()
+  const { identityLinks, allowlist, threadSettings } = ports.collaboration
+  const clock = { now: START }
+  const sent: { save: TuneSave; thread: ThreadKey }[] = []
+  await allowlist.add('C1', 'U1', 'allowlist')
+  if (linked) await identityLinks.link({ user, generation: 0, account: ada })
+  const deps: TuneDeps = {
+    links: identityLinks,
+    allowlist,
+    threads: threadSettings,
+    channels: ports.config,
+    config,
+    now: () => clock.now,
+    scopeOf: channelId => (channelId === 'C1' ? scope : undefined),
+  }
+  const issue = { store: identityLinks, config, now: () => START }
+  const token = (await issueTuneLink(issue, by))?.split('#')[1] ?? ''
+  const read = (t = token, accountId = ada.id) => readTune(deps, t, accountId)
+  const save = (values: unknown, t = token, accountId = ada.id) =>
+    requestTune(
+      { ...deps, handOff: async (save, thread) => void sent.push({ save, thread }) },
+      t,
+      accountId,
+      values,
+    )
+  const stores = { identityLinks, allowlist, threadSettings, channelDefaults: ports.config }
+  return { deps, issue, clock, sent, token, read, save, ...stores }
+}
+
+type Started = Awaited<ReturnType<typeof setup>>
+
+describe('Tune view (AC2)', () => {
+  it('shows the channel default over the org one, and the thread override over both', async () => {
+    const { read, threadSettings, channelDefaults } = await setup()
+    const channel = {
+      channelId: 'C1',
+      model: 'm-2',
+      effort: 'medium',
+      connectors: ['crm'],
+    } as const
+    await channelDefaults.putChannelDefaults({ ...channel, connectors: ['crm'] })
+    await threadSettings.setThreadSettings(who, { effort: 'high', connectors: ['linear'] })
+    expect(await read()).toMatchObject({
+      settings: {
+        model: { value: 'm-2', level: 'channel' },
+        effort: { value: 'high', level: 'thread' },
+        connectors: { value: ['linear'], level: 'thread' },
+      },
+      defaults: {
+        model: { value: 'm-2', level: 'channel' },
+        effort: { value: 'medium', level: 'channel' },
+        connectors: { value: ['crm'], level: 'channel' },
+      },
+    })
+  })
+
+  it('shows each effective value, its level and what is allowed', async () => {
+    const { read, threadSettings } = await setup()
+    await threadSettings.setThreadSettings(who, { effort: 'high', connectors: ['crm'] })
+    expect(await read()).toEqual({
+      status: 'ok',
+      settings: {
+        model: { value: 'm-org', level: 'org' },
+        effort: { value: 'high', level: 'thread' },
+        connectors: { value: ['crm'], level: 'thread' },
+      },
+      defaults: {
+        model: { value: 'm-org', level: 'org' },
+        effort: { value: 'low', level: 'org' },
+        connectors: { value: ['crm', 'linear'], level: 'channel' },
+      },
+      allowed: {
+        models: ['m-org', 'm-2'],
+        efforts: ['low', 'medium', 'high'],
+        connectors: ['crm', 'linear'],
+        withoutEffort: ['m-2'],
+      },
+    })
+  })
+
+  it('opens again until it expires', async () => {
+    const { read, clock } = await setup()
+    clock.now = START + config.ttlMs - 1
+    expect((await read()).status).toBe('ok')
+    expect((await read()).status).toBe('ok')
+  })
+})
+
+describe('Tune access (AC4)', () => {
+  const cases: [string, (s: Started) => unknown, (s: Started) => [string, string]][] = [
+    ['a tampered link', () => {}, s => [`${s.token}x`, ada.id]],
+    ['no token', () => {}, () => ['', ada.id]],
+    ['an expired link', s => (s.clock.now = START + config.ttlMs), s => [s.token, ada.id]],
+    ['another account', () => {}, s => [s.token, 'g-2']],
+    [
+      'a member removed from the allowlist',
+      s => s.allowlist.remove('C1', 'U1', 'allowlist'),
+      s => [s.token, ada.id],
+    ],
+    [
+      'a user unlinked and linked again since',
+      async s => {
+        await s.identityLinks.unlink(user, 0)
+        await s.identityLinks.link({ user, generation: 1, account: ada })
+      },
+      s => [s.token, ada.id],
+    ],
+  ]
+
+  it.each(cases)('%s shows and changes nothing', async (_, change, args) => {
+    const started = await setup()
+    await change(started)
+    const [token, accountId] = args(started)
+    expect(await started.read(token, accountId)).toEqual(refused)
+    expect(await started.save({ ...defaults, model: 'm-2' }, token, accountId)).toEqual(refused)
+    expect(started.sent).toEqual([])
+  })
+
+  it('refuses an account link, and a channel no longer configured', async () => {
+    const other = { ...who, channelId: 'C9' }
+    const { deps, issue, read, allowlist, token } = await setup({ by: other })
+    await allowlist.add('C9', 'U1', 'allowlist')
+    expect(await read()).toEqual(refused)
+    expect(await readTune({ ...deps, scopeOf: () => scope }, token, ada.id)).toMatchObject({
+      status: 'ok',
+    })
+    const issued = await issueLink(issue, { ...who, userId: 'U2' })
+    expect(await read(issued.kind === 'issued' ? issued.url.split('#')[1] : '')).toEqual(refused)
+  })
+
+  it('refuses everything without a signing key', async () => {
+    const { deps, token } = await setup()
+    expect(await readTune({ ...deps, config: undefined }, token, ada.id)).toEqual(refused)
+  })
+
+  it('sends an unlinked requester to the account link, for the same user and thread', async () => {
+    const { read, save, sent } = await setup({ linked: false })
+    const answers = [await read(), await save(defaults)]
+    for (const answer of answers) {
+      if (answer.status !== 'unlinked') throw new Error(answer.status)
+      const [page, link = ''] = answer.linkUrl.split('#')
+      expect(page).toBe('https://console.example/link')
+      expect(verifyLinkToken(config.signingKey, link, START)).toMatchObject({ claims: who })
+    }
+    expect(sent).toEqual([])
+  })
+})
+
+describe('Tune save (AC3, AC4)', () => {
+  it('hands off the allowed values once, with when they were accepted', async () => {
+    const { save, sent, token, clock, threadSettings } = await setup()
+    clock.now = START + 5
+    const values = { model: 'm-2', effort: 'high', connectors: ['crm'] } as const
+    expect(await save(values)).toEqual({ status: 'sent' })
+    expect(sent).toEqual([
+      {
+        save: { id: expect.any(String), token, accountId: ada.id, acceptedAt: START + 5, values },
+        thread: { teamId: 'T1', channelId: 'C1', threadTs: '1.0' },
+      },
+    ])
+    expect(await threadSettings.getThreadSettings(who)).toEqual({})
+    await save(values)
+    expect(new Set(sent.map(s => s.save.id)).size).toBe(2)
+  })
+
+  it('refuses a value not allowed with the allowed ones, and only to who may see them', async () => {
+    const { save, sent } = await setup()
+    const bad = { ...defaults, model: 'm-gone' }
+    expect(await save(bad)).toEqual({
+      status: 'invalid',
+      allowed: {
+        models: scope.models,
+        efforts: ['low', 'medium', 'high'],
+        connectors: scope.connectors,
+        withoutEffort: scope.withoutEffort,
+      },
+    })
+    expect(await save(bad, undefined, 'g-2')).toEqual(refused)
+    expect(sent).toEqual([])
+  })
+})

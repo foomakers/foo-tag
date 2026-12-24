@@ -50,12 +50,15 @@ export {
   providerIds,
   providerChangeSchema,
   providerIsOn,
+  savedInConsole,
+  tuneValuesSchema,
   type Effort,
   type ModelEntry,
   type ProviderAccess,
   type ProviderChange,
   type ProviderId,
   type ProviderSettings,
+  type TuneValues,
 } from './provider-settings.js'
 export {
   TRACKER_IDS,

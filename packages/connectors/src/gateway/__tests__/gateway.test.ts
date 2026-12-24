@@ -79,6 +79,22 @@ describe('ConnectorGateway channel default (#158)', () => {
   })
 })
 
+describe('ConnectorGateway thread selection (#159)', () => {
+  it('replaces the channel default, within the enabled Connectors', async () => {
+    const { gateway, bind, setDefault } = await setup()
+    await bind('C1', ['linear'])
+    await setDefault([])
+    const selected = ['linear', 'other']
+    expect(await gateway.enabledFor('C1', selected)).toEqual(['linear'])
+    expect((await gateway.toolsFor('C1', selected)).length).toBeGreaterThan(0)
+    expect((await gateway.call({ ...caller, connectors: selected }, 'linear__get', {})).ok).toBe(
+      true,
+    )
+    await setDefault()
+    expect(await gateway.enabledFor('C1', [])).toEqual([])
+  })
+})
+
 describe('ConnectorGateway grant check', () => {
   it.each([
     ['a write tool', 'linear__create', 'linear', 'create'],
@@ -138,6 +154,23 @@ describe('ConnectorGateway calls', () => {
     expect((await gateway.call(caller, 'linear__get', {})).ok).toBe(false)
     expect(await audit.list()).toEqual([record('upstream-error')])
     expect(await state.isBlocked('mcp:linear')).toBe(false)
+  })
+
+  it('a Connector the thread deselected offers no tool and refuses a call', async () => {
+    const { gateway, server, audit } = await setup()
+    expect(await gateway.toolsFor('C1', [])).toEqual([])
+    expect((await gateway.toolsFor('C1', ['linear', 'other'])).map(t => t.name)).toEqual([
+      'linear__get',
+      'linear__list',
+    ])
+    const calls = server.calls.length
+    const deselected = { ...caller, connectors: ['other'] }
+    expect((await gateway.call(deselected, 'linear__get', {})).ok).toBe(false)
+    expect(server.calls).toHaveLength(calls)
+    expect((await gateway.call({ ...caller, connectors: ['linear'] }, 'linear__get', {})).ok).toBe(
+      true,
+    )
+    expect(await audit.list()).toEqual([record('rejected-grant'), record('ok')])
   })
 
   it('HTTP 401 revokes the Connector, not the tracker connector of the same name', async () => {

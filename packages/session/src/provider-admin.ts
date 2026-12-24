@@ -3,6 +3,7 @@ import {
   providerChangeSchema,
   providerIds,
   providerIsOn,
+  savedInConsole,
   providerSettingsItemSchema,
   type BudgetStore,
   type ConfigStore,
@@ -49,8 +50,10 @@ export type ProviderSaveOutcome =
 
 const MICRO = 1_000_000
 
-const current = async ({ config, environment }: ProviderAdminDeps) =>
-  (await config.getProviderSettings()) ?? environment.settings
+const current = async ({ config, environment }: ProviderAdminDeps) => {
+  const stored = await config.getProviderSettings()
+  return stored && savedInConsole(stored) ? stored : environment.settings
+}
 
 const modelsOf = (settings: ProviderSettings, id: ProviderId): Model[] =>
   settings.models.filter(m => m.provider === id).map(({ provider: _, ...model }) => model)

@@ -54,6 +54,14 @@ describe('providers in force', () => {
   })
 })
 
+it('providers in force ignore settings seeded from a variable that is gone', async () => {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(() => close())
+  await ports.config.putProviderSettings(settings)
+  const now = await currentProviders(ports.config, makeTestConfig())()
+  expect(now.settings.defaultModel).toBe(makeTestConfig().anthropic.model)
+})
+
 it('a Connector key comes from where its reference points', async () => {
   const secrets = new InMemorySecrets()
   const ref = await secrets.put('connector/crm', 'saved-crm')

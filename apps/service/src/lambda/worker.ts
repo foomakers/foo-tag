@@ -17,7 +17,9 @@ import {
   linkQuestion,
   parseThreadCommand,
   presentStopConfirmed,
+  type applyTune,
   type ProgressSink,
+  type TuneSave,
 } from '@learnn/collaboration'
 import { createTelegramClient } from '@learnn/telegram'
 import { resolveProviderName } from '@learnn/execution'
@@ -51,6 +53,8 @@ export interface WorkerCore {
   stop: (message: ChannelMessage) => Promise<void>
   /** Checks the current binding and the same permissions as in-process job controls. */
   canStop?: (message: ChannelMessage) => Promise<boolean>
+  /** Applies a Tune save and notes it in its thread. */
+  tune: (save: TuneSave) => ReturnType<typeof applyTune>
   rawEvents: RawEventStore
   chat: Chat
   logger?: Logger
@@ -194,6 +198,11 @@ async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerConte
   }
   if (q.kind === 'link-confirmation') {
     await core.hooks.questionActions.raise(linkQuestion(q.confirmation))
+    return
+  }
+  if (q.kind === 'tune') {
+    const outcome = await core.tune(q.save)
+    core.logger?.info({ event: `tune.${outcome}` }, 'Tune save handled')
     return
   }
   return receiveBlockAction(core.hooks.questionActions, q.answer, async () => {})

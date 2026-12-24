@@ -66,6 +66,11 @@ const CONSOLE_ACCESS = [
     partitions: ['BUDGET_PROVIDER_CAPS'],
   },
   {
+    // What Tune shows; a save goes through the queue, and the worker writes it.
+    actions: ['dynamodb:GetItem'],
+    partitions: ['THREAD_SETTINGS'],
+  },
+  {
     // Channel defaults: apart from the CONFIG partition, which holds bindings and provider settings.
     actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'],
     partitions: ['CHANNEL_DEFAULTS'],

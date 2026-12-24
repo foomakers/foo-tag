@@ -37,6 +37,8 @@ export interface GatewayCaller {
   userId: string
   /** Ledger run id of the turn; never reaches the audit record. */
   turnId: string
+  /** The thread's own selection; absent ⇒ the channel default, or every enabled Connector without one. */
+  connectors?: readonly string[] | undefined
 }
 
 export interface GatewayResult {
@@ -154,20 +156,20 @@ export class ConnectorGateway {
     this.now = options.now ?? (() => new Date())
   }
 
-  async enabledFor(channelId: string): Promise<string[]> {
-    return (await this.definitions(channelId)).map(d => d.id)
+  async enabledFor(channelId: string, selected?: readonly string[]): Promise<string[]> {
+    return (await this.definitions(channelId, selected)).map(d => d.id)
   }
 
   /** Writes the admin enabled for the channel, as `<connector>.<tool>`. */
-  async writesFor(channelId: string): Promise<string[]> {
-    return (await this.definitions(channelId)).flatMap(d =>
+  async writesFor(channelId: string, selected?: readonly string[]): Promise<string[]> {
+    return (await this.definitions(channelId, selected)).flatMap(d =>
       (d.enabledWrites ?? []).map(w => `${d.id}.${w}`),
     )
   }
 
-  async toolsFor(channelId: string): Promise<GatewayTool[]> {
+  async toolsFor(channelId: string, selected?: readonly string[]): Promise<GatewayTool[]> {
     const tools: GatewayTool[] = []
-    for (const def of await this.definitions(channelId)) {
+    for (const def of await this.definitions(channelId, selected)) {
       const ops = operations(def)
       const upstream = await this.upstreamTools(def)
       for (const op of ops) {
@@ -180,8 +182,8 @@ export class ConnectorGateway {
 
   async call(caller: GatewayCaller, name: string, input: unknown): Promise<GatewayResult> {
     const { connector, tool } = parseName(name)
-    const def = await this.granted(caller.channelId, connector, tool)
-    const { turnId, ...audited } = caller
+    const { turnId, connectors, ...audited } = caller
+    const def = await this.granted(caller.channelId, connector, tool, connectors)
     const record = async (outcome: Outcome, sent = false) => {
       const entry = { ...audited, connector, tool, outcome, at: this.now().toISOString() }
       if (!sent) return this.options.audit.append(entry)
@@ -286,21 +288,30 @@ export class ConnectorGateway {
     await this.options.state.markUnavailable(stateKey(id), 'revoked')
   }
 
-  /** Enabled Connectors, narrowed by the channel default, never widened. */
-  private async definitions(channelId: string): Promise<ConnectorDefinition[]> {
+  /** Enabled Connectors, narrowed by the thread's selection or else the channel default, never widened. */
+  private async definitions(
+    channelId: string,
+    selected?: readonly string[],
+  ): Promise<ConnectorDefinition[]> {
     const { config } = this.options
     const [binding, all, defaults] = await Promise.all([
       config.getBinding(channelId),
       config.listConnectors(),
       config.getChannelDefaults(channelId),
     ])
+    const kept = selected ?? defaults?.connectors
     return enabledConnectors(all, { channelId, connectors: binding?.connectors }).filter(
-      d => defaults?.connectors?.includes(d.id) ?? true,
+      d => !kept || kept.includes(d.id),
     )
   }
 
-  private async granted(channelId: string, connector: string, tool: string) {
-    const def = (await this.definitions(channelId)).find(d => d.id === connector)
+  private async granted(
+    channelId: string,
+    connector: string,
+    tool: string,
+    selected?: readonly string[],
+  ) {
+    const def = (await this.definitions(channelId, selected)).find(d => d.id === connector)
     return def && operations(def).includes(tool) ? def : undefined
   }
 

@@ -90,8 +90,17 @@ export type ProviderChange = z.infer<typeof providerChangeSchema>
 export const threadSettingsPatchSchema = z.strictObject({
   model: z.string().min(1).optional(),
   effort: z.enum(efforts).optional(),
+  connectors: z.array(z.string().min(1)).optional(),
 })
 
+/** What a Tune save asks for; `null` is the default, which clears the thread's override. Strict. */
+export const tuneValuesSchema = z.strictObject({
+  model: z.string().nullable(),
+  effort: z.enum(efforts).nullable(),
+  connectors: z.array(z.string()).nullable(),
+})
+
+export type TuneValues = z.infer<typeof tuneValuesSchema>
 export type ProviderSettings = z.infer<typeof providerSettingsItemSchema>
 export type ModelEntry = ProviderSettings['models'][number]
 export type ProviderAccess = z.infer<typeof providerAccessSchema>
@@ -102,6 +111,9 @@ export type Effort = NonNullable<ProviderSettings['defaultEffort']>
 export function legacyProviderSettings(anthropicModel: string): ProviderSettings {
   return { models: [{ id: anthropicModel, provider: 'anthropic' }], defaultModel: anthropicModel }
 }
+
+/** The console saved these settings (the environment never writes `access`). */
+export const savedInConsole = (settings: ProviderSettings): boolean => settings.access !== undefined
 
 /** A provider answers when it is switched on and has a key, saved in the console or in the environment. */
 export function providerIsOn(

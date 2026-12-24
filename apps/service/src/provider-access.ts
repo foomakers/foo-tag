@@ -3,6 +3,7 @@ import {
   isSecretRef,
   legacyProviderSettings,
   providerIsOn,
+  savedInConsole,
   type AppConfig,
   type ConfigStore,
   type ProviderId,
@@ -26,7 +27,8 @@ export function currentProviders(
 ): () => Promise<ModelAccess> {
   const environment = environmentProviders(config)
   return async () => {
-    const settings = (await store.getProviderSettings()) ?? environment.settings
+    const stored = await store.getProviderSettings()
+    const settings = stored && savedInConsole(stored) ? stored : environment.settings
     return { settings, isOn: p => providerIsOn(settings, p, environment.hasKey) }
   }
 }
