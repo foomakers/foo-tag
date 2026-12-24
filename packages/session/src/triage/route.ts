@@ -1,5 +1,5 @@
 import { type Logger } from '@learnn/shared'
-import { type AnthropicClient } from '../coordinator.js'
+import { type ModelClient } from '../coordinator.js'
 import { isDeterministicCommand } from './command-gate.js'
 import { classifyMention } from './classify.js'
 
@@ -17,7 +17,7 @@ export type TriageOutcome =
   | { kind: 'notice' }
 
 export interface TriageDeps {
-  anthropic: AnthropicClient
+  anthropic: ModelClient
   logger: Logger
   chatOnly?: boolean
   history?: readonly string[] | undefined

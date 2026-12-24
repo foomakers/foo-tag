@@ -1,4 +1,4 @@
-import { BudgetRefusal, type AnthropicClient } from '../coordinator.js'
+import { BudgetRefusal, type ModelClient } from '../coordinator.js'
 
 export type Confidence = 'high' | 'low'
 
@@ -57,7 +57,7 @@ const CLASSIFY_PROMPT = (mention: string, { chatOnly, history }: ClassificationC
  * becomes `error`. Pure decision — no answering, no sandbox, no writes.
  */
 export async function classifyMention(
-  client: AnthropicClient,
+  client: ModelClient,
   mention: string,
   timeoutMs = 10_000,
   context: ClassificationContext = {},

@@ -75,7 +75,7 @@ import {
   BudgetRefusal,
   decidePassiveReply,
   generateReply,
-  type AnthropicClient,
+  type ModelClient,
 } from './coordinator.js'
 import type { ThreadRuns } from './next-run-input.js'
 import type { SandboxQueue } from './sandbox-queue.js'
@@ -126,7 +126,7 @@ export interface MentionPipelineDeps {
   runs?: ThreadRuns
   /** Standalone queues from before replies referenced registered inputs. */
   pending?: PendingInputs
-  anthropic: AnthropicClient
+  anthropic: ModelClient
   tracker?: RunTracker
   /** Per-event run scope (client, budget, sandbox): each delivered event, queued or not, is its own run. */
   scope?: (event: ChannelMessage) => Pick<MentionPipelineDeps, 'anthropic' | 'budget' | 'sandbox'>

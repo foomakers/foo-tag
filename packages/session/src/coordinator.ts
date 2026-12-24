@@ -1,7 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { anthropicInputBound, memoryTool, type ProposeMemory } from '@learnn/execution'
-import type { Budget, BudgetBlock } from './budget/index.js'
+import type { Effort } from '@learnn/shared'
+import type { Budget } from './budget/index.js'
+import { BudgetRefusal, budgetedRequest, outputCap } from './model-request.js'
 import type { PassiveContext } from './pipeline.js'
+
+export { BudgetRefusal }
 
 const MAX_OUTPUT_TOKENS = 1024
 const PASSIVE_REPLY_OPTIONS: CompletionOptions = {
@@ -15,19 +19,13 @@ const PASSIVE_REPLY_OPTIONS: CompletionOptions = {
   ].join('\n'),
 }
 
-export class BudgetRefusal extends Error {
-  constructor(readonly block: BudgetBlock) {
-    super(block.reason)
-  }
-}
-
 interface CompletionOptions {
   maxOutputTokens: number
   system: string
 }
 
 /** The coordinator's view of the model provider — a seam the tests fake. */
-export interface AnthropicClient {
+export interface ModelClient {
   complete(prompt: string, signal?: AbortSignal, options?: CompletionOptions): Promise<string>
   memoryReply?(
     prompt: string,
@@ -43,7 +41,7 @@ export type ReplyResult = { ok: true; text: string } | { ok: false }
  * negative result so the pipeline can post an error in the thread (edge case).
  */
 export async function generateReply(
-  client: AnthropicClient,
+  client: ModelClient,
   prompt: string,
   propose?: ProposeMemory,
 ): Promise<ReplyResult> {
@@ -60,7 +58,7 @@ export async function generateReply(
 }
 
 export async function decidePassiveReply(
-  client: AnthropicClient,
+  client: ModelClient,
   context: PassiveContext,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
@@ -99,29 +97,24 @@ function extractText(blocks: Anthropic.ContentBlock[]): string {
     .join('')
 }
 
-// Each mention gets a new client, but all mentions in a thread spend from the same job.
-const pendingByJob = new Map<string, Promise<unknown>>()
-
-function serializeJob<T>(jobId: string, generate: () => Promise<T>): Promise<T> {
-  const previous = pendingByJob.get(jobId) ?? Promise.resolve()
-  const current = previous.then(generate, generate)
-  pendingByJob.set(jobId, current)
-  return current.finally(() => {
-    if (pendingByJob.get(jobId) === current) pendingByJob.delete(jobId)
-  })
-}
-
 /** Real coordinator over `@anthropic-ai/sdk`; the key stays in the service. */
-export class RealAnthropicClient implements AnthropicClient {
+export class RealAnthropicClient implements ModelClient {
   private readonly client: Anthropic
+  private readonly model: string
+  private readonly effort: Effort | undefined
 
+  /** Pass an effort only for a model that supports it. */
   constructor(
     apiKey: string,
-    private readonly model: string,
+    model: string | { id: string; effort?: Effort | undefined },
     private readonly budget: Budget,
     private readonly run: { runId: string; jobId: string },
   ) {
     this.client = new Anthropic({ apiKey, maxRetries: 0 })
+    const chosen: { id: string; effort?: Effort | undefined } =
+      typeof model === 'string' ? { id: model } : model
+    this.model = chosen.id
+    this.effort = chosen.effort
   }
   async complete(
     prompt: string,
@@ -166,36 +159,39 @@ export class RealAnthropicClient implements AnthropicClient {
   ) {
     const payload = { ...request, model: this.model }
     const options = signal && { signal }
+    const cap = outputCap(maxOutputTokens, this.effort)
     const { input_tokens } = await this.client.messages.countTokens(payload, options)
     signal?.throwIfAborted()
-    return serializeJob(this.run.jobId, async () => {
-      signal?.throwIfAborted()
-      const promptTokens = (await this.budget.requiresInputBound(this.model))
-        ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
-        : input_tokens
-      signal?.throwIfAborted()
-      const scope = { ...this.run, model: this.model }
-      const decision = await this.budget.check({
-        ...scope,
-        promptTokens,
-        maxOutputTokens,
-      })
-      if (!decision.allowed) throw new BudgetRefusal(decision.block)
-      signal?.throwIfAborted()
-
-      const { content, usage } = await this.client.messages.create(
-        { ...payload, max_tokens: maxOutputTokens },
-        options,
-      )
-      await this.budget.record({
-        ...scope,
-        inputTokens:
-          usage.input_tokens +
-          (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0),
-        outputTokens: usage.output_tokens,
-      })
-      return content
-    })
+    return budgetedRequest(
+      { budget: this.budget, run: this.run, model: this.model },
+      {
+        maxOutputTokens: cap,
+        signal,
+        promptTokens: async () =>
+          (await this.budget.requiresInputBound(this.model))
+            ? await anthropicInputBound(this.client, this.model, input_tokens, signal)
+            : input_tokens,
+        send: async () => {
+          const { content, usage } = await this.client.messages.create(
+            {
+              ...payload,
+              max_tokens: cap,
+              ...(this.effort && { output_config: { effort: this.effort } }),
+            },
+            options,
+          )
+          return {
+            value: content,
+            usage: {
+              inputTokens:
+                usage.input_tokens +
+                (usage.cache_creation_input_tokens ?? 0) +
+                (usage.cache_read_input_tokens ?? 0),
+              outputTokens: usage.output_tokens,
+            },
+          }
+        },
+      },
+    )
   }
 }

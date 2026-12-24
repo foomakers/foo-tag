@@ -18,7 +18,7 @@ export {
 export {
   generateReply,
   RealAnthropicClient,
-  type AnthropicClient,
+  type ModelClient,
   type ReplyResult,
 } from './coordinator.js'
 export { SandboxQueue } from './sandbox-queue.js'
