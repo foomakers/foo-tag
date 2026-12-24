@@ -37,7 +37,7 @@ export interface GatewayCaller {
   userId: string
   /** Ledger run id of the turn; never reaches the audit record. */
   turnId: string
-  /** The thread's own selection; absent ⇒ every Connector enabled for the channel. */
+  /** The thread's own selection; absent ⇒ the channel default, or every enabled Connector without one. */
   connectors?: readonly string[] | undefined
 }
 

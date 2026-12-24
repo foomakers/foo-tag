@@ -406,4 +406,4 @@ Needs §7.2 and §7.3: same signing key and `LINK_TTL_MINUTES`, no new secret. T
 
 - "Salvataggio inviato" but no note: nothing was different, or the worker refused the save (`tune.refused` in its log) or could not finish it (worker log and DLQ).
 - `tune` says linking is not configured: see §7.3.
-- Rollback: a version without the `tune` routes stops new changes, but saved models and efforts stay in effect until cleared with `model default` and `effort default`. A version older than #159 ignores a saved Connector selection: the thread is back to every Connector enabled for the channel.
+- Rollback: a version without the `tune` routes stops new changes, but saved models and efforts stay in effect until cleared with `model default` and `effort default`. A version older than #159 ignores a saved Connector selection: the thread is back to the channel default, or to every Connector enabled for the channel without one.
