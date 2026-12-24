@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { LinkPage } from './LinkPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
+import { UsersPage } from './UsersPage'
 
 export interface AppProps {
   path: string
@@ -32,17 +33,14 @@ export function App({ path, fetch, navigate }: AppProps) {
   if (url.pathname === '/access-refused') return <AccessRefused />
   if (session === 'loading') return null
   if (session === 'unavailable') return <Unavailable />
+  const props = { path, fetch, navigate }
+  const pages: Record<string, ReactNode> = {
+    '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
+    '/utenti': <UsersPage {...props} />,
+  }
   return (
     <Shell user={session} path={url.pathname} fetch={fetch} navigate={navigate}>
-      {url.pathname === '/link' && (
-        <LinkPage
-          email={session.email}
-          path={path}
-          token={url.hash.slice(1)}
-          fetch={fetch}
-          navigate={navigate}
-        />
-      )}
+      {pages[url.pathname]}
     </Shell>
   )
 }

@@ -2,10 +2,12 @@ import type {
   AllowlistEntry,
   AllowlistGrant,
   AllowlistStore,
+  ChannelAdminChange,
   ChannelSeed,
   GrantChange,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
+import { isOrgAdmin, orgAdminCheck } from './collab-org-roles.js'
 import { P } from './keys.js'
 
 const sk = (channelId: string, userId: string): string => `${channelId}#${userId}`
@@ -18,6 +20,23 @@ const grantOp = (channelId: string, userId: string, grant: AllowlistGrant, on: b
     expr: `SET ${column(grant)} = :v, ${other} = if_not_exists(${other}, :f)`,
     values: { ':v': on, ':f': false },
   }
+}
+
+/** Drops the admin grant of the row as read, and the row itself when no other grant remains. */
+function revokeAdminOp(channelId: string, userId: string, row: Item | undefined): TxOp {
+  const key = { pk: P.allowlist, sk: sk(channelId, userId) }
+  return row?.['isAllowed'] === true
+    ? {
+        update: key,
+        expr: 'SET isAdmin = :f',
+        cond: 'isAllowed = :t',
+        values: { ':f': false, ':t': true },
+      }
+    : {
+        del: key,
+        cond: 'attribute_not_exists(pk) OR isAllowed = :f',
+        values: { ':f': false },
+      }
 }
 
 export class DynamoAllowlistStore implements AllowlistStore {
@@ -94,5 +113,19 @@ export class DynamoAllowlistStore implements AllowlistStore {
     if (!(await this.t.transact(ops))) return 'admin-required'
     if (action === 'remove') await this.dropEmpty(channelId, targetId)
     return 'applied'
+  }
+
+  /** One transaction, removal of an emptied row included: a failure leaves the grant as it was. */
+  async changeChannelAdmin(change: ChannelAdminChange): Promise<'applied' | 'org-admin-required'> {
+    const { actorId, channelId, targetId, action } = change
+    for (;;) {
+      const op =
+        action === 'add'
+          ? grantOp(channelId, targetId, 'admin', true)
+          : revokeAdminOp(channelId, targetId, await this.lookup(channelId, targetId))
+      if (await this.t.transact([orgAdminCheck(actorId), op])) return 'applied'
+      // Still org admin ⇒ the row changed after it was read: read it again.
+      if (!(await isOrgAdmin(this.t, actorId))) return 'org-admin-required'
+    }
   }
 }

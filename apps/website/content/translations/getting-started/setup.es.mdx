@@ -1,7 +1,7 @@
 ---
 title: 'Configuración desde cero'
 description: 'Checklist de extremo a extremo para ejecutar FooTag en un host, con Docker o Claude Managed Agents.'
-sourceRevision: 0a560f42857e
+sourceRevision: 23348aa9a6f4
 ---
 
 Esta página configura el **modo host** con Slack. Para Telegram, DynamoDB o el stack serverless en AWS Lambda, consulta [Infraestructura](/docs/operations/infrastructure) y la [referencia de configuración](/docs/operations/configuration). El servicio es un proceso Node que se ejecuta **en tu host**. No hay Dockerfile ni imagen del servicio. Docker solo lo usa el proveedor `docker-pi`, para los contenedores sandbox de cada job. Todas las claves están en la [referencia de configuración](/docs/operations/configuration).
@@ -142,7 +142,7 @@ En el canal vinculado, como admin:
 
 ## 11. Consola web e inicio de sesión con Google (solo stack serverless)
 
-La consola web forma parte del [stack serverless](/docs/operations/infrastructure); el modo host no la incluye. Los miembros de la empresa inician sesión con Google. Hoy ofrece el inicio de sesión y un panel vacío. AWS real y un inicio de sesión real con Google **no están verificados**.
+La consola web forma parte del [stack serverless](/docs/operations/infrastructure); el modo host no la incluye. Los miembros de la empresa inician sesión con Google. Ofrece el inicio de sesión, usuarios y roles, y un panel vacío. AWS real y un inicio de sesión real con Google **no están verificados**.
 
 1. Despliega `FooTag-serverless` y lee la salida `ConsoleUrl`.
 2. En Google Cloud, configura la pantalla de consentimiento de OAuth como **Interno** y crea un ID de cliente de OAuth de tipo **Aplicación web**.
@@ -158,10 +158,26 @@ Solo entran las cuentas verificadas del dominio de la empresa. Cualquier otra cu
 
 Tras iniciar sesión, la consola muestra la navegación, el nombre de la persona, el cambio de tema y **Esci** (cerrar sesión):
 
-![Estructura de la consola con la entrada Dashboard en la barra lateral, el usuario ficticio Ada Rossi y el botón “Esci”](/images/console/shell.png)
+![Estructura de la consola con las entradas Dashboard y Utenti e ruoli en la barra lateral, el usuario ficticio Ada Rossi y el botón “Esci”](/images/console/shell.png)
 
 **Esci** cierra la sesión en este dispositivo, no la de Google. Si no, una sesión dura 8 horas. Sin una sesión válida, una página abre el inicio de sesión y luego vuelve al enlace solicitado, mientras que la API responde 401. Si un inicio de sesión falla, reintentar es seguro. Quitar la consola del stack no afecta al chat.
 
 ![Página de inicio de sesión de la consola tras cerrar sesión, con el aviso “Sei uscito dalla console.”](/images/console/signed-out.png)
+
+### Administradores de la organización
+
+Quien inicia sesión aparece en la lista como miembro. Indica los primeros administradores de la organización antes de que inicien sesión:
+
+1. Añade `FOO_TAG_ORG_ADMINS` a `/foo-tag/serverless/env`: uno o más correos del dominio de la empresa, separados por comas, por ejemplo `ada@example.com,bruno@example.com`. Si la consola ya está en marcha, reinicia su Lambda.
+2. Esas personas inician sesión; quien ya la tenga abierta sale y vuelve a entrar. Cada correo de la lista convierte en administradora a una sola cuenta, una sola vez.
+3. Un administrador de la organización abre **Utenti e ruoli** (usuarios y roles), elige un rol junto a una persona y pulsa **Assegna** (asignar) o **Rimuovi** (quitar).
+
+![Página “Utenti e ruoli” de la consola: tres usuarios ficticios con cuentas de chat, rol y un control para cambiarlo, sobre la tabla de lo que puede hacer cada rol](/images/console/users.png)
+
+La primera lista se guarda una sola vez. Reiniciar, o cambiar la variable después, no asigna ni restaura nada: desde entonces los roles cambian solo en esta página. Un cambio se aplica desde la siguiente solicitud de esa persona, aunque ya tenga la sesión abierta.
+
+Un administrador de canal necesita una cuenta de chat [vinculada](/docs/getting-started/slack#vincula-tu-cuenta-de-google) en el cliente de ese canal; sin ella, el cambio se rechaza. No se puede quitar al último administrador de la organización: antes nombra a otra persona.
+
+![La misma página tras intentar quitar al único administrador de la organización, con el aviso “Deve restare almeno un admin org.” (debe quedar al menos uno)](/images/console/last-org-admin.png)
 
 Siguiente: [Referencia de configuración](/docs/operations/configuration), [Presupuestos del modelo](/docs/operations/budgets), [Despliegue y recuperación](/docs/operations/deploy).

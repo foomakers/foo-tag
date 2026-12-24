@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: 0a560f42857e
+sourceRevision: 23348aa9a6f4
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -142,7 +142,7 @@ Im angebundenen Kanal, als Admin:
 
 ## 11. Webkonsole und Google-Anmeldung (nur Serverless-Stack)
 
-Die Webkonsole gehört zum [Serverless-Stack](/docs/operations/infrastructure); im Host-Modus gibt es sie nicht. Mitglieder des Unternehmens melden sich mit Google an. Derzeit bietet sie die Anmeldung und ein leeres Dashboard. Echtes AWS und eine echte Google-Anmeldung sind **nicht verifiziert**.
+Die Webkonsole gehört zum [Serverless-Stack](/docs/operations/infrastructure); im Host-Modus gibt es sie nicht. Mitglieder des Unternehmens melden sich mit Google an. Sie bietet die Anmeldung, Benutzer und Rollen sowie ein leeres Dashboard. Echtes AWS und eine echte Google-Anmeldung sind **nicht verifiziert**.
 
 1. Stelle `FooTag-serverless` bereit und lies die Ausgabe `ConsoleUrl`.
 2. Setze in Google Cloud den OAuth-Zustimmungsbildschirm auf **Intern** und erstelle eine OAuth-Client-ID vom Typ **Webanwendung**.
@@ -158,10 +158,26 @@ Nur verifizierte Konten der Unternehmensdomain kommen hinein. Jedes andere Konto
 
 Nach der Anmeldung zeigt die Konsole die Navigation, den Namen der Person, den Themenwechsel und **Esci** (abmelden):
 
-![Grundgerüst der Konsole mit dem Eintrag Dashboard in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
+![Grundgerüst der Konsole mit den Einträgen Dashboard und Utenti e ruoli in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
 
 **Esci** beendet die Sitzung auf diesem Gerät, nicht die Google-Sitzung. Andernfalls dauert eine Sitzung 8 Stunden. Ohne gültige Sitzung öffnet eine Seite die Anmeldung und kehrt danach zum angeforderten Link zurück, während die API mit 401 antwortet. Schlägt eine Anmeldung fehl, ist ein neuer Versuch unbedenklich. Das Entfernen der Konsole aus dem Stack berührt den Chat nicht.
 
 ![Anmeldeseite der Konsole nach dem Abmelden mit dem Hinweis „Sei uscito dalla console.“](/images/console/signed-out.png)
+
+### Organisationsadmins
+
+Wer sich anmeldet, erscheint in der Liste als Mitglied. Lege die ersten Organisationsadmins fest, bevor sie sich anmelden:
+
+1. Füge `FOO_TAG_ORG_ADMINS` zu `/foo-tag/serverless/env` hinzu: eine oder mehrere E-Mail-Adressen der Unternehmensdomain, durch Kommas getrennt, zum Beispiel `ada@example.com,bruno@example.com`. Läuft die Konsole bereits, starte ihre Lambda neu.
+2. Diese Personen melden sich an; wer schon angemeldet ist, meldet sich ab und wieder an. Jede Adresse der Liste macht genau ein Konto einmalig zum Organisationsadmin.
+3. Ein Organisationsadmin öffnet **Utenti e ruoli** (Benutzer und Rollen), wählt neben einer Person eine Rolle und klickt auf **Assegna** (zuweisen) oder **Rimuovi** (entfernen).
+
+![Konsolenseite „Utenti e ruoli“: drei fiktive Personen mit Chat-Konten, Rolle und einem Bedienelement zum Ändern, oberhalb der Tabelle, was jede Rolle darf](/images/console/users.png)
+
+Die erste Liste wird einmal gespeichert. Ein Neustart oder eine spätere Änderung der Variable vergibt nichts und stellt nichts wieder her: Ab dann ändern sich Rollen nur auf dieser Seite. Eine Änderung gilt ab der nächsten Anfrage dieser Person, auch wenn sie bereits angemeldet ist.
+
+Ein Kanaladmin braucht ein [verknüpftes](/docs/getting-started/slack#dein-google-konto-verknüpfen) Chat-Konto im Client dieses Kanals; ohne dieses wird die Änderung abgelehnt. Der letzte Organisationsadmin lässt sich nicht entfernen: Ernenne zuerst eine andere Person.
+
+![Dieselbe Seite nach dem Versuch, den einzigen Organisationsadmin zu entfernen, mit dem Hinweis „Deve restare almeno un admin org.“ (mindestens einer muss bleiben)](/images/console/last-org-admin.png)
 
 Weiter: [Konfigurationsreferenz](/docs/operations/configuration), [Modellbudgets](/docs/operations/budgets), [Deployment und Wiederherstellung](/docs/operations/deploy).

@@ -49,6 +49,7 @@ export const P = {
   identityUsers: 'IDLINK_USERS',
   identityAccounts: 'IDLINK_ACCOUNTS',
   identityRedeemed: 'IDLINK_REDEEMED',
+  orgRoles: 'ORG_ROLES',
   questions: 'QUESTIONS',
   questionOpen: 'QUESTION_OPEN',
   answers: (id: number): string => `QANSWERS#${pad(id)}`,

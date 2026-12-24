@@ -7,6 +7,7 @@ export {
   DEFAULT_MIN_MEMORY_BYTES,
   type AppConfig,
   type ChannelBinding,
+  isTelegramChat,
 } from './config.js'
 export {
   CONNECTOR_PRESETS,
@@ -20,6 +21,7 @@ export {
 } from './connector-config.js'
 export {
   loadConsoleConfig,
+  loadOrgAdmins,
   loadLinkConfig,
   type ConsoleConfig,
   type LinkConfig,
@@ -110,9 +112,12 @@ export {
   type ChatIdentity,
   type ChatUser,
   type GoogleAccount,
+  type IdentityLink,
   type IdentityLinkStore,
   type LinkAttempt,
   type LinkOutcome,
+  type OrgAdminChange,
+  type OrgRoleStore,
   type ConsoleIdentityStore,
   type ConsoleSession,
   type ConsoleUser,
@@ -128,6 +133,7 @@ export {
   type PendingInputs,
   type LegacyThreadQueue,
   type DeliveryRow,
+  type ChannelAdminChange,
   type ChannelSeed,
   type AllowlistGrant,
   type AllowlistEntry,

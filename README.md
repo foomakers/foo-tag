@@ -224,6 +224,22 @@ agent allowlist remove C0123456789 U2345678901
 
 Changes apply to the next message. Removing admin rights keeps an explicit allowlist entry. Removing the allowlist entry leaves any admin rights intact. Keep at least one admin so you can continue managing access.
 
+The [web console](docs/runbook-deploy.md) of the serverless stack adds roles on top of the same grants:
+
+| Step | What it gives |
+| --- | --- |
+| Sign in with Google | A console account, listed as member. No access to any channel |
+| `link` in the chat | The account counts as that chat user. No new grant |
+| Allowlist entry | Use the bot, and permission to tune the threads of that channel only |
+| Channel admin | Also the defaults of that channel |
+| Org admin | Everything, in every channel. The only role that changes roles |
+
+`FOO_TAG_ORG_ADMINS` names the first org admins by email and is [applied once](docs/runbook-deploy.md#74-org-admins-and-roles-adl). Later changes happen on the console page **Utenti e ruoli**.
+
+![Console page "Utenti e ruoli": three synthetic users with chat accounts, role and a control to change it](apps/website/public/images/console/users.png)
+
+A change, revocation included, applies from that person's next request. Channel admin needs a chat user linked on that channel's client. The last org admin cannot be removed, so hand the role over first. Channel admins changed from the console are ordinary grants: they stay valid for chat and CLI if the page is removed.
+
 ## Website
 
 Landing page and docs (en, it, es, de, fr) live in [`apps/website`](apps/website/README.md) (Next.js + Fumadocs, static export to Cloudflare Pages); brand identity in [`packages/brand`](packages/brand/BRAND.md).

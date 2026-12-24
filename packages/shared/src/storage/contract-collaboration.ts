@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { orgRoleTests } from './contract-org-roles.js'
 import type {
   CollaborationStore,
   InputCandidate,
@@ -651,5 +652,6 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     identityLinkRaceTests(factory)
     identityUnlinkTests(factory)
     linkTokenTests(factory)
+    orgRoleTests(factory)
   })
 }

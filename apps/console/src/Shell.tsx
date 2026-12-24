@@ -14,7 +14,10 @@ interface ShellProps {
   children?: ReactNode
 }
 
-const NAV = [{ href: '/', label: 'Dashboard' }]
+const NAV = [
+  { href: '/', label: 'Dashboard' },
+  { href: '/utenti', label: 'Utenti e ruoli' },
+]
 
 function Empty({ label }: { label?: string }) {
   return (

@@ -3,6 +3,7 @@ import {
   type AllowlistGrant,
   type AllowlistStore,
   type AnswerOutcome,
+  type ChannelAdminChange,
   type ChannelSeed,
   type Click,
   type ClosedRepositoryNotice,
@@ -13,6 +14,8 @@ import {
   type ConsoleIdentityStore,
   type ConsoleSession,
   type ConsoleUser,
+  type GoogleAccount,
+  type IdentityLink,
   type IdentityLinkStore,
   type LinkAttempt,
   type LinkOutcome,
@@ -27,6 +30,8 @@ import {
   type LegacyThreadQueue,
   type MessageKey,
   type MessageOrigin,
+  type OrgAdminChange,
+  type OrgRoleStore,
   type Origin,
   type PendingInputs,
   type PrepareInput,
@@ -906,6 +911,17 @@ export class SqliteAllowlistStore implements AllowlistStore {
       })
       .immediate()
   }
+
+  async changeChannelAdmin({ actorId, channelId, targetId, action }: ChannelAdminChange) {
+    return this.db
+      .transaction((): 'applied' | 'org-admin-required' => {
+        if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
+        if (action === 'add') this.grant(channelId, targetId, 'admin')
+        else this.revoke(channelId, targetId, 'admin')
+        return 'applied'
+      })
+      .immediate()
+  }
 }
 
 interface QuestionRow {
@@ -1336,6 +1352,19 @@ export class SqliteIdentityLinks implements IdentityLinkStore {
     return r && { teamId, userId: r.user_id }
   }
 
+  async listLinks(): Promise<IdentityLink[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT account_id, team_id, user_id FROM identity_links
+         WHERE account_id IS NOT NULL ORDER BY team_id, account_id`,
+      )
+      .all() as { account_id: string; team_id: string; user_id: string }[]
+    return rows.map(r => ({
+      accountId: r.account_id,
+      user: { teamId: r.team_id, userId: r.user_id },
+    }))
+  }
+
   async redeemToken({ tokenId, user, generation, account, expiresAt }: LinkAttempt, now: number) {
     if (expiresAt <= now) return false
     return (
@@ -1425,6 +1454,81 @@ export class SqliteIdentityLinks implements IdentityLinkStore {
   }
 }
 
+/** `org_admin_seed` holds one row once seeded: the seeded emails nobody has claimed yet. */
+const ORG_ROLE_MIGRATION = `CREATE TABLE IF NOT EXISTS org_admins (account_id TEXT PRIMARY KEY NOT NULL);
+ CREATE TABLE IF NOT EXISTS org_admin_seed (
+   id INTEGER PRIMARY KEY CHECK (id = 1),
+   emails TEXT NOT NULL
+ )`
+
+const isOrgAdmin = (db: Db, accountId: string): boolean =>
+  db.prepare('SELECT 1 FROM org_admins WHERE account_id = ?').get(accountId) !== undefined
+
+export class SqliteOrgRoles implements OrgRoleStore {
+  constructor(private readonly db: Db) {}
+
+  async listAccounts(): Promise<ConsoleUser[]> {
+    return this.db
+      .prepare('SELECT id, email, name FROM console_users ORDER BY id')
+      .all() as ConsoleUser[]
+  }
+
+  private admins(): string[] {
+    return this.db
+      .prepare('SELECT account_id FROM org_admins ORDER BY account_id')
+      .pluck()
+      .all() as string[]
+  }
+
+  async isOrgAdmin(accountId: string): Promise<boolean> {
+    return isOrgAdmin(this.db, accountId)
+  }
+
+  async listOrgAdmins(): Promise<string[]> {
+    return this.admins()
+  }
+
+  private give(accountId: string): void {
+    this.db
+      .prepare('INSERT INTO org_admins (account_id) VALUES (?) ON CONFLICT DO NOTHING')
+      .run(accountId)
+  }
+
+  async changeOrgAdmin({ actorId, targetId, action }: OrgAdminChange) {
+    return this.db
+      .transaction((): 'applied' | 'org-admin-required' | 'last-org-admin' => {
+        if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
+        if (action === 'add') this.give(targetId)
+        else {
+          if (this.admins().every(id => id === targetId)) return 'last-org-admin'
+          this.db.prepare('DELETE FROM org_admins WHERE account_id = ?').run(targetId)
+        }
+        return 'applied'
+      })
+      .immediate()
+  }
+
+  async seedOrgAdmins(emails: readonly string[]): Promise<void> {
+    if (!emails.length) return
+    this.db
+      .prepare('INSERT INTO org_admin_seed (id, emails) VALUES (1, ?) ON CONFLICT DO NOTHING')
+      .run(JSON.stringify(emails))
+  }
+
+  async claimSeed({ id, email }: GoogleAccount): Promise<void> {
+    this.db
+      .transaction(() => {
+        const raw = this.db.prepare('SELECT emails FROM org_admin_seed').pluck().get()
+        const emails = JSON.parse((raw as string | undefined) ?? '[]') as string[]
+        const left = emails.filter(e => e !== email.toLowerCase())
+        if (left.length === emails.length) return
+        this.give(id)
+        this.db.prepare('UPDATE org_admin_seed SET emails = ?').run(JSON.stringify(left))
+      })
+      .immediate()
+  }
+}
+
 /** The collaboration ports over one database, with their tables applied. */
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
@@ -1432,6 +1536,7 @@ export function collaborationStore(db: Db): CollaborationStore {
   db.exec(THREAD_SETTINGS_SCHEMA)
   runConsoleIdentityMigration(db)
   db.exec(IDENTITY_LINK_MIGRATION)
+  db.exec(ORG_ROLE_MIGRATION)
   return {
     inputs: new SqliteInputStore(db),
     pendingInputs: new SqlitePendingInputs(db),
@@ -1440,6 +1545,7 @@ export function collaborationStore(db: Db): CollaborationStore {
     publishLedger: new SqlitePublishLedger(db),
     consoleIdentity: new SqliteConsoleIdentity(db),
     identityLinks: new SqliteIdentityLinks(db),
+    orgRoles: new SqliteOrgRoles(db),
     reads: collaborationReads(db),
     threadSettings: new SqliteThreadSettings(db),
   }
