@@ -88,3 +88,19 @@ export {
   type LinearReadOperation,
 } from './linear.js'
 export { LinearBacklogApi, type LinearBacklogApiOptions } from './linear-backlog-graphql.js'
+export {
+  ConnectorGateway,
+  type ConnectorGatewayOptions,
+  type GatewayCaller,
+  type GatewayResult,
+  type GatewayTool,
+} from './gateway/gateway.js'
+export {
+  HttpMcpClient,
+  McpError,
+  type McpClient,
+  type McpErrorKind,
+  type McpServer,
+  type McpTool,
+  type McpToolResult,
+} from './gateway/mcp-client.js'
