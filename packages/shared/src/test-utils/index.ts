@@ -1,4 +1,4 @@
-import type { AppConfig } from '../config.js'
+import { DEFAULT_SLACK_THREAD_FOLLOW_HOURS, type AppConfig } from '../config.js'
 
 /** A complete, valid config for tests; override any slice via the argument. */
 export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -22,6 +22,7 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     ],
     github: { token: 'ghp-test' },
     dbPath: ':memory:',
+    slackThreadFollowHours: DEFAULT_SLACK_THREAD_FOLLOW_HOURS,
     admission: { minDiskBytes: 0, minMemoryBytes: 0 },
     commandAllowlist: [],
   }

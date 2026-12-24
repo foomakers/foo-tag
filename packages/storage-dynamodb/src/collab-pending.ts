@@ -12,7 +12,7 @@ import {
   type ThreadKey,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
-import { inputSk, toCandidate } from './collab-inputs.js'
+import { dropHistory, inputSk, toCandidate } from './collab-inputs.js'
 import { newerEdit } from './edits.js'
 import { P, pad } from './keys.js'
 
@@ -191,12 +191,13 @@ export class DynamoPendingInputs implements PendingInputs {
   /** Claims and queue-link drops of one batch in ONE write; retried until no row is left to claim. */
   async takePending(jobId: string, prepare: PrepareInput = text => text): Promise<string[]> {
     const texts: string[] = []
+    const batchSize = Math.floor(ATOMIC_WRITE_LIMIT / 3)
     for (let attempt = 0; attempt < 50; attempt++) {
-      const rows = (await pendingRows(this.t, jobId)).slice(0, Math.floor(ATOMIC_WRITE_LIMIT / 2))
+      const rows = (await pendingRows(this.t, jobId)).slice(0, batchSize)
       const batch = this.plan(rows, prepare)
       if (batch.ops.length === 0 || (await this.t.transact(batch.ops))) {
         texts.push(...batch.texts)
-        if (rows.length < Math.floor(ATOMIC_WRITE_LIMIT / 2)) break
+        if (rows.length < batchSize) break
       }
     }
     await this.dropSettled(jobId)
@@ -214,13 +215,15 @@ export class DynamoPendingInputs implements PendingInputs {
       const drop: TxOp = { del: { pk: p.pk, sk: p.sk } }
       if (text === undefined) {
         ops.push(drop)
-        if (input)
+        if (input) {
           ops.push({
             del: { pk: input.pk, sk: input.sk },
             cond: '#s = :p',
             names: S,
             values: { ':p': 'pending' },
           })
+          ops.push(dropHistory(input))
+        }
       } else if (!input) {
         ops.push(drop)
         texts.push(text)

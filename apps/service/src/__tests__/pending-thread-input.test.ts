@@ -7,7 +7,7 @@ import {
   presentAttachmentsIgnored,
   presentInputQueued,
 } from '@learnn/collaboration'
-import { type ThreadReply } from '@learnn/shared'
+import { loadConfig, type ThreadReply } from '@learnn/shared'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
 import { type SlackTransportDeps } from '@learnn/slack'
 import { openDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
@@ -34,7 +34,7 @@ const reply = makeChannelMessage({
 })
 const later = { ...reply, eventId: 'Ev3', ts: '1700000000.000300', text: 'issue #3' }
 
-async function startRun(dbPath = ':memory:') {
+async function startRun(dbPath = ':memory:', followHours?: string) {
   vi.useFakeTimers()
   vi.resetModules()
   const env = {
@@ -49,7 +49,10 @@ async function startRun(dbPath = ':memory:') {
     FOO_TAG_REPO: 'o/r',
     FOO_TAG_ALLOWLIST: 'UHUMAN,UTWO,UTHREE',
     DB_PATH: dbPath,
+    ...(followHours !== undefined && { SLACK_THREAD_FOLLOW_HOURS: followHours }),
   }
+  // An invalid override prevents boot from registering a dispatch.
+  if (followHours !== undefined) loadConfig(env)
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value)
   const started = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
@@ -196,27 +199,30 @@ it('recovers a lease interrupted before dispatch on service restart', async ({
 
 it('tells Slack which workspace, channel and thread have an active run', async () => {
   const { release, run } = await startRun()
+  const plain = { ...reply, addressed: false }
   const active = await Promise.all(
     [
-      reply,
-      { ...reply, teamId: 'T2' },
-      { ...reply, channelId: 'C_OTHER' },
-      { ...reply, threadTs: '1700000000.000010' },
+      plain,
+      { ...plain, teamId: 'T2' },
+      { ...plain, channelId: 'C_OTHER' },
+      { ...plain, threadTs: '1700000000.000010' },
     ].map(event => slack.isActiveThread?.(event)),
   )
   release()
   await run
   expect(active).toEqual([true, false, false, false])
-  expect(await slack.isActiveThread?.(reply)).toBe(false)
+  expect(await slack.isActiveThread?.(plain)).toBe(false)
 })
 
-it('keeps following a thread for the author who addressed the bot, after the run ends', async () => {
-  const { release, run } = await startRun()
+it('restores author-specific routing after the run with SLACK_THREAD_FOLLOW_HOURS=off', async () => {
+  const { release, run, requests } = await startRun(':memory:', 'off')
   release()
   await run
-  const plain = { ...reply, userId: root.userId, threadTs: root.ts }
+  const plain = { ...reply, addressed: false, userId: root.userId, threadTs: root.ts }
   expect(await slack.isActiveThread?.(plain)).toBe(true)
   expect(await slack.isActiveThread?.({ ...plain, userId: 'UTHREE' })).toBe(false)
+  await slack.process(plain)
+  expect(requests).toEqual([1, 2])
 })
 
 it.each([

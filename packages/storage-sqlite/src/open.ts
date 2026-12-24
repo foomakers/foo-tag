@@ -5,6 +5,21 @@ export type Db = Database.Database
 
 export function runMigrations(db: Db): void {
   for (const statement of MIGRATIONS) db.exec(statement)
+  db.exec(`CREATE TABLE IF NOT EXISTS thread_follows (
+    team_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    thread_ts TEXT NOT NULL,
+    mentioned_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (team_id, channel_id, thread_ts)
+  )`)
+  db.exec(`CREATE TABLE IF NOT EXISTS thread_follow_mentions (
+    team_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    thread_ts TEXT NOT NULL,
+    mentioned_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (team_id, channel_id, thread_ts, mentioned_at_ms)
+  )`)
+  db.exec('INSERT OR IGNORE INTO thread_follow_mentions SELECT * FROM thread_follows')
   // Upgrade existing tables before creating indexes on new columns.
   for (const [table, columns] of [
     ['raw_events', [CHANGE_PENDING]],

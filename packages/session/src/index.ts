@@ -25,6 +25,8 @@ export { SandboxQueue } from './sandbox-queue.js'
 export {
   handleMention,
   handleMessageChange,
+  handlePassiveReply,
+  routeFollowingMessage,
   parseRepo,
   type MentionPipelineDeps,
   type LifecycleDeps,

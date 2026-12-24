@@ -1,5 +1,6 @@
 import type {
   ConversationQuery,
+  DeliveredHistoryQuery,
   EditOutcome,
   InputCandidate,
   InputKey,
@@ -15,8 +16,35 @@ import { P, pad } from './keys.js'
 
 export const inputSk = (k: InputKey): string => `${k.teamId}#${k.channelId}#${k.eventId}`
 
+const threadKey = (thread: ThreadKey): string =>
+  JSON.stringify([thread.teamId, thread.channelId, thread.threadTs])
+
+const followPartition = (thread: ThreadKey): string => `${P.threadFollows}#${threadKey(thread)}`
+const mentionSk = (ms: number): string => String(ms).padStart(16, '0')
+
+const historyPartition = (thread: ThreadKey): string => `${P.inputHistory}#${threadKey(thread)}`
+
+function historySk({ eventTs, eventId }: Pick<InputCandidate, 'eventTs' | 'eventId'>): string {
+  const [seconds = '0', micros = ''] = (eventTs || '0').split('.')
+  return `${seconds.padStart(16, '0')}.${micros.padEnd(6, '0')}#${eventId}`
+}
+
+function historyPointer(input: InputCandidate, id: number) {
+  return { pk: historyPartition(input), sk: historySk(input), inputSk: inputSk(input), id }
+}
+
+export function dropHistory(row: Item): TxOp {
+  const input = toCandidate(row)
+  return { del: { pk: historyPartition(input), sk: historySk(input) } }
+}
+
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
+
+const revisionCondition = (previous: string | null | undefined) =>
+  previous === undefined
+    ? { condition: 'attribute_not_exists(editedTs)', values: {} }
+    : { condition: 'editedTs = :prev', values: { ':prev': previous } }
 
 export const toCandidate = (i: Item): InputCandidate => ({
   teamId: i['teamId'] as string,
@@ -28,6 +56,7 @@ export const toCandidate = (i: Item): InputCandidate => ({
   ...(i['eventTs'] === '' ? {} : { eventTs: i['eventTs'] as string }),
   ...(i['messageTs'] === undefined ? {} : { messageTs: i['messageTs'] as string }),
   ...(i['attachmentNoticePending'] === true ? { attachmentNoticePending: true } : {}),
+  ...(i['passive'] === true ? { passive: true } : {}),
 })
 
 const byEvent = (a: Item, b: Item): number =>
@@ -74,22 +103,24 @@ export class DynamoInputStore implements InputStore {
   async edit(key: MessageKey, text: string): Promise<EditOutcome> {
     const found = await this.findForChange(key)
     if (!found) return 'unknown'
-    if (found.delivered) return 'acted-on'
     const { row } = found
+    if (row['passive'] === true) return this.editPassive(row, text, key.editedTs)
+    if (found.delivered) return 'acted-on'
     const prev = row['editedTs'] as string | undefined
     if (!newerEdit(prev, key.editedTs)) return 'unknown'
+    const revision = revisionCondition(prev)
     const ops: TxOp[] = [
       {
         update: { pk: row.pk, sk: row.sk },
         expr: 'SET priorText = #t, #t = :t, editedTs = :e',
-        cond: `(#s = :p OR #s = :l) AND attribute_not_exists(consumedAt) AND ${prev === undefined ? 'attribute_not_exists(editedTs)' : 'editedTs = :prev'}`,
+        cond: `(#s = :p OR #s = :l) AND attribute_not_exists(consumedAt) AND ${revision.condition}`,
         names: { ...S, '#t': 'text' },
         values: {
           ':t': text,
           ':e': key.editedTs ?? null,
           ':p': 'pending',
           ':l': 'leased',
-          ...(prev === undefined ? {} : { ':prev': prev }),
+          ...revision.values,
         },
       },
     ]
@@ -101,6 +132,24 @@ export class DynamoInputStore implements InputStore {
           values: { ':b': key.botUserId },
         })
     return (await this.t.transact(ops)) ? 'replaced' : 'unknown'
+  }
+
+  private async editPassive(row: Item, text: string, editedTs?: string): Promise<EditOutcome> {
+    const prev = row['editedTs'] as string | null | undefined
+    if (!newerEdit(prev ?? undefined, editedTs)) return 'unknown'
+    const revision = revisionCondition(prev)
+    const result = await this.t.update(row.pk, row.sk, {
+      expr: 'SET #t = :t, editedTs = :e',
+      cond: `#s = :c AND ${LIVE} AND ${revision.condition}`,
+      names: { ...S, '#t': 'text' },
+      values: {
+        ':t': text,
+        ':e': editedTs ?? null,
+        ':c': 'completed',
+        ...revision.values,
+      },
+    })
+    return result ? 'replaced' : 'unknown'
   }
 
   async remove(key: MessageKey): Promise<RemoveOutcome> {
@@ -119,14 +168,40 @@ export class DynamoInputStore implements InputStore {
     await this.t.transact([
       { del: { pk: row.pk, sk: row.sk } },
       { del: { pk: P.inputIndex, sk: pad(row['id'] as number) } },
+      dropHistory(row),
       ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
     ])
     return 'removed'
   }
 
+  async recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void> {
+    await this.t.put({ pk: followPartition(thread), sk: mentionSk(mentionedAtMs) })
+  }
+
+  async isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean> {
+    const first = Math.max(0, Math.floor(atMs - durationMs) + 1)
+    const last = Math.floor(atMs)
+    if (first > last) return false
+    const page = await this.t.queryPage(followPartition(thread), {
+      sort: { first: mentionSk(first), last: mentionSk(last) },
+      limit: 1,
+    })
+    if (page.items.length > 0) return true
+    // Keep windows recorded by the previous single-timestamp layout.
+    const row = await this.t.get<Item & { mentionedAtMs: number }>(
+      P.threadFollows,
+      threadKey(thread),
+    )
+    return row !== undefined && atMs >= row.mentionedAtMs && atMs - row.mentionedAtMs < durationMs
+  }
+
   async hasAddressed(key: ThreadKey & { authorId: string }): Promise<boolean> {
     return (await this.all()).some(
-      i => inThread(i, key) && i['authorId'] === key.authorId && i['revokedAt'] === undefined,
+      i =>
+        inThread(i, key) &&
+        i['authorId'] === key.authorId &&
+        i['revokedAt'] === undefined &&
+        i['passive'] !== true,
     )
   }
 
@@ -234,6 +309,7 @@ export class DynamoInputStore implements InputStore {
   }
 
   async register(input: InputCandidate): Promise<RegisterResult> {
+    const passive = input.passive === true
     const id = await this.t.nextSeq('inputs')
     const sk = inputSk(input)
     const ok = await this.t.transact([
@@ -251,12 +327,14 @@ export class DynamoInputStore implements InputStore {
           eventTs: input.eventTs ?? '',
           messageTs: input.messageTs ?? input.eventTs,
           attachmentNoticePending: input.attachmentNoticePending ?? false,
-          state: 'pending',
-          handled: false,
+          state: passive ? 'completed' : 'pending',
+          handled: passive,
+          ...(passive && { passive }),
         },
         cond: 'attribute_not_exists(pk)',
       },
       { put: { pk: P.inputIndex, sk: pad(id), inputSk: sk } },
+      { put: historyPointer(input, id) },
     ])
     return ok ? { isNew: true, inputId: id } : { isNew: false }
   }
@@ -302,6 +380,38 @@ export class DynamoInputStore implements InputStore {
       .slice(0, Math.max(0, q.limit))
       .sort(byEvent)
       .map(toCandidate)
+  }
+
+  async *readDeliveredHistory(q: DeliveredHistoryQuery): AsyncIterable<InputCandidate> {
+    let start: Record<string, unknown> | undefined
+    do {
+      const page = await this.t.queryPage<{ pk: string; sk: string; inputSk: string; id: number }>(
+        historyPartition(q),
+        { sort: { before: historySk(q.before) }, newestFirst: true, limit: q.pageSize, start },
+      )
+      for (const pointer of page.items) {
+        if (pointer.id >= q.before.inputId) continue
+        const row = await this.t.get(P.inputs, pointer.inputSk)
+        if (row?.['id'] !== pointer.id || row['revokedAt'] !== undefined) continue
+        if (row['state'] === 'consumed' || row['state'] === 'completed') yield toCandidate(row)
+      }
+      start = page.next
+    } while (start)
+  }
+
+  /** Index existing canonical rows during deployment. New registrations already write both items. */
+  async backfillHistory(): Promise<void> {
+    let start: Record<string, unknown> | undefined
+    do {
+      const page = await this.t.queryPage(P.inputs, { start })
+      for (const row of page.items) {
+        await this.t.put(
+          historyPointer(toCandidate(row), row['id'] as number),
+          'attribute_not_exists(pk)',
+        )
+      }
+      start = page.next
+    } while (start)
   }
 
   async count(): Promise<number> {

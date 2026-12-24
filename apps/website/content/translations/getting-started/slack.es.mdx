@@ -1,17 +1,23 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 9a8f50814d11
+sourceRevision: 16ec6edebbe2
 ---
 
 ## Mención y después hilo
 
-En un canal vinculado a un repositorio, el bot solo actúa cuando se le **menciona**. Reacciona en segundos para que sepas que te ha oído y luego:
+**Menciona** al bot en un canal vinculado a un repositorio. Reacciona en segundos para que sepas que te ha oído y luego:
 
 - responde directamente a las **peticiones sencillas**, sin sandbox;
 - el **trabajo sobre el repositorio** abre un **job** y un **hilo**. El job recibe un sandbox con un clon del repositorio y sus skills.
 
-Cualquier persona autorizada en el canal puede continuar en el hilo: añadir contexto, responder a las preguntas del agente (con botones cuando hay opciones) y revisar el borrador. Los mensajes siguientes conservan el contexto de la conversación.
+Una mención autorizada en el mensaje inicial o en una respuesta inicia o renueva el seguimiento de **24 horas** por defecto. Durante ese período, el bot evalúa las respuestas normales de las personas autorizadas del canal con hasta diez mensajes anteriores aptos, en orden de envío. Publica una vez en el hilo si puede aportar una respuesta, corrección o sugerencia útil. Los agradecimientos, las charlas y los errores de evaluación quedan sin mensaje, reacción ni aviso de progreso. El bot omite las notas que empiezan por `//`. Al terminar el plazo, ignora las respuestas normales hasta la próxima mención autorizada.
+
+Los comandos y los mensajes destinados a un job activo se procesan como siempre. Las evaluaciones pasivas usan el presupuesto compartido del hilo, incluso cuando la llamada al modelo decide guardar silencio. No usan herramientas ni sandbox.
+
+En esta simulación, el agradecimiento de Bea queda sin respuesta y FooTag corrige una sola vez el puerto HTTPS. La mención de las 10:05 mantiene activo el seguimiento hasta las 10:05 del día siguiente.
+
+![Simulación de un hilo de Slack con un agradecimiento sin respuesta, una corrección al puerto 443, el fin del seguimiento a las 10:05 del día siguiente y su reactivación con una nueva mención.](/images/slack-follow-replay.png)
 
 ## Comandos
 

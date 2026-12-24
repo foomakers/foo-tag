@@ -34,6 +34,7 @@ Channel admins use `agent allowlist add|remove` and `agent admin add|remove` wit
 ## Messages
 
 - The bot replies **in the user's language**, Italian by default; command names stay in English.
+- In Slack, an authorized mention starts or renews a 24-hour follow window by default. Ordinary replies from any allowlisted member can be checked with up to ten earlier eligible inputs. A useful answer, correction, or suggestion appears once in the thread. Chatter and failed passive checks produce no message, reaction, or progress. Ignore `//` notes and ordinary replies outside the window. Commands and active jobs keep their normal handling.
 - One coalesced progress message per run; the final result is published once, with attached files, the tools read and the writes made (with links).
 - Honest status: never "done" before a verified save; never a tool write claimed without the tool's confirmation.
 - Slack Block Kit: plain text first, buttons as additions; no information carried by emoji alone. Buttons are bound to job, action, expiry and expected state, authorized by Slack user ID.

@@ -36,6 +36,12 @@ export interface ChannelMessage {
   retryRefusal?: true
 }
 
+/** A message's path before any client feedback or job handling starts. */
+export type MessageRoute =
+  | { kind: 'ignore' }
+  | { kind: 'normal'; authorized: boolean }
+  | { kind: 'passive'; signal?: AbortSignal }
+
 /** An author's edit or deletion of an earlier message. */
 export interface ChannelChange {
   kind: 'edited' | 'deleted'
