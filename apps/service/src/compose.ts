@@ -91,19 +91,17 @@ function strict(raw: BacklogApi): BacklogApi {
   }
 }
 
-/** A query replays on the repository it was asked of (a payload queued before bindings: its thread's channel). */
-function replayRepo(q: Queued, channels: AppConfig['channels']): RepoRef | undefined {
-  const binding = channels.find(b => b.channelId === q.thread?.channelId)
-  if (!binding) return q.repo
-  if (binding.repo === undefined) return undefined
-  return q.repo ?? parseRepo(binding.repo)
-}
-
 function replayQuery(q: Queued) {
   const write = q.write === true
   return q.op === 'get'
     ? { issueNumber: q.n, state: 'open' as const, labels: [], write }
     : { state: q.state ?? 'open', labels: q.labels ?? [], write }
+}
+
+function replayBinding(q: Queued, channels: AppConfig['channels']) {
+  const binding = channels.find(b => b.channelId === q.thread?.channelId)
+  if (q.repo && binding?.repo && binding.repo !== `${q.repo.owner}/${q.repo.name}`) return undefined
+  return binding
 }
 
 async function deferReplay(
@@ -146,16 +144,16 @@ function scheduleRecovery(o: {
     ...connectors,
     handler: async (payload: string): Promise<void | 'blocked'> => {
       const q = JSON.parse(payload) as Queued
-      const repo = replayRepo(q, channels)
-      if (!repo) return deferReplay(q, refs, logger)
+      const binding = replayBinding(q, channels)
+      if (!q.thread || !binding) return 'blocked'
+      if (binding.repo === undefined) return deferReplay(q, refs, logger)
       const { text, answered } = await readBacklogAnswer(
-        { backlog: strictApi, repo, botName },
+        { backlog: strictApi, repo: parseRepo(binding.repo), botName },
         replayQuery(q),
       )
       logger.info({ event: 'connector.replay' }, 'replayed queued connector work')
-      const thread = q.thread ?? refs.thread
-      if (!refs.publisher || !thread) return
-      await refs.publisher.publishInThread({ ...thread, text })
+      if (!refs.publisher) return
+      await refs.publisher.publishInThread({ ...q.thread, text })
       if (answered && q.eventId && q.write === false) void activity.answered(q.eventId)
     },
     notify,
