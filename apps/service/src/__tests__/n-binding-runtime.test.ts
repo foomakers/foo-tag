@@ -248,7 +248,7 @@ it('resolves skill runtimes only for repository bindings', async () => {
     )
     if (!commandsFor) throw new Error('Expected routed commands')
 
-    expect.soft(resolveRuntime.mock.calls).toEqual([['C1']])
+    expect.soft(resolveRuntime.mock.calls).toEqual([['C1', 'org/a']])
     for (const channelId of ['C2', 'unknown']) {
       const { skills, executor } = commandsFor(channelId)
       const invocation = {

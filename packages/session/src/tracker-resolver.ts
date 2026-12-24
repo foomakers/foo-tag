@@ -16,11 +16,13 @@ export interface TrackerResolverDeps {
   }
   /** The tracker the operator configured for this repository. */
   configured?: TrackerId | undefined
+  /** Used, instead of asking, for a repository that declares nothing. */
+  fallback?: TrackerId | undefined
   /** Raises the thread question; the operation is held until it is answered. */
   ask(ctx: TrackerContext): void
 }
 
-/** Precedence: declaration → operator configuration → this repository's remembered answer → ask in the thread. */
+/** Precedence: declaration → operator configuration → this repository's remembered answer → fallback → ask in the thread. */
 export async function resolveTracker(
   deps: TrackerResolverDeps,
   ctx: TrackerContext,
@@ -32,6 +34,7 @@ export async function resolveTracker(
   if (deps.configured) return { kind: 'configured', tracker: deps.configured }
   const remembered = await deps.remembered.get(ctx.teamId, ctx.channelId, ctx.repo)
   if (remembered) return { kind: 'remembered', tracker: remembered }
+  if (deps.fallback && declared === 'none') return { kind: 'configured', tracker: deps.fallback }
   deps.ask(ctx)
   return { kind: 'ask' }
 }

@@ -6,7 +6,12 @@ import {
   trackerRepository,
   type Question,
 } from '@learnn/collaboration'
-import { resolveTracker, routeRefinement, type RefinementRoute } from '@learnn/session'
+import {
+  resolveTracker,
+  routeRefinement,
+  type RefinementRoute,
+  type TrackerResolverDeps,
+} from '@learnn/session'
 import {
   type QuestionPublisher,
   type QuestionStore,
@@ -88,6 +93,8 @@ async function askTracker(
 export function trackerRouting(
   { collaboration, connectors }: Pick<StoragePorts, 'collaboration' | 'connectors'>,
   publisher: () => QuestionPublisher,
+  /** Told of a saved answer nothing was waiting for in this process. */
+  saved?: (q: Question, repo: string, tracker: TrackerId) => Promise<void>,
 ) {
   const questions = collaboration.questions
   const held = heldWrites()
@@ -95,14 +102,14 @@ export function trackerRouting(
   const route = async (
     thread: TrackerThread,
     adoption: string,
-    configured?: TrackerId,
+    known: Pick<TrackerResolverDeps, 'configured' | 'fallback'> = {},
   ): Promise<RefinementRoute> => {
     let posted: Promise<unknown> | undefined
     const { teamId, channelId, repo } = thread
     const resolution = await resolveTracker(
       {
         readDeclared: () => parseDeclaredTracker(adoption),
-        configured,
+        ...known,
         remembered: store,
         ask: () => (posted = askTracker(questions, publisher, thread)),
       },
@@ -122,7 +129,9 @@ export function trackerRouting(
     if (a.kind === 'chosen') {
       await store.set(q.teamId, q.channelId, repo, a.tracker)
       // Terminal: a failed late write (and its fallback post) must not become an unhandled rejection.
-      for (const resume of held.take({ ...q, repo }))
+      const resumes = held.take({ ...q, repo })
+      if (!resumes.length) await saved?.(q, repo, a.tracker)
+      for (const resume of resumes)
         resume(routeRefinement({ kind: 'remembered', tracker: a.tracker })).catch(() => undefined)
     }
     return true

@@ -188,9 +188,11 @@ it('registers before reacting, starts one configured conversation, and publishes
       environment: { repo: boundChannel(config).repo, commit: revision },
     }),
   )
-  expect(post).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ channel, thread_ts: mention.thread_ts }),
-  )
+  const inThread = { channel, thread_ts: mention.thread_ts }
+  expect(post.mock.calls).toMatchObject([
+    [{ ...inThread, text: expect.stringContaining('default repository') }],
+    [inThread],
+  ])
   expectPublication(writes, true)
   for (const field of writes[3]!.fields) expect(field).toBe('first tail\n\nRun complete.')
 })

@@ -33,11 +33,14 @@ export {
   handlePassiveReply,
   routeFollowingMessage,
   parseRepo,
+  type BacklogTracker,
   type ConnectorTools,
   type MentionPipelineDeps,
+  type RepositoryDeps,
   type LifecycleDeps,
   type JobStore,
 } from './pipeline.js'
+export { mayHaveSandbox } from './thread-repository.js'
 export {
   stopJob,
   resumeJob,

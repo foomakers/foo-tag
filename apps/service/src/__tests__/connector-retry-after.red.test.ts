@@ -8,6 +8,12 @@ const slack = vi.hoisted(() => ({
   replies: [] as Array<{ channelId: string; threadTs: string; text: string }>,
 }))
 
+// No local checkout: a real git process would outlive the fake timers.
+vi.mock('@learnn/execution', async importOriginal => ({
+  ...(await importOriginal<typeof import('@learnn/execution')>()),
+  checkoutSkills: () => Promise.reject(new Error('no checkout')),
+}))
+
 vi.mock('@learnn/slack', async importOriginal => {
   const actual = await importOriginal<typeof import('@learnn/slack')>()
   return {

@@ -87,8 +87,10 @@ describe('trackerRouting', () => {
 
   it('the configured tracker serves an undeclared repository; a declaration wins over it', async () => {
     const { trackers, posts } = setup()
-    expect(await trackers.route(thread, '', 'linear')).toMatchObject({ tracker: 'linear' })
-    expect(await trackers.route(thread, KB('GitHub'), 'linear')).toMatchObject({
+    expect(await trackers.route(thread, '', { configured: 'linear' })).toMatchObject({
+      tracker: 'linear',
+    })
+    expect(await trackers.route(thread, KB('GitHub'), { configured: 'linear' })).toMatchObject({
       tracker: 'github',
     })
     expect(posts).toEqual([])

@@ -50,7 +50,12 @@ vi.mock('@learnn/slack', async importOriginal => ({
     dispatch = deps.process
     return {
       app: { start: async () => {} },
-      publisher: { publishInThread: async (reply: ThreadReply) => replies.push(reply) },
+      publisher: {
+        publishInThread: async (reply: ThreadReply) => {
+          // Every run of this channel first announces its default repository (#161).
+          if (!reply.text.includes('default repository')) replies.push(reply)
+        },
+      },
       progress: {
         open: async (target: ProgressTarget, text: string) => {
           progress.push({ ...target, text })

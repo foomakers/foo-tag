@@ -31,6 +31,7 @@ import {
   type WorkQueue,
 } from '@learnn/connectors'
 import {
+  channelRepositories,
   parseSkillCommand,
   resolveRun,
   presentAnswer,
@@ -48,6 +49,7 @@ import {
   presentUnauthorized,
   authorize,
   type AllowlistStore,
+  type ChannelRepositories,
 } from '@learnn/collaboration'
 import { type ConversationPublisher, type ThreadReply } from '@learnn/shared'
 
@@ -115,6 +117,8 @@ export interface SkillCommandContext extends RunContext {
   readonly consumeInput?: () => Promise<string | false>
   /** Persist and deliver a repository refusal for this resolved invocation before admission. */
   readonly refuseRun?: ((invocation: SkillRunInvocation) => Promise<boolean>) | undefined
+  /** Tells the thread what the run was not asked about, once nothing refuses it. */
+  readonly announce?: () => Promise<void>
 }
 
 export interface SkillMetrics {
@@ -134,7 +138,7 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
       ) => Promise<void>)
     | undefined
   /** The validated runnable set loaded from the clone (execution). */
-  readonly skills: SkillSet | (() => Promise<SkillSet>)
+  readonly skills: SkillSet | ((repo: string) => Promise<SkillSet>)
   readonly admission: Admission<SkillJob>
   readonly publisher: Pick<ConversationPublisher, 'publishInThread'>
   readonly inputs: Pick<InputStore, 'pendingCount'>
@@ -170,8 +174,10 @@ interface SkillAdmissionDeps extends SkillRunner {
   readonly limits: AppConfig['admission']
   readonly logger: Logger
   readonly channels: AppConfig['channels']
-  /** The runnable set of the channel's bound repository. */
-  readonly skills: SkillSet | ((channelId: string) => SkillSet)
+  /** The channel's repositories now; default: its binding's own. */
+  readonly repositories?: (channelId: string) => Promise<ChannelRepositories>
+  /** The runnable set of one of the channel's repositories. */
+  readonly skills: SkillSet | ((channelId: string, repo: string) => Promise<SkillSet>)
   /** When set, the requester is authorized again at dequeue; a store that cannot answer denies. */
   readonly allowlist?: Pick<AllowlistStore, 'isAllowed'>
 }
@@ -186,13 +192,16 @@ async function stillAllowed(deps: SkillAdmissionDeps, job: SkillJob): Promise<bo
 }
 
 async function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): Promise<string | undefined> {
-  const { channels } = deps
-  const skills = typeof deps.skills === 'function' ? deps.skills(job.channelId) : deps.skills
+  const { channelId, repo } = job
   if (!(await stillAllowed(deps, job))) return presentUnauthorized()
+  const binding = deps.channels.find(c => c.channelId === channelId)
+  const { allowed } =
+    (await deps.repositories?.(channelId)) ?? channelRepositories(binding, undefined)
+  if (!allowed.includes(repo)) return presentSkillUnavailable(job.skill)
+  const skills =
+    typeof deps.skills === 'function' ? await deps.skills(channelId, repo) : deps.skills
   const skill = resolveRun(skills.runnable, job.skill)
-  if (!skill || !channels.some(c => c.channelId === job.channelId && c.repo === job.repo)) {
-    return presentSkillUnavailable(job.skill)
-  }
+  if (!skill) return presentSkillUnavailable(job.skill)
   const { connectors, levels } = skill.frontmatter
   if (!isDeepStrictEqual(job.grants, { connectors, levels })) {
     return 'This skill is blocked because its permissions changed. Please submit it again.'
@@ -299,19 +308,19 @@ export async function handleSkillCommand(
     return true
   }
   if (command.kind === 'list') {
-    await postList(deps, ctx, await skillCatalog(deps.skills))
+    await postList(deps, ctx, await skillCatalog(deps.skills, ctx.repo))
     return true
   }
   return dispatchRun(deps, ctx, command.skill, command.input)
 }
 
-const skillCatalog = (skills: SkillCommandDeps['skills']) =>
-  typeof skills === 'function' ? skills() : skills
+const skillCatalog = (skills: SkillCommandDeps['skills'], repo: string) =>
+  typeof skills === 'function' ? skills(repo) : skills
 
 async function resolveSkill(deps: SkillCommandDeps, ctx: SkillCommandContext, name: string) {
-  const first = await skillCatalog(deps.skills)
+  const first = await skillCatalog(deps.skills, ctx.repo)
   // App-mode dispatch can recover once from a transient checkout failure.
-  const set = first.unavailable && ctx.refuseRun ? await skillCatalog(deps.skills) : first
+  const set = first.unavailable && ctx.refuseRun ? await skillCatalog(deps.skills, ctx.repo) : first
   return resolveRun(set.runnable, name)
 }
 
@@ -391,6 +400,7 @@ async function runSkill(
     { event: 'skill.run', skill: invocation.skill, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
+  await ctx.announce?.()
   await submitSkillJob(deps, ctx, invocation)
 }
 
