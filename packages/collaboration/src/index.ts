@@ -43,6 +43,15 @@ export {
 } from './lifecycle-command.js'
 export { parseSettingsCommand, type SettingsCommand } from './settings-command.js'
 export {
+  resolveThreadSettings,
+  selectConnectors,
+  validateTuneValues,
+  type AllowedValues,
+  type EffectiveSettings,
+  type SettingLevel,
+  type TuneScope,
+} from './thread-settings.js'
+export {
   ingestThreadMessage,
   isModelInput,
   isThreadControl,
