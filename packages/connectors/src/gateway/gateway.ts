@@ -125,6 +125,13 @@ export class ConnectorGateway {
     return (await this.definitions(channelId)).map(d => d.id)
   }
 
+  /** Writes the admin enabled for the channel, as `<connector>.<tool>`. */
+  async writesFor(channelId: string): Promise<string[]> {
+    return (await this.definitions(channelId)).flatMap(d =>
+      (d.enabledWrites ?? []).map(w => `${d.id}.${w}`),
+    )
+  }
+
   async toolsFor(channelId: string): Promise<GatewayTool[]> {
     const tools: GatewayTool[] = []
     for (const def of await this.definitions(channelId)) {

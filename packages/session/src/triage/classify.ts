@@ -21,11 +21,13 @@ interface ClassificationContext {
   chatOnly?: boolean | undefined
   history?: readonly string[] | undefined
   connectors?: readonly string[] | undefined
+  /** Writes the admin enabled, as `<connector>.<tool>`. */
+  writes?: readonly string[] | undefined
 }
 
 const CLASSIFY_PROMPT = (
   mention: string,
-  { chatOnly, history, connectors }: ClassificationContext,
+  { chatOnly, history, connectors, writes }: ClassificationContext,
 ): string =>
   [
     'You are the triage step of a read-only assistant. Classify the request as one of:',
@@ -46,7 +48,9 @@ const CLASSIFY_PROMPT = (
         ]),
     ...(connectors?.length
       ? [
-          `Read-only Connectors enabled for this channel: ${connectors.join(', ')}. A request to read data those tools hold is "answerable", also when a rule above says otherwise; writes to them are not.`,
+          writes?.length
+            ? `Connectors enabled for this channel: ${connectors.join(', ')}. A request to read data those tools hold is "answerable", also when a rule above says otherwise. The admin enabled these write tools: ${writes.join(', ')}. A request that one of these tools covers is also "answerable", whatever a rule above says; other writes to the Connectors are not.`
+            : `Read-only Connectors enabled for this channel: ${connectors.join(', ')}. A request to read data those tools hold is "answerable", also when a rule above says otherwise; writes to them are not.`,
         ]
       : []),
     `Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"${chatOnly ? ', "backlog": true' : ''}}.`,

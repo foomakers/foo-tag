@@ -29,6 +29,7 @@ function setup({
   const runs: { name: string; input: unknown }[] = []
   const connectorTools: ConnectorTools = {
     enabledFor: async () => enabled,
+    writesFor: async () => [],
     toolsFor: async caller => {
       callers.push(caller)
       return {
@@ -41,6 +42,7 @@ function setup({
           runs.push({ name, input })
           return { ok: true, content }
         },
+        uncertain: () => [],
       }
     },
   }
