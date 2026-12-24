@@ -151,7 +151,8 @@ describe.each(['C_FOO_TAG', 'C_CHAT_ONLY'])(
       ['model gpt-gone', {}],
       ['effort high', { effort: 'high' }],
     ])('replies to %j and registers nothing', async (text, expected) => {
-      const { anthropic, inputs, publisher, say, saved } = setup()
+      const { deps, anthropic, inputs, publisher, say, saved } = setup()
+      deps.config.channels.push({ channelId: 'C_CHAT_ONLY', allowlist: [], admins: [] })
       await say(text, { channelId, addressed: false })
       expect(publisher.replies).toHaveLength(1)
       expect(anthropic.prompts).toEqual([])
@@ -161,6 +162,7 @@ describe.each(['C_FOO_TAG', 'C_CHAT_ONLY'])(
 
     it('stays silent for a user not on the channel allowlist', async () => {
       const { deps, publisher, say, saved } = setup()
+      deps.config.channels.push({ channelId: 'C_CHAT_ONLY', allowlist: [], admins: [] })
       deps.allowlist = { isAllowed: () => false }
       await say('model gpt-b', { channelId, addressed: false })
       expect(publisher.replies).toEqual([])
