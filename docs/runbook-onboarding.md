@@ -74,6 +74,21 @@ In App mode, both commands report one connector result per bound repository. Eac
 should pass, and an inaccessible repo should report the cause and installation link. Fix any
 reported failure and re-run. Successful checks exit 0.
 
+### Interrupted GitHub App refusal delivery
+
+The [owner's delivery policy](../.pair/adoption/decision-log/2026-12-23-github-app-refusal-delivery.md)
+permits automatic retry after confirmed non-delivery. Slack Socket Mode and Telegram keep the
+confirmed-unsent refusal's retry tied to the original request and thread even if a later FIFO read
+fails. The SQS worker can recover that refusal on replay of the original request. An interruption
+after claiming an attempt can leave delivery uncertain. Keep the case open for explicit, audited
+resolution and avoid resending based on a missing message, timeout or expired claim. The refused
+request starts zero jobs.
+
+Operator visibility and resolution for these refusals are pending under
+[#126 T-4](https://github.com/learnn-com/learnn-tag/issues/126). `agent doctor` reports repository
+access. The existing `agent op <id> link <external-ref>` requires a verifiable reference and
+currently covers other recorded operations.
+
 ## 4. Verifica live (pre-release)
 
 | #   | Step                                                        | Expected                                   | Status      |
