@@ -8,6 +8,7 @@ import { Checkbox } from './Checkbox'
 import { Meter } from './Meter'
 import { Select } from './Select'
 import { Stat } from './Stat'
+import { TextField } from './TextField'
 import { ThemeToggleDark, ThemeToggleLight } from './ThemeToggle.story'
 import { LanguageSelectDark, LanguageSelectLight } from './LanguageSelect.story'
 
@@ -111,6 +112,36 @@ for (const [mode, palette] of modes) {
       await page.keyboard.press('Tab')
       await expect(box).toBeFocused()
       await expect(box).not.toHaveCSS('box-shadow', 'none')
+      await checkA11y()
+    })
+
+    test('TextField uses brand tokens, shows focus and passes axe', async ({
+      mount,
+      page,
+      setMode,
+      checkA11y,
+    }) => {
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <TextField label='Name' value='Web' onChange={() => {}} />
+          <TextField label='Script' value='pnpm install' onChange={() => {}} multiline />
+          <TextField label='Refused' value='x' onChange={() => {}} invalid />
+          <TextField label='Locked' value='x' onChange={() => {}} disabled />
+        </div>,
+      )
+      await setMode(mode)
+      for (const name of ['Name', 'Script']) {
+        const box = component.getByRole('textbox', { name })
+        await expect(box).toHaveCSS('color', rgb(palette.text))
+        await expect(box).toHaveCSS('background-color', rgb(palette.bg))
+        await page.keyboard.press('Tab')
+        await expect(box).toBeFocused()
+        await expect(box).not.toHaveCSS('box-shadow', 'none')
+      }
+      await expect(component.getByRole('textbox', { name: 'Refused' })).toHaveCSS(
+        'border-top-color',
+        rgb(palette.primary),
+      )
       await checkA11y()
     })
 

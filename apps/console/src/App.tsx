@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChannelsPage } from './ChannelsPage'
 import { DashboardPage } from './DashboardPage'
+import { EnvironmentsPage } from './EnvironmentsPage'
 import { LinkPage } from './LinkPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
@@ -40,6 +41,7 @@ export function App({ path, fetch, navigate }: AppProps) {
   const pages: Record<string, ReactNode> = {
     '/': <DashboardPage {...props} />,
     '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
+    '/ambienti': <EnvironmentsPage {...props} />,
     '/canali': <ChannelsPage {...props} />,
     '/tune': <TunePage token={url.hash.slice(1)} {...props} />,
     '/utenti': <UsersPage {...props} />,

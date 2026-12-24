@@ -238,6 +238,54 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
+const environment = {
+  id: 'e-1',
+  name: 'Web',
+  agent: 'pi',
+  provider: 'anthropic',
+  model: 'gone',
+  setupScript: 'pnpm install',
+  variables: [{ name: 'NODE_ENV', value: 'test' }],
+  orgDefault: true,
+  invalid: { field: 'model', allowed: ['claude-a'] },
+}
+const choices = [{ provider: 'anthropic', models: ['claude-a'] }]
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const editable of [true, false]) {
+    const name = editable ? 'edited and refused' : 'read-only'
+    test(`environments ${name} passes axe in ${theme}`, async ({ mount, page }) => {
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/environments', route =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 422,
+              json: { error: 'secret', field: 'variables', variable: 'API_TOKEN', rule: 'name' },
+            })
+          : route.fulfill({
+              json: {
+                environments: [environment, { ...environment, id: 'e-2', name: 'Api' }],
+                agents: { pi: choices, 'managed-agents': choices },
+                efforts: ['low', 'high'],
+                editable,
+              },
+            }),
+      )
+      const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
+      await app.getByRole('button', { name: editable ? 'Modifica Web' : 'Vedi Web' }).press('Enter')
+      if (editable) {
+        await app.getByRole('textbox', { name: /Variabili/ }).fill('API_TOKEN=x')
+        await app.getByRole('button', { name: 'Salva' }).press('Enter')
+        await expect(app.getByRole('alert').filter({ hasText: 'API_TOKEN' })).toBeVisible()
+      } else await expect(app.getByText('Sola lettura')).toBeVisible()
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
+}
+
 test('is set in the brand font', async ({ mount, page }) => {
   const app = await mount(<ConsoleApp path='/sign-in' theme='light' />)
   await expect(app.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^"?Manrope/)

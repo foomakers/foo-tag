@@ -41,6 +41,7 @@ describe('shell', () => {
     await screen.findByText('Ada Rossi')
     expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual([
       '/',
+      '/ambienti',
       '/canali',
       '/utenti',
     ])
