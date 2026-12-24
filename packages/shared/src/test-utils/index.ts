@@ -8,14 +8,14 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       appToken: 'xapp-test',
       signingSecret: 'secret-test',
       botUserId: 'U_BOT',
-      botName: 'learnn-tag',
+      botName: 'foo-tag',
     },
-    channel: { botUserId: 'U_BOT', botName: 'learnn-tag' },
+    channel: { botUserId: 'U_BOT', botName: 'foo-tag' },
     anthropic: { apiKey: 'sk-test', model: 'claude-test' },
     channels: [
       {
-        channelId: 'C_LEARNN_TAG',
-        repo: 'learnn-com/learnn-tag',
+        channelId: 'C_FOO_TAG',
+        repo: 'foomakers/foo-tag',
         allowlist: [],
         admins: [],
       },

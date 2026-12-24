@@ -14,7 +14,7 @@ Convention Adoption
 
 ## Context
 
-[Story #34](https://github.com/learnn-com/learnn-tag/issues/34) archives each run to MinIO. Task T-1 planned an S3 SDK.
+[Story #34](https://github.com/foomakers/foo-tag/issues/34) archives each run to MinIO. Task T-1 planned an S3 SDK.
 
 ## Decision
 

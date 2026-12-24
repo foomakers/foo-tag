@@ -1,18 +1,18 @@
 ---
 title: 'Infrastructure'
 description: 'L’application CDK dans apps/infra : deux piles hôte et une pile serverless sur Lambda.'
-sourceRevision: c165c4b69ecb
+sourceRevision: 1ef84ef70e06
 ---
 
 `apps/infra` est une application AWS CDK avec deux modes de déploiement. Seuls la synthèse CDK et un émulateur local ont été éprouvés ; rien de ce qui suit n’a été déployé sur un vrai compte AWS, et chaque étape de ce type est marquée **non vérifiée**.
 
-- **Mode hôte** : Slack via Socket Mode, SQLite et un processus de longue durée sur une instance EC2 toujours allumée (`LearnnTag-docker-pi`, `LearnnTag-managed-agents`).
-- **Mode serverless** : Slack en HTTP vers Lambda, DynamoDB et aucun hôte à garder allumé (`LearnnTag-serverless`). Les jobs `docker-pi` tournent sur un runner EC2 à la demande.
+- **Mode hôte** : Slack via Socket Mode, SQLite et un processus de longue durée sur une instance EC2 toujours allumée (`FooTag-docker-pi`, `FooTag-managed-agents`).
+- **Mode serverless** : Slack en HTTP vers Lambda, DynamoDB et aucun hôte à garder allumé (`FooTag-serverless`). Les jobs `docker-pi` tournent sur un runner EC2 à la demande.
 
 <Mermaid
   chart={`flowchart LR
   subgraph hostmode[Host mode]
-    slackA[Slack] -- Socket Mode --> ec2[EC2 host<br/>learnn-tag.service]
+    slackA[Slack] -- Socket Mode --> ec2[EC2 host<br/>foo-tag.service]
     ec2 --> sqlite[(SQLite + Litestream)]
     ec2 --> s3a[(S3-compatible storage)]
   end
@@ -35,8 +35,8 @@ sourceRevision: c165c4b69ecb
 
 | Stack | Instance | Logiciels installés au démarrage |
 | --- | --- | --- |
-| `LearnnTag-docker-pi` | `t4g.medium` | git, Node 22, Docker |
-| `LearnnTag-managed-agents` | `t4g.small` | git, Node 22 |
+| `FooTag-docker-pi` | `t4g.medium` | git, Node 22, Docker |
+| `FooTag-managed-agents` | `t4g.small` | git, Node 22 |
 
 Chaque stack dispose d’un VPC avec un sous-réseau public, sans NAT gateway ni port entrant, d’un volume EBS chiffré, d’IMDSv2 uniquement et d’un accès shell via AWS Systems Manager.
 
@@ -46,7 +46,7 @@ Chaque stack dispose d’un VPC avec un sous-réseau public, sans NAT gateway ni
 | --- | --- | --- |
 | `instanceType` | selon le stack, voir ci-dessus | Type d’instance EC2 (ARM) |
 | `volumeGib` | `30` | Taille du volume racine en GiB |
-| `repoUrl` | `https://github.com/learnn-com/learnn-tag.git` | Dépôt git cloné par l’hôte |
+| `repoUrl` | `https://github.com/foomakers/foo-tag.git` | Dépôt git cloné par l’hôte |
 | `ref` | `main` | Branche ou tag à utiliser |
 
 Une valeur de contexte s’applique aux deux piles hôte :
@@ -59,24 +59,24 @@ pnpm --filter @learnn/infra synth -c volumeGib=50
 
 Cela crée des ressources payantes. Configurez d’abord une alerte AWS Budgets.
 
-Avant de déployer, créez dans AWS Systems Manager deux paramètres `SecureString` par fournisseur : `/learnn-tag/<provider>/env` (le contenu complet de `.env`) et `/learnn-tag/<provider>/clone-token` (un jeton GitHub en lecture seule).
+Avant de déployer, créez dans AWS Systems Manager deux paramètres `SecureString` par fournisseur : `/foo-tag/<provider>/env` (le contenu complet de `.env`) et `/foo-tag/<provider>/clone-token` (un jeton GitHub en lecture seule).
 
 ```bash
 pnpm install
 pnpm --filter @learnn/infra build
 cd apps/infra
 pnpm exec cdk bootstrap
-pnpm exec cdk deploy LearnnTag-docker-pi
+pnpm exec cdk deploy FooTag-docker-pi
 ```
 
-Pour le supprimer : `pnpm exec cdk destroy LearnnTag-docker-pi`.
+Pour le supprimer : `pnpm exec cdk destroy FooTag-docker-pi`.
 
 ## Pile serverless
 
-`LearnnTag-serverless` crée une table DynamoDB (conservée à la destruction), la file SQS FIFO avec sa dead-letter queue, une Lambda d’entrée derrière une Function URL et une Lambda worker (arm64, Node 22). Décisions : ADR-011 et ADR-012.
+`FooTag-serverless` crée une table DynamoDB (conservée à la destruction), la file SQS FIFO avec sa dead-letter queue, une Lambda d’entrée derrière une Function URL et une Lambda worker (arm64, Node 22). Décisions : ADR-011 et ADR-012.
 
 - L’entrée vérifie d’abord la signature Slack, puis met l’événement en file. Le worker exécute le cœur pour une conversation à la fois, jusqu’à 15 minutes, et, si une exécution managed-agents dépasse une invocation, enregistre un checkpoint dans DynamoDB et la poursuit via la file, jusqu’à `maxRunMinutes` (60 par défaut, `-c maxRunMinutes=<n>`) ; au-delà, elle l’interrompt (ADR-013).
-- La configuration est un unique SecureString SSM, `/learnn-tag/serverless/env` : un objet JSON de chaînes avec les clés Slack, modèle et GitHub. Il est lu au démarrage à froid et n’entre jamais dans le modèle.
+- La configuration est un unique SecureString SSM, `/foo-tag/serverless/env` : un objet JSON de chaînes avec les clés Slack, modèle et GitHub. Il est lu au démarrage à froid et n’entre jamais dans le modèle.
 - Lambda ne peut pas exécuter une skill elle-même. Pour les canaux `docker-pi`, le worker met une requête en file et démarre l’instance runner arrêtée, qui exécute un conteneur par job (quatre au plus en même temps) puis s’éteint après `idleStopMinutes` d’inactivité (5 par défaut).
 
 | Clé de contexte | Default | Signification |
@@ -87,16 +87,16 @@ Pour le supprimer : `pnpm exec cdk destroy LearnnTag-docker-pi`.
 
 Déploiement, tout **non vérifié** sur AWS (le chemin avec émulateur fonctionne) :
 
-1. Créez les SecureString `/learnn-tag/serverless/env` et `/learnn-tag/serverless/clone-token` (jeton en lecture seule du dépôt, utilisé au premier démarrage du runner).
-2. `pnpm exec cdk deploy LearnnTag-serverless` depuis `apps/infra`.
+1. Créez les SecureString `/foo-tag/serverless/env` et `/foo-tag/serverless/clone-token` (jeton en lecture seule du dépôt, utilisé au premier démarrage du runner).
+2. `pnpm exec cdk deploy FooTag-serverless` depuis `apps/infra`.
 3. Réglez le Request URL de Slack pour Event Subscriptions et Interactivity sur la sortie `IngressUrl`.
-4. Annulez avec `cdk destroy LearnnTag-serverless`, puis repointez Slack vers Socket Mode sur un hôte.
+4. Annulez avec `cdk destroy FooTag-serverless`, puis repointez Slack vers Socket Mode sur un hôte.
 
 Le démarrage à froid du runner (démarrage de l’instance plus démarrage du service) peut dépasser l’objectif de 60 s pour lancer un job ; il n’a pas été mesuré.
 
 ## Pas encore couvert
 
-- Mode hôte : au démarrage, l’hôte clone le dépôt, compile le service et exécute `learnn-tag.service`. Docker et systemd ne tournent pas dans l’émulateur.
+- Mode hôte : au démarrage, l’hôte clone le dépôt, compile le service et exécute `foo-tag.service`. Docker et systemd ne tournent pas dans l’émulateur.
 - Aucun des deux bootstraps n’a été vérifié sur une vraie instance EC2.
 - Aucun bucket S3, sauvegarde ni alerte de budget n’est créé. L’émulateur n’exerce ni Docker ni le runner.
 

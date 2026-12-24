@@ -33,7 +33,7 @@ async function makeRemote(): Promise<string> {
   await git(nodeGitRunner, ['config', 'user.email', 'test@learnn.test'], remote)
   await git(nodeGitRunner, ['config', 'user.name', 'Test'], remote)
   await git(nodeGitRunner, ['config', 'commit.gpgsign', 'false'], remote)
-  await writeFile(join(remote, 'README.md'), '# learnn-tag\nGrounded answers.', 'utf8')
+  await writeFile(join(remote, 'README.md'), '# foo-tag\nGrounded answers.', 'utf8')
   await writeFile(join(remote, 'AGENTS.md'), 'Agent rules.', 'utf8')
   return remote
 }
@@ -64,7 +64,7 @@ describe('Repository Workspace integration (real git)', () => {
     await copy.refresh(head1)
     expect(await copy.readFile('README.md')).toContain('Grounded answers.')
 
-    await writeFile(join(remote, 'README.md'), '# learnn-tag\nUpdated content.', 'utf8')
+    await writeFile(join(remote, 'README.md'), '# foo-tag\nUpdated content.', 'utf8')
     const head2 = await commitAll(remote, 'update readme')
     expect(head2).not.toBe(head1)
 

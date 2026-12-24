@@ -3,7 +3,7 @@ import { GITHUB_READ_OPERATIONS, assertReadOperation, isReadOperation } from '..
 import { FakeGitHubBacklogApi } from '../test-utils/index.js'
 import type { BacklogIssue, RepoRef } from '../github.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag' }
 
 const issues: BacklogIssue[] = [
   {

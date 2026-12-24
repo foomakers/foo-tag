@@ -79,7 +79,7 @@ export function makeRecordingAck(order: string[]): () => Promise<void> {
 export function makeMentionEvent(overrides: Partial<SlackMessageEvent> = {}): SlackMessageEvent {
   return {
     teamId: 'T1',
-    channelId: 'C_LEARNN_TAG',
+    channelId: 'C_FOO_TAG',
     eventId: 'Ev1',
     userId: 'U_HUMAN',
     text: 'hey <@U_BOT> help',

@@ -33,7 +33,7 @@ export class FakeConversationPublisher implements ConversationPublisher {
 export function makeChannelMessage(overrides: Partial<ChannelMessage> = {}): ChannelMessage {
   return {
     teamId: 'T1',
-    channelId: 'C_LEARNN_TAG',
+    channelId: 'C_FOO_TAG',
     eventId: 'Ev1',
     userId: 'U_HUMAN',
     text: 'hey help',

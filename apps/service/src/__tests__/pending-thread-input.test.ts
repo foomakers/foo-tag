@@ -45,9 +45,9 @@ async function startRun(dbPath = ':memory:', followHours?: string) {
     SLACK_BOT_NAME: 'Learnn',
     ANTHROPIC_API_KEY: 'x',
     ANTHROPIC_MODEL: 'm',
-    LEARNN_TAG_CHANNEL_ID: root.channelId,
-    LEARNN_TAG_REPO: 'o/r',
-    LEARNN_TAG_ALLOWLIST: 'UHUMAN,UTWO,UTHREE',
+    FOO_TAG_CHANNEL_ID: root.channelId,
+    FOO_TAG_REPO: 'o/r',
+    FOO_TAG_ALLOWLIST: 'UHUMAN,UTWO,UTHREE',
     DB_PATH: dbPath,
     ...(followHours !== undefined && { SLACK_THREAD_FOLLOW_HOURS: followHours }),
   }

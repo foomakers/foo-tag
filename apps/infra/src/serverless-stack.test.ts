@@ -96,7 +96,7 @@ describe('ServerlessStack', () => {
     const envs = Object.values(template.findResources('AWS::Lambda::Function')).map(
       f => f.Properties.Environment?.Variables ?? {},
     )
-    for (const env of envs) expect(env.ENV_PARAMETER).toBe('/learnn-tag/serverless/env')
+    for (const env of envs) expect(env.ENV_PARAMETER).toBe('/foo-tag/serverless/env')
   })
 
   it('scopes every role to its own table, queue and parameter: no wildcard action or resource', () => {
@@ -115,7 +115,7 @@ describe('ServerlessStack', () => {
     expect(text).toContain('dynamodb:GetItem')
     expect(text).toContain('sqs:SendMessage')
     expect(text).toContain('ssm:GetParameter')
-    expect(text).toContain('parameter/learnn-tag/serverless/env')
+    expect(text).toContain('parameter/foo-tag/serverless/env')
     const ingress = Object.entries(template.findResources('AWS::IAM::Policy')).find(([id]) =>
       /Ingress/.test(id),
     )

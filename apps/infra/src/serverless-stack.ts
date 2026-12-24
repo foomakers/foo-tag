@@ -10,7 +10,7 @@ import type { Construct } from 'constructs'
 import { createRunner, grantWorker, readRunnerConfig } from './runner.js'
 
 /** SSM SecureString holding the service env as a JSON object; created by the operator (ADR-007). */
-export const ENV_PARAMETER = '/learnn-tag/serverless/env'
+export const ENV_PARAMETER = '/foo-tag/serverless/env'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const handlerEntry = (name: string) => `${ROOT}apps/service/src/lambda/${name}.ts`

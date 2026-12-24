@@ -1,7 +1,7 @@
 ---
 title: 'Fonctionnement'
 description: 'Adaptateurs de canal, triage, un sandbox par job, skills du dépôt, stockage interchangeable.'
-sourceRevision: eb92922a6943
+sourceRevision: a7182ace7dcf
 ---
 
 ## Vue d’ensemble du système
@@ -14,7 +14,7 @@ Un seul cœur, trois bords interchangeables : le **canal de discussion** (Slack 
   team --> telegram[Telegram adapter]
   slack --> core
   telegram --> core
-  subgraph service[LearnnTag service]
+  subgraph service[FooTag service]
     core[Core: triage, jobs, budgets, skills]
     proxy[Model and credential proxies]
     core --> proxy

@@ -50,7 +50,7 @@ describe('handleMention pipeline', () => {
       const { deps, publisher } = makeDeps(answerable())
       await handleMention(deps, makeChannelMessage({ ts: '300.1', hasAttachments: true }))
       expect(notices(publisher)).toEqual([
-        { channelId: 'C_LEARNN_TAG', threadTs: '300.1', text: presentAttachmentsIgnored() },
+        { channelId: 'C_FOO_TAG', threadTs: '300.1', text: presentAttachmentsIgnored() },
       ])
       expect(publisher.replies.some(r => r.text === 'ok')).toBe(true)
     })

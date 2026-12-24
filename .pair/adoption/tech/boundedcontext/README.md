@@ -1,6 +1,6 @@
 # Bounded Context Catalog (Grouped)
 
-This catalog groups LearnnTag's subdomains into six bounded contexts. Each context is **one workspace package** (ADR-001: package = bounded context). Apps (`apps/service`, `apps/admin-cli`) are frontends over these packages; `packages/shared` is the shared kernel (configuration, logging, SQLite connection).
+This catalog groups FooTag's subdomains into six bounded contexts. Each context is **one workspace package** (ADR-001: package = bounded context). Apps (`apps/service`, `apps/admin-cli`) are frontends over these packages; `packages/shared` is the shared kernel (configuration, logging, SQLite connection).
 
 ## Why This Grouping?
 

@@ -18,7 +18,7 @@ Stay on the local macOS host without IaC. Or AWS EC2 with CDK (TypeScript, same 
 
 ## Decision
 
-`apps/infra` (`@learnn/infra`): AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the pnpm catalog), one stack per provider, EC2 Graviton host, SSM Session Manager access, encrypted gp volume, IMDSv2. Secrets are operator-created SSM SecureStrings (`/learnn-tag/<provider>/env`, `/learnn-tag/<provider>/clone-token`) fetched at boot; never in template or user data. The host clones the repo and builds from source (as on macOS). Company-specific infrastructure stays in a separate repository. The macOS POC host remains valid.
+`apps/infra` (`@learnn/infra`): AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the pnpm catalog), one stack per provider, EC2 Graviton host, SSM Session Manager access, encrypted gp volume, IMDSv2. Secrets are operator-created SSM SecureStrings (`/foo-tag/<provider>/env`, `/foo-tag/<provider>/clone-token`) fetched at boot; never in template or user data. The host clones the repo and builds from source (as on macOS). Company-specific infrastructure stays in a separate repository. The macOS POC host remains valid.
 
 ## Consequences
 

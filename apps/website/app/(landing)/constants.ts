@@ -1,4 +1,4 @@
-export const GITHUB_URL = 'https://github.com/learnn-com/learnn-tag'
+export const GITHUB_URL = 'https://github.com/foomakers/foo-tag'
 
 export const SECTIONS = ['hero', 'what', 'how-it-works', 'security', 'status', 'cta'] as const
 
@@ -7,7 +7,7 @@ export const CTAS = { start: '/docs/getting-started', github: GITHUB_URL } as co
 export const META = {
   title: 'Refine work with your team, in a Slack thread',
   description:
-    'LearnnTag is a Slack-native agent: mention it in a channel bound to a repository and the team refines the work together in the thread, while the agent runs the repository skills in an isolated sandbox.',
+    'FooTag is a Slack-native agent: mention it in a channel bound to a repository and the team refines the work together in the thread, while the agent runs the repository skills in an isolated sandbox.',
 }
 
 export const HERO = {
@@ -48,10 +48,10 @@ export const HOW = {
     { name: 'Write back', body: 'The result is written to the tracker, recorded before the call.' },
   ],
   thread: [
-    { who: 'Giulia', text: '@LearnnTag refine the onboarding checklist story' },
-    { who: 'LearnnTag', text: 'Job opened. Draft with 4 acceptance criteria: please review.' },
+    { who: 'Giulia', text: '@FooTag refine the onboarding checklist story' },
+    { who: 'FooTag', text: 'Job opened. Draft with 4 acceptance criteria: please review.' },
     { who: 'Marco', text: 'Add the case where the invite has expired.' },
-    { who: 'LearnnTag', text: 'Added. Issue updated and linked to this thread.' },
+    { who: 'FooTag', text: 'Added. Issue updated and linked to this thread.' },
   ],
   caption: 'An example refinement thread',
 }

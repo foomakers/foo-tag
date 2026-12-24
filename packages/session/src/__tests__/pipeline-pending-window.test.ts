@@ -21,7 +21,7 @@ const botUserId = makeTestConfig().channel.botUserId
 const change = (o: Partial<ChannelChange>): ChannelChange => ({
   kind: 'edited',
   teamId: 'T1',
-  channelId: 'C_LEARNN_TAG',
+  channelId: 'C_FOO_TAG',
   eventId: 'Ev-change',
   userId: 'U1',
   messageTs: '10.000002',
@@ -60,7 +60,7 @@ function setup() {
     ingestThreadMessage(ingestDeps, {
       ...(inputId !== undefined && { inputId }),
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       threadTs: '10.000001',
       userId: 'U1',
       text,
@@ -69,7 +69,7 @@ function setup() {
   const register = () =>
     deps.inputs.register({
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       eventId: 'E1',
       authorId: 'U1',
       threadTs: '10.000001',
@@ -80,7 +80,7 @@ function setup() {
     (
       await deps.inputs.readConversation({
         teamId: 'T1',
-        channelId: 'C_LEARNN_TAG',
+        channelId: 'C_FOO_TAG',
         threadTs: '10.000001',
         limit: 5,
       })
@@ -150,7 +150,7 @@ async function runCommand(
     deps,
     makeChannelMessage({ ts: '10.000002', threadTs: '10.000001', userId: 'U1', text }),
   )
-  expect(sandbox.startedChannels).toEqual(starts.map(() => 'C_LEARNN_TAG'))
+  expect(sandbox.startedChannels).toEqual(starts.map(() => 'C_FOO_TAG'))
   if (sent.length) {
     expect(atDelivery).toMatchObject({ consumed_at: expect.any(String) })
     expect(delivery()).toEqual(atDelivery)
@@ -294,7 +294,7 @@ it.each([
     expect(anthropic.prompts.at(-1)).toContain('first')
     expect(anthropic.prompts.join('\n')).not.toContain(text.replace('', ''))
     expect(anthropic.prompts.join('\n')).not.toContain('unique-arg')
-    expect(await deps.inputs.pendingCount('C_LEARNN_TAG', threadTs)).toBe(0)
+    expect(await deps.inputs.pendingCount('C_FOO_TAG', threadTs)).toBe(0)
   },
 )
 
@@ -321,7 +321,7 @@ it('drains an edited reply once even when the first post fails', async () => {
   await queued
   await expect(run).rejects.toThrow('post failed')
   expect(delivery()).toMatchObject({ text: 'revised', consumed_at: expect.any(String) })
-  expect(deps.runs.activeJobId('C_LEARNN_TAG', threadTs, 'T1')).toBeUndefined()
+  expect(deps.runs.activeJobId('C_FOO_TAG', threadTs, 'T1')).toBeUndefined()
   await handleMention(deps, makeChannelMessage({ eventId: 'next', ts: '10.000003', threadTs }))
   expect(anthropic.prompts.filter(p => p.endsWith('Request: revised'))).toHaveLength(1)
   expect(anthropic.prompts.join('\n')).not.toContain('original')

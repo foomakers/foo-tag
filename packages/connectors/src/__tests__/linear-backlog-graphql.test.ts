@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { LinearBacklogApi } from '../linear-backlog-graphql.js'
 import type { RepoRef } from '../github.js'
 
-const repo: RepoRef = { owner: 'learnn', name: 'learnn-tag' }
+const repo: RepoRef = { owner: 'learnn', name: 'foo-tag' }
 
 const node = (n: number, type: string, labels: string[] = []) => ({
   identifier: `ENG-${n}`,

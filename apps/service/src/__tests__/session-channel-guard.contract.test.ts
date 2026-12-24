@@ -95,7 +95,7 @@ describe('channel guard contract', () => {
     const { deliver, publisher } = wire()
     await deliver(makeMentionEvent({ ts: '10.1' }))
     expect(publisher.replies).toEqual([
-      { channelId: 'C_LEARNN_TAG', threadTs: '10.1', text: 'the answer' },
+      { channelId: 'C_FOO_TAG', threadTs: '10.1', text: 'the answer' },
     ])
   })
 
@@ -104,7 +104,7 @@ describe('channel guard contract', () => {
     await deliver(makeMentionEvent({ channelId: 'C_OTHER', eventId: 'Ev_unbound', ts: '9.1' }))
     await deliver(makeMentionEvent({ eventId: 'Ev_bound', ts: '9.2' }))
     expect(publisher.replies).toEqual([
-      { channelId: 'C_LEARNN_TAG', threadTs: '9.2', text: 'the answer' },
+      { channelId: 'C_FOO_TAG', threadTs: '9.2', text: 'the answer' },
     ])
     expect(rawEventCount()).toBe(2)
   })

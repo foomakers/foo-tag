@@ -1,4 +1,4 @@
-// Tailwind preset for the LearnnTag brand
+// Tailwind preset for the FooTag brand
 // Consumers use: presets: [require('@learnn/brand/tailwind-preset')]
 
 import type { Config } from 'tailwindcss'

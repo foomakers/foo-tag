@@ -76,7 +76,7 @@ async function dispatchMessage(fake: FakeBoltApp, event: unknown, body: unknown)
 }
 
 const MENTION_RAW = {
-  channel: 'C_LEARNN_TAG',
+  channel: 'C_FOO_TAG',
   user: 'U_HUMAN',
   text: 'hi <@U_BOT>',
   ts: '1700000000.000100',

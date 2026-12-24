@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { LinearBacklogApi } from '../linear-backlog-graphql.js'
 import { createFakeLinearFetch, type FakeLinearIssue } from '../test-utils/index.js'
 
-const repo = { owner: 'learnn', name: 'learnn-tag' }
+const repo = { owner: 'learnn', name: 'foo-tag' }
 const TOKEN = 'lin_api_SECRET'
 
 const issue = (n: number, stateType: string, labels: string[] = []): FakeLinearIssue => ({

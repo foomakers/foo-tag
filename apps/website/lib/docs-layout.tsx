@@ -3,7 +3,7 @@ import { ThemeToggle } from 'fumadocs-ui/components/layout/theme-toggle'
 import type { DocsLayoutProps } from 'fumadocs-ui/layouts/docs'
 import { LanguageSelector } from './language-selector'
 
-export const GITHUB_URL = 'https://github.com/learnn-com/learnn-tag'
+export const GITHUB_URL = 'https://github.com/foomakers/foo-tag'
 
 // fumadocs' built-in githubUrl/theme switch render unlabeled buttons (axe button-name).
 // Same controls twice: mobile navbar (nav.children, md:hidden) and desktop sidebar banner under the logo (max-md:hidden).

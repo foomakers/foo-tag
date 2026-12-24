@@ -5,7 +5,7 @@ import { LandingHeader } from './landing-header'
 import { Cta, Hero, HowItWorks, Security, Status, What } from './sections'
 
 export const metadata: Metadata = {
-  title: { absolute: `LearnnTag | ${META.title}` },
+  title: { absolute: `FooTag | ${META.title}` },
   description: META.description,
   alternates: localeAlternates('/', 'en'),
   openGraph: {

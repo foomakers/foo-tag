@@ -14,7 +14,7 @@ Convention Adoption
 
 ## Context
 
-For [#18](https://github.com/learnn-com/learnn-tag/issues/18), the service needs the original Slack message identity both while a reply waits and after a run receives it. An edit can also arrive during sandbox startup or after a newer revision.
+For [#18](https://github.com/foomakers/foo-tag/issues/18), the service needs the original Slack message identity both while a reply waits and after a run receives it. An edit can also arrive during sandbox startup or after a newer revision.
 
 ## Decision
 

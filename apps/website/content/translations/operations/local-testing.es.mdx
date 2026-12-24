@@ -1,7 +1,7 @@
 ---
 title: 'Probar en local, paso a paso'
 description: 'De un Mac vacío a un bot probado, sin conocimientos previos.'
-sourceRevision: 67e83694fe94
+sourceRevision: 4732e6842314
 ---
 
 Sigue los niveles en orden. Cada uno funciona por sí solo y termina con una comprobación. Ejecuta los comandos en la aplicación **Terminal**, desde la carpeta del proyecto.
@@ -18,8 +18,8 @@ Términos usados:
 Necesitas [Homebrew](https://brew.sh), `git` y Node 22.19 o posterior.
 
 ```bash
-git clone https://github.com/learnn-com/learnn-tag.git
-cd learnn-tag
+git clone https://github.com/foomakers/foo-tag.git
+cd foo-tag
 corepack enable
 brew install colima docker awscli
 pnpm install
@@ -64,7 +64,7 @@ pnpm exec cdk deploy --all --require-approval never
 cd ../..
 ```
 
-**Correcto:** `LearnnTag-docker-pi`, `LearnnTag-managed-agents` y `LearnnTag-serverless` muestran una marca verde.
+**Correcto:** `FooTag-docker-pi`, `FooTag-managed-agents` y `FooTag-serverless` muestran una marca verde.
 
 **Lo que no demuestra:** el servidor emulado es un contenedor. Docker y los servicios del sistema no arrancan dentro y los ajustes de disco se ignoran. Comprueba que la infraestructura se puede crear, no que el bot funcione en ella.
 
@@ -83,14 +83,14 @@ Usa un espacio de Slack y un repositorio **de prueba**.
 3. Usa el emulador como almacén de archivos. Con las variables del nivel 2 definidas:
 
    ```bash
-   aws s3 mb s3://learnn-tag-local
+   aws s3 mb s3://foo-tag-local
    ```
 
    En `.env`:
 
    ```dotenv
    S3_ENDPOINT=http://127.0.0.1:4566
-   S3_BUCKET=learnn-tag-local
+   S3_BUCKET=foo-tag-local
    S3_ACCESS_KEY_ID=test
    S3_SECRET_ACCESS_KEY=test
    STORAGE_ENDPOINT=http://127.0.0.1:4566/_floci/health
@@ -114,7 +114,7 @@ Usa un espacio de Slack y un repositorio **de prueba**.
 
    Cada línea de `init` debe empezar por `PASS`. El log está en `var/service.log`.
 
-6. En el canal de Slack escribe `@LearnnTag skills` y después `@LearnnTag run <skill>: <petición>`.
+6. En el canal de Slack escribe `@FooTag skills` y después `@FooTag run <skill>: <petición>`.
 
 **Correcto:** el bot responde en un hilo y `docker ps` muestra un contenedor sandbox mientras trabaja.
 
@@ -145,9 +145,9 @@ pnpm --filter @learnn/storage-dynamodb test
 
 **Correcto:** las suites se ejecutan (no se omiten) y pasan. Estos comandos no se volvieron a ejecutar para esta documentación.
 
-El emulador del nivel 3 también despliega `LearnnTag-serverless`. Demuestra que la plantilla se despliega, no que los eventos de Slack lleguen a las funciones: la llamada de Slack a la Function URL, la entrega SQS y el runner bajo demanda **no se verificaron** en AWS real.
+El emulador del nivel 3 también despliega `FooTag-serverless`. Demuestra que la plantilla se despliega, no que los eventos de Slack lleguen a las funciones: la llamada de Slack a la Function URL, la entrega SQS y el runner bajo demanda **no se verificaron** en AWS real.
 
-Para probar Telegram, añade las tres claves `TELEGRAM_*` y un chat en `LEARNN_TAG_CHANNELS` ([referencia de configuración](/docs/operations/configuration)) y arranca el servicio como en el nivel 4. **No se verificó** con un bot real.
+Para probar Telegram, añade las tres claves `TELEGRAM_*` y un chat en `FOO_TAG_CHANNELS` ([referencia de configuración](/docs/operations/configuration)) y arranca el servicio como en el nivel 4. **No se verificó** con un bot real.
 
 ## Limpieza
 

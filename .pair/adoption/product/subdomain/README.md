@@ -1,6 +1,6 @@
 # Subdomain Catalog Index
 
-This folder contains the strategic subdomain definitions for the LearnnTag product. Each file provides a detailed specification for a business subdomain, supporting Domain-Driven Design and team organization.
+This folder contains the strategic subdomain definitions for the FooTag product. Each file provides a detailed specification for a business subdomain, supporting Domain-Driven Design and team organization.
 
 ## Subdomain List
 

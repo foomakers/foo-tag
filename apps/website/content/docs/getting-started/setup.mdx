@@ -1,6 +1,6 @@
 ---
 title: Setup from scratch
-description: End-to-end checklist to run LearnnTag on one host, with Docker or Claude Managed Agents.
+description: End-to-end checklist to run FooTag on one host, with Docker or Claude Managed Agents.
 ---
 
 This page sets up **host mode** with Slack. For Telegram, DynamoDB or the serverless stack on AWS Lambda, see [Infrastructure](/docs/operations/infrastructure) and the [configuration reference](/docs/operations/configuration). The service is a Node process that runs **on your host**. There is no Dockerfile or image for the service. Docker is only used by the `docker-pi` provider, for the per-job sandbox containers. Every key is listed in the [configuration reference](/docs/operations/configuration).
@@ -22,10 +22,10 @@ The repository ships no manifest. This one is derived from the Slack calls the c
 
 ```yaml
 display_information:
-  name: LearnnTag
+  name: FooTag
 features:
   bot_user:
-    display_name: LearnnTag
+    display_name: FooTag
     always_online: true
 oauth_config:
   scopes:
@@ -52,7 +52,7 @@ Then:
 1. **Install to workspace** and copy the **Bot User OAuth Token** (`xoxb-…`) into `SLACK_BOT_TOKEN`.
 2. **Basic Information**: copy the **Signing Secret** into `SLACK_SIGNING_SECRET`; under **App-Level Tokens** create one with scope `connections:write` (`xapp-…`) for `SLACK_APP_TOKEN`.
 3. Copy the bot's member ID (`U…`) into `SLACK_BOT_USER_ID` and its display name into `SLACK_BOT_NAME`.
-4. In the target channel run `/invite @LearnnTag`. Copy the channel ID (`C…`, or `G…` for a private channel).
+4. In the target channel run `/invite @FooTag`. Copy the channel ID (`C…`, or `G…` for a private channel).
 
 ## 3. GitHub access
 
@@ -76,7 +76,7 @@ Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` (a fixed model ID). Both are requi
 
 ## 6. Write the `.env`
 
-Copy [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example) to `.env` at the repo root and fill it in. The file is git-ignored and must never be committed, bundled or mounted into a container.
+Copy [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example) to `.env` at the repo root and fill it in. The file is git-ignored and must never be committed, bundled or mounted into a container.
 
 ```sh
 cp .env.example .env
@@ -89,13 +89,13 @@ SLACK_BOT_TOKEN=xoxb-<token>
 SLACK_APP_TOKEN=xapp-<token>
 SLACK_SIGNING_SECRET=replace-me
 SLACK_BOT_USER_ID=<bot member id>
-SLACK_BOT_NAME=LearnnTag
+SLACK_BOT_NAME=FooTag
 ANTHROPIC_API_KEY=sk-ant-<key>
 ANTHROPIC_MODEL=replace-with-a-model-id
-DB_PATH=./data/learnn-tag.db
+DB_PATH=./data/foo-tag.db
 GITHUB_TOKEN=replace-me
 SANDBOX_PROVIDER=docker-pi   # or managed-agents
-LEARNN_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
+FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
 Then add the provider block: `PI_IMAGE` and `PI_CREDENTIAL_PROXY_SOCKET` for Docker, `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID` for Managed Agents.
@@ -121,7 +121,7 @@ Each line reads `PASS name: detail` or `FAIL name: detail`; the exit code is 0 o
 pnpm --filter @learnn/service start
 ```
 
-Expect the log line `learnn-tag service started`. The service opens the SQLite file, migrates it and connects to Slack over Socket Mode (no public URL needed). It runs detached; the log is `var/service.log`. Check or stop it with `pnpm --filter @learnn/service status` / `stop`. `pnpm deploy` restarts it with these scripts; to use `launchd` or `systemd` instead, set `LEARNN_STOP_CMD` and `LEARNN_START_CMD`, see [Deploy and recovery](/docs/operations/deploy).
+Expect the log line `foo-tag service started`. The service opens the SQLite file, migrates it and connects to Slack over Socket Mode (no public URL needed). It runs detached; the log is `var/service.log`. Check or stop it with `pnpm --filter @learnn/service status` / `stop`. `pnpm deploy` restarts it with these scripts; to use `launchd` or `systemd` instead, set `LEARNN_STOP_CMD` and `LEARNN_START_CMD`, see [Deploy and recovery](/docs/operations/deploy).
 
 Once it runs:
 
@@ -134,8 +134,8 @@ agent status    # queue, runs, budget, backup age, connectors
 
 In the bound channel, as an admin:
 
-1. `@LearnnTag skills`: lists the repository's skills. A reaction appears within seconds, then a thread reply.
-2. `@LearnnTag run <skill>: <request>`: opens a job, starts the sandbox and posts progress in the thread.
+1. `@FooTag skills`: lists the repository's skills. A reaction appears within seconds, then a thread reply.
+2. `@FooTag run <skill>: <request>`: opens a job, starts the sandbox and posts progress in the thread.
 3. Ask someone outside the allowlist to mention the bot: it must be refused with no job created.
 
 Next: [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).

@@ -151,7 +151,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
     await handleMention(deps, mention('E1', 'what does this repo do?'))
     await deps.inputs.register({
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       eventId: 'EvUnhandled',
       threadTs: T,
       text: 'registered, never handled',
@@ -164,7 +164,7 @@ describe('pending (unprocessed) input count (r1-4)', () => {
     const { deps, publisher } = await setup('answerable')
     await deps.inputs.register({
       teamId: 'T1',
-      channelId: 'C_LEARNN_TAG',
+      channelId: 'C_FOO_TAG',
       eventId: 'EvUnhandled',
       threadTs: T,
       text: 'registered, never handled',

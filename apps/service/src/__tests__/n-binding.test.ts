@@ -44,7 +44,7 @@ const env = {
   SLACK_BOT_NAME: 'Learnn',
   ANTHROPIC_API_KEY: 'x',
   ANTHROPIC_MODEL: 'm',
-  LEARNN_TAG_CHANNELS: JSON.stringify(bindings),
+  FOO_TAG_CHANNELS: JSON.stringify(bindings),
   DB_PATH: ':memory:',
 }
 

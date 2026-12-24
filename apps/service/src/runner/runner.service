@@ -1,14 +1,14 @@
 [Unit]
-Description=learnn-tag docker-pi runner
+Description=foo-tag docker-pi runner
 After=docker.service network-online.target
 Requires=docker.service
 # A crash powers the instance off (stopped, not terminated): the redelivery is deduplicated by its claim, not replayed.
 OnFailure=runner-poweroff.service
 
 [Service]
-WorkingDirectory=/opt/learnn-tag/app
-EnvironmentFile=/etc/learnn-tag/runner.env
-ExecStart=/usr/bin/node /opt/learnn-tag/app/apps/service/dist/runner/main.js
+WorkingDirectory=/opt/foo-tag/app
+EnvironmentFile=/etc/foo-tag/runner.env
+ExecStart=/usr/bin/node /opt/foo-tag/app/apps/service/dist/runner/main.js
 Restart=no
 
 [Install]

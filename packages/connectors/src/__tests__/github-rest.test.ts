@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { RestGitHubReadApi } from '../github-rest.js'
 import type { RepoRef } from '../github.js'
 
-const repo: RepoRef = { owner: 'learnn-com', name: 'learnn-tag', branch: 'main' }
+const repo: RepoRef = { owner: 'foomakers', name: 'foo-tag', branch: 'main' }
 
 function jsonResponse(body: unknown, init?: { ok?: boolean; status?: number }): Response {
   return {
@@ -33,7 +33,7 @@ describe('RestGitHubReadApi (contract over a stubbed fetch)', () => {
     const result = await api.getRemoteHead(repo)
     expect(result).toEqual({ ok: true, value: 'abc123' })
     expect(calls[0].method).toBe('GET')
-    expect(calls[0].url).toContain('/repos/learnn-com/learnn-tag/commits/main')
+    expect(calls[0].url).toContain('/repos/foomakers/foo-tag/commits/main')
   })
 
   it('reads and base64-decodes file contents at a ref', async () => {

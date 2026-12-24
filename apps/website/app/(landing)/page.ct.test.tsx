@@ -15,7 +15,7 @@ test('renders the six sections in order', async ({ mount, page }) => {
 test('hero: logo, claim, CTAs to the docs and GitHub', async ({ mount, page }) => {
   await mount(<App />)
   const hero = page.locator('[data-section="hero"]')
-  await expect(hero.getByRole('img', { name: 'LearnnTag' })).toBeVisible()
+  await expect(hero.getByRole('img', { name: 'FooTag' })).toBeVisible()
   await expect(hero.getByRole('heading', { level: 1 })).toHaveText(
     'Refine work with your team, in a Slack thread.',
   )

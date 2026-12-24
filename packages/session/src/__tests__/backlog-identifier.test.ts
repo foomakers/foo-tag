@@ -3,7 +3,7 @@ import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import type { BacklogIssue, RepoRef } from '@learnn/connectors'
 import { answerBacklog, isBacklogQuestion, parseBacklogQuery } from '../backlog.js'
 
-const repo: RepoRef = { owner: 'learnn', name: 'learnn-tag' }
+const repo: RepoRef = { owner: 'learnn', name: 'foo-tag' }
 const linear: BacklogIssue[] = [
   {
     number: 123,
@@ -59,7 +59,7 @@ describe('identifier-aware backlog', () => {
 
   it('reports an unknown identifier plainly', async () => {
     expect(await answerBacklog(deps([]), parseBacklogQuery('what is ENG-9?', 'ENG'))).toBe(
-      'No issue ENG-9 found in learnn/learnn-tag.',
+      'No issue ENG-9 found in learnn/foo-tag.',
     )
   })
 

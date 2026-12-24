@@ -3,7 +3,7 @@ title: Configuration reference
 description: Every environment key the service, the agent CLI and the deploy tooling read, by group.
 ---
 
-All configuration is environment variables, read at start (restart after a change). They live in a host-local, git-ignored `.env`; load it with `node --env-file=.env …`. Start from [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Step by step: [Setup from scratch](/docs/getting-started/setup).
+All configuration is environment variables, read at start (restart after a change). They live in a host-local, git-ignored `.env`; load it with `node --env-file=.env …`. Start from [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Step by step: [Setup from scratch](/docs/getting-started/setup).
 
 **Required** means the service or `agent` refuses to run without it. **Provider** says which sandbox it concerns (all = both).
 
@@ -15,16 +15,16 @@ All configuration is environment variables, read at start (restart after a chang
 | `SANDBOX_PROVIDER` | for skill runs | none | `managed-agents` or `docker-pi`. Unset: coordinator-only, read-only replies, no skill runs. Invalid: fails closed. `pnpm deploy` assumes `managed-agents` when unset. |
 | `SANDBOX_CHANNEL_PROVIDERS` | no | none | JSON object `{"<channel id>":"docker-pi"}` overriding the provider per channel. Malformed JSON fails validation. |
 | `COMMAND_ALLOWLIST` | no | empty | Comma-separated Slack member IDs allowed to use `run`, `stop`, `resume`. Empty denies everyone. |
-| `LEARNN_TAG_TRACKER` | no | GitHub | `github` or `linear`. Must agree with the declaration in the service working directory, otherwise start fails. |
+| `FOO_TAG_TRACKER` | no | GitHub | `github` or `linear`. Must agree with the declaration in the service working directory, otherwise start fails. |
 | `LOG_LEVEL` | no | `info` | Log level. |
 
 ## Channels and access
 
 | Key | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `LEARNN_TAG_CHANNELS` | no | none | JSON array of bindings `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` is `owner/name`; `tracker` is `github` or `linear`; IDs are Slack member IDs (`U…`/`W…`). Duplicate `channelId` is rejected. No binding: the bot acts nowhere. |
-| `LEARNN_TAG_CHANNEL_ID`, `LEARNN_TAG_REPO` | no | none | Legacy single binding, used only when `LEARNN_TAG_CHANNELS` is unset. |
-| `LEARNN_TAG_ADMINS`, `LEARNN_TAG_ALLOWLIST` | no | none | Legacy seeds for that binding, comma-separated member IDs. |
+| `FOO_TAG_CHANNELS` | no | none | JSON array of bindings `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` is `owner/name`; `tracker` is `github` or `linear`; IDs are Slack member IDs (`U…`/`W…`). Duplicate `channelId` is rejected. No binding: the bot acts nowhere. |
+| `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | no | none | Legacy single binding, used only when `FOO_TAG_CHANNELS` is unset. |
+| `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | no | none | Legacy seeds for that binding, comma-separated member IDs. |
 
 The first non-empty seed initializes a channel once; afterwards the database wins.
 
@@ -70,7 +70,7 @@ Tariffs and limits are not env keys: set them with `agent budget`, see [Model bu
 
 ## Telegram
 
-Telegram runs next to Slack or instead of it; a Telegram-only configuration needs no Slack keys. Bind the group in `LEARNN_TAG_CHANNELS` with its negative chat id (for example `-1001234567890`) and numeric Telegram user ids as seeds. Keep BotFather privacy mode on. Not verified against a live bot.
+Telegram runs next to Slack or instead of it; a Telegram-only configuration needs no Slack keys. Bind the group in `FOO_TAG_CHANNELS` with its negative chat id (for example `-1001234567890`) and numeric Telegram user ids as seeds. Keep BotFather privacy mode on. Not verified against a live bot.
 
 | Key | Required | Meaning |
 | --- | --- | --- |

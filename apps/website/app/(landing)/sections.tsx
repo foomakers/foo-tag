@@ -127,7 +127,7 @@ function Thread() {
         {HOW.thread.map(m => (
           <li
             key={m.text}
-            className={m.who === 'LearnnTag' ? 'border-l-4 border-tag-primary pl-3' : 'pl-4'}>
+            className={m.who === 'FooTag' ? 'border-l-4 border-tag-primary pl-3' : 'pl-4'}>
             <p className='text-sm font-semibold'>{m.who}</p>
             <p className='text-sm text-tag-muted'>{m.text}</p>
           </li>

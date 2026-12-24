@@ -1,6 +1,6 @@
 # Runbook: release, deploy and rollback (local macOS host)
 
-POC delivery for LearnnTag: manual from `main` to the local macOS host (host mode: Slack over Socket Mode or Telegram polling, SQLite by default; Telegram setup: [setup-telegram.md](setup-telegram.md)). The serverless stack on AWS Lambda is in § 7. See
+POC delivery for FooTag: manual from `main` to the local macOS host (host mode: Slack over Socket Mode or Telegram polling, SQLite by default; Telegram setup: [setup-telegram.md](setup-telegram.md)). The serverless stack on AWS Lambda is in § 7. See
 [ADR-002](../.pair/adoption/tech/adr/adr-002-infrastructure-strategy.md),
 [infrastructure.md](../.pair/adoption/tech/infrastructure.md) and
 [tech-stack.md § Release](../.pair/adoption/tech/tech-stack.md). Tooling lives in `tools/delivery`
@@ -86,7 +86,7 @@ pnpm deploy
    leaving the previous version running.
 2. **Build** — host build of the checkout (`turbo run build`); no container image.
 3. **Restart** — stops the running service (tolerated if not running) and starts the new build, so
-   the dogfooding bot on `learnn-com/learnn-tag` answers from the deployed version.
+   the dogfooding bot on `foomakers/foo-tag` answers from the deployed version.
 
 Verify: confirm the bot answers from the new build.
 ## 4. Rollback (restore the previous version)
@@ -152,7 +152,7 @@ SQLite is the default. To run on DynamoDB set `STORAGE=dynamodb` and `DYNAMODB_T
 
 ## 6. EC2 host via CDK (`apps/infra`)
 
-One stack per provider: `LearnnTag-docker-pi`, `LearnnTag-managed-agents`. No inbound ports, no NAT.
+One stack per provider: `FooTag-docker-pi`, `FooTag-managed-agents`. No inbound ports, no NAT.
 
 ```bash
 pnpm --filter @learnn/infra synth -c instanceType=t4g.large -c volumeGib=50 -c ref=v1.2.3
@@ -160,33 +160,33 @@ pnpm --filter @learnn/infra synth -c instanceType=t4g.large -c volumeGib=50 -c r
 
 Context keys: `instanceType`, `volumeGib` (positive integer), `repoUrl`, `ref`.
 
-1. Before deploy, create the SecureStrings `/learnn-tag/<provider>/env` (full `.env` content, § 1.5;
-   `SANDBOX_PROVIDER` is appended by the host) and `/learnn-tag/<provider>/clone-token` (read-only
+1. Before deploy, create the SecureStrings `/foo-tag/<provider>/env` (full `.env` content, § 1.5;
+   `SANDBOX_PROVIDER` is appended by the host) and `/foo-tag/<provider>/clone-token` (read-only
    GitHub token for `repoUrl`, private repo). Secrets never enter the template or user data.
-2. `pnpm --filter @learnn/infra exec cdk deploy LearnnTag-<provider>`. The host clones the repo,
-   builds the service and runs it as `learnn-tag.service` (check with SSM Session Manager).
+2. `pnpm --filter @learnn/infra exec cdk deploy FooTag-<provider>`. The host clones the repo,
+   builds the service and runs it as `foo-tag.service` (check with SSM Session Manager).
 3. Emulator (no AWS credentials): start a local AWS emulator on `AWS_ENDPOINT_URL`
    (default `http://localhost:4566`), then `pnpm --filter @learnn/infra deploy:local` (the `emulator.test.ts` integration test runs when `AWS_ENDPOINT_URL` is set).
    Docker and systemd do not run inside emulated EC2: bootstrap (AC3/AC4) needs a real host.
 
-## 7. Serverless stack (`LearnnTag-serverless`)
+## 7. Serverless stack (`FooTag-serverless`)
 
 Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambda-sqs-fifo-transport.md)). Only the emulator path was exercised; real-AWS steps below are **unverified**.
 
-1. Create SSM SecureString `/learnn-tag/serverless/env` (unverified on AWS): a JSON object of strings with `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` (placeholder, unused on Lambda), `SLACK_SIGNING_SECRET`, `SLACK_BOT_USER_ID`, `SLACK_BOT_NAME`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GITHUB_TOKEN`, `LEARNN_TAG_*` channel bindings.
-2. `pnpm --filter @learnn/infra exec cdk deploy LearnnTag-serverless` (emulator: `deploy:local`, verified).
+1. Create SSM SecureString `/foo-tag/serverless/env` (unverified on AWS): a JSON object of strings with `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` (placeholder, unused on Lambda), `SLACK_SIGNING_SECRET`, `SLACK_BOT_USER_ID`, `SLACK_BOT_NAME`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GITHUB_TOKEN`, `FOO_TAG_*` channel bindings.
+2. `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
 3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified).
-4. Rollback: `cdk destroy LearnnTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
+4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
-6. Skills on Lambda are read through the GitHub contents API: put a read-only token for the bound repositories in the `/learnn-tag/serverless/env` JSON as `GITHUB_TOKEN`. Never logged. A stuck run: check the checkpoint item for the conversation, then redeliver or delete it.
+6. Skills on Lambda are read through the GitHub contents API: put a read-only token for the bound repositories in the `/foo-tag/serverless/env` JSON as `GITHUB_TOKEN`. Never logged. A stuck run: check the checkpoint item for the conversation, then redeliver or delete it.
 7. Unverified: everything in 5–6 on real AWS and against a real Managed Agents session (only fakes and the emulator were exercised).
 
 ### 7.1 docker-pi runner ([ADR-012](../.pair/adoption/tech/adr/adr-012-ec2-runner-docker-pi.md))
 
 Only CDK synth and the emulator were exercised; every AWS step below is **unverified**.
 
-1. SSM SecureStrings (unverified): `/learnn-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY` and docker-pi/proxy settings) and `/learnn-tag/serverless/clone-token` (repository read token, used only at first boot).
+1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY` and docker-pi/proxy settings) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
 2. Optional CDK context: `idleStopMinutes` (default 5), `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
 3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
-5. Rollback: set the provider to managed-agents; `cdk destroy LearnnTag-serverless` removes runner resources (table retained).
+5. Rollback: set the provider to managed-agents; `cdk destroy FooTag-serverless` removes runner resources (table retained).

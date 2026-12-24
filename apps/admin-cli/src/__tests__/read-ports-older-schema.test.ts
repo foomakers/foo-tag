@@ -56,8 +56,8 @@ it('status on an older schema prints "not available" lines and exits 0', async (
     SLACK_BOT_NAME: 'bot',
     ANTHROPIC_API_KEY: 'secret',
     ANTHROPIC_MODEL: 'model',
-    LEARNN_TAG_CHANNEL_ID: 'C',
-    LEARNN_TAG_REPO: 'org/repo',
+    FOO_TAG_CHANNEL_ID: 'C',
+    FOO_TAG_REPO: 'org/repo',
   }
   const result = await run(['status'], {
     env,

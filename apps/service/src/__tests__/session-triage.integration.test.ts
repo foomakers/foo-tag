@@ -44,7 +44,7 @@ describe('triage integration — mention → triage → reply', () => {
     const { deliver, publisher } = wire(anthropic)
     await deliver(makeMentionEvent({ ts: '10.1', text: 'hey <@U_BOT> latest release?' }))
     expect(publisher.replies).toEqual([
-      { channelId: 'C_LEARNN_TAG', threadTs: '10.1', text: 'The latest release is v1.2.' },
+      { channelId: 'C_FOO_TAG', threadTs: '10.1', text: 'The latest release is v1.2.' },
     ])
   })
 

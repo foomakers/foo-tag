@@ -14,29 +14,29 @@ const hostCommands = (config: TagConfig, region: string): string[] => [
 ]
 
 const serviceCommands = ({ provider, repoUrl, ref }: TagConfig, region: string): string[] => {
-  const envParam = `/learnn-tag/${provider}/env`
-  const tokenParam = `/learnn-tag/${provider}/clone-token`
+  const envParam = `/foo-tag/${provider}/env`
+  const tokenParam = `/foo-tag/${provider}/clone-token`
   return [
     'npm install -g pnpm@12.15.0',
-    'install -d -o ec2-user -g ec2-user /opt/learnn-tag',
+    'install -d -o ec2-user -g ec2-user /opt/foo-tag',
     // Clone token (private repo) read from SSM, passed via git env config: never in argv, URL or remote config.
     `TOKEN=$(aws ssm get-parameter --name ${tokenParam} --with-decryption --region ${region} --query Parameter.Value --output text)`,
-    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" git clone ${repoUrl} /opt/learnn-tag/app`,
+    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" git clone ${repoUrl} /opt/foo-tag/app`,
     'unset TOKEN',
-    'chown -R ec2-user:ec2-user /opt/learnn-tag/app',
-    `sudo -u ec2-user git -C /opt/learnn-tag/app checkout ${ref}`,
+    'chown -R ec2-user:ec2-user /opt/foo-tag/app',
+    `sudo -u ec2-user git -C /opt/foo-tag/app checkout ${ref}`,
     // Secrets live in operator-created SecureStrings, fetched at boot (never in the template).
-    `(umask 077; aws ssm get-parameter --name ${envParam} --with-decryption --region ${region} --query Parameter.Value --output text > /opt/learnn-tag/app/.env; echo SANDBOX_PROVIDER=${provider} >> /opt/learnn-tag/app/.env)`,
-    'chown ec2-user:ec2-user /opt/learnn-tag/app/.env',
-    'cd /opt/learnn-tag/app && sudo -u ec2-user bash -c "pnpm install --frozen-lockfile && pnpm turbo run build --filter=@learnn/service..."',
-    `cat > /etc/systemd/system/learnn-tag.service <<'UNIT'
+    `(umask 077; aws ssm get-parameter --name ${envParam} --with-decryption --region ${region} --query Parameter.Value --output text > /opt/foo-tag/app/.env; echo SANDBOX_PROVIDER=${provider} >> /opt/foo-tag/app/.env)`,
+    'chown ec2-user:ec2-user /opt/foo-tag/app/.env',
+    'cd /opt/foo-tag/app && sudo -u ec2-user bash -c "pnpm install --frozen-lockfile && pnpm turbo run build --filter=@learnn/service..."',
+    `cat > /etc/systemd/system/foo-tag.service <<'UNIT'
 [Unit]
-Description=LearnnTag (${provider})
+Description=FooTag (${provider})
 After=network-online.target${provider === 'docker-pi' ? ' docker.service' : ''}
 
 [Service]
 User=ec2-user
-WorkingDirectory=/opt/learnn-tag/app
+WorkingDirectory=/opt/foo-tag/app
 ExecStart=/usr/bin/node --env-file=.env apps/service/dist/main.js
 Restart=always
 RestartSec=5
@@ -45,7 +45,7 @@ RestartSec=5
 WantedBy=multi-user.target
 UNIT`,
     'systemctl daemon-reload',
-    'systemctl enable --now learnn-tag.service',
+    'systemctl enable --now foo-tag.service',
   ]
 }
 
@@ -91,7 +91,7 @@ export class TagStack extends Stack {
           this.formatArn({
             service: 'ssm',
             resource: 'parameter',
-            resourceName: `learnn-tag/${provider}/${name}`,
+            resourceName: `foo-tag/${provider}/${name}`,
           }),
         ),
       }),

@@ -10,18 +10,18 @@ and set the Linear team key. Binding is pure config (PRD rule 10); nothing hard-
 
 Per-channel binding, isolated from other channels (#40). Set in the service `.env`
 (git-ignored; see [runbook-deploy.md](runbook-deploy.md) § Host preparation). **Append** to the
-existing `LEARNN_TAG_CHANNELS` JSON array, keeping current bindings; do not use the legacy
-`LEARNN_TAG_CHANNEL_ID`/`LEARNN_TAG_REPO` (at most one binding; ignored when `LEARNN_TAG_CHANNELS` is set):
+existing `FOO_TAG_CHANNELS` JSON array, keeping current bindings; do not use the legacy
+`FOO_TAG_CHANNEL_ID`/`FOO_TAG_REPO` (at most one binding; ignored when `FOO_TAG_CHANNELS` is set):
 
 ```dotenv
-LEARNN_TAG_CHANNELS=[...existing, {"channelId":"<id of #learnn-channel>","repo":"learnn-com/learnn","tracker":"linear","admins":["<admin Slack member IDs>"],"allowlist":["<user Slack member IDs>"]}]
+FOO_TAG_CHANNELS=[...existing, {"channelId":"<id of #learnn-channel>","repo":"learnn-com/learnn","tracker":"linear","admins":["<admin Slack member IDs>"],"allowlist":["<user Slack member IDs>"]}]
 LINEAR_API_TOKEN=<Linear API token>
 LINEAR_TEAM_KEY=<Linear team key>
 GITHUB_TOKEN=<token with read access to learnn-com/learnn>
 COMMAND_ALLOWLIST=<IDs allowed run/stop/resume>
 ```
 
-- `allowlist` optional. Binding `tracker` / `LEARNN_TAG_TRACKER` only scope connector reads and config validation
+- `allowlist` optional. Binding `tracker` / `FOO_TAG_TRACKER` only scope connector reads and config validation
   (`LINEAR_API_TOKEN`, `LINEAR_TEAM_KEY` required once any binding uses Linear; config fails otherwise).
   `LINEAR_TEAM_KEY` filters backlog reads only.
 - **Refinement write (AC4) is routed by the target repo's adoption, not by binding/env.** `trackerRouting`
@@ -83,7 +83,7 @@ surface named; fix and re-run (idempotent).
 
 Same procedure as above, nothing repo-specific in code. Differences:
 
-- Binding (append to `LEARNN_TAG_CHANNELS`, keep existing ones):
+- Binding (append to `FOO_TAG_CHANNELS`, keep existing ones):
 
   ```json
   {"channelId":"<id of #website-channel>","repo":"learnn-com/website","tracker":"linear","admins":["<admin Slack member IDs>"],"allowlist":["<pilot user Slack member IDs>"]}

@@ -49,7 +49,7 @@ describe('website brand asset set', () => {
       name: string
       icons: { src: string; sizes: string; type: string }[]
     }
-    expect(m.name).toBe('LearnnTag')
+    expect(m.name).toBe('FooTag')
     expect(m.icons.map(i => [i.src, i.sizes, i.type])).toEqual([
       ['/icon-192.png', '192x192', 'image/png'],
       ['/icon-512.png', '512x512', 'image/png'],

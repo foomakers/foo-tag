@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo host.'
-sourceRevision: 971ff3c548fd
+sourceRevision: cea77c37ec51
 ---
 
 Con `SANDBOX_PROVIDER=docker-pi` ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
@@ -62,7 +62,7 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
      pnpm --filter @learnn/execution test real-pi.contract.test.ts
    ```
 
-4. In Slack: `@LearnnTag run <skill>: <richiesta>` avvia un container (lo vedi con `docker ps`) e pubblica l'avanzamento nel thread. `agent status` mostra l'esecuzione attiva.
+4. In Slack: `@FooTag run <skill>: <richiesta>` avvia un container (lo vedi con `docker ps`) e pubblica l'avanzamento nel thread. `agent status` mostra l'esecuzione attiva.
 
 ## Problemi comuni
 

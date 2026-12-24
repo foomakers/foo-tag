@@ -5,6 +5,6 @@ import { TagStack } from './stack.js'
 
 const app = new App()
 for (const provider of PROVIDERS) {
-  new TagStack(app, `LearnnTag-${provider}`, { config: readConfig(app.node, provider) })
+  new TagStack(app, `FooTag-${provider}`, { config: readConfig(app.node, provider) })
 }
-new ServerlessStack(app, 'LearnnTag-serverless')
+new ServerlessStack(app, 'FooTag-serverless')

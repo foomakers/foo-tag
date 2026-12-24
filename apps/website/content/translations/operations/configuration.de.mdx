@@ -1,10 +1,10 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: a139122e6f91
+sourceRevision: 231d1149b39e
 ---
 
-Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/learnn-com/learnn-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
+Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
 
 **Pflicht** bedeutet, dass der Dienst oder `agent` ohne den Schlüssel nicht läuft. **Provider** nennt die betroffene Sandbox (all = beide).
 
@@ -16,16 +16,16 @@ Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen
 | `SANDBOX_PROVIDER` | für Skill-Läufe | keiner | `managed-agents` oder `docker-pi`. Nicht gesetzt: nur Koordinator, schreibgeschützte Antworten, keine Skill-Läufe. Ungültig: fail-closed. `pnpm deploy` nimmt `managed-agents` an, wenn er nicht gesetzt ist. |
 | `SANDBOX_CHANNEL_PROVIDERS` | nein | keiner | JSON-Objekt `{"<channel id>":"docker-pi"}`, das den Provider pro Kanal überschreibt. Fehlerhaftes JSON scheitert an der Validierung. |
 | `COMMAND_ALLOWLIST` | nein | leer | Kommagetrennte Slack-Member-IDs, die `run`, `stop`, `resume` nutzen dürfen. Leer verweigert allen den Zugriff. |
-| `LEARNN_TAG_TRACKER` | nein | GitHub | `github` oder `linear`. Muss mit der Festlegung im Arbeitsverzeichnis des Dienstes übereinstimmen, sonst scheitert der Start. |
+| `FOO_TAG_TRACKER` | nein | GitHub | `github` oder `linear`. Muss mit der Festlegung im Arbeitsverzeichnis des Dienstes übereinstimmen, sonst scheitert der Start. |
 | `LOG_LEVEL` | nein | `info` | Log-Level. |
 
 ## Kanäle und Zugriff
 
 | Schlüssel | Pflicht | Standard | Bedeutung |
 | --- | --- | --- | --- |
-| `LEARNN_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Keine Anbindung: Der Bot handelt nirgends. |
-| `LEARNN_TAG_CHANNEL_ID`, `LEARNN_TAG_REPO` | nein | keiner | Veraltete einzelne Anbindung, nur genutzt, wenn `LEARNN_TAG_CHANNELS` nicht gesetzt ist. |
-| `LEARNN_TAG_ADMINS`, `LEARNN_TAG_ALLOWLIST` | nein | keiner | Veraltete Seeds für diese Anbindung, kommagetrennte Member-IDs. |
+| `FOO_TAG_CHANNELS` | nein | keiner | JSON-Array von Anbindungen `{channelId, repo, tracker?, admins?, allowlist?}`. `repo` ist `owner/name`; `tracker` ist `github` oder `linear`; IDs sind Slack-Member-IDs (`U…`/`W…`). Doppelte `channelId` wird abgelehnt. Keine Anbindung: Der Bot handelt nirgends. |
+| `FOO_TAG_CHANNEL_ID`, `FOO_TAG_REPO` | nein | keiner | Veraltete einzelne Anbindung, nur genutzt, wenn `FOO_TAG_CHANNELS` nicht gesetzt ist. |
+| `FOO_TAG_ADMINS`, `FOO_TAG_ALLOWLIST` | nein | keiner | Veraltete Seeds für diese Anbindung, kommagetrennte Member-IDs. |
 
 Der erste nicht leere Seed initialisiert einen Kanal einmalig; danach gilt die Datenbank.
 
@@ -71,7 +71,7 @@ Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe
 
 ## Telegram
 
-Telegram läuft neben Slack oder anstelle davon; eine reine Telegram-Konfiguration braucht keine Slack-Schlüssel. Binde die Gruppe in `LEARNN_TAG_CHANNELS` mit ihrer negativen Chat-ID (zum Beispiel `-1001234567890`) und numerischen Telegram-Nutzer-IDs als Seeds. Lass den Privacy-Modus von BotFather aktiv. Mit einem echten Bot nicht verifiziert.
+Telegram läuft neben Slack oder anstelle davon; eine reine Telegram-Konfiguration braucht keine Slack-Schlüssel. Binde die Gruppe in `FOO_TAG_CHANNELS` mit ihrer negativen Chat-ID (zum Beispiel `-1001234567890`) und numerischen Telegram-Nutzer-IDs als Seeds. Lass den Privacy-Modus von BotFather aktiv. Mit einem echten Bot nicht verifiziert.
 
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |

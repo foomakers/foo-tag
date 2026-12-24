@@ -22,7 +22,7 @@ Pin the verified GitHub release tarball and update the knowledge base from the s
 
 The maintainer requested `codex-insane` for the restarted runs. It sets GPT-6.3 Astra and Codex effort `max` for every agent step.
 
-The prerelease resolves existing story worktrees under `../pair-worktrees/learnn-tag/`. Move registered worktrees using Git so their commits and local edits remain available. In this release, nested delivery loops fail at runtime after expansion. Define the same ordered steps directly in `full.yaml`; start prepared stories through `delivery.yaml`.
+The prerelease resolves existing story worktrees under `../pair-worktrees/foo-tag/`. Move registered worktrees using Git so their commits and local edits remain available. In this release, nested delivery loops fail at runtime after expansion. Define the same ordered steps directly in `full.yaml`; start prepared stories through `delivery.yaml`.
 
 After migration, run focused delivery batches rather than repeatedly scanning the full board. Expose the migrated skills to Codex through a run-local skills directory so older story branches can resolve them. Close superseded PR #75 so Pair resolves #93 as the active PR for #19. Link #47 to the already delivered #39 scaffolding.
 

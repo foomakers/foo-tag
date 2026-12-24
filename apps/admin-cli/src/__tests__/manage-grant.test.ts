@@ -75,7 +75,7 @@ describe('agent channel grants', () => {
   it('refuses a member claiming the admin identity without changing ordinary access', async () => {
     const { store, deps } = await setup(slack({ ...user, user_id: 'U2', user: 'U1' }))
     deps.env['SLACK_USER_ID'] = 'U1'
-    deps.env['LEARNN_TAG_ADMINS'] = 'U2'
+    deps.env['FOO_TAG_ADMINS'] = 'U2'
     const before = await store.list('C1')
     const result = await run(['admin', 'remove', 'C1', 'U1'], deps)
     expect(result.code).toBe(1)

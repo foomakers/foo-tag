@@ -55,8 +55,8 @@ function okBacklog(issues: BacklogIssue[]): GitHubBacklogApi {
 function makeDeps(backlog: GitHubBacklogApi, logger: unknown) {
   return {
     backlog,
-    repo: { owner: 'learnn-com', name: 'learnn-tag' } as RepoRef,
-    botName: 'learnn-tag',
+    repo: { owner: 'foomakers', name: 'foo-tag' } as RepoRef,
+    botName: 'foo-tag',
     logger,
   }
 }

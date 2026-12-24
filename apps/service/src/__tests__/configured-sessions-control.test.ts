@@ -15,9 +15,7 @@ import {
 it('C4 stops before session creation when GitHub cannot resolve HEAD', async () => {
   const run = await open({ reject: 'head' })
   expect(run.outcome.ok).toBe(false)
-  expect(run.routes()).toEqual([
-    'GET https://api.github.com/repos/learnn-com/learnn-tag/commits/HEAD',
-  ])
+  expect(run.routes()).toEqual(['GET https://api.github.com/repos/foomakers/foo-tag/commits/HEAD'])
   run.unpublished(/couldn't start.*revision unavailable/i)
 })
 

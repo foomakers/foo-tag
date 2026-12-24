@@ -64,7 +64,7 @@ export function createBootstrap(deps: BootstrapDeps): () => Promise<Bootstrapped
     const raw = await deps.secrets.read(name)
     if (raw === undefined) throw new Error(`SSM parameter "${name}" not found`)
     // DB_PATH only names the scratch dir: storage is DynamoDB.
-    const env = { DB_PATH: '/tmp/learnn-tag.db', ...deps.env, ...parseSecrets(raw, name) }
+    const env = { DB_PATH: '/tmp/foo-tag.db', ...deps.env, ...parseSecrets(raw, name) }
     const config = loadConfig(env)
     const ports = await (deps.openPorts ?? openDynamoPorts)(env)
     if (deps.seed !== false) await seedFromConfig(ports.config, config)

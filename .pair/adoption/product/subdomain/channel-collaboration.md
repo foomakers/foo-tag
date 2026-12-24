@@ -16,7 +16,7 @@ Make a Slack channel and its threads the place where several people work togethe
 - Command parsing (`run`, `skills`, `status`, `stop`, `resume`, `redo`, `close`, `reopen`)
 
 **Strategic Importance:**
-Competitive advantage: collaboration in the thread is what distinguishes LearnnTag from a personal local agent.
+Competitive advantage: collaboration in the thread is what distinguishes FooTag from a personal local agent.
 
 **Complexity Assessment:**
 High — multi-user input ordering and deduplication, message edits after consumption, button authorization and expiry.

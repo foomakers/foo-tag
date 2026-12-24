@@ -2,7 +2,7 @@
   "name": "@learnn/website",
   "version": "0.1.0",
   "private": true,
-  "description": "LearnnTag landing page and documentation website (Next.js + Fumadocs, static export)",
+  "description": "FooTag landing page and documentation website (Next.js + Fumadocs, static export)",
   "type": "module",
   "scripts": {
     "dev": "next dev",

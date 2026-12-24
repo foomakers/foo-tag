@@ -45,7 +45,7 @@ describe('handleMention pipeline', () => {
     const { deps, publisher } = makeDeps(anthropic)
     await handleMention(deps, makeChannelMessage({ ts: '111.1', text: 'hey hi' }))
     expect(publisher.replies).toEqual([
-      { channelId: 'C_LEARNN_TAG', threadTs: '111.1', text: 'hi there' },
+      { channelId: 'C_FOO_TAG', threadTs: '111.1', text: 'hi there' },
     ])
   })
 
@@ -119,7 +119,7 @@ describe('handleMention pipeline', () => {
     await handleMention(deps, makeChannelMessage({ ts: '112.1', text: 'hey open P0 issues' }))
     expect(publisher.replies[0]?.text).toContain('#12 — Backlog answer (open)')
     expect(anthropic.prompts).toEqual([])
-    expect(backlog.listCalls[0].repo).toEqual({ owner: 'learnn-com', name: 'learnn-tag' })
+    expect(backlog.listCalls[0].repo).toEqual({ owner: 'foomakers', name: 'foo-tag' })
   })
 
   it('declines a write request but answers the read-only backlog portion (AC-4)', async () => {
@@ -155,7 +155,7 @@ describe('handleMention pipeline', () => {
     const { deps, publisher } = makeDeps(new FakeAnthropicClient({ fail: true }))
     await handleMention(deps, makeChannelMessage())
     expect(publisher.replies).toHaveLength(1)
-    expect(publisher.replies[0]?.text).toContain('learnn-tag')
+    expect(publisher.replies[0]?.text).toContain('foo-tag')
   })
 
   it('answers the read-only part and defers the rest for a mixed request (edge case)', async () => {

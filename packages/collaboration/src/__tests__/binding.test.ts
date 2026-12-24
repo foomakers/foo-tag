@@ -6,12 +6,12 @@ describe('channel binding', () => {
   const config = makeTestConfig()
 
   it('actions only the bound channel', () => {
-    expect(isBoundChannel(config, 'C_LEARNN_TAG')).toBe(true)
+    expect(isBoundChannel(config, 'C_FOO_TAG')).toBe(true)
     expect(isBoundChannel(config, 'C_OTHER')).toBe(false)
   })
 
   it('exposes the bound repository', () => {
-    expect(boundRepo(config, 'C_LEARNN_TAG')).toBe('learnn-com/learnn-tag')
+    expect(boundRepo(config, 'C_FOO_TAG')).toBe('foomakers/foo-tag')
   })
 
   it('fails closed for an unresolvable channel id (AC-1 invalid input)', () => {
@@ -39,7 +39,7 @@ describe('channel binding', () => {
   })
 
   it('zero bindings acts in no channel', () => {
-    expect(isBoundChannel(makeTestConfig({ channels: [] }), 'C_LEARNN_TAG')).toBe(false)
+    expect(isBoundChannel(makeTestConfig({ channels: [] }), 'C_FOO_TAG')).toBe(false)
   })
 
   it('resolves the tracker per binding, falling back to the global one', () => {

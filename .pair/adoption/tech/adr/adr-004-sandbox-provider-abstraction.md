@@ -51,7 +51,7 @@ Option 3. `managed-agents` is the first provider released; `docker-pi` follows. 
 ### Trade-offs and Limitations
 
 - With `managed-agents` the executor is Claude (no pi): no multi-model until `docker-pi` ships.
-- Conversation history, tool results and sandbox state are stored by Anthropic (not eligible for Zero Data Retention); acceptable for the POC on learnn-tag, to be re-checked before the pilot on learnn-com/learnn.
+- Conversation history, tool results and sandbox state are stored by Anthropic (not eligible for Zero Data Retention); acceptable for the POC on foo-tag, to be re-checked before the pilot on learnn-com/learnn.
 - Beta API: pinned beta header, contract tests on every SDK update.
 - ADR-003 now describes the `docker-pi` provider only.
 

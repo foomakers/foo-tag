@@ -94,8 +94,8 @@ const settle = async () => {
   for (let i = 0; i < 100; i++) await Promise.resolve()
 }
 const ALLOWLIST = ['U_ALICE'] as const
-const request = { channelId: 'C_LEARNN_TAG', repo: 'learnn-com/learnn-tag', prompt: 'do it' }
-const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_LEARNN_TAG', threadTs })
+const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
+const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_FOO_TAG', threadTs })
 
 function setup(execution: InMemoryRunCapabilityStore = new InMemoryRunCapabilityStore()): {
   provider: SpyProvider

@@ -83,7 +83,7 @@ describe('mention→reply flow contract', () => {
     await deliver(makeMentionEvent({ ts: '10.1' }))
     expect(await inputs.count()).toBe(1)
     expect(publisher.replies).toEqual([
-      { channelId: 'C_LEARNN_TAG', threadTs: '10.1', text: 'the answer' },
+      { channelId: 'C_FOO_TAG', threadTs: '10.1', text: 'the answer' },
     ])
   })
 

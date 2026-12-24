@@ -42,12 +42,12 @@ test('uses the brand typography', async ({ mount, page }) => {
 
 test('navbar shows the logo linking home and a GitHub link', async ({ mount }) => {
   const component = await mount(<DocsApp />)
-  const home = component.getByRole('link', { name: 'LearnnTag' }).first()
+  const home = component.getByRole('link', { name: 'FooTag' }).first()
   await expect(home).toHaveAttribute('href', '/')
-  await expect(home.getByRole('img', { name: 'LearnnTag' })).toBeVisible()
+  await expect(home.getByRole('img', { name: 'FooTag' })).toBeVisible()
   await expect(component.getByRole('link', { name: 'GitHub' }).first()).toHaveAttribute(
     'href',
-    'https://github.com/learnn-com/learnn-tag',
+    'https://github.com/foomakers/foo-tag',
   )
 })
 

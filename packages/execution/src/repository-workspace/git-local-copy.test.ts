@@ -141,9 +141,9 @@ describe('GitLocalCopy.refresh authenticates with the current URL (r0-1)', () =>
 describe('GitLocalCopy.readFile (AC-3, AC-5)', () => {
   it('reads a file read-only from the copy', async () => {
     const dir = await tmp()
-    await writeFile(join(dir, 'README.md'), '# learnn-tag', 'utf8')
+    await writeFile(join(dir, 'README.md'), '# foo-tag', 'utf8')
     const copy = await GitLocalCopy.open({ ...base, dir, git: fakeRunner({}).runner })
-    expect(await copy.readFile('README.md')).toBe('# learnn-tag')
+    expect(await copy.readFile('README.md')).toBe('# foo-tag')
   })
 
   it('maps a missing file to PathNotInRepositoryError carrying only the path (AC-5)', async () => {

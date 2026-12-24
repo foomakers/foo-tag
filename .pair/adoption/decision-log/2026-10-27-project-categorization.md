@@ -18,7 +18,7 @@ Bootstrap Phase 1 requires a project type before technical decisions. Key constr
 
 ## Decision
 
-LearnnTag is categorized as **Type A (Pet/PoC)**. Evidence: team of one, minimal budget and fixed short timebox, small internal user group, no compliance, fast iteration with weekly gates. The strict security requirements are carried by the PRD and by dedicated ADRs; they do not change the project type.
+FooTag is categorized as **Type A (Pet/PoC)**. Evidence: team of one, minimal budget and fixed short timebox, small internal user group, no compliance, fast iteration with weekly gates. The strict security requirements are carried by the PRD and by dedicated ADRs; they do not change the project type.
 
 ## Alternatives Considered
 
