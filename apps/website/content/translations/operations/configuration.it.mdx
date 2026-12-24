@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 476cd0bafb7f
+sourceRevision: e6195399214d
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -78,9 +78,35 @@ Il tracker effettivamente usato viene dalla dichiarazione del repository; vedi [
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | sì | Chiave del modello. Resta nel servizio; non entra mai in una sandbox. |
-| `ANTHROPIC_MODEL` | sì | ID del modello per il coordinatore e per pi in Docker. Usa un ID fisso se imposti budget. |
+| `ANTHROPIC_MODEL` | sì | ID del modello per pi in Docker, e unico modello della chat se `FOO_TAG_PROVIDERS` non è impostata. Usa un ID fisso se imposti budget. |
+| `OPENAI_API_KEY` | no | Attiva OpenAI per le risposte in chat. Stessa custodia della chiave Anthropic. |
+| `OPENROUTER_API_KEY` | no | Attiva OpenRouter per le risposte in chat. Stessa custodia. |
+| `FOO_TAG_PROVIDERS` | no | JSON con i modelli ammessi in chat e i valori predefiniti. Non contiene chiavi. |
 
-Tariffe e limiti non sono chiavi d'ambiente: si impostano con `agent budget`, vedi [Budget del modello](/docs/operations/budgets).
+Esempio di `FOO_TAG_PROVIDERS`. Gli ID dei modelli sono illustrativi, usa quelli elencati dai tuoi provider:
+
+```json
+{
+  "models": [
+    { "id": "claude-sonnet-5-6", "provider": "anthropic", "effort": true },
+    { "id": "gpt-example", "provider": "openai", "inputLimit": 200000, "effort": true },
+    { "id": "vendor/example", "provider": "openrouter", "inputLimit": 100000 }
+  ],
+  "defaultModel": "claude-sonnet-5-6",
+  "defaultEffort": "medium"
+}
+```
+
+- `provider` è `anthropic`, `openai` o `openrouter`. Il servizio non parte se il provider di un modello elencato non ha la chiave.
+- `inputLimit` è la finestra di input del modello in token, obbligatoria per OpenAI e OpenRouter. Con un limite di spesa, ogni richiesta la riserva per intero.
+- `effort: true` indica un modello che accetta un livello di effort: `low`, `medium` o `high`. Agli altri modelli non viene mai inviato.
+- `defaultModel` classifica anche i messaggi in arrivo, senza effort. `defaultEffort` è facoltativo.
+
+I membri cambiano modello ed effort per thread [con i comandi](/docs/getting-started/slack#modello-ed-effort). Le esecuzioni in sandbox ignorano queste impostazioni.
+
+Tariffe e limiti non sono chiavi d'ambiente: si impostano con `agent budget`, vedi [Budget del modello](/docs/operations/budgets). Ogni modello elencato ha bisogno della propria tariffa, altrimenti le sue risposte sono bloccate. OpenRouter può instradare un modello verso fornitori con prezzi diversi: imposta il più alto.
+
+![Terminale con tariffe di esempio per tre modelli, uno per provider, un limite giornaliero e la tariffa salvata di gpt-example.](/images/providers/tariffs.png)
 
 ## Telegram
 

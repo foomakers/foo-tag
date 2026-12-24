@@ -77,9 +77,35 @@ The tracker actually used comes from the repository's declaration; see [Onboard 
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | yes | Model key. Stays in the service; never enters a sandbox. |
-| `ANTHROPIC_MODEL` | yes | Model ID for the coordinator and for Docker pi. Use a fixed ID when budgets are set. |
+| `ANTHROPIC_MODEL` | yes | Model ID for Docker pi, and the only chat model when `FOO_TAG_PROVIDERS` is unset. Use a fixed ID when budgets are set. |
+| `OPENAI_API_KEY` | no | Turns OpenAI on for chat answers. Same custody as the Anthropic key. |
+| `OPENROUTER_API_KEY` | no | Turns OpenRouter on for chat answers. Same custody. |
+| `FOO_TAG_PROVIDERS` | no | JSON with the allowed chat models and the defaults. Holds no key. |
 
-Tariffs and limits are not env keys: set them with `agent budget`, see [Model budgets](/docs/operations/budgets).
+`FOO_TAG_PROVIDERS` example. Model IDs are illustrative, use the ones your providers list:
+
+```json
+{
+  "models": [
+    { "id": "claude-sonnet-5-6", "provider": "anthropic", "effort": true },
+    { "id": "gpt-example", "provider": "openai", "inputLimit": 200000, "effort": true },
+    { "id": "vendor/example", "provider": "openrouter", "inputLimit": 100000 }
+  ],
+  "defaultModel": "claude-sonnet-5-6",
+  "defaultEffort": "medium"
+}
+```
+
+- `provider` is `anthropic`, `openai` or `openrouter`. The service refuses to start if a listed model's provider has no key.
+- `inputLimit` is the model's input window in tokens, required for OpenAI and OpenRouter. A capped request reserves it in full.
+- `effort: true` marks a model that accepts an effort level: `low`, `medium` or `high`. Other models never receive one.
+- `defaultModel` also classifies incoming messages, without effort. `defaultEffort` is optional.
+
+Members change model and effort per thread [with commands](/docs/getting-started/slack#model-and-effort). Sandbox runs ignore these settings.
+
+Tariffs and limits are not env keys: set them with `agent budget`, see [Model budgets](/docs/operations/budgets). Every listed model needs its own tariff, or its answers are blocked. OpenRouter can route a model to upstreams with different prices: set the highest.
+
+![Terminal with example tariffs set for three models, one per provider, a day limit, and the stored tariff of gpt-example.](/images/providers/tariffs.png)
 
 ## Telegram
 
