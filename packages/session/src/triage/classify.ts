@@ -17,7 +17,12 @@ export type Classification =
 const DEFAULT_DEFERRED =
   'work beyond read-only answering (e.g. code changes, running a repository skill, or writes to external tools)'
 
-const CLASSIFY_PROMPT = (mention: string, chatOnly: boolean): string =>
+interface ClassificationContext {
+  chatOnly?: boolean | undefined
+  history?: readonly string[] | undefined
+}
+
+const CLASSIFY_PROMPT = (mention: string, { chatOnly, history }: ClassificationContext): string =>
   [
     'You are the triage step of a read-only assistant. Classify the request as one of:',
     ...(chatOnly
@@ -38,6 +43,9 @@ const CLASSIFY_PROMPT = (mention: string, chatOnly: boolean): string =>
     `Reply with ONLY a JSON object: {"verdict": "answerable"|"needs-sandbox"|"mixed", "confidence": "high"|"low", "deferred": "<short phrase naming what cannot be done read-only, omit for answerable>"${chatOnly ? ', "backlog": true' : ''}}.`,
     'If you cannot classify confidently, use confidence "low".',
     '',
+    ...(history?.length
+      ? [`Earlier messages, for context only (JSON array): ${JSON.stringify(history)}`, '']
+      : []),
     `Request: ${mention}`,
   ].join('\n')
 
@@ -52,15 +60,17 @@ export async function classifyMention(
   client: AnthropicClient,
   mention: string,
   timeoutMs = 10_000,
-  chatOnly = false,
+  context: ClassificationContext = {},
 ): Promise<Classification> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   timer.unref()
   try {
     // Keep the coordinator occupied through cancellation, even for a late reply.
-    const raw = await client.complete(CLASSIFY_PROMPT(mention, chatOnly), controller.signal)
-    return controller.signal.aborted ? { kind: 'error' } : parseVerdict(raw, chatOnly)
+    const raw = await client.complete(CLASSIFY_PROMPT(mention, context), controller.signal)
+    return controller.signal.aborted
+      ? { kind: 'error' }
+      : parseVerdict(raw, context.chatOnly ?? false)
   } catch (error) {
     if (error instanceof BudgetRefusal) throw error
     return { kind: 'error' }

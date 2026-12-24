@@ -406,18 +406,12 @@ function ignoredText(text: string): boolean {
   return isNote(text) || isThreadControl(text)
 }
 
-/** Prepend a conversation's earlier inputs (send order by event ts) to the prompt; the send-order cutoff precedes the window; none ⇒ unchanged. */
-async function withContext(
-  deps: MentionPipelineDeps,
-  conv: Conversation,
-  prompt: string,
-): Promise<string> {
-  const prior = (await precedingInputs(deps.inputs, conv))
+/** Apply the send-order cutoff before taking the most recent direct inputs. */
+async function conversationHistory(deps: MentionPipelineDeps, conv: Conversation) {
+  return (await precedingInputs(deps.inputs, conv))
     .filter(i => !i.passive && isModelInput(i.text))
     .slice(-CONTEXT_LIMIT)
     .map(i => tagged(i.authorId, i.text))
-  if (prior.length === 0) return prompt
-  return `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
 }
 
 async function precedingInputs(inputs: InputStore, conv: Conversation) {
@@ -513,12 +507,13 @@ async function answerText(
   deps: MentionPipelineDeps,
   conv: Conversation,
   prompt: string,
+  history?: readonly string[],
 ): Promise<string | null> {
-  const result = await generateReply(
-    deps.anthropic,
-    await withContext(deps, conv, prompt),
-    conv.proposeMemory,
-  )
+  const prior = history ?? (await conversationHistory(deps, conv))
+  const request = prior.length
+    ? `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
+    : prompt
+  const result = await generateReply(deps.anthropic, request, conv.proposeMemory)
   return result.ok ? result.text : null
 }
 
@@ -527,7 +522,11 @@ async function replyFor(
   deps: MentionPipelineDeps,
   outcome: Exclude<TriageOutcome, { kind: 'answer' }>,
   conv: Conversation,
-  { prompt, chatOnly }: { prompt: string; chatOnly: boolean },
+  {
+    prompt,
+    chatOnly,
+    history,
+  }: { prompt: string; chatOnly: boolean; history: string[] | undefined },
 ): Promise<string | null> {
   const botName = deps.config.channel.botName
   switch (outcome.kind) {
@@ -543,7 +542,7 @@ async function replyFor(
       const request = chatOnly
         ? `Answer only the parts that can be answered without repository access or tools.\n\n${prompt}`
         : prompt
-      const answer = await answerText(deps, conv, request)
+      const answer = await answerText(deps, conv, request, history)
       if (answer === null) return presentError(botName)
       return chatOnly
         ? `${presentAnswer(answer)}\n\n${repositoryGuidance(outcome.backlog)}`
@@ -1204,13 +1203,6 @@ async function coordinateMention(
   const chatOnly = !isBoundChannel(deps.config, event.channelId)
   const sandbox = chatOnly ? undefined : deps.sandbox
   const coordinate = async () => {
-    const outcome = await triageMention(
-      { anthropic: deps.anthropic, logger: deps.logger, chatOnly },
-      prompt,
-      { eventId: event.eventId },
-    )
-    if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && sandbox && event.userId)
-      return SANDBOX
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -1220,17 +1212,33 @@ async function coordinateMention(
       authorId: event.userId,
       eventTs: event.ts,
     }
+    const history =
+      chatOnly && prompt.trim() && !isDeterministicCommand(prompt)
+        ? await conversationHistory(deps, conv)
+        : undefined
+    const outcome = await triageMention(
+      { anthropic: deps.anthropic, logger: deps.logger, chatOnly, history },
+      prompt,
+      { eventId: event.eventId },
+    )
+    if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && sandbox && event.userId)
+      return SANDBOX
     if (outcome.kind === 'answer') {
-      await postAnswer(deps, conv, prompt)
+      await postAnswer(deps, conv, prompt, history)
       return null
     }
-    return replyFor(deps, outcome, conv, { prompt, chatOnly })
+    return replyFor(deps, outcome, conv, { prompt, chatOnly, history })
   }
   return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
 }
 
-async function postAnswer(deps: MentionPipelineDeps, conv: Conversation, prompt: string) {
-  const answer = await answerText(deps, conv, prompt)
+async function postAnswer(
+  deps: MentionPipelineDeps,
+  conv: Conversation,
+  prompt: string,
+  history?: readonly string[],
+) {
+  const answer = await answerText(deps, conv, prompt, history)
   const botName = deps.config.channel.botName
   const text = answer === null ? presentError(botName) : presentAnswer(answer)
   await deps.publisher.publishInThread({ channelId: conv.channelId, threadTs: conv.threadTs, text })

@@ -40,7 +40,9 @@ describe('classifyMention (T-1)', () => {
       }
       const client = new FakeAnthropicClient({ reply: `Here: ${JSON.stringify(verdict)}` })
 
-      expect(await classifyMention(client, 'Can you summarize #12?', undefined, chatOnly)).toEqual({
+      expect(
+        await classifyMention(client, 'Can you summarize #12?', undefined, { chatOnly }),
+      ).toEqual({
         kind: 'needs-sandbox',
         confidence: 'low',
         deferred: 'read #12',

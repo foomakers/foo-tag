@@ -20,6 +20,7 @@ export interface TriageDeps {
   anthropic: AnthropicClient
   logger: Logger
   chatOnly?: boolean
+  history?: readonly string[] | undefined
 }
 
 /**
@@ -41,12 +42,15 @@ export async function triageMention(
   return outcome
 }
 
-async function decide({ anthropic, chatOnly }: TriageDeps, text: string): Promise<TriageOutcome> {
+async function decide(
+  { anthropic, chatOnly, history }: TriageDeps,
+  text: string,
+): Promise<TriageOutcome> {
   const trimmed = text.trim()
   if (trimmed === '') return { kind: 'clarify' }
   if (isDeterministicCommand(trimmed)) return { kind: 'bypass' }
 
-  const classification = await classifyMention(anthropic, trimmed, undefined, chatOnly)
+  const classification = await classifyMention(anthropic, trimmed, undefined, { chatOnly, history })
   switch (classification.kind) {
     case 'answerable':
       return { kind: 'answer' }
