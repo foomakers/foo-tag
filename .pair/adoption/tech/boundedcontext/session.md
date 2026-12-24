@@ -32,7 +32,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 - Synchronous: starts and stops runs through `execution`'s public API and consumes run events.
 - Inputs and commands arrive from `collaboration`; results and questions go back to it for presentation.
-- Chat answers and triage call the model providers directly (Anthropic, OpenAI, OpenRouter) behind the `ModelClient` seam and the budget check ([ADR-017](../adr/adr-017-multi-provider-model-access.md)).
+- Chat answers and triage call the model providers directly (Anthropic, OpenAI, OpenRouter) behind the `ModelClient` seam and the budget check ([ADR-017](../adr/adr-017-multi-provider-model-access.md)). Settings and key are read on each request; `provider-admin.ts` owns what an org admin may save ([ADR-018](../adr/adr-018-console-managed-secrets.md)).
 - Coordinator answers on Anthropic models can use the channel's Connector tools through an injected executor: at most five rounds, budget checked on each request ([ADR-016](../adr/adr-016-connector-gateway.md)).
 - Apart from the model providers, no external system is called directly.
 

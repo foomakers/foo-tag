@@ -111,7 +111,7 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 
 ## AI providers and models
 
-Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPENROUTER_API_KEY` turn their provider on. `FOO_TAG_PROVIDERS` lists the allowed models with the default model and effort. Without it, `ANTHROPIC_MODEL` is the only model. In a thread, `model` and `effort` show, set or clear the choice for its next answers. Sandbox runs keep using Anthropic. See the [configuration reference](https://tag.foomakers.com/docs/operations/configuration#model-and-budget) and the [deploy runbook](docs/runbook-deploy.md#ai-providers-and-models).
+Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPENROUTER_API_KEY` turn their provider on. `FOO_TAG_PROVIDERS` lists the allowed models with the default model and effort. Without it, `ANTHROPIC_MODEL` is the only model. In a thread, `model` and `effort` show, set or clear the choice for its next answers. Sandbox runs keep using Anthropic. See the [configuration reference](https://tag.foomakers.com/docs/operations/configuration#model-and-budget) and the [deploy runbook](docs/runbook-deploy.md#ai-providers-and-models). On the serverless stack an org admin changes keys, models and caps [from the console](#providers-and-connectors-from-the-console).
 
 ## Model budgets
 
@@ -194,7 +194,7 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 
 Mention the bot from an allowed account and ask “Which issues are open in ENG?”. The reply uses the granted reads only. Everyone allowed in the channel reads what the shared key can read, so give the key the smallest scope. No preset has been checked against its real server yet: the start log says whether each Connector was enabled, or why not.
 
-Remove the id from the channel entry and restart to disable it. Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
+Remove the id from the channel entry and restart to disable it, or use [the console](#providers-and-connectors-from-the-console). Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
 
 ### Enable a write
 
@@ -257,6 +257,19 @@ The [web console](docs/runbook-deploy.md) of the serverless stack adds roles on 
 ![Console page "Utenti e ruoli": three synthetic users with chat accounts, role and a control to change it](apps/website/public/images/console/users.png)
 
 A change, revocation included, applies from that person's next request. Channel admin needs a chat user linked on that channel's client. The last org admin cannot be removed, so hand the role over first. Channel admins changed from the console are ordinary grants: they stay valid for chat and CLI if the page is removed.
+
+### Providers and Connectors from the console
+
+Org admins only, on the serverless stack. **Provider AI** sets keys, allowed models, the monthly cap in US dollars (empty: no cap) and on/off. **Connectors** sets the service key, tools and channels of each Connector and adds other MCP servers over HTTPS. Changes apply from the next request, with no deploy or restart.
+
+![Console page "Provider AI": synthetic providers with keys shown by their last 4 characters, models, caps and status](apps/website/public/images/console/providers.png)
+
+- A key is checked before it is stored. If it is refused or the service does not answer, nothing changes and the previous key stays in use.
+- A stored key is never readable again: the page shows its last 4 characters. Workers use a replaced key within 60 seconds.
+- Write tools are off until ticked. Nothing can be deleted, only switched off.
+- What the console saved wins over the environment.
+
+Details: [configuration](https://tag.foomakers.com/docs/operations/configuration#providers-in-the-console), [runbook](docs/runbook-deploy.md#75-providers-and-connectors-from-the-console-adr-018), [ADR-018](.pair/adoption/tech/adr/adr-018-console-managed-secrets.md).
 
 ## Website
 

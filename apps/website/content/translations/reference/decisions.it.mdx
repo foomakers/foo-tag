@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: 33abd1bb7022
+sourceRevision: 9fbc4fbd9166
 ---
 
 | ADR     | Decisione                                                                                                                                                                         |
@@ -23,5 +23,6 @@ sourceRevision: 33abd1bb7022
 | ADR-015 | **Console web e identità**: sito statico e Lambda API su un’unica origine CloudFront; accesso Google con PKCE, dominio aziendale verificato dal server; sessioni revocabili di 8 ore salvate come hash. |
 | ADR-016 | **Gateway dei Connector**: un Connector è un server MCP con una chiave di servizio condivisa; il coordinator chiama gli strumenti di lettura concessi tramite un unico gateway, che controlla il permesso prima della chiave e registra ogni chiamata senza il suo contenuto. |
 | ADR-017 | **Più provider di IA per le risposte in chat**: SDK Anthropic più un solo adattatore per OpenAI e OpenRouter, modello ed effort per thread, nessun ripiego; le esecuzioni in sandbox restano su Anthropic (modifica ADR-005). |
+| ADR-018 | **Chiavi gestite dalla console**: un parametro SSM per chiave, scritto dalla console e letto solo dal worker; lo store conserva un riferimento con versione e gli ultimi 4 caratteri; le impostazioni valgono senza riavvio (modifica ADR-010, ADR-016 e ADR-017). |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

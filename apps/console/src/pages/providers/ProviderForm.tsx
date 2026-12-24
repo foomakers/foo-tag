@@ -68,7 +68,7 @@ function Models({ provider, models, change }: ModelsProps) {
           </div>
         </div>
       ))}
-      <Button variant='outline' onClick={() => change([...models, EMPTY])}>
+      <Button variant='ghost' onClick={() => change([...models, EMPTY])}>
         Aggiungi modello
       </Button>
       <p className='text-sm text-tag-muted'>

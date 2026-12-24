@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: fc1fbb9c6506
+sourceRevision: 3982fd61cdcc
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -102,6 +102,23 @@ Ergebnisse und Abgleich: [Protokollierte Schreibzugriffe](/docs/concepts/securit
 
 Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie freigegeben wurde. Ein Widerruf bedeutet, dass das Tool den Schlüssel abgelehnt hat: Ersetze ihn und starte neu. Zum Deaktivieren eines Connectors entferne seine ID aus `connectors` und starte neu. Der Tracker oben ist davon getrennt. Siehe [Credential Proxy](/docs/concepts/security#credential-proxy).
 
+### Connectors in der Konsole
+
+Im Serverless-Stack verwaltet ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die Connectors auf der Konsolenseite **Connectors**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
+
+1. Wähle **Attiva** bei einem Connector aus dem Katalog oder **+ Server MCP** für einen anderen HTTPS-Server und füge den Dienstschlüssel ein. Lehnt der Server den Schlüssel ab oder antwortet er nicht, wird nichts gespeichert.
+2. Hake die Tools und die Kanäle an und wähle **Salva**.
+3. Ab dem nächsten Turn erhalten die gewählten Kanäle genau diese Tools, die anderen Kanäle keine.
+
+![Konsolenbereich des synthetischen Connectors crm: Schlüssel mit den letzten 4 Zeichen angezeigt, get_account als Lesezugriff markiert und aktiviert, zwei Schreib-Tools aus, Kanal C1 gewählt](/images/console/connector.png)
+
+- Schreib-Tools sind aus, bis du sie anhakst. Die Tools eines neuen Servers sind anfangs alle aus und gelten als Schreibzugriff (**scrittura**), bis du sie als Lesezugriff (**lettura**) markierst.
+- **chiave scaduta** bedeutet, dass der Server den Schlüssel bei einem Aufruf abgelehnt hat. Das Speichern eines akzeptierten Schlüssels reaktiviert den Connector.
+- Ein Connector lässt sich ausschalten und behält dabei Schlüssel, Tools und Kanäle. Löschen lässt er sich nicht.
+- Sobald ein Connector in der Konsole gespeichert ist, folgt er weder `FOO_TAG_CONNECTORS` noch den `connectors`-Listen der Kanäle.
+
+![Konsolenseite Connectors: crm und Linear aktiv mit ihrer Tool-Anzahl, der Rest des Katalogs aus](/images/console/connectors.png)
+
 ## Modell und Budget
 
 | Schlüssel | Pflicht | Bedeutung |
@@ -136,6 +153,26 @@ Mitglieder ändern Modell und Effort pro Thread [mit Befehlen](/docs/getting-sta
 Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe [Modellbudgets](/docs/operations/budgets). Jedes gelistete Modell braucht einen eigenen Tarif, sonst werden seine Antworten blockiert. OpenRouter kann ein Modell an Anbieter mit unterschiedlichen Preisen weiterleiten: Setze den höchsten.
 
 ![Terminal mit Beispieltarifen für drei Modelle, eines pro Anbieter, einem Tageslimit und dem gespeicherten Tarif von gpt-example.](/images/providers/tariffs.png)
+
+### Anbieter in der Konsole
+
+Im Serverless-Stack ändert ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die Anbieter auf der Konsolenseite **Provider AI**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
+
+1. Wähle **Modifica** oder für einen Anbieter ohne Schlüssel **+ Aggiungi provider**.
+2. Füge den Schlüssel ein, liste die erlaubten Modelle auf und lege die monatliche Obergrenze in US-Dollar fest. Ein leeres Feld bedeutet keine Obergrenze.
+3. Wähle **Salva**. Die nächste Chat-Anfrage verwendet die neuen Einstellungen.
+
+![Konsolenseite Provider AI: Anthropic mit dem Schlüssel der Umgebung, OpenAI mit einem Schlüssel, von dem die letzten 4 Zeichen sichtbar sind, und einer Obergrenze von 150 USD, OpenCode Go schreibgeschützt](/images/console/providers.png)
+
+- Der Schlüssel wird beim Anbieter geprüft und dann als Secret gespeichert. Sichtbar sind nur die letzten 4 Zeichen: Er lässt sich ersetzen, aber nie wieder auslesen.
+- Lehnt der Anbieter den Schlüssel ab oder antwortet er nicht, wird nichts gespeichert und der bisherige Schlüssel bleibt in Gebrauch.
+- Worker verwenden einen ersetzten Schlüssel innerhalb von 60 Sekunden. Widerrufe danach den alten beim Anbieter.
+- Ein Anbieter lässt sich ausschalten, nicht löschen. Ist das Standardmodell dadurch nicht mehr nutzbar, wird das erste nutzbare Modell zum Standard und die Seite weist darauf hin.
+- Ein neues Modell braucht weiterhin seinen [Tarif](/docs/operations/budgets).
+- Hier gespeicherte Schlüssel gelten für Chat-Antworten. Sandboxes verwenden weiterhin `ANTHROPIC_API_KEY`.
+- Nach dem ersten Speichern in der Konsole wird `FOO_TAG_PROVIDERS` nicht mehr angewendet.
+
+![Formular von OpenAI nach einem abgelehnten Austausch: Die Meldung am Schlüsselfeld sagt, dass der Schlüssel mit der Endung 7f2a in Gebrauch bleibt](/images/console/provider-refused.png)
 
 ## Telegram
 

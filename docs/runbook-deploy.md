@@ -395,3 +395,31 @@ Needs the console of §7.2; channel admins also need §7.3. **Unverified**: real
 - "Serve un account chat collegato": the person writes `link` in that client (§7.3), then retry.
 - Nobody on the list can sign in (for example a typo): delete the item `pk = ORG_ROLES`, `sk = ORG` of the table, fix the variable, restart the console. This removes every org admin; channel grants stay.
 - Rollback: a version without the page ignores the org admins; channel admin grants stay valid for chat and CLI.
+
+### 7.5 Providers and Connectors from the console ([ADR-018](../.pair/adoption/tech/adr/adr-018-console-managed-secrets.md))
+
+Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, both stores, CDK synth, pages in a browser with synthetic data. **Unverified**: real AWS, live providers and MCP servers.
+
+| What | Where |
+| --- | --- |
+| Keys | One SSM SecureString each: `/foo-tag/serverless/keys/provider/<id>`, `/foo-tag/serverless/keys/connector/<id>` |
+| Console role | `ssm:PutParameter` on that path, no read |
+| Worker role | `ssm:GetParameter` on that path, no write |
+| Store | Reference with the parameter version, last 4 characters, settings. Never a key |
+| Worker cache | At most 60 seconds per key; settings are read on every request |
+
+1. Deploy the stack (§7, step 2): it creates the roles and sets `KEYS_PATH`. No parameter has to be created by hand.
+2. Owner check on `ConsoleUrl/provider-ai`:
+   - add a provider key: the page shows `••••` and its last 4 characters;
+   - replace it with a wrong key: the form says that it was refused and that the previous one stays in use;
+   - set the price of each new model (`agent budget set-tariff`), then a cap, and ask something in a thread.
+3. Owner check on `ConsoleUrl/connectors`: enable Linear with one read tool for one channel. A thread there uses it; a thread in another channel does not.
+
+![Form after a refused key replacement: the previous key, shown by its last 4 characters, stays in use](../apps/website/public/images/console/provider-refused.png)
+![Panel of a synthetic Connector: one read tool enabled for one channel](../apps/website/public/images/console/connector.png)
+
+- **Failed replacement**: the previous key keeps working. A version written to SSM without its reference saved is never used.
+- **"chiave scaduta"**: the server answered 401 to the saved key. Save a new one: an accepted key makes the Connector available again.
+- **After a replacement**, revoke the old key at its vendor: SSM keeps earlier versions of a parameter.
+- **Changes** are logged as `console setting saved` with actor, target and field names.
+- **Rollback**: remove the four routes (`/api/providers`, `/api/connectors`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `agent budget set-cap`.
