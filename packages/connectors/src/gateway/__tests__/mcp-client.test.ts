@@ -10,12 +10,15 @@ const tools = [
   { name: 'create' },
 ]
 
-async function serve(options: FakeMcpOptions = {}) {
+/** Set only where a timeout is expected: elsewhere a loaded machine would trip a short one. */
+const SHORT_TIMEOUT = 400
+
+async function serve(options: FakeMcpOptions = {}, timeoutMs?: number) {
   const fake = new FakeMcpServer({ tools, ...options })
   const url = await fake.listen()
   onTestFinished(() => fake.close())
   const server: McpServer = { url, key: KEY, headers: { 'X-Read-Only': 'true' } }
-  return { fake, server, client: new HttpMcpClient({ timeoutMs: 400 }) }
+  return { fake, server, client: new HttpMcpClient({ timeoutMs }) }
 }
 
 const failure = (promise: Promise<unknown>): Promise<McpError> =>
@@ -127,7 +130,10 @@ describe('HttpMcpClient failures', () => {
   ])(
     '%s is a typed %s error that carries neither key nor body',
     async (_, kind, method, respond) => {
-      const { server, client } = await serve({ override: { [method]: respond } })
+      const { server, client } = await serve(
+        { override: { [method]: respond } },
+        kind === 'timeout' ? SHORT_TIMEOUT : undefined,
+      )
       const error = await failure(client.callTool(server, 'get', {}))
       expect(error).toBeInstanceOf(McpError)
       expect(error.kind).toBe(kind)
@@ -160,12 +166,15 @@ describe('HttpMcpClient failures', () => {
   })
 
   it('stops paging a server that never ends its tool list', async () => {
-    const { server, client } = await serve({
-      override: {
-        'tools/list': () =>
-          Response.json({ jsonrpc: '2.0', id: 2, result: { tools: [], nextCursor: 'again' } }),
+    const { server, client } = await serve(
+      {
+        override: {
+          'tools/list': () =>
+            Response.json({ jsonrpc: '2.0', id: 2, result: { tools: [], nextCursor: 'again' } }),
+        },
       },
-    })
+      SHORT_TIMEOUT,
+    )
     expect(['timeout', 'upstream']).toContain((await failure(client.listTools(server))).kind)
   })
 })
