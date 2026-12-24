@@ -36,6 +36,12 @@ The token never leaves the env file and is redacted from logs.
 
 Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It answers in the same reply chain, or in the same topic. Questions appear as inline buttons; only allowlisted users can answer (others get an alert). The bot stays silent in chats absent from configuration. The allowlist still governs access in configured groups. In a chat-only group, general questions get replies without a sandbox or skills. For a backlog question the bot asks which repository to use and explains how to configure one. It waits for an authorized binding, then uses that repository’s tracker rules when you repeat the question. A mixed request also gets its general answer. Remove the entry to disable the group.
 
+### Choose the repository
+
+A group can allow [several repositories](./runbook-onboarding.md#several-repositories-in-one-channel). Each reply chain or topic works on one: name it (`owner/name`, or the short name when it is unique), or let the group's default apply, which the bot announces. With neither, the bot may propose one with **Use it** and **No**: the requester or a group admin of the bot answers. Otherwise it asks which one. A repository that is not allowed, or without the GitHub App, is refused with the fix. Once the sandbox exists, another repository needs a new chain.
+
+The backlog follows the tracker that repository declares. If it declares none, the bot asks before it reads or writes, and remembers the answer for that repository only.
+
 ### Choose the model and effort
 
 Mention the bot with one of these commands. The choice applies to the next chat answers in that reply chain or topic. Without one, the [channel default](https://tag.foomakers.com/docs/operations/configuration#channel-defaults) applies, then the org default.
@@ -80,16 +86,17 @@ Unverified against live Telegram and AWS.
 
 ### Tune a thread from a page
 
-`tune` changes the model, the effort and the Connectors of one reply chain or topic from the console. Any allowlisted user can use it.
+`tune` changes the model, the effort, the Connectors and the repository of one reply chain or topic from the console. Any allowlisted user can use it.
 
 1. Send `tune` to the bot (`@name tune`, or a reply to one of its messages). It answers with a personal link for that chain, valid for 10 minutes and usable more than once.
 2. Open it and sign in with Google. A user not linked yet is sent to the account link above first; after **Confirm** in the group, open the Tune link again.
 3. Choose the values and press **Salva**. The bot notes in the chain who changed what, for everyone there. The change applies from the next answer.
 
-![Tune page: model on the org default, effort high and the linear Connector set for this thread, and the Salva button](../apps/website/public/images/console/tune.png)
+![Tune page: model on the org default, effort high, repository example-org/api and the linear Connector set for this thread, and the Salva button](../apps/website/public/images/console/tune.png)
 
 The label next to a field says where its value comes from: **Thread**, then **Canale** (channel), then **Org**. Only allowed models and Connectors enabled for the group are offered. A model that takes no effort keeps the choice without using it, and the page and the note say so. Saves are applied in the order they were sent, and one that changes nothing posts no note.
 
+- **Repository**: **Repo** offers the allowed ones, the default and **nessuno**, which leaves the chain without a repository. It is locked once the sandbox exists.
 - **Clear a choice**: pick **Default (…)**, or tick **Usa il default** for the Connectors, then save. The chain follows the default again.
 - **Expired link**: the page shows no settings and nothing changes. The same goes for another person's link, another Google account, or a user removed from the allowlist, which is checked again on every open and save. Send `tune` for a new link.
 
@@ -97,7 +104,7 @@ The label next to a field says where its value comes from: **Thread**, then **Ca
 
 ```text
 Ada     tune
-FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
         (Ada sets effort back to the default, then saves)
 FooTag  @Ada changed the settings of this thread:
         Effort: `high` → `medium` (default)

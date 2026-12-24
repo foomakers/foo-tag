@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 2cbebee7bc93
+sourceRevision: 62d430f2c67e
 ---
 
 ## Mención y después hilo
@@ -29,6 +29,30 @@ En un canal de solo chat, el bot procesa las respuestas normales de las personas
 
 ![Reproducción sintética de un hilo de Slack con una respuesta sobre el taller y una pregunta sobre qué repositorio usar para el backlog](/images/chat-only/slack-thread.png)
 
+### Elige el repositorio
+
+Un canal puede [permitir varios repositorios](/docs/operations/onboarding#elige-los-repositorios). Cada hilo trabaja en uno de ellos:
+
+- **Nómbralo** en un mensaje al bot, como `owner/name`, o por su nombre corto si ningún otro repositorio permitido lo tiene. El bot lo confirma. Vale el último nombrado antes de que arranque el sandbox.
+- **No nombres ninguno** y el hilo usa el predeterminado del canal. El bot lo dice cuando empieza el trabajo de código.
+- **Sin predeterminado**: si la conversación apunta a un repositorio permitido, el bot lo propone y espera. Quien hizo la petición o un administrador del canal pulsa **Use it**. Si no, pregunta cuál usar, con la lista de los permitidos.
+
+```text
+Ada     fix the login redirect
+FooTag  Use `example-org/web` for this thread?
+        [Use it] [No]               Ada: Use it
+FooTag  This thread uses `example-org/web`. Send your request again to start.
+
+Ada     use example-org/secret
+FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
+```
+
+Tras **No**, o si la pregunta caduca, no se fija nada. Un repositorio sin la GitHub App se rechaza con el enlace de instalación. [Tune](#ajusta-un-hilo-con-tune) también cambia el repositorio: **nessuno** deja el hilo sin ninguno, incluido el predeterminado, hasta que alguien nombre uno.
+
+Cuando el sandbox existe, el hilo conserva su repositorio. Para otro, abre un hilo nuevo.
+
+![Página Tune de un hilo con sandbox: el menú Repo está desactivado en example-org/api, con la etiqueta “Bloccato” (bloqueado) y una nota para abrir un hilo nuevo si se quiere otro repositorio](/images/console/tune-locked.png)
+
 ## Comandos
 
 Escríbelos en el hilo (o después de una mención):
@@ -43,7 +67,7 @@ Escríbelos en el hilo (o después de una mención):
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
 | `model` / `effort`        | Muestra o cambia qué responde en el hilo         |
-| `tune`                    | Cambia modelo, effort y Connectors en una página |
+| `tune`                    | Cambia modelo, effort, Connectors y repositorio en una página |
 | `link` / `unlink`         | Vincula tu cuenta de Google, o la desvincula     |
 
 `run`, `stop`, `resume`, `redo`, `close` y `reopen` requieren un permiso asignado por un operador. En un canal de solo chat, esos comandos y `skills` explican cómo configurar un repositorio.
@@ -99,13 +123,13 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Ajusta un hilo con Tune
 
-`tune` abre una página de la [consola](/docs/operations/configuration#web-console) con el modelo, el effort y los Connectors de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
+`tune` abre una página de la [consola](/docs/operations/configuration#web-console) con el modelo, el effort, los Connectors y el [repositorio](#elige-el-repositorio) de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
 
 1. Escribe `tune` en el hilo (menciona al bot si hace falta). La respuesta trae un enlace personal para ese hilo. Vale 10 minutos por defecto, tantas veces como necesites.
 2. Ábrelo e inicia sesión con Google. Si tu usuario de chat aún no está vinculado, la página te lleva antes a [vincular la cuenta](#vincula-tu-cuenta-de-google); después vuelve a abrir el enlace de Tune.
 3. Elige los valores y pulsa **Salva**. El cambio se aplica desde la siguiente respuesta.
 
-![Página Tune: modelo en el valor por defecto de la organización, effort high y Connector linear fijados para este hilo, y el botón Salva](/images/console/tune.png)
+![Página Tune: modelo en el valor por defecto de la organización, effort high, repositorio example-org/api y Connector linear fijados para este hilo, y el botón Salva](/images/console/tune.png)
 
 La etiqueta junto a cada campo dice de dónde viene su valor: **Thread** es la elección de este hilo, **Canale** el valor por defecto del canal, **Org** el de la organización, en este orden de precedencia. Los Connectors no tienen valor por defecto de la organización: sin una elección en el hilo ni un [valor predeterminado del canal](/docs/operations/configuration#valores-predeterminados-del-canal), el hilo usa todos los habilitados para el canal. Solo puedes elegir modelos permitidos y Connectors habilitados.
 
@@ -117,7 +141,7 @@ Los cambios guardados esperan su turno en el hilo, y vale el último. El bot esc
 
 ```text
 Ada     tune
-FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
         (Ada elige effort high, deja solo linear y guarda)
 FooTag  @Ada changed the settings of this thread:
         Effort: `medium` (default) → `high`
@@ -136,7 +160,18 @@ Si guardaste y no aparece ninguna nota, falló una comprobación o no había nad
 
 ## Dónde van los resultados
 
-El gestor de incidencias es el que declara el repositorio (Linear o GitHub Issues). Un refinamiento actualiza la incidencia y enlaza el hilo de Slack. Si el repositorio no declara ninguno, el agente lo pregunta en el hilo y recuerda la respuesta para ese canal.
+El gestor de incidencias es el que declara el repositorio del hilo (Linear o GitHub Issues). Un refinamiento actualiza la incidencia y enlaza el hilo de Slack. Si el repositorio no declara ninguno, el agente lo pregunta en el hilo antes de leer o escribir el backlog, y recuerda la respuesta para ese repositorio. Por otro repositorio del mismo canal pregunta aparte.
+
+```text
+Ada     list open issues in example-org/api
+FooTag  This thread uses `example-org/api`.
+FooTag  Which issue tracker does `example-org/api` use?
+        [github] [linear]           Ada: github
+FooTag  Found 1 open issue:
+        • #12 — Rate limit on login (open)
+```
+
+En el stack serverless la pregunta puede durar más que la petición. En ese caso el bot dice que el gestor quedó guardado y pide que envíes de nuevo la petición.
 
 ## Acceso
 

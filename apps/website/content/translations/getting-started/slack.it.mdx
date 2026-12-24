@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 2cbebee7bc93
+sourceRevision: 62d430f2c67e
 ---
 
 ## Menzione, poi thread
@@ -29,6 +29,30 @@ In un canale solo chat, il bot elabora le risposte ordinarie delle persone autor
 
 ![Replay sintetico di un thread Slack con una risposta sul workshop e una domanda sul repository da usare per il backlog](/images/chat-only/slack-thread.png)
 
+### Scegli il repository
+
+Un canale può [ammettere più repository](/docs/operations/onboarding#scegli-i-repository). Ogni thread lavora su uno di questi:
+
+- **Nominalo** in un messaggio al bot, come `owner/name`, o con il nome breve se nessun altro repository ammesso lo ha. Il bot conferma. Vale l’ultimo nominato prima che parta la sandbox.
+- **Non nominarne nessuno** e il thread usa il default del canale. Il bot lo dice quando inizia il lavoro sul codice.
+- **Senza default**: se la conversazione indica un repository ammesso il bot lo propone e aspetta. Chi ha fatto la richiesta o un admin del canale preme **Use it**. Altrimenti chiede quale usare, con l’elenco di quelli ammessi.
+
+```text
+Ada     fix the login redirect
+FooTag  Use `example-org/web` for this thread?
+        [Use it] [No]               Ada: Use it
+FooTag  This thread uses `example-org/web`. Send your request again to start.
+
+Ada     use example-org/secret
+FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
+```
+
+Dopo **No**, o se la domanda scade, non viene impostato nulla. Un repository senza la GitHub App è rifiutato con il link di installazione. Anche [Tune](#regola-un-thread-con-tune) cambia il repository: **nessuno** lascia il thread senza, default compreso, finché qualcuno non ne nomina uno.
+
+Quando la sandbox esiste il thread mantiene il suo repository. Per un altro, apri un nuovo thread.
+
+![Pagina Tune di un thread con una sandbox: il menu Repo è disabilitato su example-org/api, con l’etichetta “Bloccato” e l’invito ad aprire un nuovo thread per un altro repository](/images/console/tune-locked.png)
+
 ## Comandi
 
 Scrivili nel thread (o dopo una menzione):
@@ -43,7 +67,7 @@ Scrivili nel thread (o dopo una menzione):
 | `redo`                     | Ripete l'ultimo passo                          |
 | `close` / `reopen`         | Chiude il job del thread, o lo riapre          |
 | `model` / `effort`         | Mostra o cambia cosa risponde nel thread       |
-| `tune`                     | Cambia modello, effort e Connectors da una pagina |
+| `tune`                     | Cambia modello, effort, Connectors e repository da una pagina |
 | `link` / `unlink`          | Collega il tuo account Google, o lo scollega   |
 
 `run`, `stop`, `resume`, `redo`, `close` e `reopen` richiedono un permesso assegnato da un operatore. In un canale solo chat, questi comandi e `skills` spiegano come configurare un repository.
@@ -99,13 +123,13 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Regola un thread con Tune
 
-`tune` apre una pagina della [console](/docs/operations/configuration#web-console) con il modello, l'effort e i Connectors di un thread. Può usarlo chiunque sia nell'allowlist del canale.
+`tune` apre una pagina della [console](/docs/operations/configuration#web-console) con il modello, l'effort, i Connectors e il [repository](#scegli-il-repository) di un thread. Può usarlo chiunque sia nell'allowlist del canale.
 
 1. Scrivi `tune` nel thread (menziona il bot se serve). La risposta contiene un link personale per quel thread. Vale 10 minuti per impostazione predefinita, tutte le volte che ti serve.
 2. Aprilo e accedi con Google. Se il tuo utente chat non è ancora collegato, la pagina ti porta prima al [collegamento dell'account](#collega-il-tuo-account-google); poi riapri il link di Tune.
 3. Scegli i valori e premi **Salva**. La modifica vale dalla risposta successiva.
 
-![Pagina Tune: modello sul default dell'org, effort high e Connector linear impostati per questo thread, e il pulsante Salva](/images/console/tune.png)
+![Pagina Tune: modello sul default dell'org, effort high, repository example-org/api e Connector linear impostati per questo thread, e il pulsante Salva](/images/console/tune.png)
 
 L'etichetta accanto a ogni campo dice da dove arriva il valore: **Thread** è la scelta di questo thread, **Canale** il default del canale, **Org** il default dell'org, in quest'ordine di precedenza. I Connectors non hanno un default dell'org: senza una scelta nel thread né un [default del canale](/docs/operations/configuration#default-del-canale), il thread usa tutti quelli abilitati per il canale. Puoi scegliere solo modelli consentiti e Connectors abilitati.
 
@@ -117,7 +141,7 @@ I salvataggi aspettano il loro turno nel thread, e vale l'ultimo. Il bot scrive 
 
 ```text
 Ada     tune
-FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
         (Ada sceglie effort high, tiene solo linear e salva)
 FooTag  @Ada changed the settings of this thread:
         Effort: `medium` (default) → `high`
@@ -136,7 +160,18 @@ Se hai salvato e non compare nessuna nota, un controllo non è riuscito o non c'
 
 ## Dove finiscono i risultati
 
-L'issue tracker è quello dichiarato dal repository (Linear o GitHub Issues). Una rifinitura aggiorna la issue e collega il thread Slack. Se il repository non dichiara un tracker, l'agente lo chiede nel thread e ricorda la risposta per quel canale.
+L'issue tracker è quello dichiarato dal repository del thread (Linear o GitHub Issues). Una rifinitura aggiorna la issue e collega il thread Slack. Se il repository non dichiara un tracker, l'agente lo chiede nel thread prima di leggere o scrivere il backlog, e ricorda la risposta per quel repository. Per un altro repository dello stesso canale lo chiede a parte.
+
+```text
+Ada     list open issues in example-org/api
+FooTag  This thread uses `example-org/api`.
+FooTag  Which issue tracker does `example-org/api` use?
+        [github] [linear]           Ada: github
+FooTag  Found 1 open issue:
+        • #12 — Rate limit on login (open)
+```
+
+Nello stack serverless la domanda può durare più della richiesta. In quel caso il bot dice che il tracker è salvato e chiede di inviare di nuovo la richiesta.
 
 ## Accessi
 

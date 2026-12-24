@@ -38,7 +38,7 @@ An allowed member can get thread replies without starting a sandbox. For backlog
 
 ### Channel defaults
 
-On the serverless stack, the console page **Canali** sets the default model, effort and Connectors of each configured channel. An admin of that channel or an org admin changes them, the role is checked again at every save. Everyone else signed in reads the same values and cannot save.
+On the serverless stack, the console page **Canali** sets the [allowed repositories](/docs/operations/onboarding#choose-the-repositories) and the default model, effort and Connectors of each configured channel. An admin of that channel or an org admin changes them, the role is checked again at every save. Everyone else signed in reads the same values and cannot save.
 
 Each field is resolved on its own, at every answer: the thread choice (`model`, `effort`), then the channel default, then the org default. Nothing is copied when a thread starts, so a change reaches open threads from their next answer.
 
@@ -60,11 +60,11 @@ Example: the org default is `claude-example` with effort `medium`, and the chann
 - Connectors work only when an Anthropic model answers. With a model of another provider the answer comes without them, whatever the default says.
 - A model that takes no effort answers without it.
 - If the default model leaves the allowed list, or its provider loses its key, answers are refused with the allowed models: there is no silent fallback. The page flags the channel until an admin picks another model. A thread can still choose its own.
-- A restart or a new `FOO_TAG_CHANNELS` leaves the defaults as they are.
+- A restart or a new `FOO_TAG_CHANNELS` leaves the defaults and a saved repository list as they are.
 
-![Console page “Canali”, edited by a channel admin: model gpt-example, effort “Default org”, Connectors “Personalizza” with nothing ticked, so none is used](/images/console/channel-edit.png)
+![Console page “Canali”, edited by a channel admin: model gpt-example, effort “Default org”, Connectors “Personalizza” with nothing ticked, so none is used; two allowed repositories, example-org/web as the default](/images/console/channel-edit.png)
 
-![The same channel opened by a member: “Sola lettura” (read-only), the controls are disabled and there is no save button](/images/console/channel-read.png)
+![The same channel opened by a member: “Sola lettura” (read-only), the controls are disabled, repositories included, and there is no save button](/images/console/channel-read.png)
 
 Rolling back to a version without this page removes the channel level: threads keep their own choices and the org defaults apply.
 

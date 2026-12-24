@@ -21,6 +21,22 @@ Append one entry to the `FOO_TAG_CHANNELS` JSON array in the service `.env`, kee
 
 Set `LINEAR_API_TOKEN` and `LINEAR_TEAM_KEY` when any binding uses Linear. The first non-empty seed initializes a channel once; later changes go through `agent allowlist` and `agent admin`.
 
+### Choose the repositories
+
+`repo` is the channel's first repository: allowed, and its default. On the serverless stack a channel admin or an org admin then keeps the list on the [console](/docs/operations/configuration#web-console) page **Canali**. Everyone else signed in reads it.
+
+1. Open the channel with **Modifica** and write the **Repo ammessi**, one `owner/name` per line.
+2. Pick a **Repo di default**, or leave **Nessuno**: the default is optional.
+3. Press **Salva**. The list applies from the next message, without a restart.
+
+![Console page “Canali”: channel C_ENG allows example-org/web, marked as the default, and example-org/api; its panel shows the list, one per line, and the default](/images/console/channel-edit.png)
+
+The saved list replaces `repo`. An empty list makes the channel chat only. A repository the GitHub App cannot reach is refused, nothing is saved and the page links the installation:
+
+![The same page after adding example-org/docs: “La GitHub App non è installata su example-org/docs”, with a link to the App installations](/images/console/channel-refused.png)
+
+Without the console the channel has the one repository of its entry. Members then [choose one per thread](/docs/getting-started/slack#choose-the-repository).
+
 ### Configure chat only
 
 Append an entry without `repo` to the same array. Keep an admin and the allowlist as on any configured channel.
@@ -41,7 +57,9 @@ Refinement writes follow the target repository's own adoption, not the binding. 
 - Linear is adopted for project management, team `KEY`
 ```
 
-Without it, the agent asks in the thread instead of guessing.
+Without it, the agent asks in the thread instead of guessing, and does nothing on the backlog until someone answers.
+
+Each repository speaks for itself, also when two share a channel. If `example-org/web` declares GitHub and `example-org/api` declares nothing, a backlog question on the first reads GitHub Issues and one on the second asks first. The answer is remembered for `example-org/api` only.
 
 ## 3. Install the GitHub App with least privilege
 

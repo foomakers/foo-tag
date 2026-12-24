@@ -29,7 +29,7 @@ export function TextArea({
       aria-invalid={invalid}
       spellCheck={false}
       onChange={e => onChange(e.target.value)}
-      className={`rounded-lg ${invalid ? 'border-2 border-tag-primary' : 'border border-tag-muted'} bg-tag-bg px-3 py-2 font-mono text-sm text-tag-text placeholder:text-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary disabled:cursor-not-allowed`}
+      className={`rounded-lg ${invalid ? 'border-2 border-tag-primary' : 'border border-tag-muted'} bg-tag-bg px-3 py-2 text-sm text-tag-text placeholder:text-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary disabled:cursor-not-allowed`}
     />
   )
 }
