@@ -58,6 +58,8 @@ import {
   presentSkillList,
   presentSkillUnavailable,
   presentUnauthorized,
+  presentUncertainOperations,
+  type UncertainOperationView,
   type AllowlistStore,
   type InputStore,
   type PendingInputs,
@@ -133,15 +135,25 @@ export interface JobStore {
   set(key: string, job: JobState): void
 }
 
-/** Read tools of the Connectors enabled per channel, gathered only when an answer is generated. */
+/** Tools of the Connectors enabled per channel (reads, and the writes the admin enabled), gathered only when an answer is generated. */
 export interface ConnectorTools {
   enabledFor(channelId: string): Promise<readonly string[]>
-  toolsFor(caller: { channelId: string; threadTs: string; userId: string }): Promise<AnswerTools>
+  /** Enabled writes of the channel, as `<connector>.<tool>`. */
+  writesFor(channelId: string): Promise<readonly string[]>
+  toolsFor(caller: {
+    channelId: string
+    threadTs: string
+    userId: string
+    /** Ledger run id of the turn: stable across redeliveries of the same event. */
+    turnId: string
+  }): Promise<AnswerTools & { uncertain(): readonly UncertainOperationView[] }>
 }
 
 export interface MentionPipelineDeps {
   config: AppConfig
   connectorTools?: ConnectorTools
+  /** Uncertain external writes, listed by `status`. */
+  uncertainOperations?: SkillCommandDeps['uncertainOperations']
   allowlist: Pick<AllowlistStore, 'isAllowed' | 'isAdmin'>
   memory?: MemoryProposals
   inputs: InputStore
@@ -574,25 +586,58 @@ export async function handlePassiveReply(
   })
 }
 
-/** Compose the read-only answer for an answerable (or the answerable part of a mixed) request. */
+/** Text to post, and whether the model failed to produce an answer. */
+interface Answer {
+  text: string
+  failed: boolean
+}
+
+/** Compose the answer for an answerable (or the answerable part of a mixed) request. */
 async function answerText(
   deps: MentionPipelineDeps,
   conv: Conversation,
   prompt: string,
   history?: readonly string[],
-): Promise<string | null> {
+): Promise<Answer> {
   const prior = history ?? (await conversationHistory(deps, conv))
   const request = prior.length
     ? `Earlier in this conversation (in send order):\n${prior.map(t => `- ${t}`).join('\n')}\n\nCurrent message:\n${tagged(conv.authorId, prompt)}`
     : prompt
-  const { channelId, threadTs, authorId: userId } = conv
+  const { teamId, channelId, threadTs, eventId, authorId: userId } = conv
+  const turnId = JSON.stringify([teamId, channelId, eventId])
   const tools = conv.connectors?.length
-    ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId })
+    ? await deps.connectorTools?.toolsFor({ channelId, threadTs, userId, turnId })
     : undefined
-  const result = await generateReply(deps.anthropic, request, conv.proposeMemory, tools)
-  if (!result.ok) return null
+  const result = await generateWithNotice(deps, conv, request, tools)
+  const notice = noticeOf(tools)
+  const after = notice && `\n\n${notice}`
+  if (!result.ok)
+    return { text: `${presentError(deps.config.channel.botName)}${after}`, failed: true }
   // Connector results are external content: their markup must not go live in the chat client.
-  return tools ? untrusted(result.text.trim()) : result.text
+  return { text: (tools ? untrusted(result.text.trim()) : result.text) + after, failed: false }
+}
+
+/** An uncertain write is stated by code, after and outside the model's text. */
+function noticeOf(tools: { uncertain(): readonly UncertainOperationView[] } | undefined): string {
+  const ops = tools?.uncertain() ?? []
+  return ops.length ? presentUncertainOperations(ops) : ''
+}
+
+/** A budget refusal after an uncertain write still tells the thread about it. */
+async function generateWithNotice(
+  deps: MentionPipelineDeps,
+  { channelId, threadTs, proposeMemory }: Conversation,
+  request: string,
+  tools: Parameters<typeof generateReply>[3] & Parameters<typeof noticeOf>[0],
+) {
+  try {
+    return await generateReply(deps.anthropic, request, proposeMemory, tools)
+  } catch (error) {
+    const text = noticeOf(tools)
+    if (error instanceof BudgetRefusal && text)
+      await deps.publisher.publishInThread({ channelId, threadTs, text })
+    throw error
+  }
 }
 
 /** Turn a triage outcome into the thread-reply text (null = post nothing). */
@@ -618,11 +663,11 @@ async function replyFor(
       return presentError(botName)
     case 'mixed': {
       const request = chatOnly ? chatOnlyPart(prompt, conv) : prompt
-      const answer = await answerText(deps, conv, request, history)
-      if (answer === null) return presentError(botName)
+      const { text, failed } = await answerText(deps, conv, request, history)
+      if (failed) return text
       return chatOnly
-        ? `${presentAnswer(answer)}\n\n${repositoryGuidance(outcome.backlog)}`
-        : presentMixed(answer, outcome.deferred)
+        ? `${presentAnswer(text)}\n\n${repositoryGuidance(outcome.backlog)}`
+        : presentMixed(text, outcome.deferred)
     }
   }
 }
@@ -648,6 +693,12 @@ function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: st
   }
 }
 
+/** What `status` reads besides inputs and connectors. */
+const statusDeps = ({ budget, uncertainOperations }: MentionPipelineDeps) => ({
+  ...(budget && { budget }),
+  ...(uncertainOperations && { uncertainOperations }),
+})
+
 /** Deterministic `run`/`skills`/`status` handling; true when handled (no triage). */
 async function routeCommand(
   deps: MentionPipelineDeps,
@@ -671,7 +722,7 @@ async function routeCommand(
         activity: deps.activity,
         inputs: deps.inputs,
         publisher,
-        ...(deps.budget && { budget: deps.budget }),
+        ...statusDeps(deps),
         botName: deps.config.channel.botName,
         logger: deps.logger,
       },
@@ -687,7 +738,7 @@ async function routeCommand(
       {
         inputs: deps.inputs,
         publisher,
-        ...(deps.budget && { budget: deps.budget }),
+        ...statusDeps(deps),
         ...(deps.connectors ? { connectors: deps.connectors } : {}),
       },
       ctx,
@@ -1500,6 +1551,7 @@ async function coordinateMention(
     const answerDeps = await withAnswerModel(deps, prompt)
     if (typeof answerDeps === 'string') return answerDeps
     const connectors = await enabledConnectors(answerDeps, event.channelId)
+    const writes = await enabledWrites(answerDeps, event.channelId, connectors)
     const conv = {
       teamId: event.teamId,
       channelId: event.channelId,
@@ -1515,7 +1567,7 @@ async function coordinateMention(
         ? await conversationHistory(deps, conv)
         : undefined
     const outcome = await triageMention(
-      { anthropic: deps.anthropic, logger: deps.logger, chatOnly, history, connectors },
+      { anthropic: deps.anthropic, logger: deps.logger, chatOnly, history, connectors, writes },
       prompt,
       { eventId: event.eventId },
     )
@@ -1538,17 +1590,28 @@ async function enabledConnectors(
   return connectorTools && anthropic.toolReply ? connectorTools.enabledFor(channelId) : []
 }
 
+async function enabledWrites(
+  { connectorTools }: MentionPipelineDeps,
+  channelId: string,
+  connectors: readonly string[],
+): Promise<readonly string[]> {
+  return connectors.length && connectorTools ? connectorTools.writesFor(channelId) : []
+}
+
 async function postAnswer(
   deps: MentionPipelineDeps,
   conv: Conversation,
   prompt: string,
   history?: readonly string[],
 ) {
-  const answer = await answerText(deps, conv, prompt, history)
-  const botName = deps.config.channel.botName
-  const text = answer === null ? presentError(botName) : presentAnswer(answer)
-  await deps.publisher.publishInThread({ channelId: conv.channelId, threadTs: conv.threadTs, text })
-  if (answer !== null) void deps.activity?.answered(conv.eventId)
+  const { text, failed } = await answerText(deps, conv, prompt, history)
+  const reply = failed ? text : presentAnswer(text)
+  await deps.publisher.publishInThread({
+    channelId: conv.channelId,
+    threadTs: conv.threadTs,
+    text: reply,
+  })
+  if (!failed) void deps.activity?.answered(conv.eventId)
 }
 
 async function runSandbox(

@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 6ef0977be089
+sourceRevision: 3c55364f2fa9
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -54,10 +54,11 @@ Esempio: il default org è `claude-example` con effort `medium` e il canale abil
 | Default del canale | Scelta del thread | La risposta usa |
 | --- | --- | --- |
 | Nessuno | Nessuna | `claude-example`, `medium`, `linear` e `github` |
-| Modello `gpt-example`, Connectors `linear` | Nessuna | `gpt-example`, `medium`, `linear` |
-| Modello `gpt-example`, nessun Connector spuntato | `effort high` | `gpt-example`, `high`, nessun Connector |
+| Modello `claude-other`, Connectors `linear` | Nessuna | `claude-other`, `medium`, `linear` |
+| Modello `claude-other`, nessun Connector spuntato | `effort high` | `claude-other`, `high`, nessun Connector |
 
 - Un default non aggiunge mai un Connector. Se ne togli uno dai `connectors` del canale non viene più offerto, anche se è ancora nel default.
+- I Connectors funzionano solo quando risponde un modello Anthropic. Con un modello di un altro provider la risposta arriva senza, qualunque sia il default.
 - Un modello che non accetta l’effort risponde senza.
 - Se il modello predefinito esce dalla lista ammessa, o il suo provider perde la chiave, le risposte sono rifiutate con l’elenco dei modelli ammessi: nessun ripiego silenzioso. La pagina segnala il canale finché un admin non sceglie un altro modello. Un thread può comunque scegliere il proprio.
 - Un riavvio o un nuovo `FOO_TAG_CHANNELS` lascia i default come sono.
@@ -108,7 +109,7 @@ Il tracker effettivamente usato viene dalla dichiarazione del repository; vedi [
 
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |
-| `FOO_TAG_CONNECTORS` | no | Array JSON di definizioni `{id, preset, keyRef, allowTools?}`, oppure `{id, url, readTools, keyRef, allowTools?}` per un altro server MCP. I campi sconosciuti sono rifiutati. |
+| `FOO_TAG_CONNECTORS` | no | Array JSON di definizioni `{id, preset, keyRef, allowTools?, enabledWrites?}`, oppure `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` per un altro server MCP. I campi sconosciuti sono rifiutati. |
 | la variabile indicata da `keyRef` | per ogni Connector | Chiave di servizio dello strumento. Resta nel servizio. |
 
 Un Connector permette al coordinator di leggere uno strumento aziendale. Preset: `linear`, `github`, `notion`, `posthog`, `stripe`. Un canale abilita i Connector per id; un id sconosciuto blocca l'avvio.
@@ -119,9 +120,17 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restringe l'elenco di lettura; una scrittura resta rifiutata anche se elencata. Gli strumenti dei Connector funzionano solo quando nel thread risponde un modello Anthropic; gli altri modelli rispondono senza. All'avvio ogni Connector abilitato è verificato con la sua chiave e, se la verifica fallisce, il log ne riporta il motivo. Nessun preset è stato ancora verificato con il suo server reale.
+`allowTools` restringe l'elenco di lettura; non abilita mai una scrittura. Gli strumenti dei Connector funzionano solo quando nel thread risponde un modello Anthropic; gli altri modelli rispondono senza. All'avvio ogni Connector abilitato è verificato con la sua chiave e, se la verifica fallisce, il log ne riporta il motivo. Nessun preset è stato ancora verificato con il suo server reale.
 
 ![Replay sintetico di un thread: un membro chiede le issue aperte e riceve il risultato di Linear concesso, poi chiede un'eliminazione e gli viene detto che lo strumento non è disponibile](/images/connectors/thread-replay.png)
+
+Le scritture sono disattivate di default. `enabledWrites` attiva singoli strumenti di creazione o modifica del preset, oppure di `writeTools` per un altro server. Vengono eseguite senza conferma: la chiave deve poter scrivere e ogni membro ammesso può provocarle:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
+```
+
+Vedi [Scritture registrate](/docs/concepts/security#scritture-registrate) per esiti e riconciliazione.
 
 Un rifiuto (`rejected-grant`) significa che quello strumento non è mai stato concesso al canale. Una revoca significa che lo strumento ha rifiutato la chiave: sostituiscila e riavvia. Per disattivare un Connector togli l'id da `connectors` e riavvia. Il tracker qui sopra è separato. Vedi [Credential proxy](/docs/concepts/security#credential-proxy).
 
@@ -182,7 +191,7 @@ Solo stack serverless: metti queste chiavi nel parametro SSM `/foo-tag/serverles
 | `CONSOLE_URL` | per la console | Output `ConsoleUrl` dello stack: `https`, senza percorso né slash finale. |
 | `CONSOLE_SESSION_HOURS` | no | Durata della sessione in ore intere (predefinito 8). |
 | `FOO_TAG_ORG_ADMINS` | no | Email dei primi [admin org](/docs/getting-started/setup#amministratori-dellorganizzazione), separate da virgola. Salvate una volta sola; le modifiche successive non hanno effetto. |
-| `LINK_SIGNING_KEY` | per `link` | Firma gli indirizzi che [collegano un utente chat a un account Google](/docs/getting-started/slack). Almeno 32 caratteri casuali. Mai nei log. |
+| `LINK_SIGNING_KEY` | per `link` | Firma gli indirizzi che [collegano un utente chat a un account Google](/docs/getting-started/slack#collega-il-tuo-account-google). Almeno 32 caratteri casuali. Mai nei log. |
 | `LINK_TTL_MINUTES` | no | Per quanto si possono usare l'indirizzo e poi la sua conferma, in minuti interi (predefinito 10). |
 
 Se una delle quattro chiavi obbligatorie manca o non è valida, la console rifiuta l'accesso e la chat continua a funzionare. La console carica anche il resto del parametro, quindi una chiave della chat non valida ferma anche la console. I valori già caricati restano in uso finché la Lambda della console non riparte.

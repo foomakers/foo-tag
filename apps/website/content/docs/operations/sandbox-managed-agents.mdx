@@ -60,7 +60,7 @@ For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCK
 
 ## Limits
 
-- **No spend control.** The model loop runs outside the service, so the [budgets](/docs/operations/budgets) cannot meter it. Any run, job or day limit blocks every Managed Agents run. Without limits, remote spend is unmetered.
+- **No spend control.** The model loop runs outside the service, so the [budgets](/docs/operations/budgets) cannot meter it. Any run, job or day limit, or a monthly `anthropic` cap, blocks every Managed Agents run. Without limits, remote spend is unmetered.
 - Claude only: no multi-model.
 - The sandbox and its network rules are Anthropic's, not yours; the service sends no API key into the session.
 - Beta API: the header is pinned, expect changes.

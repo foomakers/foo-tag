@@ -30,6 +30,7 @@ it('runs the configured RPC executable through the socket and fails closed on so
     audit: new ProxyAuditStore(db),
     socketRoot: root,
     model: 'claude',
+    provider: 'anthropic',
     apiKey: serviceKey,
     ttlMs: 30000,
     budget: { requiresInputBound: () => false, check: () => ({ allowed: true }), record: () => 0 },

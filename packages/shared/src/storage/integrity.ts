@@ -22,6 +22,21 @@ export interface PlannedOperation {
   readonly idempotencyKey?: string
 }
 
+/** One external write, identified across runs by `callKey` (hash of channel, thread, Connector, tool, input). */
+export interface PlannedCall extends PlannedOperation {
+  readonly callKey: string
+}
+
+/** `planned`: a new row to send. Otherwise the existing row for the key, left untouched. */
+export type CallPlan =
+  | { readonly planned: true; readonly id: number }
+  | {
+      readonly planned: false
+      readonly id: number
+      readonly state: OperationStatus
+      readonly runId: string
+    }
+
 export interface Operation {
   readonly id: number
   readonly runId: string
@@ -83,6 +98,12 @@ export interface IntegrityStore {
   recordOperation(row: OperationRow): Promise<number>
   /** Record an external write as `planned`; returns its id. Single-row write. */
   recordPlanned(op: PlannedOperation): Promise<number>
+  /**
+   * Atomic plan of a call by key. Returns, without writing, the row this run already recorded
+   * for the key, else the key's unsettled row (`planned`, `in_flight`, `uncertain`); otherwise
+   * inserts a `planned` row. Of N parallel plans exactly one plans.
+   */
+  planCall(call: PlannedCall): Promise<CallPlan>
   getOperation(id: number): Promise<Operation | undefined>
   /**
    * Conditional write: move `from → to` only while the row is still in `from`, so

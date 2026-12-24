@@ -3,10 +3,10 @@ import { trackUsage } from './anthropic-forwarder.js'
 import type { Generation, issueCapability } from './capability.js'
 import type { ModelRequest } from './server.js'
 
-type Call = { jobId: string; runId: string; model: string }
+type Call = { jobId: string; runId: string; model: string; provider: string | undefined }
 
 export interface BudgetContract {
-  requiresInputBound(model: string): boolean | Promise<boolean>
+  requiresInputBound(model: string, provider: string | undefined): boolean | Promise<boolean>
   check(
     request: Call & { promptTokens: number | null; maxOutputTokens: number },
   ): { allowed: boolean } | Promise<{ allowed: boolean }>
@@ -17,6 +17,7 @@ interface GateOptions {
   context: Generation
   cap: ReturnType<typeof issueCapability>
   model: string
+  provider: string | undefined
   budget: BudgetContract
   countTokens(body: object, beta: string | undefined, signal: AbortSignal): Promise<number>
   inputBound(model: string, estimate: number, signal: AbortSignal): Promise<number | null>
@@ -67,8 +68,8 @@ function refuser(
 }
 
 export function modelGate(options: GateOptions) {
-  const { model, context, cap, budget } = options
-  const call = { jobId: context.job, runId: context.run, model }
+  const { model, provider, context, cap, budget } = options
+  const call = { jobId: context.job, runId: context.run, model, provider }
   const serialize = serializeGenerations(usage => budget.record({ ...call, ...usage }))
   return async (request: ModelRequest, signal: AbortSignal): Promise<Response> => {
     const timestamp = options.now()
@@ -87,7 +88,7 @@ export function modelGate(options: GateOptions) {
     if (!Number.isSafeInteger(estimate) || estimate < 0) return refuse('refused-budget', 502)
     return serialize(async () => {
       signal.throwIfAborted()
-      const promptTokens = (await budget.requiresInputBound(model))
+      const promptTokens = (await budget.requiresInputBound(model, provider))
         ? await options.inputBound(model, estimate, signal)
         : estimate
       signal.throwIfAborted()

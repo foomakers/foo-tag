@@ -101,6 +101,24 @@ describe('budget presentation (AC1, AC4)', () => {
     expect(text).toContain('run:r1')
     expect(text).not.toContain('not tracked')
   })
+  it('a month block names the provider and the reset date, not midnight', () => {
+    const reason =
+      'monthly cap for provider openai would be exceeded, resets on 2027-01-01 (Europe/Rome)'
+    const text = presentBudgetBlock({ reason, binding: 'month' })
+    expect(text).toContain(reason)
+    expect(text).toContain('The request was not sent to the model.')
+    expect(text).not.toContain('midnight')
+    expect(presentBudgetBlock({ reason: 'x', binding: 'day' })).toContain('midnight')
+  })
+  it('shows the month spend and cap of a capped provider', () => {
+    const budget = { used: { run: 0, job: 0, day: 0 }, limits: {}, blocks: [] }
+    const month = { provider: 'openai', used: 1_500_000, cap: 20_000_000 }
+    const view = { repo: 'r', channelId: 'C', pending: 0 }
+    expect(presentStatus({ ...view, budget: { ...budget, month } })).toContain(
+      'month (openai) $1.50 / $20.00',
+    )
+    expect(presentStatus({ ...view, budget })).not.toContain('month')
+  })
   it('AC4: no blocks reads as none', () => {
     const text = presentStatus({
       repo: 'r',
@@ -149,6 +167,18 @@ describe('presentUncertainOperations', () => {
       '#7 `slack.post` — `agent op 7 link <external-ref>` (no idempotency key: link only)',
     )
     expect(out).not.toContain('agent op 7 retry')
+  })
+  it('never suggests link for a write whose tool has no lookup', () => {
+    const op = { type: 'crm.note', unverifiable: true }
+    const out = plainText(
+      presentUncertainOperations([
+        { ...op, id: 4, keyed: true },
+        { ...op, id: 7, keyed: false },
+      ]),
+    )
+    expect(out).toContain('#4 `crm.note` — `agent op 4 retry` (no lookup)')
+    expect(out).toContain('#7 `crm.note` — no lookup: check by hand')
+    expect(out).not.toMatch(/\blink\b/)
   })
   it('status view includes the block only when there are uncertain ops', () => {
     const base = { repo: 'o/r', channelId: 'C1', pending: 0 }

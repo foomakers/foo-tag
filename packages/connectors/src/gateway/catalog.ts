@@ -4,6 +4,8 @@ export interface CatalogEntry {
   url: string
   headers?: Record<string, string>
   readTools: readonly string[]
+  /** Replaces the read-only endpoint (headers entirely) once the admin enables a write. */
+  write?: { url?: string; headers?: Record<string, string> }
 }
 
 type Preset = NonNullable<ConnectorDefinition['preset']>
@@ -12,6 +14,7 @@ type Preset = NonNullable<ConnectorDefinition['preset']>
 export const CATALOG: Record<Preset, CatalogEntry> = {
   linear: {
     url: 'https://mcp.linear.app/mcp/readonly',
+    write: { url: 'https://mcp.linear.app/mcp' },
     readTools: [
       'SearchEntities',
       'RetrieveEntities',
@@ -29,6 +32,7 @@ export const CATALOG: Record<Preset, CatalogEntry> = {
   github: {
     url: 'https://api.githubcopilot.com/mcp/',
     headers: { 'X-MCP-Readonly': 'true' },
+    write: {},
     readTools: [
       'get_commit',
       'get_file_contents',
@@ -61,6 +65,7 @@ export const CATALOG: Record<Preset, CatalogEntry> = {
   posthog: {
     url: 'https://mcp.posthog.com/mcp',
     headers: { 'x-posthog-read-only': 'true', 'x-posthog-mcp-mode': 'tools' },
+    write: { headers: { 'x-posthog-mcp-mode': 'tools' } },
     readTools: [
       'insights-list',
       'insight-get',

@@ -6,7 +6,13 @@ import { expect, it, onTestFinished } from 'vitest'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
 import { ProxyAuditStore, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
-const config = { socketRoot: tmpdir(), apiKey: 'service-fixture', model: 'claude', ttlMs: 10000 }
+const config = {
+  socketRoot: tmpdir(),
+  apiKey: 'service-fixture',
+  model: 'claude',
+  provider: 'anthropic',
+  ttlMs: 10000,
+}
 const context = { runId: 'run1', jobId: 'job1', now: new Date('2026-03-10T10:00:00Z') }
 const prompt = {
   model: config.model,
@@ -24,6 +30,7 @@ async function setup(
   generate = () => Response.json(reply),
   count = () => Response.json({ input_tokens: 10 }),
   modelInfo = () => Response.json({ id: config.model, max_input_tokens: 10 }),
+  options: { provider: string | undefined } = config,
 ) {
   const db = openTestDb()
   const budget = createBudget({ store: sessionStore(db), now: () => context.now })
@@ -32,6 +39,7 @@ async function setup(
   const counts: Request[] = []
   const proxy = createModelProxy({
     ...config,
+    provider: options.provider,
     audit: new ProxyAuditStore(db),
     budget,
     transport: async (input, init) => {
@@ -250,4 +258,37 @@ it('relays split SSE before EOF and charges cached input and final cumulative ou
   await writer.close()
   expect(await wire).toBe(first + tail)
   expect((await status()).used).toEqual({ run: 17, job: 17, day: 17 })
+})
+
+it('bills proxy usage to the provider month and refuses the call over its cap', async () => {
+  const { db, post, paths } = await setup()
+  const store = sessionStore(db)
+  await store.setProviderCap('openai', 0)
+  await store.setProviderCap('anthropic', 20) // Worst case: 10 input + 5 output at 2.
+  const first = await post()
+  await text(first)
+  expect(first.statusCode).toBe(200)
+  expect(await store.providerMonths('2026-03')).toEqual([
+    { provider: 'anthropic', used: 13, cap: 20 },
+    { provider: 'openai', used: 0, cap: 0 },
+  ])
+  const second = await post()
+  await text(second)
+  expect(second.statusCode).toBe(403)
+  expect(paths.filter(path => path === '/v1/messages')).toHaveLength(1)
+  expect(await store.activeBlocks('2026-03-10')).toMatchObject([
+    { scope: 'month:2026-03:anthropic' },
+  ])
+})
+
+it('refuses a model without a provider and never forwards it', async () => {
+  const { db, post, paths, status } = await setup(undefined, undefined, undefined, {
+    provider: undefined,
+  })
+  expect((await post()).statusCode).toBe(403)
+  expect(paths).toEqual([countPath])
+  expect((await status()).blocks).toMatchObject([{ reason: 'no provider for model claude' }])
+  expect(db.prepare('SELECT outcome FROM model_proxy_audit').all()).toEqual([
+    { outcome: 'refused-budget' },
+  ])
 })

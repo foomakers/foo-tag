@@ -115,11 +115,11 @@ Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPEN
 
 ## Model budgets
 
-The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit is configured. Without limits, remote spend remains unmetered.
+The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit or a monthly `anthropic` cap is configured. Without limits, remote spend remains unmetered.
 
 Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
 
-For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
+For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit or cap must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
 
 The following values are examples. Replace them with your model prices and spending limits.
 
@@ -133,7 +133,25 @@ agent budget show "$ANTHROPIC_MODEL"
 agent status
 ```
 
-Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Each proxy lease waits for the previous generation's usage before checking the next request. The coordinator does the same for mentions in one Slack thread. Separate jobs can still spend against the same daily balance.
+Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Each proxy lease waits for the previous generation's usage before checking the next request. The coordinator does the same for mentions in one Slack thread. Separate jobs can still spend against the same daily or monthly balance.
+
+### Monthly cap per provider
+
+A cap limits what one provider (`anthropic`, `openai` or `openrouter`) can spend in a calendar month, in whole micro-dollars. Without a cap nothing changes for that provider.
+
+```sh
+agent budget set-cap anthropic 50000000
+agent budget show
+agent status
+agent budget unset-cap anthropic
+```
+
+`agent budget show` and `agent status` print the month spend next to the cap. Spend is the recorded cost of all the provider's models, from chat answers and Docker pi runs. It counts from the first request after this feature is deployed.
+
+- **Refusal**: a request is refused when the month spend plus its worst case is over the cap. An exact fit is allowed. In chat, the reply names the provider and the reset date. No other provider answers in its place. Run, job and day limits still apply.
+- **Alert**: when the spend reaches 80% of the cap, the service stores one alert for that provider and month and logs `budget.cap_alert` as a warning.
+- **Reset**: at midnight on the 1st in Europe/Rome the spend starts from 0 and the old month's blocks clear. The daily reset leaves them in place.
+- **Changes**: a new or removed cap applies to the next request. A refusal already listed in `agent status` stays there until the month ends.
 
 ## Development
 
@@ -164,7 +182,7 @@ Remove the entry to disable the channel. The legacy single-channel variables sti
 
 ## Connectors
 
-A Connector lets the assistant read one company tool from the channels that enable it. It is an MCP server with a shared service key. Define it once, then name its id in a channel entry:
+A Connector lets the assistant read one company tool, and write to it where an admin allows, from the channels that enable it. It is an MCP server with a shared service key. Define it once, then name its id in a channel entry:
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -172,11 +190,34 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`preset` is `linear`, `github`, `notion`, `posthog` or `stripe`. For another MCP server use `url` (https) and `readTools` instead. `keyRef` is the name of the environment variable holding the key, never the key. `allowTools` narrows the read list; writes stay refused even if listed there.
+`preset` is `linear`, `github`, `notion`, `posthog` or `stripe`. For another MCP server use `url` (https) and `readTools` instead. `keyRef` is the name of the environment variable holding the key, never the key. `allowTools` narrows the read list; it never enables a write.
 
 Mention the bot from an allowed account and ask “Which issues are open in ENG?”. The reply uses the granted reads only. Everyone allowed in the channel reads what the shared key can read, so give the key the smallest scope. No preset has been checked against its real server yet: the start log says whether each Connector was enabled, or why not.
 
 Remove the id from the channel entry and restart to disable it. Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
+
+### Enable a write
+
+Writes are off by default. An admin turns on single create or update tools with `enabledWrites`:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
+LINEAR_MCP_KEY=<Linear API key that can create issues>
+```
+
+An enabled write runs **without confirmation** for every allowed member of every channel that lists the Connector. The assistant reads external text, which can ask for a write, so enable only what you would accept unattended. Each write is recorded in `operations` before it leaves. If the answer never arrives, it stays `uncertain`: the reply says so, `agent status` lists it and the same call is not sent again. See [uncertain writes](docs/runbook-deploy.md#uncertain-connector-writes).
+
+| Preset | Writes that can be enabled |
+| --- | --- |
+| `linear` | `CreateIssue`, `UpdateIssue`, `PostComment`, `CreateDocument`, `UpdateDocument`, `CreateProject`, `UpdateProject` |
+| `github` | `issue_write`, `add_issue_comment`, `update_issue_comment`, `create_pull_request`, `update_pull_request` |
+| `notion` | `notion-create-pages`, `notion-update-page`, `notion-create-database`, `notion-create-comment` |
+| `posthog` | `annotation-create`, `annotations-partial-update`, `dashboard-create`, `dashboard-update`, `insight-create`, `insight-update` |
+| `stripe` | none: its only write tool also deletes |
+
+`notion-update-page` refuses `allow_deleting_content`, which would delete child pages and databases.
+
+A server of your own declares them in `writeTools`: `{"name":"create_account","lookup":{"tool":"get_account","args":{"id":"{ref}"}}}`. The lookup confirms a reference only if its answer has it as `id`, `identifier`, `short_id` or `url`. Add `"idempotent":true` only if the server documents that repeating the call has no further effect. To disable a write, remove it from `enabledWrites` and restart.
 
 ## Channel access
 

@@ -93,6 +93,7 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
       socketRoot: root,
       apiKey,
       model,
+      provider: 'anthropic',
       ttlMs: 120000,
       budget: {
         requiresInputBound: () => false,

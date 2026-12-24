@@ -29,6 +29,7 @@ function setup({
   const runs: { name: string; input: unknown }[] = []
   const connectorTools: ConnectorTools = {
     enabledFor: async () => enabled,
+    writesFor: async () => [],
     toolsFor: async caller => {
       callers.push(caller)
       return {
@@ -41,6 +42,7 @@ function setup({
           runs.push({ name, input })
           return { ok: true, content }
         },
+        uncertain: () => [],
       }
     },
   }
@@ -75,7 +77,8 @@ describe.each([
     const { publisher, callers, runs, say } = setup()
     await say(channelId, 'Where is the login work?', { threadTs: '9.0', userId: 'U_HUMAN' })
     expect(runs).toEqual([{ name: 'linear__ListIssues', input: { team: 'ENG' } }])
-    expect(callers).toEqual([{ channelId, threadTs: '9.0', userId: 'U_HUMAN' }])
+    const turnId = JSON.stringify(['T1', channelId, 'Ev1'])
+    expect(callers).toEqual([{ channelId, threadTs: '9.0', userId: 'U_HUMAN', turnId }])
     expect(publisher.replies.map(r => r.text)).toEqual([
       expect.stringContaining('ENG-7 is in review'),
     ])

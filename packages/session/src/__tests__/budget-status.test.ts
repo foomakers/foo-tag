@@ -22,6 +22,7 @@ describe('status shows budget (AC4)', () => {
       runId: 'r',
       jobId: 'j',
       model: 'm',
+      provider: 'anthropic',
       inputTokens: 1_500_000,
       outputTokens: 0,
     })
@@ -29,6 +30,7 @@ describe('status shows budget (AC4)', () => {
       runId: 'r',
       jobId: 'j',
       model: 'm',
+      provider: 'anthropic',
       promptTokens: 600_000,
       maxOutputTokens: 0,
     })

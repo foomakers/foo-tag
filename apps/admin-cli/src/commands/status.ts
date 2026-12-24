@@ -13,7 +13,12 @@ import {
   readQueuedJobs,
   readRunCounts,
 } from '@learnn/session'
-import { UNAVAILABLE, type Readable, type UncertainRepositoryNotice } from '@learnn/shared'
+import {
+  UNAVAILABLE,
+  monthKey,
+  type Readable,
+  type UncertainRepositoryNotice,
+} from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
@@ -31,11 +36,15 @@ async function budgetLines(store: ReadPorts['session'], now?: Date): Promise<str
   const ledger = await readBudgetLedger(store, now)
   if (!ledger.available)
     return [line('budget consumed', await readBudgetConsumption(store), v => `$${v.toFixed(2)}`)]
-  const { usage, limits, blocks } = ledger.value
+  const { usage, limits, blocks, providers } = ledger.value
   return [
     'budget consumed / limit (micro-dollars)',
     ...usage.map(
       ({ scope, key, used }) => `${scope} ${key}: ${used} / ${limits[scope] ?? 'unlimited'}`,
+    ),
+    ...providers.map(
+      ({ provider, used, cap }) =>
+        `month ${monthKey(now ?? new Date())} ${provider}: ${used} / ${cap ?? 'unlimited'}`,
     ),
     ...blocks.map(({ scope, reason }) => `budget block ${scope}: ${reason}`),
   ]
@@ -46,13 +55,23 @@ async function readIntegrity(
   store: ReadPorts['integrity'],
   now: Date | undefined,
   readBackupAge: boolean,
+  connectors: Deps['connectors'],
 ) {
   const list = await readUncertainOperationList(store)
   return {
     count: await readUncertainOperations(store),
     listLines:
       list.available && list.value.length > 0
-        ? [plainText(presentUncertainOperations(list.value))]
+        ? [
+            plainText(
+              presentUncertainOperations(
+                list.value.map(o => ({
+                  ...o,
+                  unverifiable: connectors?.(o.type)?.unverifiable === true,
+                })),
+              ),
+            ),
+          ]
         : [],
     lastBackupAge: readBackupAge ? await readLastBackupAgeMs(store, now) : UNAVAILABLE,
   }
@@ -73,7 +92,7 @@ function noticeLines(list: Readable<UncertainRepositoryNotice[]>): string[] {
 
 /** `agent status`: read-only metrics from the DB; a missing read-model prints "not available". */
 export async function status(
-  deps: Pick<Deps, 'env' | 'now'>,
+  deps: Pick<Deps, 'env' | 'now' | 'connectors'>,
   /** Age from the live replica; absent when no replica is configured (falls back to the DB). */
   replicaAge?: Readable<number | null>,
 ): Promise<CommandResult> {
@@ -83,7 +102,7 @@ export async function status(
   if (!db) return { output: [renderChecks([dbCheck]), KPI_UNAVAILABLE].join('\n'), code: 1 }
   try {
     const ports = readPorts(db)
-    const integrity = await readIntegrity(ports.integrity, deps.now, !replicaAge)
+    const integrity = await readIntegrity(ports.integrity, deps.now, !replicaAge, deps.connectors)
     const reads = ports.session
     const runs = await readRunCounts(reads)
     const active = await readActiveSkillRuns(reads)

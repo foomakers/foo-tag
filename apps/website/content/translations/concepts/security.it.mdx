@@ -1,7 +1,7 @@
 ---
 title: 'Modello di sicurezza'
 description: 'Niente rete e niente segreti nella sandbox, scritture registrate prima che avvengano.'
-sourceRevision: 345fc6bca5f2
+sourceRevision: 000de266e1c0
 ---
 
 La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
@@ -35,6 +35,16 @@ L'agente raggiunge il modello solo tramite un secondo socket Unix. Ogni containe
 ## Scritture registrate
 
 Ogni scrittura esterna viene registrata nella tabella `operations` **prima** della chiamata. Dopo un crash, un job che potrebbe aver già scritto viene bloccato come `uncertain` finché un admin non lo riconcilia: niente viene scritto due volte e nessun input si perde in silenzio.
+
+Le scritture dei Connector seguono la stessa regola:
+
+- **Disattivate di default**: un admin abilita singoli strumenti di creazione o modifica con [`enabledWrites`](/docs/operations/configuration#connectors). Il catalogo non contiene eliminazioni.
+- **Nessuna conferma**: una scrittura abilitata viene eseguita per ogni membro ammesso in un canale che ha il Connector. Un testo ostile può richiederla: abilita solo ciò che accetti senza supervisione.
+- **Esito**: un rifiuto dello strumento è `failed`. Un timeout, un errore del server o una risposta persa è `uncertain`: lo dicono la risposta e `agent status`.
+- **Nessun secondo invio**: finché una chiamata è `uncertain`, la stessa chiamata non viene inviata di nuovo dal modello, da un messaggio riconsegnato o da una richiesta successiva, a meno che lo strumento sia idempotente. Conta come stessa chiamata solo un input identico.
+- **Riconciliazione**: `agent op <id> link <ref>` chiude la scrittura se la ricerca dello strumento restituisce il riferimento; senza ricerca viene rifiutato. `agent op <id> retry` vale solo per gli strumenti idempotenti.
+
+![Replay sintetico: la risposta e agent status elencano l'operazione 1 come uncertain; link è rifiutato finché la ricerca non conferma il riferimento, poi la chiude; retry è rifiutato per uno strumento non idempotente](/images/connectors/uncertain-write.png)
 
 ## Accessi e budget
 

@@ -14,10 +14,15 @@ import { startCommands } from '../skills.js'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 const dockerDeps = vi.hoisted(() => [] as DockerPiProviderDeps[])
+const proxyProviders = vi.hoisted(() => [] as unknown[])
 vi.mock('@learnn/execution', async importOriginal => {
   const actual = await importOriginal<typeof import('@learnn/execution')>()
   return {
     ...actual,
+    createModelProxy: (options: Parameters<typeof actual.createModelProxy>[0]) => {
+      proxyProviders.push(options.provider)
+      return actual.createModelProxy(options)
+    },
     createDockerPiFactory: (deps: DockerPiProviderDeps) => {
       dockerDeps.push(deps)
       return actual.createDockerPiFactory(deps)
@@ -122,7 +127,9 @@ it('builds a Docker spec with one credential and one leased model socket', async
     await once(server, 'listening')
     vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', socket)
     dockerDeps.length = 0
+    proxyProviders.length = 0
     await expect(start()).resolves.toBe(true)
+    expect(proxyProviders).toEqual(['anthropic'])
     const deps = dockerDeps.at(-1)!
     const lease = { hostPath: join(dir, 'lease.sock'), containerPath: '/run/model-proxy.sock' }
     // Same composition as DockerPiSandboxProvider.startJob.

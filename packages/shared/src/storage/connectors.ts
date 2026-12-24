@@ -87,7 +87,14 @@ export const connectorCallRecordSchema = z.strictObject({
   userId: z.string().min(1),
   connector: z.string().min(1),
   tool: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  outcome: z.enum(['ok', 'rejected-grant', 'rejected-no-key', 'upstream-error']),
+  outcome: z.enum([
+    'ok',
+    'rejected-grant',
+    'rejected-no-key',
+    'upstream-error',
+    'not-sent',
+    'uncertain',
+  ]),
   at: z.iso.datetime(),
 })
 export type ConnectorCallRecord = z.infer<typeof connectorCallRecordSchema>

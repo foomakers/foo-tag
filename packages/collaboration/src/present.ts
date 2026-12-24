@@ -89,6 +89,15 @@ export interface UncertainOperationView {
   readonly id: number
   readonly type: string
   readonly keyed: boolean
+  /** The tool has no lookup: `agent op link` is always refused. */
+  readonly unverifiable?: boolean
+}
+
+function resolutionOf({ id, keyed, unverifiable }: UncertainOperationView): string {
+  const retry = `\`agent op ${id} retry\``
+  if (unverifiable) return keyed ? `${retry} (no lookup)` : 'no lookup: check by hand'
+  const link = `\`agent op ${id} link <external-ref>\``
+  return keyed ? `${retry} or ${link}` : `${link} (no idempotency key: link only)`
 }
 
 /** Operator-readable uncertain-operations block, shared by the channel message and `agent status`. */
@@ -96,10 +105,7 @@ export function presentUncertainOperations(ops: readonly UncertainOperationView[
   if (ops.length === 0) return 'No uncertain operations.'
   return [
     `:warning: ${ops.length} uncertain operation${ops.length === 1 ? '' : 's'} — outcome unknown, not repeated automatically:`,
-    ...ops.map(
-      o =>
-        `• #${o.id} \`${untrusted(o.type)}\` — ${o.keyed ? `\`agent op ${o.id} retry\` or ` : ''}\`agent op ${o.id} link <external-ref>\`${o.keyed ? '' : ' (no idempotency key: link only)'}`,
-    ),
+    ...ops.map(o => `• #${o.id} \`${untrusted(o.type)}\` — ${resolutionOf(o)}`),
   ].join('\n')
 }
 
@@ -120,6 +126,7 @@ export interface BudgetView {
   readonly used: { readonly run: number; readonly job: number; readonly day: number }
   readonly limits: { readonly run?: number; readonly job?: number; readonly day?: number }
   readonly blocks: readonly { readonly scope: string; readonly reason: string }[]
+  readonly month?: { readonly provider: string; readonly used: number; readonly cap: number }
 }
 
 const usd = (micro: number): string => `$${(Math.trunc(micro / 10_000) / 100).toFixed(2)}`
@@ -128,8 +135,12 @@ const budgetLine = (label: string, used: number, limit: number | undefined): str
   `${label} ${usd(used)}${limit === undefined ? '' : ` / ${usd(limit)}`}`
 
 /** Thread message for a placed `budget` block — distinct from other block types. */
-export function presentBudgetBlock(block: { readonly reason: string }): string {
-  return `:no_entry: Budget block: ${untrusted(block.reason)}. The request was not sent to the model. Budget blocks clear at midnight (Europe/Rome).`
+export function presentBudgetBlock(block: {
+  readonly reason: string
+  readonly binding?: string
+}): string {
+  const clears = block.binding === 'month' ? '' : ' Budget blocks clear at midnight (Europe/Rome).'
+  return `:no_entry: Budget block: ${untrusted(block.reason)}. The request was not sent to the model.${clears}`
 }
 
 export interface ConnectorStatusView {
@@ -177,7 +188,7 @@ export function presentStatus(view: StatusView): string {
   const b = view.budget
   const cost = b
     ? [
-        `• Budget: ${budgetLine('run', b.used.run, b.limits.run)} · ${budgetLine('job', b.used.job, b.limits.job)} · ${budgetLine('day', b.used.day, b.limits.day)}`,
+        `• Budget: ${budgetLine('run', b.used.run, b.limits.run)} · ${budgetLine('job', b.used.job, b.limits.job)} · ${budgetLine('day', b.used.day, b.limits.day)}${b.month ? ` · month (${b.month.provider}) ${usd(b.month.used)} / ${usd(b.month.cap)}` : ''}`,
         `• Budget blocks: ${b.blocks.length === 0 ? 'none' : b.blocks.map(x => `${untrusted(x.scope)} (${untrusted(x.reason)})`).join('; ')}`,
       ]
     : ['• Cost: not tracked yet (0)']

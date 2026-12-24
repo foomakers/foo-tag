@@ -28,6 +28,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Integration Patterns
 
 - Async public API used by session and execution.
+- Call key: `planCall` finds the row of an identical Connector write, or records a new one, atomically on both stores. The Connector gateway owns the key and the repeat rules.
 - Litestream replication is an external process.
 
 ## Data Ownership

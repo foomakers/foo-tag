@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { legacyProviderSettings, providerSettingsItemSchema } from './provider-settings.js'
-import { connectorDefinitionSchema } from './connector-config.js'
+import { connectorDefinitionSchema, type ConnectorDefinition } from './connector-config.js'
 import { loadLinkConfig, type LinkConfig } from './console-config.js'
 
 export const slackUserIdSchema = z
@@ -363,6 +363,12 @@ export function loadConfig(
     channel: { botUserId: identity.botUserId, botName: identity.botName },
     ...(link && { link }),
   }
+}
+
+/** Connector definitions of `FOO_TAG_CONNECTORS`, validated; empty when unset. */
+export function connectorDefinitionsFromEnv(env: NodeJS.ProcessEnv): ConnectorDefinition[] {
+  const { connectors } = connectorsSection(env)
+  return z.array(connectorDefinitionSchema).parse(connectors ?? [])
 }
 
 function connectorsSection(env: NodeJS.ProcessEnv): { connectors?: unknown[] } {

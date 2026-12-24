@@ -1,5 +1,7 @@
 import {
   operationList,
+  writeToolsOf,
+  type CatalogWriteTool,
   type ConnectorAuditLog,
   type ConnectorCallRecord,
   type ConnectorDefinition,
@@ -7,7 +9,21 @@ import {
   type ConfigStore,
 } from '@learnn/shared'
 import { CATALOG } from './catalog.js'
-import { HttpMcpClient, McpError, type McpClient, type McpTool } from './mcp-client.js'
+import { callKey } from './call-key.js'
+import {
+  runWrite,
+  truncate,
+  type GatewayOperation,
+  type WriteLedger,
+  type WriteReport,
+} from './write.js'
+import {
+  HttpMcpClient,
+  McpError,
+  type McpClient,
+  type McpServer,
+  type McpTool,
+} from './mcp-client.js'
 
 export interface GatewayTool {
   name: string
@@ -19,11 +35,15 @@ export interface GatewayCaller {
   channelId: string
   threadTs: string
   userId: string
+  /** Ledger run id of the turn; never reaches the audit record. */
+  turnId: string
 }
 
 export interface GatewayResult {
   ok: boolean
   content: string
+  /** Set for writes only. */
+  operation?: GatewayOperation
 }
 
 export type GatewayEnableResult = { ok: true; tools: string[] } | { ok: false; reason: string }
@@ -33,21 +53,26 @@ interface Target {
   readTools: readonly string[]
 }
 
-function target(def: ConnectorDefinition): Target {
+export function target(def: ConnectorDefinition): Target {
   if (def.preset) {
-    const { url, headers, readTools } = CATALOG[def.preset]
+    const entry = CATALOG[def.preset]
+    const { write, readTools } = entry
+    const writing = write && def.enabledWrites?.length
+    const url = (writing && write.url) || entry.url
+    const headers = writing ? write.headers : entry.headers
     return { server: { url, ...(headers && { headers }) }, readTools }
   }
   return { server: { url: def.url ?? '' }, readTools: def.readTools ?? [] }
 }
 
 const operations = (def: ConnectorDefinition) =>
-  operationList(target(def).readTools, def.allowTools)
+  operationList(target(def).readTools, def.allowTools, writeToolsOf(def), def.enabledWrites)
 
 export interface ConnectorGatewayOptions {
   config: Pick<ConfigStore, 'getBinding' | 'getConnector' | 'getChannelDefaults'>
   state: ConnectorStateStore
   audit: ConnectorAuditLog
+  ledger: WriteLedger
   key: (ref: string) => string | undefined
   client?: McpClient
   logger: { warn: (...entry: unknown[]) => void }
@@ -56,20 +81,10 @@ export interface ConnectorGatewayOptions {
 
 type Outcome = ConnectorCallRecord['outcome']
 
-const LIMIT = 16 * 1024
-const MARK = '\n[truncated]'
 const TTL_MS = 5 * 60_000
 const ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const TOOL = /^[A-Za-z0-9_-]{1,128}$/
 const stateKey = (id: string) => `mcp:${id}`
-
-function truncate(text: string): string {
-  const bytes = Buffer.from(text)
-  if (bytes.length <= LIMIT) return text
-  let end = LIMIT - MARK.length
-  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--
-  return bytes.subarray(0, end).toString() + MARK
-}
 
 function parseName(name: string): { connector: string; tool: string } {
   const at = name.indexOf('__')
@@ -97,6 +112,12 @@ function failure({ kind, status }: McpError): string {
   return status ? `the server failed (HTTP ${status})` : 'the server failed'
 }
 
+/** The first argument of the call that the catalog refuses, unless it is off. */
+function refusedArg(tool: CatalogWriteTool | undefined, input: unknown): string | undefined {
+  const args = (input ?? {}) as Record<string, unknown>
+  return tool?.refusedArgs?.find(a => (args[a] ?? false) !== false)
+}
+
 export class ConnectorGateway {
   private readonly client: McpClient
   private readonly now: () => Date
@@ -109,6 +130,13 @@ export class ConnectorGateway {
 
   async enabledFor(channelId: string): Promise<string[]> {
     return (await this.definitions(channelId)).map(d => d.id)
+  }
+
+  /** Writes the admin enabled for the channel, as `<connector>.<tool>`. */
+  async writesFor(channelId: string): Promise<string[]> {
+    return (await this.definitions(channelId)).flatMap(d =>
+      (d.enabledWrites ?? []).map(w => `${d.id}.${w}`),
+    )
   }
 
   async toolsFor(channelId: string): Promise<GatewayTool[]> {
@@ -127,14 +155,15 @@ export class ConnectorGateway {
   async call(caller: GatewayCaller, name: string, input: unknown): Promise<GatewayResult> {
     const { connector, tool } = parseName(name)
     const def = await this.granted(caller.channelId, connector, tool)
-    const record = (outcome: Outcome) =>
-      this.options.audit.append({
-        ...caller,
-        connector,
-        tool,
-        outcome,
-        at: this.now().toISOString(),
+    const { turnId, ...audited } = caller
+    const record = async (outcome: Outcome, sent = false) => {
+      const entry = { ...audited, connector, tool, outcome, at: this.now().toISOString() }
+      if (!sent) return this.options.audit.append(entry)
+      // A write already left: its outcome stands even when the audit cannot be written.
+      await this.options.audit.append(entry).catch(error => {
+        this.options.logger.warn({ connector, tool, err: error }, 'connector audit failed')
       })
+    }
     const fail = async (outcome: Outcome, content: string) => {
       await record(outcome)
       return { ok: false, content }
@@ -145,8 +174,18 @@ export class ConnectorGateway {
     }
     const key = this.key(def)
     if (!key) return fail('rejected-no-key', `connector ${connector} has no key configured`)
+    const server = { ...target(def).server, key }
+    const writeTool = writeToolsOf(def).find(w => w.name === tool)
+    const banned = refusedArg(writeTool, input)
+    if (banned) return fail('rejected-grant', `${banned} is not allowed for ${name}`)
+    if (writeTool) {
+      const call = { ...audited, connector, tool, key, server, input }
+      const report = await this.write(turnId, writeTool.idempotent === true, call)
+      await record(report.outcome, true)
+      return report.result
+    }
     try {
-      const result = await this.client.callTool({ ...target(def).server, key }, tool, input)
+      const result = await this.client.callTool(server, tool, input)
       if (result.text.includes(key)) return fail('upstream-error', 'result dropped')
       await record(result.isError ? 'upstream-error' : 'ok')
       return { ok: !result.isError, content: truncate(result.text) }
@@ -155,6 +194,30 @@ export class ConnectorGateway {
       await this.onError(connector, error)
       return fail('upstream-error', `connector ${connector} failed: ${error.kind}`)
     }
+  }
+
+  private async write(
+    runId: string,
+    idempotent: boolean,
+    c: { channelId: string; threadTs: string; connector: string; tool: string } & {
+      key: string
+      server: McpServer
+      input: unknown
+    },
+  ): Promise<WriteReport> {
+    const report = await runWrite({
+      ledger: this.options.ledger,
+      runId,
+      callKey: callKey(c, c.input),
+      type: `${c.connector}.${c.tool}`,
+      input: (c.input ?? {}) as Record<string, unknown>,
+      idempotent,
+      key: c.key,
+      send: () => this.client.callTool(c.server, c.tool, c.input),
+      warn: (...entry) => this.options.logger.warn(...entry),
+    })
+    if (report.error) await this.onError(c.connector, report.error)
+    return report
   }
 
   /** Verifies the server with the key (always asks, ignores a revocation) and marks it available. */
@@ -167,7 +230,8 @@ export class ConnectorGateway {
       const tools = await this.client.listTools({ ...target(def).server, key })
       const usable = this.remember(def, key, tools)
       const names = operations(def).filter(op => usable.some(t => t.name === op))
-      if (names.length === 0) return { ok: false, reason: 'none of its read tools exist upstream' }
+      if (!names.some(op => target(def).readTools.includes(op)))
+        return { ok: false, reason: 'none of its read tools exist upstream' }
       await this.options.state.markAvailable(stateKey(id))
       return { ok: true, tools: names }
     } catch (error) {

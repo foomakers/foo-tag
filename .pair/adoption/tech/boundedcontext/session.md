@@ -15,7 +15,7 @@ Owns the agent's work: triage (answer directly with read-only tools, or open a j
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Agent Session** — triage, job and run lifecycle, resume
-- **Budget Control** — limits per run, job and day; budget blocks
+- **Budget Control** — limits per run, job, day and provider month; budget blocks; cap alerts
 
 ### Cross-Context Relationship Assessment
 

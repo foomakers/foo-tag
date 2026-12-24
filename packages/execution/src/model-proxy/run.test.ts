@@ -32,6 +32,7 @@ it('mounts a per-run socket, rejects another lease and closes the socket on revo
     audit: new ProxyAuditStore(db),
     socketRoot: root,
     model: 'claude',
+    provider: 'anthropic',
     apiKey: 'service-key',
     ttlMs: 10000,
     budget: { requiresInputBound: () => false, check: () => ({ allowed: true }), record: () => 0 },

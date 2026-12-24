@@ -27,6 +27,7 @@ Members ask for company data that lives in Linear, GitHub, Notion, PostHog or St
 - **Keys**: named by `keyRef`, read from the service environment (SSM parameter on Lambda), sent as a bearer token. Strict schemas reject any other field. A result containing the key is dropped.
 - **Coordinator**: at most 5 tool rounds, then an answer without tools; every request passes the budget check. Results are capped at 16 KB and enter only as tool results.
 - **Audit**: one record per call in `ConnectorsStore` (channel, thread, user, connector, tool, outcome, time), no arguments or bodies. Reads write no `operations` rows.
+- **Writes** (#153): off by default, enabled per tool by the admin, recorded in `operations` before the call and never repeated while uncertain. [Decision](../../decision-log/2026-12-24-admin-enabled-connector-writes.md).
 - **Availability**: HTTP 401 marks `mcp:<id>` `revoked` until enabling succeeds again at a service start. The prefix keeps it apart from the tracker connectors `linear` and `github`.
 - **Enabling**: `FOO_TAG_CONNECTORS` + `connectors` on a channel binding. At start each enabled Connector is checked with its key; a failure is logged with its reason and does not stop the service.
 

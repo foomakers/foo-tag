@@ -53,10 +53,11 @@ Example: the org default is `claude-example` with effort `medium`, and the chann
 | Channel default | Thread choice | Answer uses |
 | --- | --- | --- |
 | None | None | `claude-example`, `medium`, `linear` and `github` |
-| Model `gpt-example`, Connectors `linear` | None | `gpt-example`, `medium`, `linear` |
-| Model `gpt-example`, no Connector ticked | `effort high` | `gpt-example`, `high`, no Connector |
+| Model `claude-other`, Connectors `linear` | None | `claude-other`, `medium`, `linear` |
+| Model `claude-other`, no Connector ticked | `effort high` | `claude-other`, `high`, no Connector |
 
 - A default never adds a Connector. One removed from the channel’s `connectors` is no longer offered, even if it is still in the default.
+- Connectors work only when an Anthropic model answers. With a model of another provider the answer comes without them, whatever the default says.
 - A model that takes no effort answers without it.
 - If the default model leaves the allowed list, or its provider loses its key, answers are refused with the allowed models: there is no silent fallback. The page flags the channel until an admin picks another model. A thread can still choose its own.
 - A restart or a new `FOO_TAG_CHANNELS` leaves the defaults as they are.
@@ -107,7 +108,7 @@ The tracker actually used comes from the repository's declaration; see [Onboard 
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `FOO_TAG_CONNECTORS` | no | JSON array of Connector definitions `{id, preset, keyRef, allowTools?}`, or `{id, url, readTools, keyRef, allowTools?}` for another MCP server. Unknown fields are rejected. |
+| `FOO_TAG_CONNECTORS` | no | JSON array of Connector definitions `{id, preset, keyRef, allowTools?, enabledWrites?}`, or `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` for another MCP server. Unknown fields are rejected. |
 | the variable named by `keyRef` | per Connector | Service key of the tool. Stays in the service. |
 
 A Connector lets the coordinator read one company tool. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. A channel enables Connectors by id; an unknown id stops the start.
@@ -118,9 +119,17 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` narrows the read list; a write stays refused even if listed. Connector tools work only when an Anthropic model answers the thread; other models answer without them. At start each enabled Connector is checked with its key and the log gives the reason when that fails. No preset has been checked against its real server yet.
+`allowTools` narrows the read list; it never enables a write. Connector tools work only when an Anthropic model answers the thread; other models answer without them. At start each enabled Connector is checked with its key and the log gives the reason when that fails. No preset has been checked against its real server yet.
 
 ![Synthetic thread replay: a member asks for open issues and gets the granted Linear result, then asks for a deletion and is told the tool is not available](/images/connectors/thread-replay.png)
+
+Writes are off by default. `enabledWrites` turns on single create or update tools of the preset, or of `writeTools` for another server. They run without confirmation, so the key needs write access and every allowed member can cause them:
+
+```dotenv
+FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","enabledWrites":["CreateIssue"]}]'
+```
+
+See [Recorded writes](/docs/concepts/security#recorded-writes) for outcomes and reconciliation.
 
 A denial (`rejected-grant`) means the channel was never granted that tool. A revocation means the tool refused the key: replace the key and restart. Remove the id from `connectors` and restart to disable a Connector. The issue tracker above is separate. See [Credential proxy](/docs/concepts/security#credential-proxy).
 

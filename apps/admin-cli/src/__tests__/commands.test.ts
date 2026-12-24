@@ -10,6 +10,7 @@ import { createBudget, getLimits, getTariff, setLimit, setTariff } from '@learnn
 import { sessionStore, runAllowlistMigration, SqliteInputStore } from '@learnn/storage-sqlite'
 import { exitCode, renderChecks } from '../render.js'
 import { run } from '../index.js'
+import { operationConnectors } from '../op/connectors.js'
 import { migrationsCurrent } from '../bootstrap.js'
 import type { Deps, Fetch } from '../probes.js'
 import { openDb, runMigrations, runIntegrityMigrations } from '@learnn/storage-sqlite'
@@ -426,11 +427,13 @@ describe('agent status', () => {
       await setLimit(store, 'run', 15)
       await setLimit(store, 'job', 40)
       await setLimit(store, 'day', 60)
-      const scope = { runId: 'r1', jobId: 'j1', model: 'm' }
+      await store.setProviderCap('anthropic', 90)
+      const scope = { runId: 'r1', jobId: 'j1', model: 'm', provider: 'anthropic' }
       await budget.record({ ...scope, inputTokens: 13, outputTokens: 0 })
       await budget.record({ ...scope, runId: 'r2', inputTokens: 7, outputTokens: 0 })
       await budget.record({ ...scope, runId: 'r3', jobId: 'j2', inputTokens: 9, outputTokens: 0 })
       await budget.check({ ...scope, promptTokens: 3, maxOutputTokens: 0 })
+      await budget.record({ ...scope, provider: 'openai', inputTokens: 0, outputTokens: 0 })
       db.close()
     }
     const before = readFileSync(path)
@@ -442,6 +445,8 @@ describe('agent status', () => {
     expect(today.output).toMatch(/run.*r1.*\b13\b.*\b15\b/)
     expect(today.output).toMatch(/job.*j1.*\b20\b.*\b40\b/)
     expect(today.output).toMatch(/day.*2026-03-10.*\b29\b.*\b60\b/)
+    expect(today.output).toContain('month 2026-03 anthropic: 29 / 90')
+    expect(today.output).toContain('month 2026-03 openai: 0 / unlimited')
     expect(today.output).toMatch(/micro-dollars|µUSD/i)
     expect(today.output).toContain('run budget limit would be exceeded')
     expect(tomorrow.code).toBe(0)
@@ -481,6 +486,19 @@ describe('agent status', () => {
     expect(output).toMatch(/• channel C, thread 1\.0, event e1, claimed \d{4}-\d\d-\d\dT/)
     expect(output).not.toContain('private request')
   })
+  it('suggests no link for an uncertain Connector write without a lookup', async () => {
+    const path = tmpDb(db => {
+      db.exec(
+        `INSERT INTO operations (run_id, type, status) VALUES ('r','github.issue_write','uncertain')`,
+      )
+    })
+    const github = { id: 'github', preset: 'github', keyRef: 'K', enabledWrites: ['issue_write'] }
+    const env = envFor(path, { FOO_TAG_CONNECTORS: JSON.stringify([github]) })
+    const connectors = operationConnectors(env, okFetch)
+    const { output } = await run(['status'], { ...deps(env), connectors })
+    expect(output).toContain('• #1 `github.issue_write` — no lookup: check by hand')
+  })
+
   it('prints seeded values', async () => {
     const path = tmpDb(db => {
       db.exec('DROP TABLE admission_status') // legacy runs read-model
