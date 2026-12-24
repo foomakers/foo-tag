@@ -94,8 +94,7 @@ async function setup({
     recovery: false,
     connectorKey: ref => (ref === 'CRM_KEY' && key ? key : undefined),
   })
-  const ask = async (channelId = 'C_CHAT') => {
-    const text = 'When does Acme renew?'
+  const ask = async (channelId = 'C_CHAT', text = 'When does Acme renew?') => {
     await core.dispatch(makeChannelMessage({ channelId, text, userId: 'U_HUMAN' }), async () => {})
     return publisher.replies.at(-1)?.text
   }
@@ -167,6 +166,19 @@ describe('Connector keys in the composed service', () => {
     await refused.ask()
     expect(await outcomes(refused)).toEqual([['crm', 'get_account', 'rejected-no-key']])
   })
+
+  it.each(['C_CHAT', 'C_OFF', boundChannel(makeTestConfig()).channelId])(
+    'keeps a revoked Connector out of the thread status in %s',
+    async channelId => {
+      const s = await setup({
+        mcp: { override: { initialize: () => new Response(null, { status: 401 }) } },
+      })
+      expect(await s.state.get('mcp:crm')).toMatchObject({ reason: 'revoked' })
+      const status = await s.ask(channelId, 'status')
+      expect(status).toContain('Conversation status:')
+      expect(status).not.toMatch(/mcp:|skills blocked/)
+    },
+  )
 
   it('starts and reports the call when the key is missing', async () => {
     const s = await setup({ key: null })
