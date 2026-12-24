@@ -131,3 +131,14 @@ export {
   TRACKER_ACTION,
   type TrackerAnswer,
 } from './tracker-question.js'
+export { googleOverFetch, type CodeExchange, type GooglePort } from './console/google.js'
+export { openSession, resolveSession, signOut, type OpenedSession } from './console/session.js'
+export {
+  startSignIn,
+  completeSignIn,
+  type SignInAttempt,
+  type SignInCallback,
+  type SignInConfig,
+  type SignInDeps,
+  type SignInResult,
+} from './console/sign-in.js'

@@ -139,4 +139,28 @@ In the bound channel, as an admin:
 2. `@FooTag run <skill>: <request>`: opens a job, starts the sandbox and posts progress in the thread.
 3. Ask someone outside the allowlist to mention the bot: it must be refused with no job created.
 
+## 11. Web console and Google sign-in (serverless stack only)
+
+The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. Today it offers sign-in and an empty dashboard. Real AWS and a live Google sign-in are **unverified**.
+
+1. Deploy `FooTag-serverless` and read the `ConsoleUrl` output.
+2. In Google Cloud, set the OAuth consent screen to **Internal** and create an OAuth client ID of type **Web application**.
+3. Add one authorized redirect URI: `<ConsoleUrl>/api/auth/callback`.
+4. Add the [`CONSOLE_*` keys](/docs/operations/configuration) to the SSM parameter `/foo-tag/serverless/env`. Until they are there, nobody can sign in.
+5. Open `ConsoleUrl` and choose **Continua con Google** (the console is in Italian).
+
+![Console sign-in page with the FooTag logo and one button, “Continua con Google”](/images/console/sign-in.png)
+
+Only verified accounts of the company domain enter. Any other account is refused and can try again with a different one:
+
+![Console page “Accesso rifiutato”: the account is outside the company domain; button “Usa un altro account”](/images/console/access-refused.png)
+
+After sign-in the console shows the navigation, the person’s name, the theme switch and **Esci** (sign out):
+
+![Console shell with the Dashboard entry in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
+
+**Esci** ends the session on this device, not the Google session. Otherwise a session lasts 8 hours. Without a valid session a page opens the sign-in and then returns to the requested link, while the API answers 401. If a sign-in fails, retrying is safe. Removing the console from the stack does not touch chat.
+
+![Console sign-in page after signing out, with the notice “Sei uscito dalla console.”](/images/console/signed-out.png)
+
 Next: [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).

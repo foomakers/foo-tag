@@ -7,6 +7,7 @@ import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs'
 import * as sources from 'aws-cdk-lib/aws-lambda-event-sources'
 import * as sqs from 'aws-cdk-lib/aws-sqs'
 import type { Construct } from 'constructs'
+import { createConsoleSite } from './console.js'
 import { createRunner, grantWorker, readRunnerConfig } from './runner.js'
 
 /** SSM SecureString holding the service env as a JSON object; created by the operator (ADR-007). */
@@ -23,6 +24,13 @@ const INGRESS_TABLE_ACTIONS = [
   'dynamodb:GetItem',
   'dynamodb:PutItem',
   'dynamodb:UpdateItem',
+]
+/** Console users and sessions: no query, no update. */
+const CONSOLE_TABLE_ACTIONS = [
+  'dynamodb:DescribeTable',
+  'dynamodb:GetItem',
+  'dynamodb:PutItem',
+  'dynamodb:DeleteItem',
 ]
 const WORKER_TABLE_ACTIONS = [
   ...INGRESS_TABLE_ACTIONS,
@@ -41,8 +49,8 @@ function createQueues(scope: Construct): sqs.Queue {
   })
 }
 
-/** Caps a flood of unsigned requests to the public URL (cost + availability). */
-const INGRESS_CONCURRENCY = 10
+/** Caps a flood of requests to a public URL (cost + availability). */
+const PUBLIC_CONCURRENCY = 10
 
 function createFunction(
   scope: Construct,
@@ -94,8 +102,26 @@ function createTable(scope: Construct): dynamodb.Table {
     partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
     sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
     billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+    timeToLiveAttribute: 'ttl',
     removalPolicy: RemovalPolicy.RETAIN,
   })
+}
+
+function createConsole(
+  scope: Construct,
+  environment: Record<string, string>,
+  table: dynamodb.Table,
+  parameter: string,
+) {
+  const api = createFunction(scope, 'ConsoleApi', {
+    entry: handlerEntry('console'),
+    memorySize: 512,
+    timeout: Duration.seconds(10),
+    reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
+    environment,
+  })
+  grantAccess(api, CONSOLE_TABLE_ACTIONS, table, parameter)
+  createConsoleSite(scope, api.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE }))
 }
 
 export class ServerlessStack extends Stack {
@@ -114,7 +140,7 @@ export class ServerlessStack extends Stack {
       entry: handlerEntry('ingress'),
       memorySize: 512,
       timeout: Duration.seconds(10),
-      reservedConcurrentExecutions: INGRESS_CONCURRENCY,
+      reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
       environment: { ...environment, QUEUE_URL: queue.queueUrl },
     })
     const runner = createRunner(this, {
@@ -146,5 +172,7 @@ export class ServerlessStack extends Stack {
 
     const url = ingress.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE })
     new CfnOutput(this, 'IngressUrl', { value: url.url })
+
+    createConsole(this, environment, table, parameter)
   }
 }

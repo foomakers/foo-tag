@@ -20,6 +20,7 @@ Active: risk, cost
 | packages/shared | Medium |
 | apps/service | Medium |
 | apps/admin-cli | Low |
+| apps/console | Medium |
 | tools/eslint-config | Low |
 | tools/prettier-config | Low |
 | tools/ts-config | Low |

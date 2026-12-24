@@ -7,6 +7,7 @@ export {
   type AppConfig,
   type ChannelBinding,
 } from './config.js'
+export { loadConsoleConfig, type ConsoleConfig } from './console-config.js'
 export { UNAVAILABLE, type Readable } from './read.js'
 export { createLogger, REDACT_PATHS, type Logger } from './logging.js'
 export {
@@ -76,6 +77,9 @@ export {
   type InputKey,
   type ThreadKey,
   type RegisterResult,
+  type ConsoleIdentityStore,
+  type ConsoleSession,
+  type ConsoleUser,
   type ConversationQuery,
   type DeliveredHistoryQuery,
   type MessageKey,

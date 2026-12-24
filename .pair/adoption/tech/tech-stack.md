@@ -19,7 +19,7 @@ This document defines the **validated technology stack decisions** for the proje
 - pnpm v12.15 is the adopted package manager, with workspaces `apps/*`, `packages/*`, `tools/*`.
 - All dependency versions live in the single `catalog:` of `pnpm-workspace.yaml`; workspace packages reference `catalog:` and never pin versions themselves.
 - Turborepo v2.11 is adopted for task orchestration (`build`, `ts:check`, `test`, `lint`, `lint:fix`, `dev`, `clean`).
-- `tsc` per package is the build; no bundler (server-side service).
+- `tsc` per package is the build; no bundler (server-side service). Exceptions: `esbuild` for the Lambdas, Vite for `apps/console`.
 
 ## Application Libraries
 
@@ -40,6 +40,14 @@ This document defines the **validated technology stack decisions** for the proje
 - Serverless transport ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): `@aws-sdk/client-sqs`, `@aws-sdk/client-ssm` and `@aws-sdk/client-ec2` (docker-pi runner handoff, #141) v3 (`^3.700.0`) in `apps/service`; `esbuild` (`^0.28.2`) bundles the Lambdas from `apps/infra`; `@types/aws-lambda` (`^8.10.150`).
 - Website diagrams (#135): `mermaid` (`^13.0.0`, catalog) in `apps/website` only, loaded dynamically in the browser by the `Mermaid` MDX component (`lib/mermaid.tsx`, `securityLevel: strict`); GitHub renders the README diagrams natively.
 
+## Web Console
+
+[ADR-015](./adr/adr-015-web-console-and-identity.md), `apps/console` only; versions in the `catalog:`.
+
+- Vite (`^7.0.0`, `@vitejs/plugin-react` `^4.7.0`), React 19.0.0, Tailwind CSS 3.4.17, `next-themes` 0.4.6. UI components and tokens come only from `@learnn/brand`.
+- Tests: Vitest with Testing Library and jsdom; Playwright component tests with axe (`@playwright/experimental-ct-react` 1.62.1, `@axe-core/playwright` 4.11.1).
+- Google sign-in uses `fetch` and `node:crypto`: no OIDC, JWT or session library.
+
 ## Isolation
 
 - Docker (or a compatible runtime, e.g. OrbStack on macOS) is adopted for the per-job sandbox: one container per job with the isolation profile in [ADR-003](./adr/adr-003-sandbox-isolation.md), verified at gate B. Bubblewrap is not used.
@@ -58,7 +66,7 @@ This document defines the **validated technology stack decisions** for the proje
 
 ## Infrastructure as Code
 
-- AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the `catalog:`) is adopted in `apps/infra` to provision the EC2 host per sandbox provider ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)).
+- AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the `catalog:`) is adopted in `apps/infra` to provision the EC2 host per sandbox provider ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)), and the serverless stack with the console's S3 bucket and CloudFront distribution ([ADR-015](./adr/adr-015-web-console-and-identity.md)).
 
 ## Testing
 

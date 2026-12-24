@@ -41,6 +41,8 @@ export const P = {
   participants: 'PARTICIPANTS',
   allowlist: 'ALLOWLIST',
   allowSeeds: 'ALLOW_SEEDS',
+  consoleUsers: 'CONSOLE_USERS',
+  consoleSessions: 'CONSOLE_SESSIONS',
   questions: 'QUESTIONS',
   questionOpen: 'QUESTION_OPEN',
   answers: (id: number): string => `QANSWERS#${pad(id)}`,
