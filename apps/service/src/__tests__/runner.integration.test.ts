@@ -83,9 +83,14 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
   })
 
   it('posts the result of a run in the thread (AC3)', async () => {
+    let delivered = false
+    const send = fake.sendInput.bind(fake)
+    fake.sendInput = async (...input) => {
+      await send(...input)
+      delivered = true
+    }
     const run = executeRequest(deps, request('r1'))
-    await until(() => fake.startedChannels.length === 1)
-    await new Promise(r => setTimeout(r, 100)) // the startup input is delivered
+    await until(() => delivered)
     await fake.complete('fake-job-1')
     await run
     expect(publisher.replies).toHaveLength(1)
