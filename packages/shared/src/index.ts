@@ -99,6 +99,7 @@ export {
   type QuestionStore,
   type PublishLedger,
   type CollaborationReads,
+  type UncertainRepositoryNotice,
   type CollaborationStore,
   type ProxyAuditOutcome,
   type ProxyAuditRecord,

@@ -3,6 +3,7 @@ import type {
   CollaborationStore,
   PublishLedger,
   ThreadKey,
+  UncertainRepositoryNotice,
 } from '@learnn/shared'
 import type { Table } from './client.js'
 import { DynamoAllowlistStore } from './collab-allowlist.js'
@@ -54,6 +55,25 @@ const reads = (t: Table): CollaborationReads => ({
     value: (await t.query(P.inputs)).filter(i => i['handled'] === false).length,
   }),
   collaborativeRefinements: async () => (await t.query(P.collaborative)).length,
+  uncertainRepositoryNotices: async () => ({
+    available: true,
+    value: (await t.query(P.inputs))
+      .filter(
+        i =>
+          i['repositoryNoticeClaimedAt'] !== undefined &&
+          i['repositoryNoticeConfirmed'] === undefined,
+      )
+      .map(
+        (i): UncertainRepositoryNotice => ({
+          teamId: i['teamId'] as string,
+          channelId: i['channelId'] as string,
+          threadTs: i['threadTs'] as string,
+          eventId: i['eventId'] as string,
+          claimedAt: i['repositoryNoticeClaimedAt'] as string,
+        }),
+      )
+      .sort((a, b) => a.claimedAt.localeCompare(b.claimedAt, 'en')),
+  }),
 })
 
 export const collaborationStore = (t: Table): CollaborationStore => ({

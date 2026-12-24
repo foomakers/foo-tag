@@ -624,6 +624,7 @@ async function bootCommands(
 ) {
   await bootOperations({
     integrity: commands.ports.integrity,
+    notices: commands.ports.collaboration.reads,
     connectorFor: writeConnectorsFromEnv(
       process.env,
       fetch,

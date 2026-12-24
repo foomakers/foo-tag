@@ -23,8 +23,11 @@ posting leave the same durable state.
 
 ## Implementation status
 
-The FIFO fix preserves the confirmed-unsent retry when a later queue operation fails. Operator
-visibility and resolution remain open under T-4. The adopted SQLite CLI `agent op <id> link <ref>`
+The FIFO fix preserves the confirmed-unsent retry when a later queue operation fails. A
+delivered refusal is confirmed in the store, so a claim without confirmation is uncertain. `agent
+status` lists these cases on SQLite, and the service logs them at boot on SQLite and DynamoDB.
+
+Resolution remains open under T-4. The adopted SQLite CLI `agent op <id> link <ref>`
 requires a verifiable external reference. The Telegram bot transport has no read-only verifier
 for this refusal, and the CLI's authorization and data access are Slack and SQLite based. Closing
 a case without affirmative evidence needs an owner decision on the accepted evidence and disposition.

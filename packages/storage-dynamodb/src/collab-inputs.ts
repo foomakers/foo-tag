@@ -235,9 +235,9 @@ export class DynamoInputStore implements InputStore {
   ): Promise<string | false | undefined> {
     const sk = inputSk(input)
     const claim = await this.t.update(P.inputs, sk, {
-      expr: 'SET repositoryNoticeClaimed = :claimed',
-      cond: 'attribute_exists(repositoryNotice) AND (attribute_not_exists(repositoryNoticeClaimed) OR repositoryNoticeClaimed = :claimed)',
-      values: { ':claimed': claimId },
+      expr: 'SET repositoryNoticeClaimed = :claimed, repositoryNoticeClaimedAt = :now',
+      cond: 'attribute_exists(repositoryNotice) AND attribute_not_exists(repositoryNoticeConfirmed) AND (attribute_not_exists(repositoryNoticeClaimed) OR repositoryNoticeClaimed = :claimed)',
+      values: { ':claimed': claimId, ':now': new Date().toISOString() },
     })
     if (claim) return claim['repositoryNotice'] as string
     return (await this.t.get(P.inputs, sk))?.['repositoryNotice'] === undefined ? undefined : false
@@ -245,9 +245,17 @@ export class DynamoInputStore implements InputStore {
 
   async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
     await this.t.update(P.inputs, inputSk(input), {
-      expr: 'REMOVE repositoryNoticeClaimed',
+      expr: 'REMOVE repositoryNoticeClaimed, repositoryNoticeClaimedAt',
       cond: 'repositoryNoticeClaimed = :claimed',
       values: { ':claimed': claimId },
+    })
+  }
+
+  async confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    await this.t.update(P.inputs, inputSk(input), {
+      expr: 'SET repositoryNoticeConfirmed = :t',
+      cond: 'repositoryNoticeClaimed = :claimed',
+      values: { ':claimed': claimId, ':t': true },
     })
   }
 

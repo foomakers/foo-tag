@@ -13,7 +13,7 @@ import {
   readQueuedJobs,
   readRunCounts,
 } from '@learnn/session'
-import { UNAVAILABLE, type Readable } from '@learnn/shared'
+import { UNAVAILABLE, type Readable, type UncertainRepositoryNotice } from '@learnn/shared'
 import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
@@ -58,6 +58,19 @@ async function readIntegrity(
   }
 }
 
+/** App refusals claimed but never confirmed delivered; ids only, no message text or author. */
+function noticeLines(list: Readable<UncertainRepositoryNotice[]>): string[] {
+  return [
+    line('uncertain App refusals', list, n => String(n.length)),
+    ...(list.available
+      ? list.value.map(
+          n =>
+            `• channel ${n.channelId}, thread ${n.threadTs}, event ${n.eventId}, claimed ${n.claimedAt}`,
+        )
+      : []),
+  ]
+}
+
 /** `agent status`: read-only metrics from the DB; a missing read-model prints "not available". */
 export async function status(
   deps: Pick<Deps, 'env' | 'now'>,
@@ -91,6 +104,7 @@ export async function status(
       line('blocked runs', runs, r => String(r.blocked)),
       line('uncertain operations', integrity.count, String),
       ...integrity.listLines,
+      ...noticeLines(await ports.collaboration.uncertainRepositoryNotices()),
       ...(await budgetLines(reads, deps.now)),
       replicaAge
         ? replicaAge.available

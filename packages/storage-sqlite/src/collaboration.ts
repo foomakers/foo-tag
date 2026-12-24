@@ -25,6 +25,7 @@ import {
   type QuestionStore,
   type RaiseQuestion,
   type Readable,
+  type UncertainRepositoryNotice,
   type RegisterResult,
   type RemoveOutcome,
   type ThreadKey,
@@ -106,6 +107,8 @@ export class SqliteInputStore implements InputStore {
       'repository_notice TEXT',
       'repository_notice_claimed INTEGER NOT NULL DEFAULT 0',
       'repository_notice_claim_id TEXT',
+      'repository_notice_claimed_at TEXT',
+      'repository_notice_confirmed INTEGER NOT NULL DEFAULT 0',
     ]) {
       const name = ddl.split(' ')[0]
       if (!cols.some(c => c.name === name)) {
@@ -236,14 +239,15 @@ export class SqliteInputStore implements InputStore {
   ): Promise<string | false | undefined> {
     const key = [input.teamId, input.channelId, input.eventId] as const
     const notice = this.db
-      .prepare<[string, string, string, string, string], { repository_notice: string }>(
-        `UPDATE inputs SET repository_notice_claimed = 1, repository_notice_claim_id = ?
+      .prepare<[string, string, string, string, string, string], { repository_notice: string }>(
+        `UPDATE inputs SET repository_notice_claimed = 1, repository_notice_claim_id = ?,
+         repository_notice_claimed_at = ?
        WHERE team_id = ? AND channel_id = ? AND event_id = ?
-       AND repository_notice IS NOT NULL
+       AND repository_notice IS NOT NULL AND repository_notice_confirmed = 0
        AND (repository_notice_claimed = 0 OR repository_notice_claim_id = ?)
        RETURNING repository_notice`,
       )
-      .get(claimId, ...key, claimId)
+      .get(claimId, new Date().toISOString(), ...key, claimId)
     if (notice) return notice.repository_notice
     const exists = this.db
       .prepare(
@@ -257,7 +261,17 @@ export class SqliteInputStore implements InputStore {
   async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
     this.db
       .prepare(
-        `UPDATE inputs SET repository_notice_claimed = 0, repository_notice_claim_id = NULL
+        `UPDATE inputs SET repository_notice_claimed = 0, repository_notice_claim_id = NULL,
+         repository_notice_claimed_at = NULL
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?`,
+      )
+      .run(input.teamId, input.channelId, input.eventId, claimId)
+  }
+
+  async confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE inputs SET repository_notice_confirmed = 1
        WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?`,
       )
       .run(input.teamId, input.channelId, input.eventId, claimId)
@@ -1077,10 +1091,30 @@ function readQueueDepth(db: Db): Readable<number> {
   })
 }
 
+/** Claimed, unconfirmed repository notices, oldest first. Read-only. */
+function readUncertainNotices(db: Db): Readable<UncertainRepositoryNotice[]> {
+  return readIfPresent(
+    db,
+    'inputs',
+    ['repository_notice_claimed_at', 'repository_notice_confirmed'],
+    () =>
+      db
+        .prepare(
+          `SELECT team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs,
+           event_id AS eventId, repository_notice_claimed_at AS claimedAt
+         FROM inputs WHERE repository_notice IS NOT NULL AND repository_notice_claimed = 1
+         AND repository_notice_confirmed = 0
+         ORDER BY repository_notice_claimed_at, event_id`,
+        )
+        .all() as UncertainRepositoryNotice[],
+  )
+}
+
 /** Read-only collaboration reads; never migrates (safe on a read-only handle). */
 export function collaborationReads(db: Db): CollaborationReads {
   return {
     queueDepth: async () => readQueueDepth(db),
+    uncertainRepositoryNotices: async () => readUncertainNotices(db),
     collaborativeRefinements: async () => readCollaborativeRefinements(db),
   }
 }

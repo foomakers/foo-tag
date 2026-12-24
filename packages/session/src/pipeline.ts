@@ -834,6 +834,13 @@ async function deliverRepositoryNotice(deps: MentionPipelineDeps, event: Channel
     await deps.inputs.releaseRepositoryNotice(event, claimId)
     throw new UnsentRepositoryNotice(error, () => deliverRepositoryNotice(deps, event))
   }
+  // Delivered: a failed confirmation leaves the claim held and uncertain, never released or resent.
+  await deps.inputs.confirmRepositoryNotice(event, claimId).catch((err: unknown) => {
+    deps.logger.warn(
+      { event: 'repository_notice.unconfirmed', eventId: event.eventId, err },
+      'App refusal delivered, confirmation not saved',
+    )
+  })
   return true
 }
 

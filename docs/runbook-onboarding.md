@@ -84,9 +84,14 @@ after claiming an attempt can leave delivery uncertain. Keep the case open for e
 resolution and avoid resending based on a missing message, timeout or expired claim. The refused
 request starts zero jobs.
 
-Operator visibility and resolution for these refusals are pending under
-[#126 T-4](https://github.com/foomakers/foo-tag/issues/126). `agent doctor` reports repository
-access. The existing `agent op <id> link <external-ref>` requires a verifiable reference and
+`agent status` lists these cases under `uncertain App refusals`, with channel, thread, event and
+claim time. It reads the SQLite store. At startup the service also logs a `repository_notice.uncertain`
+warning with the same fields, on SQLite and DynamoDB. A case claimed seconds ago can be a delivery
+still in progress. Open the thread to see whether the reply arrived.
+
+Resolution of these refusals is pending under
+[#126 T-4](https://github.com/foomakers/foo-tag/issues/126), so a listed case stays listed. `agent
+doctor` reports repository access. The existing `agent op <id> link <external-ref>` requires a verifiable reference and
 currently covers other recorded operations.
 
 ## 4. Verifica live (pre-release)
