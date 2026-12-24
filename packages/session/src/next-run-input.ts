@@ -75,6 +75,9 @@ export class ThreadRuns implements ActiveRuns {
           if (await this.pending.release(input)) break
         }
       }
+    } catch (error) {
+      // Keep earlier delivery failures available to the transport if the queue fails.
+      failures.push(error)
     } finally {
       this.release(key, jobId)
     }
