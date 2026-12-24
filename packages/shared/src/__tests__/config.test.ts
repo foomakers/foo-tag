@@ -314,3 +314,42 @@ describe('GitHub App configuration', () => {
     expect(() => loadConfig({ ...legacy, ...env })).toThrow(name)
   })
 })
+
+describe('loadConfig connectors', () => {
+  const linear = { id: 'linear', preset: 'linear', keyRef: 'LINEAR_MCP_KEY' }
+  const load = (connectors: unknown, enabled?: string[]) =>
+    loadConfig({
+      ...validEnv,
+      FOO_TAG_CONNECTORS: typeof connectors === 'string' ? connectors : JSON.stringify(connectors),
+      FOO_TAG_CHANNELS: JSON.stringify([{ channelId: 'C1', connectors: enabled }]),
+    })
+
+  it('loads definitions and the ids each channel enables', () => {
+    const config = load([linear], ['linear'])
+    expect(config.connectors).toEqual([linear])
+    expect(config.channels[0]?.connectors).toEqual(['linear'])
+  })
+
+  it('leaves the configuration unchanged when no Connector is defined', () => {
+    const config = loadConfig(validEnv)
+    expect(config).not.toHaveProperty('connectors')
+    expect(config.channels[0]).not.toHaveProperty('connectors')
+  })
+
+  it('rejects a channel enabling an unknown Connector id', () => {
+    expect(() => load([linear], ['linear', 'crm'])).toThrow(/unknown connector crm.*C1/)
+    expect(() => load([], ['linear'])).toThrow(/unknown connector linear/)
+  })
+
+  it('rejects duplicate Connector ids', () => {
+    expect(() => load([linear, linear])).toThrow(/duplicate connector linear/)
+  })
+
+  it('rejects a definition carrying a secret', () => {
+    expect(() => load([{ ...linear, key: 'lin_api_1' }])).toThrow()
+  })
+
+  it.each(['{', '{}'])('rejects %s: it must be a JSON array', raw => {
+    expect(() => load(raw)).toThrow(/FOO_TAG_CONNECTORS must be a JSON array/)
+  })
+})
