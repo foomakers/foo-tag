@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: e8c9765e0c57
+sourceRevision: 399b606e4244
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -124,8 +124,12 @@ Solo stack serverless: pon estas claves en el parámetro SSM `/foo-tag/serverles
 | `CONSOLE_COMPANY_DOMAIN` | para la consola | Dominio de Google Workspace de la empresa, por ejemplo `example.com`. Las cuentas de otros dominios se rechazan. |
 | `CONSOLE_URL` | para la consola | Salida `ConsoleUrl` del stack: `https`, sin ruta ni barra final. |
 | `CONSOLE_SESSION_HOURS` | no | Duración de la sesión en horas enteras (por defecto 8). |
+| `LINK_SIGNING_KEY` | para `link` | Firma las direcciones que [vinculan un usuario de chat con una cuenta de Google](/docs/getting-started/slack). Al menos 32 caracteres aleatorios. Nunca en los logs. |
+| `LINK_TTL_MINUTES` | no | Durante cuánto tiempo se pueden usar la dirección y después su confirmación, en minutos enteros (por defecto 10). |
 
 Si una de las cuatro claves obligatorias falta o no es válida, la consola rechaza el inicio de sesión y el chat sigue funcionando. La consola también carga el resto del parámetro, así que una clave de chat no válida detiene también la consola. Los valores ya cargados siguen en uso hasta que se reinicia la Lambda de la consola.
+
+Sin una `LINK_SIGNING_KEY` válida, `link` responde que la vinculación no está configurada; las vinculaciones existentes se conservan y `unlink` sigue funcionando. Un host del servicio fuera del stack, como el que consulta Telegram, necesita los mismos `LINK_SIGNING_KEY` y `CONSOLE_URL` y la tabla DynamoDB del stack.
 
 ## Backend de almacenamiento
 
