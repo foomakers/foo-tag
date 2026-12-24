@@ -18,6 +18,36 @@ const key = (n: number) => ({ ...conv, eventId: `E${n}` })
 const many = <T>(n: number, call: () => Promise<T>): Promise<T[]> =>
   Promise.all(Array.from({ length: n }, call))
 
+function threadFollowTests(factory: StorageFactory): void {
+  it('follows each thread only until the last authorized mention expires', async () => {
+    const { inputs } = await fresh(factory)
+    const duration = 60_000
+    const start = 1_000_000
+    expect(await inputs.isFollowing(conv, start, duration)).toBe(false)
+    await inputs.recordMention(conv, start)
+    expect(await inputs.isFollowing(conv, start, duration)).toBe(true)
+    expect(await inputs.isFollowing(conv, start + duration - 1, duration)).toBe(true)
+    expect(await inputs.isFollowing(conv, start + duration, duration)).toBe(false)
+
+    const renewed = start + duration + 1
+    await Promise.all([
+      inputs.recordMention(conv, renewed),
+      inputs.recordMention(conv, start),
+      inputs.recordMention(conv, renewed),
+    ])
+    expect(await inputs.isFollowing(conv, renewed, duration)).toBe(true)
+    await inputs.register(input(1))
+    expect(await inputs.isFollowing(conv, renewed + duration, duration)).toBe(false)
+    for (const other of [
+      { ...conv, teamId: 'T2' },
+      { ...conv, channelId: 'C2' },
+      { ...conv, threadTs: '102.0' },
+    ]) {
+      expect(await inputs.isFollowing(other, renewed, duration)).toBe(false)
+    }
+  })
+}
+
 function inputTests(factory: StorageFactory): void {
   it('register is an idempotent claim: of N parallel registrations exactly one is new', async () => {
     const { inputs } = await fresh(factory)
@@ -206,6 +236,7 @@ function ledgerTests(factory: StorageFactory): void {
 /** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
+    threadFollowTests(factory)
     inputTests(factory)
     pendingTests(factory)
     allowlistTests(factory)

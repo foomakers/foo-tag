@@ -15,6 +15,9 @@ import { P, pad } from './keys.js'
 
 export const inputSk = (k: InputKey): string => `${k.teamId}#${k.channelId}#${k.eventId}`
 
+const followSk = (thread: ThreadKey): string =>
+  JSON.stringify([thread.teamId, thread.channelId, thread.threadTs])
+
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
 
@@ -122,6 +125,22 @@ export class DynamoInputStore implements InputStore {
       ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
     ])
     return 'removed'
+  }
+
+  async recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void> {
+    await this.t.update(P.threadFollows, followSk(thread), {
+      expr: 'SET mentionedAtMs = :mention',
+      cond: 'attribute_not_exists(mentionedAtMs) OR mentionedAtMs < :mention',
+      values: { ':mention': mentionedAtMs },
+    })
+  }
+
+  async isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean> {
+    const row = await this.t.get<Item & { mentionedAtMs: number }>(
+      P.threadFollows,
+      followSk(thread),
+    )
+    return row !== undefined && atMs >= row.mentionedAtMs && atMs - row.mentionedAtMs < durationMs
   }
 
   async hasAddressed(key: ThreadKey & { authorId: string }): Promise<boolean> {

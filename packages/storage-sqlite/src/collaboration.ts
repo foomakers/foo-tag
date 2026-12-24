@@ -162,6 +162,30 @@ export class SqliteInputStore implements InputStore {
     })()
   }
 
+  async recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO thread_follows (team_id, channel_id, thread_ts, mentioned_at_ms)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (team_id, channel_id, thread_ts) DO UPDATE
+         SET mentioned_at_ms = excluded.mentioned_at_ms
+         WHERE excluded.mentioned_at_ms > thread_follows.mentioned_at_ms`,
+      )
+      .run(thread.teamId, thread.channelId, thread.threadTs, mentionedAtMs)
+  }
+
+  async isFollowing(thread: ThreadKey, atMs: number, durationMs: number): Promise<boolean> {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM thread_follows
+           WHERE team_id = ? AND channel_id = ? AND thread_ts = ?
+             AND mentioned_at_ms <= ? AND ? - mentioned_at_ms < ?`,
+        )
+        .get(thread.teamId, thread.channelId, thread.threadTs, atMs, atMs, durationMs) !== undefined
+    )
+  }
+
   /** Whether this author already addressed the bot in this thread. */
   async hasAddressed(key: ThreadKey & { authorId: string }): Promise<boolean> {
     return (

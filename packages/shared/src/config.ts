@@ -15,6 +15,7 @@ const isTelegramChat = (channelId: string) => /^-?\d+$/.test(channelId)
  */
 export const DEFAULT_MIN_DISK_BYTES = 1024 ** 3
 export const DEFAULT_MIN_MEMORY_BYTES = 512 * 1024 ** 2
+export const DEFAULT_SLACK_THREAD_FOLLOW_HOURS = 24
 
 const admissionBytes = z
   .union([z.number(), z.string().trim().min(1)])
@@ -83,6 +84,10 @@ export const configSchema = z
       token: z.string().min(1).optional(),
     }),
     dbPath: z.string().min(1),
+    slackThreadFollowHours: z.coerce
+      .number<string | number>()
+      .positive()
+      .default(DEFAULT_SLACK_THREAD_FOLLOW_HOURS),
     /** Admission thresholds: a job is refused (visibly) when free disk/memory is below them. */
     admission: z
       .object({
@@ -161,6 +166,7 @@ const ENV_KEYS = {
   signingSecret: 'SLACK_SIGNING_SECRET',
   botUserId: 'SLACK_BOT_USER_ID',
   botName: 'SLACK_BOT_NAME',
+  slackThreadFollowHours: 'SLACK_THREAD_FOLLOW_HOURS',
   anthropicApiKey: 'ANTHROPIC_API_KEY',
   anthropicModel: 'ANTHROPIC_MODEL',
   channels: 'LEARNN_TAG_CHANNELS',
@@ -242,6 +248,7 @@ export function loadConfig(
     tracker: effectiveTracker(env[ENV_KEYS.tracker], declaredTracker),
     linear: { token: env[ENV_KEYS.linearToken], teamKey: env[ENV_KEYS.linearTeamKey] },
     dbPath: env[ENV_KEYS.dbPath],
+    slackThreadFollowHours: env[ENV_KEYS.slackThreadFollowHours],
     admission: {
       minDiskBytes: env[ENV_KEYS.minDiskBytes],
       minMemoryBytes: env[ENV_KEYS.minMemoryBytes],
