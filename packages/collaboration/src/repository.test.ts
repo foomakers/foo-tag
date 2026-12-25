@@ -85,6 +85,13 @@ describe('resolveRepository', () => {
     'fix org/secret',
     'evil/site',
     'fix the login of repo evil/site',
+    'please use evil/site and fix the login',
+    'work on evil/site and add tests',
+    'lavora su evil/site e sistema i test',
+    'use evil/site please',
+    'use evil/site for this',
+    'use `evil/site`, then fix the login',
+    'usa evil/site per favore',
   ])('refuses a repository that is not allowed: %s', text => {
     expect(resolve(text, {}, 'org/web')).toMatchObject({ kind: 'not-allowed' })
   })
@@ -106,6 +113,11 @@ describe('resolveRepository', () => {
     'improve our notes on CI/CD',
     'work on CI/CD',
     'use async/await in the handler',
+    'use async/await and add tests',
+    'please use try/catch and log the error',
+    'work on components/Button.tsx and add tests',
+    'work on CI/CD and add tests',
+    'compare client/server and peer/peer',
     'riassumi le note su client/server',
     'check the repo and/or the wiki',
     'install https://github.com/apps/foo-tag/installations/new',
