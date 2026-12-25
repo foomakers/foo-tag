@@ -1,4 +1,9 @@
-import { GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm'
+import {
+  DeleteParameterCommand,
+  GetParameterCommand,
+  PutParameterCommand,
+  type SSMClient,
+} from '@aws-sdk/client-ssm'
 import { describe, expect, it } from 'vitest'
 import { ssmKeys } from '../ssm-secrets.js'
 
@@ -24,9 +29,15 @@ function fakeSsm(failure?: Error) {
     if (Value === undefined) throw named('ParameterVersionNotFound')
     return { Parameter: { Value } }
   }
-  const send = async (command: PutParameterCommand | GetParameterCommand) => {
+  const send = async (
+    command: PutParameterCommand | GetParameterCommand | DeleteParameterCommand,
+  ) => {
     if (failure) throw failure
     sent.push(command.input)
+    if (command instanceof DeleteParameterCommand) {
+      if (!versions.delete(command.input.Name ?? '')) throw named('ParameterNotFound')
+      return {}
+    }
     return command instanceof PutParameterCommand ? put(command.input) : get(command.input)
   }
   return { client: { send } as unknown as SSMClient, sent }
@@ -69,5 +80,27 @@ describe('keys in Parameter Store', () => {
     const { client, sent } = fakeSsm()
     expect(await ssmKeys(PATH, client).get('../env')).toBeUndefined()
     expect(sent).toEqual([])
+  })
+
+  it('deletes a GitHub App key by its reference, once or twice (#177)', async () => {
+    const { client, sent } = fakeSsm()
+    const keys = ssmKeys(PATH, client)
+    const ref = await keys.put('github-app/0f3c', KEY)
+    expect(await keys.get(ref)).toBe(KEY)
+    await keys.delete(ref)
+    expect(sent.at(-1)).toEqual({ Name: `${PATH}/github-app/0f3c` })
+    expect(await keys.get(ref)).toBeUndefined()
+    await keys.delete(ref)
+  })
+
+  it('deletes only a GitHub App key, and says nothing of a failure but its name (#177)', async () => {
+    const { client, sent } = fakeSsm()
+    await ssmKeys(PATH, client).delete('../env:1')
+    await ssmKeys(PATH, client).delete('provider/openai:1')
+    expect(sent).toEqual([])
+    const failing = ssmKeys(PATH, fakeSsm(named('AccessDenied', `no '${KEY}'`)).client)
+    const failure = await failing.delete('github-app/0f3c:1').catch((e: unknown) => e)
+    expect(String(failure)).toContain('AccessDenied')
+    expect(String(failure)).not.toContain(KEY)
   })
 })

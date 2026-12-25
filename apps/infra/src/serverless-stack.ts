@@ -216,8 +216,8 @@ function createTable(scope: Construct): dynamodb.Table {
 const parameterArn = (stack: Stack, name: string) =>
   stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: name.slice(1) })
 
-const grantKeys = (fn: nodejs.NodejsFunction, action: string, keys: string) =>
-  fn.addToRolePolicy(new iam.PolicyStatement({ actions: [action], resources: [keys] }))
+const grantKeys = (fn: nodejs.NodejsFunction, actions: string[], keys: string) =>
+  fn.addToRolePolicy(new iam.PolicyStatement({ actions, resources: [keys] }))
 
 interface ConsoleResources {
   environment: Record<string, string>
@@ -245,7 +245,10 @@ function createConsole(
   for (const { actions, partitions } of CONSOLE_ACCESS)
     grantPartitions(api, table, actions, partitions)
   // Write-only: the console can replace a key, never read one back.
-  grantKeys(api, 'ssm:PutParameter', keys)
+  grantKeys(api, ['ssm:PutParameter'], keys)
+  // Except the GitHub App key: read to check the repositories, deleted once replaced (#177).
+  const githubAppKeys = parameterArn(Stack.of(scope), `${KEYS_PATH}/github-app/*`)
+  grantKeys(api, ['ssm:GetParameter', 'ssm:DeleteParameter'], githubAppKeys)
   api.addToRolePolicy(
     new iam.PolicyStatement({
       actions: ['dynamodb:Query'],
@@ -304,7 +307,7 @@ export class ServerlessStack extends Stack {
     grantWorker(runner, worker)
     grantIngress(ingress, table, parameter)
     grantAccess(worker, WORKER_TABLE_ACTIONS, table, parameter)
-    grantKeys(worker, 'ssm:GetParameter', keys)
+    grantKeys(worker, ['ssm:GetParameter'], keys)
     queue.grantSendMessages(ingress)
     queue.grantSendMessages(worker)
     worker.addEventSource(new sources.SqsEventSource(queue, { batchSize: 1 }))

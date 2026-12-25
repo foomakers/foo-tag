@@ -3,6 +3,7 @@ import {
   channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
+  githubAppSchema,
   workspaceIdentitySchema,
   type ConfigStore,
 } from '@learnn/shared'
@@ -52,6 +53,12 @@ const list = (db: Db, kind: string): unknown[] =>
       json: string
     }[]
   ).map(r => JSON.parse(r.json))
+
+/** `null` once removed. */
+const readGitHubApp = (db: Db) => {
+  const doc = read(db, 'github-app', 'default')
+  return doc ? githubAppSchema.parse(doc) : undefined
+}
 
 type ChatConfig =
   | 'putWorkspace'
@@ -140,6 +147,17 @@ const assistantConfig = (db: Db): Omit<ConfigStore, ChatConfig> => ({
     return doc === undefined ? undefined : connectorDefinitionSchema.parse(doc)
   },
   listConnectors: async () => list(db, 'connector').map(d => connectorDefinitionSchema.parse(d)),
+  getGitHubApp: async () => readGitHubApp(db),
+  replaceGitHubApp: async app => {
+    const doc = app ? githubAppSchema.parse(app) : null
+    return db
+      .transaction(() => {
+        const replaced = readGitHubApp(db)
+        upsert(db, 'github-app', 'default', doc)
+        return replaced
+      })
+      .immediate()
+  },
 })
 
 export const configStore = (db: Db): ConfigStore => ({ ...chatConfig(db), ...assistantConfig(db) })

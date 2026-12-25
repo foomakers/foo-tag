@@ -252,8 +252,23 @@ describe('web console (ADR-015)', () => {
       'sqs:GetQueueAttributes',
       'sqs:GetQueueUrl',
       'sqs:SendMessage',
+      'ssm:DeleteParameter',
       'ssm:GetParameter',
       'ssm:PutParameter',
+    ])
+  })
+
+  it('lets the console read and delete the GitHub App key only (#177)', () => {
+    const statements: { Action: string | string[]; Resource: unknown }[] = policyOf(
+      template,
+      /^ConsoleApi/,
+    )?.Properties.PolicyDocument.Statement
+    const onSsm = statements
+      .filter(s => /ssm:(Get|Delete)/.test(flat(s.Action)))
+      .map(s => [s.Action, /parameter(\/foo-tag[^"]*)/.exec(flat(s.Resource))?.[1]])
+    expect(onSsm).toEqual([
+      ['ssm:GetParameter', '/foo-tag/serverless/env'],
+      [['ssm:GetParameter', 'ssm:DeleteParameter'], '/foo-tag/serverless/keys/github-app/*'],
     ])
   })
 

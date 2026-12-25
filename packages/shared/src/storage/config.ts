@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
+import { githubAppRefSchema } from './secrets.js'
 
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
@@ -42,6 +43,22 @@ export const channelDefaultsSchema = z.strictObject({
 })
 export type ChannelDefaults = z.infer<typeof channelDefaultsSchema>
 
+/** The GitHub App saved in the console (#177): its key stays in the secrets service. */
+export const githubAppSchema = z.strictObject({
+  appId: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d*$/),
+  keyRef: githubAppRefSchema,
+})
+export type GitHubAppSettings = z.infer<typeof githubAppSchema>
+
+/** What an admin saves: always both, so an App never runs with the key of another. */
+export const githubAppChangeSchema = z.strictObject({
+  appId: githubAppSchema.shape.appId,
+  privateKey: z.string(),
+})
+
 /** Workspace identity and channel bindings. Each is one JSON document. */
 export interface ConfigStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
@@ -78,6 +95,12 @@ export interface ConfigStore {
   getChannelDefaults(channelId: string): Promise<ChannelDefaults | undefined>
   /** Items ordered by `channelId`. */
   listChannelDefaults(): Promise<ChannelDefaults[]>
+  getGitHubApp(): Promise<GitHubAppSettings | undefined>
+  /**
+   * Single-row upsert, `undefined` removes; returns what it replaced, each to one of N concurrent
+   * callers. Rejects (nothing written) an unknown field or value.
+   */
+  replaceGitHubApp(app: GitHubAppSettings | undefined): Promise<GitHubAppSettings | undefined>
 }
 
 /** Upserts the env-declared channels only: a link made in the console stays, and so does its name. */

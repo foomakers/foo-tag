@@ -256,14 +256,18 @@ export {
   workspaceIdentitySchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
+  githubAppSchema,
+  githubAppChangeSchema,
   type ConfigStore,
   type ProviderCapChange,
   type WorkspaceIdentity,
   type ChannelBindingItem,
   type ChannelDefaults,
+  type GitHubAppSettings,
 } from './storage/config.js'
 export {
   cachedSecrets,
+  isGitHubAppRef,
   isSecretRef,
   keyHint,
   SECRET_TTL_MS,

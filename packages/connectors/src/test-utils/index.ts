@@ -15,3 +15,4 @@ export {
   type FakeMcpRequest,
   type FakeMcpTool,
 } from './fake-mcp-server.js'
+export { appKey, FakeGitHubApp, type AppKey, type FakeApp } from './fake-github-app.js'

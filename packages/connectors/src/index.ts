@@ -27,8 +27,18 @@ export {
 } from './github/clone-source.js'
 export {
   GitHubAppTokenProvider,
+  type GitHubAppAuthentication,
   type GitHubAppTokenProviderOptions,
 } from './github/app-token-provider.js'
+export {
+  removeGitHubApp,
+  saveGitHubApp,
+  viewGitHubApp,
+  type GitHubAppAdminDeps,
+  type GitHubAppRemoveOutcome,
+  type GitHubAppSaveOutcome,
+  type GitHubAppView,
+} from './github/app-admin.js'
 export {
   EnvInstallationTokenProvider,
   type EnvInstallationTokenProviderOptions,

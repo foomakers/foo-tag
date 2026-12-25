@@ -46,6 +46,7 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConsoleSaves(factory)
   describeConsoleSavesFailing(factory)
   describeConsoleLinks(factory)
+  describeGitHubApp(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -434,6 +435,54 @@ function describeConsoleSavesFailing(factory: StorageFactory): void {
       await expect(config.saveConnector(bad, 'mcp:linear')).rejects.toThrow()
       expect(await config.getConnector('linear')).toBeUndefined()
       expect(await connectors.state.isBlocked('mcp:linear')).toBe(true)
+    })
+  })
+}
+
+function describeGitHubApp(factory: StorageFactory): void {
+  describe('config port GitHub App (#177)', () => {
+    const first = { appId: '81042', keyRef: 'github-app/a1:1' }
+    const second = { appId: '81042', keyRef: 'github-app/b2:1' }
+
+    it('returns the credentials each write replaced, and removes them', async () => {
+      const { config } = await store(factory)
+      expect(await config.getGitHubApp()).toBeUndefined()
+      expect(await config.replaceGitHubApp(first)).toBeUndefined()
+      expect(await config.getGitHubApp()).toStrictEqual(first)
+      expect(await config.replaceGitHubApp(second)).toStrictEqual(first)
+      expect(await config.replaceGitHubApp(undefined)).toStrictEqual(second)
+      expect(await config.getGitHubApp()).toBeUndefined()
+      expect(await config.replaceGitHubApp(undefined)).toBeUndefined()
+      expect(await config.replaceGitHubApp(first)).toBeUndefined()
+    })
+
+    it('hands each replaced reference to exactly one of many concurrent writers', async () => {
+      const { config } = await store(factory)
+      const refs = Array.from({ length: 8 }, (_, i) => `github-app/k${i}:1`)
+      const replaced = await Promise.all(
+        refs.map(keyRef => config.replaceGitHubApp({ appId: '81042', keyRef })),
+      )
+      const last = await config.getGitHubApp()
+      expect([...replaced.map(r => r?.keyRef), last?.keyRef].filter(Boolean).sort()).toEqual(refs)
+    })
+
+    it.each([
+      ['a key field', { ...first, privateKey: 'secret' }],
+      ['a key as reference', { ...first, keyRef: '-----BEGIN PRIVATE KEY-----' }],
+      ['the reference of another owner', { ...first, keyRef: 'provider/openai:1' }],
+      ['an App ID that is not a number', { ...first, appId: 'my-app' }],
+    ])('rejects %s and writes nothing', async (_, bad) => {
+      const { config } = await store(factory)
+      await config.replaceGitHubApp(first)
+      await expect(config.replaceGitHubApp(bad)).rejects.toThrow()
+      expect(await config.getGitHubApp()).toStrictEqual(first)
+    })
+
+    it('stays when the environment seeds again', async () => {
+      const { config } = await store(factory)
+      await config.replaceGitHubApp(first)
+      await seedFromConfig(config, { channels: [], github: {} } as never)
+      expect(await config.getGitHubApp()).toStrictEqual(first)
     })
   })
 }
