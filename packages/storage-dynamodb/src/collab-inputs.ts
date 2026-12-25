@@ -384,15 +384,17 @@ export class DynamoInputStore implements InputStore {
           ':token': leaseToken,
         },
       }))
-      try {
-        if (await this.t.transact(ops)) return pending.map(toCandidate)
-      } catch (error) {
-        if (!(error instanceof StorageError && error.transient)) throw error
-      }
+      const result = await this.t.transact(ops).catch((error: unknown) => {
+        if (!(error instanceof StorageError)) throw error
+        return error.transient ? false : error
+      })
+      if (result === true) return pending.map(toCandidate)
 
+      // A terminal SDK error can still follow a committed transaction.
       const rows = (await this.all()).filter(row => batch.has(row['id']))
       const won = rows.filter(row => row['leaseToken'] === leaseToken)
       if (won.length > 0) return won.sort(byEvent).map(toCandidate)
+      if (result instanceof StorageError) throw result
       if (rows.some(row => row['state'] === 'leased')) return []
       pending = rows.filter(isPendingInput).sort(byEvent)
       if (pending.length === 0) return []
