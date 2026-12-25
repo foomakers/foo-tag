@@ -22,7 +22,7 @@ export interface FetchInit {
   readonly signal?: AbortSignal
   readonly method?: string
   readonly headers?: Record<string, string>
-  readonly body?: string
+  readonly body?: string | FormData
 }
 
 /** The injectable transport (default: global `fetch`); tests pass a fake to capture requests. */
@@ -42,10 +42,10 @@ export interface AnthropicManagedAgentsOptions {
   readonly fetch?: FetchLike
 }
 
-const DEFAULT_BASE_URL = 'https://api.anthropic.com'
+export const DEFAULT_BASE_URL = 'https://api.anthropic.com'
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01'
 
-const defaultFetch: FetchLike = (url, init) => {
+export const defaultFetch: FetchLike = (url, init) => {
   const globalFetch = (globalThis as { fetch?: FetchLike }).fetch
   if (globalFetch === undefined) {
     throw new ManagedAgentsSessionError('no fetch transport available')
@@ -53,7 +53,7 @@ const defaultFetch: FetchLike = (url, init) => {
   return globalFetch(url, init)
 }
 
-function field(value: unknown, key: string): unknown {
+export function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)[key]
     : undefined
@@ -224,13 +224,16 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
     const { repo, commit } = definition.environment
-    const { tools, model } = definition.agent
+    const { tools, model, pluginSkills } = definition.agent
+    const skills = pluginSkills?.map(({ skillId, version }) => ({
+      ...{ type: 'custom', skill_id: skillId, version },
+    }))
     const grant = this.options.githubReadToken
     const token = typeof grant === 'function' ? await grant(repo) : grant
     const response = await this.post('/v1/sessions', {
       agent:
-        tools || model
-          ? { type: 'agent_with_overrides', id: this.options.agentId, tools, model }
+        tools || model || skills
+          ? { type: 'agent_with_overrides', id: this.options.agentId, tools, model, skills }
           : this.options.agentId,
       environment_id: this.options.environmentId,
       resources: [

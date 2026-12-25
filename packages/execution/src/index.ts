@@ -55,6 +55,8 @@ export {
 export { MANAGED_AGENTS_BETA_HEADER, ANTHROPIC_BETA_HEADER_NAME } from './managed-agents/beta.js'
 export {
   ManagedAgentsSessionError,
+  SkillRefusedError,
+  type SkillsApi,
   type HistoryEntry,
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
@@ -201,6 +203,9 @@ export {
   type GitHubFetch,
   type GitHubSkillSource,
 } from './repository-workspace/skill-github.js'
+export { AnthropicSkillsApi } from './managed-agents/anthropic-skills.js'
+export { syncPluginSkills } from './managed-agents/skill-sync.js'
+export type { ReportLeftOut } from './repository-workspace/plugin-skills.js'
 export { resolveChannelSkills } from './repository-workspace/channel-skills.js'
 export {
   diffMarketplace,

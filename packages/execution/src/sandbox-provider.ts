@@ -16,6 +16,7 @@
 
 import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
+import type { PluginSkill } from './repository-workspace/skill-validator.js'
 
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
@@ -35,6 +36,8 @@ export interface StartJobRequest {
   readonly prompt: string
   /** The plugin skill it was started for: without it nothing starts. */
   readonly pluginSkill?: string
+  /** The channel's plugin skills, when another process resolved them. */
+  readonly plugins?: readonly PluginSkill[] | undefined
   /** A provider that can start a single turn with input acknowledges it on the handle. */
   readonly initialInput?: string
 }

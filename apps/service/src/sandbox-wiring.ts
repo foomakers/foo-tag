@@ -1,12 +1,18 @@
 import { tmpdir } from 'node:os'
-import { presentBudgetBlock, presentStartRefused } from '@learnn/collaboration'
+import {
+  presentBudgetBlock,
+  presentPluginSkillsLeftOut,
+  presentStartRefused,
+} from '@learnn/collaboration'
 import {
   gitWorkspace,
   ManagedAgentsSandboxProvider,
   resolveProviderName,
   type Continuation,
+  type ReportLeftOut,
   type SandboxProvider,
   type SkillSet,
+  type StartJobRequest,
 } from '@learnn/execution'
 import {
   lockThread,
@@ -22,12 +28,15 @@ import {
   agentIds,
   loadDockerPiConfig,
   loadSandboxConfig,
+  type AgentId,
   type AppConfig,
   type Logger,
   type SecretStore,
   type StoragePorts,
+  type ThreadReply,
   type ThreadKey,
 } from '@learnn/shared'
+import { channelSkills } from './channel-skills.js'
 import type { cloneUrlFor, GitHubSource } from './github-access.js'
 import { currentProviders } from './provider-access.js'
 import { configuredProvider, hasManagedAgents, type ConfiguredProvider } from './sandbox.js'
@@ -50,6 +59,8 @@ export interface SandboxOptions {
   settlementDir?: string
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
+  /** Posts what a starting sandbox misses in its thread. */
+  tell?: (reply: ThreadReply) => Promise<void>
 }
 
 /** What starts a sandbox, for conversations and skills alike. */
@@ -119,6 +130,25 @@ interface RepositorySource {
   cloneUrl: ReturnType<typeof cloneUrlFor>
 }
 
+/** Best effort: a sandbox starts even when its thread cannot be told. */
+const reportLeftOut =
+  (tell: SandboxOptions['tell'], agent: AgentId): ReportLeftOut =>
+  async ({ channelId, thread }, skills) => {
+    const threadTs = thread?.split('/').at(-1)
+    if (!threadTs) return
+    const text = presentPluginSkillsLeftOut(skills, agent)
+    await tell?.({ channelId, threadTs, text }).catch(() => undefined)
+  }
+
+/** The plugin skills a sandbox starts with: those it was handed, else the channel's now. */
+const pluginsAt =
+  ({ config }: StoragePorts) =>
+  async (own: SkillSet, request: StartJobRequest | undefined) => {
+    if (!request || request.plugins) return { plugins: request?.plugins }
+    const { runnable } = await channelSkills(config)(request.channelId, own)
+    return { plugins: runnable.flatMap(s => s.plugin ?? []) }
+  }
+
 /** docker-pi on this host. Built when first used. */
 function dockerPi(
   { config, logger }: { config: AppConfig; logger: Logger },
@@ -178,12 +208,16 @@ export function sandboxStarts(
 ): SandboxStarts {
   const { env, continuation, handoff, githubTokens: tokens } = o
   const docker = handoff ? undefined : dockerPi({ config, logger }, ports, source, o)
-  const mount = async (repo: string) => {
+  const pluginsOf = pluginsAt(ports)
+  const mount = async (repo: string, request?: StartJobRequest) => {
     if (!(await source.isAllowed(repo))) return null
     const { commit, skills } = await source.checkout(repo)
-    return { commit, skills: skills.runnable.map(s => s.name) }
+    const own = { commit, skills: skills.runnable.map(s => s.name) }
+    return { ...own, ...(await pluginsOf(skills, request)) }
   }
-  const provider = configuredProvider(config, mount, { continuation, tokens, env, docker })
+  const onLeftOut = reportLeftOut(o.tell, 'managed-agents')
+  const options = { continuation, tokens, env, docker, onLeftOut }
+  const provider = configuredProvider(config, mount, options)
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue
     try {

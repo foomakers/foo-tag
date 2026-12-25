@@ -24,6 +24,7 @@ import {
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { readTokenFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
+import { pluginSyncer } from '../plugin-sync.js'
 import { routeChat, telegramChat, type Chat } from '../chat.js'
 import { currentSlack, withSlack, type SlackAccess } from '../slack-access.js'
 import { createBootstrap, ssmSecrets, type Bootstrapped } from './bootstrap.js'
@@ -307,6 +308,7 @@ async function buildWorker({ config, ports, env, logger, queueUrl, keys }: Worke
     chat,
     logger,
     continuation: { control, queue },
+    syncPlugins: pluginSyncer(config, ports.config, { source: githubTokens, env }),
     resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
     ...(stops && {
       runner: {

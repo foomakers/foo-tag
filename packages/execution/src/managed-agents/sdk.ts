@@ -10,6 +10,7 @@
 
 import type { Effort } from '@learnn/shared'
 import type { memoryTool } from '../propose-memory.js'
+import type { SkillFile } from '../repository-workspace/marketplace.js'
 
 /** The agent definition for a session: the instruction and the repository skills loaded. */
 export interface AgentDefinition {
@@ -23,6 +24,8 @@ export interface AgentDefinition {
   readonly prompt: string
   /** Repository skills loaded into the session (AC-1). */
   readonly skills: readonly string[]
+  /** Custom skills at an explicit version; they replace those of the configured agent. */
+  readonly pluginSkills?: readonly { readonly skillId: string; readonly version: string }[]
 }
 
 /** The cloud environment definition: the repository mounted at the recorded commit (AC-1). */
@@ -85,6 +88,30 @@ export class ManagedAgentsSessionError extends Error {
     super(message)
     this.name = 'ManagedAgentsSessionError'
   }
+}
+
+/** The Skills API refused a skill: its content or its name, not the service. */
+export class SkillRefusedError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'SkillRefusedError'
+  }
+}
+
+/** Custom skills, as the plugin sync consumes them. `name` is the upload's top directory. */
+export interface SkillsApi {
+  createSkill(
+    name: string,
+    files: readonly SkillFile[],
+  ): Promise<{ skillId: string; version: string }>
+  addVersion(
+    skillId: string,
+    name: string,
+    files: readonly SkillFile[],
+  ): Promise<{ version: string }>
 }
 
 /**

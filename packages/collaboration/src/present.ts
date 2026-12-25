@@ -1,4 +1,4 @@
-import { link, mention, untrusted } from '@learnn/shared'
+import { link, mention, untrusted, type AgentId } from '@learnn/shared'
 import type { Resolved } from './thread-settings.js'
 
 /** In-thread presentation of a generated answer. */
@@ -185,6 +185,20 @@ function presentExcluded({ skill, reason, from }: ExcludedSkillView): string {
       ? 'this repository has a skill with the same name'
       : 'these plugins have the same skill name'
   return `• \`${untrusted(skill)}\` of ${plugins}: ${why}.`
+}
+
+/** The plugin skills a sandbox starts without, and why: each agent gets them its own way. */
+export function presentPluginSkillsLeftOut(
+  skills: readonly { readonly name: string; readonly repo: string; readonly plugin: string }[],
+  agent: AgentId,
+): string {
+  const why =
+    agent === 'pi'
+      ? 'their pinned version could not be read'
+      : 'Managed Agents refused them or has not received them yet'
+  const line = (s: (typeof skills)[number]) =>
+    `• \`${untrusted(s.name)}\` of \`${untrusted(s.plugin)}\` (${untrusted(s.repo)})`
+  return `Plugin skills this sandbox does not have, because ${why}:\n${skills.map(line).join('\n')}`
 }
 
 /** In-thread presentation of the runnable skill list, or a none-available notice. */
