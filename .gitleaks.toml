@@ -12,6 +12,7 @@ regexes = [
   '''^sk-sentinel-(12345678|12347f2a)$''', # fake keys the console key leak tests look for (#157)
   '''^sentinel-key-19cd$''', # fake Connector key in the admin tests (#157)
   '''^sk-secret-12345678$''', # fake key the settings schemas reject in the contract suite (#157)
+  '''^0123456789abcdef0123456789abcdef$''', # fake Slack signing secret in the setup API tests (#174)
 ]
 paths = [
   '''\.gitleaks\.toml''', # this file itself contains example patterns

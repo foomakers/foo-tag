@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SQSEvent } from 'aws-lambda'
 import { issueTuneLink, openSession } from '@learnn/collaboration'
-import { plainText, type Logger, type ProviderSettings } from '@learnn/shared'
+import { plainText, seedBindings, type Logger, type ProviderSettings } from '@learnn/shared'
 import { FakeConversationPublisher, makeTestConfig } from '@learnn/shared/test-utils'
 import { recordingProgress } from '@learnn/slack/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
@@ -53,6 +53,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
   const { ports } = openSqliteStorage()
   const { consoleIdentity, identityLinks, allowlist, threadSettings } = ports.collaboration
   for (const connector of connectors) await ports.config.putConnector(connector)
+  await seedBindings(ports.config, chat.channels)
   const clock = { now: START }
   const now = () => clock.now
   const sent: QueueEnvelope[] = []

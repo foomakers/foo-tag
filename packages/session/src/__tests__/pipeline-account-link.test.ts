@@ -11,6 +11,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
@@ -26,7 +27,7 @@ function setup(over: { link?: undefined; identityLinks?: Partial<IdentityLinkSto
   const base = makeTestConfig({ link, ...('link' in over && { link: over.link }) })
   const store = collaboration.identityLinks
   const deps = {
-    config: { ...base, channels: [...base.channels, chatOnly] },
+    ...withChannels({ ...base, channels: [...base.channels, chatOnly] }),
     allowlist: {
       isAllowed: async (_: string, id: string) => id !== 'U_OUT',
       isAdmin: async () => false,

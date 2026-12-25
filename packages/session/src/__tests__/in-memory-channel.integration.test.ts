@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boundChannel, makeTestConfig } from '@learnn/shared/test-utils'
+import { boundChannel, makeTestConfig, withChannels } from '@learnn/shared/test-utils'
 import {
   openTestDb,
   runAllowlistMigration,
@@ -25,7 +25,7 @@ async function wire() {
   await allowlist.add(boundChannel(config).channelId, 'U_HUMAN', 'allowlist')
   const executor = new FakeSkillExecutor()
   const deps = {
-    config,
+    ...withChannels(config),
     allowlist,
     inputs: new SqliteInputStore(db),
     anthropic: scriptCoordinator({

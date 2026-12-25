@@ -1,4 +1,13 @@
-import { createLogger, type ChannelChange, type Logger, type RawEventStore } from '@learnn/shared'
+import { bindingReader } from '@learnn/collaboration'
+import {
+  createLogger,
+  seedBindings,
+  type AppConfig,
+  type ChannelChange,
+  type ConfigStore,
+  type Logger,
+  type RawEventStore,
+} from '@learnn/shared'
 import {
   detectMention,
   isFromBotOrSelf,
@@ -35,7 +44,7 @@ export interface IngressDeps {
   rawEvents: RawEventStore
   queue: Queue
   /** Channels with a binding: anything else is acknowledged and dropped. */
-  isBound: (channelId: string) => boolean
+  isBound: (channelId: string) => boolean | Promise<boolean>
   nowSeconds?: () => number
   logger?: Logger
 }
@@ -85,7 +94,7 @@ async function forward(ctx: Ctx, key: SlackMessageEvent, message: QueueMessage):
 }
 
 async function onThreadReply(ctx: Ctx, event: SlackMessageEvent): Promise<void> {
-  if (!ctx.isBound(event.channelId) || !isCandidateReply(event, ctx.botUserId)) return
+  if (!isCandidateReply(event, ctx.botUserId) || !(await ctx.isBound(event.channelId))) return
   // Not persisted here: unrelated chat is never stored; the worker persists active threads.
   const message = toChannelMessage(event, ctx.botUserId)
   await ctx.queue.send({
@@ -97,7 +106,7 @@ async function onThreadReply(ctx: Ctx, event: SlackMessageEvent): Promise<void> 
 
 async function onChange(ctx: Ctx, raw: RawBoltEvent, body: RawBoltBody): Promise<void> {
   const change = normalizeChange(raw, body)
-  if (!change || change.userId === ctx.botUserId || !ctx.isBound(change.channelId)) return
+  if (!change || change.userId === ctx.botUserId || !(await ctx.isBound(change.channelId))) return
   const send = async (c: ChannelChange) => {
     await ctx.queue.send({
       message: { kind: 'change', change: c },
@@ -117,7 +126,9 @@ async function onMention(ctx: Ctx, raw: RawBoltEvent, body: RawBoltBody): Promis
   const event = normalizeEvent(raw, body)
   const message = toChannelMessage(event, ctx.botUserId)
   const actionable =
-    !isFromBotOrSelf(event, ctx.botUserId) && ctx.isBound(event.channelId) && message.addressed
+    !isFromBotOrSelf(event, ctx.botUserId) &&
+    message.addressed &&
+    (await ctx.isBound(event.channelId))
   if (!actionable) {
     await ctx.rawEvents.persist(event, event, false)
     return
@@ -198,6 +209,25 @@ function groupOfMessage(m: QueueMessage): string {
   return m.kind === 'message' ? groupOf(m.message) : ''
 }
 
+/**
+ * The stored bindings, once the declared channels are among them: before the first worker run
+ * nothing else has written them. Called for signed requests only (ADR-011).
+ */
+export function storedBindings(
+  store: Pick<ConfigStore, 'listBindings' | 'addBinding' | 'getBinding' | 'putBinding'>,
+  declared: AppConfig['channels'],
+): Pick<ConfigStore, 'listBindings'> {
+  return {
+    listBindings: async () => {
+      const stored = await store.listBindings()
+      const missing = declared.filter(d => !stored.some(b => b.channelId === d.channelId))
+      if (missing.length === 0) return stored
+      await seedBindings(store, missing)
+      return store.listBindings()
+    },
+  }
+}
+
 let memo: ((req: IngressRequest) => Promise<IngressResponse>) | undefined
 let boot: (() => Promise<Bootstrapped>) | undefined
 
@@ -209,13 +239,17 @@ export async function handler(req: IngressRequest): Promise<IngressResponse> {
     const slack = config.slack
     const queueUrl = process.env['QUEUE_URL']
     if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
-    const bound = new Set(config.channels.map(c => c.channelId))
+    const logger = createLogger()
+    const bindings = bindingReader(storedBindings(ports.config, config.channels), {
+      onError: err => logger.warn({ event: 'bindings.unavailable', err }, 'channel gate closed'),
+    })
     memo = createIngress({
       signingSecret: slack.signingSecret,
       botUserId: slack.botUserId,
       rawEvents: ports.slack.rawEvents,
       queue: sqsQueue(queueUrl),
-      isBound: id => bound.has(id),
+      isBound: bindings.isKnown,
+      logger,
     })
   }
   return memo(req)

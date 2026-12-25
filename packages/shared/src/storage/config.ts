@@ -17,6 +17,8 @@ export type WorkspaceIdentity = z.infer<typeof workspaceIdentitySchema>
 
 export const channelBindingItemSchema = z.strictObject({
   channelId: z.string().min(1),
+  /** The name the chat client gave when the channel was linked in the console. */
+  name: z.string().min(1).optional(),
   repo: z.string().min(1).optional(),
   allowlist: z.array(z.string()).default([]),
   admins: z.array(z.string()).default([]),
@@ -47,6 +49,8 @@ export interface ConfigStore {
   getWorkspace(client: WorkspaceIdentity['client']): Promise<WorkspaceIdentity | undefined>
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putBinding(binding: ChannelBindingItem): Promise<void>
+  /** Conditional write: false, with nothing written, when the channel already has a binding. */
+  addBinding(binding: ChannelBindingItem): Promise<boolean>
   getBinding(channelId: string): Promise<ChannelBindingItem | undefined>
   /** Bindings ordered by `channelId`. */
   listBindings(): Promise<ChannelBindingItem[]>
@@ -76,6 +80,26 @@ export interface ConfigStore {
   listChannelDefaults(): Promise<ChannelDefaults[]>
 }
 
+/** Upserts the env-declared channels only: a link made in the console stays, and so does its name. */
+export async function seedBindings(
+  store: Pick<ConfigStore, 'addBinding' | 'getBinding' | 'putBinding'>,
+  channels: AppConfig['channels'],
+): Promise<void> {
+  for (const b of channels) {
+    const item = {
+      channelId: b.channelId,
+      ...(b.repo ? { repo: b.repo } : {}),
+      allowlist: b.allowlist,
+      admins: b.admins,
+      ...(b.tracker ? { tracker: b.tracker } : {}),
+      ...(b.connectors ? { connectors: b.connectors } : {}),
+    }
+    if (await store.addBinding(item)) continue
+    const name = (await store.getBinding(b.channelId))?.name
+    await store.putBinding({ ...item, ...(name && { name }) })
+  }
+}
+
 /**
  * Idempotent seed of the store from the env-derived config: seeding twice leaves the same
  * items. Only non-secret fields are copied; what the console saved stays.
@@ -86,14 +110,6 @@ export async function seedFromConfig(store: ConfigStore, config: AppConfig): Pro
     if (c) await store.putWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
   }
   if (config.providers) await store.seedProviderSettings(config.providers)
-  for (const b of config.channels)
-    await store.putBinding({
-      channelId: b.channelId,
-      ...(b.repo ? { repo: b.repo } : {}),
-      allowlist: b.allowlist,
-      admins: b.admins,
-      ...(b.tracker ? { tracker: b.tracker } : {}),
-      ...(b.connectors ? { connectors: b.connectors } : {}),
-    })
+  await seedBindings(store, config.channels)
   for (const definition of config.connectors ?? []) await store.seedConnector(definition)
 }

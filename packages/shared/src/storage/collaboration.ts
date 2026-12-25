@@ -228,11 +228,12 @@ export interface GrantChange {
 }
 
 /** `actorId` is a Google account id, `targetId` a chat user id. */
-export interface ChannelAdminChange {
+export interface OrgGrantChange {
   actorId: string
   channelId: string
   targetId: string
   action: 'add' | 'remove'
+  grant: AllowlistGrant
 }
 
 export interface AllowlistStore {
@@ -256,10 +257,10 @@ export interface AllowlistStore {
    */
   manageGrant(change: GrantChange): Promise<'applied' | 'admin-required'>
   /**
-   * Conditional write: give or remove channel admin of any channel, only if the actor is org
-   * admin at write time, else nothing is written.
+   * Conditional write: give or remove a grant in any channel, only if the actor is org admin at
+   * write time, else nothing is written.
    */
-  changeChannelAdmin(change: ChannelAdminChange): Promise<'applied' | 'org-admin-required'>
+  changeGrantAsOrgAdmin(change: OrgGrantChange): Promise<'applied' | 'org-admin-required'>
 }
 
 export interface RaiseQuestion {

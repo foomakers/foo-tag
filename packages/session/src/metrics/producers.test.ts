@@ -5,6 +5,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { handleMention } from '../pipeline.js'
@@ -20,7 +21,7 @@ it('counts posted answers, excluding deferrals, failures, retries and notes', as
   const timings = new SessionTimings(sessionStore(db), () => 2000)
   const publisher = new FakeConversationPublisher()
   const deps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     activity,
@@ -124,7 +125,7 @@ it.each([
   const inputs = new SqliteInputStore(db)
   const publisher = new FakeConversationPublisher()
   const deps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs,
     activity,

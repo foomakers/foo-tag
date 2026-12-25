@@ -1,4 +1,11 @@
-export { isKnownChannel, isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
+export {
+  bindingReader,
+  isBoundChannel,
+  boundRepo,
+  findBinding,
+  trackerOf,
+  type BindingReader,
+} from './binding.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   can,
@@ -19,6 +26,22 @@ export {
   type ChannelDefaultsRow,
   type SaveChannelDefaultsOutcome,
 } from './channel-defaults.js'
+export {
+  linkChannel,
+  lookUpChannel,
+  type ChannelLinkOutcome,
+  type ChannelLookUpOutcome,
+  type ChannelRef,
+  type ChatClient,
+  type LinkChannelDeps,
+} from './link-channel.js'
+export {
+  changeChannelAccess,
+  channelAccess,
+  type ChannelAccess,
+  type ChannelAccessDeps,
+  type ChannelAccessOutcome,
+} from './change-channel-access.js'
 export { readDashboard, type DashboardDeps } from './dashboard.js'
 export {
   isAllowedAnswerer,

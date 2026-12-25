@@ -340,6 +340,22 @@ function allowlistTests(factory: StorageFactory): void {
     expect(await allowlist.isAllowed('C1', 'U2')).toBe(true)
   })
 
+  it('manageGrant removes one grant, and the access with the last one (#176)', async () => {
+    const { allowlist } = await fresh(factory)
+    await allowlist.seedFromConfig({ channelId: 'C1', allowlist: ['A1', 'U2'], admins: ['A1'] })
+    const byAdmin = { channelId: 'C1', operatorId: 'A1', action: 'remove' } as const
+    const remove = (targetId: string, grant: 'allowlist' | 'admin') =>
+      allowlist.manageGrant({ ...byAdmin, targetId, grant })
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await allowlist.isAllowed('C1', 'U2')).toBe(false)
+    expect(await remove('A1', 'allowlist')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'A1', isAdmin: true }])
+    expect(await remove('A1', 'admin')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([])
+    expect(await remove('A1', 'admin')).toBe('admin-required')
+  })
+
   it('seedFromConfig is an idempotent claim: of parallel seeds exactly one applies', async () => {
     const { allowlist } = await fresh(factory)
     await Promise.all(

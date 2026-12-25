@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
+import { makeTestConfig, boundChannel, withChannels } from '@learnn/shared/test-utils'
 import { testAdmission } from '@learnn/session/test-utils'
 import {
   openTestDb,
@@ -48,7 +48,7 @@ describe('mention→reply flow contract', () => {
       admission: await testAdmission(publisher, executor),
     }
     const deps: MentionPipelineDeps = {
-      config,
+      ...withChannels(config),
       allowlist,
       inputs,
       anthropic,

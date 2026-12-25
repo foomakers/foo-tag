@@ -6,7 +6,7 @@
 
 ## Status
 
-Active. Revisited by [org admin and roles](./2026-12-24-org-admin-and-roles.md): an org admin changes the admin grants of any channel.
+Active. Revisited by [org admin and roles](./2026-12-24-org-admin-and-roles.md): an org admin changes the admin grants of any channel. Revisited by [links from the console](./2026-12-24-link-channels-from-console.md): the console session and chat link verify the operator there, and org admins change any allowlist.
 
 ## Category
 
