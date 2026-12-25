@@ -263,12 +263,34 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 Only CDK synth and the emulator were exercised; every AWS step below is **unverified**.
 
 1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY`, `PI_IMAGE` and `PI_CREDENTIAL_PROXY_SOCKET`; for Managed Agents `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
-2. Optional CDK context: `idleStopMinutes` (default 5), `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
-3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
+2. Two independent idle timers ([ADR-022](../.pair/adoption/tech/adr/adr-022-sandbox-outlives-its-run.md)):
+
+   | Timer | Where | Default | Starts | Ends |
+   | --- | --- | --- | --- | --- |
+   | Auto-stop | Each pi environment, **Ambienti** → **Auto-stop (minuti)**, 0–240; applies to sandboxes created later | 30 | When a run of the thread ends | The container and its unsaved files |
+   | `idleStopMinutes` | CDK context | 5 | When the last container stopped and the queue is empty | The runner instance |
+
+   With the defaults the instance powers off about 35 minutes after the last run. Auto-stop 0, or no environment, ends the container with its run. Between runs a container has no process and no valid capability. At four containers a new start stops the one idle for longest. A restart of `runner.service` removes the containers recorded before it.
+
+   Other optional CDK context: `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
+3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` without containers. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
 5. On the instance, build the image named by `PI_IMAGE` and create the socket named by `PI_CREDENTIAL_PROXY_SOCKET` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without them every pi run answers that the sandbox is unavailable (unverified).
-6. A thread whose environment uses pi hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider keys saved in the console (`KEYS_PATH`); no key is in the request. Deploy worker and runner together: an older runner refuses a conversation request.
-7. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
+6. A thread whose environment uses pi hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider keys saved in the console (`KEYS_PATH`); no key is in the request. Deploy worker and runner together: an older runner refuses a conversation request, and one from before ADR-022 ignores the thread context.
+7. Going back to a version before ADR-022 (commands exercised on DynamoDB Local only): it refuses environments that have an auto-stop time, and then no sandbox starts. First remove the field from each pi environment, with `<id>` from the first command:
+
+   ```sh
+   aws dynamodb query --table-name "$TABLE" --consistent-read \
+     --key-condition-expression 'pk = :pk AND begins_with(sk, :env)' \
+     --expression-attribute-values '{":pk":{"S":"ENVIRONMENTS"},":env":{"S":"ENV#"}}' \
+     --query 'Items[].sk.S'
+   aws dynamodb update-item --table-name "$TABLE" \
+     --key '{"pk":{"S":"ENVIRONMENTS"},"sk":{"S":"ENV#<id>"}}' \
+     --update-expression 'REMOVE doc.autoStopMinutes' \
+     --condition-expression 'attribute_exists(pk)'
+   ```
+
+8. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 
 #### Changing the runner stop protocol
 

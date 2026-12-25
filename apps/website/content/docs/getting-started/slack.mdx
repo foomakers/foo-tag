@@ -63,8 +63,8 @@ Type them in the thread (or after a mention):
 | ------------------------ | --------------------------------------- |
 | `run <skill>: <request>` | Run a repository skill explicitly       |
 | `skills`                 | List the skills the repository provides |
-| `status`                 | Show the job state and progress         |
-| `stop`                   | Stop the running job                    |
+| `status`                 | Show the job state, the sandbox and the progress |
+| `stop`                   | Stop the running job, or the idle sandbox |
 | `resume`                 | Resume a stopped job                    |
 | `redo`                   | Run the last step again                 |
 | `close` / `reopen`       | Close the thread's job, or reopen it    |
@@ -92,6 +92,30 @@ Anyone on the channel allowlist can choose the model and the effort for the next
 - If the channel default is no longer allowed, threads without their own choice are refused in the same way. `model default` does not help there: pick a model for the thread, or ask a channel admin to change the default.
 
 These commands also set the model and effort of the thread's sandbox. Without them it uses those of its [environment](/docs/operations/configuration#environments). With [Managed Agents](/docs/operations/sandbox-managed-agents) they are fixed once the sandbox exists; with pi a change applies from the next run. [Subscriptions](https://github.com/foomakers/foo-tag/issues/170) are not part of this choice.
+
+### The sandbox between requests
+
+A thread's sandbox waits for its next request that needs code. `status` shows it as `none`, `active`, `idle` or `stopped`. How long it waits depends on the agent: [Docker](/docs/operations/sandbox-docker#between-requests), [Managed Agents](/docs/operations/sandbox-managed-agents#between-requests).
+
+The first line of the progress message says where a run works:
+
+| First line | Meaning |
+| --- | --- |
+| `Session resumed, with its files and history.` | The same Managed Agents session goes on |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | The old sandbox is gone. The new one knows the thread's requests and results, not the files that were changed |
+| Nothing | The thread's first sandbox, or a pi sandbox that is still there with its files |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (the next day, on Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+`stop` between runs ends the idle sandbox and its unsaved changes. It blocks nothing: the next request that needs code starts a new one.
 
 ## Link your Google account
 

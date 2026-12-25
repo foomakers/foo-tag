@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: e95c9d064985
+sourceRevision: d81dcca5c782
 ---
 
 | ADR     | Decisione                                                                                                                                                                         |
@@ -27,5 +27,6 @@ sourceRevision: e95c9d064985
 | ADR-019 | **Ambienti**: configurazioni della sandbox con un nome e senza segreti, scelte per org, canale o thread, senza ripiego da una non valida; create una volta dalla configurazione (modifica ADR-004). |
 | ADR-020 | **Credenziali della GitHub App dalla console**: salvate dopo che GitHub conferma App ID e chiave, prevalgono sull’ambiente; un parametro SSM per salvataggio, eliminato quando è sostituito; i worker si adeguano entro 60 secondi e non ripiegano mai se la chiave è illeggibile (modifica ADR-014 e ADR-018). |
 | ADR-021 | **Una sandbox parte dall’ambiente del suo thread**: l’agent sceglie la sandbox, un’istantanea viaggia con il job e ciò che l’agent fissa resta bloccato sul thread; pi raggiunge Anthropic, OpenAI o OpenRouter dal proxy del servizio (modifica ADR-004, ADR-005, ADR-012 e ADR-018). |
+| ADR-022 | **Una sandbox sopravvive alla sua esecuzione**: un container pi aspetta la prossima richiesta del thread per l’auto-stop del suo ambiente, una sessione Managed Agents finché accetta richieste; altrimenti una sandbox nuova riceve il contesto del thread. Nessuna capability valida tra le esecuzioni (modifica ADR-004, ADR-012 e ADR-021). |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

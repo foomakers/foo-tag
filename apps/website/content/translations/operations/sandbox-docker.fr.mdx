@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Exécutez chaque job dans un conteneur Docker verrouillé avec pi, sur votre propre hôte.'
-sourceRevision: babfb32bb499
+sourceRevision: 15b0c4e9cf79
 ---
 
 Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environments) de son fil a l’agent **pi**. Chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
@@ -60,6 +60,22 @@ Dès lors, le fil garde son dépôt et son environnement. Le modèle et l’effo
 ![Tune d’un fil avec un sandbox pi : le panneau « Sandbox creata », avec l’étiquette « Bloccato » (verrouillé), montre Repo example-org/api et Ambiente Web app désactivés ; Modello gpt-example et Effort high peuvent encore changer](/images/console/tune-pi.png)
 
 Essayez : demandez une modification de code, envoyez `tune`, choisissez un autre effort et appuyez sur **Salva**. La demande suivante l’utilise. Si le démarrage échoue, le fil indique que le sandbox n’est pas disponible et rien n’est verrouillé.
+
+## Entre deux demandes
+
+Après une exécution, le conteneur et ses fichiers attendent la prochaine demande du fil qui a besoin de code. Ils attendent les minutes d’**auto-stop** de son environnement : de 0 à 240, 30 par défaut. Un admin de l’organisation les règle sur la page **Ambienti** de la console, et un changement vaut pour les sandbox créés ensuite. Avec 0, ou sans environnement, le conteneur se termine avec son exécution.
+
+![Page « Ambienti » de la console : Managed Agents indique « Spegnimento automatico », pi « Spegnimento dopo 30 minuti », Web app « Spegnimento dopo 60 minuti » ; dans le formulaire de Web app, le champ « Auto-stop (minuti) » contient 60](/images/console/environments.png)
+
+| Prochaine demande | Ce qui se passe |
+| --- | --- |
+| Pendant ces minutes | Le même conteneur, modifications non enregistrées comprises. pi redémarre et reçoit les demandes et les résultats précédents du fil |
+| Plus tard, ou après `stop`, `close`, `redo` ou un plantage | Un nouveau conteneur au commit actuel du dépôt, avec les mêmes informations. Le message de progression commence par `New sandbox at commit …`. Les modifications précédentes non enregistrées n’y sont pas |
+
+- Pendant l’attente, le conteneur n’a aucun processus en cours ni aucun accès valide au modèle. Chaque exécution en reçoit un nouveau.
+- Il existe au plus 4 conteneurs, y compris ceux en attente. À la limite, un nouveau démarrage arrête celui qui est inactif depuis le plus longtemps.
+- `run <skill>` reçoit toujours son propre conteneur, qui se termine avec l’exécution.
+- Le runner EC2 de la pile serverless a son propre minuteur. Il s’éteint `idleStopMinutes` (5 par défaut) après l’arrêt de son dernier conteneur : avec les valeurs par défaut, environ 35 minutes après la dernière exécution.
 
 ## Ce que reçoit le conteneur
 

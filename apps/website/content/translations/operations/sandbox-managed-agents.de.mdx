@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Führe jeden Job in einer von Anthropic verwalteten Cloud-Sitzung aus, ohne Sandbox-Infrastruktur auf deiner Seite.'
-sourceRevision: 6e6a143c7934
+sourceRevision: 8158e186620d
 ---
 
 Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#environments) ihres Threads den Agenten **Managed Agents** hat. Dabei ist jeder Job eine Claude-Managed-Agents-Sitzung (Beta, Header `managed-agents-2026-04-01`) in einer Anthropic-Cloud-Umgebung, mit dem Repository bei einem festen Commit eingebunden. Der **Dienst selbst läuft weiterhin auf deinem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür, und du brauchst kein Docker.
@@ -51,6 +51,22 @@ Von da an behält der Thread Repository, Umgebung, Modell und Effort. `model`, `
 ![Tune eines Threads mit einer Managed-Agents-Sandbox: Das Feld „Sandbox creata“ mit dem Etikett „Bloccato“ (gesperrt) zeigt Repo, Ambiente, Modello claude-example und Effort high deaktiviert; nur die Connectors lassen sich ändern](/images/console/tune-managed.png)
 
 Probiere es aus: Bitte um eine Codeänderung, sende `tune` und sieh dir das gesperrte Feld an. Sende dann `effort low`: Die Antwort nennt die festen Werte und nichts ändert sich. Scheitert der Start, meldet der Thread, dass die Sandbox nicht verfügbar ist, und nichts wird gesperrt.
+
+## Zwischen zwei Anfragen
+
+Eine untätige Sitzung wartet bei Anthropic, und es gibt nichts einzustellen: Ihre Umgebung zeigt **Auto-stop** als `automatico`. Die nächste Anfrage des Threads, die Code braucht, setzt dieselbe Sitzung fort, mit ihren Dateien und ihrem Verlauf. Die Fortschrittsnachricht beginnt mit `Session resumed, with its files and history.`
+
+![Formular der Umgebung Managed Agents auf der Konsolenseite „Ambienti“: Das Feld „Auto-stop“ ist deaktiviert und zeigt „automatico“](/images/console/environment-managed.png)
+
+Stattdessen startet eine neue Sitzung, wenn:
+
+- Anthropic die alte ablehnt, zum Beispiel weil sie archiviert oder gelöscht wurde;
+- seit ihrem Start 30 Tage vergangen sind. Länger [bewahrt Anthropic ihre Dateien](https://platform.claude.com/docs/en/managed-agents/events-and-streaming) nicht auf, unabhängig von der Aktivität;
+- jemand `stop`, `close` oder `redo` gesendet hat oder der letzte Lauf fehlgeschlagen ist.
+
+Sie öffnet beim aktuellen Commit des Repositorys und erhält die früheren Anfragen und Ergebnisse des Threads. Die Fortschrittsnachricht beginnt mit `New sandbox at commit …`: Frühere nicht gespeicherte Änderungen sind nicht enthalten.
+
+Erreicht die Anfrage Anthropic nicht, meldet der Thread, dass die Sandbox nicht verfügbar ist. Sende sie erneut: Die Sitzung ist noch da. `run <skill>` öffnet immer eine eigene Sitzung.
 
 ## Prüfen, ob es funktioniert
 

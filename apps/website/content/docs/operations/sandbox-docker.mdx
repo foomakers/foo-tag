@@ -60,6 +60,22 @@ From then on the thread keeps its repository and environment. Model and effort c
 
 Try it: ask for a code change, send `tune`, set another effort and press **Salva**. The next request runs with it. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
 
+## Between requests
+
+After a run, the container and its files wait for the thread's next request that needs code. They wait for the **auto-stop** minutes of its environment: 0 to 240, 30 by default. An org admin sets them on the console page **Ambienti**, and a change applies to sandboxes created later. With 0, or without an environment, the container ends with its run.
+
+![Console page “Ambienti”: Managed Agents says “Spegnimento automatico”, pi “Spegnimento dopo 30 minuti”, Web app “Spegnimento dopo 60 minuti”; in the form of Web app the field “Auto-stop (minuti)” holds 60](/images/console/environments.png)
+
+| Next request | What happens |
+| --- | --- |
+| Within the minutes | The same container, unsaved changes included. pi restarts and is told the thread's earlier requests and results |
+| Later, or after `stop`, `close`, `redo` or a crash | A new container at the repository's current commit, told the same. The progress message starts with `New sandbox at commit …`. Earlier unsaved changes are not in it |
+
+- While it waits, the container has no running process and no valid access to the model. Each run gets a new one.
+- At most 4 containers exist, waiting ones included. At the limit, a new start stops the one idle for longest.
+- `run <skill>` always gets a container of its own, which ends with the run.
+- The EC2 runner of the serverless stack has a timer of its own. It powers off `idleStopMinutes` (5 by default) after its last container stopped: with the defaults, about 35 minutes after the last run.
+
 ## What the container gets
 
 No network, a non-root user (10001), read-only root filesystem, all capabilities dropped, `no-new-privileges`, 1 GiB memory, 256 processes, the repository clone and the proxy sockets. No API key, no `.env`, no Docker socket. The profile is verified when the container is created: a drifting container is refused.

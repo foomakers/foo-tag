@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo host.'
-sourceRevision: babfb32bb499
+sourceRevision: 15b0c4e9cf79
 ---
 
 Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#environments) del suo thread ha l’agent **pi**. Ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
@@ -60,6 +60,22 @@ Da quel momento il thread mantiene repository e ambiente. Modello ed effort si p
 ![Tune di un thread con una sandbox pi: il pannello “Sandbox creata”, con l’etichetta “Bloccato”, mostra Repo example-org/api e Ambiente Web app disabilitati; Modello gpt-example ed Effort high si possono ancora cambiare](/images/console/tune-pi.png)
 
 Prova: chiedi una modifica al codice, invia `tune`, scegli un altro effort e premi **Salva**. La richiesta successiva lo usa. Se l’avvio fallisce, il thread dice che la sandbox non è disponibile e non viene bloccato nulla.
+
+## Tra una richiesta e l’altra
+
+Dopo un’esecuzione, il container e i suoi file aspettano la prossima richiesta del thread che ha bisogno del codice. Aspettano per i minuti di **auto-stop** del suo ambiente: da 0 a 240, 30 se non indicati. Li imposta un admin org nella pagina **Ambienti** della console, e una modifica vale per le sandbox create dopo. Con 0, o senza ambiente, il container finisce con la sua esecuzione.
+
+![Pagina “Ambienti” della console: Managed Agents dice “Spegnimento automatico”, pi “Spegnimento dopo 30 minuti”, Web app “Spegnimento dopo 60 minuti”; nel modulo di Web app il campo “Auto-stop (minuti)” contiene 60](/images/console/environments.png)
+
+| Prossima richiesta | Cosa succede |
+| --- | --- |
+| Entro i minuti | Lo stesso container, comprese le modifiche non salvate. pi riparte e riceve le richieste e i risultati precedenti del thread |
+| Più tardi, o dopo `stop`, `close`, `redo` o un crash | Un container nuovo al commit attuale del repository, con le stesse informazioni. Il messaggio di avanzamento inizia con `New sandbox at commit …`. Le modifiche precedenti non salvate non ci sono |
+
+- Mentre aspetta, il container non ha processi in esecuzione né un accesso valido al modello. Ogni esecuzione ne riceve uno nuovo.
+- Esistono al massimo 4 container, compresi quelli in attesa. Al limite, un nuovo avvio ferma quello inattivo da più tempo.
+- `run <skill>` riceve sempre un container proprio, che finisce con l’esecuzione.
+- Il runner EC2 dello stack serverless ha un timer suo. Si spegne `idleStopMinutes` (predefinito 5) dopo l’arresto dell’ultimo container: con i valori predefiniti, circa 35 minuti dopo l’ultima esecuzione.
 
 ## Cosa riceve il container
 

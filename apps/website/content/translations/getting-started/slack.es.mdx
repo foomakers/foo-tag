@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 8029d7e4723b
+sourceRevision: 2acb16700718
 ---
 
 ## Mención y después hilo
@@ -64,8 +64,8 @@ Escríbelos en el hilo (o después de una mención):
 | ------------------------- | ------------------------------------------------ |
 | `run <skill>: <petición>` | Ejecuta explícitamente una skill del repositorio |
 | `skills`                  | Lista las skills del repositorio                 |
-| `status`                  | Muestra el estado y el progreso del job          |
-| `stop`                    | Detiene el job en ejecución                      |
+| `status`                  | Muestra el estado del job, el sandbox y el progreso |
+| `stop`                    | Detiene el job en ejecución, o el sandbox inactivo |
 | `resume`                  | Reanuda un job detenido                          |
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
@@ -93,6 +93,30 @@ Cualquier persona de la allowlist del canal puede elegir el modelo y el effort d
 - Si el modelo predeterminado del canal ya no está permitido, los hilos sin elección propia se rechazan del mismo modo. En ese caso `model default` no sirve: elige un modelo para el hilo o pide a un administrador del canal que cambie el valor predeterminado.
 
 Estos comandos también definen el modelo y el effort del sandbox del hilo. Sin ellos, el sandbox usa los de su [entorno](/docs/operations/configuration#environments). Con [Managed Agents](/docs/operations/sandbox-managed-agents) quedan fijos cuando el sandbox existe; con pi un cambio vale desde la siguiente ejecución. Las [suscripciones](https://github.com/foomakers/foo-tag/issues/170) no forman parte de esta elección.
+
+### El sandbox entre peticiones
+
+El sandbox de un hilo espera la siguiente petición que necesite código. `status` lo muestra como `none`, `active`, `idle` o `stopped`. Cuánto espera depende del agent: [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+La primera línea del mensaje de progreso dice dónde trabaja una ejecución:
+
+| Primera línea | Significado |
+| --- | --- |
+| `Session resumed, with its files and history.` | Continúa la misma sesión de Managed Agents |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | El sandbox anterior ya no existe. El nuevo conoce las peticiones y los resultados del hilo, no los archivos modificados |
+| Nada | El primer sandbox del hilo, o un sandbox pi que sigue ahí con sus archivos |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (al día siguiente, en Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+`stop` entre ejecuciones termina el sandbox inactivo y sus cambios sin guardar. No bloquea nada: la siguiente petición que necesite código inicia uno nuevo.
 
 ## Vincula tu cuenta de Google
 

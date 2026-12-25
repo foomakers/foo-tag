@@ -59,6 +59,8 @@ The `execution` context exposes one sandbox-provider interface (start job, send 
 
 A sandbox starts from the thread's effective environment: an agent with its AI provider, model, effort, setup script and variables, stored and seeded once ([ADR-019](./adr/adr-019-environments.md)). The agent selects the implementation; only a deployment without environments reads `SANDBOX_PROVIDER`. `session` plans the start (`sandboxPlanner`), hands the snapshot over with the job and locks on the thread what the agent fixes once the sandbox exists ([ADR-021](./adr/adr-021-sandbox-start-from-environment.md)).
 
+A thread's sandbox outlives its run ([ADR-022](./adr/adr-022-sandbox-outlives-its-run.md)). A pi container waits for the environment's auto-stop time; a Managed Agents session continues as long as it accepts requests. `session` decides from the thread's `ThreadSandbox` record (`planResume`) and builds the context a new sandbox is told; `execution` keeps the containers and reports where a run works. No capability is valid between runs.
+
 Docker pi model traffic crosses the sandbox boundary on a per-generation Unix socket. A container-local HTTP listener connects pi to the socket, and the service authenticates to the run's one AI provider: Anthropic, OpenAI or OpenRouter. It checks route and budget before each generation and never falls back. [ADR-005](./adr/adr-005-pi-model-transport.md), [ADR-021](./adr/adr-021-sandbox-start-from-environment.md)
 
 Chat answers do not cross that boundary: the service calls Anthropic, OpenAI or OpenRouter with the thread's model and effort. [ADR-017](./adr/adr-017-multi-provider-model-access.md)

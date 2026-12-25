@@ -16,6 +16,8 @@ Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments
 
 The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
+Keeps a thread's sandbox between its runs ([ADR-022](../adr/adr-022-sandbox-outlives-its-run.md)): the docker-pi provider owns the waiting containers, their auto-stop timers and the cap of four; the Managed Agents provider continues a session from its cursor.
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Safe Agent Execution** — isolation profile, proxies, grants
@@ -40,6 +42,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Data Ownership
 
 - Persisted through `ExecutionStore` (`packages/shared/src/storage/execution.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
+- `ThreadSandbox` records: the sandbox of each thread, its state and latest results. `session` writes them through the port.
 - workspaces, clone metadata, run capabilities, grants, proxy audit records.
 
 ## Team Alignment
@@ -54,8 +57,10 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Grant | Connectors and levels assigned to a run |
 | Capability | Local token bound to job, run, generation and expiry |
 | Agent | What runs in the sandbox: `pi` (docker-pi) or `managed-agents` |
-| Environment | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables |
+| Environment | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables, auto-stop minutes (pi) |
 | Snapshot | The environment as read at one start, with the thread's model and effort; nothing secret |
+| Idle sandbox | A pi container or a Managed Agents session that waits for the thread's next run; it holds no valid capability |
+| Auto-stop | Minutes an idle pi sandbox waits, from its start snapshot; 0 ends it with its run |
 | Invalid environment | One whose provider is off or whose model is no longer allowed: not selectable, never replaced |
 | Executor | `pi --mode rpc` process of one run |
 

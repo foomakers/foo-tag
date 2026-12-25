@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Ejecuta cada job en un contenedor Docker restringido con pi, en tu propio host.'
-sourceRevision: babfb32bb499
+sourceRevision: 15b0c4e9cf79
 ---
 
 Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#environments) de su hilo tiene el agente **pi**. Cada job ejecuta `pi --mode rpc` en su propio contenedor, sobre un clon del repositorio en un commit fijo. El **servicio en sí se ejecuta en el host** como un proceso Node normal: no hay Dockerfile ni imagen para él. Docker solo ejecuta los sandboxes.
@@ -60,6 +60,22 @@ Desde ese momento el hilo conserva su repositorio y su entorno. El modelo y el e
 ![Tune de un hilo con un sandbox pi: el panel “Sandbox creata”, con la etiqueta “Bloccato” (bloqueado), muestra Repo example-org/api y Ambiente Web app desactivados; Modello gpt-example y Effort high aún se pueden cambiar](/images/console/tune-pi.png)
 
 Pruébalo: pide un cambio de código, envía `tune`, elige otro effort y pulsa **Salva**. La siguiente petición lo usa. Si el arranque falla, el hilo dice que el sandbox no está disponible y no se bloquea nada.
+
+## Entre peticiones
+
+Tras una ejecución, el contenedor y sus archivos esperan la siguiente petición del hilo que necesite código. Esperan los minutos de **auto-stop** de su entorno: de 0 a 240, 30 por defecto. Los fija un admin de la organización en la página **Ambienti** de la consola, y un cambio se aplica a los sandbox creados después. Con 0, o sin entorno, el contenedor termina con su ejecución.
+
+![Página “Ambienti” de la consola: Managed Agents dice “Spegnimento automatico”, pi “Spegnimento dopo 30 minuti”, Web app “Spegnimento dopo 60 minuti”; en el formulario de Web app el campo “Auto-stop (minuti)” contiene 60](/images/console/environments.png)
+
+| Siguiente petición | Qué ocurre |
+| --- | --- |
+| Dentro de los minutos | El mismo contenedor, con los cambios sin guardar. pi se reinicia y recibe las peticiones y los resultados anteriores del hilo |
+| Más tarde, o tras `stop`, `close`, `redo` o una caída | Un contenedor nuevo en el commit actual del repositorio, con la misma información. El mensaje de progreso empieza por `New sandbox at commit …`. Los cambios anteriores sin guardar no están |
+
+- Mientras espera, el contenedor no tiene procesos en marcha ni un acceso válido al modelo. Cada ejecución recibe uno nuevo.
+- Existen como máximo 4 contenedores, incluidos los que esperan. En el límite, un nuevo arranque detiene el que lleva más tiempo inactivo.
+- `run <skill>` recibe siempre un contenedor propio, que termina con la ejecución.
+- El runner EC2 del stack serverless tiene su propio temporizador. Se apaga `idleStopMinutes` (5 por defecto) después de que se detenga su último contenedor: con los valores por defecto, unos 35 minutos después de la última ejecución.
 
 ## Qué recibe el contenedor
 

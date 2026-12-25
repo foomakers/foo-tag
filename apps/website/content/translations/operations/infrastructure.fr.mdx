@@ -1,7 +1,7 @@
 ---
 title: 'Infrastructure'
 description: 'L’application CDK dans apps/infra : deux piles hôte et une pile serverless sur Lambda.'
-sourceRevision: ad785c4e62f1
+sourceRevision: 823deaeb768b
 ---
 
 `apps/infra` est une application AWS CDK avec deux modes de déploiement. Seuls la synthèse CDK et un émulateur local ont été éprouvés ; rien de ce qui suit n’a été déployé sur un vrai compte AWS, et chaque étape de ce type est marquée **non vérifiée**.
@@ -77,13 +77,13 @@ Pour le supprimer : `pnpm exec cdk destroy FooTag-docker-pi`.
 
 - L’entrée vérifie d’abord la signature Slack, puis met l’événement en file. Le worker exécute le cœur pour une conversation à la fois, jusqu’à 15 minutes, et, si une exécution managed-agents dépasse une invocation, enregistre un checkpoint dans DynamoDB et la poursuit via la file, jusqu’à `maxRunMinutes` (60 par défaut, `-c maxRunMinutes=<n>`) ; au-delà, elle l’interrompt (ADR-013).
 - La configuration est un unique SecureString SSM, `/foo-tag/serverless/env` : un objet JSON de chaînes avec les clés Slack, modèle et GitHub. Il est lu au démarrage à froid et n’entre jamais dans le modèle.
-- Lambda n’exécute jamais de sandbox. Pour un fil dont l’environnement utilise pi, le worker met chaque skill ou demande de code en file et démarre l’instance runner arrêtée, qui exécute un conteneur par job (quatre au plus en même temps) puis s’éteint après `idleStopMinutes` d’inactivité (5 par défaut).
+- Lambda n’exécute jamais de sandbox. Pour un fil dont l’environnement utilise pi, le worker met chaque skill ou demande de code en file et démarre l’instance runner arrêtée, qui exécute un conteneur par job (quatre au plus en même temps) puis s’éteint `idleStopMinutes` (5 par défaut) après l’arrêt du dernier conteneur. Un conteneur attend d’abord la prochaine demande de son fil, pendant l’[auto-stop](/docs/operations/sandbox-docker) de son environnement.
 - La console web est un site statique dans un bucket S3 privé derrière CloudFront ; `/api/*` va à une troisième Lambda qui vérifie la connexion Google et la session. Son adresse est la sortie `ConsoleUrl`. Configuration : [guide d’installation](/docs/getting-started/setup) (ADR-015).
 
 | Clé de contexte | Default | Signification |
 | --- | --- | --- |
 | `runnerInstanceType` | `t4g.medium` | Runner EC2 : type d’instance |
-| `idleStopMinutes` | `5` | Minutes d’inactivité avant que le runner s’arrête seul |
+| `idleStopMinutes` | `5` | Minutes sans conteneur avant que le runner s’arrête seul |
 | `volumeGib`, `repoUrl`, `ref` | comme ci-dessus | Volume, dépôt et ref depuis lesquels le runner compile |
 
 Déploiement, tout **non vérifié** sur AWS (le chemin avec émulateur fonctionne) :

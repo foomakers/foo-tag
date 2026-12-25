@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 8029d7e4723b
+sourceRevision: 2acb16700718
 ---
 
 ## Menzione, poi thread
@@ -64,8 +64,8 @@ Scrivili nel thread (o dopo una menzione):
 | -------------------------- | ---------------------------------------------- |
 | `run <skill>: <richiesta>` | Esegue esplicitamente una skill del repository |
 | `skills`                   | Elenca le skill fornite dal repository         |
-| `status`                   | Mostra lo stato e l'avanzamento del job        |
-| `stop`                     | Ferma il job in esecuzione                     |
+| `status`                   | Mostra lo stato del job, la sandbox e l'avanzamento |
+| `stop`                     | Ferma il job in esecuzione, o la sandbox inattiva |
 | `resume`                   | Riprende un job fermato                        |
 | `redo`                     | Ripete l'ultimo passo                          |
 | `close` / `reopen`         | Chiude il job del thread, o lo riapre          |
@@ -93,6 +93,30 @@ Chiunque sia nella allowlist del canale può scegliere il modello e l'effort del
 - Se il modello predefinito del canale non è più ammesso, i thread senza una scelta propria vengono rifiutati allo stesso modo. In quel caso `model default` non serve: scegli un modello per il thread o chiedi a un admin del canale di cambiare il default.
 
 Questi comandi impostano anche modello ed effort della sandbox del thread. Senza, la sandbox usa quelli del suo [ambiente](/docs/operations/configuration#environments). Con [Managed Agents](/docs/operations/sandbox-managed-agents) restano fissi quando la sandbox esiste; con pi una modifica vale dall’esecuzione successiva. Gli [abbonamenti](https://github.com/foomakers/foo-tag/issues/170) non fanno parte di questa scelta.
+
+### La sandbox tra una richiesta e l’altra
+
+La sandbox di un thread aspetta la prossima richiesta che ha bisogno del codice. `status` la mostra come `none`, `active`, `idle` o `stopped`. Quanto aspetta dipende dall’agent: [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+La prima riga del messaggio di avanzamento dice dove lavora un’esecuzione:
+
+| Prima riga | Significato |
+| --- | --- |
+| `Session resumed, with its files and history.` | Continua la stessa sessione Managed Agents |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | La sandbox precedente non c’è più. Quella nuova conosce le richieste e i risultati del thread, non i file modificati |
+| Nulla | La prima sandbox del thread, o una sandbox pi ancora presente con i suoi file |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (il giorno dopo, su Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+`stop` tra un’esecuzione e l’altra termina la sandbox inattiva e le sue modifiche non salvate. Non blocca nulla: la prossima richiesta che ha bisogno del codice ne avvia una nuova.
 
 ## Collega il tuo account Google
 

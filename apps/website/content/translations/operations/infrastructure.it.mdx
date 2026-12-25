@@ -1,7 +1,7 @@
 ---
 title: 'Infrastruttura'
 description: 'L''app CDK in apps/infra: due stack host e uno stack serverless su Lambda.'
-sourceRevision: ad785c4e62f1
+sourceRevision: 823deaeb768b
 ---
 
 `apps/infra` è un'app AWS CDK con due modalità di deploy. Sono stati provati solo la sintesi CDK e un emulatore locale; nulla di quanto segue è stato distribuito su un account AWS reale, e ogni passo di questo tipo è indicato come **non verificato**.
@@ -77,13 +77,13 @@ Per rimuoverlo: `pnpm exec cdk destroy FooTag-docker-pi`.
 
 - L'ingresso verifica la firma di Slack prima di ogni altra cosa, poi accoda l'evento. Il worker esegue il core per una sola conversazione alla volta, fino a 15 minuti, e, se un'esecuzione managed-agents supera una invocazione, salva un checkpoint in DynamoDB e la prosegue tramite la coda, fino a `maxRunMinutes` (default 60, `-c maxRunMinutes=<n>`); oltre, la interrompe (ADR-013).
 - La configurazione è un unico SecureString SSM, `/foo-tag/serverless/env`: un oggetto JSON di stringhe con le chiavi Slack, modello e GitHub. Viene letto all'avvio a freddo e non entra mai nel template.
-- Lambda non esegue mai una sandbox. Per un thread il cui ambiente usa pi, il worker accoda ogni skill o richiesta di codice e avvia l'istanza runner ferma, che esegue un container per job (al massimo quattro insieme) e poi si spegne dopo `idleStopMinutes` di inattività (predefinito 5).
+- Lambda non esegue mai una sandbox. Per un thread il cui ambiente usa pi, il worker accoda ogni skill o richiesta di codice e avvia l'istanza runner ferma, che esegue un container per job (al massimo quattro insieme) e poi si spegne `idleStopMinutes` (predefinito 5) dopo l'arresto dell'ultimo container. Un container aspetta prima la prossima richiesta del suo thread, per l'[auto-stop](/docs/operations/sandbox-docker) del suo ambiente.
 - La console web è un sito statico su un bucket S3 privato dietro CloudFront; `/api/*` va a una terza Lambda che controlla l'accesso Google e la sessione. Il suo indirizzo è l'output `ConsoleUrl`. Configurazione: [Setup da zero](/docs/getting-started/setup) (ADR-015).
 
 | Chiave di contesto | Default | Significato |
 | --- | --- | --- |
 | `runnerInstanceType` | `t4g.medium` | Runner EC2: tipo di istanza |
-| `idleStopMinutes` | `5` | Minuti di inattività prima che il runner si fermi da solo |
+| `idleStopMinutes` | `5` | Minuti senza container prima che il runner si fermi da solo |
 | `volumeGib`, `repoUrl`, `ref` | come sopra | Volume, repository e ref da cui il runner compila |
 
 Deploy, tutti **non verificati** su AWS (il percorso con l'emulatore funziona):

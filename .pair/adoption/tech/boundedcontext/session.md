@@ -14,6 +14,8 @@ Owns the agent's work: triage (answer directly with read-only tools, or open a j
 
 Also plans every sandbox start from the thread's environment, or refuses it with the valid values, and locks the thread once the sandbox exists ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
+Decides where each later run of a thread works: in the sandbox that waits for it, or in a new one that is told the thread context ([ADR-022](../adr/adr-022-sandbox-outlives-its-run.md)).
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Agent Session** — triage, job and run lifecycle, resume
@@ -57,6 +59,9 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Generation | Progressive number of a job in the same conversation |
 | Run | One agent execution on a job; one active per job |
 | Start plan | Sandbox provider and snapshot of the thread's environment for one start, or why it is refused |
+| Resume plan | Where the thread's next run goes: same pi sandbox, same Managed Agents session, or a new sandbox |
+| Thread context | Accepted requests and run results a new sandbox is told, size-capped and quoted as untrusted |
+| Restore line | First line of a run's progress message that names a resumed session or the commit of a new sandbox |
 | Block | manual_stop, budget, policy, question, uncertain_operation |
 
 ## Quality Attributes
