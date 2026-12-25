@@ -26,7 +26,7 @@ const listed = (channels: object[], linkable = both): Answer => ({
 })
 
 /** Lists answer in turn, the last one again; `answers` by route. */
-function open(lists: Answer[], answers: Record<string, Answer> = {}) {
+function open(lists: Answer[], answers: Record<string, Answer | Promise<Answer>> = {}) {
   const sent: [string, unknown][] = []
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input)
@@ -37,7 +37,7 @@ function open(lists: Answer[], answers: Record<string, Answer> = {}) {
     if (url === '/api/session') return reply({ status: 200, body: { user: { name: 'Ada' } } })
     if (!init?.method) return reply(lists.length > 1 ? lists.shift() : lists[0])
     sent.push([`${init.method} ${url}`, JSON.parse(String(init.body))])
-    return reply(answers[url])
+    return reply(await answers[url])
   }
   render(<App path='/canali' fetch={fetch} navigate={() => {}} />)
   return { sent }
@@ -94,6 +94,26 @@ describe('link a channel (AC1)', () => {
     type('ID canale', '-1002')
     expect(dialog.queryByRole('button', { name: /Conferma/ })).toBeNull()
     expect(sent.at(-1)?.[1]).toEqual({ client: 'telegram', channelId: '-1001' })
+  })
+
+  it.each<[string, Answer, string, string]>([
+    ['name', found, 'ID canale', 'C3'],
+    ['name', found, 'Client', 'telegram'],
+    ['refusal', { status: 422, body: { error: 'bad_id' } }, 'ID canale', 'C3'],
+  ])('drops a late %s when the channel changed meanwhile', async (_, answer, field, value) => {
+    let arrive = (_: Answer) => {}
+    open([listed([])], { [LOOKUP]: new Promise<Answer>(resolve => (arrive = resolve)) })
+    const dialog = await start()
+    const verify = dialog.getByRole('button', { name: 'Verifica nome' })
+    type('ID canale', 'C2')
+    press('Verifica nome', dialog)
+    expect(verify.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.change(dialog.getByLabelText(field), { target: { value } })
+    arrive(answer)
+    await waitFor(() => expect(verify.getAttribute('aria-disabled')).toBe('false'))
+    expect(dialog.queryByRole('status')).toBeNull()
+    expect(dialog.queryByRole('alert')).toBeNull()
+    expect(dialog.queryByRole('button', { name: /Conferma/ })).toBeNull()
   })
 
   it.each<[string, Answer, RegExp]>([
