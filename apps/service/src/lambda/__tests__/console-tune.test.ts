@@ -111,6 +111,20 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
   return { ports, post, token, sent, logs, clock, allowlist, threadSettings }
 }
 
+it('shows what a sandbox fixed and refuses to change it, sending nothing', async () => {
+  const s = await setup()
+  const lock = { environmentId: 'e1', model: 'm-locked', effort: 'high' } as const
+  await s.threadSettings.lockSandbox(who, { agent: 'managed-agents', ...lock })
+  const locked = {
+    ...{ agent: 'managed-agents', environment: 'e1', model: 'm-locked', effort: 'high' },
+  }
+  const [, view] = await s.post(VIEW)
+  expect(view.locked).toEqual(locked)
+  const refused = await s.post(SAVE, { token: s.token, values: defaults })
+  expect(refused).toEqual([422, { error: 'sandbox_locked', locked }])
+  expect(s.sent).toEqual([])
+})
+
 describe('console API: Tune view (AC2)', () => {
   it('gives the effective settings, their level, the defaults and what is allowed', async () => {
     const { post, threadSettings } = await setup()

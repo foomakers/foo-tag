@@ -46,6 +46,7 @@ function useTune({ path, token, fetch, navigate }: TunePageProps) {
   const save = async (values: TuneValues): Promise<SaveOutcome> => {
     const res = await post('save', values).catch(() => ({ status: 0, body: {} }))
     if (res?.status === 422) {
+      if (res.body.error === 'sandbox_locked') return { locked: res.body.locked }
       const notice = repositoryNotice(res.body)
       return notice ? { notice } : { allowed: res.body.allowed }
     }

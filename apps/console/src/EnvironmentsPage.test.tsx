@@ -96,7 +96,7 @@ describe('environments page', () => {
     expect(within(second).queryByText('Default org')).toBeNull()
     expect(screen.getByRole('heading', { level: 1, name: 'Ambienti' })).toBeDefined()
     expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('Ambienti')
-    expect(screen.getByRole('main').textContent).toMatch(/non sono ancora usati/)
+    expect(screen.getByRole('main').textContent).toMatch(/vale per le sandbox create dopo/)
   })
 
   it('edits one, starting from its values, and shows what the server has', async () => {
