@@ -127,6 +127,40 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
   })
 
+  it.each(['leased', 'removed'] as const)(
+    'reconciles a validation failure when a competing input was %s',
+    async change => {
+      await inputs.register(event(1))
+      await inputs.register(event(2))
+      let first = true
+      const table = interceptWrites(test.table, async apply => {
+        if (!first) return apply()
+        first = false
+        if (change === 'leased') await inputs.leaseConversation(conv)
+        else await inputs.remove({ ...conv, messageTs: event(1).messageTs, userId: 'U1' })
+        throw new StorageError('condition failure exceeded response limit', {
+          cause: Object.assign(new Error('condition failure exceeded response limit'), {
+            name: 'ValidationException',
+          }),
+        })
+      })
+      expect(await new DynamoInputStore(table).leaseConversation(conv)).toEqual(
+        change === 'leased' ? [] : [event(2)],
+      )
+    },
+  )
+
+  it('propagates a validation failure when the original batch is unchanged', async () => {
+    await inputs.register(event(1))
+    const error = new StorageError('invalid request', {
+      cause: Object.assign(new Error('invalid request'), { name: 'ValidationException' }),
+    })
+    const table = interceptWrites(test.table, async () => {
+      throw error
+    })
+    await expect(new DynamoInputStore(table).leaseConversation(conv)).rejects.toBe(error)
+  })
+
   it('leaves inputs committed between query pages pending', async () => {
     await inputs.register(event(1))
     await inputs.register(event(2))
