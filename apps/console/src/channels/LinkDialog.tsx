@@ -1,5 +1,5 @@
 import { Button, Callout, Dialog, Select, TextField } from '@learnn/brand'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Request } from '../page'
 import { channelName, CLIENTS, FAILED, send, type Client } from './channel'
 
@@ -29,29 +29,33 @@ interface LinkDialogProps {
   linked: (channel: { channelId: string; label: string }) => void
 }
 
-/** Two steps: the server finds the name, then the admin confirms. Any change starts over. */
+/** Two steps: the server finds the name, then the admin confirms. Any change starts over, dropping a late answer. */
 function useLink({ clients, request, linked }: LinkDialogProps) {
   const [client, setClient] = useState(clients[0] ?? 'slack')
   const [id, setId] = useState('')
   const [name, setName] = useState<string>()
   const [error, setError] = useState<string>()
   const [sending, setSending] = useState(false)
+  const edits = useRef(0)
   const channel = { client, channelId: id.trim() }
   const label = channelName({ ...channel, name, platform: CLIENTS[client] })
 
   const edit = (change: () => void) => {
+    edits.current++
     change()
     setName(undefined)
     setError(undefined)
   }
   const ask = async (step: 'lookup' | 'link') => {
     if (sending) return
+    const asked = edits.current
     setSending(true)
     setError(undefined)
     const { status, body } = await send(request, 'POST', `/api/channels/${step}`, channel)
     setSending(false)
-    if (status !== 200) setError(refusal(body))
-    else if (step === 'link') linked({ channelId: channel.channelId, label })
+    if (status === 200 && step === 'link') linked({ channelId: channel.channelId, label })
+    else if (asked !== edits.current) return
+    else if (status !== 200) setError(refusal(body))
     else setName(String(body['name']))
   }
   return {
