@@ -67,6 +67,7 @@ export async function main(env: Record<string, string | undefined> = process.env
   const { jobControl } = core
   const deps: ExecuteDeps = {
     repositories: repositoriesReader(config, ports.config),
+    threads: ports.collaboration.threadSettings,
     runtimeFor: core.runtimeFor,
     scope: { jobs: jobControl.jobs, pending: jobControl.pending, execution: jobControl.execution },
     converse: core.converse,
@@ -76,14 +77,13 @@ export async function main(env: Record<string, string | undefined> = process.env
     runs: ports.session,
     logger,
   }
-  const shutdown = await runnerShutdown(env, logger)
   await runLoop({
     queue: sqsRunQueue(queueUrl),
     claim: request => claimRun(ports.integrity, request),
     execute: request => executeRequest(deps, request),
     stops: dynamoStopStoreFromEnv(env),
     stopRun: target => stopRun(deps, target),
-    idle: new IdleStop(idleStopMs(env), shutdown),
+    idle: new IdleStop(idleStopMs(env), await runnerShutdown(env, logger)),
     signal: abortOnExit(),
     logger,
   })

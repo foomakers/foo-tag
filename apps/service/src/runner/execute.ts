@@ -1,4 +1,9 @@
-import { presentAnswer, presentError, presentRepositoryNotAllowed } from '@learnn/collaboration'
+import {
+  presentAnswer,
+  presentError,
+  presentRepositoryNotAllowed,
+  presentSandboxLocked,
+} from '@learnn/collaboration'
 import {
   jobKey,
   threadRunRecorder,
@@ -7,8 +12,7 @@ import {
   type SkillRunResult,
   type ThreadRunWrites,
 } from '@learnn/session'
-import type { Logger } from '@learnn/shared'
-import type { ConversationPublisher } from '@learnn/shared'
+import type { ConversationPublisher, Logger, ThreadKey, ThreadSettingsStore } from '@learnn/shared'
 import type { ChannelRepositoriesReader } from '../repositories.js'
 import type { SkillRuntime } from '../skills.js'
 import type { RunRequest, SkillRequest } from './request.js'
@@ -18,6 +22,7 @@ type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
 
 export interface ExecuteDeps {
   repositories: ChannelRepositoriesReader
+  threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
   runtimeFor: (channelId: string, repo: string) => SkillRuntime
   /** The core's thread controls: its job store names the container a stop must reach. */
   scope: RunScope & {
@@ -33,6 +38,26 @@ export interface ExecuteDeps {
   logger?: Logger
 }
 
+async function startRefusal(
+  { repositories, threads }: ExecuteDeps,
+  thread: ThreadKey,
+  repo: string,
+  snapshot: RunRequest['snapshot'],
+) {
+  const { allowed } = await repositories(thread.channelId)
+  if (!allowed.includes(repo)) return presentRepositoryNotAllowed(repo, allowed)
+
+  const { lockedAgent, environmentId } = await threads.getThreadSettings(thread)
+  if (!lockedAgent) return
+  if (
+    lockedAgent !== 'pi' ||
+    snapshot?.agent !== lockedAgent ||
+    snapshot.environmentId !== environmentId
+  )
+    return presentSandboxLocked(environmentId ? { environment: environmentId } : {})
+  return undefined
+}
+
 /**
  * Runs one request on this host: the docker-pi executor (one container per job), then the
  * result in the thread exactly as the single-process host publishes it.
@@ -40,20 +65,17 @@ export interface ExecuteDeps {
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
   const { id, teamId = '', threadTs, invocation, conversation, snapshot } = request
   const { channelId, repo } = invocation ?? conversation
+  const thread = { teamId, channelId, threadTs }
+  const post = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
   const records = threadRunRecorder(deps.runs, deps.logger)
-  await records.put({ id, teamId, channelId, threadTs, state: 'running' })
+  await records.put({ ...thread, id, state: 'running' })
   try {
-    const { allowed } = await deps.repositories(channelId)
-    if (!allowed.includes(repo))
-      return await deps.publisher.publishInThread({
-        channelId,
-        threadTs,
-        text: presentRepositoryNotAllowed(repo, allowed),
-      })
+    const refusal = await startRefusal(deps, thread, repo, snapshot)
+    if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
     else {
       const { prompt } = conversation
-      await deps.converse({ thread: { teamId, channelId, threadTs }, repo, prompt, snapshot })
+      await deps.converse({ thread, repo, prompt, snapshot })
     }
   } finally {
     await records.end(id)

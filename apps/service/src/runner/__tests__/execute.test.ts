@@ -167,7 +167,7 @@ describe('sandbox lock at dequeue', () => {
     provider: 'openai',
     model: 'gpt-x',
     setupScript: '',
-    variables: {},
+    variables: [],
   }
   const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
   const queued = { id: 'r2', teamId: 'T1', threadTs: '1.1', conversation }

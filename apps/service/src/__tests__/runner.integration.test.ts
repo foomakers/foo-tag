@@ -67,6 +67,7 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
     const { jobControl } = core
     deps = {
       repositories: repositoriesReader(config, ports.config),
+      threads: ports.collaboration.threadSettings,
       runtimeFor: () => runtime,
       converse: core.converse,
       scope: {
