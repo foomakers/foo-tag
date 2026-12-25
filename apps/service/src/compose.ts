@@ -8,6 +8,7 @@ import {
   type QuestionPublisher,
   replyThreadTs,
   seedBindings,
+  seedPi,
   type AllowlistStore,
   type InputStore,
   type TrackerId,
@@ -858,12 +859,13 @@ function sandboxConfig(env?: NodeJS.ProcessEnv) {
 
 /** What a start writes from the environment, one at a time; what the console saved stays (ADR-018). */
 function* seeds(
-  { providers, connectors, anthropic }: AppConfig,
+  { providers, connectors, anthropic, piImage }: AppConfig,
   store: StoragePorts['config'],
   { seedEnvironments = true, env }: Pick<ComposeOptions, 'seedEnvironments' | 'env'>,
 ) {
   if (providers) yield store.seedProviderSettings(providers)
   for (const definition of connectors ?? []) yield store.seedConnector(definition)
+  yield seedPi(store, piImage)
   // Without the environment's provider there is no model to name.
   const sandbox = seedEnvironments && anthropic && sandboxConfig(env)
   if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))

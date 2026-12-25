@@ -5,6 +5,7 @@ import { efforts, type ProviderId, type ProviderSettings } from '../provider-set
 import type { ConnectorDefinition } from '../connector-config.js'
 import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
+import { dockerImageSchema } from '../sandbox-config.js'
 
 /** References to the secrets the console saved, never the values (ADR-018). */
 const slackAccessSchema = z.strictObject({
@@ -111,8 +112,39 @@ export interface EnvironmentStore {
   applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
 }
 
-/** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */
-export interface ConfigStore extends EnvironmentStore {
+const claudeCode = {
+  id: z.literal('claude-code'),
+  image: dockerImageSchema,
+  default: z.literal(false),
+}
+
+/** Only Docker agents have install records. Pi is always active and the default (ADR-023). */
+export const agentItemSchema = z.union([
+  z.strictObject({
+    id: z.literal('pi'),
+    image: dockerImageSchema,
+    default: z.literal(true),
+    state: z.literal('active'),
+  }),
+  z.strictObject({ ...claudeCode, state: z.literal('off') }),
+  z.strictObject({ ...claudeCode, state: z.literal('active') }),
+  z.strictObject({
+    ...claudeCode,
+    state: z.literal('installing'),
+    attemptId: z.string().trim().min(1),
+  }),
+  z.strictObject({ ...claudeCode, state: z.literal('failed'), reason: z.string().trim().min(1) }),
+])
+export type AgentItem = z.infer<typeof agentItemSchema>
+
+export interface AgentStore {
+  getAgent(id: AgentItem['id']): Promise<AgentItem | undefined>
+  /** Compare the full record, including the build attempt. Undefined claims an absent record. */
+  putAgent(next: AgentItem, expected: AgentItem | undefined): Promise<boolean>
+}
+
+/** Workspace identity, channel bindings, settings, environments and agents. */
+export interface ConfigStore extends EnvironmentStore, AgentStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */
@@ -177,6 +209,10 @@ export async function seedBindings(
   }
 }
 
+export async function seedPi(store: AgentStore, image: string | undefined): Promise<void> {
+  if (image) await store.putAgent({ id: 'pi', image, state: 'active', default: true }, undefined)
+}
+
 /**
  * Idempotent seed of the store from the env-derived config: seeding twice leaves the same
  * items. Only non-secret fields are copied; what the console saved stays.
@@ -189,4 +225,5 @@ export async function seedFromConfig(store: ConfigStore, config: AppConfig): Pro
   if (config.providers) await store.seedProviderSettings(config.providers)
   await seedBindings(store, config.channels)
   for (const definition of config.connectors ?? []) await store.seedConnector(definition)
+  await seedPi(store, config.piImage)
 }

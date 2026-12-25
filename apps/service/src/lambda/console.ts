@@ -21,6 +21,7 @@ import {
   loadLinkConfig,
   loadOrgAdmins,
   seedBindings,
+  seedPi,
   type AllowlistStore,
   type ConsoleConfig,
   type ConsoleIdentityStore,
@@ -406,6 +407,7 @@ async function seed({ env, ports, config }: Bootstrapped): Promise<void> {
   await ports.collaboration.orgRoles.seedOrgAdmins(loadOrgAdmins(env))
   for (const definition of config.connectors ?? []) await ports.config.seedConnector(definition)
   await seedBindings(ports.config, config.channels)
+  await seedPi(ports.config, config.piImage)
 }
 
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
