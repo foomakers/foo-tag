@@ -401,7 +401,12 @@ export interface CollaborationReads {
  * What one thread overrides; an absent field means the default.
  * Empty `connectors` = none of those enabled for the channel.
  */
-export type ThreadSettings = { model?: string; effort?: Effort; connectors?: string[] }
+export type ThreadSettings = {
+  model?: string
+  effort?: Effort
+  connectors?: string[]
+  environmentId?: string
+}
 
 export interface ThreadSettingsStore {
   /** The thread's settings; `{}` when none. */
@@ -413,6 +418,7 @@ export interface ThreadSettingsStore {
       model?: string | undefined
       effort?: Effort | undefined
       connectors?: string[] | undefined
+      environmentId?: string | undefined
     },
   ): Promise<void>
 }

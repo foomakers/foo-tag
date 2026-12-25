@@ -58,6 +58,7 @@ export const channelLookups = ({ slack, telegram }: AppConfig): LinkChannelDeps[
 
 export interface ChannelsDeps extends LinkChannelDeps {
   defaults: ChannelDefaultsDeps['defaults']
+  environments: ChannelDefaultsDeps['environments']
   offered: () => Promise<Offered>
 }
 
@@ -77,10 +78,10 @@ type Answer = [status: number, body: unknown]
 
 /** `linkable`: the clients the actor may link a channel of. */
 async function listAnswer(deps: ChannelsDeps, actor: ConsoleUser): Promise<Answer> {
-  const { roles, defaults, logger, lookups } = deps
+  const { roles, defaults, environments, logger, lookups } = deps
   const offered = await deps.offered()
   const [rows, access, mayLink] = await Promise.all([
-    listChannelDefaults({ roles, defaults, logger, ...offered }, actor.id),
+    listChannelDefaults({ roles, defaults, environments, logger, ...offered }, actor.id),
     channelAccess(
       roles,
       offered.channels.map(c => c.channelId),
@@ -102,12 +103,12 @@ async function listAnswer(deps: ChannelsDeps, actor: ConsoleUser): Promise<Answe
 }
 
 async function saveAnswer(
-  { roles, defaults, logger, offered }: ChannelsDeps,
+  { roles, defaults, environments, logger, offered }: ChannelsDeps,
   actor: ConsoleUser,
   body: unknown,
 ): Promise<Answer> {
   const outcome = await saveChannelDefaults(
-    { roles, defaults, logger, ...(await offered()) },
+    { roles, defaults, environments, logger, ...(await offered()) },
     actor.id,
     body,
   )

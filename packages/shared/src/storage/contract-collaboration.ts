@@ -461,6 +461,27 @@ function threadSettingsTests(factory: StorageFactory): void {
   })
 }
 
+function threadEnvironmentTests(factory: StorageFactory): void {
+  it('thread settings: the environment is set, replaced and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { environmentId: 'e1' })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e1' })
+    await s.setThreadSettings(conv, { model: 'm1' })
+    await s.setThreadSettings(conv, { environmentId: 'e2' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', environmentId: 'e2' })
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e2' })
+    await s.setThreadSettings(conv, { environmentId: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: an empty environment id is refused, writing nothing', async () => {
+    const s = await settingsOf(factory)
+    await expect(s.setThreadSettings(conv, { environmentId: '' })).rejects.toThrow()
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+}
+
 function threadConnectorTests(factory: StorageFactory): void {
   it('thread settings: the Connector selection is set, replaced and cleared on its own', async () => {
     const s = await settingsOf(factory)
@@ -693,6 +714,7 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     ledgerTests(factory)
     threadSettingsTests(factory)
     threadConnectorTests(factory)
+    threadEnvironmentTests(factory)
     threadSettingsIsolationTests(factory)
     consoleIdentityTests(factory)
     identityLinkTests(factory)

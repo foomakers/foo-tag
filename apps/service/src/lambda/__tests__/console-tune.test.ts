@@ -7,6 +7,7 @@ import { recordingProgress } from '@learnn/slack/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { routeChat } from '../../chat.js'
 import { compose } from '../../compose.js'
+import { environmentDeps } from '../../environments.js'
 import { tuneScopes } from '../../tune-scope.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 import type { QueueEnvelope } from '../queue.js'
@@ -46,8 +47,9 @@ const allowed = {
   efforts: ['low', 'medium', 'high'],
   connectors: ['crm', 'linear'],
   withoutEffort: ['claude-b'],
+  environments: [],
 }
-const defaults = { model: null, effort: null, connectors: null }
+const defaults = { model: null, effort: null, connectors: null, environmentId: null }
 
 async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) {
   const { ports } = openSqliteStorage()
@@ -82,6 +84,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     threads: threadSettings,
     channelDefaults: ports.config,
     tuneScope: tuneScopes(chat, ports.config),
+    environments: environmentDeps(chat, ports.config),
     ...over,
   } as ConsoleDeps)
   const token =
@@ -132,7 +135,7 @@ describe('console API: Tune view (AC2)', () => {
 describe('console API: Tune save (AC3)', () => {
   it('queues an allowed save once, in the order of its thread, and changes nothing itself', async () => {
     const { post, sent, token, threadSettings } = await setup()
-    const values = { model: 'claude-b', effort: 'low', connectors: ['linear'] }
+    const values = { ...defaults, model: 'claude-b', effort: 'low', connectors: ['linear'] }
     expect(await post(SAVE, { token, values })).toEqual([200, { status: 'sent' }])
     expect(sent).toEqual([
       {
@@ -172,18 +175,32 @@ describe('console API: Tune save (AC3)', () => {
         executor: { run: async () => ({ status: 'failed', output: '', reason: 'open_failed' }) },
       }),
     })
-    await post(SAVE, { token, values: { ...defaults, model: 'claude-b' } })
+    await ports.config.putEnvironment({
+      id: 'e-1',
+      name: 'Web',
+      agent: 'pi',
+      provider: 'anthropic',
+      model: 'claude-a',
+      setupScript: '',
+      variables: [],
+    })
+    await post(SAVE, { token, values: { ...defaults, model: 'claude-b', environmentId: 'e-1' } })
     clock.now = START + link.ttlMs // The queue may be slower than the link.
     const worker = createWorker({ ...core, rawEvents: ports.slack.rawEvents, chat: client })
     const event = { Records: sent.map(s => ({ body: JSON.stringify(s.message) })) }
     await worker(event as SQSEvent, { getRemainingTimeInMillis: () => 600_000 })
     expect(publisher.replies.map(r => plainText(r.text))).toEqual([
-      expect.stringMatching(/^@U1 .*\n.*→ `claude-b`$/),
+      expect.stringMatching(/^@U1 .*\n.*→ `claude-b`\nEnvironment: .*→ `Web`$/),
     ])
     clock.now = START
     expect(await post(VIEW)).toMatchObject([
       200,
-      { settings: { model: { value: 'claude-b', level: 'thread' } } },
+      {
+        settings: {
+          model: { value: 'claude-b', level: 'thread' },
+          environment: { level: 'thread', id: 'e-1', name: 'Web', valid: true },
+        },
+      },
     ])
   })
 })

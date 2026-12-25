@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LinkConfig, ThreadKey } from '@learnn/shared'
+import type { EnvironmentItem, LinkConfig, ThreadKey } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { issueLink } from './link-command.js'
 import { verifyLinkToken } from './link-token.js'
@@ -22,7 +22,21 @@ const scope: TuneScope = {
   org: { model: 'm-org', effort: 'low' },
   withoutEffort: ['m-2'],
 }
-const defaults = { model: null, effort: null, connectors: null }
+const defaults = { model: null, effort: null, connectors: null, environmentId: null }
+const environment = (id: string, name: string, model = 'm-1'): EnvironmentItem => ({
+  id,
+  name,
+  agent: 'pi',
+  provider: 'anthropic',
+  model,
+  setupScript: '',
+  variables: [],
+})
+/** `gone` is a model no longer allowed. */
+const rules = async () => ({
+  check: (e: EnvironmentItem) =>
+    e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined,
+})
 const refused = { status: 'refused' }
 
 /** U1 wrote `tune` in thread 1.0 of C1; they are allowed there and linked to Ada. */
@@ -38,6 +52,7 @@ async function setup({ linked = true, by = who } = {}) {
     allowlist,
     threads: threadSettings,
     channels: ports.config,
+    environments: { store: ports.config, rules },
     config,
     now: () => clock.now,
     scopeOf: channelId => (channelId === 'C1' ? scope : undefined),
@@ -103,6 +118,7 @@ describe('Tune view (AC2)', () => {
         efforts: ['low', 'medium', 'high'],
         connectors: ['crm', 'linear'],
         withoutEffort: ['m-2'],
+        environments: [],
       },
     })
   })
@@ -179,7 +195,7 @@ describe('Tune save (AC3, AC4)', () => {
   it('hands off the allowed values once, with when they were accepted', async () => {
     const { save, sent, token, clock, threadSettings } = await setup()
     clock.now = START + 5
-    const values = { model: 'm-2', effort: 'high', connectors: ['crm'] } as const
+    const values = { ...defaults, model: 'm-2', effort: 'high', connectors: ['crm'] } as const
     expect(await save(values)).toEqual({ status: 'sent' })
     expect(sent).toEqual([
       {
@@ -202,9 +218,61 @@ describe('Tune save (AC3, AC4)', () => {
         efforts: ['low', 'medium', 'high'],
         connectors: scope.connectors,
         withoutEffort: scope.withoutEffort,
+        environments: [],
       },
     })
     expect(await save(bad, undefined, 'g-2')).toEqual(refused)
     expect(sent).toEqual([])
+  })
+})
+
+describe('Tune environment (#162)', () => {
+  async function withEnvironments() {
+    const started = await setup()
+    const { channelDefaults: config } = started
+    await config.putEnvironment(environment('e-a', 'Alpha'))
+    await config.putEnvironment(environment('e-b', 'Beta'))
+    await config.putEnvironment(environment('e-old', 'Old', 'gone'))
+    await config.setOrgDefaultEnvironment('e-a')
+    return started
+  }
+  const alpha = { level: 'org', id: 'e-a', name: 'Alpha', valid: true }
+
+  it('shows the effective one with its level, thread over channel over org', async () => {
+    const { read, threadSettings, channelDefaults } = await withEnvironments()
+    const environments = [
+      { id: 'e-a', name: 'Alpha' },
+      { id: 'e-b', name: 'Beta' },
+    ]
+    expect(await read()).toMatchObject({
+      settings: { environment: alpha },
+      defaults: { environment: alpha },
+      allowed: { environments },
+    })
+    await channelDefaults.putChannelDefaults({ channelId: 'C1', environmentId: 'e-b' })
+    const beta = { level: 'channel', id: 'e-b', name: 'Beta', valid: true }
+    expect(await read()).toMatchObject({ settings: { environment: beta } })
+    await threadSettings.setThreadSettings(who, { environmentId: 'e-a' })
+    expect(await read()).toMatchObject({
+      settings: { environment: { ...alpha, level: 'thread' } },
+      defaults: { environment: beta },
+    })
+  })
+
+  it('flags a choice that is no longer valid, with no fallback', async () => {
+    const { read, threadSettings } = await withEnvironments()
+    await threadSettings.setThreadSettings(who, { environmentId: 'e-old' })
+    expect(await read()).toMatchObject({
+      settings: { environment: { level: 'thread', id: 'e-old', name: 'Old', valid: false } },
+    })
+  })
+
+  it('hands off a valid choice and refuses any other', async () => {
+    const { save, sent } = await withEnvironments()
+    for (const environmentId of ['e-old', 'nope'])
+      expect(await save({ ...defaults, environmentId })).toMatchObject({ status: 'invalid' })
+    expect(sent).toEqual([])
+    expect(await save({ ...defaults, environmentId: 'e-b' })).toEqual({ status: 'sent' })
+    expect(sent[0]?.save.values).toEqual({ ...defaults, environmentId: 'e-b' })
   })
 })

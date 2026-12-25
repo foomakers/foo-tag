@@ -11,6 +11,8 @@ import {
   type AllowlistStore,
   type InputStore,
   type StoragePorts,
+  environmentSeed,
+  loadSandboxConfig,
   type ProviderId,
   type ProviderSettings,
   type SecretStore,
@@ -88,6 +90,7 @@ import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { linkClick } from './account-links.js'
+import { environmentDeps } from './environments.js'
 import { tuneScopes } from './tune-scope.js'
 import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
@@ -376,6 +379,7 @@ function tuneApplier(config: AppConfig, ports: StoragePorts, publisher: Conversa
     ledger: publishLedger,
     config: config.link,
     scopeOf: tuneScopes(config, ports.config),
+    environments: environmentDeps(config, ports.config),
     publish: note => publisher.publishInThread(note),
   }
   return (save: TuneSave) => applyTune(deps, save)
@@ -778,18 +782,38 @@ async function bootCommands(
   return startCommands(commands, runtime)
 }
 
+/** A sandbox configuration the runs would refuse seeds nothing. */
+function sandboxConfig() {
+  try {
+    return loadSandboxConfig()
+  } catch {
+    return undefined
+  }
+}
+
+/** What a start writes from the environment, one at a time; what the console saved stays (ADR-018). */
+function* seeds(
+  { providers, connectors, anthropic }: AppConfig,
+  store: StoragePorts['config'],
+  environments = true,
+) {
+  if (providers) yield store.seedProviderSettings(providers)
+  for (const definition of connectors ?? []) yield store.seedConnector(definition)
+  const sandbox = environments && sandboxConfig()
+  if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
+}
+
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
 async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets'>,
+  o: CheckoutOptions &
+    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets' | 'seedEnvironments'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
-  // What the console saved stays (ADR-018).
-  if (config.providers) await ports.config.seedProviderSettings(config.providers)
-  for (const definition of config.connectors ?? []) await ports.config.seedConnector(definition)
+  for (const write of seeds(config, ports.config, o.seedEnvironments)) await write
   const modelSettings = modelSettingsFor(ports, config)
   const key = providerKey.bind(undefined, config, o.secrets)
   const coordinator = coordinatorFor(ports, { logger, key }, modelSettings)
@@ -867,6 +891,8 @@ export interface ComposeOptions {
   storage: () => Selected | Promise<Selected>
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
+  /** Default true. The runner passes false: its `SANDBOX_PROVIDER` is not the stack's (ADR-019). */
+  seedEnvironments?: boolean
   /** The bound repository's revision and skills; default: the local git checkout (the host). */
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
   /** Shared with the platform-specific checkout when it needs repository grants. */

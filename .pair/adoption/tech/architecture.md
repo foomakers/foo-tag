@@ -57,6 +57,8 @@ The `execution` context exposes one sandbox-provider interface (start job, send 
 - `managed-agents` — a Claude Managed Agents session in an Anthropic cloud environment, repository mounted, skills from the repository. First provider released.
 - `docker-pi` — one Docker container per job running pi ([ADR-003](./adr/adr-003-sandbox-isolation.md)). Second provider; enables multi-model.
 
+Runs still read that configuration. From [#163](https://github.com/foomakers/foo-tag/issues/163) they start from the thread's effective environment: an agent with its AI provider, model, effort, setup script and variables, stored and seeded once ([ADR-019](./adr/adr-019-environments.md)).
+
 Docker pi model traffic crosses the sandbox boundary on a per-generation Unix socket. A container-local HTTP listener connects pi to the socket, and the service authenticates to Anthropic. [ADR-005](./adr/adr-005-pi-model-transport.md)
 
 Chat answers do not cross that boundary: the service calls Anthropic, OpenAI or OpenRouter with the thread's model and effort. [ADR-017](./adr/adr-017-multi-provider-model-access.md)

@@ -91,6 +91,7 @@ export const threadSettingsPatchSchema = z.strictObject({
   model: z.string().min(1).optional(),
   effort: z.enum(efforts).optional(),
   connectors: z.array(z.string().min(1)).optional(),
+  environmentId: z.string().min(1).optional(),
 })
 
 /** What a Tune save asks for; `null` is the default, which clears the thread's override. Strict. */
@@ -98,6 +99,7 @@ export const tuneValuesSchema = z.strictObject({
   model: z.string().nullable(),
   effort: z.enum(efforts).nullable(),
   connectors: z.array(z.string()).nullable(),
+  environmentId: z.string().nullable().default(null),
 })
 
 export type TuneValues = z.infer<typeof tuneValuesSchema>

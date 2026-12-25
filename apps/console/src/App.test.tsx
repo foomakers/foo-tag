@@ -42,6 +42,7 @@ describe('shell', () => {
     expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual([
       '/',
       '/provider-ai',
+      '/ambienti',
       '/connectors',
       '/canali',
       '/utenti',

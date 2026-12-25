@@ -70,6 +70,18 @@ export {
   type TuneValues,
 } from './provider-settings.js'
 export {
+  agentIds,
+  environmentItemSchema,
+  environmentNameKey,
+  environmentSeed,
+  sortEnvironments,
+  type AgentId,
+  type ConstraintRefusal,
+  type EnvironmentItem,
+  type EnvironmentSeed,
+  type SecretRefusal,
+} from './environment.js'
+export {
   TRACKER_IDS,
   parseTrackerId,
   isTrackerId,
@@ -257,6 +269,7 @@ export {
   channelBindingItemSchema,
   channelDefaultsSchema,
   type ConfigStore,
+  type EnvironmentStore,
   type ProviderCapChange,
   type WorkspaceIdentity,
   type ChannelBindingItem,

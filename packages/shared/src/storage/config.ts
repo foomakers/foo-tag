@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { AppConfig } from '../config.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
+import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
@@ -39,11 +40,34 @@ export const channelDefaultsSchema = z.strictObject({
   model: z.string().min(1).optional(),
   effort: z.enum(efforts).optional(),
   connectors: z.array(z.string().min(1)).optional(),
+  environmentId: z.string().min(1).optional(),
 })
 export type ChannelDefaults = z.infer<typeof channelDefaultsSchema>
 
-/** Workspace identity and channel bindings. Each is one JSON document. */
-export interface ConfigStore {
+/** Environments and the org default. There is no delete. */
+export interface EnvironmentStore {
+  /**
+   * Conditional write: creates or replaces by `id`; false (nothing written) when another
+   * environment has the same name. Rejects an item that fails the schema.
+   */
+  putEnvironment(environment: EnvironmentItem): Promise<boolean>
+  getEnvironment(id: string): Promise<EnvironmentItem | undefined>
+  /** In name order, ignoring case. */
+  listEnvironments(): Promise<EnvironmentItem[]>
+  /** Conditional write: false (nothing written) for an unknown id. */
+  setOrgDefaultEnvironment(id: string): Promise<boolean>
+  /** Its id. */
+  getOrgDefaultEnvironment(): Promise<string | undefined>
+  /**
+   * Idempotent claim: writes the whole seed only when no environment exists, else false (nothing
+   * written). A channel keeps its other defaults and an environment it already has. Rejects an
+   * environment that fails the schema.
+   */
+  applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
+}
+
+/** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */
+export interface ConfigStore extends EnvironmentStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   getWorkspace(client: WorkspaceIdentity['client']): Promise<WorkspaceIdentity | undefined>

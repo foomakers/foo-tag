@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 2cbebee7bc93
+sourceRevision: f7e6a0e74748
 ---
 
 ## Mención y después hilo
@@ -43,7 +43,7 @@ Escríbelos en el hilo (o después de una mención):
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
 | `model` / `effort`        | Muestra o cambia qué responde en el hilo         |
-| `tune`                    | Cambia modelo, effort y Connectors en una página |
+| `tune`                    | Cambia modelo, effort, Connectors y entorno en una página |
 | `link` / `unlink`         | Vincula tu cuenta de Google, o la desvincula     |
 
 `run`, `stop`, `resume`, `redo`, `close` y `reopen` requieren un permiso asignado por un operador. En un canal de solo chat, esos comandos y `skills` explican cómo configurar un repositorio.
@@ -99,13 +99,13 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Ajusta un hilo con Tune
 
-`tune` abre una página de la [consola](/docs/operations/configuration#web-console) con el modelo, el effort y los Connectors de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
+`tune` abre una página de la [consola](/docs/operations/configuration#web-console) con el modelo, el effort, los Connectors y el [entorno](/docs/operations/configuration#entornos) de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
 
 1. Escribe `tune` en el hilo (menciona al bot si hace falta). La respuesta trae un enlace personal para ese hilo. Vale 10 minutos por defecto, tantas veces como necesites.
 2. Ábrelo e inicia sesión con Google. Si tu usuario de chat aún no está vinculado, la página te lleva antes a [vincular la cuenta](#vincula-tu-cuenta-de-google); después vuelve a abrir el enlace de Tune.
 3. Elige los valores y pulsa **Salva**. El cambio se aplica desde la siguiente respuesta.
 
-![Página Tune: modelo en el valor por defecto de la organización, effort high y Connector linear fijados para este hilo, y el botón Salva](/images/console/tune.png)
+![Página Tune: modelo en el valor por defecto de la organización, effort high, Connector linear y entorno Managed Agents fijados para este hilo, y el botón Salva](/images/console/tune.png)
 
 La etiqueta junto a cada campo dice de dónde viene su valor: **Thread** es la elección de este hilo, **Canale** el valor por defecto del canal, **Org** el de la organización, en este orden de precedencia. Los Connectors no tienen valor por defecto de la organización: sin una elección en el hilo ni un [valor predeterminado del canal](/docs/operations/configuration#valores-predeterminados-del-canal), el hilo usa todos los habilitados para el canal. Solo puedes elegir modelos permitidos y Connectors habilitados.
 

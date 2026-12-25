@@ -1170,11 +1170,20 @@ const THREAD_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS thread_settings (
   model TEXT, effort TEXT, connectors TEXT,
   PRIMARY KEY (team_id, channel_id, thread_ts))`
 
+/** Patch field and its column. */
+const THREAD_SETTINGS_COLUMNS = [
+  ['model', 'model'],
+  ['effort', 'effort'],
+  ['connectors', 'connectors'],
+  ['environmentId', 'environment_id'],
+] as const
+
 function runThreadSettingsMigration(db: Db): void {
   db.exec(THREAD_SETTINGS_SCHEMA)
   const cols = db.prepare('PRAGMA table_info(thread_settings)').all() as { name: string }[]
-  if (!cols.some(c => c.name === 'connectors'))
-    db.exec('ALTER TABLE thread_settings ADD COLUMN connectors TEXT')
+  for (const name of ['connectors', 'environment_id'])
+    if (!cols.some(c => c.name === name))
+      db.exec(`ALTER TABLE thread_settings ADD COLUMN ${name} TEXT`)
 }
 
 class SqliteThreadSettings implements ThreadSettingsStore {
@@ -1183,7 +1192,7 @@ class SqliteThreadSettings implements ThreadSettingsStore {
   async getThreadSettings(t: ThreadKey): Promise<ThreadSettings> {
     const row = this.db
       .prepare(
-        'SELECT model, effort, connectors FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
+        'SELECT model, effort, connectors, environment_id FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
       )
       .get(t.teamId, t.channelId, t.threadTs) as
       | {
@@ -1191,12 +1200,14 @@ class SqliteThreadSettings implements ThreadSettingsStore {
           effort: ThreadSettings['effort'] | null
           /** JSON array. */
           connectors: string | null
+          environment_id: string | null
         }
       | undefined
     return {
       ...(row?.model != null && { model: row.model }),
       ...(row?.effort != null && { effort: row.effort }),
       ...(row?.connectors != null && { connectors: JSON.parse(row.connectors) as string[] }),
+      ...(row?.environment_id != null && { environmentId: row.environment_id }),
     }
   }
 
@@ -1213,16 +1224,16 @@ class SqliteThreadSettings implements ThreadSettingsStore {
           'INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts) VALUES (?, ?, ?)',
         )
         .run(...key)
-      for (const f of ['model', 'effort', 'connectors'] as const)
+      for (const [f, column] of THREAD_SETTINGS_COLUMNS)
         if (f in patch)
           this.db
             .prepare(
-              `UPDATE thread_settings SET ${f} = ? WHERE team_id = ? AND channel_id = ? AND thread_ts = ?`,
+              `UPDATE thread_settings SET ${column} = ? WHERE team_id = ? AND channel_id = ? AND thread_ts = ?`,
             )
             .run(row[f] ?? null, ...key)
       this.db
         .prepare(
-          'DELETE FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND model IS NULL AND effort IS NULL AND connectors IS NULL',
+          'DELETE FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND model IS NULL AND effort IS NULL AND connectors IS NULL AND environment_id IS NULL',
         )
         .run(...key)
     })()

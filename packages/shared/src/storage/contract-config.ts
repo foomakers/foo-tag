@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ConnectorDefinition } from '../connector-config.js'
-import { seedFromConfig, type ChannelBindingItem, type WorkspaceIdentity } from './config.js'
+import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
+import {
+  seedFromConfig,
+  type ChannelBindingItem,
+  type ConfigStore,
+  type WorkspaceIdentity,
+} from './config.js'
 import type { ProviderSettings } from '../provider-settings.js'
 import type { StorageFactory } from './index.js'
 
@@ -45,6 +51,7 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConnectorWrites(factory)
   describeConsoleSaves(factory)
   describeConsoleSavesFailing(factory)
+  describeEnvironments(factory)
   describeConsoleLinks(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
@@ -434,6 +441,292 @@ function describeConsoleSavesFailing(factory: StorageFactory): void {
       await expect(config.saveConnector(bad, 'mcp:linear')).rejects.toThrow()
       expect(await config.getConnector('linear')).toBeUndefined()
       expect(await connectors.state.isBlocked('mcp:linear')).toBe(true)
+    })
+  })
+}
+
+const withoutEffort: EnvironmentItem = {
+  id: 'e1',
+  name: 'Alpha',
+  agent: 'pi',
+  provider: 'anthropic',
+  model: 'claude-x',
+  setupScript: 'npm ci\nnpm run build',
+  variables: [{ name: 'NODE_ENV', value: 'test' }],
+}
+const alpha: EnvironmentItem = { ...withoutEffort, effort: 'high' }
+const beta: EnvironmentItem = { ...withoutEffort, id: 'e2', name: 'beta', agent: 'managed-agents' }
+
+function describeEnvironments(factory: StorageFactory): void {
+  describeEnvironmentItems(factory)
+  describeEnvironmentNames(factory)
+  describeOrgDefaultEnvironment(factory)
+  describeEnvironmentRejects(factory)
+  describeChannelEnvironment(factory)
+  describeEnvironmentSeed(factory)
+  describeEnvironmentSeedClaim(factory)
+}
+
+function describeEnvironmentItems(factory: StorageFactory): void {
+  describe('config port environments (#162)', () => {
+    it('are absent until put, then read back equal', async () => {
+      const config = await fresh(factory)
+      expect(await config.getEnvironment('e1')).toBeUndefined()
+      expect(await config.listEnvironments()).toEqual([])
+      expect(await config.getOrgDefaultEnvironment()).toBeUndefined()
+      expect(await config.putEnvironment(alpha)).toBe(true)
+      expect(await config.getEnvironment('e1')).toStrictEqual(alpha)
+      expect(await config.getEnvironment('nope')).toBeUndefined()
+      expect(await config.listEnvironments()).toStrictEqual([alpha])
+      expect(await config.getOrgDefaultEnvironment()).toBeUndefined()
+    })
+
+    it('list by name ignoring case', async () => {
+      const config = await fresh(factory)
+      const names = { a: 'beta', d: 'Alpha', b: 'gamma', c: 'Delta' }
+      for (const [id, name] of Object.entries(names))
+        await config.putEnvironment({ ...alpha, id, name })
+      const listed = await config.listEnvironments()
+      expect(listed.map(e => e.name)).toEqual(['Alpha', 'beta', 'Delta', 'gamma'])
+      expect(listed.map(e => e.id)).toEqual(['d', 'a', 'c', 'b'])
+    })
+
+    it('an edit replaces the whole item: an absent effort is cleared', async () => {
+      const config = await fresh(factory)
+      await config.putEnvironment(alpha)
+      const next: EnvironmentItem = {
+        ...withoutEffort,
+        model: 'm2',
+        setupScript: '',
+        variables: [],
+      }
+      expect(await config.putEnvironment(next)).toBe(true)
+      expect(await config.getEnvironment('e1')).toStrictEqual(next)
+      expect(await config.listEnvironments()).toStrictEqual([next])
+    })
+  })
+}
+
+function describeEnvironmentNames(factory: StorageFactory): void {
+  describe('config port environment names (#162)', () => {
+    it('a rename frees the old name for another environment', async () => {
+      const config = await fresh(factory)
+      await config.putEnvironment(alpha)
+      expect(await config.putEnvironment({ ...alpha, name: 'Omega' })).toBe(true)
+      expect(await config.putEnvironment({ ...beta, name: 'Alpha' })).toBe(true)
+      expect((await config.listEnvironments()).map(e => [e.id, e.name])).toEqual([
+        ['e2', 'Alpha'],
+        ['e1', 'Omega'],
+      ])
+    })
+
+    it.each(['Alpha', 'ALPHA'])('an environment named Alpha can be saved as %s', async name => {
+      const config = await fresh(factory)
+      await config.putEnvironment(alpha)
+      expect(await config.putEnvironment({ ...alpha, name, model: 'm2' })).toBe(true)
+      expect(await config.listEnvironments()).toStrictEqual([{ ...alpha, name, model: 'm2' }])
+      expect(await config.putEnvironment({ ...beta, name: 'alpha' })).toBe(false)
+    })
+
+    it.each(['Alpha', 'aLPHA', '  alpha '])('refuses the taken name "%s"', async name => {
+      const config = await fresh(factory)
+      await config.putEnvironment(alpha)
+      await config.putEnvironment(beta)
+      const before = await config.listEnvironments()
+      expect(await config.putEnvironment({ ...beta, id: 'e3', name })).toBe(false)
+      expect(await config.putEnvironment({ ...beta, name, model: 'm2' })).toBe(false)
+      expect(await config.getEnvironment('e3')).toBeUndefined()
+      expect(await config.listEnvironments()).toStrictEqual(before)
+      // The refused rename did not free the name it had.
+      expect(await config.putEnvironment({ ...alpha, id: 'e3', name: 'beta' })).toBe(false)
+    })
+
+    it('two concurrent creates with one name store one environment', async () => {
+      const config = await fresh(factory)
+      const twins = [alpha, { ...alpha, id: 'e2', name: 'alpha' }]
+      const results = await Promise.allSettled(twins.map(e => config.putEnvironment(e)))
+      const wins = results.map(r => (r.status === 'fulfilled' ? r.value : r.reason))
+      expect([...wins].sort()).toEqual([false, true])
+      expect(await config.listEnvironments()).toStrictEqual([twins[wins.indexOf(true)]])
+    })
+  })
+}
+
+function describeOrgDefaultEnvironment(factory: StorageFactory): void {
+  describe('config port org default environment (#162)', () => {
+    it('is one known environment; an unknown id leaves it', async () => {
+      const config = await fresh(factory)
+      expect(await config.setOrgDefaultEnvironment('nope')).toBe(false)
+      expect(await config.getOrgDefaultEnvironment()).toBeUndefined()
+      await config.putEnvironment(alpha)
+      await config.putEnvironment(beta)
+      expect(await config.setOrgDefaultEnvironment('e1')).toBe(true)
+      expect(await config.setOrgDefaultEnvironment('nope')).toBe(false)
+      expect(await config.getOrgDefaultEnvironment()).toBe('e1')
+      expect(await config.setOrgDefaultEnvironment('e2')).toBe(true)
+      expect(await config.getOrgDefaultEnvironment()).toBe('e2')
+      expect(await config.listEnvironments()).toStrictEqual([alpha, beta])
+    })
+
+    it('survives an edit of the environment', async () => {
+      const config = await fresh(factory)
+      await config.putEnvironment(alpha)
+      await config.setOrgDefaultEnvironment('e1')
+      expect(await config.putEnvironment({ ...alpha, name: 'Omega', model: 'm2' })).toBe(true)
+      expect(await config.getOrgDefaultEnvironment()).toBe('e1')
+    })
+
+    it('is untouched by the config seed, as the environments are', async () => {
+      const config = await fresh(factory)
+      await config.putEnvironment(alpha)
+      await config.putEnvironment(beta)
+      await config.setOrgDefaultEnvironment('e2')
+      await seedFromConfig(config, {
+        channels: [binding],
+        providers: settings,
+        connectors: [connector],
+      } as never)
+      expect(await config.listEnvironments()).toStrictEqual([alpha, beta])
+      expect(await config.getOrgDefaultEnvironment()).toBe('e2')
+    })
+  })
+}
+
+function describeEnvironmentRejects(factory: StorageFactory): void {
+  const many = Array.from({ length: 51 }, (_, i) => ({ name: `V${i}`, value: 'x' }))
+
+  describe('config port environment rejects (#162)', () => {
+    it.each([
+      ['an apiKey field', { apiKey: 'sentinel' }],
+      ['a token field', { token: 'sentinel' }],
+      ['a script over the limit', { setupScript: 'x'.repeat(10_001) }],
+      ['51 variables', { variables: many }],
+      ['an invalid variable name', { variables: [{ name: '1-BAD', value: 'x' }] }],
+    ])('%s, writing nothing', async (_, extra) => {
+      const config = await fresh(factory)
+      const bad = { ...alpha, name: 'Omega', ...extra } as never
+      await expect(config.putEnvironment(bad)).rejects.toThrow()
+      expect(await config.listEnvironments()).toEqual([])
+      await config.putEnvironment(alpha)
+      await expect(config.putEnvironment(bad)).rejects.toThrow()
+      expect(await config.listEnvironments()).toStrictEqual([alpha])
+      expect(await config.putEnvironment({ ...beta, name: 'Omega' })).toBe(true)
+    })
+  })
+}
+
+function describeChannelEnvironment(factory: StorageFactory): void {
+  describe('config port channel default environment (#162)', () => {
+    it('reads back equal; a put without it clears it', async () => {
+      const config = await fresh(factory)
+      const chosen = { channelId: 'C1', model: 'claude-x', environmentId: 'e1' }
+      await config.putChannelDefaults(chosen)
+      expect(await config.getChannelDefaults('C1')).toStrictEqual(chosen)
+      expect(await config.listChannelDefaults()).toStrictEqual([chosen])
+      const plain = { channelId: 'C1', model: 'claude-x' }
+      await config.putChannelDefaults(plain)
+      expect(await config.getChannelDefaults('C1')).toStrictEqual(plain)
+    })
+
+    it('rejects an empty id, writing nothing', async () => {
+      const config = await fresh(factory)
+      const chosen = { channelId: 'C1', environmentId: 'e1' }
+      await config.putChannelDefaults(chosen)
+      await expect(config.putChannelDefaults({ ...chosen, environmentId: '' })).rejects.toThrow()
+      expect(await config.getChannelDefaults('C1')).toStrictEqual(chosen)
+    })
+  })
+}
+
+const seed: EnvironmentSeed = {
+  environments: [alpha, beta],
+  orgDefault: 'e1',
+  channels: [
+    { channelId: 'C1', environmentId: 'e2' },
+    { channelId: 'C2', environmentId: 'e2' },
+    { channelId: 'C3', environmentId: 'e2' },
+  ],
+}
+const seeded = async (config: ConfigStore) => ({
+  environments: await config.listEnvironments(),
+  orgDefault: await config.getOrgDefaultEnvironment(),
+  channels: await config.listChannelDefaults(),
+})
+
+function describeEnvironmentSeed(factory: StorageFactory): void {
+  describe('config port environment seed (#162)', () => {
+    it('fills an empty store, keeping what a channel already chose', async () => {
+      const config = await fresh(factory)
+      await config.putChannelDefaults({ channelId: 'C1', model: 'm1', connectors: [] })
+      await config.putChannelDefaults({ channelId: 'C2', environmentId: 'e1' })
+      expect(await config.applyEnvironmentSeed(seed)).toBe(true)
+      expect(await seeded(config)).toStrictEqual({
+        environments: [alpha, beta],
+        orgDefault: 'e1',
+        channels: [
+          { channelId: 'C1', model: 'm1', connectors: [], environmentId: 'e2' },
+          { channelId: 'C2', environmentId: 'e1' },
+          { channelId: 'C3', environmentId: 'e2' },
+        ],
+      })
+    })
+
+    it('changes nothing the second time, edits included', async () => {
+      const config = await fresh(factory)
+      await config.applyEnvironmentSeed(seed)
+      await config.putEnvironment({ ...alpha, name: 'Omega', model: 'm2' })
+      await config.setOrgDefaultEnvironment('e2')
+      await config.putChannelDefaults({ channelId: 'C1' })
+      const before = await seeded(config)
+      expect(await config.applyEnvironmentSeed(seed)).toBe(false)
+      expect(await seeded(config)).toStrictEqual(before)
+    })
+
+    it('leaves a store that holds any environment', async () => {
+      const config = await fresh(factory)
+      const own = { ...alpha, id: 'own', name: 'Own' }
+      await config.putEnvironment(own)
+      expect(await config.applyEnvironmentSeed(seed)).toBe(false)
+      expect(await seeded(config)).toStrictEqual({
+        environments: [own],
+        orgDefault: undefined,
+        channels: [],
+      })
+    })
+  })
+}
+
+function describeEnvironmentSeedClaim(factory: StorageFactory): void {
+  describe('config port environment seed claim (#162)', () => {
+    it('holds the seeded names', async () => {
+      const config = await fresh(factory)
+      await config.applyEnvironmentSeed(seed)
+      expect(await config.putEnvironment({ ...alpha, id: 'e3', name: 'ALPHA' })).toBe(false)
+      expect(await config.putEnvironment({ ...alpha, name: 'Omega' })).toBe(true)
+      expect(await config.putEnvironment({ ...alpha, id: 'e3' })).toBe(true)
+    })
+
+    it('of concurrent seeds applies one', async () => {
+      const config = await fresh(factory)
+      const other = { ...seed, orgDefault: 'e2' }
+      const results = await Promise.allSettled(
+        [seed, other].map(s => config.applyEnvironmentSeed(s)),
+      )
+      const wins = results.map(r => r.status === 'fulfilled' && r.value)
+      expect([...wins].sort()).toEqual([false, true])
+      expect(await config.getOrgDefaultEnvironment()).toBe(wins[0] ? 'e1' : 'e2')
+      expect(await config.listEnvironments()).toStrictEqual([alpha, beta])
+    })
+
+    it('rejects an item that fails the schema, writing nothing', async () => {
+      const config = await fresh(factory)
+      const bad = { ...seed, environments: [alpha, { ...beta, token: 'sentinel' }] } as never
+      await expect(config.applyEnvironmentSeed(bad)).rejects.toThrow()
+      expect(await seeded(config)).toEqual({
+        environments: [],
+        orgDefault: undefined,
+        channels: [],
+      })
     })
   })
 }

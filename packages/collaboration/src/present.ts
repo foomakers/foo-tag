@@ -427,7 +427,9 @@ type TuneValue = Resolved<string | readonly string[] | undefined>
 
 function tuneValue({ value, level }: TuneValue): string {
   const ids = typeof value === 'string' ? [value] : value
-  const shown = ids ? ids.map(id => `\`${id}\``).join(', ') || 'none' : 'provider default'
+  const shown = ids
+    ? ids.map(id => `\`${untrusted(id)}\``).join(', ') || 'none'
+    : 'provider default'
   return level === 'thread' ? shown : `${shown} (default)`
 }
 
@@ -435,13 +437,18 @@ function tuneValue({ value, level }: TuneValue): string {
 export function presentTuneNote(
   userId: string,
   changes: readonly {
-    field: 'model' | 'effort' | 'connectors'
+    field: 'model' | 'effort' | 'connectors' | 'environment'
     from: TuneValue
     to: TuneValue
   }[],
   effortNotSent: boolean,
 ): string {
-  const names = { model: 'Model', effort: 'Effort', connectors: 'Connectors' }
+  const names = {
+    model: 'Model',
+    effort: 'Effort',
+    connectors: 'Connectors',
+    environment: 'Environment',
+  }
   return [
     `${mention(userId)} changed the settings of this thread:`,
     ...changes.map(c => `${names[c.field]}: ${tuneValue(c.from)} → ${tuneValue(c.to)}`),

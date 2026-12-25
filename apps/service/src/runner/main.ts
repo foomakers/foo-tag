@@ -30,6 +30,7 @@ export async function main(env: Record<string, string | undefined> = process.env
   const core = await compose(config, logger, routeChat({ slack: chat }), {
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
+    seedEnvironments: false,
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {

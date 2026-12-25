@@ -42,7 +42,7 @@ Type them in the thread (or after a mention):
 | `redo`                   | Run the last step again                 |
 | `close` / `reopen`       | Close the thread's job, or reopen it    |
 | `model` / `effort`       | Show or change what answers this thread |
-| `tune`                   | Change model, effort and Connectors on a page |
+| `tune`                   | Change model, effort, Connectors and environment on a page |
 | `link` / `unlink`        | Link your Google account, or unlink it  |
 
 `run`, `stop`, `resume`, `redo`, `close`, and `reopen` require permission from an operator. In a chat-only channel, those commands and `skills` explain how to configure a repository.
@@ -98,13 +98,13 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Tune a thread
 
-`tune` opens a [console](/docs/operations/configuration#web-console) page with the model, the effort and the Connectors of one thread. Anyone on the channel allowlist can use it.
+`tune` opens a [console](/docs/operations/configuration#web-console) page with the model, the effort, the Connectors and the [environment](/docs/operations/configuration#environments) of one thread. Anyone on the channel allowlist can use it.
 
 1. Write `tune` in the thread (mention the bot if needed). The answer has a personal link for that thread. It works for 10 minutes by default, as many times as you need.
 2. Open it and sign in with Google. If your chat user is not linked yet, the page takes you to [the account link](#link-your-google-account) first; then open the Tune link again.
 3. Choose the values and press **Salva**. The change applies from the next answer.
 
-![Tune page: model on the org default, effort high and the linear Connector set for this thread, and the Salva button](/images/console/tune.png)
+![Tune page: model on the org default, effort high, the linear Connector and the environment Managed Agents set for this thread, and the Salva button](/images/console/tune.png)
 
 The label next to each field says where its value comes from: **Thread** is this thread's own choice, **Canale** the channel default, **Org** the org default, in this order of precedence. Connectors have no org default: without a choice in the thread or a [channel default](/docs/operations/configuration#channel-defaults), the thread uses every Connector enabled for the channel. You can only pick allowed models and enabled Connectors.
 

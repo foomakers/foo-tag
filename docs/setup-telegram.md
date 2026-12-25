@@ -84,13 +84,13 @@ Unverified against live Telegram and AWS.
 
 ### Tune a thread from a page
 
-`tune` changes the model, the effort and the Connectors of one reply chain or topic from the console. Any allowlisted user can use it.
+`tune` changes the model, the effort, the Connectors and the environment of one reply chain or topic from the console. Any allowlisted user can use it.
 
 1. Send `tune` to the bot (`@name tune`, or a reply to one of its messages). It answers with a personal link for that chain, valid for 10 minutes and usable more than once.
 2. Open it and sign in with Google. A user not linked yet is sent to the account link above first; after **Confirm** in the group, open the Tune link again.
 3. Choose the values and press **Salva**. The bot notes in the chain who changed what, for everyone there. The change applies from the next answer.
 
-![Tune page: model on the org default, effort high and the linear Connector set for this thread, and the Salva button](../apps/website/public/images/console/tune.png)
+![Tune page: model on the org default, effort high, the linear Connector and the environment Managed Agents set for this thread, and the Salva button](../apps/website/public/images/console/tune.png)
 
 The label next to a field says where its value comes from: **Thread**, then **Canale** (channel), then **Org**. Only allowed models and Connectors enabled for the group are offered. A model that takes no effort keeps the choice without using it, and the page and the note say so. Saves are applied in the order they were sent, and one that changes nothing posts no note.
 

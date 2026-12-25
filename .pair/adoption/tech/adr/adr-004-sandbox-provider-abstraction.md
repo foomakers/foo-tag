@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted
+Accepted (amended 2026-12-24 — selection moves to stored environments, [ADR-019](./adr-019-environments.md))
 
 ## Date
 
-2026-10-27
+2026-10-27 (amended 2026-12-24)
 
 ## Context
 
@@ -30,7 +30,7 @@ Accepted
 
 ### Option 3: Provider abstraction with both, Managed Agents first
 
-- **Description**: the `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations, `managed-agents` and `docker-pi`, selected by configuration (global, overridable per channel).
+- **Description**: the `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations, `managed-agents` and `docker-pi`, selected by configuration (global, overridable per channel). _Amended: from [#163](https://github.com/foomakers/foo-tag/issues/163) the effective environment of [ADR-019](./adr-019-environments.md) selects; the configuration only seeds it once._
 - **Pros**: early delivery with Managed Agents; Docker + pi stays available for multi-model and data-locality needs.
 - **Cons**: two implementations to keep behind one contract.
 
