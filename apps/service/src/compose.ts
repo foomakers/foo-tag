@@ -388,13 +388,15 @@ type ClickControl = Pick<
 > & {
   /** Starts a held request without waiting for its run: the click is not acknowledged yet. */
   rerun: (request: ChannelMessage) => void | Promise<void>
+  /** Serverless: the process freezes once the click returns, so its close must be over by then. */
+  awaitClose: boolean
 }
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
   { ports, trackers }: Stores,
   mentionDeps: MentionBase,
-  { pending, jobs, commandAllowlist, provider, rerun }: ClickControl,
+  { pending, jobs, commandAllowlist, provider, rerun, awaitClose }: ClickControl,
   publisher: () => QuestionPublisher & ConversationPublisher,
 ) {
   const { allowlist, logger } = mentionDeps
@@ -429,8 +431,10 @@ function questionBroker(
     permit: close.permit,
     handBack: async q => {
       if (q.action === LINK_ACTION || q.action === UNLINK_ACTION) await link(q)
-      else if (q.action === CLOSE_ACTION) void close.handBack(q)
-      else if (isRepositoryQuestion(q)) await confirmRepository(q)
+      else if (q.action === CLOSE_ACTION) {
+        const closed = close.handBack(q)
+        if (awaitClose) await closed
+      } else if (isRepositoryQuestion(q)) await confirmRepository(q)
       else if (!(await trackers.answered(q)))
         await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
@@ -1108,7 +1112,8 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
       acknowledge,
     )
   }
-  const clicks = { ...jobControl, rerun: o.rerun ?? runHere(() => dispatch, logger) }
+  const rerun = o.rerun ?? runHere(() => dispatch, logger)
+  const clicks = { ...jobControl, rerun, awaitClose: o.continuation !== undefined }
   const hooks = slackHooks(stores, mentionDeps, clicks, () => chat.publisher)
   const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, chat.publisher)
   const { ports } = stores
