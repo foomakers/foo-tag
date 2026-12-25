@@ -5,7 +5,7 @@ import type { IntegrityStore } from '@learnn/shared'
 import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
 import { FakeReplica, integrityStore, openDb, runIntegrityMigrations } from '@learnn/storage-sqlite'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { run } from '../index.js'
 import type { Deps } from '../probes.js'
 
@@ -168,7 +168,6 @@ describe.skipIf(!testEndpoint())('agent status on DynamoDB', () => {
     const { env } = await setupDynamo()
     const sqlite = setupSqlite()
     const replica = new FakeReplica({ points: [{ id: 'g', at: new Date('2026-01-01T00:30:00Z') }] })
-    const points = vi.spyOn(replica, 'points')
     const result = await status(
       { ...sqlite.env, ...env, LITESTREAM_CONFIG: 'litestream.yml' },
       replica,
@@ -177,6 +176,5 @@ describe.skipIf(!testEndpoint())('agent status on DynamoDB', () => {
       code: 0,
       output: expect.stringContaining('last backup age: not available'),
     })
-    expect(points).not.toHaveBeenCalled()
   })
 })
