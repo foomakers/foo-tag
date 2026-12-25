@@ -8,6 +8,13 @@ export type ProxyAuditOutcome =
   | 'rejected-no-key'
   | 'upstream-error'
 
+/** Why the egress proxy refused a destination. */
+export type EgressDenialReason =
+  | 'network-none'
+  | 'domain-not-allowed'
+  | 'port-not-allowed'
+  | 'address-not-public'
+
 /** Credential-proxy audit row. Deliberately has no body field: bodies are never recorded. */
 export interface ProxyAuditRecord {
   readonly method: string

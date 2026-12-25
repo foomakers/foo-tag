@@ -211,6 +211,7 @@ export {
   type RunCheckpoint,
   type RunCheckpointRepository,
   type UncertainWrite,
+  type EgressDenialReason,
   type UnavailableReason,
   connectorCallRecordSchema,
   type ConnectorAuditLog,
