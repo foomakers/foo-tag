@@ -16,12 +16,13 @@ import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
 import {
   linkQuestion,
   parseThreadCommand,
+  presentIdleSandboxStopped,
   presentStopConfirmed,
   type applyTune,
   type ProgressSink,
   type TuneSave,
 } from '@learnn/collaboration'
-import { endSandbox, jobKey, type ThreadSandboxes } from '@learnn/session'
+import { currentState, endSandbox, jobKey, type ThreadSandboxes } from '@learnn/session'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { readTokenFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
@@ -96,18 +97,19 @@ async function stopExternalRun(core: WorkerCore, message: ChannelMessage): Promi
 
 /** A docker-pi `stop` is only recorded: the run lives on the runner, which polls for it. */
 async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
-  const { runner } = core
+  const { runner, sandboxes } = core
   const { teamId, channelId } = message
   const threadTs = replyThreadTs(message)
   const thread = { teamId, channelId, threadTs }
   if (!runner || !(await runner.isDockerPi(thread))) return false
   await runner.stops.request(thread)
+  const idle = sandboxes && (await currentState(sandboxes, jobKey(thread))) === 'idle'
   // The thread's next request may reach the runner first.
-  if (core.sandboxes) await endSandbox(core.sandboxes.store, jobKey(thread))
+  if (sandboxes) await endSandbox(sandboxes.store, jobKey(thread))
   await core.chat.publisher.publishInThread({
     channelId,
     threadTs,
-    text: presentStopConfirmed(),
+    text: idle ? presentIdleSandboxStopped() : presentStopConfirmed(),
   })
   return true
 }
