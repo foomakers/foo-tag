@@ -46,6 +46,30 @@ it('redacts App keys and installation tokens in log records and messages', () =>
   expect(out).not.toContain('ghs_')
 })
 
+it.each(['ghp_', 'gho_', 'ghu_', 'ghr_', 'github_pat_'])(
+  'redacts a legacy %s token, alone or in a clone URL (#161)',
+  prefix => {
+    const lines: string[] = []
+    const logger = createLogger('info', { write: (line: string) => lines.push(line) })
+    const token = prefix + 'a1_B'.repeat(9)
+    const url = `https://x-access-token:${token}@github.com/org/web.git`
+    logger.info({ err: new Error(`clone ${url} failed`), nested: { url } }, 'failed %s', token)
+    const out = lines.join('')
+    expect(out).toContain('failed')
+    expect(out).not.toContain(prefix)
+    expect(out).not.toContain('a1_B')
+  },
+)
+
+it('redacts the credentials of a clone URL whatever the token looks like (#161)', () => {
+  const lines: string[] = []
+  const logger = createLogger('info', { write: (line: string) => lines.push(line) })
+  logger.info({ url: 'https://x-access-token:opaque%2Bvalue@github.com/org/web.git' }, 'cloning')
+  const out = lines.join('')
+  expect(out).toContain('github.com/org/web.git')
+  expect(out).not.toContain('opaque')
+})
+
 it.each(['anthropic', 'openai', 'openrouter'])(
   'redacts the %s key of a logged config',
   provider => {
