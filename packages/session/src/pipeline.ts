@@ -1116,19 +1116,20 @@ const accessNotice =
   async (repo: string): Promise<string | undefined> =>
     addressed === false ? undefined : repositoryAccess?.(parseRepo(repo), 'read')
 
-/** Confirms the repository a message names; true when the message asked nothing else. */
+/** Confirms a new choice, or one a message only names; true when the message asked nothing else. */
 async function confirmRepository(
   deps: MentionPipelineDeps,
   event: ChannelMessage & { threadTs: string },
   repo: string,
+  changed: boolean | undefined,
 ): Promise<boolean> {
   const { channelId, threadTs, text } = event
-  await deps.publisher.publishInThread({
-    channelId,
-    threadTs,
-    text: presentRepositorySelected(repo),
-  })
-  if (!isOnlyRepositoryName(text, repo)) return false
+  const only = isOnlyRepositoryName(text, repo)
+  if (changed || only) {
+    const reply = { channelId, threadTs, text: presentRepositorySelected(repo) }
+    await deps.publisher.publishInThread(reply)
+  }
+  if (!only) return false
   await completeMention(deps.inputs, event)
   return true
 }
@@ -1213,9 +1214,9 @@ async function registerMention(
   }
   void deps.activity?.mention(event.eventId)
   const route = async (d: MentionPipelineDeps) => {
-    const { refusal, selected } = await selectRepository(d, event, accessNotice(d, event))
+    const { refusal, selected, changed } = await selectRepository(d, event, accessNotice(d, event))
     if (refusal) return refuseRepositoryAccess(d, event, refusal)
-    if (selected && (await confirmRepository(d, event, selected))) return
+    if (selected && (await confirmRepository(d, event, selected, changed))) return
     return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   }
   if (!onRegistered) return route(deps)

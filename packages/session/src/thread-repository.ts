@@ -84,13 +84,13 @@ function namingText({ text, addressed }: ChannelMessage): string {
 
 /**
  * Sets the repository a message names on its thread. A refusal says how to fix it and sets nothing;
- * `selected` is the repository to confirm.
+ * `selected` is the repository named, `changed` whether the thread was not on it already.
  */
 export async function selectRepository(
   deps: Deps,
   event: ChannelMessage & { threadTs: string },
   access: (repo: string) => Promise<string | undefined>,
-): Promise<{ refusal?: string | undefined; selected?: string }> {
+): Promise<{ refusal?: string | undefined; selected?: string; changed?: boolean }> {
   const { allowed, saved, found } = await resolveThread(deps, event, namingText(event))
   switch (found.kind) {
     case 'none':
@@ -106,7 +106,8 @@ export async function selectRepository(
       const { repo, source } = found
       const refusal = await access(repo)
       if (refusal || source !== 'named') return { refusal }
-      return (await setRepository(deps, event, repo, saved.repo)) ?? { selected: repo }
+      const changed = repo !== saved.repo
+      return (await setRepository(deps, event, repo, saved.repo)) ?? { selected: repo, changed }
     }
   }
 }
