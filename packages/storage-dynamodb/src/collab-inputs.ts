@@ -51,6 +51,10 @@ const INPUT_SEQUENCE = { pk: 'SEQ', sk: 'inputs' }
 const isPendingInput = (row: Item): boolean =>
   row['state'] === 'pending' && row['revokedAt'] === undefined && row['consumedAt'] === undefined
 
+const validationAfterChange = (error: StorageError, rows: Item[], pending: Item[]): boolean =>
+  (error.cause as { name?: string } | undefined)?.name === 'ValidationException' &&
+  (rows.length !== pending.length || !rows.every(isPendingInput))
+
 /** Claimed, never confirmed and not closed: possibly sent. */
 export const isUncertainNotice = (i: Item): boolean =>
   i['repositoryNoticeClaimedAt'] !== undefined &&
@@ -402,7 +406,8 @@ export class DynamoInputStore implements InputStore {
       const rows = (await this.all()).filter(row => batch.has(row['id']))
       const won = rows.filter(row => row['leaseToken'] === leaseToken)
       if (won.length > 0) return won.sort(byEvent).map(toCandidate)
-      if (result instanceof StorageError) throw result
+      if (result instanceof StorageError && !validationAfterChange(result, rows, pending))
+        throw result
       if (rows.some(row => row['state'] === 'leased')) return []
       pending = rows.filter(isPendingInput).sort(byEvent)
       if (pending.length === 0) return []
