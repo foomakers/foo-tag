@@ -83,6 +83,7 @@ const FIELDS = [
   'Effort',
   'Script di setup',
   'Variabili (non segrete)',
+  'Rete',
 ]
 
 describe('environments page', () => {
@@ -149,6 +150,7 @@ describe('environments page', () => {
           model: 'claude-a',
           setupScript: '',
           variables: [],
+          network: { level: 'none' },
         },
       ],
     ])
@@ -199,6 +201,87 @@ describe('environments page', () => {
     expect(screen.getByText('Sola lettura')).toBeDefined()
     for (const name of FIELDS) expect(field(name).disabled).toBe(true)
     expect(screen.queryByRole('button', { name: 'Salva' })).toBeNull()
+  })
+})
+
+describe('environment network rules', () => {
+  const limited = { ...web, network: { level: 'allowlist', domains: ['github.com', 'npmjs.org'] } }
+  const sentNetwork = (sent: [string, unknown][]) => (sent[0]?.[1] as { network?: object }).network
+
+  it('a new one starts with none', async () => {
+    open([listed([])])
+    fireEvent.click(await screen.findByRole('button', { name: 'Nuovo ambiente' }))
+    expect(chosen('Rete')).toBe('Nessuna')
+    expect(options('Rete')).toEqual(['Nessuna', 'Limitata', 'Completa'])
+    expect(screen.queryByLabelText('Domini consentiti')).toBeNull()
+  })
+
+  it('one saved without rules stays so', async () => {
+    const { sent } = open([listed([web])])
+    await edit('Web')
+    expect(chosen('Rete')).toBe('Senza regole (come prima)')
+    expect(options('Rete')).toEqual([
+      'Senza regole (come prima)',
+      'Nessuna',
+      'Limitata',
+      'Completa',
+    ])
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
+  })
+
+  it('sends the domains split on commas, spaces and lines', async () => {
+    const { sent } = open([listed([web])])
+    await edit('Web')
+    type('Rete', 'allowlist')
+    type('Domini consentiti', 'github.com, *.github.com\n\nnpmjs.org pypi.org,')
+    click('Salva')
+    await screen.findByRole('status')
+    const domains = ['github.com', '*.github.com', 'npmjs.org', 'pypi.org']
+    expect(sentNetwork(sent)).toEqual({ level: 'allowlist', domains })
+  })
+
+  it('shows the saved domains, and drops them with another level', async () => {
+    const { sent } = open([listed([limited])])
+    await edit('Web')
+    expect(chosen('Rete')).toBe('Limitata')
+    expect(field('Domini consentiti').value.split(/[\s,]+/)).toEqual(limited.network.domains)
+    type('Rete', 'open')
+    expect(screen.queryByLabelText('Domini consentiti')).toBeNull()
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sentNetwork(sent)).toStrictEqual({ level: 'open' })
+  })
+
+  it.each<[string, object, string]>([
+    [
+      'a refused domain',
+      { index: 1 },
+      'Dominio 10.0.0.1 non valido: solo nomi come github.com o *.github.com.',
+    ],
+    ['an empty or too long list', {}, 'Specifica da 1 a 50 domini.'],
+  ])('%s says why and marks the domains', async (_, at, text) => {
+    const body = { error: 'invalid_field', field: 'network', ...at }
+    open([listed([limited])], { status: 422, body })
+    await edit('Web')
+    type('Domini consentiti', 'github.com, 10.0.0.1')
+    click('Salva')
+    expect((await screen.findByRole('alert')).textContent).toBe(text)
+    const marked = [...FIELDS, 'Domini consentiti'].filter(
+      f => field(f).getAttribute('aria-invalid') === 'true',
+    )
+    expect(marked).toEqual(['Domini consentiti'])
+  })
+
+  it.each<[string, object]>([
+    ['nessuna', { network: { level: 'none' } }],
+    ['limitata', { network: limited.network }],
+    ['completa', { network: { level: 'open' } }],
+    ['senza regole', {}],
+  ])('the card says Rete: %s', async (label, rules) => {
+    open([listed([{ ...web, ...rules }])])
+    expect((await card('Web')).textContent).toContain(`Rete: ${label}`)
   })
 })
 

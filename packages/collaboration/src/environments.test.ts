@@ -68,7 +68,19 @@ describe('save environment (AC1)', () => {
     const saved = await save({ ...fields, name: 'Api' })
     if (saved.status !== 'saved') throw new Error(saved.status)
     expect(saved.id).not.toBe(web.id)
-    expect(await config.getEnvironment(saved.id)).toEqual({ id: saved.id, ...fields, name: 'Api' })
+    expect(await config.getEnvironment(saved.id)).toEqual({
+      id: saved.id,
+      ...fields,
+      name: 'Api',
+      network: { level: 'none' },
+    })
+  })
+
+  it('replacing one without network rules leaves it without them', async () => {
+    const { config, save } = await setup()
+    await config.putEnvironment({ ...web, network: { level: 'open' } })
+    expect(await save(web)).toEqual({ status: 'saved', id: web.id })
+    expect(await config.getEnvironment(web.id)).toStrictEqual(web)
   })
 
   it('edits by id, replacing the whole item', async () => {
@@ -100,6 +112,16 @@ describe('save environment (AC1)', () => {
         variables: Array.from({ length: 51 }, (_, i) => ({ name: `V${i}`, value: '' })),
       },
       { status: 'invalid', field: 'variables' },
+    ],
+    [
+      'a domain that is not a name, by position',
+      { ...fields, network: { level: 'allowlist', domains: ['github.com', '10.0.0.1'] } },
+      { status: 'invalid', field: 'network', index: 1 },
+    ],
+    [
+      'an allowlist with no domains',
+      { ...fields, network: { level: 'allowlist', domains: [] } },
+      { status: 'invalid', field: 'network' },
     ],
     ['an unknown field', { ...fields, apiKey: 'x' }, { status: 'invalid', field: 'apiKey' }],
     ['no object', 'web', { status: 'invalid' }],

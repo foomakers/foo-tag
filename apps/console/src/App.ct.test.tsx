@@ -479,6 +479,7 @@ const environment = {
   variables: [{ name: 'NODE_ENV', value: 'test' }],
   orgDefault: true,
   invalid: { field: 'model', allowed: ['claude-a'] },
+  network: { level: 'allowlist', domains: ['github.com'] },
 }
 const choices = [{ provider: 'anthropic', models: ['claude-a'] }]
 
@@ -504,6 +505,7 @@ for (const theme of ['light', 'dark'] as const) {
       )
       const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
       await app.getByRole('button', { name: editable ? 'Modifica Web' : 'Vedi Web' }).press('Enter')
+      await expect(app.getByRole('textbox', { name: 'Domini consentiti' })).toBeVisible()
       if (editable) {
         await app.getByRole('textbox', { name: /Variabili/ }).fill('API_TOKEN=x')
         await app.getByRole('button', { name: 'Salva' }).press('Enter')
