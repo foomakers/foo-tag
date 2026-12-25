@@ -85,15 +85,55 @@ describe('resolveRepository', () => {
     'fix org/secret',
     'evil/site',
     'fix the login of repo evil/site',
-    'please use evil/site and fix the login',
-    'work on evil/site and add tests',
-    'lavora su evil/site e sistema i test',
+    'please use evil/site',
     'use evil/site please',
     'use evil/site for this',
-    'use `evil/site`, then fix the login',
     'usa evil/site per favore',
   ])('refuses a repository that is not allowed: %s', text => {
     expect(resolve(text, {}, 'org/web')).toMatchObject({ kind: 'not-allowed' })
+  })
+
+  describe('an unknown `x/y` that may be a repository, a branch or a module', () => {
+    const phrases = [
+      ['can you work on evil/site and add tests', 'evil/site'],
+      ['use evil/site to fix the login', 'evil/site'],
+      ['fix the login on evil/site', 'evil/site'],
+      ['fix the login in evil/site', 'evil/site'],
+      ['fix the login on the evil/site repo', 'evil/site'],
+      ['puoi lavorare su evil/site e sistemare i test', 'evil/site'],
+      ['please use evil/site and fix the login', 'evil/site'],
+      ['use `evil/site`, then fix the login', 'evil/site'],
+      ['fix the api on evil/site', 'evil/site'],
+      ['use evil/site instead of org/web and fix the login', 'evil/site'],
+      ['work on auth/login and add tests', 'auth/login'],
+      ['work on feature/login and add tests', 'feature/login'],
+      ['use next/image, not img', 'next/image'],
+    ] as const
+
+    it.each(phrases)('asks before using the default or the thread choice: %s', (text, name) => {
+      expect(resolve(text, {}, 'org/web')).toMatchObject({ kind: 'unsure', name })
+      expect(resolve(text, { repo: 'org/web' })).toMatchObject({ kind: 'unsure', name })
+    })
+
+    it.each(phrases)('is ignored once the sandbox exists: %s', text => {
+      const locked = { repo: 'org/web', repoLocked: true as const }
+      expect(resolve(text, locked)).toEqual({ kind: 'use', repo: 'org/web', source: 'thread' })
+    })
+
+    it('proposes the repository that would be used', () => {
+      const text = 'work on feature/login and add tests'
+      expect(resolve(text, { repo: 'org/api' }, 'org/web')).toMatchObject({ repo: 'org/api' })
+      expect(resolve(text, {}, 'org/web')).toMatchObject({ repo: 'org/web' })
+      expect(resolve(text)).toEqual({ kind: 'none' })
+    })
+
+    it('is settled by the full name of an allowed repository', () => {
+      expect(resolve('work on feature/login in org/api', {}, 'org/web')).toEqual({
+        kind: 'use',
+        repo: 'org/api',
+        source: 'named',
+      })
+    })
   })
 
   it.each([

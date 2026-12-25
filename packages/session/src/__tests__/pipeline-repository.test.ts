@@ -232,6 +232,49 @@ describe('refusals (AC4)', () => {
   })
 })
 
+describe('an unknown `x/y` that may be a repository', () => {
+  const text = 'work on feature/login and add tests'
+
+  it.each([
+    ['the default', { defaultRepo: 'org/web' }],
+    ['the thread choice', { saved: { repo: 'org/web' } }],
+  ])('asks before using %s; naming the repository then starts', async (_, options) => {
+    const run = await setup(options)
+    await run.say(text)
+    expect(run.asked).toMatchObject([
+      {
+        ...thread,
+        action: REPOSITORY_ACTION,
+        jobId: 'org/web',
+        requesterId: 'U_HUMAN',
+        prompt: expect.stringContaining('`feature/login`'),
+      },
+    ])
+    expect(run.texts()).toEqual([])
+    expect(run.started).toEqual([])
+    expect(run.model.prompts).toEqual([])
+    await run.say(`${text} in org/web`)
+    expect(run.asked).toHaveLength(1)
+    expect(run.started).toEqual(['org/web'])
+  })
+
+  it('nobody to ask: refused', async () => {
+    const run = await setup({ defaultRepo: 'org/web' })
+    await run.say(text, { userId: undefined })
+    expect(run.texts()).toEqual([expect.stringMatching(/`feature\/login` is not an allowed/)])
+    expect(run.asked).toEqual([])
+    expect(run.started).toEqual([])
+  })
+
+  it('is ordinary text once the sandbox exists', async () => {
+    const run = await setup()
+    await run.threads.lockRepository(thread, 'org/web')
+    await run.say(text)
+    expect(run.asked).toEqual([])
+    expect(run.started).toEqual(['org/web'])
+  })
+})
+
 it('a changed list applies to the next message, without restart (AC5)', async () => {
   const run = await setup({ repos: ['org/web'], defaultRepo: 'org/web' })
   await run.say('use org/api')

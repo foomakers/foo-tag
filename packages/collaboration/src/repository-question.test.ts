@@ -41,6 +41,11 @@ describe('repository question', () => {
     })
   })
 
+  it('says which name is not allowed, and how to keep it in the request', () => {
+    const { prompt } = repositoryQuestion({ ...thread, userId: 'U1' }, 'org/web', 'auth/login')
+    expect(prompt).toMatch(/`auth\/login` is not an allowed.*Use `org\/web`.*again.*`org\/web`/s)
+  })
+
   it.each([
     ['the requester', 'U1', 'closed'],
     ['a channel admin', 'U_ADMIN', 'closed'],
