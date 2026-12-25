@@ -43,6 +43,7 @@ export interface DockerPiProviderDeps {
 }
 
 interface JobState {
+  readonly uncertain: ConnectorLease['uncertain']
   readonly closeLease: () => Promise<void>
   readonly containerId: string
   readonly dispose: () => Promise<void>
@@ -73,11 +74,13 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
     const dispose = () => disposeWorkspace(workspaceDir)
     let lease: ReturnType<typeof bindLease> | undefined
+    let uncertain: JobState['uncertain']
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
       const modelLease = await this.deps.modelProxy.open(request.snapshot)
       lease = bindLease(modelLease, this.logger, request)
       const connectorLease = await this.deps.connectorProxy.open(request.requester)
+      uncertain = connectorLease.uncertain
       lease = withConnectors(lease, connectorLease, this.logger)
       container = await this.deps.lifecycle.start(
         {
@@ -95,7 +98,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
     const jobId = container.id
     const state: JobState = {
-      closeLease: lease.close,
+      ...{ uncertain, closeLease: lease.close },
       containerId: container.id,
       dispose,
       adapter: new PiRpcAdapter(container.stdio),
@@ -157,7 +160,8 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   async result(jobId: string): Promise<SandboxResult> {
     const state = this.require(jobId)
     if (!state.result) throw new Error(`job ${jobId} has no result yet`)
-    return state.result
+    const [result, uncertain] = [await state.result, await state.uncertain()]
+    return uncertain.length ? { ...result, uncertain } : result
   }
 
   /** Single consumer of pi's stream: translation and ordering happen here. */

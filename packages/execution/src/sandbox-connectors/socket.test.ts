@@ -126,6 +126,7 @@ describe('what the socket answers to a bad request', () => {
       connectors: () => ({
         tools: () => Promise.reject(new Error(`store down ${KEY}`)),
         call: async () => ({ ok: true, content: '' }),
+        uncertain: async () => [],
       }),
     })
     const lease = await failing.open(requester)

@@ -10,6 +10,7 @@ export const connectorSocketPath = '/run/credential-proxy.sock'
 const NONE: SandboxConnectors = {
   tools: async () => [],
   call: async (_, name) => ({ ok: false, content: `tool ${name} is not available` }),
+  uncertain: async () => [],
 }
 
 const failure = (code: number, message: string) => ({ error: { code, message } })
@@ -49,6 +50,7 @@ async function openConnectorLease(
   })
   return {
     token,
+    uncertain: () => connectors.uncertain(),
     socket: { hostPath: socket.hostPath, containerPath: connectorSocketPath },
     close() {
       closed = true

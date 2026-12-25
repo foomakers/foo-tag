@@ -26,6 +26,7 @@ The chat calls company tools through the Connector gateway. Sandboxes could not:
 - **pi**: the service opens one socket per job in the credential role (`/run/credential-proxy.sock`), serving JSON-RPC `list` and `call` to one capability bound to the job. Another job's capability, an expired one or an ended run gets 403. The launcher adds a pi extension that registers the tools.
 - **Run id** in the ledger: `run-<job id>`, the same across invocations, so a call made again after a crash finds its own row.
 - **Failures** (timeout, upstream error, missing key, refusal) are error results: the run goes on.
+- **Uncertain writes**: the service states them in the thread when the run ends, whatever the agent says. The checkpoint carries them across invocations.
 - **Keys** stay in the service. The runner role reads `keys/connector/*`. The member's id travels in the runner request; no key does.
 - `PI_CREDENTIAL_PROXY_SOCKET` is gone. A value left in the settings is ignored.
 

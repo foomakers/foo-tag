@@ -82,7 +82,12 @@ export function connectorToolsFor(
     logger,
   })
   return {
-    sandbox: sandboxConnectors({ gateway, selected: selectionOf(ports), logger }),
+    sandbox: sandboxConnectors({
+      gateway,
+      selected: selectionOf(ports),
+      logger,
+      mark: async write => lookupMarker(await definitions().catch(() => []))(write),
+    }),
     enabledFor: (id, selected) => gateway.enabledFor(id, selected),
     writesFor: (id, selected) => gateway.writesFor(id, selected),
     toolsFor: async caller => {

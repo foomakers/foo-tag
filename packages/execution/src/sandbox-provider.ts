@@ -14,6 +14,7 @@
  *    the agent.
  */
 
+import type { UncertainWrite } from '@learnn/shared'
 import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
 
@@ -71,6 +72,8 @@ export interface SandboxResult {
   readonly output: string
   /** The stream ended without confirming that the remote session ended. */
   readonly disconnected?: boolean
+  /** Writes whose outcome is unknown; absent without any, or when a later invocation reports them. */
+  readonly uncertain?: readonly UncertainWrite[]
 }
 
 /**

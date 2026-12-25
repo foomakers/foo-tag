@@ -1,4 +1,5 @@
 import type { Readable } from '../read.js'
+import type { UncertainOperation } from './integrity.js'
 
 export type ProxyAuditOutcome =
   | 'ok'
@@ -45,6 +46,12 @@ export interface ModelProxyAudit {
   rows(): Promise<ProxyCallMetadata[]>
 }
 
+/** A write of a run whose outcome is unknown; the thread is told when the run ends. */
+export interface UncertainWrite extends UncertainOperation {
+  /** The tool has no lookup: only a check by hand settles it. */
+  readonly unverifiable?: boolean
+}
+
 /**
  * A managed-agents run that outlives one invocation: where to resume it (session + history
  * cursor), what was already shown (progress message) and done (answered tools, posted result).
@@ -65,6 +72,8 @@ export interface RunCheckpoint {
   readonly continuation: number
   /** `custom_tool_use_id`s already answered; never answered twice. */
   readonly answeredToolIds: readonly string[]
+  /** Writes left uncertain so far, not stated in the thread yet. */
+  readonly uncertain?: readonly UncertainWrite[]
   /** The final result was posted; a redelivery must not post it again. */
   readonly posted: boolean
 }

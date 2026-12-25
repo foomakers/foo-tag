@@ -20,6 +20,7 @@ export function fakeProviderProxies([credential, model] = fakeProxySockets) {
   const connectorProxy: RunConnectorProxy = {
     open: async () => ({
       token: 'fake-connector-capability',
+      uncertain: async () => [],
       socket: credential!,
       activate() {},
       async close() {},

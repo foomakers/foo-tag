@@ -9,7 +9,8 @@ import type {
 } from '../sandbox-provider.js'
 import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
-import type { ConnectorsFor } from '../sandbox-connectors/bridge.js'
+import type { UncertainWrite } from '@learnn/shared'
+import type { ConnectorsFor, SandboxConnectors } from '../sandbox-connectors/bridge.js'
 import {
   InputDeliveryUnknownError,
   PromptDeliveryUnknownError,
@@ -96,6 +97,8 @@ export interface Continuation {
     sessionId: string
     cursor?: string
     answeredToolIds: readonly string[]
+    /** Writes left uncertain so far; absent without any. */
+    uncertain?: readonly UncertainWrite[]
     /** Output relayed so far, kept for the next invocation's progress message. */
     progressText?: string
     /** The run handed over: a continuation must be scheduled. False for a mid-run progress save. */
@@ -123,7 +126,12 @@ export interface ManagedAgentsProviderDeps {
 }
 
 /** What a run's tool calls are answered with. */
-type RunTools = Pick<StartJobRequest, 'proposeMemory' | 'requester'>
+interface RunTools {
+  readonly proposeMemory?: ProposeMemory
+  readonly connectors?: SandboxConnectors | undefined
+  /** What the run had left uncertain before `connectors` took over. */
+  readonly uncertain?: readonly UncertainWrite[]
+}
 
 /** A run continued in a new invocation: where it stands and how to hand control back. */
 export interface ResumeRequest {
@@ -135,12 +143,15 @@ export interface ResumeRequest {
   readonly proposeMemory?: ProposeMemory
   /** Whose Connectors the run may call; absent ⇒ every Connector call is refused. */
   readonly requester?: RunRequester
+  /** Writes the earlier invocations left uncertain. */
+  readonly uncertain?: readonly UncertainWrite[]
   /** Output after the cursor, in order. */
   readonly onOutput?: (text: string) => Promise<void>
   /** After each answered tool call, so a crash resumes without repeating it. */
   readonly onCheckpoint?: (state: {
     cursor?: string
     answeredToolIds: readonly string[]
+    uncertain?: readonly UncertainWrite[]
   }) => Promise<void>
   /** True once the invocation must hand over (the deadline guard). */
   readonly shouldYield: () => boolean
@@ -155,9 +166,19 @@ export interface ResumeOutcome {
   readonly output: string
   readonly cursor?: string
   readonly answeredToolIds: readonly string[]
+  /** Writes of the whole run still uncertain; absent without any. */
+  readonly uncertain?: readonly UncertainWrite[]
 }
 
+type Following = ResumeRequest & RunTools
+
 const POLL_MS = 3000
+
+/** The run's uncertain writes, as an optional field. */
+async function uncertainOf({ connectors, uncertain: earlier = [] }: RunTools) {
+  const uncertain = connectors ? await connectors.uncertain() : earlier
+  return uncertain.length ? { uncertain } : {}
+}
 
 interface JobState {
   readonly stream: AbortController
@@ -171,7 +192,11 @@ interface JobState {
   stopping: boolean
   revoked: boolean
   /** Continuation mode: the events are produced from history on first read. */
-  history?: { tools: RunTools; started: boolean }
+  history?: { started: boolean }
+  /** What its calls are answered with. */
+  readonly tools: RunTools
+  /** A later invocation continues the run and reports its uncertain writes. */
+  yielded?: boolean
 }
 
 /**
@@ -211,10 +236,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       terminal: false,
       stopping: false,
       revoked: false,
+      tools: this.toolsOf(request),
     }
     this.jobs.set(session.sessionId, state)
     proxy?.onDrop?.(() => this.onDrop(state))
-    void this.pump(session.sessionId, state, events, request)
+    void this.pump(session.sessionId, state, events)
     return {
       jobId: session.sessionId,
       ...(sdk.startTurn && request.initialInput && { initialInputSent: true }),
@@ -246,7 +272,8 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       terminal: false,
       stopping: false,
       revoked: false,
-      history: { tools: request, started: false },
+      tools: this.toolsOf(request),
+      history: { started: false },
     })
     return { jobId: session.sessionId, ...(request.initialInput && { initialInputSent: true }) }
   }
@@ -254,13 +281,13 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private async define(request: StartJobRequest): Promise<SessionDefinition> {
     const mount = await this.deps.resolveMount(request.repo)
     return {
-      agent: agentOf(request, mount, await this.connectorTools(request.requester)),
+      agent: agentOf(request, mount, await this.connectorTools(request)),
       environment: { repo: request.repo, commit: mount.commit },
     }
   }
 
-  private async connectorTools(requester: RunRequester | undefined): Promise<CustomTool[]> {
-    const tools = await this.connectorsOf(requester)?.tools()
+  private async connectorTools(request: StartJobRequest): Promise<CustomTool[]> {
+    const tools = await this.toolsOf(request).connectors?.tools()
     return (tools ?? []).map(({ name, description, inputSchema }) => ({
       type: 'custom',
       name,
@@ -270,21 +297,25 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     }))
   }
 
-  private connectorsOf(requester: RunRequester | undefined) {
-    return requester && this.deps.connectors?.(requester)
+  private toolsOf(
+    request: Pick<ResumeRequest, 'proposeMemory' | 'requester' | 'uncertain'>,
+  ): RunTools {
+    const { proposeMemory, requester, uncertain } = request
+    return {
+      ...(proposeMemory && { proposeMemory }),
+      connectors: requester && this.deps.connectors?.(requester, uncertain),
+    }
   }
 
   /** Reads the run from history on behalf of `events`, translating the outcome. */
   private async driveHistory(jobId: string, state: JobState): Promise<void> {
     const c = this.deps.continuation
     if (!c || !state.history) return
-    const { proposeMemory, requester } = state.history.tools
     try {
-      const outcome = await this.resumeJob({
+      const outcome = await this.follow({
         sessionId: state.sessionId,
         answeredToolIds: c.answered?.(state.sessionId) ?? [],
-        ...(proposeMemory && { proposeMemory }),
-        ...(requester && { requester }),
+        ...state.tools,
         onOutput: async text => void state.events.push({ type: 'output', jobId, text }),
         onCheckpoint: s => c.save({ sessionId: state.sessionId, ...s, yielded: false }),
         shouldYield: () => c.shouldYield(),
@@ -305,15 +336,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     state: JobState,
     outcome: ResumeOutcome,
   ): Promise<void> {
-    const { status } = outcome
+    const { status, uncertain } = outcome
     if (status === 'yielded') {
       await this.deps.continuation?.save({
         sessionId: state.sessionId,
         answeredToolIds: outcome.answeredToolIds,
         yielded: true,
         progressText: outcome.output,
+        ...(uncertain && { uncertain }),
         ...(outcome.cursor !== undefined && { cursor: outcome.cursor }),
       })
+      state.yielded = true
       this.markTerminal(state, 'stopped')
     } else {
       this.translate(
@@ -422,6 +455,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
    * `cursor` act: output is relayed and tool calls answered, each tool once.
    */
   async resumeJob(request: ResumeRequest): Promise<ResumeOutcome> {
+    return this.follow({ ...request, ...this.toolsOf(request) })
+  }
+
+  private async follow(request: Following): Promise<ResumeOutcome> {
     const { sdk } = this.deps
     if (!sdk.readHistory) throw new Error('Managed Agents history is unavailable')
     const answered = new Set(request.answeredToolIds)
@@ -430,15 +467,16 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     for (;;) {
       const entries = await sdk.readHistory(request.sessionId)
       const pass = await this.resumePass(current, entries, answered)
-      if (pass.status !== 'running') return pass
+      const uncertain = await uncertainOf(request)
+      if (pass.status !== 'running') return { ...pass, ...uncertain }
       if (pass.cursor !== undefined) current = { ...current, cursor: pass.cursor }
-      if (request.shouldYield()) return { ...pass, status: 'yielded' }
+      if (request.shouldYield()) return { ...pass, ...uncertain, status: 'yielded' }
       await sleep(request.pollMs ?? POLL_MS)
     }
   }
 
   private async resumePass(
-    request: ResumeRequest,
+    request: Following,
     entries: readonly HistoryEntry[],
     answered: Set<string>,
   ): Promise<ResumeOutcome | (Omit<ResumeOutcome, 'status'> & { status: 'running' })> {
@@ -473,7 +511,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   private async handleEntry(
-    request: ResumeRequest,
+    request: Following,
     event: ManagedAgentsEvent,
     answered: Set<string>,
     entryId: string,
@@ -482,7 +520,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (!('id' in event) || answered.has(event.id)) return
     await this.answer(request.sessionId, event, request)
     answered.add(event.id)
-    await request.onCheckpoint?.({ cursor: entryId, answeredToolIds: [...answered] })
+    await request.onCheckpoint?.({
+      cursor: entryId,
+      answeredToolIds: [...answered],
+      ...(await uncertainOf(request)),
+    })
   }
 
   /** Answers one tool call, of a live or a resumed run. */
@@ -491,7 +533,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       return this.answerMemory(sessionId, call, tools.proposeMemory)
     }
     // A failed call is an error result: the agent reads it and the run goes on.
-    const { ok, content } = (await this.connectorsOf(tools.requester)?.call(
+    const { ok, content } = (await tools.connectors?.call(
       `run-${sessionId}`,
       call.name,
       call.input,
@@ -524,6 +566,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       status: state.status ?? 'failed',
       output: state.outputs.join(''),
       ...(state.status === undefined && { disconnected: true }),
+      ...(!state.yielded && (await uncertainOf(state.tools))),
     }
   }
 
@@ -532,12 +575,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     jobId: string,
     state: JobState,
     events: AsyncIterable<ManagedAgentsEvent>,
-    tools: RunTools,
   ): Promise<void> {
     try {
       for await (const event of events) {
         if (state.terminal) break
-        if ('id' in event) await this.answer(jobId, event, tools)
+        if ('id' in event) await this.answer(jobId, event, state.tools)
         else this.translate(jobId, state, event)
         if (state.terminal) break
       }

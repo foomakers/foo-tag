@@ -307,6 +307,10 @@ async function closeIfRunning(provider: SandboxProvider, jobId: string): Promise
   if (!result || result.disconnected) await provider.stop(jobId)
 }
 
+/** The writes an ended run left uncertain: stated by code, never left to the agent. */
+export const uncertainWrites = async (provider: SandboxProvider, jobId: string) =>
+  (await provider.result(jobId).catch(() => undefined))?.uncertain
+
 type FinishStatus = 'finished' | 'already_stopped' | 'close_pending'
 
 export async function finishSandboxRun(
