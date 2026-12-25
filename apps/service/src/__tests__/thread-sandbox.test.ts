@@ -9,6 +9,7 @@ import {
   makeChannelMessage,
   makeTestConfig,
 } from '@learnn/shared/test-utils'
+import { normalizeBlockAction, receiveBlockAction } from '@learnn/slack'
 import { recordingProgress } from '@learnn/slack/test-utils'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { routeChat } from '../chat.js'
@@ -108,7 +109,7 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     progress: slack.progress,
   }
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints, pollMs: 1 })
-  const core = await compose(config, createLogger('silent'), routeChat({ slack: client }), {
+  const worker = () => compose(config, createLogger('silent'), routeChat({ slack: client }), {
     env: {
       SANDBOX_PROVIDER: 'managed-agents',
       ANTHROPIC_AGENT_ID: 'agent',
@@ -124,6 +125,7 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     }),
     recovery: false,
   })
+  const core = await worker()
   let n = 0
   const say = async (text: string, deadlineAt = Number.POSITIVE_INFINITY) => {
     const message = makeChannelMessage({
@@ -134,8 +136,25 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     control.begin({ message, deadlineAt })
     await core.dispatch(message)
   }
+  /** Confirms the thread's `close` on another worker, whose memory holds no job. */
+  const confirmClose = async () => {
+    const action = normalizeBlockAction({
+      ...{ team: { id: teamId }, user: { id: 'U_HUMAN' }, channel: { id: channelId } },
+      container: { message_ts: 'q-1' },
+      actions: [
+        {
+          ...{ action_id: `question:${client.publisher.posts[0]!.questionId}:0`, value: 'Close job' },
+          action_ts: '9.1',
+        },
+      ],
+    })!
+    const replies = publisher.replies.length
+    await receiveBlockAction((await worker()).hooks.questionActions, action, async () => {})
+    await vi.waitFor(() => expect(publisher.replies.length).toBeGreaterThan(replies))
+    return publisher.replies.at(-1)!.text
+  }
   const said = () => plainText(JSON.stringify([publisher.replies, slack.posts, slack.updates]))
-  return { api, say, said, sandbox: () => ports.execution.threadSandboxes.get(key) }
+  return { api, say, said, confirmClose, sandbox: () => ports.execution.threadSandboxes.get(key) }
 }
 
 it('the next request continues the session; a refused one is replaced with the thread context', async () => {
@@ -168,6 +187,24 @@ it('a request while a run is handed over starts nothing', async () => {
   await say('now add a test')
   expect(api.asked()).toEqual([[expect.stringContaining('fix the login')]])
   expect(said()).toContain("isn't ready")
+})
+
+it('a close confirmed on another worker ends the idle session (#165)', async () => {
+  const { api, say, confirmClose, sandbox } = await wire()
+  await say('fix the login')
+  await say('close')
+  expect(await confirmClose()).toMatch(/idle sandbox/i)
+  expect(await sandbox()).toMatchObject({ state: 'stopped' })
+  await say('now add a test')
+  expect(api.asked()).toHaveLength(2)
+})
+
+it('a close confirmed on another worker with no session waiting finds no job (#165)', async () => {
+  const { say, confirmClose } = await wire()
+  await say('fix the login')
+  await say('close')
+  await say('stop')
+  expect(await confirmClose()).toMatch(/no job/)
 })
 
 it('a serverless start, where no container runs, does not read the records', async () => {
