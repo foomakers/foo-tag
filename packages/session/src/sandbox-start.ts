@@ -122,26 +122,26 @@ export async function runConversation(
 ): Promise<void> {
   const conversation = jobKey(thread)
   const kept = sandboxes && threadSandboxRun(sandboxes, { conversation, snapshot, context, logger })
-  const opened = await openSandboxConversation(
-    { ...sandbox, ...(kept && { open: kept.open, notice: kept.notice }) },
-    {
-      channelId: thread.channelId,
-      repo,
-      prompt,
-      ...(snapshot && { snapshot }),
-      ...(proposeMemory && { proposeMemory }),
-    },
-    thread,
-    reaction,
-  )
-  if (!opened.ok) return kept?.end()
-  // A lock that cannot be written must not abandon the run.
-  if (threads)
-    await lockThread(threads, { thread, repo, snapshot }).catch((err: unknown) =>
-      logger.error({ event: 'thread.lock.failed', err }, 'thread settings not locked'),
-    )
   let result: SandboxResult | undefined
   try {
+    const opened = await openSandboxConversation(
+      { ...sandbox, ...(kept && { open: kept.open, notice: kept.notice }) },
+      {
+        channelId: thread.channelId,
+        repo,
+        prompt,
+        ...(snapshot && { snapshot }),
+        ...(proposeMemory && { proposeMemory }),
+      },
+      thread,
+      reaction,
+    )
+    if (!opened.ok) return
+    // A lock that cannot be written must not abandon the run.
+    if (threads)
+      await lockThread(threads, { thread, repo, snapshot }).catch((err: unknown) =>
+        logger.error({ event: 'thread.lock.failed', err }, 'thread settings not locked'),
+      )
     result = await opened.conversation.ended
   } finally {
     await kept?.end(result)
