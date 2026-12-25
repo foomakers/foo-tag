@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 8029d7e4723b
+sourceRevision: 44d3aef969f2
 ---
 
 ## Menzione, poi thread
@@ -62,8 +62,8 @@ Scrivili nel thread (o dopo una menzione):
 
 | Comando                    | Effetto                                        |
 | -------------------------- | ---------------------------------------------- |
-| `run <skill>: <richiesta>` | Esegue esplicitamente una skill del repository |
-| `skills`                   | Elenca le skill fornite dal repository         |
+| `run <skill>: <richiesta>` | Esegue esplicitamente una skill del repository o di un plugin |
+| `skills`                   | Elenca le skill disponibili nel canale         |
 | `status`                   | Mostra lo stato e l'avanzamento del job        |
 | `stop`                     | Ferma il job in esecuzione                     |
 | `resume`                   | Riprende un job fermato                        |
@@ -74,6 +74,32 @@ Scrivili nel thread (o dopo una menzione):
 | `link` / `unlink`          | Collega il tuo account Google, o lo scollega   |
 
 `run`, `stop`, `resume`, `redo`, `close` e `reopen` richiedono un permesso assegnato da un operatore. In un canale solo chat, questi comandi e `skills` spiegano come configurare un repository.
+
+### Skill dai plugin
+
+`skills` e `run` comprendono anche i [plugin](/docs/concepts/how-it-works#skill-dai-plugin) che un admin org ha attivato per il canale: lo stesso comando può quindi rispondere in modo diverso in due canali. Una skill del repository prevale su quella di un plugin con lo stesso nome, e un nome comune a due plugin non è fornito da nessuno dei due.
+
+![Finestra del plugin release-notes: Attivazione è su canali scelti, #product è selezionato e #eng no](/images/console/plugin-scope.png)
+
+Con `planning` attivo in tutti i canali e `release-notes` solo in `#product`:
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+Se una sandbox parte senza alcune skill dei plugin, il bot le nomina nel thread. Un `run` che ne chiede una non parte.
 
 ### Modello ed effort
 

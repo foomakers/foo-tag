@@ -61,8 +61,8 @@ Type them in the thread (or after a mention):
 
 | Command                  | Effect                                  |
 | ------------------------ | --------------------------------------- |
-| `run <skill>: <request>` | Run a repository skill explicitly       |
-| `skills`                 | List the skills the repository provides |
+| `run <skill>: <request>` | Run a repository or plugin skill explicitly |
+| `skills`                 | List the skills available in the channel |
 | `status`                 | Show the job state and progress         |
 | `stop`                   | Stop the running job                    |
 | `resume`                 | Resume a stopped job                    |
@@ -73,6 +73,32 @@ Type them in the thread (or after a mention):
 | `link` / `unlink`        | Link your Google account, or unlink it  |
 
 `run`, `stop`, `resume`, `redo`, `close`, and `reopen` require permission from an operator. In a chat-only channel, those commands and `skills` explain how to configure a repository.
+
+### Skills from plugins
+
+`skills` and `run` also cover the [plugins](/docs/concepts/how-it-works#skills-from-plugins) an org admin switched on for the channel, so the same command can answer differently in two channels. A repository skill wins over a plugin skill with the same name, and a name shared by two plugins is given by neither.
+
+![Dialog of the plugin release-notes: Attivazione is set to chosen channels, #product is ticked and #eng is not](/images/console/plugin-scope.png)
+
+With `planning` on for all channels and `release-notes` only for `#product`:
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+If a sandbox starts without some plugin skills, the bot names them in the thread. A `run` that asks for one of them does not start.
 
 ### Model and effort
 

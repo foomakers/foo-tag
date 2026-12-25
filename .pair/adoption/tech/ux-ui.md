@@ -46,6 +46,17 @@ The page **Connectors → GitHub App** (`/connectors/github-app`), org admins on
 
 ![GitHub App page with synthetic data: one repository verified, one blocked and one unknown, beside the installation guide](../../../apps/website/public/images/console/github-app.png)
 
+## Plugins
+
+The page **Plugins e Agents** (`/plugins`), org admins only, follows the [approved frame](../../../docs/mockups/plugins.png); its Agents section belongs to #169. Rules: [ADR-023](./adr/adr-023-plugins-second-skill-source.md).
+
+- The table shows source and pinned commit. One card per plugin: state, number of skills, channels. Skills left out and unsupported plugins are said on their card.
+- Three dialogs, states of the page: add, activation (off, all, chosen channels), update.
+- **Aggiorna** only compares. Plugins that go off come first, and **Fissa** names the commit it pins. Editing the commit hides **Fissa** until the next comparison.
+- Any other role reads who can use the page.
+
+![Plugins e Agents with synthetic data: one marketplace and four plugins, one of them not supported](../../../apps/website/public/images/console/plugins.png)
+
 ## Dashboard
 
 The console home (`/`, and `/dashboard` while [setup](#setup) takes its place). Read-only: no control changes anything. It loads once; reload the page to refresh.
@@ -94,8 +105,8 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 
 | Command | Effect |
 | ------- | ------ |
-| `run <skill>: <request>` | Start a job with that repository skill, skipping triage |
-| `skills` | List the skills available in the thread's repository and the connectors they use |
+| `run <skill>: <request>` | Start a job with that repository or plugin skill, skipping triage |
+| `skills` | List the skills of the thread's repository and of the channel's plugins, the connectors they use, and the plugin skills left out |
 | `status` | Phase, blocks, last save, writes made, cost |
 | `stop` | Revoke execution and grants, keep inputs, add `manual_stop` |
 | `resume` | Remove `manual_stop` (other blocks stay) |

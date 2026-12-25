@@ -592,3 +592,34 @@ Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [guided s
 - **Host outside the stack**: it has no console and still refuses to start without a chat client and `ANTHROPIC_API_KEY`.
 - **Back to the environment tokens**: put the five `SLACK_*` keys in `/foo-tag/serverless/env`, delete the item `pk = CONFIG`, `sk = WORKSPACE#slack`, then replace the warm environments of the three Lambdas.
 - **Rollback**: without the routes `GET /api/setup` and `POST /api/setup/slack` the saved tokens keep working. Before deploying a previous version, go back to the environment tokens as above and set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`: that version needs them to start and cannot read the saved item.
+
+### 7.13 Plugins from a marketplace ([ADR-023](../.pair/adoption/tech/adr/adr-023-plugins-second-skill-source.md))
+
+Needs the console of §7.2, an org admin (§7.4) and a GitHub App ([§7.10](#710-github-app-from-the-console-adr-020) or the environment). Steps for admins: [skills from plugins](https://tag.foomakers.com/docs/concepts/how-it-works#skills-from-plugins). Exercised: API handler and both stores, worker sync and session request with simulated GitHub and Anthropic, the read-only mount in a real container, the page in a browser with synthetic data. **Unverified**: real AWS, a live marketplace, the live Skills API.
+
+| What | Where |
+| --- | --- |
+| Marketplace | `pk = CONFIG`, `sk = MARKETPLACE#<owner/name>`: pinned commit, plugins, skills, their Skills API ids and versions |
+| Plugin scope | `pk = CONFIG`, `sk = PLUGIN#<owner/name>#<plugin>`: `off`, `all` or channel ids |
+| Managed Agents | Custom skills of the workspace of `ANTHROPIC_API_KEY`, written by the worker |
+| pi | `/tmp/plugins-<id>` on the runner, removed with the job |
+| Roles | No new permission |
+
+1. **GitHub App on the marketplace repository**: add it to the installation (**Settings → Applications → the App → Configure → Repository access**). Contents read is enough. Do not add it to a channel: a marketplace is not a working repository.
+2. **Runner created before this version**: check out the deployed commit, rebuild and restart `runner.service` as in [step 3 of the runner cutover](#changing-the-runner-stop-protocol). An older runner ignores plugins.
+3. Owner check, with a marketplace you can push to, two channels and one environment per agent:
+   - add the repository on **Plugins e Agents**: the pin is its latest commit and every plugin is off;
+   - switch one plugin on for the first channel: `skills` lists its skills there and not in the second;
+   - `run` one of them with the pi environment, then with Managed Agents;
+   - push a change to that skill: nothing changes in a new thread;
+   - **Aggiorna**, check the comparison, **Fissa**: a new thread uses the change;
+   - set the plugin to **Spento**: `skills` lists only repository skills;
+   - open `/plugins` as a member: refused. `GET /api/marketplaces` answers `403`.
+
+- **"Managed Agents ha rifiutato…"** on a card: the Skills API refused that skill, for example an uppercase name. pi still runs it. Fix it in the marketplace, then **Aggiorna**. To try again as it is, save the plugin's activation again.
+- **The thread names plugin skills the sandbox does not have**, on Managed Agents: they are not registered yet, or were refused. If it lasts, look for a `plugin-sync` message in the dead letter queue and for the error in the worker log, then save the plugin's activation again.
+- **Same message on pi**: the pinned commit cannot be read. Check the App's access and that the commit still exists, then pin another one.
+- **Managed Agents set up after the plugins**: save each plugin's activation again, so that its skills are registered.
+- **`plugin skills sync not requested`** in the console log: the change is saved but the queue refused the message. Save the activation again.
+- **Changes** are logged as `marketplace added`, `plugin scope saved` and `marketplace pinned`, with actor and commit.
+- **Rollback**: set every plugin to **Spento**. An older version ignores the items. Custom skills stay at Anthropic, unused.

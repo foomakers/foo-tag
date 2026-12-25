@@ -14,12 +14,14 @@ Owns everything that runs or mediates untrusted work: per-job workspace with the
 
 Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected. `planSandboxStart` applies the same constraints to one start.
 
+Also reads marketplaces and gives a channel its skills ([ADR-023](../adr/adr-023-plugins-second-skill-source.md)): the repository's, then those of its plugins. Who may pin or switch on a plugin is `collaboration`'s role check, applied by the console API.
+
 The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Safe Agent Execution** — isolation profile, proxies, grants
-- **Repository Workspace** — local repository copy, clone at a commit, skills from the clone, tracker resolution
+- **Repository Workspace** — local repository copy, clone at a commit, skills from the clone and from pinned plugins, tracker resolution
 
 ### Cross-Context Relationship Assessment
 
@@ -57,12 +59,15 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Environment | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables |
 | Snapshot | The environment as read at one start, with the thread's model and effort; nothing secret |
 | Invalid environment | One whose provider is off or whose model is no longer allowed: not selectable, never replaced |
+| Marketplace | GitHub repository, readable by the GitHub App, with a `.claude-plugin/marketplace.json` manifest |
+| Plugin | One manifest entry inside the marketplace repository; only its `skills/` are used. Off, on for all channels, or for chosen ones |
+| Pin | The one commit a marketplace is read at; only an org admin moves it |
 | Executor | `pi --mode rpc` process of one run |
 
 ## Quality Attributes
 
 - Performance: job start with clone and container p95 <= 60 s.
-- Security: fail-closed, no network, no secrets.
+- Security: fail-closed, no network, no secrets. Plugin content changes only with a pin.
 - Reliability: executor recreatable, token revoked on stop.
 
 ## Encapsulated Knowledge

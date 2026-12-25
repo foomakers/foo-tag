@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 8029d7e4723b
+sourceRevision: 44d3aef969f2
 ---
 
 ## Erst erwähnen, dann Thread
@@ -62,8 +62,8 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 
 | Befehl                   | Wirkung                                             |
 | ------------------------ | --------------------------------------------------- |
-| `run <skill>: <anfrage>` | Führt eine Skill des Repositorys explizit aus       |
-| `skills`                 | Listet die Skills des Repositorys auf               |
+| `run <skill>: <anfrage>` | Führt eine Skill des Repositorys oder eines Plugins explizit aus |
+| `skills`                 | Listet die im Kanal verfügbaren Skills auf          |
 | `status`                 | Zeigt Status und Fortschritt des Jobs               |
 | `stop`                   | Stoppt den laufenden Job                            |
 | `resume`                 | Setzt einen gestoppten Job fort                     |
@@ -74,6 +74,32 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 | `link` / `unlink`        | Verknüpft dein Google-Konto oder löst die Verknüpfung |
 
 `run`, `stop`, `resume`, `redo`, `close` und `reopen` erfordern eine Berechtigung durch einen Operator. In einem reinen Chat-Kanal erklären diese Befehle und `skills`, wie du ein Repository einrichtest.
+
+### Skills aus Plugins
+
+`skills` und `run` umfassen auch die [Plugins](/docs/concepts/how-it-works#skills-aus-plugins), die ein Org-Admin für den Kanal eingeschaltet hat. Derselbe Befehl kann daher in zwei Kanälen unterschiedlich antworten. Eine Skill des Repositorys hat Vorrang vor einer gleichnamigen Plugin-Skill, und einen Namen, den zwei Plugins teilen, liefert keines von beiden.
+
+![Dialog des Plugins release-notes: Attivazione steht auf ausgewählten Kanälen, #product ist angekreuzt und #eng nicht](/images/console/plugin-scope.png)
+
+Mit `planning` in allen Kanälen und `release-notes` nur in `#product`:
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+Startet eine Sandbox ohne einige Plugin-Skills, nennt der Bot sie im Thread. Ein `run`, das eine davon verlangt, startet nicht.
 
 ### Modell und Effort
 

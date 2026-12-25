@@ -81,7 +81,35 @@ Each job gets its own sandbox with a clone of the thread's repository at a fixed
 
 ## Repository skills
 
-Skills are loaded only from the cloned repository (for example `.claude/skills` or `.agents/skills`) and validated. A skill's declared connectors and levels bound what it can do.
+Skills come from the cloned repository (for example `.claude/skills` or `.agents/skills`) and are validated. A skill's declared connectors and levels bound what it can do.
+
+### Skills from plugins
+
+Shared skills can come from a **marketplace** too: a GitHub repository with a `.claude-plugin/marketplace.json` file, whose plugins each have a `skills/` folder. On the serverless stack an org admin manages them on the console page **Plugins e Agents**.
+
+![Console page “Plugins e Agents”: one marketplace pinned at a1b2c3d with the Aggiorna button, a plugin on for all channels, one on for #product, one off with two skill problems and one that is not supported](/images/console/plugins.png)
+
+1. **Give access.** Install the GitHub App on the marketplace repository. It needs to read its contents only.
+2. **Add it.** Choose **+ Marketplace git** and type `owner/name`. It is refused without App access or without a valid manifest. Once added, it is pinned at its current commit and every plugin is off.
+3. **Switch a plugin on.** **Attiva** offers all channels or chosen ones. In those channels `skills` lists its skills and `run <skill>:` starts them, on any repository of the channel.
+4. **Update it.** A new commit changes nothing by itself. **Aggiorna** compares the pin with the latest commit of the default branch, or with one you type, and **Fissa** moves the pin. Later sandboxes use it.
+5. **Go back.** Set every plugin to **Spento**: only repository skills are left. Nothing is deleted.
+
+![Update dialog from a1b2c3d to b2c3d4e: release-notes is removed and goes off, onboarding is new and off, planning has a new and a changed skill](/images/console/plugins-update.png)
+
+- **Same name.** The repository's skill wins. If two plugins share a skill name, neither gives it. `skills` names what is left out and why.
+- **Dropped plugins.** The comparison shows them first. They go off with the update, and stay off if they come back.
+- **Same limits.** Only `skills/` is taken: no hooks, commands or MCP servers. A plugin grants nothing, so a channel keeps its own Connectors. A plugin skill never updates an issue tracker by itself.
+- **Not supported.** A plugin whose source is another repository is listed, but cannot be switched on: the pinned commit does not cover it.
+
+How the skills reach the sandbox depends on its agent:
+
+| Agent | Delivery | When it fails |
+| --- | --- | --- |
+| Managed Agents | A custom skill at Anthropic, with one version per pinned commit. The session names that version and keeps it. | A refused skill is marked on the page. The sandbox starts without it and the thread is told. |
+| pi | A read-only copy outside the clone, read at the pinned commit for each run. | If the commit cannot be read, the sandbox starts without those skills and the thread is told. |
+
+After an update, the new versions have to be registered at Anthropic first. A Managed Agents session started before that runs without them.
 
 ## Connectors
 

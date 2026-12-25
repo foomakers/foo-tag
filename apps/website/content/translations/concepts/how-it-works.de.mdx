@@ -1,7 +1,7 @@
 ---
 title: 'So funktioniert es'
 description: 'Kanal-Adapter, Triage, eine Sandbox pro Job, Repository-Skills, austauschbarer Storage.'
-sourceRevision: 05b5c5addbbe
+sourceRevision: 635040332469
 ---
 
 ## Systemüberblick
@@ -82,7 +82,35 @@ Jeder Job bekommt eine eigene Sandbox mit einem Klon des Repositorys des Threads
 
 ## Skills aus dem Repository
 
-Skills werden ausschließlich aus dem geklonten Repository geladen (zum Beispiel `.claude/skills` oder `.agents/skills`) und validiert. Die deklarierten Konnektoren und Stufen einer Skill begrenzen, was sie tun kann.
+Skills stammen aus dem geklonten Repository (zum Beispiel `.claude/skills` oder `.agents/skills`) und werden validiert. Die deklarierten Konnektoren und Stufen einer Skill begrenzen, was sie tun kann.
+
+### Skills aus Plugins
+
+Gemeinsame Skills können auch aus einem **Marketplace** kommen: einem GitHub-Repository mit einer Datei `.claude-plugin/marketplace.json`, dessen Plugins jeweils einen Ordner `skills/` haben. Im Serverless-Stack verwaltet sie ein Org-Admin auf der Konsolenseite **Plugins e Agents**.
+
+![Konsolenseite „Plugins e Agents“: ein auf a1b2c3d fixierter Marketplace mit der Schaltfläche Aggiorna, ein in allen Kanälen aktives Plugin, eines in #product aktiv, eines aus mit zwei Skill-Problemen und eines nicht unterstützt](/images/console/plugins.png)
+
+1. **Zugriff geben.** Installiere die GitHub App auf dem Marketplace-Repository. Sie muss nur dessen Inhalte lesen.
+2. **Hinzufügen.** Wähle **+ Marketplace git** und gib `owner/name` ein. Ohne Zugriff der App oder ohne gültiges Manifest wird er abgelehnt. Danach ist er auf seinen aktuellen Commit fixiert und alle Plugins sind aus.
+3. **Plugin einschalten.** **Attiva** bietet alle oder ausgewählte Kanäle an. In diesen Kanälen listet `skills` seine Skills auf und `run <skill>:` startet sie, auf jedem Repository des Kanals.
+4. **Aktualisieren.** Ein neuer Commit ändert von sich aus nichts. **Aggiorna** vergleicht den fixierten Commit mit dem neuesten des Standard-Branches oder mit einem eingegebenen, und **Fissa** verschiebt ihn. Spätere Sandboxes verwenden ihn.
+5. **Zurückgehen.** Stelle jedes Plugin auf **Spento**: Es bleiben nur die Skills des Repositorys. Nichts wird gelöscht.
+
+![Aktualisierungsdialog von a1b2c3d auf b2c3d4e: release-notes entfällt und wird ausgeschaltet, onboarding ist neu und aus, planning hat eine neue und eine geänderte Skill](/images/console/plugins-update.png)
+
+- **Gleicher Name.** Die Skill des Repositorys gewinnt. Haben zwei Plugins eine Skill mit demselben Namen, liefert sie keines von beiden. `skills` nennt, was fehlt und warum.
+- **Entfallene Plugins.** Der Vergleich zeigt sie zuerst. Sie werden mit der Aktualisierung ausgeschaltet und bleiben aus, wenn sie zurückkommen.
+- **Gleiche Grenzen.** Nur `skills/` wird übernommen: keine Hooks, Befehle oder MCP-Server. Ein Plugin gewährt nichts, der Kanal behält also seine Connectors. Eine Plugin-Skill aktualisiert nie von sich aus einen Issue-Tracker.
+- **Nicht unterstützt.** Ein Plugin, dessen Quelle in einem anderen Repository liegt, wird aufgeführt, lässt sich aber nicht einschalten: Der fixierte Commit deckt es nicht ab.
+
+Wie die Skills in die Sandbox gelangen, hängt von ihrem Agent ab:
+
+| Agent | Bereitstellung | Wenn es scheitert |
+| --- | --- | --- |
+| Managed Agents | Eine eigene Skill bei Anthropic mit einer Version pro fixiertem Commit. Die Sitzung nennt diese Version und behält sie. | Eine abgelehnte Skill ist auf der Seite markiert. Die Sandbox startet ohne sie, und der Thread wird informiert. |
+| pi | Eine schreibgeschützte Kopie außerhalb des Klons, bei jedem Lauf am fixierten Commit gelesen. | Ist der Commit nicht lesbar, startet die Sandbox ohne diese Skills, und der Thread wird informiert. |
+
+Nach einer Aktualisierung müssen die neuen Versionen erst bei Anthropic registriert werden. Eine vorher gestartete Managed-Agents-Sitzung läuft ohne sie.
 
 ## Konnektoren
 
