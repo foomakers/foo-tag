@@ -95,6 +95,7 @@ pnpm deploy
    the dogfooding bot on `foomakers/foo-tag` answers from the deployed version.
 
 Verify: confirm the bot answers from the new build.
+
 ## 4. Rollback (restore the previous version)
 
 After a bad deploy:
@@ -122,10 +123,10 @@ A [Connector write](../README.md#enable-a-write) that was sent but not confirmed
 
 On a SQLite host, `agent op` reads `FOO_TAG_CONNECTORS` and the keys from its shell, plus `DB_PATH`, `SLACK_BOT_TOKEN` and your `SLACK_USER_TOKEN`. For DynamoDB, follow [§7.11](#711-resolve-uncertain-operations-on-dynamodb). Only a channel admin can use `agent op`.
 
-| Lookup | Tools |
-| --- | --- |
-| yes | Linear issues, documents and projects; Notion pages and databases; PostHog dashboards and insights |
-| no: `link` is refused and the row stays listed | GitHub, comments, PostHog annotations |
+| Lookup                                         | Tools                                                                                              |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| yes                                            | Linear issues, documents and projects; Notion pages and databases; PostHog dashboards and insights |
+| no: `link` is refused and the row stays listed | GitHub, comments, PostHog annotations                                                              |
 
 The guard compares the exact input. If the model rewords the title or body, it is a different write.
 
@@ -188,15 +189,14 @@ Keep it running under the host process manager. Check freshness with `agent stat
 
 Record each drill (epic #7 AC / gate B). A restore is done only when the service answers.
 
-| Date | Host | Replica age at start | Elapsed (`agent restore`) | Service answered | RTO 4 h |
-| ---- | ---- | -------------------- | ------------------------- | ---------------- | ------- |
-| _pending: first drill needs a second host with Litestream and MinIO_ | | | | | |
+| Date                                                                 | Host | Replica age at start | Elapsed (`agent restore`) | Service answered | RTO 4 h |
+| -------------------------------------------------------------------- | ---- | -------------------- | ------------------------- | ---------------- | ------- |
+| _pending: first drill needs a second host with Litestream and MinIO_ |      |                      |                           |                  |         |
 
 ## Notes
 
 - Single-host availability is an accepted POC trade-off (ADR-002): the Mac must stay on. The serverless stack (§ 7) removes it; its AWS steps are unverified.
 - Secrets never leave the host; the artifact is a source build with no bundled env file.
-
 
 ### Storage selection
 
@@ -248,6 +248,7 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
      "GITHUB_APP_PRIVATE_KEY": "<PEM with \n line breaks>"
    }
    ```
+
 2. `pnpm build` (the deploy uploads `apps/console/dist` as it is), then `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
 3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified). An app created from the [guided setup](#712-guided-setup-from-the-console-adl) already has it.
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
@@ -278,11 +279,11 @@ Upgrade and rollback across this boundary require a maintenance window. Deploy t
 worker and the EC2 `runner.service` as a pair before reopening traffic. An existing EC2 volume
 keeps its first-boot checkout and build across instance restarts.
 
-| Release | Stop partition | Sort key |
-| --- | --- | --- |
-| Before #149 | `RUNNER_STOPS` | `[channelId, threadTs]` |
-| #178 reviewed head `7b06ac3` | `RUNNER_STOPS` | `[teamId, channelId, threadTs]` |
-| FOO149-05 fix | `RUNNER_STOPS_V2` | `[teamId, channelId, threadTs]` |
+| Release                      | Stop partition    | Sort key                        |
+| ---------------------------- | ----------------- | ------------------------------- |
+| Before #149                  | `RUNNER_STOPS`    | `[channelId, threadTs]`         |
+| #178 reviewed head `7b06ac3` | `RUNNER_STOPS`    | `[teamId, channelId, threadTs]` |
+| FOO149-05 fix                | `RUNNER_STOPS_V2` | `[teamId, channelId, threadTs]` |
 
 The fixed pair reads and writes `RUNNER_STOPS_V2` only. Each stop request uses one partition.
 A two-part key carries no workspace identity, so it cannot be migrated
@@ -313,6 +314,7 @@ Keep those versions apart even when both precede the fix.
    every associated run has ended and writers are quiescent, record and remove any stale rows
    by exact primary key, then repeat both checks. Never copy or reissue a stored stop across
    versions. It could hit a later run in the same thread.
+
 3. Keep ingress paused. Disable the worker's SQS event source mapping and wait for it to
    reach `Disabled`. Stop `runner.service` and ensure the old build cannot boot again. Deploy
    from the target commit with `-c ref=<target-commit>`. On a retained instance, use SSM to
@@ -336,16 +338,17 @@ The console ships with `FooTag-serverless`. Exercised: CDK synth, deploy on the 
 3. Create an OAuth client ID of type **Web application** with exactly one authorized redirect URI: `<ConsoleUrl>/api/auth/callback`.
 4. Add to the `/foo-tag/serverless/env` JSON, keeping the other keys:
 
-   | Key | Value |
-   | --- | --- |
-   | `CONSOLE_GOOGLE_CLIENT_ID` | client ID of step 3 |
-   | `CONSOLE_GOOGLE_CLIENT_SECRET` | client secret of step 3 |
-   | `CONSOLE_COMPANY_DOMAIN` | primary Workspace domain, e.g. `example.com` |
-   | `CONSOLE_URL` | the `ConsoleUrl` output: `https`, no path or trailing slash |
-   | `CONSOLE_SESSION_HOURS` | optional, whole hours, default `8` |
-   | `FOO_TAG_ORG_ADMINS` | emails of the first org admins, comma-separated ([§7.4](#74-org-admins-and-roles-adl)) |
+   | Key                            | Value                                                                                  |
+   | ------------------------------ | -------------------------------------------------------------------------------------- |
+   | `CONSOLE_GOOGLE_CLIENT_ID`     | client ID of step 3                                                                    |
+   | `CONSOLE_GOOGLE_CLIENT_SECRET` | client secret of step 3                                                                |
+   | `CONSOLE_COMPANY_DOMAIN`       | primary Workspace domain, e.g. `example.com`                                           |
+   | `CONSOLE_URL`                  | the `ConsoleUrl` output: `https`, no path or trailing slash                            |
+   | `CONSOLE_SESSION_HOURS`        | optional, whole hours, default `8`                                                     |
+   | `FOO_TAG_ORG_ADMINS`           | emails of the first org admins, comma-separated ([§7.4](#74-org-admins-and-roles-adl)) |
 
    An unconfigured console picks the values up without a redeploy. A configured one keeps the values it loaded until its Lambda restarts, and `cdk deploy` does not restart it when only the SSM value changed: after a change or a secret rotation, update the function's configuration (for example an environment variable) to replace the running containers.
+
 5. Owner check, in a private window:
    - `ConsoleUrl` shows the sign-in page; a company account enters and sees its name.
    - a personal Google account gets "Accesso rifiutato".
@@ -369,10 +372,10 @@ Needs the console of §7.2. **Unverified**: real AWS, live Slack and Telegram.
 1. Generate a key: `openssl rand -base64 48`.
 2. Add it to the `/foo-tag/serverless/env` JSON, keeping the other keys. Any other service host that answers `link` needs the same values in its env file, plus the stack's table (`STORAGE=dynamodb`).
 
-   | Key | Value |
-   | --- | --- |
-   | `LINK_SIGNING_KEY` | the key, at least 32 characters |
-   | `CONSOLE_URL` | already set in §7.2 |
+   | Key                | Value                                 |
+   | ------------------ | ------------------------------------- |
+   | `LINK_SIGNING_KEY` | the key, at least 32 characters       |
+   | `CONSOLE_URL`      | already set in §7.2                   |
    | `LINK_TTL_MINUTES` | optional, whole minutes, default `10` |
 
 3. Restart what already loaded the parameter: worker and console Lambdas (§7.2, step 4), hosts.
@@ -409,13 +412,13 @@ Needs the console of §7.2; channel admins also need §7.3. **Unverified**: real
 
 Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, both stores, CDK synth, pages in a browser with synthetic data. **Unverified**: real AWS, live providers and MCP servers.
 
-| What | Where |
-| --- | --- |
-| Keys | One SSM SecureString each: `/foo-tag/serverless/keys/provider/<id>`, `/foo-tag/serverless/keys/connector/<id>` |
+| What         | Where                                                                                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keys         | One SSM SecureString each: `/foo-tag/serverless/keys/provider/<id>`, `/foo-tag/serverless/keys/connector/<id>`                                            |
 | Console role | `ssm:PutParameter` on that path, no read (exceptions: [§7.10](#710-github-app-from-the-console-adr-020), [§7.12](#712-guided-setup-from-the-console-adl)) |
-| Worker role | `ssm:GetParameter` on that path, no write |
-| Store | Reference with the parameter version, last 4 characters, settings. Never a key |
-| Worker cache | At most 60 seconds per key; settings are read on every request |
+| Worker role  | `ssm:GetParameter` on that path, no write                                                                                                                 |
+| Store        | Reference with the parameter version, last 4 characters, settings. Never a key                                                                            |
+| Worker cache | At most 60 seconds per key; settings are read on every request                                                                                            |
 
 1. Deploy the stack (§7, step 2): it creates the roles and sets `KEYS_PATH`. No parameter has to be created by hand.
 2. Owner check on `ConsoleUrl/provider-ai`:
@@ -478,6 +481,7 @@ The bot now acts in the channels **stored in the table**, not in those of `FOO_T
    ```
 
    Delete the ones you do not want: item `pk = CONFIG`, `sk = CHANNEL#<channel id>`.
+
 2. Add `channels:read` and `groups:read` to the Slack app and reinstall it.
 3. Deploy: the ingress role gains `dynamodb:Query` on the `CONFIG` partition, nothing else changes.
 4. Owner check: link a channel, add a user, ask there; remove the user, ask again.
@@ -506,13 +510,13 @@ Needs the console of §7.2. No new key. The deploy lets the console role reach t
 
 Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [GitHub App from the console](runbook-onboarding.md#github-app-from-the-console). Exercised: the drill of step 3 on emulated SSM, DynamoDB Local and a simulated GitHub, without running jobs; API handler, both stores, worker and runner wiring in tests; CDK synth; the page in a browser with synthetic data. **Unverified**: real AWS, a live GitHub App.
 
-| What | Where |
-| --- | --- |
-| Key | SSM SecureString `/foo-tag/serverless/keys/github-app/<random id>`, new at each save, deleted once replaced or removed |
-| Store | `pk = CONFIG`, `sk = GITHUB_APP`: App ID and key reference. Never a key |
-| Console role | On that path: write, read (to check the repositories) and delete |
-| Worker and runner roles | `ssm:GetParameter` on that path |
-| Effect | At most 60 seconds, no restart |
+| What                    | Where                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Key                     | SSM SecureString `/foo-tag/serverless/keys/github-app/<random id>`, new at each save, deleted once replaced or removed |
+| Store                   | `pk = CONFIG`, `sk = GITHUB_APP`: App ID and key reference. Never a key                                                |
+| Console role            | On that path: write, read (to check the repositories) and delete                                                       |
+| Worker and runner roles | `ssm:GetParameter` on that path                                                                                        |
+| Effect                  | At most 60 seconds, no restart                                                                                         |
 
 1. Deploy the stack (§7, step 2). Until someone saves an App in the console, the environment keeps working as before.
 2. **Runner created before this version**: user data runs only at first boot. Before saving an App, connect with SSM Session Manager, then:
@@ -524,6 +528,7 @@ Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [GitHub A
    Check out the deployed commit, rebuild and restart `runner.service` as in [step 3 of the runner cutover](#changing-the-runner-stop-protocol).
 
    With the new build but no `KEYS_PATH`, docker-pi runs are refused once an App is saved. With the old build they keep using the environment.
+
 3. Recovery drill, with a **test App**, two repositories bound to two channels and someone who can install the App. Record date, commit and results in the PR or here:
    - install the App on the first repository only, save it in the console: first **Verificato**, second **Bloccato**;
    - ask for repository work in both channels: the first starts, the second answers with the install link;
@@ -558,13 +563,13 @@ Exercised on DynamoDB Local with simulated Slack and Connector responses. Real A
 
 Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [guided setup](https://tag.foomakers.com/docs/getting-started/setup#guided-setup). Exercised: API handler on both stores, ingress and worker before and after a save, CDK synth, the pages in a browser with synthetic data. **Unverified**: real AWS and a live Slack workspace, in particular whether `auth.test` lists the token scopes and when Slack checks the Request URL.
 
-| What | Where |
-| --- | --- |
-| Tokens | SSM SecureStrings `/foo-tag/serverless/keys/slack/bot-token` and `/foo-tag/serverless/keys/slack/signing-secret` |
-| Store | `pk = CONFIG`, `sk = WORKSPACE#slack`: bot ID and name, references to the tokens. Never a token |
-| Console role | Writes both. Reads the bot token only, to look channels up and to check the connection for the dashboard |
-| Ingress, runner and worker roles | Ingress reads the signing secret, the docker-pi runner the bot token, the worker both |
-| Effect | At most 60 seconds, no restart. The runner reads the token when it starts |
+| What                             | Where                                                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Tokens                           | SSM SecureStrings `/foo-tag/serverless/keys/slack/bot-token` and `/foo-tag/serverless/keys/slack/signing-secret` |
+| Store                            | `pk = CONFIG`, `sk = WORKSPACE#slack`: bot ID and name, references to the tokens. Never a token                  |
+| Console role                     | Writes both. Reads the bot token only, to look channels up and to check the connection for the dashboard         |
+| Ingress, runner and worker roles | Ingress reads the signing secret, the docker-pi runner the bot token, the worker both                            |
+| Effect                           | At most 60 seconds, no restart. The runner reads the token when it starts                                        |
 
 1. **New installation**: put in `/foo-tag/serverless/env` only the `CONSOLE_*` keys and `FOO_TAG_ORG_ADMINS` of §7.2. No `SLACK_*` key and no provider key: the service starts, and the ingress answers `503` to every Slack request until Slack is connected.
 2. **Runner created before this version**: add `KEYS_PATH` and rebuild it as in [§7.10, step 2](#710-github-app-from-the-console-adr-020). Without it the runner keeps the environment token.
@@ -597,13 +602,13 @@ Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [guided s
 
 Needs the console of §7.2, an org admin (§7.4) and a GitHub App ([§7.10](#710-github-app-from-the-console-adr-020) or the environment). Steps for admins: [skills from plugins](https://tag.foomakers.com/docs/concepts/how-it-works#skills-from-plugins). Exercised: API handler and both stores, worker sync and session request with simulated GitHub and Anthropic, the read-only mount in a real container, the page in a browser with synthetic data. **Unverified**: real AWS, a live marketplace, the live Skills API.
 
-| What | Where |
-| --- | --- |
-| Marketplace | `pk = CONFIG`, `sk = MARKETPLACE#<owner/name>`: pinned commit, plugins, skills, their Skills API ids and versions |
-| Plugin scope | `pk = CONFIG`, `sk = PLUGIN#<owner/name>#<plugin>`: `off`, `all` or channel ids |
-| Managed Agents | Custom skills of the workspace of `ANTHROPIC_API_KEY`, written by the worker |
-| pi | `/tmp/plugins-<id>` on the runner, removed with the job |
-| Roles | No new permission |
+| What           | Where                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Marketplace    | `pk = CONFIG`, `sk = MARKETPLACE#<owner/name>`: pinned commit, plugins, skills, their Skills API ids and versions |
+| Plugin scope   | `pk = CONFIG`, `sk = PLUGIN#<owner/name>#<plugin>`: `off`, `all` or channel ids                                   |
+| Managed Agents | Custom skills of the workspace of `ANTHROPIC_API_KEY`, written by the worker                                      |
+| pi             | `/tmp/plugins-<id>` on the runner, removed with the job                                                           |
+| Roles          | No new permission                                                                                                 |
 
 1. **GitHub App on the marketplace repository**: add it to the installation (**Settings → Applications → the App → Configure → Repository access**). Contents read is enough. Do not add it to a channel: a marketplace is not a working repository.
 2. **Runner created before this version**: check out the deployed commit, rebuild and restart `runner.service` as in [step 3 of the runner cutover](#changing-the-runner-stop-protocol). An older runner ignores plugins.
@@ -617,7 +622,7 @@ Needs the console of §7.2, an org admin (§7.4) and a GitHub App ([§7.10](#710
    - open `/plugins` as a member: refused. `GET /api/marketplaces` answers `403`.
 
 - **"Managed Agents ha rifiutato…"** on a card: the Skills API refused that skill, for example an uppercase name. pi still runs it. Fix it in the marketplace, then **Aggiorna**. To try again as it is, save the plugin's activation again.
-- **The thread names plugin skills the sandbox does not have**, on Managed Agents: they are not registered yet, or were refused. If it lasts, look for a `plugin-sync` message in the dead letter queue and for the error in the worker log, then save the plugin's activation again.
+- **The thread names plugin skills the sandbox does not have**, on Managed Agents: they are not registered yet, or were refused. The worker retries a rate limit, a `5xx` or a failed GitHub read for one to two minutes. If the outage lasts longer, the message returns to the queue and is received again after 90 minutes, three times at most. Until then every later sync of that marketplace waits behind it, so saving the activation again does not help. Fix the error shown in the worker log and wait for the next receive. Once the message is in the dead letter queue, save the plugin's activation again.
 - **Same message on pi**: the pinned commit cannot be read. Check the App's access and that the commit still exists, then pin another one.
 - **Managed Agents set up after the plugins**: save each plugin's activation again, so that its skills are registered.
 - **`plugin skills sync not requested`** in the console log: the change is saved but the queue refused the message. Save the activation again.

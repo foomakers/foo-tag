@@ -129,8 +129,7 @@ it.each([429, 503, 529])('rides out a %i of the Skills API in the same run', asy
 it('rides out failed GitHub reads in the same run', async () => {
   const { filesAt, waits, sync, stored } = await setup({ on: ['all', [skill('a')]] })
   const down = new Error('Cannot read the marketplace')
-  const read = async (from: string, commit: string) =>
-    flaky(1, down, await filesAt(from, commit))
+  const read = async (from: string, commit: string) => flaky(1, down, await filesAt(from, commit))
   await sync({ filesAt: flaky(1, down, read) })
   expect((await stored())[0]?.managed?.version).toBe('v1')
   expect(waits).toHaveLength(2)

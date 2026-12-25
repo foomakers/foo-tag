@@ -88,6 +88,11 @@ export class ManagedAgentsSessionError extends Error {
     super(message)
     this.name = 'ManagedAgentsSessionError'
   }
+
+  /** The HTTP status, when that is the reason: the retry policy reads it. */
+  get status(): number | undefined {
+    return typeof this.reason === 'number' ? this.reason : undefined
+  }
 }
 
 /** The Skills API refused a skill: its content or its name, not the service. */

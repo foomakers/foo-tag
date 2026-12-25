@@ -1,4 +1,5 @@
 import { basename } from 'node:path/posix'
+import { systemRetryDeps, withRetry, type RetryDeps, type RetryPolicy } from '@learnn/connectors'
 import type { Marketplace, MarketplaceSkill, MarketplaceStore } from '@learnn/shared'
 import type { SkillFile } from '../repository-workspace/marketplace.js'
 import { SkillRefusedError, type SkillsApi } from './sdk.js'
@@ -8,7 +9,11 @@ export interface SkillSyncDeps {
   api: SkillsApi
   /** Reads skill directories of a marketplace at a commit. */
   filesAt: (repo: string, commit: string) => Promise<(dir: string) => Promise<SkillFile[]>>
+  retry?: RetryDeps
 }
+
+/** One to two minutes in all: a failed message would hold the marketplace's queue for 90. */
+const RETRY: RetryPolicy = { baseMs: 2000, factor: 2, maxAttempts: 8, maxDelayMs: 30_000 }
 
 type Registration = Pick<MarketplaceSkill, 'managed' | 'refused'>
 
@@ -57,10 +62,11 @@ function withRegistration(
 /**
  * Gives each skill of the plugins that are on a version for the pinned commit (ADR-023). Each one
  * is saved as it lands, so a repeated sync resumes. It ends early when the pin moves: that pin has
- * a sync of its own. Only an outage throws.
+ * a sync of its own. Transient errors are tried again here; only an outage that outlasts them, or
+ * a refused key, throws.
  */
 export async function syncPluginSkills(
-  { store, api, filesAt }: SkillSyncDeps,
+  { store, api, filesAt, retry = systemRetryDeps }: SkillSyncDeps,
   repo: string,
 ): Promise<void> {
   let marketplace = await store.getMarketplace(repo)
@@ -73,9 +79,15 @@ export async function syncPluginSkills(
     .filter(p => on.includes(p.name))
     .flatMap(p => p.skills.filter(s => !s.managed?.version))
   if (!missing.length) return
-  const read = await filesAt(name, commit)
+  const retried = async <T>(work: () => Promise<T>): Promise<T> => {
+    const result = await withRetry(work, RETRY, retry)
+    if (!result.ok) throw result.error
+    return result.value
+  }
+  const read = await retried(() => filesAt(name, commit))
   for (const skill of missing) {
-    const registration = await register(api, skill, await read(skill.dir))
+    const files = await retried(() => read(skill.dir))
+    const registration = await retried(() => register(api, skill, files))
     marketplace = withRegistration(marketplace, skill, registration)
     if (!(await store.putMarketplace(marketplace))) return
   }
