@@ -47,6 +47,8 @@ import {
   type ThreadKey,
   type ThreadSettings,
   type ThreadSettingsStore,
+  type SandboxLock,
+  lockedFields,
   threadSettingsPatchSchema,
   isAllowedAnswerer,
 } from '@learnn/shared'
@@ -1167,7 +1169,7 @@ export class SqlitePublishLedger implements PublishLedger {
 
 const THREAD_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS thread_settings (
   team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
-  model TEXT, effort TEXT, connectors TEXT, repo TEXT, repo_locked INTEGER,
+  model TEXT, effort TEXT, connectors TEXT, repo TEXT, repo_locked INTEGER, locked_agent TEXT,
   PRIMARY KEY (team_id, channel_id, thread_ts))`
 
 /** Patch field and its column. */
@@ -1187,6 +1189,7 @@ function runThreadSettingsMigration(db: Db): void {
     'repo TEXT',
     'repo_locked INTEGER',
     'environment_id TEXT',
+    'locked_agent TEXT',
   ])
     if (!cols.some(c => added.startsWith(`${c.name} `)))
       db.exec(`ALTER TABLE thread_settings ADD COLUMN ${added}`)
@@ -1198,7 +1201,7 @@ class SqliteThreadSettings implements ThreadSettingsStore {
   async getThreadSettings(t: ThreadKey): Promise<ThreadSettings> {
     const row = this.db
       .prepare(
-        'SELECT model, effort, connectors, repo, repo_locked, environment_id FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
+        'SELECT model, effort, connectors, repo, repo_locked, environment_id, locked_agent FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
       )
       .get(t.teamId, t.channelId, t.threadTs) as
       | {
@@ -1209,6 +1212,7 @@ class SqliteThreadSettings implements ThreadSettingsStore {
           repo: string | null
           repo_locked: number | null
           environment_id: string | null
+          locked_agent: ThreadSettings['lockedAgent'] | null
         }
       | undefined
     if (!row) return {}
@@ -1219,6 +1223,7 @@ class SqliteThreadSettings implements ThreadSettingsStore {
       ...(row.repo !== null && { repo: row.repo }),
       ...(row.repo_locked && { repoLocked: true as const }),
       ...(row.environment_id !== null && { environmentId: row.environment_id }),
+      ...(row.locked_agent && { lockedAgent: row.locked_agent }),
     }
   }
 
@@ -1231,8 +1236,13 @@ class SqliteThreadSettings implements ThreadSettingsStore {
     const row = { ...patch, connectors: patch.connectors && JSON.stringify(patch.connectors) }
     const thread = 'WHERE team_id = ? AND channel_id = ? AND thread_ts = ?'
     return this.db.transaction(() => {
-      const locked = `SELECT 1 FROM thread_settings ${thread} AND repo_locked = 1`
-      if ('repo' in patch && this.db.prepare(locked).get(...key)) return false
+      const lock = this.db
+        .prepare(`SELECT repo_locked, locked_agent FROM thread_settings ${thread}`)
+        .get(...key) as
+        | { repo_locked: number | null; locked_agent: ThreadSettings['lockedAgent'] | null }
+        | undefined
+      if ('repo' in patch && lock?.repo_locked) return false
+      if (lockedFields(lock?.locked_agent ?? undefined).some(f => f in patch)) return false
       this.db
         .prepare(
           'INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts) VALUES (?, ?, ?)',
@@ -1260,6 +1270,31 @@ class SqliteThreadSettings implements ThreadSettingsStore {
          WHERE repo_locked IS NULL`,
       )
       .run(t.teamId, t.channelId, t.threadTs, repo)
+  }
+
+  async lockSandbox(
+    t: ThreadKey,
+    { agent, environmentId, model, effort }: SandboxLock,
+  ): Promise<ThreadSettings> {
+    const values = { ...t, agent, environmentId, model, effort: effort ?? null }
+    const fixed = lockedFields(agent).includes('model')
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts)
+           VALUES (@teamId, @channelId, @threadTs)`,
+        )
+        .run(values)
+      this.db
+        .prepare(
+          `UPDATE thread_settings SET locked_agent = @agent, environment_id = @environmentId
+           ${fixed ? ', model = @model, effort = @effort' : ''}
+           WHERE team_id = @teamId AND channel_id = @channelId AND thread_ts = @threadTs
+             AND locked_agent IS NULL`,
+        )
+        .run(values)
+    })()
+    return this.getThreadSettings(t)
   }
 }
 
