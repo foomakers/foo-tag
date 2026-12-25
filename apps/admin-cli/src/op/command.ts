@@ -45,7 +45,11 @@ async function handle(
   const type = (await getOperation(integrity, req.id))?.type
   const connectorFor =
     type && store.listConnectorDefinitions
-      ? operationConnectors(deps.env, globalThis.fetch, await store.listConnectorDefinitions())
+      ? operationConnectors(
+          deps.env,
+          deps.connectorFetch ?? globalThis.fetch,
+          await store.listConnectorDefinitions(),
+        )
       : deps.connectors
   const connector = type ? connectorFor?.(type) : undefined
   return req.action === 'link'

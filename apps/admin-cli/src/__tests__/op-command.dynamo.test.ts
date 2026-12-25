@@ -1,7 +1,7 @@
 import { FakeMcpServer, textResult } from '@learnn/connectors/test-utils'
 import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { run } from '../index.js'
 import { fakeDynamo } from './fake-dynamo.js'
 
@@ -38,13 +38,12 @@ function fakeEndpoints(user: string, team: string, settle: () => Promise<unknown
       },
     },
   })
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+  const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init)
     if (request.url === 'https://slack.com/api/auth.test') return slack(request, user, team)
     if (request.url === url || request.url === `${url}/stale`) return mcp.fetch(request)
     throw new Error(`Unexpected request to ${request.url}`)
-  })
-  onTestFinished(() => void fetch.mockRestore())
+  }
   return { fetch, mcp }
 }
 
@@ -110,7 +109,8 @@ async function setup({
     scan: table.scan,
     operation: () => integrity.getOperation(id),
     audit: () => integrity.listAudit(id),
-    op: (...args: string[]) => run(['op', String(id), ...args], { env, fetch }),
+    op: (...args: string[]) =>
+      run(['op', String(id), ...args], { env, fetch, connectorFetch: fetch }),
   }
 }
 
