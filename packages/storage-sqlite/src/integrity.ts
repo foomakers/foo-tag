@@ -1,5 +1,6 @@
 import type {
   AuditEntry,
+  AuditRecord,
   CallPlan,
   IntegrityStore,
   KeyOperation,
@@ -92,6 +93,12 @@ const planCall = (db: Db) =>
     return { planned: true, id: Number(result.lastInsertRowid) }
   })
 
+function insertAudit(db: Db, a: AuditRecord): void {
+  db.prepare(
+    `INSERT INTO operation_audit (operation_id, actor, action, detail) VALUES (?, ?, ?, ?)`,
+  ).run(a.operationId, a.actor, a.action, a.detail ?? null)
+}
+
 const ledger = (db: Db): Ledger => ({
   planCall: async c => planCall(db).immediate(c),
   recordOperation: async row => insertOperation(db, row),
@@ -106,15 +113,21 @@ const ledger = (db: Db): Ledger => ({
   },
   getOperation: async id => selectOperation(db, id),
   transitionOperation: async (id, { from, to }, extras = {}) => {
-    const result = db
-      .prepare(
-        `UPDATE operations SET status = ?, detail = COALESCE(?, detail), external_ref = COALESCE(?, external_ref)
-       WHERE id = ? AND status = ?`,
-      )
-      .run(to, extras.detail ?? null, extras.externalRef ?? null, id, from)
-    if (result.changes === 1) return true
-    if (!selectOperation(db, id)) throw new Error(`operation ${id} not found`)
-    return false
+    const apply = () => {
+      const result = db
+        .prepare(
+          `UPDATE operations SET status = ?, detail = COALESCE(?, detail), external_ref = COALESCE(?, external_ref)
+         WHERE id = ? AND status = ?`,
+        )
+        .run(to, extras.detail ?? null, extras.externalRef ?? null, id, from)
+      if (result.changes === 1) {
+        if (extras.audit) insertAudit(db, { ...extras.audit, operationId: id })
+        return true
+      }
+      if (!selectOperation(db, id)) throw new Error(`operation ${id} not found`)
+      return false
+    }
+    return extras.audit ? db.transaction(apply)() : apply()
   },
   setOperationStatus: async (id, status, detail) => {
     db.prepare(`UPDATE operations SET status = ?, detail = ? WHERE id = ?`).run(
@@ -126,11 +139,7 @@ const ledger = (db: Db): Ledger => ({
 })
 
 const audit = (db: Db): Audit => ({
-  appendAudit: async a => {
-    db.prepare(
-      `INSERT INTO operation_audit (operation_id, actor, action, detail) VALUES (?, ?, ?, ?)`,
-    ).run(a.operationId, a.actor, a.action, a.detail ?? null)
-  },
+  appendAudit: async a => insertAudit(db, a),
   listAudit: async operationId => {
     const rows = db
       .prepare(

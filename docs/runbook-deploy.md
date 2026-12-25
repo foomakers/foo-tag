@@ -120,14 +120,14 @@ A [Connector write](../README.md#enable-a-write) that was sent but not confirmed
 3. If it is there: `agent op <id> link <ref>`, with its id (`ENG-12`, a page or dashboard id). The tool's lookup must return an item with exactly that id, otherwise nothing changes.
 4. If it is not there and the tool is idempotent: `agent op <id> retry` sends the recorded input again on the same row. It is refused for every other tool: ask again in chat with different wording or another thread.
 
-`agent op` reads `FOO_TAG_CONNECTORS` and the keys from its shell, plus `DB_PATH`, `SLACK_BOT_TOKEN` and your `SLACK_USER_TOKEN`. Only a channel admin can use it.
+On a SQLite host, `agent op` reads `FOO_TAG_CONNECTORS` and the keys from its shell, plus `DB_PATH`, `SLACK_BOT_TOKEN` and your `SLACK_USER_TOKEN`. For DynamoDB, follow [§7.11](#711-resolve-uncertain-operations-on-dynamodb). Only a channel admin can use `agent op`.
 
 | Lookup | Tools |
 | --- | --- |
 | yes | Linear issues, documents and projects; Notion pages and databases; PostHog dashboards and insights |
 | no: `link` is refused and the row stays listed | GitHub, comments, PostHog annotations |
 
-The guard compares the exact input. If the model rewords the title or body, it is a different write. `agent op` works on SQLite only; on the serverless stack an uncertain write stays listed until [#189](https://github.com/foomakers/foo-tag/issues/189).
+The guard compares the exact input. If the model rewords the title or body, it is a different write.
 
 ### Restore prior Slack reply routing
 
@@ -539,3 +539,15 @@ Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [GitHub A
 - **Changes** are logged as `console setting saved` with actor, target `github-app` and field names.
 - **Host outside the stack**, `agent doctor` and `agent op` use the environment credentials.
 - **Rollback**: **Rimuovi** on the page first, then deploy the previous version, which ignores the item and uses the environment. If the page is not available, delete the item `pk = CONFIG`, `sk = GITHUB_APP`, then the parameter.
+
+### 7.11 Resolve uncertain operations on DynamoDB
+
+1. In the operator shell, set `STORAGE=dynamodb`, `DYNAMODB_TABLE` to the existing Worker table, and `AWS_REGION` to its region. Use your AWS credentials through the default provider chain. Set `DYNAMODB_ENDPOINT` only for DynamoDB Local. The CLI opens the existing table without creating, migrating or seeding it.
+2. Scope IAM permissions to the table ARN. `agent status` and the reads in `agent op` require `dynamodb:DescribeTable`, `dynamodb:GetItem` and `dynamodb:Query`. For `agent op`, add `dynamodb:UpdateItem` for conditional state transitions and the audit counter, and `dynamodb:PutItem` for audit entries. A verified `link` and the start of a `retry` each use both write permissions in one transaction, so a denied audit entry changes and sends nothing. [DynamoDB transaction permissions](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis-iam.html)
+3. Load the environment-backed Connector keys from `/foo-tag/serverless/env` into the operator shell. Without its key, a Connector write is listed as `Connector unavailable`, with no commands. Keep tokens and keys out of command arguments and output.
+4. For MCP Connectors, the CLI uses the definition in DynamoDB. `FOO_TAG_CONNECTORS` in `/foo-tag/serverless/env` supplies the Worker's seed definitions and the SQLite CLI definitions. On DynamoDB, use the key named by the stored definition's `keyRef` in the CLI process environment. For a console-managed Connector, load the pinned SecureString version under `/foo-tag/serverless/keys/` into the environment under that exact reference, such as `connector/linear:3`. Use a loader that preserves `/` and `:` in environment names. The CLI leaves SSM access to the operator. [SSM parameter versions](https://docs.aws.amazon.com/cli/latest/reference/ssm/get-parameter.html)
+5. Run `agent status`. Read the operation ID and its suggested commands. Backup age reads `not available` on DynamoDB.
+6. To resolve an operation, also load `SLACK_BOT_TOKEN` from `/foo-tag/serverless/env`. Supply your own `SLACK_USER_TOKEN` for that workspace. The CLI verifies both Slack identities and requires a channel admin.
+7. Use `agent op <id> link <ref>` if the artifact exists and the Connector can verify it. Use `agent op <id> retry` if the write is absent and idempotent. Run `agent status` again to confirm it cleared. If the service resolved it first, `agent op` records a no-op in the audit.
+
+Exercised on DynamoDB Local with simulated Slack and Connector responses. Real AWS is unverified.

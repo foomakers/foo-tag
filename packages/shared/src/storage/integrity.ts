@@ -53,6 +53,8 @@ export interface Operation {
 export interface TransitionExtras {
   readonly detail?: string
   readonly externalRef?: string
+  /** Append this audit record atomically with a successful transition. */
+  readonly audit?: Omit<AuditRecord, 'operationId'>
 }
 
 export interface AuditRecord {

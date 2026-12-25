@@ -36,6 +36,7 @@ describe('retryOperation', () => {
     })
     expect(api.landed[0]?.body).toContain('k1')
     expect(await listAudit(integrityStore(db), id)).toMatchObject([
+      { actor: 'U1', action: 'retry-started', detail: 'failed' },
       { actor: 'U1', action: 'retry', detail: 'succeeded' },
     ])
   })
@@ -54,7 +55,7 @@ describe('retryOperation', () => {
     const res = await retryOperation(integrityStore(db), connector, { id, operatorId: 'U1' })
     expect(res.code).toBe(1)
     expect((await getOperation(integrityStore(db), id))?.state).toBe('uncertain')
-    expect((await listAudit(integrityStore(db), id))[0]).toMatchObject({
+    expect((await listAudit(integrityStore(db), id)).at(-1)).toMatchObject({
       action: 'retry',
       detail: 'uncertain',
     })
@@ -66,6 +67,7 @@ describe('retryOperation', () => {
     const res = await retryOperation(integrityStore(db), connector, { id, operatorId: 'U2' })
     expect(res.code).toBe(1)
     expect((await listAudit(integrityStore(db), id)).map(a => a.action)).toEqual([
+      'retry-started',
       'retry',
       'retry-noop',
     ])
@@ -125,6 +127,6 @@ describe('retryOperation', () => {
     expect(res.code).toBe(1)
     expect(res.output).toMatch(/db down/)
     expect(res.output).not.toMatch(/concurrently/)
-    expect((await listAudit(integrityStore(db), id))[0]?.action).toBe('retry-error')
+    expect((await listAudit(integrityStore(db), id)).at(-1)?.action).toBe('retry-error')
   })
 })

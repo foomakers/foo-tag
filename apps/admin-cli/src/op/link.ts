@@ -39,10 +39,9 @@ export async function linkOperation(
       store,
       id,
       { from: 'uncertain', to: 'succeeded' },
-      { externalRef: ref },
+      { externalRef: ref, audit: { actor: operatorId, action: 'link', detail: ref } },
     ))
   )
     return reject('link-noop', `operation ${id} was resolved concurrently; nothing changed`)
-  await appendAudit(store, { operationId: id, actor: operatorId, action: 'link', detail: ref })
   return { code: 0, output: `operation ${id} linked to ${ref}: succeeded` }
 }

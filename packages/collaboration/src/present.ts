@@ -185,11 +185,18 @@ export interface UncertainOperationView {
   readonly id: number
   readonly type: string
   readonly keyed: boolean
+  readonly connectorUnavailable?: boolean
   /** The tool has no lookup: `agent op link` is always refused. */
   readonly unverifiable?: boolean
 }
 
-function resolutionOf({ id, keyed, unverifiable }: UncertainOperationView): string {
+function resolutionOf({
+  id,
+  keyed,
+  unverifiable,
+  connectorUnavailable,
+}: UncertainOperationView): string {
+  if (connectorUnavailable) return 'Connector unavailable'
   const retry = `\`agent op ${id} retry\``
   if (unverifiable) return keyed ? `${retry} (no lookup)` : 'no lookup: check by hand'
   const link = `\`agent op ${id} link <external-ref>\``
