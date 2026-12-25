@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted (amended 2026-12-24 — chat answers can use other providers, [ADR-017](./adr-017-multi-provider-model-access.md); pi reaches Anthropic, OpenAI or OpenRouter, [ADR-021](./adr-021-sandbox-start-from-environment.md))
+Accepted (amended 2026-12-25 — [ADR-023](./adr-023-agents-plugin-model.md) extends the transport to Claude Code, following [ADR-017](./adr-017-multi-provider-model-access.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md))
 
 ## Date
 
-2026-12-11 (amended 2026-12-24)
+2026-12-11 (amended 2026-12-24 and 2026-12-25)
 
 ## Context
 
@@ -17,6 +17,8 @@ Pi accepts an HTTP base URL for its Anthropic provider. Docker jobs run with an 
 A pi provider extension could implement a Unix-socket transport and maintain its own streaming adapter. A loopback HTTP listener can instead carry the pinned provider's request and response over a mounted Unix socket.
 
 ## Decision
+
+Under [ADR-023](./adr-023-agents-plugin-model.md), the same socket, capability, audit and budget checks apply to Claude Code. It can reach only Anthropic, through the service-held org API key. Each client has its own list of accepted betas.
 
 Use a container-local loopback listener with a single Unix-socket destination. Give each container a separate socket and an expiring local capability. Bind it to the Docker job ID, run ID and generation before attaching pi. The service owns the model allowlist and upstream SDK authentication. This transport reaches the one provider of the run ([ADR-021](./adr-021-sandbox-start-from-environment.md)); without an environment, Anthropic. Coordinator answers follow [ADR-017](./adr-017-multi-provider-model-access.md).
 

@@ -16,12 +16,16 @@ export function environmentDeps(
     findSecret: checkEnvironmentSecrets,
     rules: async () => {
       const access = await providers()
+      const agents = {
+        pi: agentChoices('pi', access),
+        'managed-agents': agentChoices('managed-agents', access),
+      }
       return {
-        check: environment => checkAgentConstraints(environment, access),
-        agents: {
-          pi: agentChoices('pi', access),
-          'managed-agents': agentChoices('managed-agents', access),
-        },
+        agents,
+        check: environment =>
+          Object.hasOwn(agents, environment.agent)
+            ? checkAgentConstraints(environment, access)
+            : { field: 'agent', allowed: Object.keys(agents) },
       }
     },
   }

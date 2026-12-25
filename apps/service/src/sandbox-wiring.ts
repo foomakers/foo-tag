@@ -159,7 +159,7 @@ function availableAgents({ env = process.env, handoff }: Pick<SandboxOptions, 'e
     }
   }
   return agentIds.filter(id =>
-    id === 'managed-agents' ? hasManagedAgents(env) : handoff || hasDocker(),
+    id === 'managed-agents' ? hasManagedAgents(env) : id === 'pi' && (handoff || hasDocker()),
   )
 }
 
