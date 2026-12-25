@@ -217,7 +217,19 @@ function replayHandler(o: RecoveryDeps) {
   }
 }
 
-/** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
+/** One cheap read on the next queued item's repository and tracker; false when none can replay. */
+async function probeQueued(o: RecoveryDeps, connector: string): Promise<boolean> {
+  const item = await o.connectors.queue.peek(connector)
+  if (!item) return false
+  const q = JSON.parse(item.payload) as Queued
+  const repo = q.thread && replayRepository(q, await o.repositories(q.thread.channelId))
+  if (!repo) return false
+  const api = q.tracker ? o.apiFor(q.tracker) : o.strictApi
+  await api.listIssues(parseRepo(repo), { state: 'open' })
+  return true
+}
+
+/** Recovery: notices go to the most recent active thread. */
 function scheduleRecovery(o: RecoveryDeps): void {
   const { connectors, strictApi, trackerOf, notify } = o
   const recovery = {
@@ -226,6 +238,7 @@ function scheduleRecovery(o: RecoveryDeps): void {
     notify,
   }
   const probe = async (connector: string): Promise<void> => {
+    if (await probeQueued(o, connector)) return
     for (const repo of o.repos.filter(r => trackerOf(r) === connector))
       await strictApi.listIssues(repo, { state: 'open' })
   }
