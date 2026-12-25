@@ -3,6 +3,7 @@ import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { run } from '../index.js'
+import { fakeDynamo } from './fake-dynamo.js'
 
 const operatorId = 'U1'
 const userToken = 'xoxp-operator'
@@ -103,6 +104,7 @@ async function setup({
     OLD_CRM_KEY: 'stale-key',
   }
   return {
+    env,
     id,
     mcp,
     scan: table.scan,
@@ -123,6 +125,24 @@ describe.skipIf(!testEndpoint())('agent op on DynamoDB', () => {
     expect(mcp.calls).toEqual(['get_account'])
     expect(mcp.requests.at(-1)).toMatchObject({ url, params: { arguments: { id: ref } } })
     expect(mcp.requests.at(-1)?.headers.get('authorization')).toBe(`Bearer ${crmKey}`)
+  })
+
+  it('leaves a verified link uncertain when DynamoDB denies the audit write', async () => {
+    const { env, op, operation, audit, mcp } = await setup()
+    const denied = { type: 'AccessDeniedException', message: 'audit write denied' }
+    const { endpoint } = await fakeDynamo(
+      { PutItem: denied, TransactWriteItems: denied },
+      env['DYNAMODB_ENDPOINT'],
+    )
+    env['DYNAMODB_ENDPOINT'] = endpoint
+    const before = await operation()
+    expect(await op('link', ref)).toMatchObject({
+      code: 1,
+      output: expect.stringContaining('AccessDeniedException'),
+    })
+    expect(mcp.calls).toEqual(['get_account'])
+    expect(await operation()).toEqual(before)
+    expect(await audit()).toEqual([])
   })
 
   it.each([
