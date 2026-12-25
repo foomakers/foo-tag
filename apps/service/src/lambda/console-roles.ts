@@ -9,7 +9,7 @@ import type { CollaborationStore, ConsoleUser } from '@learnn/shared'
 
 export interface RolesDeps {
   stores: Pick<CollaborationStore, 'orgRoles' | 'identityLinks' | 'allowlist'>
-  /** Ids of the configured channels. */
+  /** Ids of the linked channels. */
   channels: string[]
 }
 

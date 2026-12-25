@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Active. Revisited by [links from the console](./2026-12-24-link-channels-from-console.md): the stored bindings decide where the bot responds, and removing an entry no longer disables chat.
 
 ## Category
 

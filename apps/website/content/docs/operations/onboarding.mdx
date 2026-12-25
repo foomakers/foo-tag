@@ -29,7 +29,7 @@ Set `LINEAR_API_TOKEN` and `LINEAR_TEAM_KEY` when any binding uses Linear. The f
 2. Pick a **Repo di default**, or leave **Nessuno**: the default is optional.
 3. Press **Salva**. The list applies from the next message, without a restart.
 
-![Console page “Canali”: channel C_ENG allows example-org/web, marked as the default, and example-org/api; its panel shows the list, one per line, and the default](/images/console/channel-edit.png)
+![Console page “Canali”: channel #eng allows example-org/web, marked as the default, and example-org/api; its panel shows the list, one per line, and the default](/images/console/channel-edit.png)
 
 The saved list replaces `repo`. An empty list makes the channel chat only. A repository the GitHub App cannot reach is refused, nothing is saved and the page links the installation:
 
@@ -45,9 +45,43 @@ Append an entry without `repo` to the same array. Keep an admin and the allowlis
 {"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
 ```
 
-An allowed member can [try a chat-only thread](/docs/getting-started/slack#try-a-chat-only-thread). For backlog work, add an authorized repository to the entry and follow its tracker rules. Remove the entry to disable the channel.
+An allowed member can [try a chat-only thread](/docs/getting-started/slack#try-a-chat-only-thread). For backlog work, add an authorized repository to the entry and follow its tracker rules. Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin.
 
 ![Local output from agent init and agent doctor listing C_CHAT_ONLY as “(no repository)” with simulated connectivity checks](/images/chat-only/onboarding.png)
+
+### Link a channel from the console
+
+On the serverless stack an org admin links a Slack channel or a Telegram group without touching the configuration. The link has no repository and starts with nobody allowed.
+
+1. For Slack, the app needs the bot scopes `channels:read` and `groups:read`: add them and reinstall the app. Telegram needs nothing more.
+2. Add the bot to the channel (`/invite @FooTag`) or to the group.
+3. Open **Canali** and press **+ Collega canale**. Choose the client, type the channel ID (`<channel id>` for Slack, a negative number for a Telegram group) and press **Verifica nome**.
+4. Check the name, then press **Conferma collegamento**. The bot acts there within 60 seconds, with no restart.
+
+![Dialog “Collega canale”: client Slack, the channel ID, the name found, #contenuti, and the button “Conferma collegamento”](/images/console/channel-link.png)
+
+![The same dialog for a Telegram group: a negative ID and the name found, Release](/images/console/channel-link-telegram.png)
+
+The new channel opens with an empty list under **Accessi**. Org admins and the admins of that channel add and remove people by chat user ID; each change applies from the next message. Admins keep access even off the list, and their role is given on **Utenti e ruoli**.
+
+![The channel just linked: no admins, an empty list of allowed users and the field to add one](/images/console/channel-linked.png)
+
+Everyone else signed in sees the same page read-only:
+
+![A linked channel opened by a member: “Sola lettura”, admins and allowed users listed, no button to change them](/images/console/channel-read.png)
+
+If the link is refused, the dialog says why:
+
+| Message | What to do |
+| --- | --- |
+| ID non valido per questo client | Copy the ID from the channel details, not its name |
+| Canale non trovato | Check the ID. Slack hides a private channel until the bot is invited |
+| Il bot non è nel canale | Invite the bot, then retry |
+| All’app del bot manca un permesso | Add the named scope and reinstall the Slack app |
+| Il client non risponde | Retry shortly, then check the bot token |
+| Questo canale è già collegato | Open it from the list |
+
+A restart or a new `FOO_TAG_CHANNELS` never undoes a link or an access change, and links keep working if the page is rolled back. A channel cannot be unlinked: remove its people instead.
 
 ## 2. Declare the tracker in the repository
 

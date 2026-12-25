@@ -4,6 +4,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
@@ -43,7 +44,7 @@ async function setup(
 ): Promise<{ deps: MentionPipelineDeps; publisher: FakeConversationPublisher }> {
   const publisher = new FakeConversationPublisher()
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig({ commandAllowlist: ['U_HUMAN'] }),
+    ...withChannels(makeTestConfig({ commandAllowlist: ['U_HUMAN'] })),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: extra.failTriage

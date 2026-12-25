@@ -21,7 +21,7 @@ import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
 import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
 import { legacyThreadQueue, previousQueueId, queueKey } from '../next-run-input.js'
-import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
+import { beginStart, commandPending, endStart, waitForCommands } from '../stop-resume.js'
 import { jobKey } from '../job-key.js'
 import { threadRunRecorder, type ThreadRunWrites } from '../thread-runs.js'
 import {
@@ -361,7 +361,7 @@ async function dispatchRun(
       if (await ctx.refuseRun?.(invocation)) return true
       if (await postIfBlocked(deps, ctx, skill)) return true
     }
-    await waitForCommands(ctx.jobs, key)
+    while (commandPending(ctx.jobs, key)) await waitForCommands(ctx.jobs, key)
   } finally {
     endStart(ctx.jobs, key, starting)
   }

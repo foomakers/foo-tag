@@ -13,6 +13,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
 import { BudgetRefusal } from '../coordinator.js'
@@ -52,7 +53,7 @@ function setup({
     throw new Error('Unexpected sandbox')
   })
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     inputs: new SqliteInputStore(db),
     runs: new ThreadRuns(new SqlitePendingInputs(db)),

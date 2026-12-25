@@ -1,13 +1,47 @@
-import type { AppConfig, ChannelBinding } from '@learnn/shared'
+import type { AppConfig, ChannelBinding, ConfigStore } from '@learnn/shared'
 
 /** The binding for a channel: exact, case-sensitive id match; none for an unknown or empty id. */
 export function findBinding(config: AppConfig, channelId: string): ChannelBinding | undefined {
   return config.channels.find(binding => binding.channelId === channelId)
 }
 
-/** Whether the channel is configured, regardless of repository binding. */
-export function isKnownChannel(config: AppConfig, channelId: string): boolean {
-  return findBinding(config, channelId) !== undefined
+/** Which channels the bot acts in: those with a stored binding, repository or not. */
+export interface BindingReader {
+  isKnown(channelId: string): Promise<boolean>
+}
+
+const BINDINGS_TTL_MS = 60_000
+
+/**
+ * The one channel gate, read from the store at most once per 60 s: a channel linked in the console
+ * is known within that time. Fails closed: an unreadable store knows no channel.
+ */
+export function bindingReader(
+  store: Pick<ConfigStore, 'listBindings'>,
+  { now = Date.now, onError }: { now?: () => number; onError: (error: unknown) => void },
+): BindingReader {
+  let known: { at: number; ids: Set<string> } | undefined
+  let reading: Promise<Set<string>> | undefined
+  const read = async () => {
+    const at = now()
+    const ids = new Set((await store.listBindings()).map(b => b.channelId))
+    known = { at, ids }
+    return ids
+  }
+  const current = () => {
+    if (known && now() - known.at < BINDINGS_TTL_MS) return known.ids
+    return (reading ??= read().finally(() => (reading = undefined)))
+  }
+  return {
+    isKnown: async channelId => {
+      try {
+        return (await current()).has(channelId)
+      } catch (error) {
+        onError(error)
+        return false
+      }
+    },
+  }
 }
 
 /** Whether the channel has a repository binding. */

@@ -1,7 +1,7 @@
 ---
 title: 'Configuración desde cero'
 description: 'Checklist de extremo a extremo para ejecutar FooTag en un host, con Docker o Claude Managed Agents.'
-sourceRevision: fcd95d52b839
+sourceRevision: 0c59d06c4e01
 ---
 
 Esta página configura el **modo host** con Slack. Para Telegram, DynamoDB o el stack serverless en AWS Lambda, consulta [Infraestructura](/docs/operations/infrastructure) y la [referencia de configuración](/docs/operations/configuration). El servicio es un proceso Node que se ejecuta **en tu host**. No hay Dockerfile ni imagen del servicio. Docker solo lo usa el proveedor `docker-pi`, para los contenedores sandbox de cada job. Todas las claves están en la [referencia de configuración](/docs/operations/configuration).
@@ -34,6 +34,8 @@ oauth_config:
       - app_mentions:read
       - channels:history
       - groups:history
+      - channels:read
+      - groups:read
       - chat:write
       - reactions:write
       - files:write

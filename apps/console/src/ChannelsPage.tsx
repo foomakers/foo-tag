@@ -1,7 +1,10 @@
 import { Badge, Button, Card, Checkbox, Select, Table, TextArea } from '@learnn/brand'
 import { useEffect, useState } from 'react'
+import { Access, sendAccess } from './channels/Access'
+import { channelName, FAILED, send, type ChannelAccess, type Client } from './channels/channel'
+import { LinkDialog } from './channels/LinkDialog'
 import { Alert, Outcome, requestOf, type Notice, type PageProps, type Request } from './page'
-import { repositoryNotice, type RepositoryRefusal } from './repository'
+import { repositoryNotice } from './repository'
 
 /** An absent field means the org default; absent `repos`, none yet. */
 interface Defaults {
@@ -18,18 +21,13 @@ interface Allowed {
   connectors: string[]
 }
 
-interface Channel {
-  channelId: string
-  platform: string
+interface Channel extends ChannelAccess {
   defaults: Defaults
   allowed: Allowed
-  editable: boolean
   staleModel: boolean
 }
 
 type Save = (channelId: string, defaults: Defaults) => void
-
-const FAILED = 'Modifica non riuscita. Riprova tra poco.'
 
 const list = (values: string[]) => values.join(', ') || 'nessuno'
 
@@ -43,26 +41,25 @@ function refusal(channelId: string, body: { error?: string; allowed?: Allowed })
   return FAILED
 }
 
-async function send(request: Request, channelId: string, defaults: Defaults): Promise<Notice> {
-  try {
-    const { status, body } = await request('/api/channels', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ channelId, ...defaults }),
-    })
-    return status === 200
-      ? { ok: true, text: `Default di ${channelId} salvati. Valgono dalla prossima risposta.` }
-      : (repositoryNotice(body as RepositoryRefusal) ?? {
-          ok: false,
-          text: refusal(channelId, body as object),
-        })
-  } catch {
-    return { ok: false, text: FAILED }
-  }
+async function sendDefaults(
+  request: Request,
+  channelId: string,
+  defaults: Defaults,
+): Promise<Notice> {
+  const { status, body } = await send(request, 'PUT', '/api/channels', { channelId, ...defaults })
+  return status === 200
+    ? { ok: true, text: `Default di ${channelId} salvati. Valgono dalla prossima risposta.` }
+    : (repositoryNotice(body) ?? { ok: false, text: refusal(channelId, body) })
+}
+
+interface Listed {
+  channels: Channel[]
+  /** The clients the user may link a channel of: none unless org admin. */
+  linkable: Client[]
 }
 
 function useChannels(props: PageProps) {
-  const [channels, setChannels] = useState<Channel[]>()
+  const [listed, setListed] = useState<Listed>()
   const [unavailable, setUnavailable] = useState(false)
   const [notice, setNotice] = useState<Notice>()
   const [sending, setSending] = useState(false)
@@ -72,7 +69,7 @@ function useChannels(props: PageProps) {
   const load = async () => {
     try {
       const { status, body } = await request('/api/channels')
-      if (status === 200) setChannels((body as { channels: Channel[] }).channels)
+      if (status === 200) setListed(body as Listed)
       setUnavailable(status !== 200 && status !== 401)
     } catch {
       setUnavailable(true)
@@ -82,17 +79,20 @@ function useChannels(props: PageProps) {
   useEffect(() => void load(), [])
 
   /** The list is read again whatever the outcome: it shows what the server has. */
-  const save: Save = async (channelId, defaults) => {
-    if (sending) return
+  const submit = async (change: () => Promise<Notice>): Promise<boolean> => {
+    if (sending) return false
     setSending(true)
     setNotice(undefined)
-    const outcome = await send(request, channelId, defaults)
+    const outcome = await change()
     await load()
     setNotice(outcome)
     setSending(false)
+    return outcome.ok
   }
+  const save: Save = (channelId, defaults) =>
+    void submit(() => sendDefaults(request, channelId, defaults))
 
-  return { channels, unavailable, notice, setNotice, sending, save }
+  return { listed, unavailable, notice, setNotice, sending, request, load, submit, save }
 }
 
 /** The channel's choice, without Connectors that are no longer enabled. */
@@ -246,7 +246,7 @@ function Panel({ channel, sending, save }: { channel: Channel; sending: boolean;
     <Card className='mt-6 flex flex-col items-start gap-4'>
       <h2 className='text-lg font-semibold'>Risposte in chat</h2>
       <p className='text-sm text-tag-muted'>
-        {channelId} · {platform}
+        {[...new Set([channelName(channel), channelId, platform])].join(' · ')}
       </p>
       {!editable && <Badge>Sola lettura</Badge>}
       {staleModel && (
@@ -287,58 +287,107 @@ function Panel({ channel, sending, save }: { channel: Channel; sending: boolean;
   )
 }
 
-function ChannelName({ channelId, staleModel }: Channel) {
+function ChannelName(channel: Channel) {
   return (
     <span className='flex items-center gap-2'>
-      {channelId}
-      {staleModel && <Badge>Modello non disponibile</Badge>}
+      {channelName(channel)}
+      {channel.name && <span className='text-tag-muted'>{channel.channelId}</span>}
+      {channel.staleModel && <Badge>Modello non disponibile</Badge>}
     </span>
   )
 }
 
+function ChannelTable({ channels, open }: { channels: Channel[]; open: (id: string) => void }) {
+  const action = (channel: Channel) => {
+    const verb = channel.editable ? 'Modifica' : 'Vedi'
+    return (
+      <Button
+        variant='ghost'
+        aria-label={`${verb} ${channelName(channel)}`}
+        onClick={() => open(channel.channelId)}>
+        {verb}
+      </Button>
+    )
+  }
+  return (
+    <Card className='mt-6 flex flex-col gap-4'>
+      <h2 className='text-lg font-semibold'>Canali</h2>
+      <Table
+        label='Canali'
+        head={['Canale', 'Client', 'Repo ammessi (* default)', 'Connectors', 'Azioni']}
+        rows={channels.map(c => [
+          <ChannelName {...c} />,
+          c.platform,
+          reposLabel(c),
+          connectorsLabel(c),
+          action(c),
+        ])}
+      />
+      <p className='text-sm text-tag-muted'>Il repo di default è facoltativo.</p>
+    </Card>
+  )
+}
+
+/** `link` opens the dialog; absent for who may not link a channel. */
+function Header({ link }: { link: (() => void) | undefined }) {
+  return (
+    <div className='flex items-start justify-between gap-4'>
+      <div>
+        <h1 className='text-2xl font-bold'>Canali</h1>
+        <p className='mt-1 text-tag-muted'>
+          Repo ammessi, default e accessi per ogni canale collegato
+        </p>
+      </div>
+      {link && <Button onClick={link}>+ Collega canale</Button>}
+    </div>
+  )
+}
+
 export function ChannelsPage(props: PageProps) {
-  const { channels, unavailable, notice, setNotice, sending, save } = useChannels(props)
+  const page = useChannels(props)
+  const { listed, unavailable, notice, setNotice, sending, request, submit, save } = page
   const [openId, setOpenId] = useState<string>()
+  const [linking, setLinking] = useState(false)
+  const { channels, linkable = [] } = listed ?? {}
   const channel = channels?.find(c => c.channelId === openId)
 
   const open = (channelId: string) => {
     setNotice(undefined)
     setOpenId(channelId)
   }
-
-  const action = ({ channelId, editable }: Channel) => {
-    const verb = editable ? 'Modifica' : 'Vedi'
-    return (
-      <Button variant='ghost' aria-label={`${verb} ${channelId}`} onClick={() => open(channelId)}>
-        {verb}
-      </Button>
-    )
+  const linked = async ({ channelId, label }: { channelId: string; label: string }) => {
+    setLinking(false)
+    await page.load()
+    open(channelId)
+    const text = `${label} collegato. Il bot risponde lì entro 60 secondi, a chi aggiungi in Accessi.`
+    setNotice({ ok: true, text })
   }
 
   return (
     <>
-      <h1 className='text-2xl font-bold'>Canali</h1>
-      <p className='mt-1 text-tag-muted'>Repo ammessi e default delle risposte per canale</p>
+      <Header link={linkable.length > 0 ? () => setLinking(true) : undefined} />
       {unavailable && <Alert>Elenco dei canali non disponibile. Riprova tra poco.</Alert>}
       <Outcome notice={notice} />
-      {channels && (
-        <Card className='mt-6 flex flex-col gap-4'>
-          <h2 className='text-lg font-semibold'>Canali</h2>
-          <Table
-            label='Canali'
-            head={['Canale', 'Client', 'Repo ammessi (* default)', 'Connectors', 'Azioni']}
-            rows={channels.map(c => [
-              <ChannelName {...c} />,
-              c.platform,
-              reposLabel(c),
-              connectorsLabel(c),
-              action(c),
-            ])}
+      {channels && <ChannelTable channels={channels} open={open} />}
+      {channel && (
+        <div key={channel.channelId}>
+          <Panel channel={channel} sending={sending} save={save} />
+          <Access
+            channel={channel}
+            managesRoles={linkable.length > 0}
+            sending={sending}
+            change={change => submit(() => sendAccess(request, channel, change))}
           />
-          <p className='text-sm text-tag-muted'>Il repo di default è facoltativo.</p>
-        </Card>
+        </div>
       )}
-      {channel && <Panel key={channel.channelId} channel={channel} sending={sending} save={save} />}
+      {linking && (
+        <LinkDialog
+          clients={linkable}
+          request={request}
+          close={() => setLinking(false)}
+          linked={linked}
+        />
+      )}
     </>
   )
 }

@@ -27,7 +27,7 @@ import { channelRepositories, resolveRepository } from './repository.js'
 
 export interface DashboardDeps {
   ports: StoragePorts
-  /** The configured channels. */
+  /** The linked channels. */
   channels: { channelId: string; repo?: string | undefined }[]
   sandboxOf: (channelId: string) => SandboxProviderName | undefined
   /** Providers listed even without spend. */

@@ -44,7 +44,7 @@ default**. Others only read it. It applies from the next message, without a rest
 then on replaces `repo`. An empty list makes the channel chat only. A single host has no console: its channels keep the one
 `repo` of their entry.
 
-![Console page “Canali”: channel C_ENG allows example-org/web, marked as the default, and example-org/api; its panel shows the list, one per line, and the default](../apps/website/public/images/console/channel-edit.png)
+![Console page “Canali”: channel #eng allows example-org/web, marked as the default, and example-org/api; its panel shows the list, one per line, and the default](../apps/website/public/images/console/channel-edit.png)
 
 Each added repository is checked: without the GitHub App (§ 2) nothing is saved and the page links the installation. The
 check runs again when a thread uses the repository.
@@ -74,9 +74,39 @@ Add a channel entry without `repo` and keep existing entries in the array.
 ]
 ```
 
-Use the same admins and allowlist. Mention the bot from an allowed account and ask how to start a team workshop. The reply stays in the thread and uses no sandbox. Follow up with “What is on the backlog?” The bot asks which repository to use. An admin can add a repository, on the page **Canali** or as `repo` in the entry. Repeat the question once it is configured and the repository’s tracker rules apply. Until then, general chat continues and repository work and skills wait. Remove the entry to disable the channel.
+Use the same admins and allowlist. Mention the bot from an allowed account and ask how to start a team workshop. The reply stays in the thread and uses no sandbox. Follow up with “What is on the backlog?” The bot asks which repository to use. An admin can add a repository, on the page **Canali** or as `repo` in the entry. Repeat the question once it is configured and the repository’s tracker rules apply. Until then, general chat continues and repository work and skills wait. Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin.
 
 ![Local output from agent init and agent doctor listing C_CHAT_ONLY as “(no repository)” with simulated connectivity checks](../apps/website/public/images/chat-only/onboarding.png)
+
+### Link a channel from the console
+
+Serverless stack only ([ADL](../.pair/adoption/decision-log/2026-12-24-link-channels-from-console.md)). An org admin links; org admins and the channel's admins manage access. **Unverified**: live Slack and Telegram, real AWS.
+
+1. Slack: add the bot scopes `channels:read` and `groups:read` to the app and reinstall it. Telegram: nothing to add; the `TELEGRAM_*` keys must be in `/foo-tag/serverless/env`.
+2. Add the bot to the channel (`/invite @FooTag`) or group.
+3. `ConsoleUrl/canali` → **+ Collega canale**: client, channel ID (`<channel id>`, or the negative ID of a Telegram group), **Verifica nome**, check the name, **Conferma collegamento**. The link has no repository and an empty allowlist. The bot acts there within 60 seconds, no restart.
+4. **Accessi** → type a chat user ID (`<member id>`, digits only on Telegram) → **Aggiungi alla lista**. It applies from the next message, and so does **Rimuovi**.
+5. Channel admin is given on **Utenti e ruoli**. Admins keep access even off the list.
+
+![Dialog with the name found for a Slack channel](../apps/website/public/images/console/channel-link.png)
+![The channel just linked: no admins and an empty list of allowed users](../apps/website/public/images/console/channel-linked.png)
+
+Everyone else signed in reads the page and changes nothing:
+
+![A linked channel opened by a member, read-only](../apps/website/public/images/console/channel-read.png)
+
+| Refusal | Action |
+| --- | --- |
+| ID non valido per questo client | Copy the ID, not the name |
+| Canale non trovato | Check the ID; Slack hides a private channel until the bot is invited |
+| Il bot non è nel canale | Invite the bot |
+| All’app del bot manca un permesso | Add the named scope, reinstall the app |
+| Il client non risponde | Retry, then check the bot token |
+| Questo canale è già collegato | Open it from the list |
+
+- No unlink: remove every allowed user and admin to silence a channel.
+- A restart or the seed never undoes a link or an access change. Rolling back the routes leaves links working.
+- Owner check: link, add a user, ask there → answer. Remove the user, ask again → refused.
 
 ### Connectors
 

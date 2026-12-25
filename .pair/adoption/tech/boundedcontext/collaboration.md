@@ -17,7 +17,9 @@ Also owns the link between a chat user and a Google account: signed tokens, the 
 
 Also owns console roles ([ADL](../../decision-log/2026-12-24-org-admin-and-roles.md)): member (any signed-in account, tunes the threads of the channels that allow its chat user), channel admin (the admin grant of the linked chat user, also that channel's defaults), org admin (a grant on the Google account: everything, roles included). `can` is the one permission guard, evaluated on the stores at every request.
 
-Also owns channel defaults: per configured channel, an optional model, effort and Connector list. Only that channel's admins and org admins change them, checked with `can` right before the write; every signed-in account reads them. Per field and per answer: thread override, channel default, org default. `Default org` clears a field; without a Connector list every Connector enabled for the channel applies, an empty list means none, and a default only narrows the enabled ones. `session` and `connectors` apply them, nothing is copied to a thread.
+Also owns linking and channel access from the console ([ADL](../../decision-log/2026-12-24-link-channels-from-console.md)). An org admin links a Slack channel or Telegram group where the bot is a member, after seeing its name: a binding with no repository and an empty allowlist. Org admins and the channel's admins change the allowlist by chat user id, with the role checked in the write; every signed-in account reads it. `bindingReader` is the one channel gate: stored bindings, cached 60 seconds, closed when the store cannot be read. There is no unlink.
+
+Also owns channel defaults: per linked channel, an optional model, effort and Connector list. Only that channel's admins and org admins change them, checked with `can` right before the write; every signed-in account reads them. Per field and per answer: thread override, channel default, org default. `Default org` clears a field; without a Connector list every Connector enabled for the channel applies, an empty list means none, and a default only narrows the enabled ones. `session` and `connectors` apply them, nothing is copied to a thread.
 
 Also owns which repository a thread works on ([ADL](../../decision-log/2026-12-24-channel-repositories.md)): the channel's allowed list and optional default, saved like its other defaults and read on every request; then, per thread, the locked one, the one named in the message, the thread's choice (`nessuno` included), the default. The model may only propose an allowed one, confirmed by the requester or a channel admin. A legacy `repo` reads as a list of one, also the default. `session` locks the repository once the sandbox exists. The tracker question and its answer belong to a repository, not to a channel.
 
@@ -37,6 +39,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | --- | --- | --- | --- | --- | --- | --- |
 | slack | contract | low | Low | balanced | contract (inbound events, publisher, Block Kit) | contract tests expected |
 | session | contract | low | High | balanced | contract (submit input/command, results, questions) | contract tests expected; both Core — narrow API |
+| slack, telegram (`ChannelLookup`) | contract | low | Low | balanced | contract (name and membership of a channel) | port in `shared`, adapters injected |
 | execution | contract | low | Medium | balanced | contract (repository of a thread, skills list) | contract tests expected |
 
 ## Integration Patterns
@@ -63,7 +66,8 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 | Term | Definition |
 | ---- | ---------- |
-| Channel | Slack channel or Telegram chat in the configuration, with a list of allowed repositories, empty for chat only |
+| Channel | Slack channel or Telegram group the bot acts in, with a list of allowed repositories, empty for chat only |
+| Link | Stored binding of a channel, made in the console or declared in the environment |
 | Allowed repository | `owner/name` a channel's threads may work on; saved only if the GitHub App reaches it |
 | Default repository | The allowed repository a thread uses when nobody named one; optional |
 | Thread repository | The one repository of a thread: named, confirmed, chosen in Tune or the default; locked once its sandbox exists |

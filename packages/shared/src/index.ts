@@ -3,6 +3,7 @@ export {
   connectorDefinitionsFromEnv,
   loadConfig,
   slackUserIdSchema,
+  telegramUserIdSchema,
   DEFAULT_MIN_DISK_BYTES,
   DEFAULT_MIN_MEMORY_BYTES,
   type AppConfig,
@@ -167,7 +168,7 @@ export {
   type PendingInputs,
   type LegacyThreadQueue,
   type DeliveryRow,
-  type ChannelAdminChange,
+  type OrgGrantChange,
   type ChannelSeed,
   type AllowlistGrant,
   type AllowlistEntry,
@@ -237,6 +238,8 @@ export {
   type ResultPublisher,
   type AckFn,
   type AnswerHandler,
+  type ChannelLookup,
+  type ChannelLookupResult,
 } from './channel.js'
 export {
   untrusted,
@@ -248,6 +251,7 @@ export {
   type MarkupRenderer,
 } from './markup.js'
 export {
+  seedBindings,
   seedFromConfig,
   workspaceIdentitySchema,
   channelBindingItemSchema,

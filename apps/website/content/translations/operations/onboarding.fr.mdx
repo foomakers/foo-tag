@@ -1,7 +1,7 @@
 ---
 title: 'Lier un dépôt'
 description: 'Liez un canal à un dépôt avec le moindre privilège, puis vérifiez.'
-sourceRevision: 339c7ec6d69e
+sourceRevision: 97a9757dfb0b
 ---
 
 La liaison est de la configuration : rien dans le code ne nomme un dépôt ou un canal. Première installation ? Faites d’abord [Installation de zéro](/docs/getting-started/setup). Clés : [référence de configuration](/docs/operations/configuration).
@@ -30,7 +30,7 @@ Définissez `LINEAR_API_TOKEN` et `LINEAR_TEAM_KEY` dès qu’une liaison utilis
 2. Choisissez un **Repo di default**, ou laissez **Nessuno** : le dépôt par défaut est facultatif.
 3. Appuyez sur **Salva**. La liste s’applique dès le message suivant, sans redémarrage.
 
-![Page « Canali » de la console : le canal C_ENG autorise example-org/web, marqué par défaut, et example-org/api ; son panneau montre la liste, un par ligne, et le dépôt par défaut](/images/console/channel-edit.png)
+![Page « Canali » de la console : le canal #eng autorise example-org/web, marqué par défaut, et example-org/api ; son panneau montre la liste, un par ligne, et le dépôt par défaut](/images/console/channel-edit.png)
 
 La liste enregistrée remplace `repo`. Une liste vide réserve le canal à la discussion. Un dépôt que la GitHub App n’atteint pas est refusé, rien n’est enregistré et la page renvoie vers l’installation :
 
@@ -46,9 +46,43 @@ Ajoutez une entrée sans `repo` au même tableau. Conservez un administrateur et
 {"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
 ```
 
-Les membres autorisés peuvent [essayer un fil de discussion](/docs/getting-started/slack). Pour le backlog, ajoutez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimez l’entrée pour désactiver le canal.
+Les membres autorisés peuvent [essayer un fil de discussion](/docs/getting-started/slack). Pour le backlog, ajoutez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimer l’entrée retire son dépôt, mais le canal reste lié : pour le rendre muet, retirez tous les utilisateurs autorisés et les admins.
 
 ![Sortie locale de agent init et agent doctor avec C_CHAT_ONLY indiqué comme « (no repository) » et des vérifications de connexion simulées](/images/chat-only/onboarding.png)
+
+### Lier un canal depuis la console
+
+Sur la pile serverless, un admin de l’organisation lie un canal Slack ou un groupe Telegram sans toucher à la configuration. La liaison n’a pas de dépôt et commence sans utilisateur autorisé.
+
+1. Pour Slack, l’app a besoin des scopes bot `channels:read` et `groups:read` : ajoutez-les et réinstallez l’app. Telegram ne demande rien de plus.
+2. Ajoutez le bot au canal (`/invite @FooTag`) ou au groupe.
+3. Ouvrez **Canali** et cliquez sur **+ Collega canale**. Choisissez le client, saisissez l’ID du canal (`<channel id>` pour Slack, un nombre négatif pour un groupe Telegram) et cliquez sur **Verifica nome**.
+4. Vérifiez le nom, puis cliquez sur **Conferma collegamento**. Le bot y agit sous 60 secondes, sans redémarrage.
+
+![Fenêtre « Collega canale » : client Slack, l’ID du canal, le nom trouvé, #contenuti, et le bouton « Conferma collegamento »](/images/console/channel-link.png)
+
+![La même fenêtre pour un groupe Telegram : un ID négatif et le nom trouvé, Release](/images/console/channel-link-telegram.png)
+
+Le nouveau canal s’ouvre avec une liste vide sous **Accessi**. Les admins de l’organisation et ceux de ce canal ajoutent et retirent des personnes par leur ID utilisateur du chat ; chaque changement vaut dès le message suivant. Les admins gardent l’accès même hors liste et leur rôle s’attribue dans **Utenti e ruoli**.
+
+![Le canal tout juste lié : aucun admin, une liste d’utilisateurs autorisés vide et le champ pour en ajouter un](/images/console/channel-linked.png)
+
+Toute autre personne connectée voit la même page en lecture seule :
+
+![Un canal lié ouvert par un membre : « Sola lettura », admins et utilisateurs autorisés listés, aucun bouton pour les modifier](/images/console/channel-read.png)
+
+Si la liaison est refusée, la fenêtre dit pourquoi :
+
+| Message | Que faire |
+| --- | --- |
+| ID non valido per questo client | Copiez l’ID depuis les détails du canal, pas son nom |
+| Canale non trovato | Vérifiez l’ID. Slack masque un canal privé tant que le bot n’y est pas invité |
+| Il bot non è nel canale | Invitez le bot, puis réessayez |
+| All’app del bot manca un permesso | Ajoutez le scope indiqué et réinstallez l’app Slack |
+| Il client non risponde | Réessayez sous peu, puis vérifiez le token du bot |
+| Questo canale è già collegato | Ouvrez-le depuis la liste |
+
+Un redémarrage ou un nouveau `FOO_TAG_CHANNELS` n’annule jamais une liaison ni un changement d’accès, et les liaisons continuent de fonctionner si la page est retirée. Un canal ne peut pas être délié : retirez plutôt ses personnes.
 
 ## 2. Déclarer le gestionnaire de tickets dans le dépôt
 

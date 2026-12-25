@@ -1,22 +1,62 @@
 import { describe, it, expect } from 'vitest'
 import { makeTestConfig } from '@learnn/shared/test-utils'
-import { isBoundChannel, boundRepo, trackerOf } from '../binding.js'
-import { isKnownChannel } from '../index.js'
+import type { ChannelBindingItem } from '@learnn/shared'
+import { bindingReader, isBoundChannel, boundRepo, trackerOf } from '../binding.js'
+
+describe('stored binding gate (#176)', () => {
+  function setup(...ids: string[]) {
+    const state = { now: 0, reads: 0, errors: [] as unknown[], ids, down: false }
+    const listBindings = async (): Promise<ChannelBindingItem[]> => {
+      state.reads++
+      if (state.down) throw new Error('store down')
+      return state.ids.map(channelId => ({ channelId, allowlist: [], admins: [] }))
+    }
+    const reader = bindingReader(
+      { listBindings },
+      { now: () => state.now, onError: error => void state.errors.push(error) },
+    )
+    return { state, reader }
+  }
+
+  it.each([
+    ['C1', true],
+    ['C_UNKNOWN', false],
+    ['c1', false],
+    ['', false],
+  ])('knows the linked channels only: %j', async (channelId, known) => {
+    expect(await setup('C1').reader.isKnown(channelId)).toBe(known)
+  })
+
+  it('reads the store once per 60 s, and knows a new link by then', async () => {
+    const { state, reader } = setup('C1')
+    await Promise.all([reader.isKnown('C1'), reader.isKnown('C2')])
+    state.ids = ['C1', 'C2']
+    state.now = 59_999
+    expect(await reader.isKnown('C2')).toBe(false)
+    expect(state.reads).toBe(1)
+    state.now = 60_000
+    expect(await reader.isKnown('C2')).toBe(true)
+    expect(state.reads).toBe(2)
+  })
+
+  it('fails closed on a read error once the cache expired, then recovers', async () => {
+    const { state, reader } = setup('C1')
+    await reader.isKnown('C1')
+    state.down = true
+    state.now = 59_999
+    expect(await reader.isKnown('C1')).toBe(true)
+    state.now = 60_000
+    expect(await reader.isKnown('C1')).toBe(false)
+    expect(state.errors).toHaveLength(1)
+    state.down = false
+    expect(await reader.isKnown('C1')).toBe(true)
+  })
+})
 
 describe('channel binding', () => {
   const config = makeTestConfig()
   const withChatOnly = makeTestConfig({
     channels: [...config.channels, { channelId: 'C_CHAT', allowlist: [], admins: [] }],
-  })
-
-  it.each([
-    ['C_FOO_TAG', true],
-    ['C_CHAT', true],
-    ['C_UNKNOWN', false],
-    ['c_learnn_tag', false],
-    ['', false],
-  ])('checks whether channel %j is configured (%s)', (channelId, known) => {
-    expect(isKnownChannel(withChatOnly, channelId)).toBe(known)
   })
 
   it('does not count a chat-only channel as bound', () => {

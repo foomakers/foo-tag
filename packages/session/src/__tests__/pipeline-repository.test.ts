@@ -7,6 +7,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import {
@@ -64,7 +65,7 @@ async function setup(o: Options = {}) {
   const binding = { channelId, allowlist: [], admins: [] }
   const logger = createLogger('silent')
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig({ channels: [binding], linear: { teamKey: 'ENG' } }),
+    ...withChannels(makeTestConfig({ channels: [binding], linear: { teamKey: 'ENG' } })),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     inputs,
     anthropic,

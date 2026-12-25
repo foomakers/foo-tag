@@ -7,6 +7,7 @@ import {
   type ConversationPublisher,
   type QuestionPublisher,
   replyThreadTs,
+  seedBindings,
   type AllowlistStore,
   type InputStore,
   type TrackerId,
@@ -27,6 +28,7 @@ import {
   UNLINK_ACTION,
   applyTune,
   authorize,
+  bindingReader,
   boundRepo,
   completeRepository,
   isCommandAuthorized,
@@ -200,9 +202,12 @@ function replayHandler(o: RecoveryDeps) {
   return async (payload: string): Promise<void | 'blocked'> => {
     const q = JSON.parse(payload) as Queued
     const { thread } = q
-    if (!thread || !channels.some(c => c.channelId === thread.channelId)) return 'blocked'
+    if (!thread) return 'blocked'
     const listed = await repositories(thread.channelId)
-    if (!listed.allowed.length) return deferReplay(q, refs, logger)
+    if (!listed.allowed.length)
+      return channels.some(c => c.channelId === thread.channelId)
+        ? deferReplay(q, refs, logger)
+        : 'blocked'
     const repo = replayRepository(q, listed)
     if (!repo) return 'blocked'
     const backlog = q.tracker ? apiFor(q.tracker) : strictApi
@@ -274,7 +279,7 @@ async function openThreadInputs({ inputs, pendingInputs }: StoragePorts['collabo
 function threadHooks(
   deps: Pick<
     MentionPipelineDeps,
-    'config' | 'allowlist' | 'inputs' | 'pending' | 'jobs' | 'logger'
+    'config' | 'channels' | 'allowlist' | 'inputs' | 'pending' | 'jobs' | 'logger'
   > & {
     repositories: ThreadRepositories
     runs: ThreadRuns
@@ -282,13 +287,20 @@ function threadHooks(
   },
   publisher: () => ConversationPublisher,
 ) {
-  const { config, allowlist, inputs, pending } = deps
+  const { config, channels, allowlist, inputs, pending } = deps
   const routing = { ...deps, followHours: config.slackThreadFollowHours }
   const route = (message: ChannelMessage) => routeFollowingMessage(routing, message)
   return {
     processChange: (change: ChannelChange) =>
       handleMessageChange(
-        { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
+        {
+          config,
+          channels,
+          allowlist,
+          inputs,
+          ...(pending ? { pending } : {}),
+          publisher: publisher(),
+        },
         change,
       ),
     routeSlackMessage: route,
@@ -536,6 +548,9 @@ async function mentionBase(
 ) {
   return {
     config,
+    channels: bindingReader(ports.config, {
+      onError: err => logger.warn({ event: 'bindings.unavailable', err }, 'channel gate closed'),
+    }),
     identityLinks: ports.collaboration.identityLinks,
     ...(await openThreadInputs(ports.collaboration)),
     logger,
@@ -850,11 +865,12 @@ async function openConnectors({ state, queue }: StoragePorts['connectors']): Pro
   return { state, queue }
 }
 
-/** Recovery of external writes runs before the skill commands start. */
+/** The channel gate reads the stored bindings; recovery of external writes runs before the skill commands start. */
 async function bootCommands(
   commands: Parameters<typeof startCommands>[0],
   runtime: Parameters<typeof startCommands>[1],
 ) {
+  await seedBindings(commands.ports.config, commands.config.channels)
   await bootOperations({
     integrity: commands.ports.integrity,
     notices: commands.ports.collaboration.reads,

@@ -29,6 +29,7 @@ type ChatConfig =
   | 'putWorkspace'
   | 'getWorkspace'
   | 'putBinding'
+  | 'addBinding'
   | 'getBinding'
   | 'listBindings'
   | 'putChannelDefaults'
@@ -47,6 +48,10 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
   putBinding: async binding => {
     const doc = channelBindingItemSchema.parse(binding)
     await t.put({ pk: P.config, sk: CH + doc.channelId, doc })
+  },
+  addBinding: async binding => {
+    const doc = channelBindingItemSchema.parse(binding)
+    return t.put({ pk: P.config, sk: CH + doc.channelId, doc }, 'attribute_not_exists(pk)')
   },
   getBinding: async channelId => {
     const item = await t.get(P.config, CH + channelId)

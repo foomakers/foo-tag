@@ -11,6 +11,7 @@ import {
   type LinkPage,
   type RepositoryCheck,
   type SignInAttempt,
+  type LinkChannelDeps,
   type TuneDeps,
 } from '@learnn/collaboration'
 import {
@@ -19,6 +20,7 @@ import {
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
+  seedBindings,
   type AllowlistStore,
   type ConsoleConfig,
   type ConsoleIdentityStore,
@@ -32,8 +34,14 @@ import {
   type SecretStore,
   type ThreadSettingsStore,
 } from '@learnn/shared'
-import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
-import { channelsAnswer, offeredNow, saveChannelAnswer, type Offered } from './console-channels.js'
+import { createBootstrap, ssmSecrets, type BootstrapDeps, type Bootstrapped } from './bootstrap.js'
+import {
+  channelLookups,
+  channelsAnswer,
+  isChannelRoute,
+  offeredNow,
+  type Offered,
+} from './console-channels.js'
 import { dashboardReader } from './console-dashboard.js'
 import {
   isSettingsRoute,
@@ -74,8 +82,10 @@ export interface ConsoleDeps {
   store: ConsoleIdentityStore
   orgRoles: OrgRoleStore
   allowlist: AllowlistStore
-  /** Ids of the configured channels. */
-  channels: string[]
+  /** The linked channels: the console adds to them. */
+  bindings: Pick<ConfigStore, 'listBindings' | 'getBinding' | 'addBinding'>
+  /** Finds a channel on each client the service runs. */
+  lookups: LinkChannelDeps['lookups']
   /** The allowed repositories of a channel and its default. */
   repositories: ChannelRepositoriesReader
   /** Whether the service reaches a repository; missing without a GitHub App. */
@@ -96,7 +106,7 @@ export interface ConsoleDeps {
   /** The chat queue: the worker raises the confirmation question and applies a Tune save. */
   queue?: Queue | undefined
   /** Missing ⇒ the stack has no path for keys: both settings pages are unavailable. */
-  settings?: SettingsDeps | undefined
+  settings?: (() => Promise<SettingsDeps>) | undefined
   /** The dashboard as the account may see it. */
   dashboard: (accountId: string) => Promise<Dashboard>
   /** Read only: the worker writes them. */
@@ -115,8 +125,6 @@ const TUNE_VIEW = 'POST /api/tune/view'
 const TUNE_SAVE = 'POST /api/tune/save'
 const USERS = 'GET /api/users'
 const ROLES = 'POST /api/roles'
-const CHANNELS = 'GET /api/channels'
-const CHANNEL_SAVE = 'PUT /api/channels'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -296,24 +304,17 @@ async function adminRoutes(
   const stores = { orgRoles, allowlist, identityLinks }
   if (isSettingsRoute(name)) {
     const request = { route: name, body: jsonBody(req) }
-    return json(...(await settingsAnswer(stores, deps.settings, user, request)))
+    return json(...(await settingsAnswer(stores, await deps.settings?.(), user, request)))
   }
-  if (name === CHANNELS || name === CHANNEL_SAVE) {
-    const defaults = {
-      roles: stores,
-      defaults: deps.channelDefaults,
-      ...(await deps.offered()),
-      access: deps.repositoryCheck,
-      logger: deps.logger,
-    }
-    return json(
-      ...(name === CHANNELS
-        ? await channelsAnswer(defaults, user)
-        : await saveChannelAnswer(defaults, user, jsonBody(req))),
-    )
+  if (isChannelRoute(name)) {
+    const { bindings, lookups, channelDefaults: defaults, offered, logger } = deps
+    const access = deps.repositoryCheck
+    const channels = { roles: stores, bindings, lookups, defaults, offered, access, logger }
+    return json(...(await channelsAnswer(channels, user, { route: name, body: jsonBody(req) })))
   }
   if (name === USERS || name === ROLES) {
-    const roles = { stores, channels: deps.channels }
+    const channels = (await deps.bindings.listBindings()).map(b => b.channelId)
+    const roles = { stores, channels }
     return json(
       ...(name === USERS
         ? await usersAnswer(roles, user)
@@ -358,14 +359,24 @@ export function createConsoleApi(deps: ConsoleDeps): Handler {
   }
 }
 
+interface ConsoleHandlerOptions {
+  keys?: SecretStore | undefined
+  logger?: Logger
+  fetch?: typeof globalThis.fetch
+  lookups?: LinkChannelDeps['lookups']
+}
+
+/** Shown before any worker started; what the console saved stays. */
+async function seed({ env, ports, config }: Bootstrapped): Promise<void> {
+  await ports.collaboration.orgRoles.seedOrgAdmins(loadOrgAdmins(env))
+  for (const definition of config.connectors ?? []) await ports.config.seedConnector(definition)
+  await seedBindings(ports.config, config.channels)
+}
+
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
 export function createConsoleHandler(
   bootstrapDeps: BootstrapDeps,
-  {
-    keys,
-    logger = createLogger(),
-    fetch = globalThis.fetch,
-  }: { keys?: SecretStore | undefined; logger?: Logger; fetch?: typeof globalThis.fetch } = {},
+  { keys, logger = createLogger(), fetch = globalThis.fetch, lookups }: ConsoleHandlerOptions = {},
 ): Handler {
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
@@ -374,16 +385,15 @@ export function createConsoleHandler(
     const config = loadConsoleConfig(env)
     const { consoleIdentity, orgRoles, allowlist, identityLinks, threadSettings } =
       ports.collaboration
-    await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
-    // Shown before any worker started; what the console saved stays.
-    for (const definition of chat.connectors ?? []) await ports.config.seedConnector(definition)
+    await seed(boot)
     const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
       store: consoleIdentity,
       orgRoles,
       allowlist,
-      channels: chat.channels.map(c => c.channelId),
+      bindings: ports.config,
+      lookups: lookups ?? channelLookups(chat),
       repositories: repositoriesReader(chat, ports.config),
       repositoryCheck: repositoryCheckFor(chat, githubTokensFor(chat)),
       channelDefaults: ports.config,
@@ -394,7 +404,7 @@ export function createConsoleHandler(
       links: identityLinks,
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
-      settings: keys && settingsDeps(boot, keys, logger),
+      settings: keys && (() => settingsDeps(boot, keys, logger)),
       dashboard: dashboardReader(boot, fetch, logger),
       threads: threadSettings,
       tuneScope: tuneScopes(chat, ports.config),

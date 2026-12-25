@@ -37,11 +37,12 @@ type Answer = [status: number, body: unknown]
 /** Providers used through a subscription inside an environment: listed here, managed by #170. */
 const SUBSCRIPTIONS = ['opencode-go']
 
-export function settingsDeps(
+/** Built per request: a channel linked meanwhile can be given Connectors. */
+export async function settingsDeps(
   { config, ports, env }: { config: AppConfig; ports: StoragePorts; env: Record<string, unknown> },
   secrets: SecretStore,
   logger: Logger,
-): SettingsDeps {
+): Promise<SettingsDeps> {
   const shared = { config: ports.config, secrets, logger }
   return {
     providers: {
@@ -53,7 +54,10 @@ export function settingsDeps(
     connectors: {
       ...shared,
       state: ports.connectors.state,
-      environment: { channels: config.channels, hasKey: ref => Boolean(env[ref]) },
+      environment: {
+        channels: await ports.config.listBindings(),
+        hasKey: ref => Boolean(env[ref]),
+      },
     },
   }
 }

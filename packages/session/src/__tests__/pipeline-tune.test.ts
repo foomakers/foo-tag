@@ -11,6 +11,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { handleMention, routeFollowingMessage, type MentionPipelineDeps } from '../pipeline.js'
@@ -25,10 +26,10 @@ function setup(over: { link?: undefined; identityLinks?: Partial<IdentityLinkSto
   const { logger, ...logs } = recordingLogger()
   const base = makeTestConfig({ link, ...('link' in over && { link: over.link }) })
   const deps = {
-    config: {
+    ...withChannels({
       ...base,
       channels: [...base.channels, { channelId: '-1001', allowlist: [], admins: [] }],
-    },
+    }),
     allowlist: { isAllowed: async (_: string, id: string) => id !== 'U_OUT' },
     inputs: collaboration.inputs,
     identityLinks: over.identityLinks ?? collaboration.identityLinks,

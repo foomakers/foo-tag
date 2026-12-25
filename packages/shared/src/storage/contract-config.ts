@@ -46,6 +46,7 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConnectorWrites(factory)
   describeConsoleSaves(factory)
   describeConsoleSavesFailing(factory)
+  describeConsoleLinks(factory)
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -79,6 +80,49 @@ export function describeConfigContract(factory: StorageFactory): void {
       expect(await config.listBindings()).toEqual([binding])
       await config.putBinding({ ...binding, repo: 'org/other' })
       expect((await config.getBinding('C1'))?.repo).toBe('org/other')
+    })
+  })
+}
+
+function describeConsoleLinks(factory: StorageFactory): void {
+  const linked: ChannelBindingItem = { channelId: 'C1', name: 'release', allowlist: [], admins: [] }
+  const seed = (config: Awaited<ReturnType<typeof fresh>>, ...channels: object[]) =>
+    seedFromConfig(config, { channels } as never)
+
+  describe('config port console links (#176)', () => {
+    it('adds a named binding without a repository and reads it back equal', async () => {
+      const config = await fresh(factory)
+      expect(await config.addBinding(linked)).toBe(true)
+      expect(await config.getBinding('C1')).toStrictEqual(linked)
+    })
+
+    it('adding is a conditional write: of parallel links one applies, the first one stays', async () => {
+      const config = await fresh(factory)
+      const names = ['a', 'b', 'c']
+      const added = await Promise.all(names.map(name => config.addBinding({ ...linked, name })))
+      expect(added.filter(Boolean)).toHaveLength(1)
+      const stored = await config.getBinding('C1')
+      expect(stored?.name).toBe(names[added.indexOf(true)])
+      await expect(config.addBinding({ ...linked, token: 'x' } as never)).rejects.toThrow()
+      expect(await config.listBindings()).toStrictEqual([stored])
+    })
+
+    it('a seed leaves the channels linked in the console', async () => {
+      const config = await fresh(factory)
+      await config.addBinding(linked)
+      await seed(config, { channelId: 'C2', allowlist: [], admins: [] })
+      await seed(config)
+      expect((await config.listBindings()).map(b => b.channelId)).toEqual(['C1', 'C2'])
+      expect(await config.getBinding('C1')).toStrictEqual(linked)
+    })
+
+    it('a seed that declares a linked channel keeps its name', async () => {
+      const config = await fresh(factory)
+      await config.addBinding(linked)
+      const declared = { channelId: 'C1', repo: 'o/r', allowlist: ['U1'], admins: [] }
+      await seed(config, declared)
+      await seed(config, declared)
+      expect(await config.getBinding('C1')).toStrictEqual({ ...declared, name: 'release' })
     })
   })
 }

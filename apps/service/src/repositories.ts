@@ -5,17 +5,31 @@ import type { trackerRouting } from './tracker-route.js'
 
 export type ChannelRepositoriesReader = (channelId: string) => Promise<ChannelRepositories>
 
-/** The list saved in the console, else the binding's own repository; read on every call. */
+type Declared = { channels: readonly { channelId: string; repo?: string | undefined }[] }
+
+/** The linked channels; only a declared one has a legacy repository. */
+export async function linkedChannels(
+  { channels }: Declared,
+  store: Pick<ConfigStore, 'listBindings'>,
+) {
+  const linked = await store.listBindings()
+  return linked.map(b => ({ ...b, repo: channels.find(c => c.channelId === b.channelId)?.repo }))
+}
+
+/**
+ * The list saved in the console, for a channel linked there too; else the declared channel's own
+ * repository. Read on every call.
+ */
 export const repositoriesReader =
   (
-    { channels }: { channels: readonly { channelId: string; repo?: string | undefined }[] },
-    store: Pick<ConfigStore, 'getChannelDefaults'>,
+    { channels }: Declared,
+    store: Pick<ConfigStore, 'getBinding' | 'getChannelDefaults'>,
   ): ChannelRepositoriesReader =>
-  async channelId =>
-    channelRepositories(
-      channels.find(c => c.channelId === channelId),
-      await store.getChannelDefaults(channelId),
-    )
+  async channelId => {
+    const declared = channels.find(c => c.channelId === channelId)
+    const linked = declared ?? ((await store.getBinding(channelId)) && {})
+    return channelRepositories(linked, await store.getChannelDefaults(channelId))
+  }
 
 /** Whether any channel may use the repository: nothing else is ever mounted. */
 export async function isAllowedAnywhere(

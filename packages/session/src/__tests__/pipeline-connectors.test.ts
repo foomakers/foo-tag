@@ -5,6 +5,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -51,10 +52,10 @@ function setup({
   ])
   const publisher = new FakeConversationPublisher()
   const deps: MentionPipelineDeps = {
-    config: {
+    ...withChannels({
       ...base,
       channels: [...base.channels, { channelId: chatOnly, allowlist: [], admins: [] }],
-    },
+    }),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     inputs: new SqliteInputStore(db),
     anthropic,
