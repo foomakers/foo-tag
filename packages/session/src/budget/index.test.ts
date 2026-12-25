@@ -88,6 +88,30 @@ describe('budget check/record (AC1, AC2)', () => {
     expect(s.used).toEqual({ run: 60, job: 60, day: 60 })
   })
 
+  it('charges replayed usage to the Rome day and month it was used in', async () => {
+    const { budget, db, setClock } = await setup()
+    const store = sessionStore(db)
+    const usedAt = new Date('2026-12-31T22:59:00Z') // 23:59 in Rome
+    const replayedAt = new Date('2026-12-31T23:05:00Z') // 00:05 on 1 January
+    setClock(replayedAt)
+    await budget.record({
+      runId: 'r1',
+      jobId: 'j1',
+      model: 'm',
+      provider: 'anthropic',
+      inputTokens: 5,
+      outputTokens: 0,
+      settlementId: 'generation-1',
+      at: usedAt.getTime(),
+    })
+    const dayUsed = async (now: Date) =>
+      (await budgetStatus(store, { runId: 'r1', jobId: 'j1', now })).used.day
+    expect(await dayUsed(usedAt)).toBe(15)
+    expect(await dayUsed(replayedAt)).toBe(0)
+    expect(await store.providerMonths('2026-12')).toEqual([{ provider: 'anthropic', used: 15 }])
+    expect(await store.providerMonths('2027-01')).toEqual([])
+  })
+
   it('recorded spend counts against later checks on the shared job/day, not other runs', async () => {
     const { budget } = await setup({ job: 100 })
     await budget.record({

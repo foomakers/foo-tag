@@ -77,6 +77,9 @@ it.each([
   { mode: 'on the same runner', restart: false },
   { mode: 'after a runner restart', restart: true },
 ])('reconciles a closed lease’s usage before checking the next run $mode', async ({ restart }) => {
+  // 23:59 on 31 December in Rome; the retries run after midnight.
+  const usedAt = Date.parse('2026-12-31T22:59:00Z')
+  vi.useFakeTimers({ toFake: ['Date'], now: usedAt })
   const root = await mkdtemp(join(tmpdir(), 'm-'))
   const db = new Database(':memory:')
   let ledgerAvailable = false
@@ -107,6 +110,7 @@ it.each([
     first.activate('j', { id: 'r1', generation: 1 })
     await expect(callSocket(first.socket.hostPath, first.token, 'claude')).rejects.toThrow()
     await first.close()
+    vi.setSystemTime(new Date('2026-12-31T23:05:00Z'))
 
     const next = await (restart ? createModelProxy(options) : proxy).open()
     try {
@@ -128,12 +132,14 @@ it.each([
         inputTokens: 10,
         outputTokens: 5,
         settlementId: expect.any(String),
+        at: usedAt,
       })
       expect(record.mock.calls).toEqual([[charge], [charge], [charge]])
     } finally {
       await next.close()
     }
   } finally {
+    vi.useRealTimers()
     await first.close()
     db.close()
     await rm(root, { recursive: true, force: true })
