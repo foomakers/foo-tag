@@ -396,7 +396,37 @@ Needs the console of §7.2; channel admins also need §7.3. **Unverified**: real
 - Nobody on the list can sign in (for example a typo): delete the item `pk = ORG_ROLES`, `sk = ORG` of the table, fix the variable, restart the console. This removes every org admin; channel grants stay.
 - Rollback: a version without the page ignores the org admins; channel admin grants stay valid for chat and CLI.
 
-### 7.5 Tune a thread from the chat ([ADL](../.pair/adoption/decision-log/2026-12-24-tune-link-and-save.md))
+### 7.5 Providers and Connectors from the console ([ADR-018](../.pair/adoption/tech/adr/adr-018-console-managed-secrets.md))
+
+Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, both stores, CDK synth, pages in a browser with synthetic data. **Unverified**: real AWS, live providers and MCP servers.
+
+| What | Where |
+| --- | --- |
+| Keys | One SSM SecureString each: `/foo-tag/serverless/keys/provider/<id>`, `/foo-tag/serverless/keys/connector/<id>` |
+| Console role | `ssm:PutParameter` on that path, no read |
+| Worker role | `ssm:GetParameter` on that path, no write |
+| Store | Reference with the parameter version, last 4 characters, settings. Never a key |
+| Worker cache | At most 60 seconds per key; settings are read on every request |
+
+1. Deploy the stack (§7, step 2): it creates the roles and sets `KEYS_PATH`. No parameter has to be created by hand.
+2. Owner check on `ConsoleUrl/provider-ai`:
+   - add a provider key: the page shows `••••` and its last 4 characters;
+   - replace it with a wrong key: the form says that it was refused and that the previous one stays in use;
+   - set the price of each new model in the stack's table: `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff <model id> <input> <output>`, with AWS credentials that can read and write the table. Without `STORAGE=dynamodb` the command writes SQLite, which the worker never reads;
+   - set a cap on the page, then ask something in a thread.
+3. Owner check on `ConsoleUrl/connectors`: enable Linear with one read tool for one channel. A thread there uses it; a thread in another channel does not.
+
+![Form after a refused key replacement: the previous key, shown by its last 4 characters, stays in use](../apps/website/public/images/console/provider-refused.png)
+![Panel of a synthetic Connector: one read tool enabled for one channel](../apps/website/public/images/console/connector.png)
+
+- **Failed replacement**: the previous key keeps working. A version written to SSM without its reference saved is never used.
+- **"chiave scaduta"**: the server answered 401 to the saved key. Save a new one: an accepted key makes the Connector available again.
+- **After a replacement**, revoke the old key at its vendor: SSM keeps earlier versions of a parameter.
+- **Service host outside the stack** on the same table (for example the one that polls Telegram): it follows the saved settings but cannot read the saved keys. It needs its own provider keys in the environment; Connectors with a saved key answer that no key is configured.
+- **Changes** are logged as `console setting saved` with actor, target and field names.
+- **Rollback**: remove the four routes (`/api/providers`, `/api/connectors`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-cap <provider> <micro-dollars>`.
+
+### 7.6 Tune a thread from the chat ([ADL](../.pair/adoption/decision-log/2026-12-24-tune-link-and-save.md))
 
 Needs §7.2 and §7.3: same signing key and `LINK_TTL_MINUTES`, no new secret. The deploy lets the console role read the `THREAD_SETTINGS` partition. **Unverified**: real AWS, live Slack and live Telegram.
 
@@ -408,7 +438,7 @@ Needs §7.2 and §7.3: same signing key and `LINK_TTL_MINUTES`, no new secret. T
 - `tune` says linking is not configured: see §7.3.
 - Rollback: a version without the `tune` routes stops new changes, but saved models and efforts stay in effect until cleared with `model default` and `effort default`. A version older than #159 ignores a saved Connector selection: the thread is back to the channel default, or to every Connector enabled for the channel without one.
 
-### 7.6 Dashboard ([ADL](../.pair/adoption/decision-log/2026-12-24-dashboard-running-work.md))
+### 7.7 Dashboard ([ADL](../.pair/adoption/decision-log/2026-12-24-dashboard-running-work.md))
 
 Needs the console of §7.2; members see their threads after §7.3. No setup and no new key. **Unverified**: real AWS, the attribute condition of the console role included, and live client probes.
 

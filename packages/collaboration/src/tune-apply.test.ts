@@ -33,8 +33,10 @@ const environment = (id: string, name: string, model = 'm-1'): EnvironmentItem =
   variables: [],
 })
 /** `gone` is a model no longer allowed. */
-const check = (e: EnvironmentItem) =>
-  e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined
+const rules = async () => ({
+  check: (e: EnvironmentItem) =>
+    e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined,
+})
 
 async function setup(before: ThreadSettings = {}) {
   const { collaboration, config: channelDefaults } = openSqliteStorage().ports
@@ -56,7 +58,7 @@ async function setup(before: ThreadSettings = {}) {
     allowlist,
     threads: threadSettings,
     channels: channelDefaults,
-    environments: { store: channelDefaults, check },
+    environments: { store: channelDefaults, rules },
     ledger: publishLedger,
     config,
     scopeOf: () => scope,

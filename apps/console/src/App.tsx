@@ -3,6 +3,8 @@ import { ChannelsPage } from './ChannelsPage'
 import { DashboardPage } from './DashboardPage'
 import { EnvironmentsPage } from './EnvironmentsPage'
 import { LinkPage } from './LinkPage'
+import { ConnectorsPage } from './pages/connectors/ConnectorsPage'
+import { ProvidersPage } from './pages/providers/ProvidersPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
 import { TunePage } from './TunePage'
@@ -41,7 +43,9 @@ export function App({ path, fetch, navigate }: AppProps) {
   const pages: Record<string, ReactNode> = {
     '/': <DashboardPage {...props} />,
     '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
+    '/provider-ai': <ProvidersPage {...props} />,
     '/ambienti': <EnvironmentsPage {...props} />,
+    '/connectors': <ConnectorsPage {...props} />,
     '/canali': <ChannelsPage {...props} />,
     '/tune': <TunePage token={url.hash.slice(1)} {...props} />,
     '/utenti': <UsersPage {...props} />,

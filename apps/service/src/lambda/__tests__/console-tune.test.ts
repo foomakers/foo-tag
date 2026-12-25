@@ -54,6 +54,7 @@ const defaults = { model: null, effort: null, connectors: null, environmentId: n
 async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) {
   const { ports } = openSqliteStorage()
   const { consoleIdentity, identityLinks, allowlist, threadSettings } = ports.collaboration
+  for (const connector of connectors) await ports.config.putConnector(connector)
   const clock = { now: START }
   const now = () => clock.now
   const sent: QueueEnvelope[] = []
@@ -81,7 +82,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     queue: { send: async envelope => void sent.push(envelope) },
     threads: threadSettings,
     channelDefaults: ports.config,
-    tuneScope: tuneScopes(chat),
+    tuneScope: tuneScopes(chat, ports.config),
     environments: environmentDeps(chat, ports.config),
     ...over,
   } as ConsoleDeps)

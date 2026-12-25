@@ -36,6 +36,17 @@ describe('Button', () => {
     expect(screen.getByRole('button').className).toContain('bg-tag-primary')
   })
 
+  it('submits a form only when asked to', () => {
+    render(
+      <>
+        <Button>add</Button>
+        <Button type='submit'>save</Button>
+      </>,
+    )
+    const types = screen.getAllByRole('button').map(b => b.getAttribute('type'))
+    expect(types).toEqual(['button', 'submit'])
+  })
+
   it('renders an anchor with as="a"', () => {
     render(
       <Button as='a' href='/x'>
@@ -199,6 +210,7 @@ describe('Badge', () => {
   it.each([
     [undefined, 'border-tag-border'],
     ['primary', 'bg-tag-primary'],
+    ['secondary', 'text-tag-secondary'],
   ] as const)('%s variant', (variant, cls) => {
     render(<Badge variant={variant}>Admin</Badge>)
     expect(screen.getByText('Admin').className).toContain(cls)

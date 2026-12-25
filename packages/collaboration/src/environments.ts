@@ -10,16 +10,21 @@ import {
   type ProviderId,
   type SecretRefusal,
 } from '@learnn/shared'
-import type { EnvironmentAccess } from './effective-environment.js'
+import type { EnvironmentCheck } from './effective-environment.js'
 import { can } from './roles.js'
+
+export interface EnvironmentRules {
+  check: EnvironmentCheck
+  /** What each agent can use now. */
+  agents: Record<AgentId, { provider: ProviderId; models: string[] }[]>
+}
 
 export interface EnvironmentsDeps {
   roles: Parameters<typeof can>[0]
   store: Omit<EnvironmentStore, 'applyEnvironmentSeed'>
-  check: EnvironmentAccess['check']
+  /** Asked on every use: the console changes providers at any time. */
+  rules: () => Promise<EnvironmentRules>
   findSecret: (environment: EnvironmentItem) => SecretRefusal | undefined
-  /** What each agent can use now. */
-  agents: Record<AgentId, { provider: ProviderId; models: string[] }[]>
   logger: { info(entry: object, message: string): void }
 }
 
@@ -29,7 +34,7 @@ export interface EnvironmentList {
     /** Why it can no longer be used. */
     invalid?: ConstraintRefusal | undefined
   })[]
-  agents: EnvironmentsDeps['agents']
+  agents: EnvironmentRules['agents']
   efforts: Effort[]
   editable: boolean
 }
@@ -50,18 +55,19 @@ export async function listEnvironments(
   deps: EnvironmentsDeps,
   actorId: string,
 ): Promise<EnvironmentList> {
-  const [environments, orgDefault, editable] = await Promise.all([
+  const [environments, orgDefault, editable, { check, agents }] = await Promise.all([
     deps.store.listEnvironments(),
     deps.store.getOrgDefaultEnvironment(),
     mayEdit(deps, actorId),
+    deps.rules(),
   ])
   return {
     environments: environments.map(e => ({
       ...e,
       orgDefault: e.id === orgDefault,
-      invalid: deps.check(e),
+      invalid: check(e),
     })),
-    agents: deps.agents,
+    agents,
     efforts: [...efforts],
     editable,
   }
@@ -89,7 +95,7 @@ export async function saveEnvironment(
   actorId: string,
   input: unknown,
 ): Promise<EnvironmentOutcome> {
-  const { store, check, findSecret, logger } = deps
+  const { store, rules, findSecret, logger } = deps
   if (!(await mayEdit(deps, actorId))) return { status: 'org-admin-required' }
   const item = isNew(input) ? { ...input, id: randomUUID() } : input
   const parsed = environmentItemSchema.safeParse(item)
@@ -99,7 +105,7 @@ export async function saveEnvironment(
   if (!isNew(input) && !(await store.getEnvironment(id))) return { status: 'unknown' }
   const secret = findSecret(environment)
   if (secret) return { status: 'secret', refusal: secret }
-  const refusal = check(environment)
+  const refusal = (await rules()).check(environment)
   if (refusal) return { status: 'not-allowed', refusal }
   if (!(await store.putEnvironment(environment))) return { status: 'name-taken' }
   logger.info({ actor: actorId, environment: id }, 'environment saved')
@@ -111,11 +117,11 @@ export async function setOrgDefault(
   actorId: string,
   id: unknown,
 ): Promise<EnvironmentOutcome> {
-  const { store, check, logger } = deps
+  const { store, rules, logger } = deps
   if (!(await mayEdit(deps, actorId))) return { status: 'org-admin-required' }
   const environment = typeof id === 'string' ? await store.getEnvironment(id) : undefined
   if (!environment) return { status: 'unknown' }
-  const refusal = check(environment)
+  const refusal = (await rules()).check(environment)
   if (refusal) return { status: 'not-allowed', refusal }
   if (!(await store.setOrgDefaultEnvironment(environment.id))) return { status: 'unknown' }
   logger.info({ actor: actorId, environment: environment.id }, 'org default environment saved')

@@ -15,8 +15,6 @@ import {
 import {
   createLogger,
   dashboardSchema,
-  allowedModels,
-  providerAccess,
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
@@ -30,19 +28,27 @@ import {
   type LinkConfig,
   type Logger,
   type OrgRoleStore,
+  type SecretStore,
   type ThreadSettingsStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
-import { channelsAnswer, saveChannelAnswer } from './console-channels.js'
+import { channelsAnswer, offeredNow, saveChannelAnswer, type Offered } from './console-channels.js'
 import { dashboardReader } from './console-dashboard.js'
 import {
   defaultEnvironmentAnswer,
   environmentsAnswer,
   saveEnvironmentAnswer,
 } from './console-environments.js'
+import {
+  isSettingsRoute,
+  settingsAnswer,
+  settingsDeps,
+  type SettingsDeps,
+} from './console-settings.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { environmentDeps, type EnvironmentConfig } from '../environments.js'
 import { tuneScopes } from '../tune-scope.js'
 
@@ -71,15 +77,15 @@ export interface ConsoleDeps {
   store: ConsoleIdentityStore
   orgRoles: OrgRoleStore
   allowlist: AllowlistStore
-  /** The configured channels, with the Connectors enabled for each. */
-  channels: { channelId: string; connectors?: string[] | undefined }[]
+  /** Ids of the configured channels. */
+  channels: string[]
   channelDefaults: Pick<
     ConfigStore,
     'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
   >
-  /** The models the org allows. */
-  models: string[]
   environments: EnvironmentConfig
+  /** Asked on every use: the console changes models and Connectors at any time. */
+  offered: () => Promise<Offered>
   google: GooglePort
   /** Epoch ms. */
   now: () => number
@@ -89,6 +95,8 @@ export interface ConsoleDeps {
   link?: LinkConfig | undefined
   /** The chat queue: the worker raises the confirmation question and applies a Tune save. */
   queue?: Queue | undefined
+  /** Missing ⇒ the stack has no path for keys: both settings pages are unavailable. */
+  settings?: SettingsDeps | undefined
   /** The dashboard as the account may see it. */
   dashboard: (accountId: string) => Promise<Dashboard>
   /** Read only: the worker writes them. */
@@ -305,14 +313,18 @@ async function adminRoutes(
   user: ConsoleUser,
 ): Promise<ConsoleResponse> {
   const name = routeOf(req)
+  const { orgRoles, allowlist, links: identityLinks } = deps
+  const stores = { orgRoles, allowlist, identityLinks }
+  if (isSettingsRoute(name)) {
+    const request = { route: name, body: jsonBody(req) }
+    return json(...(await settingsAnswer(stores, deps.settings, user, request)))
+  }
   if (name === CHANNELS || name === CHANNEL_SAVE) {
-    const { orgRoles, allowlist, links: identityLinks, channels } = deps
     const defaults = {
-      roles: { orgRoles, allowlist, identityLinks },
+      roles: stores,
       defaults: deps.channelDefaults,
-      channels,
-      models: deps.models,
       environments: deps.environments,
+      ...(await deps.offered()),
       logger: deps.logger,
     }
     return json(
@@ -322,11 +334,7 @@ async function adminRoutes(
     )
   }
   if (name === USERS || name === ROLES) {
-    const { orgRoles, allowlist, links: identityLinks, channels } = deps
-    const roles = {
-      stores: { orgRoles, allowlist, identityLinks },
-      channels: channels.map(c => c.channelId),
-    }
+    const roles = { stores, channels: deps.channels }
     return json(
       ...(name === USERS
         ? await usersAnswer(roles, user)
@@ -376,37 +384,42 @@ export function createConsoleApi(deps: ConsoleDeps): Handler {
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
 export function createConsoleHandler(
   bootstrapDeps: BootstrapDeps,
-  fetch: typeof globalThis.fetch = globalThis.fetch,
+  {
+    keys,
+    logger = createLogger(),
+    fetch = globalThis.fetch,
+  }: { keys?: SecretStore | undefined; logger?: Logger; fetch?: typeof globalThis.fetch } = {},
 ): Handler {
-  const logger = createLogger()
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
-    const booted = await createBootstrap({ ...bootstrapDeps, seed: false })()
-    const { env, ports, config: chat } = booted
+    const boot = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const { env, ports, config: chat } = boot
     const config = loadConsoleConfig(env)
     const { consoleIdentity, orgRoles, allowlist, identityLinks, threadSettings } =
       ports.collaboration
     await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
-    const { settings, isOn } = providerAccess(chat)
+    // Shown before any worker started; what the console saved stays.
+    for (const definition of chat.connectors ?? []) await ports.config.seedConnector(definition)
     const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
       store: consoleIdentity,
       orgRoles,
       allowlist,
-      channels: chat.channels,
+      channels: chat.channels.map(c => c.channelId),
       channelDefaults: ports.config,
-      models: allowedModels(settings, isOn),
       environments: environmentDeps(chat, ports.config),
+      offered: offeredNow(ports.config, chat),
       google: googleOverFetch(config),
       now: Date.now,
       logger,
       links: identityLinks,
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
-      dashboard: dashboardReader(booted, fetch, logger),
+      settings: keys && settingsDeps(boot, keys, logger),
+      dashboard: dashboardReader(boot, fetch, logger),
       threads: threadSettings,
-      tuneScope: tuneScopes(chat),
+      tuneScope: tuneScopes(chat, ports.config),
     })
   }
   return async req => {
@@ -419,5 +432,10 @@ export function createConsoleHandler(
   }
 }
 
+const keysPath = process.env[KEYS_PATH_ENV]
+
 /** Lambda Function URL entry. */
-export const handler = createConsoleHandler({ env: process.env, secrets: ssmSecrets() })
+export const handler = createConsoleHandler(
+  { env: process.env, secrets: ssmSecrets() },
+  { keys: keysPath ? ssmKeys(keysPath) : undefined },
+)

@@ -361,6 +361,9 @@ importers:
       '@learnn/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@learnn/storage-dynamodb':
+        specifier: workspace:*
+        version: link:../../packages/storage-dynamodb
       '@learnn/storage-sqlite':
         specifier: workspace:*
         version: link:../../packages/storage-sqlite

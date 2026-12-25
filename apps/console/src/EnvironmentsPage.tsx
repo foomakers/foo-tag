@@ -255,16 +255,14 @@ function Text({
   marked,
 }: FieldsProps & { name: 'name' | 'setupScript' | 'variables'; multiline?: boolean }) {
   return (
-    <Field name={name}>
-      <TextField
-        label={LABELS[name]!}
-        value={draft[name]}
-        onChange={value => change({ [name]: value })}
-        disabled={disabled}
-        invalid={marked === name}
-        multiline={multiline}
-      />
-    </Field>
+    <TextField
+      label={LABELS[name]!}
+      value={draft[name]}
+      onChange={value => change({ [name]: value })}
+      disabled={disabled}
+      invalid={marked === name}
+      multiline={multiline}
+    />
   )
 }
 

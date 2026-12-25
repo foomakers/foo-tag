@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   allowedModels,
   legacyProviderSettings,
-  providerAccess,
   providerSettingsItemSchema,
   type ProviderSettings,
 } from '../provider-settings.js'
@@ -55,20 +54,10 @@ describe('legacyProviderSettings', () => {
   })
 })
 
-describe('providerAccess', () => {
-  const anthropic = { apiKey: 'k', model: 'claude-env' }
-
-  it('allows the listed models whose provider has a key', () => {
-    const providers = valid as ProviderSettings
-    const on = providerAccess({ anthropic, providers, openai: { apiKey: 'k' } })
-    expect(on.settings).toEqual(valid)
-    expect(allowedModels(on.settings, on.isOn)).toEqual(['claude-x', 'gpt-x'])
-    const off = providerAccess({ anthropic, providers })
-    expect(allowedModels(off.settings, off.isOn)).toEqual(['claude-x'])
-  })
-
-  it('without settings, allows the single configured model', () => {
-    const { settings, isOn } = providerAccess({ anthropic })
-    expect(allowedModels(settings, isOn)).toEqual(['claude-env'])
+describe('allowedModels', () => {
+  it('lists the models whose provider is on', () => {
+    const settings = valid as ProviderSettings
+    expect(allowedModels(settings, () => true)).toEqual(['claude-x', 'gpt-x'])
+    expect(allowedModels(settings, p => p === 'anthropic')).toEqual(['claude-x'])
   })
 })

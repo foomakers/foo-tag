@@ -25,8 +25,10 @@ const environment = (id: string, name: string, model = 'm-1'): EnvironmentItem =
   variables: [],
 })
 /** `gone` is a model no longer allowed. */
-const check = (e: EnvironmentItem) =>
-  e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined
+const rules = async () => ({
+  check: (e: EnvironmentItem) =>
+    e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined,
+})
 
 /** Ada is org admin; Bob is admin of C1 on Slack; Eve is a member. */
 async function setup(over: Partial<ChannelDefaultsDeps> = {}) {
@@ -46,7 +48,7 @@ async function setup(over: Partial<ChannelDefaultsDeps> = {}) {
     defaults: config,
     channels: [{ channelId: 'C1', connectors: ['linear', 'crm'] }, { channelId: '-1001' }],
     models,
-    environments: { store: config, check },
+    environments: { store: config, rules },
     logger: { info: (...entry: unknown[]) => void logs.push(entry) },
     ...over,
   }

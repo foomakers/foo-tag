@@ -46,12 +46,11 @@ async function setup(over: Partial<EnvironmentsDeps['store']> = {}) {
   const deps: EnvironmentsDeps = {
     roles,
     store: { ...config, ...over },
-    check: e => (e.model === 'gone' ? off : undefined),
+    rules: async () => ({ check: e => (e.model === 'gone' ? off : undefined), agents }),
     findSecret: e =>
       e.variables.some(v => v.name === 'API_TOKEN')
         ? { field: 'variables', variable: 'API_TOKEN', rule: 'name' }
         : undefined,
-    agents,
     logger: { info: (...entry: unknown[]) => void logs.push(entry) },
   }
   const save = (input: unknown, who = ada) => saveEnvironment(deps, who.id, input)

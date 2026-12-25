@@ -56,9 +56,9 @@ async function setup(over: (d: ConsoleDeps['environments']) => object = () => ({
     store: consoleIdentity,
     orgRoles,
     allowlist,
-    channels: [{ channelId: 'C1' }],
+    channels: ['C1'],
     channelDefaults: config,
-    models: ['claude-a', 'gpt-a'],
+    offered: async () => ({ models: ['claude-a', 'gpt-a'], channels: [{ channelId: 'C1' }] }),
     environments: { ...environments, ...over(environments) },
     now: () => NOW,
     logger: { info: log, warn: log, error: log, debug: log } as unknown as Logger,
@@ -107,6 +107,23 @@ describe('environments API (AC1)', () => {
     }
     expect(await admin(LIST)).toEqual([200, { ...answer, editable: true }])
     expect(await (await as(eve))(LIST)).toEqual([200, { ...answer, editable: false }])
+  })
+
+  it('follows the providers saved in the console, with no restart (#157)', async () => {
+    const { as, config } = await setup()
+    const admin = await as(ada)
+    const [, { id }] = await admin(SAVE, fields)
+    const off = { ...providers, access: { openai: { on: false } } }
+    await config.saveProvider(off, { provider: 'openai', capMicro: undefined })
+    const anthropic = [{ provider: 'anthropic', models: ['claude-a'] }]
+    expect(await admin(LIST)).toMatchObject([
+      200,
+      {
+        environments: [{ id, invalid: { field: 'provider', allowed: ['anthropic'] } }],
+        agents: { pi: anthropic, 'managed-agents': anthropic },
+      },
+    ])
+    expect(await admin(DEFAULT, { id })).toMatchObject([422, { error: 'not_allowed' }])
   })
 
   it('a saved one can be chosen for a channel by its admin', async () => {

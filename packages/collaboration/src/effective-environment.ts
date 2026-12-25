@@ -5,10 +5,13 @@ export type EffectiveEnvironment =
   | { level: SettingLevel; environment: EnvironmentItem }
   | { level: SettingLevel; invalid: string; reason: ConstraintRefusal | 'unknown' }
 
+/** Why the agent cannot run it now; undefined when it can. */
+export type EnvironmentCheck = (environment: EnvironmentItem) => ConstraintRefusal | undefined
+
 export interface EnvironmentAccess {
   store: Pick<EnvironmentStore, 'listEnvironments' | 'getOrgDefaultEnvironment'>
-  /** Why the agent cannot run it now; undefined when it can. */
-  check: (environment: EnvironmentItem) => ConstraintRefusal | undefined
+  /** Asked on every use: the console changes providers at any time. */
+  rules: () => Promise<{ check: EnvironmentCheck }>
 }
 
 export interface EnvironmentOption {
@@ -34,7 +37,7 @@ export function resolveEffectiveEnvironment({
   channel?: string | undefined
   orgDefault?: string | undefined
   environments: readonly EnvironmentItem[]
-  check: (environment: EnvironmentItem) => ConstraintRefusal | undefined
+  check: EnvironmentCheck
 }): EffectiveEnvironment | undefined {
   const chosen = (
     [
@@ -63,11 +66,12 @@ export interface EnvironmentChoices {
 /** One read of the stored environments, for any number of threads and channels. */
 export async function readEnvironments({
   store,
-  check,
+  rules,
 }: EnvironmentAccess): Promise<EnvironmentChoices> {
-  const [environments, orgDefault] = await Promise.all([
+  const [environments, orgDefault, { check }] = await Promise.all([
     store.listEnvironments(),
     store.getOrgDefaultEnvironment(),
+    rules(),
   ])
   return {
     options: environments.filter(e => !check(e)).map(({ id, name }) => ({ id, name })),

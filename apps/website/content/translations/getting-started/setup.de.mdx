@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: e9fd4679044d
+sourceRevision: fcd95d52b839
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -158,7 +158,7 @@ Nur verifizierte Konten der Unternehmensdomain kommen hinein. Jedes andere Konto
 
 Nach der Anmeldung zeigt die Konsole die Navigation, den Namen der Person, den Themenwechsel und **Esci** (abmelden):
 
-![Grundgerüst der Konsole mit den Einträgen Dashboard, Canali und Utenti e ruoli in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
+![Grundgerüst der Konsole mit den Einträgen Dashboard, Provider AI, Connectors, Canali und Utenti e ruoli in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
 
 **Esci** beendet die Sitzung auf diesem Gerät, nicht die Google-Sitzung. Andernfalls dauert eine Sitzung 8 Stunden. Ohne gültige Sitzung öffnet eine Seite die Anmeldung und kehrt danach zum angeforderten Link zurück, während die API mit 401 antwortet. Schlägt eine Anmeldung fehl, ist ein neuer Versuch unbedenklich. Das Entfernen der Konsole aus dem Stack berührt den Chat nicht.
 

@@ -33,8 +33,10 @@ const environment = (id: string, name: string, model = 'm-1'): EnvironmentItem =
   variables: [],
 })
 /** `gone` is a model no longer allowed. */
-const check = (e: EnvironmentItem) =>
-  e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined
+const rules = async () => ({
+  check: (e: EnvironmentItem) =>
+    e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined,
+})
 const refused = { status: 'refused' }
 
 /** U1 wrote `tune` in thread 1.0 of C1; they are allowed there and linked to Ada. */
@@ -50,7 +52,7 @@ async function setup({ linked = true, by = who } = {}) {
     allowlist,
     threads: threadSettings,
     channels: ports.config,
-    environments: { store: ports.config, check },
+    environments: { store: ports.config, rules },
     config,
     now: () => clock.now,
     scopeOf: channelId => (channelId === 'C1' ? scope : undefined),

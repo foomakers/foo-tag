@@ -34,7 +34,7 @@ export interface TuneAccessDeps {
   /** Epoch ms. */
   now: () => number
   /** Undefined for a channel that is not configured. */
-  scopeOf: (channelId: string) => TuneScope | undefined
+  scopeOf: (channelId: string) => TuneScope | undefined | Promise<TuneScope | undefined>
   environments: EnvironmentAccess
 }
 
@@ -71,7 +71,7 @@ export async function authorizeTune(
       status: 'unlinked',
       linkUrl: signedUrl(config, 'link', now(), { ...requester, generation }),
     }
-  const scope = scopeOf(channelId)
+  const scope = await scopeOf(channelId)
   if (identity.account.id !== accountId || !scope) return REFUSED
   if (!(await authorize(allowlist, channelId, userId))) return REFUSED
   return { status: 'ok', requester, scope }

@@ -37,7 +37,8 @@ function setup(choice: { model: ModelEntry; effort?: Effort }) {
     check: vi.fn(async () => ({ allowed: true as const, worstCase: 1 })),
     record: vi.fn(async () => 1),
   } satisfies Budget
-  return { client: modelClientFor(config, choice, budget, run), budget, requests }
+  const { apiKey } = config[choice.model.provider]
+  return { client: modelClientFor(apiKey, choice, budget, run), budget, requests }
 }
 
 afterEach(() => vi.unstubAllGlobals())

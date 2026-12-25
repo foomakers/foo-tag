@@ -1,22 +1,28 @@
 import type { EnvironmentsDeps } from '@learnn/collaboration'
 import { agentChoices, checkAgentConstraints, checkEnvironmentSecrets } from '@learnn/execution'
-import { providerAccess, type AppConfig } from '@learnn/shared'
+import type { AppConfig, ConfigStore } from '@learnn/shared'
+import { currentProviders } from './provider-access.js'
 
-export type EnvironmentConfig = Pick<EnvironmentsDeps, 'store' | 'check' | 'findSecret' | 'agents'>
+export type EnvironmentConfig = Pick<EnvironmentsDeps, 'store' | 'rules' | 'findSecret'>
 
-/** The stored environments with the checks of the configured providers. */
+/** The stored environments with the checks of the providers in force. */
 export function environmentDeps(
   config: AppConfig,
-  store: EnvironmentConfig['store'],
+  store: EnvironmentConfig['store'] & Pick<ConfigStore, 'getProviderSettings'>,
 ): EnvironmentConfig {
-  const access = providerAccess(config)
+  const providers = currentProviders(store, config)
   return {
     store,
-    check: environment => checkAgentConstraints(environment, access),
     findSecret: checkEnvironmentSecrets,
-    agents: {
-      pi: agentChoices('pi', access),
-      'managed-agents': agentChoices('managed-agents', access),
+    rules: async () => {
+      const access = await providers()
+      return {
+        check: environment => checkAgentConstraints(environment, access),
+        agents: {
+          pi: agentChoices('pi', access),
+          'managed-agents': agentChoices('managed-agents', access),
+        },
+      }
     },
   }
 }

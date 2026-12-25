@@ -3,10 +3,15 @@ import {
   type AgentId,
   type ConstraintRefusal,
   type EnvironmentItem,
-  type providerAccess,
+  type ProviderId,
+  type ProviderSettings,
 } from '@learnn/shared'
 
-type ProviderAccess = ReturnType<typeof providerAccess>
+/** The settings in force and which providers are on. */
+interface ProviderAccess {
+  settings: ProviderSettings
+  isOn: (provider: ProviderId) => boolean
+}
 
 /** The providers an agent can use now, with their models. Managed Agents runs Claude only (ADR-004). */
 export const agentChoices = (agent: AgentId, { settings, isOn }: ProviderAccess) =>

@@ -1,7 +1,7 @@
 ---
 title: 'Installation de zéro'
 description: 'Checklist de bout en bout pour faire tourner FooTag sur un hôte, avec Docker ou Claude Managed Agents.'
-sourceRevision: e9fd4679044d
+sourceRevision: fcd95d52b839
 ---
 
 Cette page met en place le **mode hôte** avec Slack. Pour Telegram, DynamoDB ou la pile serverless sur AWS Lambda, voir [Infrastructure](/docs/operations/infrastructure) et la [référence de configuration](/docs/operations/configuration). Le service est un processus Node qui tourne **sur votre hôte**. Il n’existe ni Dockerfile ni image pour le service. Docker ne sert qu’au fournisseur `docker-pi`, pour les conteneurs sandbox de chaque job. Toutes les clés sont listées dans la [référence de configuration](/docs/operations/configuration).
@@ -158,7 +158,7 @@ Seuls les comptes vérifiés du domaine de l’entreprise entrent. Tout autre co
 
 Après la connexion, la console affiche la navigation, le nom de la personne, le changement de thème et **Esci** (se déconnecter) :
 
-![Structure de la console avec les entrées Dashboard, Canali et Utenti e ruoli dans la barre latérale, l’utilisateur fictif Ada Rossi et le bouton « Esci »](/images/console/shell.png)
+![Structure de la console avec les entrées Dashboard, Provider AI, Connectors, Canali et Utenti e ruoli dans la barre latérale, l’utilisateur fictif Ada Rossi et le bouton « Esci »](/images/console/shell.png)
 
 **Esci** ferme la session sur cet appareil, pas celle de Google. Sinon, une session dure 8 heures. Sans session valide, une page ouvre la connexion puis revient au lien demandé, tandis que l’API répond 401. Si une connexion échoue, réessayer est sans risque. Retirer la console de la pile ne touche pas au chat.
 

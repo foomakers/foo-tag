@@ -1,11 +1,11 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import { checkAgentConstraints, checkEnvironmentSecrets } from '@learnn/execution'
 import { recordingLogger } from '@learnn/session/test-utils'
-import { providerAccess, type StoragePorts } from '@learnn/shared'
+import type { StoragePorts } from '@learnn/shared'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { routeChat } from '../chat.js'
 import { compose } from '../compose.js'
+import { environmentDeps } from '../environments.js'
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -43,9 +43,11 @@ it('seeds the environments from the sandbox configuration at startup', async () 
   expect(await ports.config.listChannelDefaults()).toEqual([
     { channelId: 'C9', environmentId: pi?.id },
   ])
+  const { rules, findSecret } = environmentDeps(config, ports.config)
+  const { check } = await rules()
   for (const e of environments) {
-    expect(checkEnvironmentSecrets(e)).toBeUndefined()
-    expect(checkAgentConstraints(e, providerAccess(config))).toBeUndefined()
+    expect(findSecret(e)).toBeUndefined()
+    expect(check(e)).toBeUndefined()
   }
 })
 

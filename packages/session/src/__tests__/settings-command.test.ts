@@ -30,7 +30,8 @@ async function setup(
   await threads.setThreadSettings(thread, saved)
   const channels = sqlitePorts(db).config
   await channels.putChannelDefaults({ channelId: thread.channelId, ...defaults })
-  const deps = { settings: org, isOn: (p: string) => p !== 'openrouter', threads, channels }
+  const access = { settings: org, isOn: (p: string) => p !== 'openrouter' }
+  const deps = { access: async () => access, threads, channels }
   const apply = (command: Parameters<typeof applySettingsCommand>[2]) =>
     applySettingsCommand(deps, thread, command)
   return { apply, stored: () => threads.getThreadSettings(thread) }

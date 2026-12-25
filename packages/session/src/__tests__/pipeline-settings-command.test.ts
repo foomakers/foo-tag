@@ -49,7 +49,11 @@ function setup(answer: () => string | Promise<string> = () => 'Answer') {
     runs: new ThreadRuns(pending),
     pending,
     anthropic,
-    modelSettings: { settings, isOn: () => true, threads, channels: sqlitePorts(db).config },
+    modelSettings: {
+      access: async () => ({ settings, isOn: () => true }),
+      threads,
+      channels: sqlitePorts(db).config,
+    },
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger: createLogger('silent'),
