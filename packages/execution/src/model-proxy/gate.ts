@@ -123,11 +123,16 @@ export function modelGate(options: GateOptions) {
     if (!known || request.method !== 'POST') return refuse('invalid-request', 400)
     const parsed = api.validate(request)
     if (parsed.error !== undefined) return refuse(parsed.error, parsed.status)
-    const upstream =
-      'upstream' in options ? await options.upstream().catch(() => undefined) : options
-    if (!upstream) return refuse('refused-provider', 403)
-    const estimate = await estimateOf(upstream.countTokens(parsed.body, parsed.beta, signal))
-    if (estimate === undefined) return refuse('refused-budget', 502)
-    return serialize(() => generate({ request, parsed, upstream, estimate, refuse, signal }))
+    return serialize(async () => {
+      signal.throwIfAborted()
+      if (!cap.validate(request.token, context, options.now()))
+        return { response: await refuse('rejected-capability', 403) }
+      const upstream =
+        'upstream' in options ? await options.upstream().catch(() => undefined) : options
+      if (!upstream) return { response: await refuse('refused-provider', 403) }
+      const estimate = await estimateOf(upstream.countTokens(parsed.body, parsed.beta, signal))
+      if (estimate === undefined) return { response: await refuse('refused-budget', 502) }
+      return generate({ request, parsed, upstream, estimate, refuse, signal })
+    })
   }
 }

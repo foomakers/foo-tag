@@ -144,7 +144,6 @@ it('forwards two generations then refuses the third against the same run budget'
 it('rechecks the run balance after the other request on this lease settles', async () => {
   const stream = new TransformStream<Uint8Array, Uint8Array>()
   const writer = stream.writable.getWriter()
-  const counted = Promise.withResolvers<void>()
   let requests = 0
   let generations = 0
   const { db, post, status } = await setup(
@@ -153,7 +152,7 @@ it('rechecks the run balance after the other request on this lease settles', asy
         ? new Response(stream.readable, { headers: { 'content-type': 'text/event-stream' } })
         : Response.json({ usage: { input_tokens: 10, output_tokens: 5 } }),
     () => {
-      if (++requests === 2) counted.resolve()
+      requests++
       return Response.json({ input_tokens: 10 })
     },
   )
@@ -166,9 +165,9 @@ it('rechecks the run balance after the other request on this lease settles', asy
   expect(response.statusCode).toBe(200)
   const wire = text(response)
   const second = post()
-  await counted.promise
   await new Promise(resolve => setImmediate(resolve))
   expect.soft(generations).toBe(1)
+  expect.soft(requests).toBe(1)
   await writer.write(
     Buffer.from(
       'data: {"type":"message_delta","usage":{"output_tokens":5}}\n\ndata: {"type":"message_stop"}\n\n',
@@ -179,6 +178,7 @@ it('rechecks the run balance after the other request on this lease settles', asy
   await writer.close()
   await wire
   expect.soft(next.statusCode).toBe(403)
+  expect(requests).toBe(2)
   expect((await status()).used).toEqual({ run: 20, job: 20, day: 20 })
   expect((await status()).blocks).toMatchObject([{ scope: 'run:run1' }])
 })
