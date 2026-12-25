@@ -342,6 +342,51 @@ it('a pi run handed to the runner carries the context; the runner keeps the reco
   })
 })
 
+describe('close and redo when another process holds the job', () => {
+  const idle = async (agent: AgentId) => {
+    const handOff = vi.fn(async (_run: object) => true)
+    const stopOnRunner = vi.fn(async (_thread: object) => {})
+    const run = setup(agent, { over: { handOff, stopOnRunner } })
+    await run.ports.threadSandboxes.put({
+      ...{ conversation: key, agent, sandboxId: 'box', state: 'idle', results: [] },
+      ...{ startedAt: run.clock.now, snapshot: run.snapshot },
+    })
+    return { ...run, handOff, stopOnRunner }
+  }
+
+  it.each<[AgentId, object[][]]>([
+    ['pi', [[thread]]],
+    ['managed-agents', []],
+  ])('close on %s ends the idle sandbox', async (agent, stops) => {
+    const run = await idle(agent)
+    await run.say('close')
+    expect(await run.record()).toMatchObject({ state: 'stopped' })
+    expect(run.stopOnRunner.mock.calls).toEqual(stops)
+    expect(run.said()).toMatch(/idle sandbox/i)
+    expect(run.said()).not.toContain('no job')
+  })
+
+  it('redo ends it on the runner before the new run is handed over', async () => {
+    const run = await idle('pi')
+    await run.say('redo: with tests')
+    expect(await run.record()).toMatchObject({ state: 'stopped' })
+    expect(run.stopOnRunner).toHaveBeenCalledExactlyOnceWith(thread)
+    expect(run.handOff).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ prompt: 'with tests' }),
+    )
+    expect(run.stopOnRunner.mock.invocationCallOrder[0]).toBeLessThan(
+      run.handOff.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it.each(['close', 'redo: x', 'reopen'])('%s with no sandbox waiting finds no job', async text => {
+    const run = setup('pi')
+    await run.say(text)
+    expect(run.said()).toContain('no job')
+    expect(run.provider.requests).toEqual([])
+  })
+})
+
 describe('the restore line and status', () => {
   const SESSION = 'Session resumed, with its files and history.'
   /** The progress message once the run has started. */

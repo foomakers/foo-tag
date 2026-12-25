@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
 import { DockerPiSandboxProvider, ManagedAgentsSandboxProvider } from '@learnn/execution'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
-import { RealAnthropicClient, setLimit } from '@learnn/session'
+import { jobKey, RealAnthropicClient, setLimit } from '@learnn/session'
 import { FakeSkillExecutor, scriptCoordinator } from '@learnn/session/test-utils'
 import { createLogger, plainText, type AgentId, type EnvironmentItem } from '@learnn/shared'
 import {
@@ -71,6 +71,7 @@ async function wire(agent: AgentId, model?: string) {
   }
   const skill = new FakeSkillExecutor(() => ({ status: 'stopped', output: '' }))
   const conversation = vi.fn(async () => true)
+  const stop = vi.fn(async () => {})
   const frontmatter = { name: 'refine', description: 'x', connectors: [], levels: [] }
   const core = await compose(config, createLogger('silent'), routeChat({ slack: client }), {
     env: {
@@ -78,7 +79,7 @@ async function wire(agent: AgentId, model?: string) {
       ANTHROPIC_AGENT_ID: 'agent',
       ANTHROPIC_ENVIRONMENT_ID: 'env',
     },
-    handoff: { skill, conversation },
+    handoff: { skill, conversation, stop },
     githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
     storage: () => ({ ports, dataDir: '/tmp' }),
     checkout: async () => ({
@@ -103,7 +104,7 @@ async function wire(agent: AgentId, model?: string) {
   const { provider, setupScript, variables } = item
   const chosen = { environmentId: item.id, agent, provider, model: item.model }
   const snapshot = { ...chosen, setupScript, variables }
-  return { core, ports, say, said, saved, managed, docker, skill, conversation, snapshot }
+  return { core, ports, say, said, saved, managed, docker, skill, conversation, stop, snapshot }
 }
 
 const requests = [
@@ -128,6 +129,19 @@ describe('an environment on pi', () => {
     expect(run.managed).not.toHaveBeenCalled()
     expect(run.docker).not.toHaveBeenCalled()
     expect(await run.core.providerOf(thread)).toBe('docker-pi')
+  })
+
+  it('close reaches the sandbox that waits on the runner (#165)', async () => {
+    const run = await wire('pi')
+    const { threadSandboxes } = run.ports.execution
+    const conversation = jobKey(thread)
+    await threadSandboxes.put({
+      ...{ conversation, agent: 'pi', sandboxId: 'box', state: 'idle', results: [] },
+      ...{ startedAt: Date.now(), snapshot: run.snapshot },
+    })
+    await run.say('close')
+    expect(run.stop).toHaveBeenCalledExactlyOnceWith(thread)
+    expect(await threadSandboxes.get(conversation)).toMatchObject({ state: 'stopped' })
   })
 })
 
