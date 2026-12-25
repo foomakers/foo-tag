@@ -53,6 +53,13 @@ export {
   type LifecycleDeps,
   type JobStore,
 } from './pipeline.js'
+export {
+  lockThread,
+  runConversation,
+  sandboxPlanner,
+  type ConversationRun,
+  type SandboxPlanner,
+} from './sandbox-start.js'
 export { mayHaveSandbox } from './thread-repository.js'
 export {
   stopJob,
