@@ -1,4 +1,4 @@
-import type { EnvironmentItem, ProviderId, ProviderSettings } from '@learnn/shared'
+import type { EnvironmentItem, NetworkRules, ProviderId, ProviderSettings } from '@learnn/shared'
 import { describe, expect, it } from 'vitest'
 import { planSandboxStart } from './start-plan.js'
 
@@ -50,6 +50,16 @@ describe('planSandboxStart', () => {
       },
     })
     expect(plan({ environment: pi })).toMatchObject({ provider: 'docker-pi' })
+  })
+
+  it('takes the network rules from the environment alone, no key without them', () => {
+    const network: NetworkRules = { level: 'allowlist', domains: ['github.com'] }
+    const thread = { model: 'claude-y', network: { level: 'open' } }
+    for (const environment of [managed, pi])
+      expect(plan({ environment: { ...environment, network }, thread })).toMatchObject({
+        snapshot: { model: 'claude-y', network },
+      })
+    expect(plan({ thread })).not.toHaveProperty('snapshot.network')
   })
 
   it('prefers the model and effort of the thread', () => {

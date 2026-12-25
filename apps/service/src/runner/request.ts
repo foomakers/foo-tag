@@ -1,5 +1,6 @@
 import type { SandboxSnapshot } from '@learnn/execution'
 import type { SkillRunInvocation } from '@learnn/session'
+import { networkSchema } from '@learnn/shared'
 
 /**
  * A docker-pi run, of a skill or a conversation, handed from the worker to the EC2 runner. Serializable: live callbacks
@@ -33,10 +34,13 @@ const areText = (...values: unknown[]) => values.every(value => typeof value ===
 
 export function decodeRequest(body: string): RunRequest {
   const value = JSON.parse(body) as Partial<RunRequest> | null
-  const { invocation: skill, conversation: talk } = value ?? {}
+  const { invocation: skill, conversation: talk, snapshot } = value ?? {}
   const work = skill
     ? areText(skill.channelId, skill.repo, skill.skill, skill.input)
     : talk && areText(talk.channelId, talk.repo, talk.prompt)
-  if (!work || !areText(value?.id, value?.threadTs)) throw new Error('Invalid run request')
+  // Lost rules would give the run another network.
+  const network = networkSchema.optional().safeParse(snapshot?.network)
+  if (!work || !network.success || !areText(value?.id, value?.threadTs))
+    throw new Error('Invalid run request')
   return value as RunRequest
 }

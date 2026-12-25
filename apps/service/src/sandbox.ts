@@ -6,6 +6,7 @@ import {
   createProviderResolver,
   type Continuation,
   type ConnectorsFor,
+  type ManagedAgentsProviderDeps,
   ManagedAgentsSandboxProvider,
   ManagedAgentsSessionError,
   type SandboxProvider,
@@ -57,6 +58,8 @@ interface ProviderOptions {
   docker?: (() => JobOwner) | undefined
   /** Connector tools of the Managed Agents runs; docker-pi gets them from `docker`. */
   connectors?: ConnectorsFor | undefined
+  /** What Managed Agents needs to apply network rules; without it they are refused. */
+  cloud?: ManagedAgentsProviderDeps['cloud']
 }
 
 /**
@@ -75,7 +78,7 @@ export function configuredProvider(
   options: ProviderOptions = {},
 ) {
   const { continuation, tokens = githubTokensFor(config), env = process.env } = options
-  const { docker, connectors } = options
+  const { docker, connectors, cloud } = options
   const resolveMount = async (repo: string) => {
     const mount = checkedOut?.(repo)
     const checkout = mount && (await mount.catch(() => undefined))
@@ -96,6 +99,7 @@ export function configuredProvider(
       sdk: managedAgentsSdk(config, undefined, tokens, env),
       ...(continuation && { continuation }),
       ...(connectors && { connectors }),
+      ...(cloud && { cloud }),
       resolveMount,
     }))
   const factories = {

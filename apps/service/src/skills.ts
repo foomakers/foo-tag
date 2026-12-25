@@ -132,6 +132,7 @@ async function repositoryRuntime(
       new ManagedAgentsSandboxProvider({
         sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
+        cloud: { store: deps.ports.config, logger: deps.logger },
       }),
     ...(docker && {
       'docker-pi': dockerFactory(config, deps, docker, { resolveMount, workspace }),

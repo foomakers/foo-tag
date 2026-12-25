@@ -52,7 +52,7 @@ export function planSandboxStart({
   legacy: () => SandboxProviderName
 }): StartPlan {
   if (!environment) return { ok: true, provider: legacy() }
-  const { id: environmentId, name, provider, setupScript, variables } = environment
+  const { id: environmentId, name, provider, setupScript, variables, network } = environment
   const agent = thread.lockedAgent ?? environment.agent
   const model = thread.model ?? environment.model
   const refuse = (field: StartRefusal['field'], value: string, allowed: readonly string[]) =>
@@ -70,6 +70,6 @@ export function planSandboxStart({
   return {
     ok: true,
     provider: sandboxProviderOf[agent],
-    snapshot: { environmentId, ...chosen, setupScript, variables },
+    snapshot: { environmentId, ...chosen, setupScript, variables, ...(network && { network }) },
   }
 }

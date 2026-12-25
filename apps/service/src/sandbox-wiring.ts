@@ -189,7 +189,8 @@ export function sandboxStarts(
     const { commit, skills } = await source.checkout(repo)
     return { commit, skills: skills.runnable.map(s => s.name) }
   }
-  const options = { continuation, tokens, env, docker, connectors }
+  const cloud = { store: ports.config, logger }
+  const options = { continuation, tokens, env, docker, connectors, cloud }
   const provider = configuredProvider(config, mount, options)
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue
