@@ -315,3 +315,46 @@ describe('applyTune environment (#162)', () => {
     expect(await saved()).toEqual({})
   })
 })
+
+describe('applyTune once a sandbox exists (#163)', () => {
+  const lock = { environmentId: 'e-a', model: 'm-2', effort: 'high' } as const
+  async function locked(agent: 'pi' | 'managed-agents') {
+    const started = await setup()
+    await started.channelDefaults.putEnvironment(environment('e-a', 'Alpha'))
+    await started.threadSettings.lockSandbox(who, { agent, ...lock })
+    return started
+  }
+
+  it('applies the fields that are still free', async () => {
+    const { deps, notes, saveOf, saved } = await locked('managed-agents')
+    expect(await applyTune(deps, saveOf({ ...lock, connectors: ['crm'] }))).toBe('applied')
+    expect(await saved()).toEqual({ ...lock, connectors: ['crm'], lockedAgent: 'managed-agents' })
+    expect(notes[0]?.text.split('\n')).toHaveLength(2)
+  })
+
+  it('on pi applies model and effort for the next run', async () => {
+    const { deps, saveOf, saved } = await locked('pi')
+    const next = { environmentId: 'e-a', model: 'm-3', effort: 'low' } as const
+    expect(await applyTune(deps, saveOf(next))).toBe('applied')
+    expect(await saved()).toEqual({ ...next, lockedAgent: 'pi' })
+  })
+
+  it('restores only free fields when the note cannot be posted', async () => {
+    const { deps, saveOf, saved } = await locked('managed-agents')
+    const publish = () => Promise.reject(new Error('slack down'))
+    const save = saveOf({ ...lock, connectors: ['crm'] })
+    await expect(applyTune({ ...deps, publish }, save)).rejects.toThrow('slack down')
+    expect(await saved()).toEqual({ ...lock, lockedAgent: 'managed-agents' })
+  })
+
+  it('a save queued before the sandbox started changes nothing and is answered once', async () => {
+    const { deps, notes, saveOf, saved } = await locked('managed-agents')
+    const save = saveOf({ model: 'm-3', connectors: ['crm'] })
+    expect(await applyTune(deps, save)).toBe('refused')
+    expect(await applyTune(deps, save)).toBe('unchanged')
+    expect(await saved()).toEqual({ ...lock, lockedAgent: 'managed-agents' })
+    expect(notes).toHaveLength(1)
+    for (const part of ['`Alpha`', '`m-2`', '`high`', 'new thread'])
+      expect(notes[0]?.text).toContain(part)
+  })
+})

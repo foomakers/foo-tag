@@ -61,6 +61,7 @@ export {
   type ChannelAccessDeps,
   type ChannelAccessOutcome,
 } from './change-channel-access.js'
+export type { SandboxLockView } from './tune-lock.js'
 export { readDashboard, type DashboardDeps } from './dashboard.js'
 export {
   isAllowedAnswerer,
@@ -184,6 +185,7 @@ export {
   presentRepositoryDefault,
   presentRepositoryLocked,
   presentStartRefused,
+  presentSandboxLocked,
   presentRepositoryNotAllowed,
   presentRepositorySelected,
   presentTrackerSaved,

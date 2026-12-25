@@ -92,6 +92,26 @@ export function presentRepositoryLocked(repo: string): string {
   return `This thread already has a sandbox on \`${repo}\`. Start a new thread to use another repository.`
 }
 
+/** A change of what the thread's sandbox fixed: nothing is saved. */
+export function presentSandboxLocked({
+  environment,
+  model,
+  effort,
+}: {
+  environment?: string
+  model?: string | undefined
+  effort?: string | null | undefined
+}): string {
+  const shown = (value: string) => `\`${untrusted(value)}\``
+  const fixed = [
+    ...(environment === undefined ? [] : [`environment ${shown(environment)}`]),
+    ...(model === undefined
+      ? []
+      : [`model ${shown(model)}`, `effort ${effort ? shown(effort) : 'provider default'}`]),
+  ]
+  return `Nothing was changed. This thread already has a sandbox with ${fixed.join(', ')}. Start a new thread to use others.`
+}
+
 /** The environment, or a value of it, cannot start a sandbox now. */
 export function presentStartRefused({
   environment,

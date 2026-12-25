@@ -343,3 +343,66 @@ describe('Tune environment (#162)', () => {
     expect(sent[0]?.save.values).toEqual({ ...defaults, environmentId: 'e-b' })
   })
 })
+
+describe('Tune once a sandbox exists (#163)', () => {
+  async function locked(agent: 'pi' | 'managed-agents', effort?: 'high') {
+    const started = await setup()
+    const { channelDefaults, threadSettings } = started
+    await channelDefaults.putChannelDefaults({ channelId: 'C1', effort: 'medium' })
+    await channelDefaults.putEnvironment(environment('e-a', 'Alpha'))
+    await channelDefaults.putEnvironment(environment('e-b', 'Beta'))
+    await threadSettings.lockSandbox(who, { agent, environmentId: 'e-a', model: 'm-old', effort })
+    return started
+  }
+  const same = { ...defaults, environmentId: 'e-a' }
+
+  it('shows what Managed Agents fixed, an unset effort included', async () => {
+    const { read } = await locked('managed-agents')
+    expect(await read()).toMatchObject({
+      settings: {
+        model: { value: 'm-old', level: 'thread' },
+        effort: { value: undefined, level: 'thread' },
+        environment: { id: 'e-a', level: 'thread' },
+      },
+      locked: { agent: 'managed-agents', environment: 'Alpha', model: 'm-old', effort: null },
+    })
+  })
+
+  it('shows that pi fixed only the environment', async () => {
+    const { read } = await locked('pi')
+    const view = await read()
+    expect(view).toMatchObject({ settings: { model: { value: 'm-org', level: 'org' } } })
+    expect(view).toHaveProperty('locked', { agent: 'pi', environment: 'Alpha' })
+  })
+
+  it.each([
+    ['the environment', { environmentId: 'e-b' }],
+    ['no environment', { environmentId: null }],
+    ['the model', { model: 'm-2' }],
+    ['the effort', { effort: 'low' }],
+  ])('refuses a save that changes %s on Managed Agents, sending nothing', async (_name, change) => {
+    const { save, sent } = await locked('managed-agents', 'high')
+    const values = { ...same, model: 'm-old', effort: 'high', ...change }
+    expect(await save(values)).toEqual({
+      status: 'sandbox-locked',
+      locked: { agent: 'managed-agents', environment: 'Alpha', model: 'm-old', effort: 'high' },
+    })
+    expect(sent).toEqual([])
+  })
+
+  it('sends the other fields, even when the locked model is no longer allowed', async () => {
+    const { save, sent } = await locked('managed-agents', 'high')
+    const values = { ...same, model: 'm-old', effort: 'high', connectors: ['crm'] }
+    expect(await save(values)).toEqual({ status: 'sent' })
+    expect(sent[0]?.save.values).toMatchObject(values)
+  })
+
+  it('on pi sends model and effort, and refuses the environment', async () => {
+    const { save } = await locked('pi')
+    expect(await save({ ...same, model: 'm-2', effort: 'high' })).toEqual({ status: 'sent' })
+    expect(await save({ ...same, environmentId: 'e-b' })).toEqual({
+      status: 'sandbox-locked',
+      locked: { agent: 'pi', environment: 'Alpha' },
+    })
+  })
+})
