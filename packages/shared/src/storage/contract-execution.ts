@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { ExecutionStore, ProxyCallMetadata, RunCheckpoint, StorageFactory } from './index.js'
+import type {
+  EgressDenial,
+  ExecutionStore,
+  ProxyCallMetadata,
+  RunCheckpoint,
+  StorageFactory,
+} from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<ExecutionStore> =>
   (await factory()).ports.execution
@@ -13,6 +19,14 @@ const call = (n: number): ProxyCallMetadata => ({
   outcome: 'forward',
   bytes: n,
   timestamp: n,
+})
+
+const denial = (reason: EgressDenial['reason'], port: number): EgressDenial => ({
+  run: 'run-j',
+  host: 'example.com',
+  port,
+  reason,
+  timestamp: port,
 })
 
 const checkpoint = (over: Partial<RunCheckpoint> = {}): RunCheckpoint => ({
@@ -47,6 +61,20 @@ export function describeExecutionContract(factory: StorageFactory): void {
           proxyAudit.record({ method: 'GET', path: '/b', outcome: 'rejected-grant' }),
         ]),
       ).resolves.toEqual([undefined, undefined])
+    })
+
+    it('egress denials keep every concurrent append, in append order, typed fields only', async () => {
+      const { egressDenials } = await fresh(factory)
+      expect(await egressDenials.rows()).toEqual([])
+      const denials: EgressDenial[] = [
+        denial('network-none', 443),
+        denial('domain-not-allowed', 80),
+        denial('port-not-allowed', 22),
+        denial('address-not-public', 443),
+      ]
+      const extra = { path: '/private', body: 'private' }
+      await Promise.all(denials.map(d => egressDenials.append({ ...d, ...extra })))
+      expect(await egressDenials.rows()).toStrictEqual(denials)
     })
     describeCheckpoints(factory)
   })

@@ -53,6 +53,22 @@ export interface ModelProxyAudit {
   rows(): Promise<ProxyCallMetadata[]>
 }
 
+/** A destination the egress proxy refused. Never a path, header or body. */
+export interface EgressDenial {
+  run: string
+  host: string
+  port: number
+  reason: EgressDenialReason
+  timestamp: number
+}
+
+/** Egress refusals: append-only, read back in append order. */
+export interface EgressDenials {
+  /** Stores only the typed fields: extra properties are never persisted. */
+  append(row: EgressDenial): Promise<void>
+  rows(): Promise<EgressDenial[]>
+}
+
 /** A write of a run whose outcome is unknown; the thread is told when the run ends. */
 export interface UncertainWrite extends UncertainOperation {
   /** The tool has no lookup: only a check by hand settles it. */
@@ -101,9 +117,10 @@ export interface RunCheckpointRepository {
   active(): Promise<Readable<ActiveRun[]>>
 }
 
-/** Execution ports: the proxies' audit logs and the run checkpoints. */
+/** Execution ports: the proxies' audit logs, the egress refusals and the run checkpoints. */
 export interface ExecutionStore {
   readonly proxyAudit: ProxyAuditSink
   readonly modelAudit: ModelProxyAudit
+  readonly egressDenials: EgressDenials
   readonly runCheckpoints: RunCheckpointRepository
 }

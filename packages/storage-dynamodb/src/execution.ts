@@ -1,5 +1,7 @@
 import type {
   ActiveRun,
+  EgressDenial,
+  EgressDenials,
   ExecutionStore,
   ModelProxyAudit,
   ProxyAuditRecord,
@@ -71,6 +73,27 @@ class DynamoModelAudit implements ModelProxyAudit {
   }
 }
 
+class DynamoEgressDenials implements EgressDenials {
+  private readonly log: Appender
+  constructor(private readonly t: Table) {
+    this.log = new Appender(t, P.egressDenials, 'egressDenials')
+  }
+  append(r: EgressDenial): Promise<void> {
+    return this.log.append({
+      run: r.run,
+      host: r.host,
+      port: r.port,
+      reason: r.reason,
+      timestamp: r.timestamp,
+    })
+  }
+  async rows(): Promise<EgressDenial[]> {
+    return (await this.t.query(P.egressDenials)).map(
+      ({ pk: _pk, sk: _sk, ...row }) => row as unknown as EgressDenial,
+    )
+  }
+}
+
 class DynamoRunCheckpoints implements RunCheckpointRepository {
   constructor(private readonly t: Table) {}
 
@@ -116,5 +139,6 @@ class DynamoRunCheckpoints implements RunCheckpointRepository {
 export const executionStore = (t: Table): ExecutionStore => ({
   proxyAudit: new DynamoAuditSink(t),
   modelAudit: new DynamoModelAudit(t),
+  egressDenials: new DynamoEgressDenials(t),
   runCheckpoints: new DynamoRunCheckpoints(t),
 })

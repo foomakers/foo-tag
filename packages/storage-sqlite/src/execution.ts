@@ -1,5 +1,7 @@
 import type {
   ActiveRun,
+  EgressDenial,
+  EgressDenials,
   ExecutionStore,
   ModelProxyAudit,
   ProxyAuditRecord,
@@ -54,6 +56,30 @@ export class ProxyAuditStore implements ModelProxyAudit {
       FROM model_proxy_audit ORDER BY id`,
       )
       .all() as ProxyCallMetadata[]
+  }
+}
+
+export class SqliteEgressDenials implements EgressDenials {
+  constructor(private readonly db: Db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS egress_denials (
+      id INTEGER PRIMARY KEY, run TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL,
+      reason TEXT NOT NULL, timestamp INTEGER NOT NULL
+    )`)
+  }
+
+  async append(row: EgressDenial): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO egress_denials (run,host,port,reason,timestamp)
+      VALUES (@run,@host,@port,@reason,@timestamp)`,
+      )
+      .run(row)
+  }
+
+  async rows(): Promise<EgressDenial[]> {
+    return this.db
+      .prepare('SELECT run,host,port,reason,timestamp FROM egress_denials ORDER BY id')
+      .all() as EgressDenial[]
   }
 }
 
@@ -115,6 +141,7 @@ export function executionStore(db: Db): ExecutionStore {
   return {
     proxyAudit: new SqliteAuditSink(db),
     modelAudit: new ProxyAuditStore(db),
+    egressDenials: new SqliteEgressDenials(db),
     runCheckpoints: new SqliteRunCheckpoints(db),
   }
 }

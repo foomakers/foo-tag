@@ -64,6 +64,7 @@ export const P = {
   collaborative: 'COLLABORATIVE',
   proxyAudit: 'PROXY_AUDIT',
   modelAudit: 'MODEL_AUDIT',
+  egressDenials: 'EGRESS_DENIALS',
   runCheckpoints: 'RUN_CHECKPOINTS',
   connState: 'CONN_STATE',
   connQueue: 'CONN_QUEUE',
