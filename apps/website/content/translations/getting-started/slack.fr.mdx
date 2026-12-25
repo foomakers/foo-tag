@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 44d3aef969f2
+sourceRevision: 9c483cdcd461
 ---
 
 ## D’abord la mention, puis le fil
@@ -23,7 +23,7 @@ Dans cette simulation, les remerciements de Bea restent sans réponse et FooTag 
 
 ### Essayer un fil de discussion
 
-[Configurez un canal sans `repo`](/docs/operations/onboarding). Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Demandez à un administrateur de configurer un dépôt autorisé et d’appliquer la configuration mise à jour du service. Répétez ensuite la question. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
+[Configurez un canal sans `repo`](/docs/operations/onboarding). Un canal [lié depuis la console](/docs/operations/onboarding#lier-un-canal-depuis-la-console) démarre sans dépôt. Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Demandez à un administrateur de configurer un dépôt autorisé et d’appliquer la configuration mise à jour du service. Répétez ensuite la question. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
 
 Dans un canal de discussion sans dépôt, le bot traite les réponses ordinaires des personnes autorisées qui se sont déjà adressées à lui dans ce fil.
 
@@ -118,7 +118,7 @@ Toute personne de l’allowlist du canal peut choisir le modèle et l’effort d
 - Si le modèle du fil est retiré de la configuration, le bot refuse la question suivante et liste les modèles autorisés. Aucun autre modèle ne répond à sa place. Choisissez-en un ou envoyez `model default`.
 - Si le modèle par défaut du canal n’est plus autorisé, les fils sans choix propre sont refusés de la même façon. Dans ce cas, `model default` ne sert à rien : choisissez un modèle pour le fil ou demandez à un admin du canal de changer la valeur par défaut.
 
-Ces commandes définissent aussi le modèle et l’effort du sandbox du fil. Sans elles, le sandbox utilise ceux de son [environnement](/docs/operations/configuration#environments). Avec [Managed Agents](/docs/operations/sandbox-managed-agents), ils sont fixes une fois le sandbox créé ; avec pi, un changement s’applique dès le run suivant. Les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
+Ces commandes définissent aussi le modèle et l’effort du sandbox du fil. Sans elles, le sandbox utilise ceux de son [environnement](/docs/operations/configuration#environnements). Avec [Managed Agents](/docs/operations/sandbox-managed-agents), ils sont fixes une fois le sandbox créé ; avec pi, un changement s’applique dès le run suivant. Les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
 
 ## Lier votre compte Google
 
@@ -152,7 +152,7 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Régler un fil avec Tune
 
-`tune` ouvre une page de la [console](/docs/operations/configuration#web-console) avec le modèle, l’effort, les Connectors, le [dépôt](#choisir-le-dépôt) et l’[environnement](/docs/operations/configuration#environnements) d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
+`tune` ouvre une page de la [console](/docs/operations/configuration#console-web) avec le modèle, l’effort, les Connectors, le [dépôt](#choisir-le-dépôt) et l’[environnement](/docs/operations/configuration#environnements) d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
 
 1. Écrivez `tune` dans le fil (mentionnez le bot si besoin). La réponse contient un lien personnel pour ce fil. Il est valable 10 minutes par défaut, autant de fois que nécessaire.
 2. Ouvrez-le et connectez-vous avec Google. Si votre utilisateur de chat n’est pas encore lié, la page vous conduit d’abord à la [liaison du compte](#lier-votre-compte-google) ; rouvrez ensuite le lien Tune.
@@ -204,4 +204,4 @@ Sur la pile serverless, la question peut durer plus longtemps que la demande. Le
 
 ## Accès
 
-Chaque canal a des **admins** et une **allowlist**. Un canal sans autorisations refuse toute mention. Les mentions de personnes hors allowlist sont refusées sans créer de job.
+Chaque canal a des **admins** et une **allowlist**. Un canal sans autorisations refuse toute mention. Les mentions de personnes hors allowlist sont refusées sans créer de job. Sur la pile serverless, gérez les deux sur la page [**Canali**](/docs/operations/onboarding#lier-un-canal-depuis-la-console) de la console.

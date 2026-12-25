@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 44d3aef969f2
+sourceRevision: 9c483cdcd461
 ---
 
 ## Erst erwähnen, dann Thread
@@ -23,7 +23,7 @@ In diesem nachgestellten Verlauf bleibt Beas Dank unbeantwortet und FooTag korri
 
 ### Einen Chat-Thread ausprobieren
 
-[Konfiguriere einen Kanal ohne `repo`](/docs/operations/onboarding). Frage FooTag mit einem berechtigten Konto, wie ihr einen Teamworkshop beginnen könnt. Die Antwort kommt ohne Sandbox im Thread. Frage danach, was im Backlog steht. Der Bot fragt nach dem Repository. Bitte einen Admin, ein autorisiertes Repository zuzuordnen und die aktualisierte Dienstumgebung anzuwenden. Wiederhole danach die Frage. Dann gelten die Tracker-Regeln des Repositorys. Bei gemischten Anfragen beantwortet der Bot auch den allgemeinen Teil.
+[Konfiguriere einen Kanal ohne `repo`](/docs/operations/onboarding). Ein [in der Konsole verbundener](/docs/operations/onboarding#einen-kanal-in-der-konsole-verbinden) Kanal beginnt ohne Repository. Frage FooTag mit einem berechtigten Konto, wie ihr einen Teamworkshop beginnen könnt. Die Antwort kommt ohne Sandbox im Thread. Frage danach, was im Backlog steht. Der Bot fragt nach dem Repository. Bitte einen Admin, ein autorisiertes Repository zuzuordnen und die aktualisierte Dienstumgebung anzuwenden. Wiederhole danach die Frage. Dann gelten die Tracker-Regeln des Repositorys. Bei gemischten Anfragen beantwortet der Bot auch den allgemeinen Teil.
 
 In einem reinen Chat-Kanal verarbeitet der Bot gewöhnliche Antworten von Personen auf der Zulassungsliste, die ihn in diesem Thread bereits angesprochen haben.
 
@@ -118,7 +118,7 @@ Wer auf der Allowlist des Kanals steht, kann Modell und Effort für die nächste
 - Wird das Modell des Threads aus der Konfiguration entfernt, lehnt der Bot die nächste Frage ab und nennt die erlaubten Modelle. Kein anderes Modell antwortet an seiner Stelle. Wähle eines oder sende `model default`.
 - Ist der Kanalstandard nicht mehr erlaubt, werden Threads ohne eigene Wahl genauso abgelehnt. `model default` hilft dann nicht: Wähle ein Modell für den Thread oder bitte einen Kanal-Admin, den Standard zu ändern.
 
-Diese Befehle legen auch Modell und Effort der Sandbox des Threads fest. Ohne sie nutzt die Sandbox die Werte ihrer [Umgebung](/docs/operations/configuration#environments). Mit [Managed Agents](/docs/operations/sandbox-managed-agents) stehen sie fest, sobald die Sandbox existiert; mit pi gilt eine Änderung ab dem nächsten Lauf. [Abonnements](https://github.com/foomakers/foo-tag/issues/170) gehören nicht zu dieser Wahl.
+Diese Befehle legen auch Modell und Effort der Sandbox des Threads fest. Ohne sie nutzt die Sandbox die Werte ihrer [Umgebung](/docs/operations/configuration#umgebungen). Mit [Managed Agents](/docs/operations/sandbox-managed-agents) stehen sie fest, sobald die Sandbox existiert; mit pi gilt eine Änderung ab dem nächsten Lauf. [Abonnements](https://github.com/foomakers/foo-tag/issues/170) gehören nicht zu dieser Wahl.
 
 ## Dein Google-Konto verknüpfen
 
@@ -152,7 +152,7 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Einen Thread mit Tune einstellen
 
-`tune` öffnet eine Seite der [Konsole](/docs/operations/configuration#web-console) mit Modell, Effort, Connectors, [Repository](#das-repository-wählen) und [Umgebung](/docs/operations/configuration#umgebungen) eines Threads. Alle auf der Allowlist des Kanals können es nutzen.
+`tune` öffnet eine Seite der [Konsole](/docs/operations/configuration#webkonsole) mit Modell, Effort, Connectors, [Repository](#das-repository-wählen) und [Umgebung](/docs/operations/configuration#umgebungen) eines Threads. Alle auf der Allowlist des Kanals können es nutzen.
 
 1. Schreibe `tune` im Thread (erwähne den Bot, falls nötig). Die Antwort enthält einen persönlichen Link für diesen Thread. Er gilt standardmäßig 10 Minuten, beliebig oft.
 2. Öffne ihn und melde dich mit Google an. Ist dein Chat-Benutzer noch nicht verknüpft, führt dich die Seite zuerst zur [Kontoverknüpfung](#dein-google-konto-verknüpfen); öffne danach den Tune-Link erneut.
@@ -204,4 +204,4 @@ Im Serverless-Stack kann die Frage länger offen sein als die Anfrage. Der Bot s
 
 ## Zugriff
 
-Jeder Kanal hat **Admins** und eine **Allowlist**. Ein Kanal ohne Berechtigungen lehnt jede Erwähnung ab. Erwähnungen von Personen außerhalb der Allowlist werden abgelehnt, ohne einen Job anzulegen.
+Jeder Kanal hat **Admins** und eine **Allowlist**. Ein Kanal ohne Berechtigungen lehnt jede Erwähnung ab. Erwähnungen von Personen außerhalb der Allowlist werden abgelehnt, ohne einen Job anzulegen. Im Serverless-Stack verwaltest du beides auf der Konsolenseite [**Canali**](/docs/operations/onboarding#einen-kanal-in-der-konsole-verbinden).

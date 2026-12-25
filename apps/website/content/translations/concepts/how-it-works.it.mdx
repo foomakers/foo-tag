@@ -10,20 +10,20 @@ Un solo core, tre bordi sostituibili: il **canale di chat** (Slack o Telegram), 
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a configured channel]) --> slack[Slack adapter]
-  team --> telegram[Telegram adapter]
+  team([Team in un canale configurato]) --> slack[Adapter Slack]
+  team --> telegram[Adapter Telegram]
   slack --> core
   telegram --> core
-  subgraph service[FooTag service]
-    core[Core: triage, jobs, budgets, skills]
-    proxy[Model and credential proxies]
+  subgraph service[Servizio FooTag]
+    core[Core: triage, job, budget, skill]
+    proxy[Proxy di modello e credenziali]
     core --> proxy
   end
-  core --> storage[(Storage<br/>SQLite or DynamoDB)]
-  core --> sandbox{Sandbox provider}
+  core --> storage[(Storage<br/>SQLite o DynamoDB)]
+  core --> sandbox{Provider di sandbox}
   sandbox --> managed[Claude Managed Agents]
   sandbox --> docker[Docker + pi]
-  proxy --> trackers[Linear and GitHub]`}
+  proxy --> trackers[Linear e GitHub]`}
 />
 
 ## Canali configurati
@@ -43,24 +43,24 @@ Una conversazione è identificata da workspace, canale e thread, così la stessa
 
 <Mermaid
   chart={`sequenceDiagram
-  participant U as User
-  participant C as Chat adapter
+  participant U as Utente
+  participant C as Adapter chat
   participant K as Core
-  participant S as Storage
+  participant S as Archivio
   participant B as Sandbox
-  U->>C: mention or thread reply
+  U->>C: menzione o risposta nel thread
   C->>K: ChannelMessage
-  K->>S: persist the conversation
-  K->>K: triage (coordinator)
-  alt simple question
-    K-->>C: answer
-  else run a skill
-    K->>B: job with a clone at a fixed commit
-    B-->>K: result and output
-    K->>S: record run, budget, log
-    K-->>C: reply in the thread
+  K->>S: salva la conversazione
+  K->>K: triage (coordinatore)
+  alt domanda semplice
+    K-->>C: risposta
+  else esegui una skill
+    K->>B: job con un clone a un commit fisso
+    B-->>K: risultato e output
+    K->>S: registra run, budget, log
+    K-->>C: risposta nel thread
   end
-  C-->>U: message`}
+  C-->>U: messaggio`}
 />
 
 Su AWS il primo passaggio si divide: la Lambda di ingresso verifica la firma di Slack e accoda l'evento su SQS FIFO, e una Lambda worker esegue il core. Un'esecuzione managed-agents lunga salva un checkpoint in DynamoDB e prosegue tramite la coda, entro `maxRunMinutes`. Vedi [Infrastruttura](/docs/operations/infrastructure).

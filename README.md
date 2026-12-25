@@ -302,7 +302,7 @@ Org admins only, on the serverless stack. **Provider AI** sets keys, allowed mod
 
 - A key is checked before it is stored. If it is refused or the service does not answer, nothing changes and the previous key stays in use.
 - A stored key is never readable again: the page shows its last 4 characters. Workers use a replaced key within 60 seconds.
-- Write tools are off until ticked. Nothing can be deleted, only switched off.
+- Write tools are off until ticked: see [a denied write](https://tag.foomakers.com/docs/getting-started/walkthrough#3-see-a-write-denied). Nothing can be deleted, only switched off.
 - What the console saved wins over the environment.
 
 Details: [configuration](https://tag.foomakers.com/docs/operations/configuration#providers-in-the-console), [runbook](docs/runbook-deploy.md#75-providers-and-connectors-from-the-console-adr-018), [ADR-018](.pair/adoption/tech/adr/adr-018-console-managed-secrets.md).

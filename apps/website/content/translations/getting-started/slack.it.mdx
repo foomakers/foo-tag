@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 44d3aef969f2
+sourceRevision: 9c483cdcd461
 ---
 
 ## Menzione, poi thread
@@ -23,7 +23,7 @@ In questa simulazione, il ringraziamento di Bea resta senza risposta e FooTag co
 
 ### Prova un thread solo chat
 
-[Configura un canale senza `repo`](/docs/operations/onboarding). Da un account autorizzato, chiedi a FooTag come iniziare un workshop di squadra. Risponde nel thread senza sandbox. Poi chiedi cosa c’è nel backlog. Il bot chiede quale repository usare. Chiedi a un amministratore di configurare un repository autorizzato e di applicare la configurazione aggiornata del servizio. Poi ripeti la domanda. A quel punto si applicano le regole del tracker del repository. In una richiesta mista, il bot risponde anche alla parte generale.
+[Configura un canale senza `repo`](/docs/operations/onboarding). Un canale [collegato dalla console](/docs/operations/onboarding#collega-un-canale-dalla-console) parte senza. Da un account autorizzato, chiedi a FooTag come iniziare un workshop di squadra. Risponde nel thread senza sandbox. Poi chiedi cosa c’è nel backlog. Il bot chiede quale repository usare. Chiedi a un amministratore di configurare un repository autorizzato e di applicare la configurazione aggiornata del servizio. Poi ripeti la domanda. A quel punto si applicano le regole del tracker del repository. In una richiesta mista, il bot risponde anche alla parte generale.
 
 In un canale solo chat, il bot elabora le risposte ordinarie delle persone autorizzate che si sono già rivolte a lui in quel thread.
 
@@ -118,7 +118,7 @@ Chiunque sia nella allowlist del canale può scegliere il modello e l'effort del
 - Se il modello del thread viene rimosso dalla configurazione, il bot rifiuta la domanda successiva ed elenca i modelli ammessi. Nessun altro modello risponde al suo posto. Scegline uno o invia `model default`.
 - Se il modello predefinito del canale non è più ammesso, i thread senza una scelta propria vengono rifiutati allo stesso modo. In quel caso `model default` non serve: scegli un modello per il thread o chiedi a un admin del canale di cambiare il default.
 
-Questi comandi impostano anche modello ed effort della sandbox del thread. Senza, la sandbox usa quelli del suo [ambiente](/docs/operations/configuration#environments). Con [Managed Agents](/docs/operations/sandbox-managed-agents) restano fissi quando la sandbox esiste; con pi una modifica vale dall’esecuzione successiva. Gli [abbonamenti](https://github.com/foomakers/foo-tag/issues/170) non fanno parte di questa scelta.
+Questi comandi impostano anche modello ed effort della sandbox del thread. Senza, la sandbox usa quelli del suo [ambiente](/docs/operations/configuration#ambienti). Con [Managed Agents](/docs/operations/sandbox-managed-agents) restano fissi quando la sandbox esiste; con pi una modifica vale dall’esecuzione successiva. Gli [abbonamenti](https://github.com/foomakers/foo-tag/issues/170) non fanno parte di questa scelta.
 
 ## Collega il tuo account Google
 
@@ -152,7 +152,7 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Regola un thread con Tune
 
-`tune` apre una pagina della [console](/docs/operations/configuration#web-console) con il modello, l'effort, i Connectors, il [repository](#scegli-il-repository) e l'[ambiente](/docs/operations/configuration#ambienti) di un thread. Può usarlo chiunque sia nell'allowlist del canale.
+`tune` apre una pagina della [console](/docs/operations/configuration#console-web) con il modello, l'effort, i Connectors, il [repository](#scegli-il-repository) e l'[ambiente](/docs/operations/configuration#ambienti) di un thread. Può usarlo chiunque sia nell'allowlist del canale.
 
 1. Scrivi `tune` nel thread (menziona il bot se serve). La risposta contiene un link personale per quel thread. Vale 10 minuti per impostazione predefinita, tutte le volte che ti serve.
 2. Aprilo e accedi con Google. Se il tuo utente chat non è ancora collegato, la pagina ti porta prima al [collegamento dell'account](#collega-il-tuo-account-google); poi riapri il link di Tune.
@@ -204,4 +204,4 @@ Nello stack serverless la domanda può durare più della richiesta. In quel caso
 
 ## Accessi
 
-Ogni canale ha **admin** e una **allowlist**. Un canale senza permessi rifiuta ogni menzione. Le menzioni di chi non è in allowlist vengono rifiutate senza creare un job.
+Ogni canale ha **admin** e una **allowlist**. Un canale senza permessi rifiuta ogni menzione. Le menzioni di chi non è in allowlist vengono rifiutate senza creare un job. Sullo stack serverless gestisci entrambi nella pagina [**Canali**](/docs/operations/onboarding#collega-un-canale-dalla-console) della console.

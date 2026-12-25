@@ -22,8 +22,8 @@ Outside the sandbox, the coordinator reads [Connectors](/docs/operations/configu
 - **Grant before key**: a tool outside the channel's read list is refused before the key is looked up. The model never sees the key, and a result containing it is dropped.
 - **Audit without bodies**: each call records channel, thread, user, Connector, tool and outcome; never arguments or results.
 - **Limits**: 10 seconds per call, 16 KB per result, five tool rounds per answer. Budgets apply to every round.
-- **Revocation**: HTTP 401 from the tool marks the Connector revoked and stops its calls until a new key is accepted at start. It is not a denial, which concerns one channel's grant.
-- **Disable**: remove the Connector id from the channel entry.
+- **Revocation**: HTTP 401 from the tool marks the Connector revoked and stops its calls until a new key is accepted, at start or on the console page **Connectors**. It is not a denial, which concerns one channel's grant.
+- **Disable**: remove the Connector id from the channel entry, or switch it off [in the console](/docs/operations/configuration#connectors-in-the-console).
 
 ![Audit records of a synthetic replay: ok, rejected-grant for a tool not granted, upstream-error at the HTTP 401, then rejected-no-key while revoked](/images/connectors/audit-replay.png)
 
@@ -37,7 +37,7 @@ Every external write is recorded in the `operations` table **before** the call. 
 
 Connector writes follow the same rule:
 
-- **Off by default**: an admin enables single create or update tools with [`enabledWrites`](/docs/operations/configuration#connectors). The catalog lists no deletion.
+- **Off by default**: an admin enables single create or update tools with [`enabledWrites`](/docs/operations/configuration#connectors) or [in the console](/docs/operations/configuration#connectors-in-the-console). A tool left off is [denied](/docs/getting-started/walkthrough#3-see-a-write-denied) and nothing is sent. The catalog lists no deletion.
 - **No confirmation**: an enabled write runs for every member allowed in a channel that has the Connector. Hostile text can ask for one, so enable only what you accept unattended.
 - **Outcome**: a refusal by the tool is `failed`. A timeout, a server error or a lost answer is `uncertain`: the reply and `agent status` say so.
 - **No second send**: while a call is `uncertain`, the same call is not sent again by the model, a redelivered message or a later request, unless the tool is idempotent. Only identical input counts as the same call.
@@ -47,4 +47,4 @@ Connector writes follow the same rule:
 
 ## Access and budgets
 
-Channels have admins and an allowlist; an empty channel denies everyone. Model spend is capped per run, job and day through the model proxy. See [Model budgets](/docs/operations/budgets).
+Channels have admins and an allowlist; an empty channel denies everyone. Model spend is capped per run, job and day, and per provider and month. See [Model budgets](/docs/operations/budgets).

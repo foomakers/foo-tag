@@ -1,0 +1,62 @@
+---
+title: First walkthrough
+description: From Google sign-in to an allowed answer, a denied write, a Tune change and a budget alert.
+---
+
+One path through the [serverless stack](/docs/operations/infrastructure), for an org admin or a reviewer. Use a test channel and a test project. Automated tests cover the single steps with synthetic data; the whole path on real AWS, Google, Slack and Linear is **unverified**.
+
+## 1. Sign in and set up
+
+1. Name yourself org admin, then [sign in with Google](/docs/getting-started/setup#11-web-console-and-google-sign-in-serverless-stack-only).
+2. In [Setup](/docs/getting-started/setup#guided-setup), connect Slack and an Anthropic model: Connectors work only when an Anthropic model answers. Have the operator set its [tariff](/docs/operations/budgets#serverless-stack).
+
+**Expected**: the summary shows Slack and the provider as connected, the key by its last 4 characters only.
+
+## 2. Get a chat-only answer
+
+1. [Link the test channel](/docs/operations/onboarding#link-a-channel-from-the-console) and add your chat user under **Accessi**.
+2. Mention the bot: “How can we start our team workshop?”
+
+**Expected**: an answer in the thread, with no repository and no sandbox. The mention of someone who is not on the list is refused.
+
+## 3. See a write denied
+
+1. On **Connectors**, choose **Attiva** on Linear and paste its service key. Tick `ListIssues` and the test channel, leave every tool marked **scrittura** (write) unticked, then choose **Salva**.
+2. In the thread, ask “Which issues are open?” The answer uses `ListIssues`.
+3. Ask “Create an issue titled Walkthrough test”.
+
+**Expected**: no issue is created.
+
+| Where | What you see |
+| --- | --- |
+| Thread | The assistant answers without creating the issue. The model writes the reply, so its wording varies |
+| Linear | No new issue |
+| Dashboard | No “Scrittura da controllare” or “Scrittura non riuscita”: nothing was sent, so there is no recorded write |
+
+The model is offered only the ticked tools. If it asks for another one anyway, the service refuses before it reads the key and stores an [audit record](/docs/concepts/security#credential-proxy) with outcome `rejected-grant`: channel, thread, user, Connector and tool, never the text of the request. Neither Tune nor a channel default can turn the write on.
+
+To see the opposite, tick `CreateIssue`, save and ask again: the write runs [without confirmation](/docs/concepts/security#recorded-writes). Untick it when you are done.
+
+## 4. Change the thread with Tune
+
+1. In the thread, write `tune` and open the link. The first time it asks you to [link your Google account](/docs/getting-started/slack#link-your-google-account).
+2. Set **Effort** to `high` and choose **Salva**.
+
+**Expected**: a note in the thread, such as “Effort: `medium` (default) → `high`”. Only this thread changes: the [channel defaults](/docs/operations/configuration#channel-defaults) need a channel or org admin.
+
+## 5. See a budget alert
+
+1. On **Dashboard**, read the month spend of the provider under **Spesa per provider**.
+2. On **Provider AI**, note the current cap, then set **Tetto mensile (USD)** just above that spend, so that the spend is over 80% of it.
+3. Ask another question in the thread, then reload the dashboard.
+
+**Expected**: **Avvisi** lists the provider with “soglia dell'80%” (80% threshold). If the request did not fit under the cap, the thread gets a refusal and the alert says “tetto raggiunto” (cap reached).
+
+Put the previous cap back. The alert stays until the month ends, and a cap on `anthropic` also [stops Managed Agents](/docs/operations/budgets#monthly-cap-per-provider).
+
+## Approved frames
+
+The frames are a reference with sample data: the shipped pages can differ.
+
+- Console pages: [frames](https://github.com/foomakers/foo-tag/blob/410c464338e1056f0d87683d6a2229fd9c708007/docs/mockups/index.html), approved by the owner on 2026-12-22 in [#148](https://github.com/foomakers/foo-tag/issues/148).
+- Setup: [frames](https://github.com/foomakers/foo-tag/blob/3073fb15fbee2af522ab3acf193fa89f2a5e3418/docs/mockups/setup.html), approved separately by the owner on 2026-12-25 in [#174](https://github.com/foomakers/foo-tag/issues/174).
