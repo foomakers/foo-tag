@@ -1,8 +1,10 @@
 import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
 import { presentUncertainOperations } from '@learnn/collaboration'
+import { gatewayWriteConnectors } from '@learnn/connectors'
 import { plainText } from '@learnn/shared'
 import {
   readLastBackupAgeMs,
+  readReplicaAgeMs,
   readUncertainOperationList,
   readUncertainOperations,
 } from '@learnn/integrity'
@@ -19,11 +21,11 @@ import {
   type Readable,
   type UncertainRepositoryNotice,
 } from '@learnn/shared'
-import { bootstrapConfig, bootstrapDb } from '../bootstrap.js'
+import { bootstrapConfig, dynamoFailure } from '../bootstrap.js'
 import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
 import type { Deps } from '../probes.js'
-import { readPorts, type ReadPorts } from '../ports.js'
+import { openStore, storeKind, type ReadPorts, type Store } from '../ports.js'
 
 const NA = 'not available'
 const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =>
@@ -52,14 +54,19 @@ async function budgetLines(store: ReadPorts['session'], now?: Date): Promise<str
 
 /** Integrity reads for `status`; the DB backup age is only read when no live replica reports one. */
 async function readIntegrity(
-  store: ReadPorts['integrity'],
+  store: Store,
   now: Date | undefined,
   readBackupAge: boolean,
   connectors: Deps['connectors'],
 ) {
-  const list = await readUncertainOperationList(store)
+  const { integrity, listConnectorDefinitions } = store
+  const list = await readUncertainOperationList(integrity)
+  const connectorFor =
+    list.available && list.value.length > 0 && listConnectorDefinitions
+      ? gatewayWriteConnectors(await listConnectorDefinitions(), () => undefined)
+      : connectors
   return {
-    count: await readUncertainOperations(store),
+    count: await readUncertainOperations(integrity),
     listLines:
       list.available && list.value.length > 0
         ? [
@@ -67,13 +74,13 @@ async function readIntegrity(
               presentUncertainOperations(
                 list.value.map(o => ({
                   ...o,
-                  unverifiable: connectors?.(o.type)?.unverifiable === true,
+                  unverifiable: connectorFor?.(o.type)?.unverifiable === true,
                 })),
               ),
             ),
           ]
         : [],
-    lastBackupAge: readBackupAge ? await readLastBackupAgeMs(store, now) : UNAVAILABLE,
+    lastBackupAge: readBackupAge ? await readLastBackupAgeMs(integrity, now) : UNAVAILABLE,
   }
 }
 
@@ -90,51 +97,64 @@ function noticeLines(list: Readable<UncertainRepositoryNotice[]>): string[] {
   ]
 }
 
+async function renderStatus(
+  ports: Store,
+  { now, connectors }: Pick<Deps, 'now' | 'connectors'>,
+  replicaAge: Readable<number | null> | undefined,
+): Promise<string> {
+  const integrity = await readIntegrity(ports, now, !replicaAge, connectors)
+  const reads = ports.session
+  const runs = await readRunCounts(reads)
+  const active = await readActiveSkillRuns(reads)
+  const queued = await readQueuedJobs(reads)
+  const conns = await ports.connectors.states()
+  const connLines = !conns.available
+    ? [`connector: ${NA}`]
+    : conns.value.map(
+        c =>
+          `connector ${c.connector}: ${c.status === 'unavailable' ? `unavailable (${c.reason ?? 'unknown'})` : 'available'}, queued: ${c.queued}, blocked: ${c.blocked}`,
+      )
+  return [
+    line('queue depth', await ports.collaboration.queueDepth(), String),
+    active.available
+      ? line('active runs', active, String)
+      : line('active runs', runs, r => String(r.active)),
+    line('queued runs', queued, String),
+    line('blocked runs', runs, r => String(r.blocked)),
+    line('uncertain operations', integrity.count, String),
+    ...integrity.listLines,
+    ...noticeLines(await ports.collaboration.uncertainRepositoryNotices()),
+    ...(await budgetLines(reads, now)),
+    replicaAge
+      ? replicaAge.available
+        ? `last backup age: ${age(replicaAge.value)}`
+        : 'last backup age: replica unreachable'
+      : line('last backup age', integrity.lastBackupAge, age),
+    ...connLines,
+    await renderPilotKpis(ports),
+  ].join('\n')
+}
+
 /** `agent status`: read-only metrics from the DB; a missing read-model prints "not available". */
 export async function status(
-  deps: Pick<Deps, 'env' | 'now' | 'connectors'>,
-  /** Age from the live replica; absent when no replica is configured (falls back to the DB). */
-  replicaAge?: Readable<number | null>,
+  deps: Pick<Deps, 'env' | 'now' | 'connectors' | 'replica'>,
 ): Promise<CommandResult> {
-  const { value: config, check } = bootstrapConfig(deps.env)
-  if (!config) return { output: renderChecks([check]), code: 1 }
-  const { value: db, check: dbCheck } = bootstrapDb(config.dbPath)
-  if (!db) return { output: [renderChecks([dbCheck]), KPI_UNAVAILABLE].join('\n'), code: 1 }
+  const kind = storeKind(deps.env)
+  if (typeof kind !== 'string') return { output: renderChecks([kind]), code: 1 }
+  const replicaAge =
+    kind === 'sqlite' && deps.replica ? await readReplicaAgeMs(deps.replica, deps.now) : undefined
+  if (kind === 'sqlite') {
+    const { value: config, check } = bootstrapConfig(deps.env)
+    if (!config) return { output: renderChecks([check]), code: 1 }
+  }
+  const { value: ports, check } = await openStore(deps.env)
+  if (!ports) return { output: [renderChecks([check]), KPI_UNAVAILABLE].join('\n'), code: 1 }
   try {
-    const ports = readPorts(db)
-    const integrity = await readIntegrity(ports.integrity, deps.now, !replicaAge, deps.connectors)
-    const reads = ports.session
-    const runs = await readRunCounts(reads)
-    const active = await readActiveSkillRuns(reads)
-    const queued = await readQueuedJobs(reads)
-    const conns = await ports.connectors.states()
-    const connLines = !conns.available
-      ? [`connector: ${NA}`]
-      : conns.value.map(
-          c =>
-            `connector ${c.connector}: ${c.status === 'unavailable' ? `unavailable (${c.reason ?? 'unknown'})` : 'available'}, queued: ${c.queued}, blocked: ${c.blocked}`,
-        )
-    const output = [
-      line('queue depth', await ports.collaboration.queueDepth(), String),
-      active.available
-        ? line('active runs', active, String)
-        : line('active runs', runs, r => String(r.active)),
-      line('queued runs', queued, String),
-      line('blocked runs', runs, r => String(r.blocked)),
-      line('uncertain operations', integrity.count, String),
-      ...integrity.listLines,
-      ...noticeLines(await ports.collaboration.uncertainRepositoryNotices()),
-      ...(await budgetLines(reads, deps.now)),
-      replicaAge
-        ? replicaAge.available
-          ? `last backup age: ${age(replicaAge.value)}`
-          : 'last backup age: replica unreachable'
-        : line('last backup age', integrity.lastBackupAge, age),
-      ...connLines,
-      await renderPilotKpis(ports),
-    ].join('\n')
-    return { output, code: 0 }
+    return { output: await renderStatus(ports, deps, replicaAge), code: 0 }
+  } catch (error) {
+    if (kind === 'sqlite') throw error
+    return { output: renderChecks([dynamoFailure(error)]), code: 1 }
   } finally {
-    db.close()
+    ports.close()
   }
 }
