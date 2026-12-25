@@ -2,6 +2,7 @@ import { ATOMIC_WRITE_LIMIT, StorageError } from '@learnn/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DynamoInputStore } from './collab-inputs.js'
 import { Table } from './client.js'
+import { P } from './keys.js'
 import { interceptWrites, openTestTable, testEndpoint, type TestTable } from './test-utils.js'
 
 const conv = { teamId: 'T1', channelId: 'C1', threadTs: '100.0' }
@@ -124,6 +125,40 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     })
     expect(await new DynamoInputStore(table).leaseConversation(conv)).toEqual([event(3)])
     expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
+  })
+
+  it('leaves inputs committed between query pages pending', async () => {
+    await inputs.register(event(1))
+    await inputs.register(event(2))
+    const ready = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const writer = interceptWrites(test.table, async apply => {
+      ready.resolve()
+      await release.promise
+      return apply()
+    })
+    const registering = new DynamoInputStore(writer).register(event(3))
+    await Promise.race([ready.promise, registering])
+
+    const reader = Object.assign(new Table(test.table.doc, test.table.name), {
+      queryPage: async (pk: string, opts: Parameters<Table['queryPage']>[1]) => {
+        const page = await test.table.queryPage(pk, { ...opts, limit: opts.start ? undefined : 1 })
+        if (pk === P.inputs && !opts.start) {
+          expect(page.next).toBeDefined()
+          await inputs.register(event(4))
+          release.resolve()
+          await registering
+        }
+        return page
+      },
+    })
+
+    const leased = await new DynamoInputStore(reader).leaseConversation(conv).finally(async () => {
+      release.resolve()
+      await registering
+    })
+    expect(leased).toEqual([event(1), event(2)])
+    expect(await inputs.leaseConversation(conv)).toEqual([event(3), event(4)])
   })
 
   it('exhausts bounded conflict retries without leasing any input', async () => {
