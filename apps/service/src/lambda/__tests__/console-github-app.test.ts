@@ -157,6 +157,27 @@ describe('configuration (AC1, AC2, AC5)', () => {
     expect(await api('GET')).toEqual([200, expect.objectContaining(env)])
   })
 
+  it('shows the access of each bound repository, and again after an installation (AC3)', async () => {
+    const { as, github } = await setup()
+    const api = await as(ada)
+    github.repositories['officina-demo/catalogo'] = 'installed'
+    await api('POST', pair)
+    const access = async () => (await api('GET'))[1]
+    expect(await access()).toMatchObject({
+      name: 'Atlante Demo',
+      installUrl: 'https://github.com/apps/atlante-demo/installations/new',
+      repositories: [
+        { repo: 'officina-demo/catalogo', status: 'verified' },
+        { repo: 'officina-demo/pagamenti', status: 'blocked', cause: 'not-installed' },
+      ],
+    })
+    github.repositories['officina-demo/pagamenti'] = 'installed'
+    expect((await access()).repositories.map((r: { status: string }) => r.status)).toEqual([
+      'verified',
+      'verified',
+    ])
+  })
+
   it('shows no source when neither has an App', async () => {
     const { GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, ...legacy } = environment
     expect(GITHUB_APP_ID && GITHUB_APP_PRIVATE_KEY).toBeTruthy()
@@ -198,8 +219,10 @@ describe.each(stores)('no key material leaves the secrets service ($name)', ({ o
   it('is in no response, log line or store item, whatever the outcome', async () => {
     const { as, dump, lines, answers, github, secrets, ports } = await setup(open)
     const api = await as(ada)
+    github.repositories['officina-demo/catalogo'] = 'installed'
     await api('POST', pair)
     await api('GET')
+    expect(github.calls.some(c => c.startsWith('POST'))).toBe(true)
     await api('POST', { ...pair, privateKey: nextKey.privateKey })
     await api('POST', { ...pair, privateKey: envKey.privateKey })
     await api('POST', { ...pair, appId: consoleKey.privateKey })

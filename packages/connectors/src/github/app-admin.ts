@@ -5,13 +5,15 @@ import {
   type Logger,
   type SecretStore,
 } from '@learnn/shared'
+import { parseRepoName } from '../github.js'
 import { GitHubAppTokenProvider } from './app-token-provider.js'
+import type { GitHubAppMissingCause } from './clone-source.js'
 
 export interface GitHubAppAdminDeps {
-  config: Pick<ConfigStore, 'getGitHubApp' | 'replaceGitHubApp'>
-  secrets: Pick<SecretStore, 'put' | 'delete'>
+  config: Pick<ConfigStore, 'getGitHubApp' | 'replaceGitHubApp' | 'listBindings'>
+  secrets: Pick<SecretStore, 'get' | 'put' | 'delete'>
   /** The App of the environment, in use when the console has none. */
-  environment?: { id: string } | undefined
+  environment?: { id: string; privateKey: string } | undefined
   logger: Pick<Logger, 'info' | 'warn'>
   fetch?: typeof globalThis.fetch
 }
@@ -21,7 +23,17 @@ export interface GitHubAppView {
   source: 'console' | 'environment' | null
   appId: string | undefined
   environmentAppId: string | undefined
+  name?: string
+  installUrl?: string
+  /** Why the App in use could not be verified. */
+  problem?: 'unreadable' | 'refused' | 'unreachable'
+  repositories: GitHubRepositoryAccess[]
 }
+
+export type GitHubRepositoryAccess = { repo: string } & (
+  | { status: 'verified' | 'unknown' }
+  | { status: 'blocked'; cause: GitHubAppMissingCause }
+)
 
 export type GitHubAppSaveOutcome =
   | { status: 'saved' | 'key-refused' | 'key-unreachable' }
@@ -33,13 +45,55 @@ export interface GitHubAppRemoveOutcome {
 
 const TARGET = 'github-app'
 
-/** The App in use; its key is never read here. */
+/** Both grants the workers need; `provider` is absent when the App itself does not answer. */
+async function access(
+  repo: string,
+  provider: GitHubAppTokenProvider | undefined,
+): Promise<GitHubRepositoryAccess> {
+  if (!provider) return { repo, status: 'unknown' }
+  const ref = parseRepoName(repo)
+  const read = await provider.token(ref, 'read')
+  const grant = read.ok ? await provider.token(ref, 'issue-write') : read
+  if (grant.ok) return { repo, status: 'verified' }
+  if (grant.reason === 'app-missing') return { repo, status: 'blocked', cause: grant.cause }
+  return { repo, status: 'unknown' }
+}
+
+async function boundRepositories({ config }: GitHubAppAdminDeps): Promise<string[]> {
+  const repos = new Map<string, string>()
+  for (const { repo } of await config.listBindings()) {
+    if (repo && !repos.has(repo.toLowerCase())) repos.set(repo.toLowerCase(), repo)
+  }
+  return [...repos.values()].sort((a, b) => a.localeCompare(b))
+}
+
+/** GitHub's answer on the App in use, and on each bound repository. */
+async function verify(deps: GitHubAppAdminDeps, appId: string, keyRef: string | undefined) {
+  const privateKey = keyRef
+    ? await deps.secrets.get(keyRef).catch(() => undefined)
+    : deps.environment?.privateKey
+  const fetch = deps.fetch ?? globalThis.fetch
+  const provider = new GitHubAppTokenProvider({ id: appId, privateKey: privateKey ?? '', fetch })
+  const app = await provider.authenticate()
+  const repositories = await Promise.all(
+    (await boundRepositories(deps)).map(repo => access(repo, app.ok ? provider : undefined)),
+  )
+  if (app.ok) return { name: app.name, installUrl: app.installUrl, repositories }
+  const problem = app.reason === 'unavailable' ? ('unreachable' as const) : app.reason
+  return { problem, repositories }
+}
+
+/** The App in use and its access to each bound repository, asked of GitHub now. */
 export async function viewGitHubApp(deps: GitHubAppAdminDeps): Promise<GitHubAppView> {
   const environmentAppId = deps.environment?.id
   const saved = await deps.config.getGitHubApp()
-  if (saved) return { source: 'console', appId: saved.appId, environmentAppId }
-  const source = environmentAppId ? 'environment' : null
-  return { source, appId: environmentAppId, environmentAppId }
+  if (saved) {
+    const verified = await verify(deps, saved.appId, saved.keyRef)
+    return { source: 'console', appId: saved.appId, environmentAppId, ...verified }
+  }
+  const view = { appId: environmentAppId, environmentAppId }
+  if (!environmentAppId) return { source: null, ...view, repositories: [] }
+  return { source: 'environment', ...view, ...(await verify(deps, environmentAppId, undefined)) }
 }
 
 /** The RSA key of a pasted PEM, whatever happened to its line breaks. */

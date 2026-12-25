@@ -38,6 +38,7 @@ export {
   type GitHubAppRemoveOutcome,
   type GitHubAppSaveOutcome,
   type GitHubAppView,
+  type GitHubRepositoryAccess,
 } from './github/app-admin.js'
 export {
   EnvInstallationTokenProvider,
