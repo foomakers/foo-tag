@@ -67,6 +67,8 @@ export function target(def: ConnectorDefinition): Target {
   return { server: { url: def.url ?? '' }, readTools: def.readTools ?? [] }
 }
 
+const oauthOnly = (def: ConnectorDefinition) => !!def.preset && !!CATALOG[def.preset].oauthOnly
+
 /** Another endpoint, mode or key may list other tools. */
 const cacheKey = (def: ConnectorDefinition) =>
   JSON.stringify([def.id, target(def).server, def.keyRef])
@@ -252,6 +254,8 @@ export class ConnectorGateway {
   async enable(id: string): Promise<GatewayEnableResult> {
     const def = await this.options.config.getConnector(id)
     if (!def) return { ok: false, reason: `unknown connector ${id}` }
+    if (oauthOnly(def))
+      return { ok: false, reason: `the ${def.preset} server only accepts OAuth, not a static key` }
     const key = await this.key(def)
     if (!key) return { ok: false, reason: `${def.keyRef} is not set` }
     try {
@@ -276,6 +280,7 @@ export class ConnectorGateway {
   }
 
   private async key(def: ConnectorDefinition): Promise<string | undefined> {
+    if (oauthOnly(def)) return undefined
     const key = await this.options.key(def.keyRef)
     return key?.trim() || undefined
   }

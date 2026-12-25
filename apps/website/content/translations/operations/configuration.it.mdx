@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 8fdf323732bd
+sourceRevision: 64af689467c9
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -142,7 +142,19 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restringe l'elenco di lettura; non abilita mai una scrittura. Gli strumenti dei Connector funzionano solo quando nel thread risponde un modello Anthropic; gli altri modelli rispondono senza. All'avvio ogni Connector abilitato è verificato con la sua chiave e, se la verifica fallisce, il log ne riporta il motivo. Nessun preset è stato ancora verificato con il suo server reale.
+`allowTools` restringe l'elenco di lettura; non abilita mai una scrittura. Gli strumenti dei Connector funzionano solo quando nel thread risponde un modello Anthropic; gli altri modelli rispondono senza. All'avvio ogni Connector abilitato è verificato con la sua chiave e, se la verifica fallisce, il log ne riporta il motivo.
+
+Risultato per preset della verifica con il server reale, al 2026-12-24 (seguito in [#180](https://github.com/foomakers/foo-tag/issues/180)):
+
+| Preset | Risultato |
+| --- | --- |
+| `linear` | non verificato |
+| `github` | non verificato |
+| `notion` | non verificato |
+| `posthog` | non verificato |
+| `stripe` | non verificato |
+
+Un preset il cui server accetta solo OAuth non può essere abilitato con una chiave statica: il log di avvio ne riporta il motivo. Nessun preset è ancora contrassegnato come solo OAuth.
 
 ![Replay sintetico di un thread: un membro chiede le issue aperte e riceve il risultato di Linear concesso, poi chiede un'eliminazione e gli viene detto che lo strumento non è disponibile](/images/connectors/thread-replay.png)
 

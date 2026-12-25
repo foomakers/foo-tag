@@ -6,6 +6,8 @@ export interface CatalogEntry {
   readTools: readonly string[]
   /** Replaces the read-only endpoint (headers entirely) once the admin enables a write. */
   write?: { url?: string; headers?: Record<string, string> }
+  /** The server refuses static keys: never enabled, key never read. */
+  oauthOnly?: boolean
 }
 
 type Preset = NonNullable<ConnectorDefinition['preset']>
