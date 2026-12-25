@@ -25,7 +25,8 @@ function failureOf(id: number, error: unknown): [action: string, output: string]
  * `agent op <id> retry`: re-execute a `failed` or `uncertain` write on its stored idempotency
  * key, so a write that actually landed collapses to one effect. A write with no key is refused.
  * So is an uncertain one on a key-less target (Slack: lookup cannot prove absence): the operator
- * must `link` instead, when the target has a lookup.
+ * must `link` instead, when the target has a lookup. `retry-started` is audited before the call,
+ * `retry` with the outcome after it.
  */
 export async function retryOperation(
   store: IntegrityStore,
@@ -48,7 +49,8 @@ export async function retryOperation(
     return reject('retry-rejected', refusalMessage(id, op, connector))
   let outcome: string
   try {
-    outcome = (await executeOperation({ integrity: store, connector }, id)).state
+    const audit = { actor: operatorId, action: 'retry-started', detail: op.state }
+    outcome = (await executeOperation({ integrity: store, connector }, id, audit)).state
   } catch (error) {
     const [action, output] = failureOf(id, error)
     return reject(action, output)

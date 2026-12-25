@@ -7,7 +7,7 @@ import {
   settle,
   type OperationState,
 } from '@learnn/integrity'
-import type { IntegrityStore } from '@learnn/shared'
+import type { IntegrityStore, TransitionExtras } from '@learnn/shared'
 
 export interface OperationDispatchDeps {
   integrity: IntegrityStore
@@ -20,14 +20,18 @@ export interface DispatchResult {
   readonly externalRef?: string
 }
 
-/** Drive an already-recorded operation: `→ in_flight` → connector `execute` → settle. */
+/**
+ * Drive an already-recorded operation: `→ in_flight` → connector `execute` → settle.
+ * `audit` commits with the move to `in_flight`: if it cannot be written, nothing is sent.
+ */
 export async function executeOperation(
   { integrity: store, connector }: OperationDispatchDeps,
   id: number,
+  audit?: TransitionExtras['audit'],
 ): Promise<DispatchResult> {
   const op = await getOperation(store, id)
   if (!op) throw new Error(`operation ${id} not found`)
-  await markInFlight(store, id)
+  await markInFlight(store, id, audit && { audit })
   try {
     const { externalRef } = await connector.execute({
       op: op.type,

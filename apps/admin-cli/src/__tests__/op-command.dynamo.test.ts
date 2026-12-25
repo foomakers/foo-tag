@@ -200,6 +200,7 @@ describe.skipIf(!testEndpoint())('agent op on DynamoDB', () => {
       idempotencyKey: 'original-call',
     })
     expect(await audit()).toMatchObject([
+      { actor: operatorId, action: 'retry-started', detail: 'uncertain' },
       { actor: operatorId, action: 'retry', detail: 'succeeded' },
     ])
     expect(mcp.calls).toEqual(['set_plan'])
