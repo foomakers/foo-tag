@@ -52,7 +52,9 @@ it('checks the full input ceiling first, then charges the reported usage once', 
   })
   expect(check).toHaveBeenCalledBefore(forward)
   // Cached input is part of the provider's input count.
-  expect(record).toHaveBeenCalledExactlyOnceWith({ ...call, inputTokens: 10, outputTokens: 5 })
+  expect(record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ ...call, inputTokens: 10, outputTokens: 5 }),
+  )
   expect(audit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ outcome: 'forward', path: '/v1/responses' }),
   )
@@ -87,6 +89,47 @@ it('rechecks provider access after a queued generation acquires the lease', asyn
   expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'refused-provider' }))
 })
 
+it.each(['reported', 'fallback'])(
+  'requires %s usage to settle before the next check',
+  async kind => {
+    const { gate, request, audit, forward, check, record } = setup()
+    record.mockImplementation(async () => {
+      throw new Error('ledger unavailable')
+    })
+    if (kind === 'fallback') {
+      const broken = new ReadableStream({
+        start(controller) {
+          controller.error(new Error('reset'))
+        },
+      })
+      forward.mockResolvedValueOnce(
+        new Response(broken, { headers: { 'content-type': 'text/event-stream' } }),
+      )
+    }
+    const first = await gate(request, signal)
+    const queued = gate(request, signal)
+    await expect(first.text()).rejects.toThrow()
+
+    expect((await queued).status).toBe(503)
+    expect(check).toHaveBeenCalledOnce()
+    expect(forward).toHaveBeenCalledOnce()
+    expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'refused-budget' }))
+    const counts =
+      kind === 'reported'
+        ? { inputTokens: 10, outputTokens: 5 }
+        : { inputTokens: 200, outputTokens: 50 }
+    expect(record.mock.calls[0]?.[0]).toMatchObject({ ...counts, settlementId: expect.any(String) })
+    expect(record.mock.calls[1]).toEqual(record.mock.calls[0])
+
+    record.mockImplementation(async () => {})
+    check.mockReturnValueOnce({ allowed: false })
+    expect((await gate(request, signal)).status).toBe(403)
+    expect(record.mock.calls[2]).toEqual(record.mock.calls[0])
+    expect(record.mock.invocationCallOrder[2]).toBeLessThan(check.mock.invocationCallOrder[1]!)
+    expect(forward).toHaveBeenCalledOnce()
+  },
+)
+
 it('charges the checked maximum when the stream breaks before any usage', async () => {
   const { gate, request, forward, record } = setup()
   const broken = new ReadableStream<Uint8Array>({
@@ -101,7 +144,9 @@ it('charges the checked maximum when the stream breaks before any usage', async 
   await expect((await gate(request, signal)).text()).rejects.toThrow()
   // No text of 200 bytes holds more than 200 tokens.
   await vi.waitFor(() =>
-    expect(record).toHaveBeenCalledExactlyOnceWith({ ...call, inputTokens: 200, outputTokens: 50 }),
+    expect(record).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...call, inputTokens: 200, outputTokens: 50 }),
+    ),
   )
   expect((await gate(request, signal)).status).toBe(200)
 })

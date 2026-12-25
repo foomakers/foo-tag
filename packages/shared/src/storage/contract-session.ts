@@ -88,6 +88,19 @@ const reason =
   'monthly cap for provider anthropic would be exceeded, resets on 2027-01-01 (Europe/Rome)'
 
 function providerCapTests(factory: StorageFactory): void {
+  it('deduplicates a retried settlement across all four ledger rows', async () => {
+    const store = await fresh(factory)
+    const spend = { ...keys, settlementId: 'generation-1' }
+    const nextGeneration = { ...spend, settlementId: 'generation-2' }
+    await store.addSpend(spend, 5)
+    await store.addSpend(spend, 5)
+    await store.addSpend({ ...spend, day: '2027-01-01', month: '2027-01:anthropic' }, 5)
+    await store.addSpend(nextGeneration, 3)
+    expect(await store.spent(keys)).toEqual({ run: 8, job: 8, day: 8 })
+    expect(await store.providerMonths('2026-12')).toEqual([{ provider: 'anthropic', used: 8 }])
+    expect(await store.providerMonths('2027-01')).toEqual([])
+  })
+
   it('stores, replaces and removes a cap per provider', async () => {
     const store = await fresh(factory)
     expect(await store.getProviderCaps()).toEqual({})

@@ -71,6 +71,23 @@ describe('budget check/record (AC1, AC2)', () => {
     expect(s.used).toEqual({ run: 60, job: 63, day: 63 })
   })
 
+  it('passes the settlement ID through to the usage ledger', async () => {
+    const { budget, db } = await setup()
+    const usage = {
+      runId: 'r1',
+      jobId: 'j1',
+      model: 'm',
+      provider: 'anthropic',
+      inputTokens: 10,
+      outputTokens: 2,
+      settlementId: 'generation-1',
+    }
+    await budget.record(usage)
+    await budget.record(usage)
+    const s = await budgetStatus(sessionStore(db), { runId: 'r1', jobId: 'j1', now: T })
+    expect(s.used).toEqual({ run: 60, job: 60, day: 60 })
+  })
+
   it('recorded spend counts against later checks on the shared job/day, not other runs', async () => {
     const { budget } = await setup({ job: 100 })
     await budget.record({

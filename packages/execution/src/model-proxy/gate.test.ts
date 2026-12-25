@@ -99,7 +99,9 @@ it('checks the budget before forwarding and records actual usage after the respo
   expect(check).toHaveBeenCalledBefore(forward)
   expect(forward).toHaveBeenCalledTimes(1)
   expect(forward).toHaveBeenCalledBefore(record)
-  expect(record).toHaveBeenCalledExactlyOnceWith({ ...call, inputTokens: 4, outputTokens: 2 })
+  expect(record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ ...call, inputTokens: 4, outputTokens: 2 }),
+  )
 })
 it('refuses a blocked request without forwarding or recording usage', async () => {
   const { gate, request, check, forward, record, audit } = setup()
