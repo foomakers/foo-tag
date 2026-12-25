@@ -89,8 +89,13 @@ beforeAll(async () => {
   }))
   vi.doMock('@learnn/execution', async original => ({
     ...(await original<typeof import('@learnn/execution')>()),
-    // No bound checkout offline: the mount falls back to the remote head.
-    nodeGitRunner: async () => ({ stdout: '', stderr: '', exitCode: 1 }),
+    // No git offline. The repository declares no tracker.
+    checkoutSkills: async () => ({
+      commit: revision,
+      skills: { runnable: [], errors: [] },
+      githubTracker: false,
+      adoption: '',
+    }),
     AnthropicManagedAgentsSdk: class {
       openSession = open
       async closeSession(id: string) {

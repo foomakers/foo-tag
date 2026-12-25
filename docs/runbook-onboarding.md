@@ -28,7 +28,8 @@ COMMAND_ALLOWLIST=<IDs allowed run/stop/resume>
   (`apps/service/src/tracker-route.ts`) order: declaration in that repository → `tracker` of the binding whose `repo`
   it is, then `FOO_TAG_TRACKER` → the answer remembered for that repository → question in thread, before any backlog
   operation. An answer never serves another repository of the channel. For reads only, a binding's own `repo` that
-  declares nothing falls back to GitHub, the documented default. The refinement team key comes from the declaration
+  declares nothing falls back to GitHub, the documented default. A failed checkout skips the configured tracker and
+  this fallback: only that repository's remembered answer or the question decides. The refinement team key comes from the declaration
   (`declaredLinearTeam`), not `LINEAR_TEAM_KEY`.
 - Tracker: Linear (#43). Results land on the Linear issue with the Slack thread link (#44, #45).
 - Empty allowlist denies everyone except admins. Re-running the seed is idempotent: the first

@@ -101,15 +101,17 @@ export function trackerRouting(
   const store = connectors.channelTrackers
   const route = async (
     thread: TrackerThread,
-    adoption: string,
+    /** Undefined when it could not be read: only a remembered or a new answer decides. */
+    adoption: string | undefined,
     known: Pick<TrackerResolverDeps, 'configured' | 'fallback'> = {},
   ): Promise<RefinementRoute> => {
     let posted: Promise<unknown> | undefined
     const { teamId, channelId, repo } = thread
     const resolution = await resolveTracker(
       {
-        readDeclared: () => parseDeclaredTracker(adoption),
-        ...known,
+        readDeclared: () =>
+          adoption === undefined ? 'unreadable' : parseDeclaredTracker(adoption),
+        ...(adoption !== undefined && known),
         remembered: store,
         ask: () => (posted = askTracker(questions, publisher, thread)),
       },

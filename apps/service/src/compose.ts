@@ -609,7 +609,7 @@ function publishSkillVia(
     const linearTeam = checked?.linearTeam
     const route =
       refinementProposal(invocation, output) || linearRefinementProposal(invocation, output)
-        ? await trackers.route(t, checked?.adoption ?? '', { configured }).catch(() => undefined)
+        ? await trackers.route(t, checked?.adoption, { configured }).catch(() => undefined)
         : undefined
     const publishWith = () => publish(thread, publisher())
     // Hold: publish and save the run now ("held"); only the write waits for the answer.

@@ -42,7 +42,8 @@ export type TrackerDeclaration = (
 
 /**
  * The tracker a backlog read uses. A binding without a tracker means GitHub (its documented
- * default); any other undetermined repository is asked about, and the read held.
+ * default); any other undetermined repository, or an unavailable declaration, is asked about, and
+ * the read held.
  */
 export function backlogTrackers(
   config: AppConfig,
@@ -51,16 +52,13 @@ export function backlogTrackers(
 ): NonNullable<RepositoryDeps['trackerOf']> {
   return async (thread, resume) => {
     const { repo } = thread
-    const { adoption, linearTeam } = await declaration(repo).catch(() => ({
-      adoption: '',
-      linearTeam: undefined,
-    }))
-    const teamKey = linearTeam ?? config.linear?.teamKey
+    const declared = await declaration(repo).catch(() => undefined)
+    const teamKey = declared?.linearTeam ?? config.linear?.teamKey
     const read = (route: RefinementRoute): BacklogTracker | undefined =>
       route.kind === 'write'
         ? { id: route.tracker, ...(route.tracker === 'linear' && { teamKey }) }
         : undefined
-    const route = await trackers.route(thread, adoption, {
+    const route = await trackers.route(thread, declared?.adoption, {
       configured: configuredTracker(config, repo),
       fallback: boundTo(config, repo) && 'github',
     })
