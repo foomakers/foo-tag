@@ -4,7 +4,7 @@ import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
 import { ManagedAgentsSandboxProvider } from '@learnn/execution'
 import { RealAnthropicClient, type ModelClient } from '@learnn/session'
 import { FakeSkillExecutor, scriptCoordinator } from '@learnn/session/test-utils'
-import { createLogger, type ChannelMessage } from '@learnn/shared'
+import { createLogger, plainText, type ChannelMessage } from '@learnn/shared'
 import {
   FakeConversationPublisher,
   FakeQuestionPublisher,
@@ -37,11 +37,14 @@ interface Options {
   bound?: { repo: string; tracker?: 'github' | 'linear' }
   /** Every checkout fails. */
   unreadable?: boolean
+  /** Runs the recovery timer. */
+  recovery?: boolean
 }
 
 /** Both channels allow `org/web` and `org/api` from the console; neither is bound unless `bound`. */
 async function wire(o: Options = {}) {
   const { adoption = {}, suggests, verdict = 'needs-sandbox', bound, unreadable } = o
+  const linear = { status: 200 }
   const db = openTestDb()
   onTestFinished(() => void db.close())
   const ports = sqlitePorts(db)
@@ -54,11 +57,9 @@ async function wire(o: Options = {}) {
   const urls: string[] = []
   vi.stubGlobal('fetch', async (url: string | URL) => {
     urls.push(String(url))
-    return Response.json(
-      String(url).includes('linear.app')
-        ? { data: { issues: { nodes: [], pageInfo: { hasNextPage: false } } } }
-        : [],
-    )
+    if (!String(url).includes('linear.app')) return Response.json([])
+    const issues = { nodes: [], pageInfo: { hasNextPage: false } }
+    return Response.json({ data: { issues } }, linear)
   })
   const coordinator = scriptCoordinator({ verdict: { verdict, confidence: 'high' } })
   vi.spyOn(RealAnthropicClient.prototype, 'complete').mockImplementation(
@@ -126,7 +127,7 @@ async function wire(o: Options = {}) {
         }
       },
       runtime: (_, base) => ({ ...base, executor }),
-      recovery: false,
+      recovery: o.recovery ?? false,
     },
   )
   let sequence = 0
@@ -168,7 +169,7 @@ async function wire(o: Options = {}) {
     const output = JSON.stringify({ summary: 'Refined #7', refinedBody: 'body' })
     return core.runtimeFor(slackChannel, 'org/web').publishSkill?.(context, call, 'j1', output)
   }
-  return { publishRefinement, say, click, saved, lock, canStop, texts, allow, start, executor, questions, urls }
+  return { linear, publishRefinement, say, click, saved, lock, canStop, texts, allow, start, executor, questions, urls }
 }
 
 describe('a channel whose repositories come from the console', () => {
@@ -254,6 +255,30 @@ describe('backlog reads (AC8)', () => {
       await run.publishRefinement()
       expect(run.texts().at(-1)).toContain('held')
       expect(run.urls.filter(u => u.includes('/issues'))).toEqual([])
+    },
+  )
+
+  it.each([undefined, { repo: 'org/api' }])(
+    'an outage of the declared tracker is over only once that tracker answers (bound: %j)',
+    async bound => {
+      vi.useFakeTimers()
+      onTestFinished(() => void vi.useRealTimers())
+      const adoption = { 'org/api': declares('Linear') }
+      const run = await wire({ adoption, recovery: true, ...(bound && { bound }) })
+      const count = (text: string) => run.texts().filter(t => plainText(t).includes(text)).length
+      run.linear.status = 503
+      const asked = run.say('list open issues in org/api')
+      await vi.advanceTimersByTimeAsync(30_000)
+      await asked
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(count('`linear` is unavailable')).toBe(1)
+      expect(count('`linear` is back')).toBe(0)
+
+      run.linear.status = 200
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(count('`linear` is back')).toBe(1)
+      expect(run.texts().at(-1)).toMatch(/No matching issues.*org\/api/)
+      expect(run.urls.join()).not.toContain('/issues?')
     },
   )
 })
