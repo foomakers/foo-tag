@@ -21,7 +21,7 @@ Die Auslieferung des POC erfolgt manuell, von `main`, auf einen Host. Das Toolin
 Von einem sauberen `main`:
 
 ```bash
-pnpm release            # patch bump; --minor / --major; --github to publish a GitHub Release
+pnpm release            # Patch; --minor / --major; --github veröffentlicht ein GitHub Release
 ```
 
 Das Skript lehnt einen unsauberen Arbeitsbaum oder einen anderen Branch als `main` ab, erstellt einen annotierten Tag `vX.Y.Z` mit Notizen aus den Commit-Titeln und ist idempotent.

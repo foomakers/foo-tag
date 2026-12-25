@@ -1,7 +1,7 @@
 ---
 title: 'Modelo de seguridad'
 description: 'Sin red y sin secretos en el sandbox, escrituras registradas antes de producirse.'
-sourceRevision: 000de266e1c0
+sourceRevision: 6aee639a5712
 ---
 
 El sandbox se trata como no confiable: el contenido de las herramientas puede contener instrucciones hostiles, por lo que el diseño nunca depende de que el agente se porte bien.
@@ -23,8 +23,8 @@ Fuera del sandbox, el coordinator lee los [Connectors](/docs/operations/configur
 - **Primero el permiso, luego la clave**: una herramienta fuera de la lista de lectura del canal se rechaza antes de buscar la clave. El modelo nunca ve la clave y un resultado que la contenga se descarta.
 - **Auditoría sin contenidos**: cada llamada registra canal, hilo, usuario, Connector, herramienta y resultado de la llamada; nunca los argumentos ni los datos devueltos.
 - **Límites**: 10 segundos por llamada, 16 KB por resultado, cinco rondas de herramientas por respuesta. Los presupuestos se aplican a cada ronda.
-- **Revocación**: un HTTP 401 de la herramienta marca el Connector como revocado y detiene sus llamadas hasta que se acepte una clave nueva al arrancar. No es una denegación, que afecta al permiso de un solo canal.
-- **Desactivación**: quita el id del Connector de la entrada del canal.
+- **Revocación**: un HTTP 401 de la herramienta marca el Connector como revocado y detiene sus llamadas hasta que se acepte una clave nueva, al arrancar o en la página **Connectors** de la consola. No es una denegación, que afecta al permiso de un solo canal.
+- **Desactivación**: quita el id del Connector de la entrada del canal, o apágalo [desde la consola](/docs/operations/configuration#connectors-desde-la-consola).
 
 ![Registros de auditoría de una reproducción sintética: ok, rejected-grant para una herramienta no concedida, upstream-error con el HTTP 401 y después rejected-no-key mientras está revocado](/images/connectors/audit-replay.png)
 
@@ -38,7 +38,7 @@ Cada escritura externa se registra en la tabla `operations` **antes** de la llam
 
 Las escrituras de los Connectors siguen la misma regla:
 
-- **Desactivadas por defecto**: un admin activa herramientas de creación o modificación una a una con [`enabledWrites`](/docs/operations/configuration#connectors). El catálogo no incluye eliminaciones.
+- **Desactivadas por defecto**: un admin activa herramientas de creación o modificación una a una con [`enabledWrites`](/docs/operations/configuration#connectors) o [desde la consola](/docs/operations/configuration#connectors-desde-la-consola). Una herramienta sin activar se [deniega](/docs/getting-started/walkthrough#3-comprueba-una-escritura-denegada) y no se envía nada. El catálogo no incluye eliminaciones.
 - **Sin confirmación**: una escritura activada se ejecuta para cada miembro permitido de un canal que tiene el Connector. Un texto hostil puede pedirla: activa solo lo que aceptes sin supervisión.
 - **Resultado**: un rechazo de la herramienta es `failed`. Un tiempo agotado, un error del servidor o una respuesta perdida es `uncertain`: lo indican la respuesta y `agent status`.
 - **Sin segundo envío**: mientras una llamada está `uncertain`, el modelo, un mensaje reentregado o una petición posterior no vuelven a enviar la misma llamada, salvo que la herramienta sea idempotente. Solo una entrada idéntica cuenta como la misma llamada.
@@ -48,4 +48,4 @@ Las escrituras de los Connectors siguen la misma regla:
 
 ## Accesos y presupuestos
 
-Los canales tienen admins y una allowlist; un canal vacío deniega a todos. El gasto del modelo está limitado por ejecución, job y día a través del proxy de modelos. Consulta [Presupuestos del modelo](/docs/operations/budgets).
+Los canales tienen admins y una allowlist; un canal vacío deniega a todos. El gasto del modelo está limitado por ejecución, job y día, y por proveedor y mes. Consulta [Presupuestos del modelo](/docs/operations/budgets).

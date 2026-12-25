@@ -1,0 +1,63 @@
+---
+title: 'Premier parcours complet'
+description: 'De la connexion Google à une réponse autorisée, une écriture refusée, un changement avec Tune et une alerte de budget.'
+sourceRevision: c714306c4a8e
+---
+
+Un seul parcours dans la [pile serverless](/docs/operations/infrastructure), pour un admin de l’organisation ou un relecteur. Utilisez un canal et un projet de test. Les tests automatiques couvrent chaque étape avec des données synthétiques ; le parcours entier sur AWS, Google, Slack et Linear réels **n’est pas vérifié**.
+
+## 1. Se connecter et configurer
+
+1. Déclarez-vous admin de l’organisation, puis [connectez-vous avec Google](/docs/getting-started/setup#11-console-web-et-connexion-avec-google-pile-serverless-uniquement).
+2. Dans [Setup](/docs/getting-started/setup#configuration-guidée), connectez Slack et un modèle Anthropic : les Connectors ne fonctionnent que lorsqu’un modèle Anthropic répond. Faites définir son [tarif](/docs/operations/budgets#stack-serverless) par l’opérateur.
+
+**Résultat attendu** : le résumé montre Slack et le fournisseur connectés, et seulement les 4 derniers caractères de la clé.
+
+## 2. Obtenir une réponse sans dépôt
+
+1. [Liez le canal de test](/docs/operations/onboarding#lier-un-canal-depuis-la-console) et ajoutez votre utilisateur de chat sous **Accessi**.
+2. Mentionnez le bot : « Comment démarrer notre atelier d’équipe ? »
+
+**Résultat attendu** : une réponse dans le fil, sans dépôt ni sandbox. La mention d’une personne absente de la liste est refusée.
+
+## 3. Constater une écriture refusée
+
+1. Dans **Connectors**, cliquez sur **Attiva** pour Linear et collez sa clé de service. Cochez `ListIssues` et le canal de test, laissez décoché chaque outil de type **scrittura** (écriture), puis cliquez sur **Salva**.
+2. Dans le fil, demandez « Quelles issues sont ouvertes ? » La réponse utilise `ListIssues`.
+3. Demandez « Crée une issue intitulée Test du parcours ».
+
+**Résultat attendu** : aucune issue n’est créée.
+
+| Où | Ce que vous voyez |
+| --- | --- |
+| Fil | L’assistant répond sans créer l’issue. Le modèle rédige la réponse, sa formulation varie donc |
+| Linear | Aucune nouvelle issue |
+| Dashboard | Ni « Scrittura da controllare » (écriture à vérifier) ni « Scrittura non riuscita » (écriture échouée) : rien n’a été envoyé, il n’y a donc pas d’écriture enregistrée |
+
+Seuls les outils cochés sont proposés au modèle. S’il en demande tout de même un autre, le service refuse avant de lire la clé et enregistre une [trace d’audit](/docs/concepts/security#proxy-didentifiants) avec le résultat `rejected-grant` : canal, fil, utilisateur, Connector et outil, jamais le texte de la demande. Ni Tune ni une valeur par défaut du canal ne peuvent activer l’écriture.
+
+Pour voir le cas inverse, cochez `CreateIssue`, enregistrez et répétez la demande : l’écriture s’exécute [sans confirmation](/docs/concepts/security#écritures-enregistrées). Décochez-le ensuite.
+
+## 4. Modifier le fil avec Tune
+
+1. Dans le fil, écrivez `tune` et ouvrez le lien. La première fois, il vous demande de [lier votre compte Google](/docs/getting-started/slack#lier-votre-compte-google).
+2. Réglez **Effort** sur `high` et cliquez sur **Salva**.
+
+**Résultat attendu** : une note dans le fil, par exemple « Effort: `medium` (default) → `high` ». Seul ce fil change : les [valeurs par défaut du canal](/docs/operations/configuration#valeurs-par-défaut-du-canal) demandent un admin du canal ou de l’organisation.
+
+## 5. Constater une alerte de budget
+
+1. Dans **Dashboard**, lisez la dépense du mois du fournisseur sous **Spesa per provider**.
+2. Dans **Provider AI**, notez le plafond actuel, puis réglez **Tetto mensile (USD)** juste au-dessus de cette dépense, pour qu’elle dépasse 80 % du plafond.
+3. Posez une autre question dans le fil, puis rechargez le tableau de bord.
+
+**Résultat attendu** : **Avvisi** affiche le fournisseur avec « soglia dell'80% » (seuil de 80 %). Si la demande ne tenait pas sous le plafond, le fil reçoit un refus et l’alerte indique « tetto raggiunto » (plafond atteint).
+
+Rétablissez le plafond précédent. L’alerte reste jusqu’à la fin du mois, et un plafond sur `anthropic` [bloque aussi Managed Agents](/docs/operations/budgets#plafond-mensuel-par-fournisseur).
+
+## Maquettes approuvées
+
+Les maquettes sont une référence avec des données d’exemple : les pages livrées peuvent différer.
+
+- Pages de la console : [maquettes](https://github.com/foomakers/foo-tag/blob/410c464338e1056f0d87683d6a2229fd9c708007/docs/mockups/index.html), approuvées par l’owner le 2026-12-22 dans [#148](https://github.com/foomakers/foo-tag/issues/148).
+- Setup : [maquettes](https://github.com/foomakers/foo-tag/blob/3073fb15fbee2af522ab3acf193fa89f2a5e3418/docs/mockups/setup.html), approuvées séparément par l’owner le 2026-12-25 dans [#174](https://github.com/foomakers/foo-tag/issues/174).
