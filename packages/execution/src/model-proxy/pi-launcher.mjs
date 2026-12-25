@@ -33,7 +33,12 @@ const relay = createServer((incoming, outgoing) => {
       outgoing.end()
     }
   })
-  incoming.on('error', () => upstream.destroy()).pipe(upstream)
+  // One write: the service may answer and close as soon as it has the body, so a later one fails.
+  const body = []
+  incoming
+    .on('error', () => upstream.destroy())
+    .on('data', chunk => body.push(chunk))
+    .on('end', () => upstream.end(Buffer.concat(body)))
 })
 relay.listen(0, '127.0.0.1')
 await once(relay, 'listening')
