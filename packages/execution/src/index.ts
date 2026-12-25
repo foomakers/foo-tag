@@ -106,6 +106,12 @@ export {
 export { checkOutFiles, containsSecret } from './out/out-checks.js'
 export { checkEnvironmentSecrets } from './environment/secret-check.js'
 export { agentChoices, checkAgentConstraints } from './environment/agent-constraints.js'
+export {
+  planSandboxStart,
+  type SandboxSnapshot,
+  type StartPlan,
+  type StartRefusal,
+} from './environment/start-plan.js'
 export { collectOutFiles } from './out/out-collector.js'
 export {
   type OutFile,
