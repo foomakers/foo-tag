@@ -40,19 +40,29 @@ export type RepositoryResolution =
 
 const OWNER_NAME = String.raw`([a-z\d][a-z\d-]*\/[\w.-]*[\w-])`
 const GITHUB_URL = new RegExp(
-  String.raw`(?:https?:\/\/)?(?:www\.)?github\.com\/${OWNER_NAME}\S*`,
+  String.raw`(?<![\w./-])(?:https?:\/\/)?(?:www\.)?github\.com\/${OWNER_NAME}\S*`,
   'gi',
 )
 const FULL_NAME = new RegExp(String.raw`(?<=^|[^\w./-])${OWNER_NAME}`, 'gi')
 const ANY_URL = /https?:\/\/\S+/gi
 const BARE_WORD = /(?<=^|[^\w./-])[\w.-]*[\w-](?![\w/-])/g
-/** Words that make a following `owner/name` a repository, when its owner is not a known one. */
-const INTRODUCED = /\b(?:repo|repository|use|using|usa|on|su)[\s:`]+$/i
-/** First segments of a path in the code, not an owner. */
-const PATH_ROOT = /^(?:src|lib|libs|app|apps|packages|docs|tests?|scripts|tools|public|dist)\//i
+/** GitHub pages whose first segment is not an owner. */
+const GITHUB_PAGE =
+  /^(?:about|apps|codespaces|collections|contact|customer-stories|enterprise|events|explore|features|issues|login|marketplace|new|notifications|organizations|orgs|pricing|pulls|readme|resources|search|security|settings|site|solutions|sponsors|stars|topics|trending|users)\//i
+/** What makes a following `owner/name` a repository, when its owner is not a known one. */
+const INTRODUCED = /\b(?:repo|repository)[\s:`]+$/i
+/** All the words of a message that only chooses a repository. */
+const ONLY_CHOICE = /^(?:use|using|usa|(?:(?:work|lavora) )?(?:on|su))?$/i
+/** Paths in the code and slashed words: `src/x`, `and/or`, `CI/CD`, `12/24`. */
+const NOT_REPOSITORY = [
+  /^(?:src|lib|libs|app|apps|packages|docs|tests?|scripts|tools|public|dist)\//i,
+  /^(?:and\/or|e\/o)$/i,
+  /^[A-Z\d]+\/[A-Z\d]+$/,
+]
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const nameOf = (repo: string) => repo.slice(repo.indexOf('/') + 1)
+const wordsOf = (text: string) => text.replace(/[^\p{L}\d]+/gu, ' ').trim()
 const unique = (repos: string[]) => [...new Set(repos)]
 
 const candidatesOf = (allowed: readonly string[], name: string) =>
@@ -74,15 +84,18 @@ interface Mentions {
 function mentionsOf(text: string, allowed: readonly string[]): Mentions {
   const full: string[] = []
   const owners = allowed.map(repo => repo.slice(0, repo.indexOf('/')))
-  const isRepository = (repo: string, before: string) =>
-    text.trim() === repo ||
+  const isRepository = (repo: string, before: string, after: string) =>
     owners.some(owner => same(owner, repo.slice(0, repo.indexOf('/')))) ||
-    (INTRODUCED.test(before) && !PATH_ROOT.test(repo))
+    ((INTRODUCED.test(before) || (ONLY_CHOICE.test(wordsOf(before)) && !wordsOf(after))) &&
+      !NOT_REPOSITORY.some(other => other.test(repo)))
   const rest = text
-    .replace(GITHUB_URL, (_, repo: string) => (full.push(repo.replace(/\.git$/i, '')), ' '))
+    .replace(GITHUB_URL, (_, repo: string) => {
+      if (!GITHUB_PAGE.test(repo)) full.push(repo.replace(/\.git$/i, ''))
+      return ' '
+    })
     .replace(ANY_URL, ' ')
     .replace(FULL_NAME, (repo: string, _: string, at: number, whole: string) => {
-      if (isRepository(repo, whole.slice(0, at))) full.push(repo)
+      if (isRepository(repo, whole.slice(0, at), whole.slice(at + repo.length))) full.push(repo)
       return ' '
     })
   return { full, rest }
