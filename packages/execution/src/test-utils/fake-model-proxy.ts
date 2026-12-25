@@ -1,8 +1,9 @@
 import { piModel } from '../model-proxy/pi-model.js'
 import { modelSocketPath, type RunModelProxy } from '../model-proxy/run.js'
+import type { RunConnectorProxy } from '../sandbox-connectors/socket.js'
 import { fakeProxySockets } from './fake-pi-rpc.js'
 
-/** The provider adds the leased model socket to the credential mount. */
+/** The provider mounts one leased socket per role. */
 export function fakeProviderProxies([credential, model] = fakeProxySockets) {
   const modelProxy: RunModelProxy = {
     async open() {
@@ -16,5 +17,13 @@ export function fakeProviderProxies([credential, model] = fakeProxySockets) {
       }
     },
   }
-  return { sockets: [credential!], modelProxy }
+  const connectorProxy: RunConnectorProxy = {
+    open: async () => ({
+      token: 'fake-connector-capability',
+      socket: credential!,
+      activate() {},
+      async close() {},
+    }),
+  }
+  return { connectorProxy, modelProxy }
 }

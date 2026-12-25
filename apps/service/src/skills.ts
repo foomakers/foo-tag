@@ -1,6 +1,7 @@
 import { boundRepo, type AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
+  createConnectorProxy,
   createDockerPiFactory,
   createModelProxy,
   createProviderResolver,
@@ -89,9 +90,7 @@ export function dockerFactory(
         throw new Error('Cannot prepare the skill workspace')
       }),
     // The model socket is the per-job lease above; this fills the credential role.
-    sockets: [
-      { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
-    ],
+    connectorProxy: createConnectorProxy({ socketRoot: tmpdir(), ttlMs: MODEL_LEASE_TTL_MS }),
     settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
   })
 }

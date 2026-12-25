@@ -45,6 +45,7 @@ export {
   type SandboxConnectorsDeps,
   type ConnectorsFor,
 } from './sandbox-connectors/bridge.js'
+export { createConnectorProxy, type RunConnectorProxy } from './sandbox-connectors/socket.js'
 export { RunTracker, type RunKind, type RunCounts as ActiveRunCounts } from './run-tracker.js'
 export {
   createProviderResolver,
