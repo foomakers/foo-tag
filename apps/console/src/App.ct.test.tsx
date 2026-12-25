@@ -290,6 +290,8 @@ const channel = {
   allowed: { models: ['claude-a'], efforts: ['low', 'high'], connectors: ['linear', 'crm'] },
   editable: true,
   staleModel: true,
+  admins: [{ id: 'U0001', name: 'Bob Neri' }],
+  allowlist: [{ id: 'U0002' }],
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -303,7 +305,7 @@ for (const theme of ['light', 'dark'] as const) {
               status: 422,
               json: { error: 'not_allowed', allowed: channel.allowed },
             })
-          : route.fulfill({ json: { channels: [{ ...channel, editable }] } }),
+          : route.fulfill({ json: { channels: [{ ...channel, editable }], linkable: [] } }),
       )
       const app = await mount(<ConsoleApp path='/canali' theme={theme} />)
       await app.getByRole('button', { name: editable ? /Modifica/ : /Vedi/ }).press('Enter')
@@ -318,6 +320,39 @@ for (const theme of ['light', 'dark'] as const) {
       expect(passes.map(p => p.id)).toContain('color-contrast')
     })
   }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`linking a channel passes axe, name and refusal included, in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/channels', route =>
+      route.fulfill({ json: { channels: [channel], linkable: ['slack', 'telegram'] } }),
+    )
+    await page.route('**/api/channels/lookup', route =>
+      route.fulfill({ json: { name: 'release' } }),
+    )
+    await page.route('**/api/channels/link', route =>
+      route.fulfill({ status: 409, json: { error: 'already_linked' } }),
+    )
+    const app = await mount(<ConsoleApp path='/canali' theme={theme} />)
+    await app.getByRole('button', { name: '+ Collega canale' }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Collega canale' })
+    await dialog.getByLabel('ID canale').fill('C0123')
+    await page.keyboard.press('Enter')
+    await expect(dialog.getByRole('status')).toContainText('#release')
+    await dialog.getByRole('button', { name: 'Conferma collegamento' }).press('Enter')
+    await expect(dialog.getByRole('alert')).toContainText('già collegato')
+    await expect(page.locator('html')).toHaveClass(theme)
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(app.getByRole('button', { name: '+ Collega canale' })).toBeFocused()
+  })
 }
 
 test('is set in the brand font', async ({ mount, page }) => {

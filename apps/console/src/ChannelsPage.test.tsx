@@ -14,6 +14,8 @@ const eng = {
   allowed,
   editable: true,
   staleModel: false,
+  admins: [],
+  allowlist: [],
 }
 const release = {
   channelId: '-1001',
@@ -22,10 +24,15 @@ const release = {
   allowed: { ...allowed, connectors: [] },
   editable: false,
   staleModel: false,
+  admins: [],
+  allowlist: [],
 }
 
 type Answer = { status: number; body?: unknown } | 'network error'
-const listed = (...channels: object[]): Answer => ({ status: 200, body: { channels } })
+const listed = (...channels: object[]): Answer => ({
+  status: 200,
+  body: { channels, linkable: [] },
+})
 const saved: Answer = { status: 200, body: { status: 'saved' } }
 
 /** Lists answer in turn, the last one again; every save gets the same answer. */
