@@ -117,6 +117,8 @@ describe('resolveRepository', () => {
       ['fix evil/site', 'evil/site'],
       ['evil/site: fix the login', 'evil/site'],
       ['(evil/site) fix the login', 'evil/site'],
+      ['upgrade vercel/next.js and fix the login', 'vercel/next.js'],
+      ['fix the login in evil/site/pull/1', 'evil/site'],
     ] as const
 
     it.each(phrases)('asks before using the default or the thread choice: %s', (text, name) => {
@@ -169,6 +171,14 @@ describe('resolveRepository', () => {
     'please use try/catch and log the error',
     'work on components/Button.tsx and add tests',
     'work on CI/CD and add tests',
+    'what shipped on 12/24/2026?',
+    'fix the bug in components/ui/Button.tsx',
+    'fix server/routes/login.ts.',
+    'fix `internal/auth/login.go`, then add tests',
+    'fix server/routes/login.js:12',
+    'fix backend/main.py',
+    'backend/main.py',
+    'bump config/base.toml and theme/main.scss',
     'compare client/server and read/write',
     'riassumi le note su client/server',
     'check the repo and/or the wiki',
