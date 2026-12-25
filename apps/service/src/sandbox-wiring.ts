@@ -209,5 +209,6 @@ export function sandboxControls({ provider, planner, handoff }: SandboxStarts) {
     providerOf: planner.providerOf,
     ...(handoff && { handOff: handoff.conversation }),
     managed: provider.managed,
+    kept: provider.kept,
   }
 }

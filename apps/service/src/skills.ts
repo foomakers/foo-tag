@@ -15,6 +15,7 @@ import {
 } from '@learnn/execution'
 import {
   createBudget,
+  endSandbox,
   readQueuedJobs,
   restoreRefusals,
   SandboxSkillExecutor,
@@ -47,6 +48,13 @@ export interface SkillRuntime {
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
+const recordStopped =
+  ({ execution }: StoragePorts, logger: Logger) =>
+  (conversation: string, sandboxId: string) =>
+    void endSandbox(execution.threadSandboxes, conversation, sandboxId).catch((err: unknown) =>
+      logger.error({ event: 'sandbox.stop.unrecorded', sandboxId, err }, 'stop not recorded'),
+    )
+
 export function dockerFactory(
   config: AppConfig,
   {
@@ -93,6 +101,7 @@ export function dockerFactory(
       { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
     ],
     settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
+    onStopped: recordStopped(ports, logger),
   })
 }
 

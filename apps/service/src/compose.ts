@@ -52,9 +52,15 @@ import {
   type GitHubTokenSource,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
-import { checkoutSkills, nodeGitRunner, type SandboxProvider } from '@learnn/execution'
+import {
+  checkoutSkills,
+  NodeDockerRuntime,
+  nodeGitRunner,
+  type SandboxProvider,
+} from '@learnn/execution'
 import {
   createBudget,
+  endCrashedSandboxes,
   handleMention,
   handleMessageChange,
   handlePassiveReply,
@@ -805,13 +811,18 @@ async function openConnectors({ state, queue }: StoragePorts['connectors']): Pro
   return { state, queue }
 }
 
+const removeContainer = (id: string) => new NodeDockerRuntime().remove(id)
+
 /** The channel gate reads the stored bindings; recovery of external writes runs before the skill commands start. */
 async function bootCommands(
   commands: Parameters<typeof startCommands>[0] & { githubTokens: GitHubSource },
   runtime: Parameters<typeof startCommands>[1],
+  handoff: ComposeOptions['handoff'],
 ) {
-  const { config, githubTokens } = commands
-  await seedBindings(commands.ports.config, config.channels)
+  const { config, githubTokens, ports } = commands
+  await seedBindings(ports.config, config.channels)
+  // With a runner, only the runner owns containers.
+  if (!handoff) await endCrashedSandboxes(ports.execution.threadSandboxes, removeContainer)
   const connectors = async () =>
     writeConnectorsFromEnv(process.env, fetch, await appTokensFor(config, githubTokens))
   let connectorFor = await connectors()
@@ -1084,7 +1095,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
   const commands = { config, ...stores, publisher: chat.publisher, logger, githubTokens, ...pilot }
-  resolveReady(await bootCommands(commands, overridden(o.runtime, runtimeFor)))
+  resolveReady(await bootCommands(commands, overridden(o.runtime, runtimeFor), o.handoff))
   refs.publisher = chat.publisher
   await connectorTools.enableAll()
   if (o.recovery !== false) recover(parts)

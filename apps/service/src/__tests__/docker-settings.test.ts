@@ -10,7 +10,8 @@ import type { InstallationTokenProvider } from '@learnn/connectors'
 import { buildCreateArgs, type DockerPiProviderDeps } from '@learnn/execution'
 import { recordingLogger, RecordingPublisher } from '@learnn/session/test-utils'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
-import { startCommands } from '../skills.js'
+import type { ThreadSandbox } from '@learnn/shared'
+import { dockerFactory, startCommands } from '../skills.js'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 const dockerDeps = vi.hoisted(() => [] as DockerPiProviderDeps[])
@@ -205,4 +206,30 @@ it('keeps App clone URLs out of failures when Git reports the authenticated URL'
   expect(String(failure)).not.toContain(authenticated)
   expect(JSON.stringify(failure)).not.toContain(authenticated)
   expect(requests).toBe(1)
+})
+
+it('records a kept sandbox that stopped, unless the thread has another one (#165)', async () => {
+  const ports = sqlitePorts(openTestDb())
+  const { threadSandboxes } = ports.execution
+  const sandbox: ThreadSandbox = {
+    ...{ conversation: 'c1', agent: 'pi', sandboxId: 'box-2', state: 'idle' },
+    ...{ startedAt: 1, results: [{ at: 1, text: 'done' }] },
+  }
+  await threadSandboxes.put(sandbox)
+  dockerDeps.length = 0
+  dockerFactory(
+    config,
+    { ports, logger: recordingLogger().logger },
+    { image: 'learnn/pi:1.4.0', credentialProxySocket: '/run/c.sock' },
+    { resolveMount: async () => ({ commit: 'c', skills: [] }), workspace: async () => dir },
+  )
+  const { onStopped } = dockerDeps.at(-1)!
+  onStopped?.('c1', 'box-1')
+  onStopped?.('unknown', 'box-1')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  expect(await threadSandboxes.get('c1')).toEqual(sandbox)
+  onStopped?.('c1', 'box-2')
+  await vi.waitFor(async () =>
+    expect(await threadSandboxes.get('c1')).toEqual({ ...sandbox, state: 'stopped' }),
+  )
 })

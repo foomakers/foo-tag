@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SandboxSnapshot, ThreadSandbox } from '@learnn/shared'
-import { planResume, sandboxState } from './thread-sandbox.js'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { endCrashedSandboxes, planResume, sandboxState } from './thread-sandbox.js'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -53,5 +54,28 @@ describe('sandboxState', () => {
     expect(sandboxState(record(), ended)).toBe('idle')
     expect(sandboxState(record(), ended + 30 * MINUTE)).toBe('stopped')
     expect(sandboxState(record({ state: 'active' }), ended)).toBe('active')
+  })
+})
+
+it('at the start of the service no pi sandbox is left from before; sessions are', async () => {
+  const { threadSandboxes } = openSqliteStorage().ports.execution
+  const before = [
+    record({ conversation: 'idle', sandboxId: 'box-1' }),
+    record({ conversation: 'crashed', sandboxId: 'box-2', state: 'active' }),
+    record({ conversation: 'ended', sandboxId: 'box-3', state: 'stopped' }),
+    managed({ conversation: 'session' }),
+    managed({ conversation: 'running', state: 'active' }),
+  ]
+  for (const sandbox of before) await threadSandboxes.put(sandbox)
+  const removed: string[] = []
+  await endCrashedSandboxes(threadSandboxes, async id => {
+    removed.push(id)
+    if (id === 'box-1') throw new Error('no Docker here')
+  })
+  expect(removed.sort()).toEqual(['box-1', 'box-2'])
+  const states = (await threadSandboxes.list()).map(s => [s.conversation, s.state])
+  expect(Object.fromEntries(states)).toEqual({
+    ...{ idle: 'stopped', crashed: 'stopped', ended: 'stopped' },
+    ...{ session: 'idle', running: 'active' },
   })
 })

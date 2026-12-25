@@ -139,6 +139,18 @@ describe('executeRequest', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
+  it('a stop for a thread whose sandbox already ended is a no-op; a failed one is retried', async () => {
+    const { deps, stop } = setup({ run: async () => ({ status: 'stopped', output: '' }) })
+    stop.mockRejectedValue(new Error('job job-1 is not running'))
+    const withRun = (activeRunId: string | null) => {
+      const job = { jobId: 'job-1', status: 'done', blocks: [], queuedInputs: [], activeRunId }
+      const jobs = { get: () => job, set: () => {} } as unknown as ExecuteDeps['scope']['jobs']
+      return { ...deps, scope: { ...deps.scope, jobs } }
+    }
+    await expect(stopRun(withRun(null), target)).resolves.toBeUndefined()
+    await expect(stopRun(withRun('run-1'), target)).rejects.toThrow('not running')
+  })
+
   it.each<[string, () => Promise<{ status: 'completed'; output: string }>]>([
     ['completes', async () => ({ status: 'completed', output: 'done' })],
     ['fails', () => Promise.reject(new Error('boom'))],

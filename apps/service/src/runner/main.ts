@@ -58,7 +58,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     ...(telegram && { telegram }),
   })
   const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
-  const core = await compose(config, logger, chat, {
+  const { jobControl, runtimeFor, converse } = await compose(config, logger, chat, {
     storage: () => ({ ports, dataDir: RUNNER_STATE_DIR }),
     settlementDir: join(RUNNER_STATE_DIR, 'model-settlements'),
     recovery: false,
@@ -68,13 +68,12 @@ export async function main(env: Record<string, string | undefined> = process.env
     env: { ...settings, SANDBOX_PROVIDER: 'docker-pi', SANDBOX_CHANNEL_PROVIDERS: undefined },
     ...(secrets && { secrets }),
   })
-  const { jobControl } = core
   const deps: ExecuteDeps = {
     repositories: repositoriesReader(config, ports.config),
     threads: ports.collaboration.threadSettings,
-    runtimeFor: core.runtimeFor,
+    runtimeFor,
     scope: { jobs: jobControl.jobs, pending: jobControl.pending, execution: jobControl.execution },
-    converse: core.converse,
+    converse,
     provider: jobControl.provider,
     publisher: chat.publisher,
     botName: config.channel.botName,
@@ -87,6 +86,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     execute: request => executeRequest(deps, request),
     stops: dynamoStopStoreFromEnv(env),
     stopRun: target => stopRun(deps, target),
+    kept: jobControl.kept,
     idle: new IdleStop(idleStopMs(env), await runnerShutdown(env, logger)),
     signal: abortOnExit(),
     logger,

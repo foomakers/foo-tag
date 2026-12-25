@@ -127,6 +127,10 @@ const failure = ({ notice, reason }: SkillRunResult, botName: string): string =>
 
 /** Stops the container serving the thread; a thread with no run here is a no-op. */
 export async function stopRun(deps: ExecuteDeps, target: StopTarget) {
-  const jobId = deps.scope.jobs.get(jobKey(target))?.jobId
-  if (jobId) await deps.provider.stop(jobId, target.channelId)
+  const { jobId, activeRunId } = deps.scope.jobs.get(jobKey(target)) ?? {}
+  if (!jobId) return
+  await deps.provider.stop(jobId, target.channelId).catch((error: unknown) => {
+    // Between runs there may be nothing left to stop: its sandbox had ended already.
+    if (activeRunId !== null) throw error
+  })
 }
