@@ -1,15 +1,18 @@
-import type {
-  ClosedRepositoryNotice,
-  ConversationQuery,
-  DeliveredHistoryQuery,
-  EditOutcome,
-  InputCandidate,
-  InputKey,
-  InputStore,
-  MessageKey,
-  RegisterResult,
-  RemoveOutcome,
-  ThreadKey,
+import { randomUUID } from 'node:crypto'
+import {
+  ATOMIC_WRITE_LIMIT,
+  StorageError,
+  type ClosedRepositoryNotice,
+  type ConversationQuery,
+  type DeliveredHistoryQuery,
+  type EditOutcome,
+  type InputCandidate,
+  type InputKey,
+  type InputStore,
+  type MessageKey,
+  type RegisterResult,
+  type RemoveOutcome,
+  type ThreadKey,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
 import { newerEdit } from './edits.js'
@@ -41,6 +44,10 @@ export function dropHistory(row: Item): TxOp {
 
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
+const LEASE_ATTEMPTS = 3
+
+const isPendingInput = (row: Item): boolean =>
+  row['state'] === 'pending' && row['revokedAt'] === undefined && row['consumedAt'] === undefined
 
 /** Claimed, never confirmed and not closed: possibly sent. */
 export const isUncertainNotice = (i: Item): boolean =>
@@ -355,21 +362,42 @@ export class DynamoInputStore implements InputStore {
     })) !== undefined
 
   async leaseConversation(conv: ThreadKey): Promise<InputCandidate[]> {
-    const pending = (await this.all())
-      .filter(
-        i =>
-          inThread(i, conv) &&
-          i['state'] === 'pending' &&
-          i['revokedAt'] === undefined &&
-          i['consumedAt'] === undefined,
-      )
+    let pending = (await this.all())
+      .filter(i => inThread(i, conv) && isPendingInput(i))
       .sort(byEvent)
-    const won: InputCandidate[] = []
-    for (const i of pending) {
-      const c = toCandidate(i)
-      if (await this.lease(c)) won.push(c)
+      .slice(0, ATOMIC_WRITE_LIMIT)
+    if (pending.length === 0) return []
+
+    const leaseToken = randomUUID()
+    // Retries are confined to the original rows, even if an event ID was registered again.
+    const batch = new Set(pending.map(row => row['id']))
+    for (let attempt = 0; attempt < LEASE_ATTEMPTS; attempt++) {
+      const ops = pending.map<TxOp>(row => ({
+        update: { pk: row.pk, sk: row.sk },
+        expr: 'SET #s = :leased, leaseToken = :token',
+        cond: `#s = :pending AND id = :id AND ${LIVE}`,
+        names: S,
+        values: {
+          ':pending': 'pending',
+          ':leased': 'leased',
+          ':id': row['id'],
+          ':token': leaseToken,
+        },
+      }))
+      try {
+        if (await this.t.transact(ops)) return pending.map(toCandidate)
+      } catch (error) {
+        if (!(error instanceof StorageError && error.transient)) throw error
+      }
+
+      const rows = (await this.all()).filter(row => batch.has(row['id']))
+      const won = rows.filter(row => row['leaseToken'] === leaseToken)
+      if (won.length > 0) return won.sort(byEvent).map(toCandidate)
+      if (rows.some(row => row['state'] === 'leased')) return []
+      pending = rows.filter(isPendingInput).sort(byEvent)
+      if (pending.length === 0) return []
     }
-    return won
+    throw new StorageError('conversation lease kept conflicting', { transient: true })
   }
 
   async recoverLeased(): Promise<number> {
@@ -379,7 +407,7 @@ export class DynamoInputStore implements InputStore {
         continue
       if (
         await this.t.update(i.pk, i.sk, {
-          expr: 'SET #s = :p',
+          expr: 'SET #s = :p REMOVE leaseToken',
           cond: `#s = :l AND ${LIVE}`,
           names: S,
           values: { ':p': 'pending', ':l': 'leased' },
