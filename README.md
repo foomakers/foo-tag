@@ -174,7 +174,19 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 
 `preset` is `linear`, `github`, `notion`, `posthog` or `stripe`. For another MCP server use `url` (https) and `readTools` instead. `keyRef` is the name of the environment variable holding the key, never the key. `allowTools` narrows the read list; it never enables a write.
 
-Mention the bot from an allowed account and ask “Which issues are open in ENG?”. The reply uses the granted reads only. Everyone allowed in the channel reads what the shared key can read, so give the key the smallest scope. No preset has been checked against its real server yet: the start log says whether each Connector was enabled, or why not.
+Mention the bot from an allowed account and ask “Which issues are open in ENG?”. The reply uses the granted reads only. Everyone allowed in the channel reads what the shared key can read, so give the key the smallest scope. The start log says whether each Connector was enabled, or why not.
+
+Result per preset of the check against its real server, as of 2026-12-24 (tracked in [#180](https://github.com/foomakers/foo-tag/issues/180)):
+
+| Preset | Result |
+| --- | --- |
+| `linear` | not checked |
+| `github` | not checked |
+| `notion` | not checked |
+| `posthog` | not checked |
+| `stripe` | not checked |
+
+A preset whose server accepts only OAuth cannot be enabled with a static key: the start log gives that reason. No preset is marked OAuth only yet.
 
 Remove the id from the channel entry and restart to disable it. Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
 

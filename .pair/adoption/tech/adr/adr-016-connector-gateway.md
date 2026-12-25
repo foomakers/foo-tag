@@ -38,7 +38,7 @@ Amends the tech-stack rule "connector clients only inside the credential proxy":
 - Any allowed member reads what the shared key can read: scope the key, not only the tool list.
 - Each tool round is one more model request; budgets bound the cost.
 - A vendor that renames a tool makes it disappear, never opens a new one.
-- A server that accepts only OAuth stays in the catalog but cannot be enabled. No catalog entry has been checked with a real key yet: `catalog.contract.test.ts` runs when `MCP_CONTRACT_<PRESET>_KEY` is set (follow-up: #185).
+- A server that accepts only OAuth stays in the catalog but cannot be enabled. `oauthOnly` on its entry makes enabling fail with that reason and keeps its key unread (#185). As of 2026-12-24 `linear`, `github`, `notion`, `posthog` and `stripe` are not checked with a real key and none is flagged: `catalog.contract.test.ts` runs when `MCP_CONTRACT_<PRESET>_KEY` is set (follow-up: #180).
 
 ## Adoption Impact
 
