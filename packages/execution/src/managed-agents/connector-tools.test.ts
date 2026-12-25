@@ -10,6 +10,7 @@ type Save = Parameters<Continuation['save']>[0]
 
 const anonymous = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
 const job = { ...anonymous, requester }
+const write = { id: 1, type: 'crm.create', keyed: false }
 const refused = { override: { 'tools/call': () => new Response(null, { status: 502 }) } }
 
 async function wire(options: Options = {}, continuation?: Partial<Continuation>) {
@@ -132,6 +133,12 @@ describe.each(hosts)('a tool call on the %s', (_, continuation) => {
     expect((await r.outcomes()).map(([, o]) => o)).toEqual([outcome])
     expect(r.result.status).toBe('completed')
     expect(r.result.output).toContain('after')
+    expect(r.result).not.toHaveProperty('uncertain')
+  })
+
+  it('reports a write left uncertain with the result', async () => {
+    const r = await run(refused, 'crm__create')
+    expect(r.result).toMatchObject({ status: 'completed', uncertain: [write] })
   })
 })
 
@@ -169,7 +176,9 @@ describe('a run continued in later invocations', () => {
       ...request,
       onCheckpoint: async c => void checkpoints.push(c),
     })
-    expect(checkpoints).toEqual([{ cursor: first.cursor, answeredToolIds: ['t1'] }])
+    expect(checkpoints).toEqual([
+      { cursor: first.cursor, answeredToolIds: ['t1'], uncertain: [write] },
+    ])
     await provider.resumeJob({ ...resume, sessionId: jobId, answeredToolIds: ['t1'] })
     expect(sdk.toolResults).toHaveLength(1)
 
@@ -181,6 +190,25 @@ describe('a run continued in later invocations', () => {
       ['create', 'uncertain'],
       ['create', 'not-sent'],
     ])
+  })
+
+  it('hands an uncertain write over instead of reporting it, then ends with it', async () => {
+    const w = await wire(refused, { shouldYield: () => w.server.calls.length > 0 })
+    const { jobId } = await w.provider.startJob(job)
+    w.sdk.emitConnectorCall(jobId, 't1', 'crm__create', {})
+    await Array.fromAsync(w.provider.events(jobId))
+    expect(w.saved.at(-1)).toMatchObject({ yielded: true, uncertain: [write] })
+    expect(await w.provider.result(jobId)).not.toHaveProperty('uncertain')
+
+    w.sdk.completeSession(jobId)
+    const { cursor = '', answeredToolIds } = w.saved.at(-1)!
+    for (const who of [{ requester }, { requester: undefined }]) {
+      const last = await w.provider.resumeJob({
+        ...{ sessionId: jobId, cursor, answeredToolIds, uncertain: [write], ...who },
+        shouldYield: () => false,
+      } as Parameters<typeof w.provider.resumeJob>[0])
+      expect(last).toMatchObject({ status: 'completed', uncertain: [write] })
+    }
   })
 
   it('refuses a tool revoked between invocations before any key is read', async () => {

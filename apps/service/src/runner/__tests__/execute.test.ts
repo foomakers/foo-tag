@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SandboxSnapshot } from '@learnn/execution'
+import { plainText } from '@learnn/shared'
 import { FakeConversationPublisher } from '@learnn/shared/test-utils'
 import { jobKey, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
@@ -130,6 +131,16 @@ describe('executeRequest', () => {
     await executeRequest(deps, request)
     expect(publisher.replies).toHaveLength(0)
   })
+
+  it.each(['completed', 'stopped', 'failed'] as const)(
+    'states the writes a %s skill left uncertain',
+    async status => {
+      const uncertain = [{ id: 7, type: 'crm.create', keyed: false }]
+      const { deps, publisher } = setup({ run: async () => ({ status, output: 'ok', uncertain }) })
+      await executeRequest(deps, request)
+      expect(plainText(publisher.replies.at(-1)?.text ?? '')).toContain('#7 `crm.create`')
+    },
+  )
 
   it('stopRun stops the thread container; no run is a no-op', async () => {
     const { deps, stop } = setup({ run: async () => ({ status: 'stopped', output: '' }) })

@@ -100,6 +100,54 @@ describe('sandbox Connector call', () => {
   })
 })
 
+describe('writes left uncertain', () => {
+  const lost = { override: { 'tools/call': () => new Response(null, { status: 502 }) } }
+  const write = { id: 1, type: 'crm.create', keyed: false }
+
+  it('are listed for the run, a repeat of an earlier one included', async () => {
+    const s = await setup(lost)
+    for (const run of ['run-1', 'run-2']) {
+      const bridge = s.connectors(requester)
+      expect(await bridge.uncertain()).toEqual([])
+      await bridge.call(run, 'crm__create', { name: 'Acme' })
+      await bridge.call(run, 'crm__create', { name: 'Acme' })
+      expect(await bridge.uncertain()).toEqual([write])
+    }
+  })
+
+  it('wait for a call still in flight', async () => {
+    const s = await setup(lost)
+    const bridge = s.connectors(requester)
+    void bridge.call('run-1', 'crm__create', { name: 'Acme' })
+    expect(await bridge.uncertain()).toEqual([write])
+  })
+
+  it('leave the list once a retry of an idempotent tool settles them', async () => {
+    const s = await setup()
+    const operation = { ...write, keyed: true }
+    const states = ['uncertain', 'succeeded'] as const
+    const answers = states.map(state => ({
+      ok: true,
+      content: '',
+      operation: { ...operation, state },
+    }))
+    const bridge = sandboxConnectors({
+      gateway: { toolsFor: async () => [], call: async () => answers.shift()! },
+      selected: async () => undefined,
+      logger: { error: (...entry: unknown[]) => void s.logs.push(entry) },
+    })(requester)
+    await bridge.call('run-1', 'crm__create', {})
+    expect(await bridge.uncertain()).toEqual([operation])
+    await bridge.call('run-1', 'crm__create', {})
+    expect(await bridge.uncertain()).toEqual([])
+  })
+
+  it('start from those of the earlier invocations', async () => {
+    const s = await setup()
+    expect(await s.connectors(requester, [write]).uncertain()).toEqual([write])
+  })
+})
+
 describe('sandbox Connector failures', () => {
   it.each([
     ['a timeout', () => new Promise<Response>(() => {}), 'timeout'],

@@ -8,12 +8,13 @@ import {
   FakeInstallationTokenProvider,
   FakeMcpServer,
   textResult,
+  type FakeMcpOptions,
 } from '@learnn/connectors/test-utils'
 import { DockerLifecycle, type DockerPiProviderDeps } from '@learnn/execution'
 import { FakeDockerRuntime } from '@learnn/execution/test-utils'
 import { RealAnthropicClient } from '@learnn/session'
 import { scriptCoordinator } from '@learnn/session/test-utils'
-import { createLogger, type ConnectorDefinition } from '@learnn/shared'
+import { createLogger, plainText, type ConnectorDefinition } from '@learnn/shared'
 import {
   FakeConversationPublisher,
   FakeQuestionPublisher,
@@ -61,6 +62,10 @@ afterEach(() => {
 async function wire(
   env: NodeJS.ProcessEnv,
   sandbox: (url: string, init: RequestInit) => Response | Promise<Response>,
+  {
+    definition = crm,
+    override = {},
+  }: { definition?: ConnectorDefinition } & Pick<FakeMcpOptions, 'override'> = {},
 ) {
   for (const name of ['SANDBOX_PROVIDER', 'PI_CREDENTIAL_PROXY_SOCKET']) vi.stubEnv(name, undefined)
   const db = openTestDb()
@@ -69,6 +74,7 @@ async function wire(
   const server = new FakeMcpServer({
     tools: [{ name: 'get_account' }, { name: 'create_account' }],
     onCall: () => textResult('Acme, active'),
+    override,
   })
   vi.stubGlobal('fetch', async (url: string | URL, init: RequestInit) =>
     String(url) === MCP_URL ? server.fetch(url, init) : sandbox(String(url), init),
@@ -92,7 +98,7 @@ async function wire(
   }
   const channel = { channelId, repo: 'org/web', allowlist: ['U_HUMAN'], admins: [] }
   const config = makeTestConfig({
-    ...{ connectors: [crm], channels: [{ ...channel, connectors: ['crm'] }] },
+    ...{ connectors: [definition], channels: [{ ...channel, connectors: ['crm'] }] },
   })
   const core = await compose(
     config,
@@ -124,7 +130,8 @@ async function wire(
   const said = () => JSON.stringify([publisher.replies, slack.posts, slack.updates])
   const outside = async () => [...logs, JSON.stringify(await audit.list()), said()].join('\n')
   const run = () => core.dispatch(event)
-  return { run, revoke, keyReads, audit, server, outside, event, threadTs }
+  const stop = (jobId: string) => core.jobControl.provider.stop(jobId, channelId)
+  return { run, stop, revoke, keyReads, audit, server, said, outside, event, threadTs }
 }
 
 const traced = ({ event, threadTs }: Awaited<ReturnType<typeof wire>>) => {
@@ -165,6 +172,47 @@ function fakeSession(
   return { answer, bodies, results }
 }
 
+const PI = { SANDBOX_PROVIDER: 'docker-pi', PI_IMAGE: 'learnn-pi:1.4.0' }
+const MANAGED = {
+  SANDBOX_PROVIDER: 'managed-agents',
+  ANTHROPIC_AGENT_ID: 'agent',
+  ANTHROPIC_ENVIRONMENT_ID: 'env',
+}
+const unexpected = () => {
+  throw new Error('unexpected request')
+}
+
+/** docker-pi over a fake runtime; `started` is the Connector lease of its job. */
+async function fakeDocker() {
+  const root = await mkdtemp(join(tmpdir(), 'sc-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const runtime = new FakeDockerRuntime()
+  const started = Promise.withResolvers<Lease>()
+  docker.wrap = deps => {
+    const { connectorProxy, settle: _archive, ...rest } = deps as DockerPiProviderDeps
+    void _archive
+    return {
+      ...rest,
+      lifecycle: new DockerLifecycle(runtime),
+      prepareWorkspace: async () => join(root, 'job'),
+      connectorProxy: {
+        open: async (...args: Parameters<typeof connectorProxy.open>) => {
+          const lease = await connectorProxy.open(...args)
+          const { activate } = lease
+          return {
+            ...lease,
+            activate: (job: string) => {
+              activate(job)
+              started.resolve(lease)
+            },
+          }
+        },
+      },
+    }
+  }
+  return { runtime, started }
+}
+
 describe('a granted call, then a revocation during the run', () => {
   it.each(['sandbox-docker', 'sandbox-managed-agents'])('is what the guide %s shows', guide => {
     const page = `../../../website/content/docs/operations/${guide}.mdx`
@@ -193,14 +241,7 @@ describe('a granted call, then a revocation during the run', () => {
       await second
       emit({ type: 'session.status_idle', stop_reason: { type: 'end_turn' } })
     })
-    const s = await wire(
-      {
-        SANDBOX_PROVIDER: 'managed-agents',
-        ANTHROPIC_AGENT_ID: 'agent',
-        ANTHROPIC_ENVIRONMENT_ID: 'env',
-      },
-      session.answer,
-    )
+    const s = await wire(MANAGED, session.answer)
     revoke = s.revoke
     await s.run()
 
@@ -222,35 +263,8 @@ describe('a granted call, then a revocation during the run', () => {
   })
 
   it("pi: the job's own socket reaches the same gateway", async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sc-'))
-    onTestFinished(() => rm(root, { recursive: true, force: true }))
-    const runtime = new FakeDockerRuntime()
-    const started = Promise.withResolvers<Lease>()
-    docker.wrap = deps => {
-      const { connectorProxy, settle: _archive, ...rest } = deps as DockerPiProviderDeps
-      void _archive
-      return {
-        ...rest,
-        lifecycle: new DockerLifecycle(runtime),
-        prepareWorkspace: async () => join(root, 'job'),
-        connectorProxy: {
-          open: async (...args: Parameters<typeof connectorProxy.open>) => {
-            const lease = await connectorProxy.open(...args)
-            const { activate } = lease
-            return {
-              ...lease,
-              activate: (job: string) => {
-                activate(job)
-                started.resolve(lease)
-              },
-            }
-          },
-        },
-      }
-    }
-    const s = await wire({ SANDBOX_PROVIDER: 'docker-pi', PI_IMAGE: 'learnn-pi:1.4.0' }, () => {
-      throw new Error('unexpected request')
-    })
+    const { runtime, started } = await fakeDocker()
+    const s = await wire(PI, unexpected)
     const running = s.run()
     const lease = await started.promise
     const call = { method: 'call', params: { name: 'crm__get_account', input } }
@@ -268,6 +282,44 @@ describe('a granted call, then a revocation during the run', () => {
     await expect(ask(lease, call)).rejects.toThrow()
     const inside = JSON.stringify([runtime.created, runtime.commands.get(jobId)])
     expect(inside + (await s.outside())).not.toContain(KEY)
+  })
+})
+
+describe('a write left uncertain', () => {
+  const failing = {
+    definition: { ...crm, enabledWrites: ['create_account'] },
+    override: { 'tools/call': () => new Response(null, { status: 502 }) },
+  }
+  const name = 'crm__create_account'
+  const notice = '#1 `crm.create_account` — no lookup: check by hand'
+
+  it('Managed Agents: is stated in the thread, whatever the model says', async () => {
+    const session = fakeSession(async ({ emit, result }) => {
+      const answered = result()
+      const allowed = { evaluated_permission: 'allow' }
+      emit({ type: 'agent.custom_tool_use', id: 't1', name, input, ...allowed })
+      await answered
+      emit({ type: 'agent.message', content: [{ type: 'text', text: 'All done.' }] })
+      emit({ type: 'session.status_idle', stop_reason: { type: 'end_turn' } })
+    })
+    const s = await wire(MANAGED, session.answer, failing)
+    await s.run()
+    expect(s.said()).toContain('All done.')
+    expect(plainText(s.said())).toContain(notice)
+  })
+
+  it.each(['settles', 'is stopped'])('pi: is stated in the thread when the run %s', async end => {
+    const { runtime, started } = await fakeDocker()
+    const s = await wire(PI, unexpected, failing)
+    const running = s.run()
+    const lease = await started.promise
+    const call = { method: 'call', params: { name, input } }
+    expect(await ask(lease, call)).toMatchObject({ ok: false })
+    const [[jobId, pi]] = [...runtime.pis] as [[string, { settle(): void }]]
+    if (end === 'settles') pi.settle()
+    else await s.stop(jobId)
+    await running
+    expect(plainText(s.said())).toContain(notice)
   })
 })
 

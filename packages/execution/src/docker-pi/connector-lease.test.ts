@@ -12,8 +12,11 @@ import { DockerPiSandboxProvider, type DockerPiProviderDeps } from './provider.j
 const job = { channelId: 'C1', repo: 'o/r', prompt: 'go', requester }
 const get = message('call', { name: 'crm__get', input: {} })
 
-async function wire(over: Partial<DockerPiProviderDeps> = {}) {
-  const s = await setup()
+async function wire(
+  over: Partial<DockerPiProviderDeps> = {},
+  options: Parameters<typeof setup>[0] = {},
+) {
+  const s = await setup(options)
   const root = await mkdtemp(join(tmpdir(), 'cl-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const real = createConnectorProxy({
@@ -40,7 +43,7 @@ async function wire(over: Partial<DockerPiProviderDeps> = {}) {
     stopTimeoutMs: 1,
     ...over,
   })
-  const call = () => rpc(leases[0]!.socket.hostPath, leases[0]!.token, get)
+  const call = (body = get) => rpc(leases[0]!.socket.hostPath, leases[0]!.token, body)
   return { ...s, root, runtime, provider, connectorProxy, leases, reports, call }
 }
 
@@ -66,6 +69,19 @@ it.each(['stop', 'settle'])('refuses calls and removes the socket after a %s', a
   await expect(call()).rejects.toThrow()
   expect(await readdir(root)).toEqual([])
   expect(events).toEqual([])
+})
+
+it.each(['stop', 'settle'])('reports a write left uncertain after a %s', async end => {
+  const lost = { override: { 'tools/call': () => new Response(null, { status: 502 }) } }
+  const { provider, runtime, call } = await wire({}, lost)
+  const { jobId } = await provider.startJob(job)
+  const answer = await call(message('call', { name: 'crm__create', input: {} }))
+  expect(JSON.parse(answer.body).result).toEqual({ ok: false, content: expect.any(String) })
+  if (end === 'stop') await provider.stop(jobId)
+  else runtime.pis.get(jobId)!.settle()
+  await Array.fromAsync(provider.events(jobId))
+  const uncertain = [{ id: 1, type: 'crm.create', keyed: false }]
+  expect(await provider.result(jobId)).toMatchObject({ uncertain })
 })
 
 it('leaves no socket behind when the container does not start', async () => {

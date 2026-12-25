@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
-import type { RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
+import { plainText, type RunCheckpoint, type RunCheckpointRepository } from '@learnn/shared'
 import type { ResumeOutcome, ResumeRequest } from '@learnn/execution'
 import { RunControl } from '../continuation.js'
 import { conversationGroup, type QueueEnvelope } from '../queue.js'
@@ -203,5 +203,59 @@ describe('stopCheckpointed', () => {
     }
     await stopCheckpointed(t.deps, message)
     expect(t.checkpoints.items.size).toBe(0)
+  })
+})
+
+describe('writes left uncertain', () => {
+  const write = { id: 7, type: 'crm.create', keyed: false }
+  const uncertain = [write]
+  const texts = (t: ReturnType<typeof setup>) => t.publisher.replies.map(r => plainText(r.text))
+  const notice = expect.stringContaining('#7 `crm.create`')
+
+  it.each(['completed', 'failed'] as const)('are stated once the run %s', async status => {
+    const t = setup({ status, output: 'All done.', answeredToolIds: ['t1'], uncertain })
+    await continueRun(t.deps, q(1), 5000)
+    expect(texts(t)).toEqual([expect.any(String), notice])
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('are carried over a hand-over, not stated yet', async () => {
+    const yielded = { status: 'yielded', output: '', answeredToolIds: ['t1'], uncertain } as const
+    const t = setup(yielded, 1000, checkpoint({ uncertain: [{ ...write, id: 6 }] }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.requests[0]?.uncertain).toEqual([{ ...write, id: 6 }])
+    expect(t.checkpoints.items.get(`${group}#run-s`)?.uncertain).toEqual(uncertain)
+    expect(texts(t)).toEqual([])
+  })
+
+  it('are kept by a mid-run checkpoint', async () => {
+    const t = setup(done)
+    t.deps.resume.resume = async (_, r) => {
+      await r.onCheckpoint?.({ cursor: 'e2', answeredToolIds: ['t1'], uncertain })
+      throw new Error('boom')
+    }
+    await continueRun(t.deps, q(1), 5000).catch(() => {})
+    expect(t.checkpoints.items.get(`${group}#run-s`)?.uncertain).toEqual(uncertain)
+  })
+
+  it('are stated when the run is over its cap', async () => {
+    const t = setup(done, 20_000, checkpoint({ uncertain }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(texts(t)).toEqual([RUN_CAP_TEXT, notice])
+  })
+
+  it('are stated by a redelivery that finds only the result posted', async () => {
+    const t = setup(done, 1000, checkpoint({ posted: true, uncertain }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(texts(t)).toEqual([notice])
+  })
+
+  it('are stated on a stop, unless the run never left its first invocation', async () => {
+    const t = setup(done, 1000, checkpoint({ uncertain }))
+    await stopCheckpointed(t.deps, message)
+    expect(texts(t)).toEqual([notice])
+    const ended = setup(done, 1000, checkpoint({ uncertain, continuation: 0 }))
+    await stopCheckpointed(ended.deps, message)
+    expect(texts(ended)).toEqual([])
   })
 })
