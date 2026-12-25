@@ -65,6 +65,8 @@ export function target(def: ConnectorDefinition): Target {
   return { server: { url: def.url ?? '' }, readTools: def.readTools ?? [] }
 }
 
+const oauthOnly = (def: ConnectorDefinition) => !!def.preset && !!CATALOG[def.preset].oauthOnly
+
 const operations = (def: ConnectorDefinition) =>
   operationList(target(def).readTools, def.allowTools, writeToolsOf(def), def.enabledWrites)
 
@@ -224,6 +226,8 @@ export class ConnectorGateway {
   async enable(id: string): Promise<GatewayEnableResult> {
     const def = await this.options.config.getConnector(id)
     if (!def) return { ok: false, reason: `unknown connector ${id}` }
+    if (oauthOnly(def))
+      return { ok: false, reason: `the ${def.preset} server only accepts OAuth, not a static key` }
     const key = this.key(def)
     if (!key) return { ok: false, reason: `${def.keyRef} is not set` }
     try {
@@ -248,6 +252,7 @@ export class ConnectorGateway {
   }
 
   private key(def: ConnectorDefinition): string | undefined {
+    if (oauthOnly(def)) return undefined
     const key = this.options.key(def.keyRef)
     return key?.trim() || undefined
   }
