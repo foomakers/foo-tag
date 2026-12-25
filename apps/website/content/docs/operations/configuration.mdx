@@ -131,7 +131,19 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` narrows the read list; it never enables a write. Connector tools work only when an Anthropic model answers the thread; other models answer without them. At start each enabled Connector is checked with its key and the log gives the reason when that fails. No preset has been checked against its real server yet.
+`allowTools` narrows the read list; it never enables a write. Connector tools work only when an Anthropic model answers the thread; other models answer without them. At start each enabled Connector is checked with its key and the log gives the reason when that fails.
+
+Result per preset of the check against its real server, as of 2026-12-24 (tracked in [#180](https://github.com/foomakers/foo-tag/issues/180)):
+
+| Preset | Result |
+| --- | --- |
+| `linear` | not checked |
+| `github` | not checked |
+| `notion` | not checked |
+| `posthog` | not checked |
+| `stripe` | not checked |
+
+A preset whose server accepts only OAuth cannot be enabled with a static key: the start log gives that reason. No preset is marked OAuth only yet.
 
 ![Synthetic thread replay: a member asks for open issues and gets the granted Linear result, then asks for a deletion and is told the tool is not available](/images/connectors/thread-replay.png)
 

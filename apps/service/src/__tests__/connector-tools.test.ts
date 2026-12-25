@@ -1,5 +1,9 @@
+import { CATALOG } from '@learnn/connectors'
+import { createLogger } from '@learnn/shared'
 import { boundChannel, makeTestConfig } from '@learnn/shared/test-utils'
-import { describe, expect, it } from 'vitest'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { connectorToolsFor } from '../connector-tools.js'
 import { KEY, outcomes, setup, telegramChat } from './connector-harness.js'
 
 describe('Connectors in the composed service', () => {
@@ -81,6 +85,22 @@ describe('Connector keys in the composed service', () => {
     expect(await refused.state.get('mcp:crm')).toMatchObject({ reason: 'revoked' })
     await refused.ask()
     expect(await outcomes(refused)).toEqual([['crm', 'get_account', 'rejected-no-key']])
+  })
+
+  it('logs that an OAuth-only preset cannot be enabled, without reading its key', async () => {
+    CATALOG.notion.oauthOnly = true
+    onTestFinished(() => void delete CATALOG.notion.oauthOnly)
+    const { ports, close } = openSqliteStorage()
+    onTestFinished(() => close())
+    await ports.config.putConnector({ id: 'wiki', preset: 'notion', keyRef: 'WIKI_KEY' })
+    const channels = [{ ...boundChannel(makeTestConfig()), connectors: ['wiki'] }]
+    const logs: string[] = []
+    const keyReads: string[] = []
+    const readKey = (ref: string) => void keyReads.push(ref)
+    const logger = createLogger('trace', { write: line => void logs.push(line) })
+    await connectorToolsFor({ channels }, ports, readKey, logger).enableAll()
+    expect(logs.join('')).toMatch(/only accepts OAuth.*connector not enabled/)
+    expect(keyReads).toEqual([])
   })
 
   it.each(['C_CHAT', 'C_OFF', boundChannel(makeTestConfig()).channelId])(
