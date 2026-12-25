@@ -2,7 +2,6 @@ import type { Context, SQSEvent } from 'aws-lambda'
 import {
   cachedSecrets,
   createLogger,
-  type AppConfig,
   type StoragePorts,
   replyThreadTs,
   type ThreadKey,
@@ -21,11 +20,10 @@ import {
   type ProgressSink,
   type TuneSave,
 } from '@learnn/collaboration'
-import { createTelegramClient } from '@learnn/telegram'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { readTokenFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
-import { routeChat, type Chat } from '../chat.js'
+import { routeChat, telegramChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
@@ -246,14 +244,6 @@ export const requeue = (queue: Queue) => (message: ChannelMessage) =>
     groupId: conversationGroup(message),
     deduplicationId: message.eventId,
   })
-
-/** Only to post (link confirmations): never started, the host's polling answers the click. */
-function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logger) {
-  return (
-    telegram &&
-    createTelegramClient({ config: telegram, ...ports.telegram, logger, process: async () => {} })
-  )
-}
 
 /** Skills from the GitHub API, with the credentials in force at each checkout. */
 const snapshotWith = (source: ReturnType<typeof consoleGitHub>) => async (repo: string) => {

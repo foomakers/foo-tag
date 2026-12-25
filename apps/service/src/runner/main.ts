@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { cachedSecrets, createLogger, type Logger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
-import { routeChat, type Chat } from '../chat.js'
+import { routeChat, telegramChat } from '../chat.js'
 import { compose } from '../compose.js'
 import { consoleGitHub } from '../github-source.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
@@ -49,9 +49,13 @@ export async function main(env: Record<string, string | undefined> = process.env
   if (settings['DB_PATH']) await writeFile(settings['DB_PATH'], '', { flag: 'a' })
   const slack = config.slack
   if (!slack) throw new Error('Slack config is required')
-  const chat: Chat = createSlackWebClients(slack.botToken, logger)
+  const telegram = telegramChat(config, ports, logger)
+  const chat = routeChat({
+    slack: createSlackWebClients(slack.botToken, logger),
+    ...(telegram && { telegram }),
+  })
   const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
-  const core = await compose(config, logger, routeChat({ slack: chat }), {
+  const core = await compose(config, logger, chat, {
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
     githubTokens: consoleGitHub(config, ports.config, secrets),
