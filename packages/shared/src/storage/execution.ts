@@ -107,9 +107,19 @@ export interface ThreadSandbox {
   readonly results: readonly { readonly at: number; readonly text: string }[]
 }
 
-/** Execution ports: the proxies' audit logs and the run checkpoints. */
+/** The sandbox of each thread, one per conversation. */
+export interface ThreadSandboxRepository {
+  get(conversation: string): Promise<ThreadSandbox | undefined>
+  /** Single-row upsert replacing the whole record. */
+  put(sandbox: ThreadSandbox): Promise<void>
+  /** Every thread's, in no order. */
+  list(): Promise<ThreadSandbox[]>
+}
+
+/** Execution ports: the proxies' audit logs, the run checkpoints and the thread sandboxes. */
 export interface ExecutionStore {
   readonly proxyAudit: ProxyAuditSink
   readonly modelAudit: ModelProxyAudit
   readonly runCheckpoints: RunCheckpointRepository
+  readonly threadSandboxes: ThreadSandboxRepository
 }

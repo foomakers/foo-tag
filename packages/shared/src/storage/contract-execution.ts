@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { ExecutionStore, ProxyCallMetadata, RunCheckpoint, StorageFactory } from './index.js'
+import type {
+  ExecutionStore,
+  ProxyCallMetadata,
+  RunCheckpoint,
+  StorageFactory,
+  ThreadSandbox,
+} from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<ExecutionStore> =>
   (await factory()).ports.execution
@@ -49,6 +55,48 @@ export function describeExecutionContract(factory: StorageFactory): void {
       ).resolves.toEqual([undefined, undefined])
     })
     describeCheckpoints(factory)
+    describeThreadSandboxes(factory)
+  })
+}
+
+const sandbox = (over: Partial<ThreadSandbox> = {}): ThreadSandbox => ({
+  ...{ conversation: '["T","C1","1.1"]', agent: 'managed-agents', sandboxId: 'sess-1' },
+  ...{ cursor: 'e7', state: 'idle', startedAt: 1000, lastRunEndedAt: 2000, commit: 'c0ffee' },
+  snapshot: {
+    ...{ environmentId: 'env-1', agent: 'managed-agents', provider: 'anthropic', model: 'm' },
+    ...{ effort: 'high', setupScript: 'true', variables: [{ name: 'A', value: '1' }] },
+  },
+  results: [{ at: 2000, text: 'done' }],
+  ...over,
+})
+
+function describeThreadSandboxes(factory: StorageFactory): void {
+  describe('thread sandboxes', () => {
+    it('round-trips one per conversation; a put replaces it', async () => {
+      const { threadSandboxes } = await fresh(factory)
+      const { conversation } = sandbox()
+      expect(await threadSandboxes.get(conversation)).toBeUndefined()
+      await threadSandboxes.put(sandbox())
+      expect(await threadSandboxes.get(conversation)).toEqual(sandbox())
+      // Optional fields the next one lacks do not survive.
+      const next: ThreadSandbox = {
+        ...{ conversation, agent: 'pi', sandboxId: 'box-2', state: 'active' },
+        ...{ startedAt: 3000, results: [] },
+      }
+      await threadSandboxes.put(next)
+      expect(await threadSandboxes.get(conversation)).toEqual(next)
+    })
+
+    it('lists the ones of every conversation', async () => {
+      const { threadSandboxes } = await fresh(factory)
+      expect(await threadSandboxes.list()).toEqual([])
+      const other = sandbox({ conversation: '["T","C1","1.10"]', state: 'stopped' })
+      await threadSandboxes.put(other)
+      await threadSandboxes.put(sandbox())
+      const listed = await threadSandboxes.list()
+      expect(listed).toHaveLength(2)
+      expect(listed).toEqual(expect.arrayContaining([sandbox(), other]))
+    })
   })
 }
 

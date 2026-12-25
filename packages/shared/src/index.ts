@@ -212,6 +212,7 @@ export {
   type RunCheckpoint,
   type RunCheckpointRepository,
   type ThreadSandbox,
+  type ThreadSandboxRepository,
   type UnavailableReason,
   connectorCallRecordSchema,
   type ConnectorAuditLog,
