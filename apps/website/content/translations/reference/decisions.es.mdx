@@ -1,7 +1,7 @@
 ---
 title: 'Decisiones de arquitectura'
 description: 'Resumen de los ADR aceptados detrás de FooTag.'
-sourceRevision: 9fbc4fbd9166
+sourceRevision: 8e4f276d533c
 ---
 
 | ADR     | Decisión                                                                                                                                                                    |
@@ -24,5 +24,6 @@ sourceRevision: 9fbc4fbd9166
 | ADR-016 | **Gateway de Connectors**: un Connector es un servidor MCP con una clave de servicio compartida; el coordinator llama a las herramientas de lectura concedidas a través de un único gateway, que comprueba el permiso antes que la clave y audita cada llamada sin su contenido. |
 | ADR-017 | **Varios proveedores de IA para las respuestas del chat**: SDK de Anthropic más un único adaptador para OpenAI y OpenRouter, modelo y effort por hilo, sin modelo alternativo; las ejecuciones en sandbox siguen en Anthropic (modifica ADR-005). |
 | ADR-018 | **Claves gestionadas desde la consola**: un parámetro SSM por clave, escrito por la consola y leído solo por el worker; el almacén guarda una referencia con versión y los 4 últimos caracteres; los ajustes se aplican sin reinicio (modifica ADR-010, ADR-016 y ADR-017). |
+| ADR-019 | **Entornos**: configuraciones de sandbox con nombre y sin secretos, elegidas por organización, canal o hilo, sin alternativa cuando una no es válida; creadas una vez desde la configuración; las ejecuciones las usan desde #163 (modifica ADR-004). |
 
 El propio sitio web es una exportación estática en Cloudflare Pages, registrada como una entrada del decision log.

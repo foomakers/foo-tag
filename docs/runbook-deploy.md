@@ -454,7 +454,7 @@ Needs the console of §7.2; members see their threads after §7.3. No setup and 
 - Owner check: open `ConsoleUrl` as an org admin and as a member while a thread runs. Both see the same costs; the member sees only threads where they wrote to the bot.
 - Disable: remove the `GET /api/dashboard` route and redeploy. The page then says it is unavailable and no data changes. Run records expire by themselves.
 
-### 7.7 Environments ([ADR-019](../.pair/adoption/tech/adr/adr-019-environments.md))
+### 7.8 Environments ([ADR-019](../.pair/adoption/tech/adr/adr-019-environments.md))
 
 Needs the console of §7.2. No new key. The deploy lets the console role reach the `ENVIRONMENTS` partition. **Unverified**: real AWS.
 

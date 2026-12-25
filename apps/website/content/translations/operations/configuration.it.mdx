@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 27cf44894f84
+sourceRevision: 0284a5f7a0c1
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -39,7 +39,7 @@ I membri autorizzati ricevono risposte nel thread senza sandbox. Per il backlog,
 
 ### Default del canale
 
-Nello stack serverless, la pagina **Canali** della console imposta modello, effort e Connectors predefiniti di ogni canale configurato. Li cambia un admin di quel canale o un admin org; il ruolo è ricontrollato a ogni salvataggio. Chiunque altro abbia fatto l’accesso legge gli stessi valori e non può salvare.
+Nello stack serverless, la pagina **Canali** della console imposta modello, effort e Connectors predefiniti di ogni canale configurato. Li cambia un admin di quel canale o un admin org; il ruolo è ricontrollato a ogni salvataggio. Chiunque altro abbia fatto l’accesso legge gli stessi valori e non può salvare. La pagina imposta anche l’[ambiente](#ambienti) del canale.
 
 Ogni campo si risolve da solo, a ogni risposta: la scelta del thread (`model`, `effort`), poi il default del canale, poi il default org. Nulla viene copiato all’avvio di un thread, quindi una modifica vale anche nei thread aperti dalla risposta successiva.
 
@@ -63,7 +63,7 @@ Esempio: il default org è `claude-example` con effort `medium` e il canale abil
 - Se il modello predefinito esce dalla lista ammessa, o il suo provider è spento o perde la chiave, le risposte sono rifiutate con l’elenco dei modelli ammessi: nessun ripiego silenzioso. La pagina segnala il canale finché un admin non sceglie un altro modello. Un thread può comunque scegliere il proprio.
 - Un riavvio o un nuovo `FOO_TAG_CHANNELS` lascia i default come sono.
 
-![Pagina “Canali” della console, modificata da un admin del canale: modello gpt-example, effort “Default org”, Connectors “Personalizza” senza spunte, quindi nessuno in uso](/images/console/channel-edit.png)
+![Pagina “Canali” della console, modificata da un admin del canale: modello gpt-example, effort “Default org”, Connectors “Personalizza” senza spunte, quindi nessuno in uso, ambiente “Web app”](/images/console/channel-edit.png)
 
 ![Lo stesso canale aperto da un membro: “Sola lettura”, i controlli sono disabilitati e manca il pulsante per salvare](/images/console/channel-read.png)
 
@@ -263,6 +263,59 @@ Senza una `LINK_SIGNING_KEY` valida, `link` risponde che il collegamento non è 
 | `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | vedi Core | | Scelgono il provider globale e per canale. |
 
 Ogni job è ammesso in base alle risorse: al massimo 4 esecuzioni di skill concorrenti, le altre aspettano in una coda FIFO che sopravvive ai riavvii.
+
+### Ambienti
+
+Un ambiente è ciò da cui parte una sandbox: agent, provider di IA, modello, effort, script di setup e variabili non segrete. Si gestiscono nella pagina **Ambienti** della console, nello stack serverless.
+
+**Le esecuzioni non usano ancora gli ambienti.** Leggono ancora `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` e `ANTHROPIC_MODEL`, fino a [#163](https://github.com/foomakers/foo-tag/issues/163). Puoi già preparare ambienti e default.
+
+Il primo avvio con un `SANDBOX_PROVIDER` valido e nessun ambiente salvato ne crea uno per ogni agent in uso:
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+SANDBOX_CHANNEL_PROVIDERS='{"<channel id>":"docker-pi"}'
+ANTHROPIC_MODEL=claude-example
+```
+
+| Ambiente | Contenuto | Usato da |
+| --- | --- | --- |
+| Managed Agents | `managed-agents`, Anthropic, `claude-example` | Il default org |
+| pi | `pi`, Anthropic, `claude-example` | `<channel id>` |
+
+Succede una volta sola. Un secondo avvio, o altri valori in queste variabili, non cambia né ambienti né default.
+
+#### Creane uno
+
+Un admin org apre **Ambienti**, sceglie **Nuovo ambiente**, compila il modulo e preme **Salva**. Scrivi una variabile per riga, per esempio `NODE_ENV=test`. Chiunque altro abbia fatto l’accesso può leggere gli ambienti, non cambiarli. Non si possono eliminare. Una modifica vale per le sandbox avviate dopo.
+
+![Pagina “Ambienti” della console: tre ambienti, pi è il default org, e il modulo di “Web app” con agent, provider, modello, effort, script di setup e due variabili](/images/console/environments.png)
+
+- **Managed Agents usa solo modelli Anthropic.** pi accetta ogni provider attivo. Il modulo propone solo ciò che è compatibile e il server rifiuta il resto indicando i valori ammessi.
+- **Niente segreti.** Una variabile è rifiutata per il nome quando una sua parte è `SECRET`, `TOKEN`, `PASSWORD`, `KEY` o `CREDENTIAL`: quindi `API_TOKEN=x` e anche `PUBLIC_KEY=x`. È rifiutata per il valore quando sembra una chiave. Anche lo script di setup è controllato. Il messaggio nomina la variabile e nulla viene salvato.
+- Limiti: nome unico, script fino a 10.000 caratteri, 50 variabili.
+
+![Lo stesso modulo dopo aver salvato API_TOKEN=x: il campo delle variabili è evidenziato e il messaggio dice che il nome API_TOKEN sembra quello di un segreto](/images/console/environment-refused.png)
+
+#### Scegli il default
+
+| Livello | Chi | Dove |
+| --- | --- | --- |
+| Org | Admin org | **Ambienti**, **Imposta come default** |
+| Canale | Admin di quel canale o admin org | **Canali**, **Ambiente** |
+| Thread | Membro ammesso nel canale | [Tune](/docs/getting-started/slack#regola-un-thread-con-tune), **Ambiente** |
+
+Vince il primo livello con una scelta: thread, poi canale, poi org.
+
+| Org | Canale | Thread | Ambiente effettivo |
+| --- | --- | --- | --- |
+| pi | – | – | pi |
+| pi | Web app | – | Web app |
+| pi | Web app | Managed Agents | Managed Agents |
+
+- Per togliere una scelta usa `Default org` in **Canali** o `Default` in Tune: vale il livello successivo.
+- Se il suo provider viene spento o il suo modello non è più ammesso, un ambiente è segnato **Non valido**. Non si può scegliere e, dove era già scelto, resta: nessun altro livello lo sostituisce. Scegline un altro o correggi il modello.
+- Prima di tornare a una versione senza ambienti, imposta ogni canale su `Default org`. Quella versione non sa leggere un default di canale che contiene un ambiente.
 
 ## Ammissione
 
