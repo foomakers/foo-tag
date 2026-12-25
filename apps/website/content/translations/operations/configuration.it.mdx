@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 45065187b0a8
+sourceRevision: 6b7d4ee62902
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -124,7 +124,7 @@ Il tracker effettivamente usato viene dalla dichiarazione del repository; vedi [
 | `FOO_TAG_CONNECTORS` | no | Array JSON di definizioni `{id, preset, keyRef, allowTools?, enabledWrites?}`, oppure `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` per un altro server MCP. I campi sconosciuti sono rifiutati. |
 | la variabile indicata da `keyRef` | per ogni Connector | Chiave di servizio dello strumento. Resta nel servizio. |
 
-Un Connector permette al coordinator di leggere uno strumento aziendale. Preset: `linear`, `github`, `notion`, `posthog`, `stripe`. Un canale abilita i Connector per id; un id sconosciuto blocca l'avvio.
+Un Connector permette alla chat e alle [sandbox](/docs/concepts/security#credential-proxy) di usare uno strumento aziendale. Preset: `linear`, `github`, `notion`, `posthog`, `stripe`. Un canale abilita i Connector per id; un id sconosciuto blocca l'avvio.
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -132,7 +132,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restringe l'elenco di lettura; non abilita mai una scrittura. Gli strumenti dei Connector funzionano solo quando nel thread risponde un modello Anthropic; gli altri modelli rispondono senza. All'avvio ogni Connector abilitato è verificato con la sua chiave e, se la verifica fallisce, il log ne riporta il motivo.
+`allowTools` restringe l'elenco di lettura; non abilita mai una scrittura. In chat gli strumenti dei Connector funzionano solo quando nel thread risponde un modello Anthropic; gli altri modelli rispondono senza. In una sandbox funzionano con ogni modello. All'avvio ogni Connector abilitato è verificato con la sua chiave e, se la verifica fallisce, il log ne riporta il motivo.
 
 Risultato per preset della verifica con il server reale, al 2026-12-24 (seguito in [#180](https://github.com/foomakers/foo-tag/issues/180)):
 
@@ -164,7 +164,7 @@ Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-
 
 1. Scegli **Attiva** su un Connector del catalogo, oppure **+ Server MCP** per un altro server HTTPS, e incolla la chiave di servizio. Se il server rifiuta la chiave o non risponde, non viene salvato nulla.
 2. Spunta i tool e i canali, poi scegli **Salva**.
-3. Dal turno successivo i canali scelti ricevono esattamente quei tool, gli altri canali nessuno.
+3. Dal turno successivo i canali scelti ricevono esattamente quei tool, gli altri canali nessuno. A una sandbox in esecuzione uno strumento tolto è rifiutato dalla chiamata successiva.
 
 ![Pannello della console per il Connector sintetico crm: chiave mostrata con gli ultimi 4 caratteri, get_account segnato come lettura e abilitato, due tool di scrittura spenti, canale C1 scelto](/images/console/connector.png)
 
@@ -353,7 +353,8 @@ Vince il primo livello con una scelta: thread, poi canale, poi org.
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |
 | `PI_IMAGE` | sì | Riferimento a un'immagine Docker con `pi@1.4.0` nel PATH. Controllato all'avvio. |
-| `PI_CREDENTIAL_PROXY_SOCKET` | sì | Percorso assoluto di un socket Unix esistente sull'host (non `docker.sock`, senza `:`). Montato in sola lettura in `/run/credential-proxy.sock`. Controllato all'avvio. Il socket del modello è per job, creato dal servizio. |
+
+Le versioni precedenti richiedevano anche `PI_CREDENTIAL_PROXY_SOCKET`. Ora è ignorata: rimuovila. Il servizio apre da sé i socket di ogni job.
 
 Validate solo per i canali il cui provider effettivo è `docker-pi`. Guida: [Sandbox Docker](/docs/operations/sandbox-docker).
 

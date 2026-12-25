@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Esegui ogni job in una sessione cloud gestita da Anthropic, senza infrastruttura sandbox da gestire.'
-sourceRevision: 6e6a143c7934
+sourceRevision: 2f8a59aab22a
 ---
 
 Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#environments) del suo thread ha l’agent **Managed Agents**. Ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
@@ -52,6 +52,25 @@ Da quel momento il thread mantiene repository, ambiente, modello ed effort. `mod
 
 Prova: chiedi una modifica al codice, invia `tune` e guarda il pannello bloccato. Poi invia `effort low`: la risposta indica i valori fissi e non cambia nulla. Se l’avvio fallisce, il thread dice che la sandbox non è disponibile e non viene bloccato nulla.
 
+## Strumenti aziendali
+
+L'agent può chiamare i [Connector](/docs/operations/configuration#connectors) del canale del thread, con le regole della chat: stessi strumenti, stesse scritture abilitate, stesso audit. Non c'è nulla da aggiungere all'agent che hai creato.
+
+1. Un admin concede uno strumento al canale, qui `get_account` del Connector `crm` al canale C1.
+2. La sessione si apre con gli strumenti concessi come custom tool. Non ci sono tunnel né endpoint pubblici.
+3. Il servizio risponde a ogni chiamata: ricontrolla il permesso, aggiunge la chiave e rimanda il risultato. La chiave non entra mai nella sessione. Un'esecuzione che continua in un'invocazione successiva risponde a ogni chiamata una sola volta, e una scrittura `uncertain` non viene inviata di nuovo.
+
+![Pannello della console per il Connector sintetico crm: chiave mostrata con gli ultimi 4 caratteri, get_account segnato come lettura e abilitato, due tool di scrittura spenti, canale C1 scelto](/images/console/connector.png)
+
+Se l'admin toglie C1 da `crm` durante l'esecuzione, la chiamata successiva è rifiutata e l'esecuzione prosegue:
+
+| Chiamata | Risultato | Audit |
+| --- | --- | --- |
+| `crm__get_account` con `{"id":"acme"}` | `Acme, active` | `ok` |
+| la stessa, dopo la modifica | errore: `tool crm__get_account is not available` | `rejected-grant`, chiave non letta |
+
+Questi risultati vengono da un replay automatico con un Connector sintetico, non da uno strumento reale. Uno strumento aggiunto durante l'esecuzione è offerto dal prossimo avvio di una sandbox. Per fermare tutti gli strumenti aziendali, togli il canale dai suoi Connector. I file di un repository possono contenere istruzioni ostili e le scritture abilitate partono senza conferma: vedi [Sicurezza](/docs/concepts/security#credential-proxy).
+
 ## Verifica che funzioni
 
 1. `agent init`: la riga `sandbox` dice `provider managed-agents` (solo configurazione).
@@ -65,6 +84,8 @@ Prova: chiedi una modifica al codice, invia `tune` e guarda il pannello bloccato
 | `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` o `ANTHROPIC_ENVIRONMENT_ID` è vuoto. |
 | `The provider … is not available in environment …`, o lo stesso per `model` o `agent` | Non è partito nulla. La risposta elenca i valori validi. Scegline uno con `tune`, o chiedi a un admin org di correggere l’ambiente. |
 | Esecuzione bloccata: `Managed Agents cannot enforce the <scope> budget limit` | C'è un limite per esecuzione, job o giorno (`<scope>`). Rimuovilo, vedi Limiti. |
+| L'agent non ha strumenti aziendali | Il canale non ha Connector, o la selezione del thread lo esclude: controlla i canali del Connector e `tune`. Gli strumenti si leggono all'avvio della sandbox. |
+| In un canale con un Connector di nome `mcp` o `ant` non parte alcuna sessione | Managed Agents riserva i nomi di strumento che iniziano con `mcp__` o `ant__`. Dai al Connector un altro id. |
 | Repository non disponibile nella sessione | Controlla l’installazione dell’App con `agent doctor`. In modalità legacy verifica il token separato `ANTHROPIC_GITHUB_READ_TOKEN` del repository privato. |
 | Provider segnalato non disponibile nel thread | Chiave o ID mancanti o errati, oppure niente accesso alla beta. Il servizio resta attivo; le risposte in sola lettura funzionano. |
 | `checkpoint_failed` | `S3_*` mancanti: il risultato è archiviato e verificato prima di essere dato per concluso. |

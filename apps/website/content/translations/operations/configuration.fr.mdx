@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 45065187b0a8
+sourceRevision: 6b7d4ee62902
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -124,7 +124,7 @@ Le gestionnaire de tickets réellement utilisé vient de la déclaration du dép
 | `FOO_TAG_CONNECTORS` | non | Tableau JSON de définitions `{id, preset, keyRef, allowTools?, enabledWrites?}`, ou `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` pour un autre serveur MCP. Les champs inconnus sont rejetés. |
 | la variable nommée par `keyRef` | par Connector | Clé de service de l’outil. Elle reste dans le service. |
 
-Un Connector permet au coordinator de lire un outil de l’entreprise. Presets : `linear`, `github`, `notion`, `posthog`, `stripe`. Un canal active les Connectors par id ; un id inconnu bloque le démarrage.
+Un Connector permet au chat et aux [sandboxes](/docs/concepts/security#proxy-didentifiants) d’utiliser un outil de l’entreprise. Presets : `linear`, `github`, `notion`, `posthog`, `stripe`. Un canal active les Connectors par id ; un id inconnu bloque le démarrage.
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -132,7 +132,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restreint la liste de lecture ; il n’active jamais une écriture. Les outils des Connectors ne fonctionnent que si un modèle Anthropic répond dans le fil ; les autres modèles répondent sans eux. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison.
+`allowTools` restreint la liste de lecture ; il n’active jamais une écriture. Dans le chat, les outils des Connectors ne fonctionnent que si un modèle Anthropic répond dans le fil ; les autres modèles répondent sans eux. Dans un sandbox, ils fonctionnent avec tous les modèles. Au démarrage, chaque Connector activé est vérifié avec sa clé et, en cas d’échec, le log en donne la raison.
 
 Résultat par preset de la vérification avec son serveur réel, au 2026-12-24 (suivi dans [#180](https://github.com/foomakers/foo-tag/issues/180)) :
 
@@ -164,7 +164,7 @@ Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-st
 
 1. Choisissez **Attiva** sur un Connector du catalogue, ou **+ Server MCP** pour un autre serveur HTTPS, puis collez la clé de service. Si le serveur refuse la clé ou ne répond pas, rien n’est enregistré.
 2. Cochez les outils et les canaux, puis choisissez **Salva**.
-3. Dès le tour suivant, les canaux choisis reçoivent exactement ces outils et les autres canaux aucun.
+3. Dès le tour suivant, les canaux choisis reçoivent exactement ces outils et les autres canaux aucun. Un outil retiré est refusé à un sandbox en cours dès son appel suivant.
 
 ![Panneau de la console pour le Connector synthétique crm : clé affichée par ses 4 derniers caractères, get_account marqué en lecture et activé, deux outils d’écriture désactivés, canal C1 choisi](/images/console/connector.png)
 
@@ -353,7 +353,8 @@ Le premier niveau avec un choix l’emporte : fil, puis canal, puis organisation
 | Clé | Requise | Signification |
 | --- | --- | --- |
 | `PI_IMAGE` | oui | Référence d’image Docker avec `pi@1.4.0` dans son PATH. Vérifiée au démarrage. |
-| `PI_CREDENTIAL_PROXY_SOCKET` | oui | Chemin absolu d’un socket Unix existant sur l’hôte (pas `docker.sock`, pas de `:`). Monté en lecture seule sur `/run/credential-proxy.sock`. Vérifié au démarrage. Le socket de modèle est propre à chaque job, créé par le service. |
+
+Les versions précédentes exigeaient aussi `PI_CREDENTIAL_PROXY_SOCKET`. Cette variable est désormais ignorée : supprimez-la. Le service ouvre lui-même les sockets de chaque job.
 
 Validées uniquement pour les canaux dont le fournisseur effectif est `docker-pi`. Guide : [Sandbox Docker](/docs/operations/sandbox-docker).
 

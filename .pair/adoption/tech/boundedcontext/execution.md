@@ -14,6 +14,8 @@ Owns everything that runs or mediates untrusted work: per-job workspace with the
 
 Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected. `planSandboxStart` applies the same constraints to one start.
 
+Brings the channel's Connectors to the sandbox ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): `sandboxConnectors` binds the gateway to the thread and member of a run. Managed Agents custom tools are answered by the provider, pi reaches a per-job JSON-RPC socket. The channel configuration is the only grant.
+
 The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
 ## Relationships Between Bounded Context and Sub Domains
@@ -28,7 +30,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Related Context | Integration Strength | Socio-Technical Distance | Volatility | Outcome | Pattern | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | session | contract | low | High | balanced | contract | contract tests expected |
-| connectors | contract | low | Low (implementation Medium) | balanced | contract (allowed operations, clients) | contract tests expected |
+| connectors | contract | low | Low (implementation Medium) | balanced | contract (allowed operations, clients, `ConnectorGateway` calls) | contract tests expected |
 | integrity | contract | low | Medium | balanced | contract (operations rows before writes) | contract tests expected |
 
 ## Integration Patterns
@@ -51,8 +53,9 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Term | Definition |
 | ---- | ---------- |
 | Workspace | Per-job directory with the repository clone, mounted in the container |
-| Grant | Connectors and levels assigned to a run |
-| Capability | Local token bound to job, run, generation and expiry |
+| Grant | Connectors and levels a skill declares. Sandbox Connector tools ignore it: the channel's operation list decides |
+| Requester | Team, channel, thread and member a run serves; without it a run has no Connector tools |
+| Capability | Local token bound to job, run, generation and expiry; one per job for the model socket, one for the Connector socket |
 | Agent | What runs in the sandbox: `pi` (docker-pi) or `managed-agents` |
 | Environment | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables |
 | Snapshot | The environment as read at one start, with the thread's model and effort; nothing secret |

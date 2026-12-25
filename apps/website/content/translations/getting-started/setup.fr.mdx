@@ -1,7 +1,7 @@
 ---
 title: 'Installation de zéro'
 description: 'Checklist de bout en bout pour faire tourner FooTag sur un hôte, avec Docker ou Claude Managed Agents.'
-sourceRevision: 0c59d06c4e01
+sourceRevision: 4a453425a38c
 ---
 
 Cette page met en place le **mode hôte** avec Slack. Pour Telegram, DynamoDB ou la pile serverless sur AWS Lambda, voir [Infrastructure](/docs/operations/infrastructure) et la [référence de configuration](/docs/operations/configuration). Le service est un processus Node qui tourne **sur votre hôte**. Il n’existe ni Dockerfile ni image pour le service. Docker ne sert qu’au fournisseur `docker-pi`, pour les conteneurs sandbox de chaque job. Toutes les clés sont listées dans la [référence de configuration](/docs/operations/configuration).
@@ -102,7 +102,7 @@ SANDBOX_PROVIDER=docker-pi   # or managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Ajoutez ensuite le bloc du fournisseur : `PI_IMAGE` et `PI_CREDENTIAL_PROXY_SOCKET` pour Docker, `ANTHROPIC_AGENT_ID` et `ANTHROPIC_ENVIRONMENT_ID` pour Managed Agents.
+Ajoutez ensuite le bloc du fournisseur : `PI_IMAGE` pour Docker, `ANTHROPIC_AGENT_ID` et `ANTHROPIC_ENVIRONMENT_ID` pour Managed Agents.
 
 ## 7. Initialiser les accès au canal
 

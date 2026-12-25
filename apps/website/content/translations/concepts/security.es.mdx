@@ -1,7 +1,7 @@
 ---
 title: 'Modelo de seguridad'
 description: 'Sin red y sin secretos en el sandbox, escrituras registradas antes de producirse.'
-sourceRevision: 000de266e1c0
+sourceRevision: 82c111eb15c3
 ---
 
 El sandbox se trata como no confiable: el contenido de las herramientas puede contener instrucciones hostiles, por lo que el diseño nunca depende de que el agente se porte bien.
@@ -15,14 +15,15 @@ El sandbox se trata como no confiable: el contenido de las herramientas puede co
 
 ## Credential proxy
 
-Las herramientas de empresa solo se alcanzan a través del credential proxy, mediante un socket Unix montado en solo lectura en el contenedor. El proxy guarda las claves, aplica los permisos por skill y por usuario y reenvía solo las llamadas permitidas. Para las escrituras de incidencias solo se concede el conector del gestor de incidencias resuelto del repositorio.
+Las herramientas de empresa solo se alcanzan a través del servicio, que guarda las claves y reenvía solo las llamadas permitidas. Para las escrituras de incidencias solo se concede el conector del gestor de incidencias resuelto del repositorio.
 
-Fuera del sandbox, el coordinator lee los [Connectors](/docs/operations/configuration#connectors) a través de un gateway:
+El chat y los dos sandboxes llaman a los [Connectors](/docs/operations/configuration#connectors) a través de un único gateway. pi llega a él por un socket Unix abierto para su job y montado en solo lectura: se rechaza la capability de otro job o de una ejecución terminada. En Managed Agents las herramientas son custom tools de la sesión a las que responde el servicio, sin túnel ni endpoint público.
 
+- **El permiso es del canal**: la configuración del canal decide las herramientas, incluidas las escrituras habilitadas. La declaración de una skill o el contenido de un repositorio nunca las cambian. Un sandbox las enumera al arrancar y se vuelve a comprobar en cada llamada, así que una herramienta desactivada durante la ejecución se rechaza.
 - **Acceso compartido**: cada miembro permitido en el canal lee lo que puede leer la clave de servicio compartida.
 - **Primero el permiso, luego la clave**: una herramienta fuera de la lista de lectura del canal se rechaza antes de buscar la clave. El modelo nunca ve la clave y un resultado que la contenga se descarta.
 - **Auditoría sin contenidos**: cada llamada registra canal, hilo, usuario, Connector, herramienta y resultado de la llamada; nunca los argumentos ni los datos devueltos.
-- **Límites**: 10 segundos por llamada, 16 KB por resultado, cinco rondas de herramientas por respuesta. Los presupuestos se aplican a cada ronda.
+- **Límites**: 10 segundos por llamada, 16 KB por resultado. En el chat, cinco rondas de herramientas por respuesta, y los presupuestos se aplican a cada ronda. Una ejecución en sandbox no tiene tope en el número de llamadas.
 - **Revocación**: un HTTP 401 de la herramienta marca el Connector como revocado y detiene sus llamadas hasta que se acepte una clave nueva al arrancar. No es una denegación, que afecta al permiso de un solo canal.
 - **Desactivación**: quita el id del Connector de la entrada del canal.
 
@@ -41,7 +42,7 @@ Las escrituras de los Connectors siguen la misma regla:
 - **Desactivadas por defecto**: un admin activa herramientas de creación o modificación una a una con [`enabledWrites`](/docs/operations/configuration#connectors). El catálogo no incluye eliminaciones.
 - **Sin confirmación**: una escritura activada se ejecuta para cada miembro permitido de un canal que tiene el Connector. Un texto hostil puede pedirla: activa solo lo que aceptes sin supervisión.
 - **Resultado**: un rechazo de la herramienta es `failed`. Un tiempo agotado, un error del servidor o una respuesta perdida es `uncertain`: lo indican la respuesta y `agent status`.
-- **Sin segundo envío**: mientras una llamada está `uncertain`, el modelo, un mensaje reentregado o una petición posterior no vuelven a enviar la misma llamada, salvo que la herramienta sea idempotente. Solo una entrada idéntica cuenta como la misma llamada.
+- **Sin segundo envío**: mientras una llamada está `uncertain`, el modelo, un mensaje reentregado, una ejecución que continúa o una petición posterior no vuelven a enviar la misma llamada, salvo que la herramienta sea idempotente. Solo una entrada idéntica cuenta como la misma llamada.
 - **Reconciliación**: `agent op <id> link <ref>` cierra la escritura si la consulta de la herramienta devuelve la referencia; sin consulta, el comando se rechaza. `agent op <id> retry` es solo para herramientas idempotentes.
 
 ![Replay sintético: la respuesta y agent status muestran la operación 1 como uncertain; link se rechaza mientras la consulta no confirma la referencia y después la cierra; retry se rechaza para una herramienta no idempotente](/images/connectors/uncertain-write.png)

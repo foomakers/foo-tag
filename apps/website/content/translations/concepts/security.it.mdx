@@ -1,7 +1,7 @@
 ---
 title: 'Modello di sicurezza'
 description: 'Niente rete e niente segreti nella sandbox, scritture registrate prima che avvengano.'
-sourceRevision: 000de266e1c0
+sourceRevision: 82c111eb15c3
 ---
 
 La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
@@ -15,14 +15,15 @@ La sandbox è considerata non fidata: i contenuti degli strumenti possono conten
 
 ## Credential proxy
 
-Gli strumenti aziendali si raggiungono solo tramite il credential proxy, su un socket Unix montato in sola lettura nel container. Il proxy custodisce le chiavi, applica i permessi per skill e per utente e inoltra solo le chiamate consentite. Per scrivere le issue viene concesso solo il connettore del tracker risolto per il repository.
+Gli strumenti aziendali si raggiungono solo tramite il servizio, che custodisce le chiavi e inoltra solo le chiamate consentite. Per scrivere le issue viene concesso solo il connettore del tracker risolto per il repository.
 
-Fuori dalla sandbox, il coordinator legge i [Connector](/docs/operations/configuration#connectors) tramite un gateway:
+La chat e le due sandbox chiamano i [Connector](/docs/operations/configuration#connectors) tramite un unico gateway. pi lo raggiunge su un socket Unix aperto per il suo job e montato in sola lettura: la capability di un altro job, o di un'esecuzione terminata, è rifiutata. Su Managed Agents gli strumenti sono custom tool della sessione a cui risponde il servizio, senza tunnel né endpoint pubblici.
 
+- **Il permesso è del canale**: la configurazione del canale decide gli strumenti, comprese le scritture abilitate. La dichiarazione di una skill o il contenuto di un repository non li cambiano mai. Una sandbox li elenca all'avvio ed è ricontrollata a ogni chiamata, quindi uno strumento disattivato durante l'esecuzione è rifiutato.
 - **Accesso condiviso**: ogni membro ammesso nel canale legge ciò che può leggere la chiave di servizio condivisa.
 - **Prima il permesso, poi la chiave**: uno strumento fuori dall'elenco di lettura del canale è rifiutato prima di cercare la chiave. Il modello non vede mai la chiave e un risultato che la contiene viene scartato.
 - **Audit senza contenuti**: ogni chiamata registra canale, thread, utente, Connector, strumento ed esito; mai argomenti o risultati.
-- **Limiti**: 10 secondi per chiamata, 16 KB per risultato, cinque giri di strumenti per risposta. I budget valgono per ogni giro.
+- **Limiti**: 10 secondi per chiamata, 16 KB per risultato. In chat, cinque giri di strumenti per risposta, e i budget valgono per ogni giro. Un'esecuzione in sandbox non ha un tetto al numero di chiamate.
 - **Revoca**: un HTTP 401 dallo strumento segna il Connector come revocato e ferma le sue chiamate finché una nuova chiave non è accettata all'avvio. Non è un rifiuto, che riguarda il permesso di un solo canale.
 - **Disattivazione**: togli l'id del Connector dalla voce del canale.
 
@@ -41,7 +42,7 @@ Le scritture dei Connector seguono la stessa regola:
 - **Disattivate di default**: un admin abilita singoli strumenti di creazione o modifica con [`enabledWrites`](/docs/operations/configuration#connectors). Il catalogo non contiene eliminazioni.
 - **Nessuna conferma**: una scrittura abilitata viene eseguita per ogni membro ammesso in un canale che ha il Connector. Un testo ostile può richiederla: abilita solo ciò che accetti senza supervisione.
 - **Esito**: un rifiuto dello strumento è `failed`. Un timeout, un errore del server o una risposta persa è `uncertain`: lo dicono la risposta e `agent status`.
-- **Nessun secondo invio**: finché una chiamata è `uncertain`, la stessa chiamata non viene inviata di nuovo dal modello, da un messaggio riconsegnato o da una richiesta successiva, a meno che lo strumento sia idempotente. Conta come stessa chiamata solo un input identico.
+- **Nessun secondo invio**: finché una chiamata è `uncertain`, la stessa chiamata non viene inviata di nuovo dal modello, da un messaggio riconsegnato, da un'esecuzione che continua o da una richiesta successiva, a meno che lo strumento sia idempotente. Conta come stessa chiamata solo un input identico.
 - **Riconciliazione**: `agent op <id> link <ref>` chiude la scrittura se la ricerca dello strumento restituisce il riferimento; senza ricerca viene rifiutato. `agent op <id> retry` vale solo per gli strumenti idempotenti.
 
 ![Replay sintetico: la risposta e agent status elencano l'operazione 1 come uncertain; link è rifiutato finché la ricerca non conferma il riferimento, poi la chiude; retry è rifiutato per uno strumento non idempotente](/images/connectors/uncertain-write.png)

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -165,6 +166,17 @@ function fakeSession(
 }
 
 describe('a granted call, then a revocation during the run', () => {
+  it.each(['sandbox-docker', 'sandbox-managed-agents'])('is what the guide %s shows', guide => {
+    const page = `../../../website/content/docs/operations/${guide}.mdx`
+    const text = readFileSync(new URL(page, import.meta.url), 'utf8')
+    expect(text).toContain(
+      `| \`crm__get_account\` with \`${JSON.stringify(input)}\` | \`Acme, active\` | \`ok\` |`,
+    )
+    expect(text).toContain(
+      '| error: `tool crm__get_account is not available` | `rejected-grant`, key not read |',
+    )
+  })
+
   it('Managed Agents: the worker answers the custom tool', async () => {
     let revoke = async () => {}
     const use = (id: string) => ({

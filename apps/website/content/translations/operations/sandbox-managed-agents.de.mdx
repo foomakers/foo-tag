@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Führe jeden Job in einer von Anthropic verwalteten Cloud-Sitzung aus, ohne Sandbox-Infrastruktur auf deiner Seite.'
-sourceRevision: 6e6a143c7934
+sourceRevision: 2f8a59aab22a
 ---
 
 Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#environments) ihres Threads den Agenten **Managed Agents** hat. Dabei ist jeder Job eine Claude-Managed-Agents-Sitzung (Beta, Header `managed-agents-2026-04-01`) in einer Anthropic-Cloud-Umgebung, mit dem Repository bei einem festen Commit eingebunden. Der **Dienst selbst läuft weiterhin auf deinem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür, und du brauchst kein Docker.
@@ -52,6 +52,25 @@ Von da an behält der Thread Repository, Umgebung, Modell und Effort. `model`, `
 
 Probiere es aus: Bitte um eine Codeänderung, sende `tune` und sieh dir das gesperrte Feld an. Sende dann `effort low`: Die Antwort nennt die festen Werte und nichts ändert sich. Scheitert der Start, meldet der Thread, dass die Sandbox nicht verfügbar ist, und nichts wird gesperrt.
 
+## Firmen-Tools
+
+Der Agent kann die [Connectors](/docs/operations/configuration#connectors) des Kanals seines Threads aufrufen, nach den Regeln des Chats: dieselben Tools, dieselben aktivierten Schreibzugriffe, dasselbe Audit. Am von dir angelegten Agenten ist nichts zu ergänzen.
+
+1. Ein Admin gibt dem Kanal ein Tool frei, hier `get_account` des Connectors `crm` für Kanal C1.
+2. Die Sitzung öffnet mit den freigegebenen Tools als Custom Tools. Es gibt keinen Tunnel und keinen öffentlichen Endpunkt.
+3. Der Dienst beantwortet jeden Aufruf: Er prüft die Freigabe erneut, ergänzt den Schlüssel und sendet das Ergebnis zurück. Der Schlüssel gelangt nie in die Sitzung. Ein Lauf, der in einem späteren Aufruf des Workers fortgesetzt wird, beantwortet jeden Tool-Aufruf einmal, und ein `uncertain` Schreibzugriff wird nicht erneut gesendet.
+
+![Konsolenbereich des synthetischen Connectors crm: Schlüssel mit den letzten 4 Zeichen angezeigt, get_account als Lesezugriff markiert und aktiviert, zwei Schreib-Tools aus, Kanal C1 gewählt](/images/console/connector.png)
+
+Nimmt der Admin C1 während des Laufs aus `crm` heraus, wird der nächste Aufruf abgelehnt und der Lauf geht weiter:
+
+| Aufruf | Ergebnis | Audit |
+| --- | --- | --- |
+| `crm__get_account` mit `{"id":"acme"}` | `Acme, active` | `ok` |
+| derselbe, nach der Änderung | Fehler: `tool crm__get_account is not available` | `rejected-grant`, Schlüssel nicht gelesen |
+
+Diese Ergebnisse stammen aus einer automatischen Wiedergabe mit einem synthetischen Connector, nicht aus einem echten Tool. Ein während des Laufs hinzugefügtes Tool steht ab dem nächsten Start einer Sandbox bereit. Um alle Firmen-Tools zu stoppen, nimm den Kanal aus seinen Connectors heraus. Dateien eines Repositorys können feindliche Anweisungen enthalten, und aktivierte Schreibzugriffe laufen ohne Bestätigung: siehe [Sicherheit](/docs/concepts/security#credential-proxy).
+
 ## Prüfen, ob es funktioniert
 
 1. `agent init`: Die Zeile `sandbox` lautet `provider managed-agents` (nur Konfiguration).
@@ -65,6 +84,8 @@ Probiere es aus: Bitte um eine Codeänderung, sende `tune` und sieh dir das gesp
 | `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` oder `ANTHROPIC_ENVIRONMENT_ID` ist leer. |
 | `The provider … is not available in environment …`, oder dasselbe für `model` oder `agent` | Nichts wurde gestartet. Die Antwort nennt die gültigen Werte. Wähle einen mit `tune` oder bitte einen Org-Admin, die Umgebung zu korrigieren. |
 | Lauf blockiert: `Managed Agents cannot enforce the <scope> budget limit` | Ein Lauf-, Job- oder Tageslimit ist konfiguriert (`<scope>`). Entferne es, siehe Grenzen. |
+| Der Agent hat keine Firmen-Tools | Der Kanal hat keinen Connector, oder die Auswahl des Threads lässt ihn weg: Prüfe die Kanäle des Connectors und `tune`. Die Tools werden beim Start der Sandbox gelesen. |
+| In einem Kanal mit einem Connector namens `mcp` oder `ant` startet keine Sitzung | Managed Agents reserviert Tool-Namen, die mit `mcp__` oder `ant__` beginnen. Gib dem Connector eine andere ID. |
 | Repository in der Sitzung nicht verfügbar | Prüfe die App-Installation mit `agent doctor`. Prüfe im Legacy-Modus das separate Token `ANTHROPIC_GITHUB_READ_TOKEN` für das private Repository. |
 | Provider im Thread als nicht verfügbar gemeldet | Fehlender oder falscher Schlüssel bzw. falsche IDs, oder kein Beta-Zugang. Der Dienst bleibt oben; schreibgeschützte Antworten funktionieren weiterhin. |
 | `checkpoint_failed` | `S3_*` fehlt: Das Ergebnis wird archiviert und geprüft, bevor es als abgeschlossen gemeldet wird. |
