@@ -1,5 +1,4 @@
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { testTempDir } from './temp-dir.js'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { run } from '../index.js'
@@ -9,10 +8,13 @@ import { openDb } from '@learnn/storage-sqlite'
 type TestDb = ReturnType<typeof openDb>
 
 const tmpDb = (setup: (db: TestDb) => void): string => {
-  const path = join(mkdtempSync(join(tmpdir(), 'agent-conn-')), 'app.db')
+  const path = join(testTempDir('agent-conn-'), 'app.db')
   const db = openDb(path)
-  setup(db)
-  db.close()
+  try {
+    setup(db)
+  } finally {
+    db.close()
+  }
   return path
 }
 

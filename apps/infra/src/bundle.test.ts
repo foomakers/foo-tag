@@ -1,30 +1,29 @@
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { App } from 'aws-cdk-lib'
+import { withTestAssembly } from './__tests__/test-assembly.js'
 import { describe, expect, it } from 'vitest'
 import { ServerlessStack } from './serverless-stack.js'
 
 /** Real esbuild bundling of every handler, read back from the cloud assembly. */
 function bundles() {
-  const outdir = mkdtempSync(join(tmpdir(), 'foo-tag-bundle-'))
-  const app = new App({ outdir, context: { 'aws:cdk:enable-asset-metadata': true } })
-  new ServerlessStack(app, 'Bundle')
-  const assembly = app.synth()
-  const resources = assembly.getStackByName('Bundle').template.Resources as Record<
-    string,
-    { Type: string; Metadata?: Record<string, string> }
-  >
-  const read = (logicalPrefix: string) => {
-    const [, resource] =
-      Object.entries(resources).find(
-        ([id, r]) => r.Type === 'AWS::Lambda::Function' && id.startsWith(logicalPrefix),
-      ) ?? []
-    const dir = join(outdir, resource?.Metadata?.['aws:asset:path'] ?? 'missing')
-    const file = readdirSync(dir).find(f => /^index\.m?js$/.test(f))
-    return readFileSync(join(dir, file ?? 'missing'), 'utf8')
-  }
-  return { ingress: read('Ingress'), worker: read('Worker'), console: read('ConsoleApi') }
+  return withTestAssembly({ context: { 'aws:cdk:enable-asset-metadata': true } }, (app, outdir) => {
+    new ServerlessStack(app, 'Bundle')
+    const assembly = app.synth()
+    const resources = assembly.getStackByName('Bundle').template.Resources as Record<
+      string,
+      { Type: string; Metadata?: Record<string, string> }
+    >
+    const read = (logicalPrefix: string) => {
+      const [, resource] =
+        Object.entries(resources).find(
+          ([id, r]) => r.Type === 'AWS::Lambda::Function' && id.startsWith(logicalPrefix),
+        ) ?? []
+      const dir = join(outdir, resource?.Metadata?.['aws:asset:path'] ?? 'missing')
+      const file = readdirSync(dir).find(f => /^index\.m?js$/.test(f))
+      return readFileSync(join(dir, file ?? 'missing'), 'utf8')
+    }
+    return { ingress: read('Ingress'), worker: read('Worker'), console: read('ConsoleApi') }
+  })
 }
 
 describe('Lambda bundles (ADR-009)', () => {
