@@ -271,7 +271,14 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
 5. On the instance, build the image named by `PI_IMAGE` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without it every pi run answers that the sandbox is unavailable (unverified).
 6. A thread whose environment uses pi hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider and Connector keys saved in the console (`KEYS_PATH`); its role may read `keys/provider/*`, `keys/connector/*` and `keys/github-app/*`. No key is in the request, only the id of the member who asked. Deploy worker and runner together: an older runner refuses a conversation request, and a request from an older worker runs without Connector tools.
 7. Connectors in sandboxes ([ADR-022](../.pair/adoption/tech/adr/adr-022-connectors-in-sandboxes.md)): to check them, ask for a code change that needs a granted read, then look at the call audit. To stop them, take the channel off its Connectors: a running sandbox is refused at its next call. A crash can leave stale `conn-*` and `model-*` folders in the temporary directory: delete them when no run is active. Real servers and AWS are unverified.
-8. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
+8. Network rules ([ADR-024](../.pair/adoption/tech/adr/adr-024-sandbox-network-rules.md)): an org admin sets **Rete** on **Ambienti**, for sandboxes started later. `Nessuna` is the default of a new environment. `Senza regole (come prima)` is the earlier behaviour: no network on pi, `ANTHROPIC_ENVIRONMENT_ID` on Managed Agents. Deploy worker and runner together: an older one cannot read an environment with rules.
+   - Owner check, per agent and level: call an allowed and a blocked host. pi answers 403 and logs `sandbox.egress.denied` with run, host, port and reason. On Managed Agents the call fails at Anthropic; look for `sandbox.network.applied` in the worker log.
+   - pi reaches public addresses only, on ports 80 and 443, through `/run/egress-proxy.sock`. On the runner, instance metadata is always refused.
+   - Nothing starts: the egress socket could not open, its self-test failed, or Anthropic did not confirm the rules.
+   - A crash can leave stale `egress-*` folders in the temporary directory: delete them when no run is active.
+   - To revert, set `Senza regole (come prima)` on every environment before going back to an older version. The cloud environments named `foo-tag <environment id>` stay in the Anthropic account: delete them there.
+   - Real Anthropic environments and AWS are unverified.
+9. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 
 #### Changing the runner stop protocol
 

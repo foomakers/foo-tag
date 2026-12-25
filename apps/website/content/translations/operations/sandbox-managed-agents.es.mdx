@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Ejecuta cada job en una sesión en la nube gestionada por Anthropic, sin infraestructura de sandbox por tu parte.'
-sourceRevision: 2f8a59aab22a
+sourceRevision: ec8bfd08c74c
 ---
 
 Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **Managed Agents**. Cada job es una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
@@ -52,6 +52,24 @@ Desde ese momento el hilo conserva repositorio, entorno, modelo y effort. `model
 
 Pruébalo: pide un cambio de código, envía `tune` y mira el panel bloqueado. Después envía `effort low`: la respuesta indica los valores fijos y no cambia nada. Si el arranque falla, el hilo dice que el sandbox no está disponible y no se bloquea nada.
 
+## Red
+
+Cuando el entorno del hilo tiene [reglas de red](/docs/operations/configuration#reglas-de-red), el servicio crea para él un entorno cloud de Anthropic, llamado `foo-tag <environment id>`, y lo actualiza cuando cambian las reglas. La sesión se abre ahí.
+
+| Rete | Red del entorno cloud |
+| --- | --- |
+| `Nessuna` | `limited`, ningún host permitido |
+| `Limitata` | `limited`, los dominios de la lista |
+| `Completa` | `unrestricted` |
+| `Senza regole (come prima)` | El entorno de `ANTHROPIC_ENVIRONMENT_ID`, tal como lo configuraste |
+
+- Con `limited`, los gestores de paquetes no tienen excepción: añade sus registros a la lista. Las herramientas de empresa siempre funcionan.
+- Anthropic aplica las reglas y no informa de las llamadas bloqueadas. El servicio anota en el log las reglas de cada sesión como `sandbox.network.applied`.
+- Si Anthropic no confirma exactamente esas reglas, no se abre ninguna sesión.
+- El servicio nunca elimina estos entornos cloud: bórralos en tu cuenta de Anthropic.
+
+![Página “Ambienti” de la consola: la tarjeta “Managed Agents” dice “Rete: senza regole”, así que usa el entorno que creaste](/images/console/environments.png)
+
 ## Herramientas de empresa
 
 El agente puede llamar a los [Connectors](/docs/operations/configuration#connectors) del canal del hilo, con las reglas del chat: las mismas herramientas, las mismas escrituras habilitadas, la misma auditoría. No hay nada que añadir al agente que creaste.
@@ -88,6 +106,7 @@ Estos resultados proceden de una reproducción automática con un Connector sint
 | No se abre ninguna sesión en un canal con un Connector llamado `mcp` o `ant` | Managed Agents reserva los nombres de herramienta que empiezan por `mcp__` o `ant__`. Da otro id al Connector. |
 | El repositorio no está disponible en la sesión | Comprueba la instalación de la App con `agent doctor`. En el modo anterior, revisa el token separado `ANTHROPIC_GITHUB_READ_TOKEN` del repositorio privado. |
 | Proveedor indicado como no disponible en el hilo | Clave o IDs ausentes o incorrectos, o sin acceso a la beta. El servicio sigue activo; las respuestas de solo lectura siguen funcionando. |
+| Ninguna sesión arranca en un entorno con reglas de red | Anthropic rechazó o no confirmó las reglas. Comprueba que la clave de API pueda crear entornos. |
 | `checkpoint_failed` | Faltan `S3_*`: el resultado se archiva y se verifica antes de darlo por terminado. |
 | Rechazo previo al despliegue | `CREDENTIAL_PROXY_SOCKET` no existe. |
 
@@ -95,7 +114,7 @@ Estos resultados proceden de una reproducción automática con un Connector sint
 
 - **Sin control de gasto.** El bucle del modelo se ejecuta fuera del servicio, por lo que los [presupuestos](/docs/operations/budgets) no pueden medirlo. Cualquier límite por ejecución, job o día, o un tope mensual de `anthropic`, bloquea todas las ejecuciones de Managed Agents, tanto peticiones como skills. Sin límites, el gasto remoto no se mide.
 - Solo Claude: sin multimodelo.
-- El sandbox y sus reglas de red son de Anthropic, no tuyos; el servicio no envía ninguna clave de API a la sesión.
+- El sandbox es de Anthropic, no tuyo, y es Anthropic quien aplica las reglas de red; el servicio no envía ninguna clave de API a la sesión.
 - API beta: la cabecera está fijada, espera cambios.
 
 ## Cuál elegir
@@ -106,7 +125,7 @@ Estos resultados proceden de una reproducción automática con un Connector sint
 | Presupuestos | Aplicados por ejecución, job y día | No admitidos |
 | Modelos | Los permitidos de Anthropic, OpenAI u OpenRouter | Claude |
 | Modelo y effort en un hilo | Se pueden cambiar, desde la siguiente ejecución | Fijos cuando el sandbox existe |
-| Red | Ninguna dentro del contenedor | Entorno de Anthropic |
+| Red | Por [entorno](/docs/operations/configuration#reglas-de-red), a través del proxy del servicio; rechazos registrados | Por entorno, aplicada por Anthropic; rechazos no notificados |
 | Ubicación de los datos | Tu host | Nube de Anthropic |
 
 Elige Docker cuando necesites topes de gasto, un aislamiento que controlas tú o los datos en tu host. Elige Managed Agents para empezar rápido sin infraestructura de sandbox. Puedes combinarlos: elige un entorno por canal o por hilo. Consulta [Sandbox Docker](/docs/operations/sandbox-docker).

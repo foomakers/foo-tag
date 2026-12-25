@@ -1,7 +1,7 @@
 ---
 title: 'Sicherheitsmodell'
-description: 'Kein Netzwerk und keine Secrets in der Sandbox, Schreibzugriffe werden protokolliert, bevor sie passieren.'
-sourceRevision: 7dce73bc1115
+description: 'Standardmäßig kein Netzwerk und keine Secrets in der Sandbox, Schreibzugriffe werden protokolliert, bevor sie passieren.'
+sourceRevision: 81a1823b87b8
 ---
 
 Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindliche Anweisungen enthalten, daher verlässt sich das Design nie darauf, dass sich der Agent gut verhält.
@@ -9,9 +9,28 @@ Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindlic
 ## Fail-closed-Sandbox
 
 - Ein Container (oder eine verwaltete Sitzung) pro Job; nur der Dienst spricht mit dem Docker-Daemon.
-- **Kein Netzwerk**: Der Container hat nur Loopback. Direktes TCP schlägt fehl.
+- **Standardmäßig kein Netzwerk**: Der Container hat nur Loopback. Direktes TCP schlägt fehl. Ein Org-Admin kann es [pro Umgebung öffnen](#netzwerkregeln).
 - **Keine Secrets**: API-Schlüssel existieren nur im Dienstprozess. Nichts wird aus der Umgebung des Hosts eingebunden.
 - Ist der Daemon nicht verfügbar oder schlagen die Isolationsprüfungen beim Start fehl, startet kein Job.
+
+## Netzwerkregeln
+
+Ein Org-Admin setzt **Rete** (Netzwerk) in einer [Umgebung](/docs/operations/configuration#netzwerkregeln). Die Änderung gilt für Sandboxes, die danach starten. Die Regeln kommen nur aus der Umgebung: Ein Repository, ein Prompt oder ein Tool-Ergebnis ändert sie nie.
+
+| Stufe | pi | Managed Agents |
+| --- | --- | --- |
+| `Nessuna` (keines), der Standard einer neuen Umgebung | Nichts | Nichts |
+| `Limitata` (begrenzt) | Die aufgeführten Domains, öffentliche Adressen, Ports 80 und 443 | Die aufgeführten Domains |
+| `Completa` (vollständig) | Jede öffentliche Adresse, Ports 80 und 443 | Jedes Ziel, das Anthropic erlaubt |
+| `Senza regole` (ohne Regeln), Umgebungen aus der Zeit vor den Regeln | Nichts | Die Umgebung, die du bei Anthropic angelegt hast |
+
+- Das Modell und die [Connectors](#credential-proxy) funktionieren auf jeder Stufe.
+- Bei pi hat der Container weiterhin kein Netzwerk. Der Weg nach außen ist ein Proxy des Dienstes, auf einem dritten Unix-Socket, der für den Job geöffnet wird. Er löst Namen selbst auf und lehnt private, Loopback- und Metadaten-Adressen immer ab.
+- Jede Ablehnung bei pi wird mit Lauf, Host, Port und Grund protokolliert, nie mit Pfad oder Inhalt. Bei Managed Agents blockiert Anthropic den Aufruf und meldet nichts: Der Dienst schreibt die angewandten Regeln jeder Sitzung ins Log.
+- Lassen sich die Regeln nicht anwenden, startet nichts.
+- Ein erlaubter Host kann alles empfangen, was die Sandbox liest, auch das Repository. Erlaube nur Hosts, denen du vertraust.
+
+![Konsolenseite „Ambienti“: Jede Karte zeigt ihre Netzwerkstufe; „Web app“ steht auf Limitata mit zwei erlaubten Domains](/images/console/environments.png)
 
 ## Credential Proxy
 

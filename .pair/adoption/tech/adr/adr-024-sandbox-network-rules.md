@@ -1,0 +1,45 @@
+# ADR-024 — Sandbox network rules and egress proxy
+
+## Status
+
+Accepted in story [#167](https://github.com/foomakers/foo-tag/issues/167). Amends [ADR-003](./adr-003-sandbox-isolation.md) (a third proxy socket) and applies [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md). Revisits PRD 2.1 AC2.
+
+## Date
+
+2026-12-25
+
+## Context
+
+pi had no network at all, and Managed Agents used the one cloud environment configured by hand. A run that installs packages or reads a public API needs a way out, chosen by an org admin and no wider than needed.
+
+## Options Considered
+
+- **pi**: a Docker network with host firewall rules, or a host-side proxy on a Unix socket. Chosen: the proxy. The container keeps `--network none` and the rules are the same on macOS and Linux.
+- **Managed Agents**: environments created by hand with their ids pasted in the console, or provisioned by the service. Chosen: provisioned, one per environment.
+- **`none` on pi**: no socket, or a socket that refuses everything. Chosen: the socket, so attempts are recorded and every level has one container profile.
+
+## Decision
+
+- **Rules**: an optional `network` on the environment: `none`, `allowlist` with 1 to 50 domains, or `open`. A domain is a hostname (that host only) or `*.domain` (its subdomains only); no IP, port or path. Org admins only. The start snapshot is the only source: repository and tool content never change them.
+- **Default**: a new environment gets `none`. One without the field keeps the earlier behaviour: no network and no proxy on pi, the configured cloud environment on Managed Agents. Seeded environments have no field.
+- **pi**: a job with rules gets a third read-only socket, `/run/egress-proxy.sock`. The launcher exposes it on loopback and sets the proxy variables for the setup script and pi. The proxy checks level, domain and port (80, 443), then resolves the name itself, requires every address to be public and connects to the one it checked. Private, loopback, link-local and metadata addresses are always refused.
+- **Denials on pi**: 403, a log line and an `egressDenials` record with run, host, port and reason. Never path, headers or body. Allowed calls are not recorded.
+- **Managed Agents**: `none` and `allowlist` map to `limited` networking (package managers off, MCP servers on), `open` to `unrestricted`. The id and the rules last applied are stored, and the environment is updated when they change. The API answer must carry exactly the rules asked. Anthropic enforces them and reports no blocked call, so the service logs the rules applied to each session (`sandbox.network.applied`).
+- **Fail-closed**: proxy, socket or cloud environment unavailable ⇒ nothing starts. The self-test also checks, inside the container, that the egress proxy refuses.
+- **Not affected**: model proxy and Connectors.
+
+## Consequences
+
+- An allowed host can receive whatever the sandbox reads. No secret is in the sandbox; the repository is.
+- Tools that ignore the proxy variables, and protocols other than HTTP and HTTPS, have no way out on pi.
+- A setup script that needs a blocked host ends the run.
+- GitHub and package registries are not implicit in `allowlist`.
+- Two sessions of one environment starting while its rules change share one cloud environment: the last update wins for containers created after it.
+- Cloud environments are never deleted by the service.
+- Rollback: set `Rete` to `Senza regole (come prima)`. Before going back to an older version do it for every environment: that version cannot read the field.
+- Real Anthropic environments and AWS are unverified.
+
+## Adoption Impact
+
+- [Sandbox providers](../architecture.md#sandbox-providers), [Execution and isolation](../infrastructure.md#execution-and-isolation), [execution context](../boundedcontext/execution.md)
+- [PRD](../../product/PRD.md) 2.1 AC2 and security lines

@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 8170f78855ef
+sourceRevision: 058556d015df
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -300,7 +300,7 @@ Ogni job è ammesso in base alle risorse: al massimo 4 esecuzioni di skill conco
 
 ### Ambienti
 
-Un ambiente è ciò da cui parte una sandbox: agent, provider di IA, modello, effort, script di setup e variabili non segrete. Si gestiscono nella pagina **Ambienti** della console, nello stack serverless.
+Un ambiente è ciò da cui parte una sandbox: agent, provider di IA, modello, effort, script di setup, variabili non segrete e regole di rete. Si gestiscono nella pagina **Ambienti** della console, nello stack serverless.
 
 **Ogni sandbox parte dall’ambiente del suo thread**, con modello ed effort del thread se li ha. Quando la sandbox esiste il thread mantiene l’ambiente: vedi [Docker](/docs/operations/sandbox-docker) e [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` e `SANDBOX_CHANNEL_PROVIDERS` decidono solo finché non c’è alcun ambiente.
 
@@ -323,13 +323,33 @@ Succede una volta sola. Un secondo avvio, o altri valori in queste variabili, no
 
 Un admin org apre **Ambienti**, sceglie **Nuovo ambiente**, compila il modulo e preme **Salva**. Scrivi una variabile per riga, per esempio `NODE_ENV=test`. Chiunque altro abbia fatto l’accesso può leggere gli ambienti, non cambiarli. Non si possono eliminare. Una modifica vale per le sandbox avviate dopo.
 
-![Pagina “Ambienti” della console: tre ambienti, pi è il default org, e il modulo di “Web app” con agent, provider, modello, effort, script di setup e due variabili](/images/console/environments.png)
+![Pagina “Ambienti” della console: tre ambienti, pi è il default org, e il modulo di “Web app” con agent, provider, modello, effort, rete Limitata con due domini, script di setup e due variabili](/images/console/environments.png)
 
 - **Managed Agents usa solo modelli Anthropic.** pi accetta ogni provider attivo. Il modulo propone solo ciò che è compatibile e il server rifiuta il resto indicando i valori ammessi.
 - **Niente segreti.** Una variabile è rifiutata per il nome quando una sua parte è `SECRET`, `TOKEN`, `PASSWORD`, `KEY` o `CREDENTIAL`: quindi `API_TOKEN=x` e anche `PUBLIC_KEY=x`. È rifiutata per il valore quando sembra una chiave. Anche lo script di setup è controllato. Il messaggio nomina la variabile e nulla viene salvato.
 - Limiti: nome unico, script fino a 10.000 caratteri, 50 variabili.
 
 ![Lo stesso modulo dopo aver salvato API_TOKEN=x: il campo delle variabili è evidenziato e il messaggio dice che il nome API_TOKEN sembra quello di un segreto](/images/console/environment-refused.png)
+
+#### Regole di rete
+
+**Rete** decide che cosa può raggiungere la sandbox. Un ambiente nuovo parte da `Nessuna`.
+
+| Rete | Raggiunge |
+| --- | --- |
+| `Nessuna` | Nessuna rete esterna |
+| `Limitata` | Solo i **Domini consentiti**: da 1 a 50, separati da virgole, spazi o righe |
+| `Completa` | Qualsiasi destinazione pubblica |
+| `Senza regole (come prima)` | Ciò che raggiungeva prima delle regole: niente su pi, l’ambiente di `ANTHROPIC_ENVIRONMENT_ID` su Managed Agents |
+
+`github.com` consente solo quell’host. `*.github.com` consente i suoi sottodomini, non `github.com`. GitHub e i registri di pacchetti non sono inclusi: elenca quelli che servono allo script di setup, per esempio `registry.npmjs.org`.
+
+Prova: scegli `Limitata`, scrivi `github.com, https://npmjs.org` e premi **Salva**. Il messaggio nomina la seconda voce e non viene salvato nulla. Scrivi `github.com, *.npmjs.org` e salva di nuovo.
+
+![Lo stesso modulo dopo aver salvato github.com, https://npmjs.org: il campo dei domini è segnato e il messaggio dice che https://npmjs.org non è un dominio valido](/images/console/environment-network.png)
+
+- Per tornare indietro scegli `Senza regole (come prima)`. Fallo su ogni ambiente prima di tornare a una versione senza regole di rete: quella versione non sa leggerle.
+- Che cosa applica ciascun agent: [Docker](/docs/operations/sandbox-docker#rete), [Managed Agents](/docs/operations/sandbox-managed-agents#rete), [Sicurezza](/docs/concepts/security#regole-di-rete).
 
 #### Scegli il default
 

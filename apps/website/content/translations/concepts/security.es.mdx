@@ -1,7 +1,7 @@
 ---
 title: 'Modelo de seguridad'
-description: 'Sin red y sin secretos en el sandbox, escrituras registradas antes de producirse.'
-sourceRevision: 7dce73bc1115
+description: 'Sin red por defecto y sin secretos en el sandbox, escrituras registradas antes de producirse.'
+sourceRevision: 81a1823b87b8
 ---
 
 El sandbox se trata como no confiable: el contenido de las herramientas puede contener instrucciones hostiles, por lo que el diseño nunca depende de que el agente se porte bien.
@@ -9,9 +9,28 @@ El sandbox se trata como no confiable: el contenido de las herramientas puede co
 ## Sandbox fail-closed
 
 - Un contenedor (o sesión gestionada) por job; solo el servicio habla con el daemon de Docker.
-- **Sin red**: el contenedor solo tiene loopback. Una conexión TCP directa falla.
+- **Sin red por defecto**: el contenedor solo tiene loopback. Una conexión TCP directa falla. Un admin de la organización puede [abrirla por entorno](#reglas-de-red).
 - **Sin secretos**: las claves de API existen solo en el proceso del servicio. No se monta nada del entorno del host.
 - Si el daemon no está disponible o fallan las comprobaciones de aislamiento al arrancar, no se inicia ningún job.
+
+## Reglas de red
+
+Un admin de la organización define **Rete** (red) en un [entorno](/docs/operations/configuration#reglas-de-red). El cambio vale para los sandboxes que arrancan después. Las reglas vienen solo del entorno: un repositorio, un prompt o el resultado de una herramienta nunca las cambian.
+
+| Nivel | pi | Managed Agents |
+| --- | --- | --- |
+| `Nessuna` (ninguna), el valor por defecto de un entorno nuevo | Nada | Nada |
+| `Limitata` (limitada) | Los dominios de la lista, direcciones públicas, puertos 80 y 443 | Los dominios de la lista |
+| `Completa` | Cualquier dirección pública, puertos 80 y 443 | Cualquier destino que Anthropic permita |
+| `Senza regole` (sin reglas), los entornos anteriores a las reglas | Nada | El entorno que creaste en Anthropic |
+
+- El modelo y los [Connectors](#credential-proxy) funcionan en todos los niveles.
+- En pi el contenedor sigue sin red. La salida es un proxy del servicio, en un tercer socket Unix abierto para el job. Resuelve los nombres por su cuenta y siempre rechaza direcciones privadas, de loopback y de metadatos.
+- Cada rechazo en pi se registra con ejecución, host, puerto y motivo, nunca con la ruta ni el cuerpo. En Managed Agents es Anthropic quien bloquea la llamada y no informa de ello: el servicio anota en el log las reglas aplicadas a cada sesión.
+- Si las reglas no se pueden aplicar, no arranca nada.
+- Un host permitido puede recibir lo que el sandbox lee, incluido el repositorio. Permite solo hosts de confianza.
+
+![Página “Ambienti” de la consola: cada tarjeta muestra su nivel de red; “Web app” está en Limitata con dos dominios permitidos](/images/console/environments.png)
 
 ## Credential proxy
 

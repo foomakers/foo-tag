@@ -49,13 +49,34 @@ The service is the model proxy: each job gets its own private model socket at `/
 3. The bot reads the thread's environment. The thread's own `model` and `effort` win over the environment's.
 4. The container starts on this host. On the serverless stack it starts on the EC2 runner, never in Lambda.
 
-The environment's setup script runs first, with its variables. The container has no network, so a script that downloads packages fails, and the run with it.
+The environment's setup script runs first, with its variables. Without [network rules](#network) that allow the host, a script that downloads packages fails, and the run with it.
 
 From then on the thread keeps its repository and environment. Model and effort can still change, for the next run:
 
 ![Tune of a thread with a pi sandbox: the panel “Sandbox creata”, labelled “Bloccato”, shows Repo example-org/api and Ambiente Web app disabled; Modello gpt-example and Effort high can still be changed](/images/console/tune-pi.png)
 
 Try it: ask for a code change, send `tune`, set another effort and press **Salva**. The next request runs with it. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
+
+## Network
+
+The container has no network at any level. When its environment has [network rules](/docs/operations/configuration#network-rules), the service opens a third socket for the job, `/run/egress-proxy.sock`, and sets the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`) for the setup script and pi. Without rules there is no socket and no way out.
+
+With `Limitata` and the domains `github.com, *.npmjs.org`:
+
+| Call | Result |
+| --- | --- |
+| `https://github.com` | Forwarded |
+| `https://registry.npmjs.org` | Forwarded |
+| `https://api.github.com`, `https://npmjs.org` | 403 `domain-not-allowed` |
+| `https://github.com:8443` | 403 `port-not-allowed`: only 80 and 443 |
+| An allowed name that resolves to a private, loopback or metadata address | 403 `address-not-public` |
+
+`Nessuna` refuses every call with `network-none`. `Completa` applies the last two rows only. The caller sees 403; the service logs `sandbox.egress.denied` with run, host, port and reason, never the path or the body. The model and the company tools use their own sockets and always work.
+
+- A tool that ignores the proxy variables, or a protocol other than HTTP and HTTPS, has no way out.
+- If the socket or its check fails, no container runs pi.
+
+![Console page “Ambienti”: the pi environment “Web app” is set to Limitata with the domains github.com and *.npmjs.org](/images/console/environments.png)
 
 ## Company tools
 
@@ -78,7 +99,7 @@ These results come from an automated replay with a synthetic Connector, not from
 
 ## What the container gets
 
-No network, a non-root user (10001), read-only root filesystem, all capabilities dropped, `no-new-privileges`, 1 GiB memory, 256 processes, the repository clone and two sockets of its own, for the model and for company tools. No API key, no `.env`, no Docker socket. The profile is verified when the container is created: a drifting container is refused.
+No network, a non-root user (10001), read-only root filesystem, all capabilities dropped, `no-new-privileges`, 1 GiB memory, 256 processes, the repository clone and two sockets of its own, for the model and for company tools, plus one for the [network](#network) when the environment has rules. No API key, no `.env`, no Docker socket. The profile is verified when the container is created: a drifting container is refused.
 
 ## Verify it works
 
@@ -101,6 +122,7 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 | Service fails at start naming `PI_IMAGE` | Empty, with spaces or starting with `-`. Use a plain image reference. |
 | The agent has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
 | A tool answers `connector request refused`, or a stale `conn-*` folder is left in the temporary directory | The socket belongs to a run that ended, or its 24-hour capability expired: start a new run. A service crash can leave the folder behind: delete it when no run is active. |
+| A download or a setup script fails with 403 | The environment's rules block the host: look for `sandbox.egress.denied` in the service log, then ask an org admin to add the domain. |
 | Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
 | `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, sockets). Re-check `PI_IMAGE`. If it is valid, treat it as a bug and report it. |
 | `checkpoint_failed` | `S3_*` missing or the bucket does not exist. See [configuration](/docs/operations/configuration). |

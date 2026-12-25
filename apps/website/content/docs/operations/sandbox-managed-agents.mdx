@@ -54,6 +54,24 @@ From then on the thread keeps repository, environment, model and effort. `model`
 
 Try it: ask for a code change, send `tune` and look at the locked panel. Then send `effort low`: the reply names the fixed values and nothing changes. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
 
+## Network
+
+When the thread's environment has [network rules](/docs/operations/configuration#network-rules), the service creates one Anthropic cloud environment for it, named `foo-tag <environment id>`, and updates it when the rules change. The session opens there.
+
+| Rete | Networking of the cloud environment |
+| --- | --- |
+| `Nessuna` | `limited`, no allowed host |
+| `Limitata` | `limited`, the listed domains |
+| `Completa` | `unrestricted` |
+| `Senza regole (come prima)` | The environment of `ANTHROPIC_ENVIRONMENT_ID`, as you configured it |
+
+- With `limited`, package managers get no exception: list their registries. The company tools always work.
+- Anthropic enforces the rules and reports no blocked call. The service logs the rules of each session as `sandbox.network.applied`.
+- If Anthropic does not confirm exactly those rules, no session opens.
+- The service never deletes these cloud environments: remove them in your Anthropic account.
+
+![Console page “Ambienti”: the card “Managed Agents” says “Rete: senza regole”, so it uses the environment you created](/images/console/environments.png)
+
 ## Company tools
 
 The agent can call the [Connectors](/docs/operations/configuration#connectors) of the thread's channel, with the rules of the chat: same tools, same enabled writes, same audit. There is nothing to add to the agent you created.
@@ -90,6 +108,7 @@ These results come from an automated replay with a synthetic Connector, not from
 | No session starts in a channel with a Connector named `mcp` or `ant` | Managed Agents reserves tool names that start with `mcp__` or `ant__`. Give the Connector another id. |
 | Repository not available in the session | Run `agent doctor` to check the App installation. In legacy mode, check the private repository's distinct `ANTHROPIC_GITHUB_READ_TOKEN`. |
 | Provider reported unavailable in the thread | Missing or wrong key or IDs, or no beta access. The service stays up; read-only replies still work. |
+| No session starts in an environment with network rules | Anthropic refused or did not confirm the rules. Check that the API key may create environments. |
 | `checkpoint_failed` | `S3_*` missing: the result is archived and verified before it is reported done. |
 | Pre-deploy refusal | `CREDENTIAL_PROXY_SOCKET` does not exist. |
 
@@ -97,7 +116,7 @@ These results come from an automated replay with a synthetic Connector, not from
 
 - **No spend control.** The model loop runs outside the service, so the [budgets](/docs/operations/budgets) cannot meter it. Any run, job or day limit, or a monthly `anthropic` cap, blocks every Managed Agents run, requests and skills alike. Without limits, remote spend is unmetered.
 - Claude only: no multi-model.
-- The sandbox and its network rules are Anthropic's, not yours; the service sends no API key into the session.
+- The sandbox is Anthropic's, not yours, and Anthropic enforces the network rules; the service sends no API key into the session.
 - Beta API: the header is pinned, expect changes.
 
 ## Which one to choose
@@ -108,7 +127,7 @@ These results come from an automated replay with a synthetic Connector, not from
 | Budgets | Enforced per run, job, day | Not supported |
 | Models | Any allowed from Anthropic, OpenAI or OpenRouter | Claude |
 | Model and effort in a thread | Can change, from the next run | Fixed once the sandbox exists |
-| Network | None inside the container | Anthropic's environment |
+| Network | By [environment](/docs/operations/configuration#network-rules), through the service's proxy; refusals recorded | By environment, enforced by Anthropic; refusals not reported |
 | Data location | Your host | Anthropic cloud |
 
 Pick Docker when you need spend caps, isolation you control or data on your host. Pick Managed Agents to start fast with no sandbox infrastructure. You can mix them: choose an environment per channel or thread. See [Sandbox Docker](/docs/operations/sandbox-docker).

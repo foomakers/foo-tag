@@ -10,13 +10,15 @@
 
 ## Business Scope and Purpose
 
-Owns everything that runs or mediates untrusted work: per-job workspace with the repository clone and its skills, the Docker container, the pi executor, the credential proxy and the model proxy.
+Owns everything that runs or mediates untrusted work: per-job workspace with the repository clone and its skills, the Docker container, the pi executor, the credential proxy, the model proxy and the egress proxy.
 
 Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected. `planSandboxStart` applies the same constraints to one start.
 
 Brings the channel's Connectors to the sandbox ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): `sandboxConnectors` binds the gateway to the thread and member of a run. Managed Agents custom tools are answered by the provider, pi reaches a per-job JSON-RPC socket. The channel configuration is the only grant.
 
 The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
+
+Applies the network rules of an environment ([ADR-024](../adr/adr-024-sandbox-network-rules.md)): `decideEgress` is the pure policy, `egress-proxy` enforces it for pi and records refusals, `cloudEnvironmentFor` provisions the Managed Agents environment.
 
 ## Relationships Between Bounded Context and Sub Domains
 
@@ -35,14 +37,14 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Integration Patterns
 
-- Only Unix sockets reach the container (credential proxy, model proxy).
+- Only Unix sockets reach the container (credential proxy, model proxy, and the egress proxy under network rules).
 - pi runs as `pi --mode rpc` inside the container.
 - Anti-corruption: repository and tool content is untrusted and never changes grants.
 
 ## Data Ownership
 
 - Persisted through `ExecutionStore` (`packages/shared/src/storage/execution.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
-- workspaces, clone metadata, run capabilities, grants, proxy audit records.
+- workspaces, clone metadata, run capabilities, grants, proxy audit records, egress denials.
 
 ## Team Alignment
 
@@ -58,6 +60,8 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Capability | Local token bound to job, run, generation and expiry; one per job for the model socket, one for the Connector socket |
 | Agent | What runs in the sandbox: `pi` (docker-pi) or `managed-agents` |
 | Environment | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables |
+| Network rules | What a sandbox may reach: none, listed domains or any public destination; absent = the behaviour before them |
+| Egress denial | A pi call the rules refused: run, host, port, reason |
 | Snapshot | The environment as read at one start, with the thread's model and effort; nothing secret |
 | Invalid environment | One whose provider is off or whose model is no longer allowed: not selectable, never replaced |
 | Executor | `pi --mode rpc` process of one run |
@@ -65,7 +69,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Quality Attributes
 
 - Performance: job start with clone and container p95 <= 60 s.
-- Security: fail-closed, no network, no secrets.
+- Security: fail-closed, no network but the environment's rules, no secrets.
 - Reliability: executor recreatable, token revoked on stop.
 
 ## Encapsulated Knowledge

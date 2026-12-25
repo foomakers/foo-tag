@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter FooTag.'
-sourceRevision: a8c505fabf5b
+sourceRevision: 9a50ec75c080
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                  |
@@ -28,5 +28,6 @@ sourceRevision: a8c505fabf5b
 | ADR-020 | **GitHub-App-Zugangsdaten aus der Konsole**: gespeichert, nachdem GitHub App-ID und Schlüssel bestätigt hat, haben sie Vorrang vor der Umgebung; ein SSM-Parameter pro Speichern, nach dem Ersetzen gelöscht; Worker folgen innerhalb von 60 Sekunden und weichen bei unlesbarem Schlüssel nie aus (ändert ADR-014 und ADR-018). |
 | ADR-021 | **Eine Sandbox startet aus der Umgebung ihres Threads**: Der Agent wählt die Sandbox, eine Momentaufnahme reist mit dem Job, und was der Agent festlegt, wird am Thread gesperrt; pi erreicht Anthropic, OpenAI oder OpenRouter über den Proxy des Dienstes (ändert ADR-004, ADR-005, ADR-012 und ADR-018). |
 | ADR-022 | **Connectors in Sandboxes**: Beide Agenten rufen die Connectors des Kanals über das Gateway des Chats auf, als Custom Tools bei Managed Agents und über einen Socket pro Job bei pi; die Freigabe ist die Konfiguration des Kanals, geprüft bei jedem Aufruf (ändert ADR-012 und ADR-018). |
+| ADR-024 | **Netzwerkregeln der Sandboxes**: Jede Umgebung erlaubt kein Ziel, die aufgeführten Domains oder jedes öffentliche Ziel; pi kommt nur über einen Egress-Proxy auf einem dritten Socket pro Job nach außen, der Ablehnungen protokolliert, Managed Agents über eine vom Dienst angelegte Cloud-Umgebung (ändert ADR-003). |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.

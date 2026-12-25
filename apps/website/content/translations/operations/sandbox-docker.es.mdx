@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Ejecuta cada job en un contenedor Docker restringido con pi, en tu propio host.'
-sourceRevision: 014efc2e1b06
+sourceRevision: 148290b5113b
 ---
 
 Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **pi**. Cada job ejecuta `pi --mode rpc` en su propio contenedor, sobre un clon del repositorio en un commit fijo. El **servicio en sí se ejecuta en el host** como un proceso Node normal: no hay Dockerfile ni imagen para él. Docker solo ejecuta los sandboxes.
@@ -50,13 +50,34 @@ El servicio es el proxy de modelos: cada job recibe su propio socket de modelo p
 3. El bot lee el entorno del hilo. El `model` y el `effort` del hilo prevalecen sobre los del entorno.
 4. El contenedor arranca en este host. En el stack serverless arranca en el runner EC2, nunca en Lambda.
 
-Primero se ejecuta el script de configuración del entorno, con sus variables. El contenedor no tiene red: un script que descarga paquetes falla, y la ejecución con él.
+Primero se ejecuta el script de configuración del entorno, con sus variables. Sin [reglas de red](#red) que permitan el host, un script que descarga paquetes falla, y la ejecución con él.
 
 Desde ese momento el hilo conserva su repositorio y su entorno. El modelo y el effort aún se pueden cambiar, para la siguiente ejecución:
 
 ![Tune de un hilo con un sandbox pi: el panel “Sandbox creata”, con la etiqueta “Bloccato” (bloqueado), muestra Repo example-org/api y Ambiente Web app desactivados; Modello gpt-example y Effort high aún se pueden cambiar](/images/console/tune-pi.png)
 
 Pruébalo: pide un cambio de código, envía `tune`, elige otro effort y pulsa **Salva**. La siguiente petición lo usa. Si el arranque falla, el hilo dice que el sandbox no está disponible y no se bloquea nada.
+
+## Red
+
+El contenedor no tiene red en ningún nivel. Cuando su entorno tiene [reglas de red](/docs/operations/configuration#reglas-de-red), el servicio abre un tercer socket para el job, `/run/egress-proxy.sock`, y define las variables de proxy (`HTTP_PROXY`, `HTTPS_PROXY`) para el script de configuración y para pi. Sin reglas no hay socket ni salida.
+
+Con `Limitata` y los dominios `github.com, *.npmjs.org`:
+
+| Llamada | Resultado |
+| --- | --- |
+| `https://github.com` | Reenviada |
+| `https://registry.npmjs.org` | Reenviada |
+| `https://api.github.com`, `https://npmjs.org` | 403 `domain-not-allowed` |
+| `https://github.com:8443` | 403 `port-not-allowed`: solo 80 y 443 |
+| Un nombre permitido que resuelve a una dirección privada, de loopback o de metadatos | 403 `address-not-public` |
+
+`Nessuna` rechaza todas las llamadas con `network-none`. `Completa` aplica solo las dos últimas filas. Quien llama ve 403; el servicio anota en el log `sandbox.egress.denied` con ejecución, host, puerto y motivo, nunca la ruta ni el cuerpo. El modelo y las herramientas de empresa usan sus propios sockets y siempre funcionan.
+
+- Una herramienta que ignora las variables de proxy, o un protocolo distinto de HTTP y HTTPS, no tiene salida.
+- Si el socket o su comprobación fallan, ningún contenedor ejecuta pi.
+
+![Página “Ambienti” de la consola: el entorno pi “Web app” está en Limitata con los dominios github.com y *.npmjs.org](/images/console/environments.png)
 
 ## Herramientas de empresa
 
@@ -79,7 +100,7 @@ Estos resultados proceden de una reproducción automática con un Connector sint
 
 ## Qué recibe el contenedor
 
-Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, todas las capabilities eliminadas, `no-new-privileges`, 1 GiB de memoria, 256 procesos, el clon del repositorio y dos sockets propios, para el modelo y para las herramientas de empresa. Sin clave de API, sin `.env`, sin socket de Docker. El perfil se verifica al crear el contenedor: un contenedor que se desvía se rechaza.
+Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, todas las capabilities eliminadas, `no-new-privileges`, 1 GiB de memoria, 256 procesos, el clon del repositorio y dos sockets propios, para el modelo y para las herramientas de empresa, más uno para la [red](#red) cuando el entorno tiene reglas. Sin clave de API, sin `.env`, sin socket de Docker. El perfil se verifica al crear el contenedor: un contenedor que se desvía se rechaza.
 
 ## Comprueba que funciona
 
@@ -102,6 +123,7 @@ Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, tod
 | El servicio falla al arrancar nombrando `PI_IMAGE` | Vacía, con espacios o que empieza por `-`. Usa una referencia de imagen simple. |
 | El agente no tiene herramientas de empresa | El canal no tiene ningún Connector, o la selección del hilo lo excluye: revisa los canales del Connector y `tune`. Las herramientas se leen al arrancar el sandbox. |
 | Una herramienta responde `connector request refused`, o queda una carpeta `conn-*` en el directorio temporal | El socket es de una ejecución terminada, o su capability de 24 horas ha caducado: inicia una nueva ejecución. Un fallo del servicio puede dejar la carpeta: bórrala cuando no haya ejecuciones activas. |
+| Una descarga o un script de configuración falla con 403 | Las reglas del entorno bloquean el host: busca `sandbox.egress.denied` en el log del servicio y pide a un admin de la organización que añada el dominio. |
 | Job rechazado con un mensaje de recursos | El disco o la memoria libres están por debajo de `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, o hay 4 ejecuciones activas (queda en cola). |
 | `unsafe-spec` o rechazo por aislamiento | La especificación del contenedor no pasó el perfil de aislamiento (imagen, sockets). Revisa `PI_IMAGE`. Si es válida, trátalo como un bug e infórmalo. |
 | `checkpoint_failed` | Faltan `S3_*` o el bucket no existe. Consulta la [configuración](/docs/operations/configuration). |

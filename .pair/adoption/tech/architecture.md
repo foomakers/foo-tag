@@ -67,4 +67,6 @@ The execution proxy and coordinator check each model request against the [sessio
 
 Both agents call the channel's Connectors through the gateway of the chat. Managed Agents gets them as custom tools answered by the service, pi over a per-job Unix socket in the credential role ([ADR-022](./adr/adr-022-connectors-in-sandboxes.md)).
 
+Network rules belong to the environment and reach a run only through its snapshot. pi leaves through an egress proxy on a per-job Unix socket, which records each refusal; on Managed Agents the service provisions a cloud environment with the rules and Anthropic enforces them ([ADR-024](./adr/adr-024-sandbox-network-rules.md)).
+
 Invariants for both: company tools only through our service (no keys in any sandbox), an `operations` row before every external write, job state and budget in our service. The connector gateway checks the channel grant before any key, for the coordinator and the sandboxes alike ([ADR-016](adr/adr-016-connector-gateway.md)).

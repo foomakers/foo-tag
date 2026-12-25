@@ -55,3 +55,14 @@ What pi sends and the service accepts:
 | No usage reported | not charged | request bytes, at most `inputLimit`, plus the requested output |
 
 `real-pi-routes.integration.test.ts` runs the same pinned pi without Docker on every CI run: a tool call, the setup script and one usage record per generation. `budget-proxy.integration.test.ts` covers exact fit, over-limit, missing tariff, monthly cap and a provider switched off.
+
+## Egress socket (#167)
+
+An environment with network rules adds a third read-only socket, `/run/egress-proxy.sock`. The container still has only loopback. Without rules the container is the one above.
+
+| Case | Expected | Covered by |
+| --- | --- | --- |
+| Proxy probe before pi starts | 403 from inside the container, else nothing starts | `isolation.integration.test.ts` (opt-in), `isolation-self-test.test.ts` |
+| Allowed host, port 80 or 443, public address | forwarded to the address that was checked | `egress-proxy/policy.test.ts`, `server.test.ts` |
+| Blocked host or port, private, loopback or metadata address | 403, one denial with run, host, port and reason | `egress-proxy/policy.test.ts`, `socket.test.ts` |
+| Socket cannot open | `egress-unavailable`, no container | `docker-pi/egress-lease.test.ts` |
