@@ -8,7 +8,7 @@ const context = { job: 'j', run: 'r', generation: 1 }
 const call = { jobId: 'j', runId: 'r', model: 'gpt-x', provider: 'openai' }
 const signal = new AbortController().signal
 
-function setup(enabled: boolean | 'unknown' = true) {
+function setup(enabled: () => boolean | 'unknown' = () => true) {
   const cap = issueCapability(context, 100)
   const audit = vi.fn(async (_row: { outcome: string; path: string }) => {})
   const forward = vi.fn(async () => responsesTurn('gpt-x', { text: 'hi' }))
@@ -22,8 +22,9 @@ function setup(enabled: boolean | 'unknown' = true) {
     provider: 'openai',
     api: responsesApi({ provider: 'openai', model: 'gpt-x' }),
     upstream: async () => {
-      if (enabled === 'unknown') throw new Error('settings unavailable')
-      return enabled ? upstream : undefined
+      const current = enabled()
+      if (current === 'unknown') throw new Error('settings unavailable')
+      return current ? upstream : undefined
     },
     budget: { check, record, requiresInputBound: () => true },
     audit,
@@ -63,12 +64,27 @@ it.each<[string, boolean | 'unknown', object]>([
   ['the endpoint of another provider', true, { path: '/v1/messages' }],
   ['another model', true, { body: { model: 'gpt-y', max_output_tokens: 5 } }],
 ])('refuses and audits %s, with no generation', async (_name, enabled, over) => {
-  const { gate, request, audit, forward, record } = setup(enabled)
+  const { gate, request, audit, forward, record } = setup(() => enabled)
   expect((await gate({ ...request, ...over }, signal)).status).toBeGreaterThanOrEqual(400)
   expect(audit).toHaveBeenCalledOnce()
   expect(audit.mock.calls[0]?.[0].outcome).not.toBe('forward')
   expect(forward).not.toHaveBeenCalled()
   expect(record).not.toHaveBeenCalled()
+})
+
+it('rechecks provider access after a queued generation acquires the lease', async () => {
+  let enabled = true
+  const { gate, request, audit, forward, check } = setup(() => enabled)
+  const first = await gate(request, signal)
+  const queued = gate(request, signal)
+  await new Promise(resolve => setImmediate(resolve))
+  enabled = false
+  await first.text()
+
+  expect((await queued).status).toBe(403)
+  expect(check).toHaveBeenCalledOnce()
+  expect(forward).toHaveBeenCalledOnce()
+  expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'refused-provider' }))
 })
 
 it('charges the checked maximum when the stream breaks before any usage', async () => {
