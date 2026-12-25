@@ -175,6 +175,24 @@ describe('sandbox lock at dequeue', () => {
   it.each<RunRequest>([
     { ...queued, snapshot },
     { ...request, snapshot },
+  ])('refuses queued $id when the thread is locked to another allowed repository', async work => {
+    const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+    const converse = vi.fn(async () => {})
+    const { config, deps, publisher, threads } = setup({ run })
+    await config.putChannelDefaults({ channelId: 'C1', repos: ['o/r', 'o/locked'] })
+    await threads.lockRepository(target, 'o/locked')
+    await threads.lockSandbox(target, snapshot)
+
+    await executeRequest({ ...deps, converse }, work)
+
+    expect(run).not.toHaveBeenCalled()
+    expect(converse).not.toHaveBeenCalled()
+    expect(publisher.replies[0]?.text).toContain('o/locked')
+  })
+
+  it.each<RunRequest>([
+    { ...queued, snapshot },
+    { ...request, snapshot },
     queued,
     { ...queued, snapshot: { ...snapshot, environmentId: 'e2' } },
   ])('refuses queued $id when it conflicts with the thread lock', async work => {
@@ -194,6 +212,7 @@ describe('sandbox lock at dequeue', () => {
   it('accepts model and effort changes for the locked pi environment', async () => {
     const { deps, threads } = setup({ run: vi.fn() })
     const converse = vi.fn(async () => {})
+    await threads.lockRepository(target, 'o/r')
     await threads.lockSandbox(target, { ...snapshot, model: 'gpt-y', effort: 'low' })
     await executeRequest({ ...deps, converse }, { ...queued, snapshot })
     expect(converse).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ snapshot }))
