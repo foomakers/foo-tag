@@ -1,12 +1,15 @@
+import { isDeepStrictEqual } from 'node:util'
 import { memoryTool } from '../propose-memory.js'
 import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
+import { cloudNetworking, type CloudNetworking } from './networking.js'
 import {
   ManagedAgentsSessionError,
   type HistoryEntry,
   type ManagedAgentsEvent,
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
+  type ProvisionEnvironmentRequest,
   type SessionDefinition,
   type ToolCall,
 } from './sdk.js'
@@ -173,6 +176,17 @@ function sessionEvent(raw: unknown, type: unknown): ManagedAgentsEvent | null {
   }
 }
 
+/** The API may return the hosts in another order. */
+function sameNetworking(applied: unknown, asked: CloudNetworking): boolean {
+  const sorted = (networking: unknown) => {
+    const hosts = field(networking, 'allowed_hosts')
+    return Array.isArray(hosts)
+      ? { ...recordOf(networking), allowed_hosts: [...hosts].sort() }
+      : networking
+  }
+  return isDeepStrictEqual(sorted(applied), sorted(asked))
+}
+
 /** Parse a `data:`-framed SSE body into the JSON payloads it carries, in order. */
 export async function* parseSseData(body: AsyncIterable<Uint8Array>): AsyncIterable<unknown> {
   const decoder = new TextDecoder()
@@ -218,7 +232,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   }
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
-    const { repo, commit } = definition.environment
+    const { repo, commit, cloudId } = definition.environment
     const { tools, model } = definition.agent
     const grant = this.options.githubReadToken
     const token = typeof grant === 'function' ? await grant(repo) : grant
@@ -227,7 +241,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
         tools || model
           ? { type: 'agent_with_overrides', id: this.options.agentId, tools, model }
           : this.options.agentId,
-      environment_id: this.options.environmentId,
+      environment_id: cloudId ?? this.options.environmentId,
       resources: [
         {
           type: 'github_repository',
@@ -247,6 +261,23 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       throw new ManagedAgentsSessionError('managed-agents open returned no session id')
     }
     return { sessionId }
+  }
+
+  async provisionEnvironment({
+    cloudId,
+    name,
+    network,
+  }: ProvisionEnvironmentRequest): Promise<string> {
+    const networking = cloudNetworking(network)
+    const path = cloudId ? `/v1/environments/${encodeURIComponent(cloudId)}` : '/v1/environments'
+    const response = await this.post(path, { name, config: { type: 'cloud', networking } })
+    const answer = await response.json()
+    const id = field(answer, 'id')
+    const applied = field(field(answer, 'config'), 'networking')
+    if (typeof id !== 'string' || !id.trim() || !sameNetworking(applied, networking)) {
+      throw new ManagedAgentsSessionError('managed-agents did not apply the network rules')
+    }
+    return id
   }
 
   async sendEvent(sessionId: string, text: string): Promise<void> {

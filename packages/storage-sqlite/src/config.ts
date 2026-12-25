@@ -1,4 +1,5 @@
 import {
+  cloudEnvironmentSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
@@ -12,6 +13,7 @@ import {
   type ConfigStore,
   type EnvironmentSeed,
   type EnvironmentStore,
+  type CloudEnvironmentStore,
 } from '@learnn/shared'
 import { writeAvailable } from './connectors.js'
 import type { Db } from './open.js'
@@ -114,6 +116,15 @@ const environmentStore = (db: Db): EnvironmentStore => ({
   },
 })
 
+const cloudEnvironmentStore = (db: Db): CloudEnvironmentStore => ({
+  getCloudEnvironment: async environmentId => {
+    const doc = read(db, 'cloud-environment', environmentId)
+    return doc === undefined ? undefined : cloudEnvironmentSchema.parse(doc)
+  },
+  putCloudEnvironment: async (environmentId, cloud) =>
+    upsert(db, 'cloud-environment', environmentId, cloudEnvironmentSchema.parse(cloud)),
+})
+
 type ChatConfig =
   | 'putWorkspace'
   | 'seedWorkspace'
@@ -169,7 +180,9 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
     list(db, 'channel-defaults').map(d => channelDefaultsSchema.parse(d)),
 })
 
-const assistantConfig = (db: Db): Omit<ConfigStore, ChatConfig | keyof EnvironmentStore> => ({
+type NotAssistant = ChatConfig | keyof EnvironmentStore | keyof CloudEnvironmentStore
+
+const assistantConfig = (db: Db): Omit<ConfigStore, NotAssistant> => ({
   putProviderSettings: async settings => {
     upsert(db, 'providers', 'default', providerSettingsItemSchema.parse(settings))
   },
@@ -223,4 +236,5 @@ export const configStore = (db: Db): ConfigStore => ({
   ...chatConfig(db),
   ...assistantConfig(db),
   ...environmentStore(db),
+  ...cloudEnvironmentStore(db),
 })

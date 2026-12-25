@@ -4,6 +4,7 @@ import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 import {
   seedFromConfig,
   type ChannelBindingItem,
+  type CloudEnvironment,
   type ConfigStore,
   type WorkspaceIdentity,
 } from './config.js'
@@ -597,6 +598,50 @@ function describeEnvironments(factory: StorageFactory): void {
   describeChannelEnvironment(factory)
   describeEnvironmentSeed(factory)
   describeEnvironmentSeedClaim(factory)
+  describeCloudEnvironments(factory)
+}
+
+/** The Managed Agents environment that carries an environment's rules (#167). */
+function describeCloudEnvironments(factory: StorageFactory): void {
+  const applied: CloudEnvironment = {
+    cloudId: 'env_1',
+    network: { level: 'allowlist', domains: ['github.com'] },
+  }
+
+  describe('config port cloud environments (#167)', () => {
+    it('are absent until put; a put replaces the whole item of one environment', async () => {
+      const config = await fresh(factory)
+      expect(await config.getCloudEnvironment('e1')).toBeUndefined()
+      await config.putCloudEnvironment('e1', applied)
+      await config.putCloudEnvironment('e2', { cloudId: 'env_2', network: { level: 'none' } })
+      expect(await config.getCloudEnvironment('e1')).toStrictEqual(applied)
+      const next: CloudEnvironment = { cloudId: 'env_3', network: { level: 'open' } }
+      await config.putCloudEnvironment('e1', next)
+      expect(await config.getCloudEnvironment('e1')).toStrictEqual(next)
+      expect((await config.getCloudEnvironment('e2'))?.cloudId).toBe('env_2')
+    })
+
+    it('are not environments', async () => {
+      const config = await fresh(factory)
+      await config.putCloudEnvironment('e1', applied)
+      expect(await config.listEnvironments()).toEqual([])
+      expect(await config.getEnvironment('e1')).toBeUndefined()
+      const seed = { environments: [alpha], orgDefault: 'e1', channels: [] }
+      expect(await config.applyEnvironmentSeed(seed)).toBe(true)
+      expect(await config.getCloudEnvironment('e1')).toStrictEqual(applied)
+    })
+
+    it.each([
+      ['an empty id', { ...applied, cloudId: '' }],
+      ['invalid rules', { ...applied, network: { level: 'allowlist', domains: ['10.0.0.1'] } }],
+      ['no rules', { cloudId: 'env_1' }],
+      ['an unknown field', { ...applied, apiKey: 'sentinel' }],
+    ])('reject %s, writing nothing', async (_, bad) => {
+      const config = await fresh(factory)
+      await expect(config.putCloudEnvironment('e1', bad as never)).rejects.toThrow()
+      expect(await config.getCloudEnvironment('e1')).toBeUndefined()
+    })
+  })
 }
 
 function describeEnvironmentItems(factory: StorageFactory): void {

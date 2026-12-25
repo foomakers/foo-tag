@@ -19,7 +19,7 @@ export const P = {
   refusals: 'REFUSALS',
   config: 'CONFIG',
   channelDefaults: 'CHANNEL_DEFAULTS',
-  /** `ENV#<id>` items, `NAME#<key>` locks and the org `DEFAULT`. */
+  /** `ENV#<id>` items, `CLOUD#<id>` items, `NAME#<key>` locks and the org `DEFAULT`. */
   environments: 'ENVIRONMENTS',
   limits: 'BUDGET_LIMITS',
   tariffs: 'BUDGET_TARIFFS',

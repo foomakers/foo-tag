@@ -1,4 +1,5 @@
 import { AsyncQueue } from '../managed-agents/async-queue.js'
+import type { NetworkRules } from '@learnn/shared'
 import {
   ManagedAgentsSessionError,
   type ManagedAgentsEvent,
@@ -27,6 +28,19 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   readonly opened: SessionDefinition[] = []
   /** Set to make the next `openSession` throw (session-open-fails edge case). */
   openError: Error | undefined
+
+  /** Every provisioning asked, in order; a new cloud environment is `env_<n>`. */
+  readonly provisioned: { cloudId?: string | undefined; name: string; network: NetworkRules }[] = []
+  /** Set to make provisioning throw. */
+  provisionError: Error | undefined
+
+  async provisionEnvironment(
+    request: FakeManagedAgentsSdk['provisioned'][number],
+  ): Promise<string> {
+    if (this.provisionError !== undefined) throw this.provisionError
+    this.provisioned.push(request)
+    return request.cloudId ?? `env_${this.provisioned.length}`
+  }
 
   private readonly sessions = new Map<string, FakeSession>()
   private counter = 0

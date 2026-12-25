@@ -9,7 +9,7 @@ import type {
 } from '../sandbox-provider.js'
 import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
-import type { UncertainWrite } from '@learnn/shared'
+import type { CloudEnvironmentStore, UncertainWrite } from '@learnn/shared'
 import type { ConnectorsFor, SandboxConnectors } from '../sandbox-connectors/bridge.js'
 import {
   InputDeliveryUnknownError,
@@ -17,6 +17,7 @@ import {
   UnknownJobError,
 } from '../sandbox-provider.js'
 import { ManagedAgentsSessionError } from './sdk.js'
+import { cloudEnvironmentFor } from './cloud-environment.js'
 import { AsyncQueue } from './async-queue.js'
 import type {
   AgentDefinition,
@@ -123,6 +124,11 @@ export interface ManagedAgentsProviderDeps {
   readonly provisionProxy?: () => ProxyAccess | Promise<ProxyAccess>
   /** The Connectors a run may call; its calls are answered here, never through the proxy. */
   readonly connectors?: ConnectorsFor
+  /** Without it, an environment with network rules is refused. */
+  readonly cloud?: {
+    readonly store: CloudEnvironmentStore
+    readonly logger: { info(fields: object, message: string): void }
+  }
 }
 
 /** What a run's tool calls are answered with. */
@@ -222,6 +228,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       { ...definition, ...(proxy === undefined ? {} : { mcp: proxy.mcp }) },
       proxy,
     )
+    this.logNetwork(request, definition, session.sessionId)
     const stream = new AbortController()
     const { sdk } = this.deps
     const events = await this.beginTurn(session.sessionId, request, stream, proxy)
@@ -250,7 +257,9 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   /** Opens the session and delivers the prompt; the run itself is read later, from history. */
   private async startHistoryJob(request: StartJobRequest): Promise<SandboxJob> {
     const { sdk } = this.deps
-    const session = await this.openSession(await this.define(request), undefined)
+    const definition = await this.define(request)
+    const session = await this.openSession(definition, undefined)
+    this.logNetwork(request, definition, session.sessionId)
     const prompt = firstPrompt(request)
     try {
       await sdk.sendEvent(session.sessionId, prompt)
@@ -280,10 +289,39 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
 
   private async define(request: StartJobRequest): Promise<SessionDefinition> {
     const mount = await this.deps.resolveMount(request.repo)
+    const cloudId = await this.cloudEnvironment(request)
     return {
       agent: agentOf(request, mount, await this.connectorTools(request)),
-      environment: { repo: request.repo, commit: mount.commit },
+      environment: { repo: request.repo, commit: mount.commit, ...(cloudId && { cloudId }) },
     }
+  }
+
+  /** `undefined` without network rules: the configured cloud environment. */
+  private async cloudEnvironment({ snapshot }: StartJobRequest): Promise<string | undefined> {
+    if (!snapshot?.network) return undefined
+    const { cloud, sdk } = this.deps
+    const provisionEnvironment = sdk.provisionEnvironment?.bind(sdk)
+    if (!cloud || !provisionEnvironment)
+      throw new ManagedAgentsSessionError('this deployment cannot apply network rules')
+    const { environmentId, network } = snapshot
+    return cloudEnvironmentFor(
+      { sdk: { provisionEnvironment }, store: cloud.store },
+      { environmentId, network },
+    )
+  }
+
+  /** Anthropic enforces the rules and reports no blocked call: this is the only record. */
+  private logNetwork(
+    { snapshot }: StartJobRequest,
+    { environment: { cloudId } }: SessionDefinition,
+    sessionId: string,
+  ): void {
+    if (!snapshot?.network) return
+    const { environmentId, network } = snapshot
+    this.deps.cloud?.logger.info(
+      { event: 'sandbox.network.applied', sessionId, environmentId, cloudId, network },
+      'network rules applied',
+    )
   }
 
   private async connectorTools(request: StartJobRequest): Promise<CustomTool[]> {

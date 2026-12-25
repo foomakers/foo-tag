@@ -8,7 +8,7 @@
  * provider itself exposes the five-operation `SandboxProvider` contract (#53).
  */
 
-import type { Effort } from '@learnn/shared'
+import type { Effort, NetworkRules } from '@learnn/shared'
 
 /** A tool the session only describes: the service runs it and sends the result back. */
 export interface CustomTool {
@@ -35,6 +35,8 @@ export interface CloudEnvironmentDefinition {
   readonly repo: string
   /** The recorded commit the repository is mounted at — never a moving ref. */
   readonly commit: string
+  /** Overrides the configured cloud environment. */
+  readonly cloudId?: string
 }
 
 /**
@@ -100,6 +102,12 @@ export class ManagedAgentsSessionError extends Error {
   }
 }
 
+export interface ProvisionEnvironmentRequest {
+  readonly cloudId?: string
+  readonly name: string
+  readonly network: NetworkRules
+}
+
 /**
  * The Managed Agents session API, as the provider consumes it. Exactly the
  * operations a session lifecycle needs: open, feed input, stream events, close.
@@ -119,4 +127,9 @@ export interface ManagedAgentsSdk {
    * instead of a live stream: an event id is the cursor, so nothing depends on a connection.
    */
   readHistory?(sessionId: string): Promise<readonly HistoryEntry[]>
+  /**
+   * Creates the cloud environment, or updates `cloudId`, and returns its id. Rejects unless the
+   * API confirms exactly these rules.
+   */
+  provisionEnvironment?(request: ProvisionEnvironmentRequest): Promise<string>
 }

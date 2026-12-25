@@ -5,6 +5,7 @@ import { efforts, type ProviderId, type ProviderSettings } from '../provider-set
 import type { ConnectorDefinition } from '../connector-config.js'
 import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
+import { networkSchema } from '../network.js'
 
 /** References to the secrets the console saved, never the values (ADR-018). */
 const slackAccessSchema = z.strictObject({
@@ -111,8 +112,23 @@ export interface EnvironmentStore {
   applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
 }
 
+/** The Managed Agents environment that carries an environment's network rules. */
+export const cloudEnvironmentSchema = z.strictObject({
+  cloudId: z.string().min(1),
+  /** The rules it was last given. */
+  network: networkSchema,
+})
+export type CloudEnvironment = z.infer<typeof cloudEnvironmentSchema>
+
+/** By environment id. */
+export interface CloudEnvironmentStore {
+  getCloudEnvironment(environmentId: string): Promise<CloudEnvironment | undefined>
+  /** Single-row upsert; rejects (nothing written) an item that fails the schema. */
+  putCloudEnvironment(environmentId: string, cloud: CloudEnvironment): Promise<void>
+}
+
 /** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */
-export interface ConfigStore extends EnvironmentStore {
+export interface ConfigStore extends EnvironmentStore, CloudEnvironmentStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */
