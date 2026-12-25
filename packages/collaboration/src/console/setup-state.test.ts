@@ -20,9 +20,10 @@ interface Environment {
   slack?: { botName: string }
   telegram?: boolean
   keys?: ProviderId[]
+  settings?: ProviderSettings
 }
 
-function setup({ slack, telegram = false, keys = [] }: Environment = {}) {
+function setup({ slack, telegram = false, keys = [], settings = none }: Environment = {}) {
   const { ports, close } = openSqliteStorage()
   onTestFinished(() => close())
   const deps: SetupDeps = {
@@ -30,7 +31,7 @@ function setup({ slack, telegram = false, keys = [] }: Environment = {}) {
     environment: {
       slack,
       telegram,
-      providers: { settings: none, hasKey: p => keys.includes(p) },
+      providers: { settings, hasKey: p => keys.includes(p) },
     },
   }
   return { config: ports.config, state: () => readSetupState(deps) }
@@ -67,13 +68,22 @@ describe('setup state (AC4)', () => {
   })
 
   it('counts what the environment configures', async () => {
-    const { state } = setup({ slack: { botName: 'env' }, keys: ['anthropic'] })
+    const { state } = setup({
+      slack: { botName: 'env' },
+      keys: ['anthropic'],
+      settings: { models: [{ id: 'claude-x', provider: 'anthropic' }], defaultModel: 'claude-x' },
+    })
     expect(await state()).toEqual({
       slack: { source: 'environment', botName: 'env' },
       telegram: false,
       provider: 'anthropic',
       next: null,
     })
+  })
+
+  it('misses the provider while the one with a key has no model', async () => {
+    const { state } = setup({ telegram: true, keys: ['openai'] })
+    expect(await state()).toMatchObject({ provider: null, next: 'provider' })
   })
 
   it('shows the console value over the environment', async () => {

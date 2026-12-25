@@ -234,8 +234,35 @@ describe('provider step (AC3, AC4)', () => {
     expect(await screen.findByLabelText('Chiave API')).toBeDefined()
   })
 
+  it('adds models to a provider with its key in the environment', async () => {
+    const { sent } = open({
+      'GET /api/setup': [slackDone, complete],
+      'GET /api/providers': [
+        providers(
+          provider('anthropic'),
+          provider('openai', { key: { source: 'environment' }, on: true }),
+        ),
+      ],
+      'POST /api/providers': [{ status: 200, body: { status: 'saved' } }],
+    })
+    const choice = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Provider' })
+    expect(choice.value).toBe('openai')
+    expect(within(choice).getAllByRole('option')).toHaveLength(2)
+    expect(main()).toContain('In uso: chiave dell’ambiente.')
+    type('Modello 1', 'gpt-x')
+    type('Contesto massimo del modello 1 (token)', '1000')
+    press('Verifica e salva')
+    expect(await screen.findByText(/Tutto collegato/)).toBeDefined()
+    expect(sent).toEqual([
+      [
+        'POST /api/providers',
+        { id: 'openai', on: true, models: [{ id: 'gpt-x', inputLimit: 1000 }], capUsd: null },
+      ],
+    ])
+  })
+
   it('leads to Provider AI when every key is there but off', async () => {
-    const off = { key: { source: 'environment' }, on: false }
+    const off = { key: { source: 'environment' }, on: false, models: [{ id: 'claude-x' }] }
     open({
       'GET /api/setup': [slackDone],
       'GET /api/providers': [providers(provider('anthropic', off))],
