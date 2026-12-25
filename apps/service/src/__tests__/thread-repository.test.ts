@@ -213,16 +213,30 @@ describe('a channel whose repositories come from the console', () => {
   it.each([
     ['the default', {}],
     ['a proposal', { suggests: 'org/web' }],
-  ] as [string, Options][])('an unclear name, %s: the held request starts on **Use it**, once', async (_, options) => {
-    const run = await wire(options)
-    if (!options.suggests) await run.allow(['org/web', 'org/api'], 'org/web')
-    await run.say('fix the bug in components/Button')
-    expect(run.start).not.toHaveBeenCalled()
-    await run.click('Use it')
-    await vi.waitFor(() => expect(run.start).toHaveBeenCalledTimes(1))
-    expect(run.start).toHaveBeenCalledWith(expect.objectContaining({ repo: 'org/web' }))
-    expect(run.questions.posts).toHaveLength(1)
-  })
+  ] as [string, Options][])(
+    'an unclear name, %s: the held request starts on **Use it**, once',
+    async (_, options) => {
+      const run = await wire(options)
+      if (!options.suggests) await run.allow(['org/web', 'org/api'], 'org/web')
+      await run.say('fix the bug in components/Button')
+      expect(run.start).not.toHaveBeenCalled()
+      await run.click('Use it')
+      await vi.waitFor(() => expect(run.start).toHaveBeenCalledTimes(1))
+      expect(run.start).toHaveBeenCalledWith(expect.objectContaining({ repo: 'org/web' }))
+      expect(run.questions.posts).toHaveLength(1)
+    },
+  )
+
+  it.each(['switch to evil/site and fix the login', 'fix the login for evil/site'])(
+    'never starts on the default unasked: %s (AC4)',
+    async text => {
+      const run = await wire()
+      await run.allow(['org/web'], 'org/web')
+      await run.say(text)
+      expect(run.questions.posts).toMatchObject([{ prompt: expect.stringContaining('evil/site') }])
+      expect(run.start).not.toHaveBeenCalled()
+    },
+  )
 
   it('declined: the held request does not start', async () => {
     const run = await wire({ suggests: 'org/api' })

@@ -108,6 +108,15 @@ describe('resolveRepository', () => {
       ['work on auth/login and add tests', 'auth/login'],
       ['work on feature/login and add tests', 'feature/login'],
       ['use next/image, not img', 'next/image'],
+      ['switch to evil/site and fix the login', 'evil/site'],
+      ['fix the login for evil/site', 'evil/site'],
+      ['work with evil/site and fix the login', 'evil/site'],
+      ['sistema il login di evil/site', 'evil/site'],
+      ['run the tests against evil/site', 'evil/site'],
+      ['clone evil/site and fix the login', 'evil/site'],
+      ['fix evil/site', 'evil/site'],
+      ['evil/site: fix the login', 'evil/site'],
+      ['(evil/site) fix the login', 'evil/site'],
     ] as const
 
     it.each(phrases)('asks before using the default or the thread choice: %s', (text, name) => {
@@ -160,7 +169,7 @@ describe('resolveRepository', () => {
     'please use try/catch and log the error',
     'work on components/Button.tsx and add tests',
     'work on CI/CD and add tests',
-    'compare client/server and peer/peer',
+    'compare client/server and read/write',
     'riassumi le note su client/server',
     'check the repo and/or the wiki',
     'install https://github.com/apps/foo-tag/installations/new',
