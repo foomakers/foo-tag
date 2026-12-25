@@ -169,7 +169,21 @@ async function wire(o: Options = {}) {
     const output = JSON.stringify({ summary: 'Refined #7', refinedBody: 'body' })
     return core.runtimeFor(slackChannel, 'org/web').publishSkill?.(context, call, 'j1', output)
   }
-  return { linear, publishRefinement, say, click, saved, lock, canStop, texts, allow, start, executor, questions, urls }
+  return {
+    linear,
+    publishRefinement,
+    say,
+    click,
+    saved,
+    lock,
+    canStop,
+    texts,
+    allow,
+    start,
+    executor,
+    questions,
+    urls,
+  }
 }
 
 describe('a channel whose repositories come from the console', () => {
