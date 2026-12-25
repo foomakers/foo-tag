@@ -11,6 +11,7 @@ export {
 } from './repository.js'
 export {
   completeRepository,
+  isRepositoryQuestion,
   REPOSITORY_ACTION,
   REPOSITORY_CANCEL,
   REPOSITORY_CONFIRM,

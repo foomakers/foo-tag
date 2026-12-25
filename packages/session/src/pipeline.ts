@@ -1228,7 +1228,8 @@ async function registerMention(
     if (selected && (await confirmRepository(d, event, selected, changed))) return
     return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   }
-  if (!onRegistered) return route(deps)
+  // A held request was acknowledged when it was first sent.
+  if (!onRegistered || event.repositoryConfirmed) return route(deps)
   const reaction = Promise.resolve(onRegistered()).then(() =>
     deps.timings?.capture(event.eventId, 'reaction', Math.round(Number(event.ts) * 1000)),
   )
@@ -1617,7 +1618,7 @@ async function askRepository(
     const history = await conversationHistory(deps, conv)
     const client = (await answerClient(deps)) ?? deps.anthropic
     const repo = await suggestRepository(client, { allowed: work.allowed, history, prompt })
-    if (repo) return repositories.ask(repositoryQuestion({ ...thread, userId }, repo))
+    if (repo) return repositories.ask(repositoryQuestion({ ...thread, userId, ts: event.ts }, repo))
   }
   await deps.publisher.publishInThread({ ...thread, text: work.text })
 }

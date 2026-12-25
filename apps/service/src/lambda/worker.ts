@@ -29,7 +29,7 @@ import { routeChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
-import { sqsQueue, type Queue, type QueueMessage } from './queue.js'
+import { conversationGroup, sqsQueue, type Queue, type QueueMessage } from './queue.js'
 import { RunControl, scheduleContinuation } from './continuation.js'
 import {
   continueRun,
@@ -243,6 +243,14 @@ function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
   }
 }
 
+/** The confirmed request is a message of its own: a full deadline, and a run that can continue. */
+export const requeue = (queue: Queue) => (message: ChannelMessage) =>
+  queue.send({
+    message: { kind: 'message', source: 'app_mention', message },
+    groupId: conversationGroup(message),
+    deduplicationId: message.eventId,
+  })
+
 /** Only to post (link confirmations): never started, the host's polling answers the click. */
 function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logger) {
   return (
@@ -264,6 +272,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
   const { handoff, runner } = runnerWiring(ports.session, logger)
+  const queue = sqsQueue(queueUrl)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const telegram = telegramChat(config, ports, logger)
   const routed = routeChat({ slack: chat, ...(telegram && { telegram }) })
@@ -276,6 +285,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     {
       storage: () => ({ ports, dataDir: '/tmp' }),
       recovery: false,
+      rerun: requeue(queue),
       connectorKey: ref => env[ref],
       ...(keysPath && { secrets: cachedSecrets(ssmKeys(keysPath)) }),
       continuation: control,
@@ -294,7 +304,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     rawEvents: ports.slack.rawEvents,
     chat,
     logger,
-    continuation: { control, queue: sqsQueue(queueUrl) },
+    continuation: { control, queue },
     resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
     ...(runner && { runner }),
   })

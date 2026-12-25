@@ -24,13 +24,13 @@ import type { ResumeCore } from './lambda/continue.js'
 import {
   CLOSE_ACTION,
   LINK_ACTION,
-  REPOSITORY_ACTION,
   UNLINK_ACTION,
   applyTune,
   authorize,
   boundRepo,
   completeRepository,
   isCommandAuthorized,
+  isRepositoryQuestion,
   renderMemoryProposal,
   presentConnectorNotice,
   presentRepositorySetup,
@@ -335,11 +335,20 @@ function sandboxFor(
   })
 }
 
-/** The answered proposal → the thread's text, after every check is made again. */
-function repositoryAnswer({ repositories, repositoryAccess }: MentionBase) {
+/** The answered proposal → the thread's text, after every check is made again, then the held request. */
+function repositoryAnswer(
+  { repositories, repositoryAccess, inputs }: MentionBase,
+  rerun: ClickControl['rerun'],
+  publish: (q: Question, text: string) => Promise<void>,
+) {
   const { threads, ofChannel } = repositories
   const access = repositoryAccess && ((repo: string) => repositoryAccess(parseRepo(repo), 'read'))
-  return (q: Question) => completeRepository({ threads, repositories: ofChannel, access }, q)
+  const deps = { threads, repositories: ofChannel, access, inputs }
+  return async (q: Question) => {
+    const { text, request } = await completeRepository(deps, q)
+    await publish(q, text)
+    if (request) await rerun(request)
+  }
 }
 
 const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
@@ -347,13 +356,16 @@ const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
 type ClickControl = Pick<
   ReturnType<typeof wireJobControl>,
   'pending' | 'jobs' | 'commandAllowlist' | 'provider'
->
+> & {
+  /** Starts a held request without waiting for its run: the click is not acknowledged yet. */
+  rerun: (request: ChannelMessage) => void | Promise<void>
+}
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
   { ports, trackers }: Stores,
   mentionDeps: MentionBase,
-  { pending, jobs, commandAllowlist, provider }: ClickControl,
+  { pending, jobs, commandAllowlist, provider, rerun }: ClickControl,
   publisher: () => QuestionPublisher & ConversationPublisher,
 ) {
   const { allowlist, logger } = mentionDeps
@@ -371,7 +383,7 @@ function questionBroker(
     publish,
     onError: err => logger.error({ err }, 'link confirmation failed'),
   })
-  const confirmRepository = repositoryAnswer(mentionDeps)
+  const confirmRepository = repositoryAnswer(mentionDeps, rerun, publish)
   return new QuestionBroker({
     questions: trackers.questions,
     publisher: {
@@ -385,7 +397,7 @@ function questionBroker(
     handBack: async q => {
       if (q.action === LINK_ACTION || q.action === UNLINK_ACTION) await link(q)
       else if (q.action === CLOSE_ACTION) void close.handBack(q)
-      else if (q.action === REPOSITORY_ACTION) await publish(q, await confirmRepository(q))
+      else if (isRepositoryQuestion(q)) await confirmRepository(q)
       else if (!(await trackers.answered(q)))
         await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
@@ -979,6 +991,8 @@ export interface ComposeOptions {
   connectorKey?: (ref: string) => string | undefined
   /** Reads the keys saved in the console; absent on the host, which has no console. */
   secrets?: Pick<SecretStore, 'get'>
+  /** Queues a held request for its own invocation (serverless); default: it runs in this process. */
+  rerun?: (request: ChannelMessage) => Promise<void>
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
 }
@@ -1026,6 +1040,12 @@ const overridden = (
     ? (channelId, repo) => runtime(channelId, runtimeFor(channelId, repo))
     : (runtime ?? runtimeFor)
 
+/** Runs a held request in this process, without waiting for it. */
+const runHere = (dispatch: () => Dispatch, logger: Logger) => (request: ChannelMessage) =>
+  void dispatch()(request, async () => {}).catch((err: unknown) =>
+    logger.error({ err, eventId: request.eventId }, 'held request failed'),
+  )
+
 /**
  * The shared wiring of host and worker: the pipeline over whichever chat clients `chat` routes to,
  * booted (recovery of external writes, skill commands) before it returns.
@@ -1059,7 +1079,8 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
       acknowledge,
     )
   }
-  const hooks = slackHooks(stores, mentionDeps, jobControl, () => chat.publisher)
+  const clicks = { ...jobControl, rerun: o.rerun ?? runHere(() => dispatch, logger) }
+  const hooks = slackHooks(stores, mentionDeps, clicks, () => chat.publisher)
   const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, chat.publisher)
   const { ports } = stores
   const lifecycle = lifecycleDeps(ports.integrity, () => hooks.questionActions, jobControl.provider)

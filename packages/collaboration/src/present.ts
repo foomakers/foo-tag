@@ -67,7 +67,7 @@ export function presentRepositoryPrompt(repo: string): string {
 
 /** `name` may be a branch or a module, not a repository. */
 export function presentRepositoryUnsure(name: string, repo: string): string {
-  return `\`${name}\` is not an allowed repository of this channel. ${presentRepositoryPrompt(repo)} If \`${name}\` is something else, send your request again with \`${repo}\` in it.`
+  return `\`${name}\` is not an allowed repository of this channel. ${presentRepositoryPrompt(repo)} Your request starts once you confirm.`
 }
 
 export function presentRepositoryDeclined(): string {

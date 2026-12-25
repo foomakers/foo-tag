@@ -11,6 +11,7 @@ import {
   repositoryQuestion,
   resolveRepository,
   type ChannelRepositories,
+  type RepositoryResolution,
 } from '@learnn/collaboration'
 import type {
   AppConfig,
@@ -90,6 +91,16 @@ function namingText({ text, addressed }: ChannelMessage): string {
   return command.kind === 'run' ? command.input : ''
 }
 
+/** An unclear name is not asked about again once the thread's repository was confirmed. */
+function settled(
+  found: RepositoryResolution,
+  { repositoryConfirmed }: ChannelMessage,
+  repo: string | undefined,
+): RepositoryResolution {
+  if (!repositoryConfirmed || found.kind !== 'unsure' || found.repo !== repo) return found
+  return { kind: 'use', repo, source: 'thread' }
+}
+
 /**
  * Sets the repository a message names on its thread. A refusal says how to fix it and sets nothing;
  * `selected` is the repository named, `changed` whether the thread was not on it already;
@@ -100,7 +111,8 @@ export async function selectRepository(
   event: ChannelMessage & { threadTs: string },
   access: (repo: string) => Promise<string | undefined>,
 ): Promise<Selection> {
-  const { allowed, saved, found } = await resolveThread(deps, event, namingText(event))
+  const { allowed, saved, found: named } = await resolveThread(deps, event, namingText(event))
+  const found = settled(named, event, saved.repo)
   switch (found.kind) {
     case 'none':
       return {}
@@ -134,12 +146,12 @@ async function select(
 /** Refused when nobody can be asked. */
 function askUnsure(
   { repositories }: Deps,
-  { teamId, channelId, threadTs, userId }: ChannelMessage & { threadTs: string },
+  { teamId, channelId, threadTs, userId, ts }: ChannelMessage & { threadTs: string },
   { name, repo }: { name: string; repo: string },
   allowed: readonly string[],
 ): Selection {
   if (!repositories || !userId) return { refusal: presentRepositoryNotAllowed(name, allowed) }
-  return { question: repositoryQuestion({ teamId, channelId, threadTs, userId }, repo, name) }
+  return { question: repositoryQuestion({ teamId, channelId, threadTs, userId, ts }, repo, name) }
 }
 
 /** A refusal when the sandbox was created meanwhile. */

@@ -179,7 +179,12 @@ describe('nothing named and no default (AC3)', () => {
     const run = await setup({ suggests: 'org/api' })
     await run.say('fix the login')
     expect(run.asked).toMatchObject([
-      { ...thread, action: REPOSITORY_ACTION, jobId: 'org/api', requesterId: 'U_HUMAN' },
+      {
+        ...thread,
+        action: `${REPOSITORY_ACTION}:9.000001`,
+        jobId: 'org/api',
+        requesterId: 'U_HUMAN',
+      },
     ])
     expect(run.started).toEqual([])
     expect(await run.saved()).toEqual({})
@@ -244,7 +249,7 @@ describe('an unknown `x/y` that may be a repository', () => {
     expect(run.asked).toMatchObject([
       {
         ...thread,
-        action: REPOSITORY_ACTION,
+        action: `${REPOSITORY_ACTION}:9.000001`,
         jobId: 'org/web',
         requesterId: 'U_HUMAN',
         prompt: expect.stringContaining('`feature/login`'),
@@ -256,6 +261,22 @@ describe('an unknown `x/y` that may be a repository', () => {
     await run.say(`${text} in org/web`)
     expect(run.asked).toHaveLength(1)
     expect(run.started).toEqual(['org/web'])
+  })
+
+  it('confirmed: starts without asking again', async () => {
+    const run = await setup({ saved: { repo: 'org/web' } })
+    await run.say(text, { repositoryConfirmed: true })
+    expect(run.asked).toEqual([])
+    expect(run.started).toEqual(['org/web'])
+  })
+
+  it('confirmed, then edited: another repository is still refused, a new choice still asked', async () => {
+    const run = await setup({ saved: { repo: 'org/web' } })
+    await run.say('fix the login in org/secret', { repositoryConfirmed: true })
+    expect(run.texts()).toEqual([expect.stringMatching(/`org\/secret` is not an allowed/)])
+    await run.say('work on feature/login of the api', { repositoryConfirmed: true })
+    expect(run.asked).toMatchObject([{ jobId: 'org/api' }])
+    expect(run.started).toEqual([])
   })
 
   it('nobody to ask: refused', async () => {
