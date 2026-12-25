@@ -201,10 +201,36 @@ describe('a channel whose repositories come from the console', () => {
       expect(run.start).not.toHaveBeenCalled()
       expect(run.questions.posts).toHaveLength(1)
       await run.click('Use it', channelId)
-      expect(await run.saved(channelId)).toEqual({ repo: 'org/api' })
-      expect(run.texts().at(-1)).toContain('`org/api`')
+      await vi.waitFor(() =>
+        expect(run.start).toHaveBeenCalledWith(expect.objectContaining({ repo: 'org/api' })),
+      )
+      expect(await run.saved(channelId)).toMatchObject({ repo: 'org/api' })
+      expect(run.texts()[0]).toBe('This thread uses `org/api`.')
+      expect(run.questions.posts).toHaveLength(1)
     },
   )
+
+  it.each([
+    ['the default', {}],
+    ['a proposal', { suggests: 'org/web' }],
+  ] as [string, Options][])('an unclear name, %s: the held request starts on **Use it**, once', async (_, options) => {
+    const run = await wire(options)
+    if (!options.suggests) await run.allow(['org/web', 'org/api'], 'org/web')
+    await run.say('fix the bug in components/Button')
+    expect(run.start).not.toHaveBeenCalled()
+    await run.click('Use it')
+    await vi.waitFor(() => expect(run.start).toHaveBeenCalledTimes(1))
+    expect(run.start).toHaveBeenCalledWith(expect.objectContaining({ repo: 'org/web' }))
+    expect(run.questions.posts).toHaveLength(1)
+  })
+
+  it('declined: the held request does not start', async () => {
+    const run = await wire({ suggests: 'org/api' })
+    await run.say('fix the login')
+    await run.click('No')
+    expect(run.texts()).toEqual([expect.stringContaining('Nothing was set')])
+    expect(run.start).not.toHaveBeenCalled()
+  })
 
   it('runs the skills of the thread repository only', async () => {
     const run = await wire()
