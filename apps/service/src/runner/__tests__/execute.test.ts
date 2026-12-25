@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { SandboxSnapshot } from '@learnn/execution'
 import { FakeConversationPublisher } from '@learnn/shared/test-utils'
 import { jobKey, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
@@ -23,7 +24,7 @@ const target = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
 function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']) {
   const publisher = new FakeConversationPublisher()
   const stop = vi.fn(async () => {})
-  const { config, session } = openSqliteStorage().ports
+  const { config, session, collaboration } = openSqliteStorage().ports
   const jobs = { get: (key: string) => (key === jobKey(target) ? { jobId: 'job-1' } : null) }
   const deps = {
     runtimeFor: publishSkill ?? (() => ({ skills: { runnable: [], errors: [] }, executor })),
@@ -32,9 +33,10 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
     publisher,
     botName: 'bot',
     runs: session,
+    threads: collaboration.threadSettings,
     repositories: repositoriesReader({ channels: [{ channelId: 'C1', repo: 'o/r' }] }, config),
   } as unknown as ExecuteDeps
-  return { config, deps, publisher, stop, session }
+  return { config, deps, publisher, stop, session, threads: collaboration.threadSettings }
 }
 
 describe('executeRequest', () => {
@@ -155,5 +157,45 @@ describe('executeRequest', () => {
       value: [{ ...target, id: 'r1', state: 'running', at: expect.any(String) }],
     })
     expect(await session.threadRuns()).toEqual({ available: true, value: [] })
+  })
+})
+
+describe('sandbox lock at dequeue', () => {
+  const snapshot: SandboxSnapshot = {
+    environmentId: 'e1',
+    agent: 'pi',
+    provider: 'openai',
+    model: 'gpt-x',
+    setupScript: '',
+    variables: {},
+  }
+  const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
+  const queued = { id: 'r2', teamId: 'T1', threadTs: '1.1', conversation }
+
+  it.each<RunRequest>([
+    { ...queued, snapshot },
+    { ...request, snapshot },
+    queued,
+    { ...queued, snapshot: { ...snapshot, environmentId: 'e2' } },
+  ])('refuses queued $id when it conflicts with the thread lock', async work => {
+    const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+    const converse = vi.fn(async () => {})
+    const { deps, publisher, threads } = setup({ run })
+    const agent = work.snapshot?.environmentId === 'e2' ? 'managed-agents' : 'pi'
+    await threads.lockSandbox(target, { agent, environmentId: 'e2', model: 'claude-x' })
+
+    await executeRequest({ ...deps, converse }, work)
+
+    expect(run).not.toHaveBeenCalled()
+    expect(converse).not.toHaveBeenCalled()
+    expect(publisher.replies[0]?.text).toContain('already has a sandbox')
+  })
+
+  it('accepts model and effort changes for the locked pi environment', async () => {
+    const { deps, threads } = setup({ run: vi.fn() })
+    const converse = vi.fn(async () => {})
+    await threads.lockSandbox(target, { ...snapshot, model: 'gpt-y', effort: 'low' })
+    await executeRequest({ ...deps, converse }, { ...queued, snapshot })
+    expect(converse).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ snapshot }))
   })
 })
