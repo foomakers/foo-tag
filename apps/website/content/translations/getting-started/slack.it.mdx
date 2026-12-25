@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 62d430f2c67e
+sourceRevision: a7ce99de17e6
 ---
 
 ## Menzione, poi thread
@@ -35,6 +35,7 @@ Un canale può [ammettere più repository](/docs/operations/onboarding#scegli-i-
 
 - **Nominalo** in un messaggio al bot, come `owner/name`, o con il nome breve se nessun altro repository ammesso lo ha. Il bot conferma. Vale l’ultimo nominato prima che parta la sandbox.
 - **Non nominarne nessuno** e il thread usa il default del canale. Il bot lo dice quando inizia il lavoro sul codice.
+- **Nome dubbio**: un altro `x/y` dopo “use”, “on”, “su” o “in”, come `auth/login`, può essere un branch o un repository non ammesso. Finché la sandbox non esiste il bot non avvia nulla e chiede se usare quello ammesso. Rimanda la richiesta con quel `owner/name` nel testo.
 - **Senza default**: se la conversazione indica un repository ammesso il bot lo propone e aspetta. Chi ha fatto la richiesta o un admin del canale preme **Use it**. Altrimenti chiede quale usare, con l’elenco di quelli ammessi.
 
 ```text

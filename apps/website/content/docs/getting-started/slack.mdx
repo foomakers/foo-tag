@@ -34,6 +34,7 @@ A channel can [allow several repositories](/docs/operations/onboarding#choose-th
 
 - **Name it** in a message to the bot, as `owner/name`, or by its short name when no other allowed repository has it. The bot confirms. The last one named before the sandbox starts wins.
 - **Name none** and the thread uses the channel's default. The bot says so when code work starts.
+- **Unclear name**: another `x/y` after “use”, “on” or “in”, such as `auth/login`, may be a branch or a repository that is not allowed. Before the sandbox exists the bot starts nothing and asks whether to use the allowed one. Send the request again with that `owner/name` in it.
 - **No default**: if the conversation points to an allowed repository the bot proposes it and waits. The requester or a channel admin presses **Use it**. Otherwise it asks which one, with the allowed list.
 
 ```text

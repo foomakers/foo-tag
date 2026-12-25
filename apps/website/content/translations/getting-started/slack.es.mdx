@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 62d430f2c67e
+sourceRevision: a7ce99de17e6
 ---
 
 ## Mención y después hilo
@@ -35,6 +35,7 @@ Un canal puede [permitir varios repositorios](/docs/operations/onboarding#elige-
 
 - **Nómbralo** en un mensaje al bot, como `owner/name`, o por su nombre corto si ningún otro repositorio permitido lo tiene. El bot lo confirma. Vale el último nombrado antes de que arranque el sandbox.
 - **No nombres ninguno** y el hilo usa el predeterminado del canal. El bot lo dice cuando empieza el trabajo de código.
+- **Nombre dudoso**: otro `x/y` después de “use”, “on” o “in”, como `auth/login`, puede ser una rama o un repositorio no permitido. Mientras no exista el sandbox, el bot no inicia nada y pregunta si usar el permitido. Envía de nuevo la petición con ese `owner/name` en el texto.
 - **Sin predeterminado**: si la conversación apunta a un repositorio permitido, el bot lo propone y espera. Quien hizo la petición o un administrador del canal pulsa **Use it**. Si no, pregunta cuál usar, con la lista de los permitidos.
 
 ```text
