@@ -138,17 +138,20 @@ const tuneView = {
     model: { value: 'claude-opus', level: 'thread' },
     effort: { value: 'medium', level: 'org' },
     connectors: { value: ['linear'], level: 'thread' },
+    environment: { level: 'thread', id: 'e-old', name: 'Old', valid: false },
   },
   defaults: {
     model: { value: 'claude-sonnet', level: 'org' },
     effort: { value: 'medium', level: 'org' },
     connectors: { value: ['linear', 'posthog'], level: 'channel' },
+    environment: { level: 'org', id: 'e-1', name: 'Web', valid: true },
   },
   allowed: {
     models: ['claude-sonnet', 'claude-opus'],
     efforts: ['low', 'medium', 'high'],
     connectors: ['linear', 'posthog'],
     withoutEffort: [],
+    environments: [{ id: 'e-1', name: 'Web' }],
   },
 }
 const narrowed = { ...tuneView.allowed, models: ['claude-sonnet'] }
@@ -205,7 +208,13 @@ const channel = {
   channelId: 'C1',
   platform: 'Slack',
   defaults: { model: 'gone', connectors: ['crm'] },
-  allowed: { models: ['claude-a'], efforts: ['low', 'high'], connectors: ['linear', 'crm'] },
+  allowed: {
+    models: ['claude-a'],
+    efforts: ['low', 'high'],
+    connectors: ['linear', 'crm'],
+    environments: [{ id: 'e-1', name: 'Web' }],
+  },
+  environment: { level: 'channel', id: 'e-old', name: 'Old', valid: false },
   editable: true,
   staleModel: true,
 }
