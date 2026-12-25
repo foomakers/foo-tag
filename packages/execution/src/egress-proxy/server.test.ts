@@ -170,7 +170,11 @@ describe('lifetime', () => {
       const client = connect(path)
       client.on('error', () => {}).resume()
       client.write(`${line} HTTP/1.1\r\nHost: example.com\r\n\r\n`)
-      await Promise.race([once(client, 'close'), new Promise(done => setTimeout(done, 50))])
+      // Not `once(events)`: a refused or dropped client is fine here.
+      await new Promise<void>(done => {
+        client.once('close', () => done())
+        setTimeout(done, 50)
+      })
       client.destroy()
     }
     for (let wave = 0; wave < 3; wave++) await Promise.all(Array.from({ length: 100 }, leave))

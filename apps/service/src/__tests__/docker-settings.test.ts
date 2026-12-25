@@ -97,24 +97,25 @@ it('r2-7 requires no Docker settings for a managed channel', async () => {
   await expect(start()).resolves.toBe(true)
 })
 
-it('builds a Docker spec with one leased credential and one leased model socket', async () => {
+it('builds a Docker spec with the leased credential, model and egress sockets of a job', async () => {
   dockerDeps.length = 0
   proxyProviders.length = 0
   await expect(start()).resolves.toBe(true)
   expect(proxyProviders).toEqual(['anthropic'])
   const deps = dockerDeps.at(-1)!
   const [connectors, model] = [await deps.connectorProxy.open(), await deps.modelProxy.open()]
+  const egress = await deps.egressProxy.open({ level: 'none' })
   try {
     // Same composition as DockerPiSandboxProvider.startJob.
     const spec = {
       image: deps.image,
       workspaceDir: dir,
-      sockets: [connectors.socket, model.socket],
+      sockets: [connectors.socket, model.socket, egress.socket],
       command: ['pi'],
     }
     expect(() => buildCreateArgs(spec)).not.toThrow()
   } finally {
-    await Promise.all([connectors.close(), model.close()])
+    await Promise.all([connectors.close(), model.close(), egress.close()])
   }
 })
 

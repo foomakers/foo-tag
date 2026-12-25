@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
+import { destination } from '../egress-proxy/__tests__/client.js'
+import { createEgressProxy } from '../egress-proxy/socket.js'
 import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { NodeDockerRuntime } from './node-docker-runtime.js'
@@ -37,10 +39,20 @@ it.skipIf(!enabled)(
     }))
     const servers = sockets.map(() => createServer())
     const runtime = new IsolationRuntime(undefined, database)
+    const denials: object[] = []
+    const { dial, dialled } = await destination()
+    const egressProxy = createEgressProxy({
+      socketRoot: root,
+      denials: { append: async ({ run, host, port }) => void denials.push({ run, host, port }) },
+      logger: { warn: () => {}, error: () => {} },
+      resolve: async () => ['140.82.121.4'],
+      dial,
+    })
     const provider = new DockerPiSandboxProvider({
       lifecycle: new DockerLifecycle(runtime),
       image,
       ...fakeProviderProxies(sockets),
+      egressProxy,
       resolveMount: async () => ({ commit: 'fixture', skills: [] }),
       prepareWorkspace: async () => workspace,
       stopTimeoutMs: 1,
@@ -65,7 +77,14 @@ it.skipIf(!enabled)(
         })
       }
       const start = performance.now()
-      const job = await provider.startJob({ channelId: 'C', repo: 'test/repo', prompt: 'hold' })
+      const job = await provider.startJob({
+        ...{ channelId: 'C', repo: 'test/repo', prompt: 'hold' },
+        snapshot: {
+          ...{ environmentId: 'e1', agent: 'pi', setupScript: '', variables: [] },
+          ...{ provider: 'anthropic', model: 'claude-x' },
+          network: { level: 'allowlist', domains: ['github.com'] },
+        },
+      })
       jobId = job.jobId
       console.info(`Gate B job start: ${Math.round(performance.now() - start)} ms`)
       const probe = async (script: string, ...args: string[]) =>
@@ -87,6 +106,18 @@ it.skipIf(!enabled)(
       s.on('error', e => console.log(e.code))
     `),
       ).toMatch(/^(ENETUNREACH|EHOSTUNREACH)$/)
+      const connectTo = `
+      const req = require('node:http').request({
+        socketPath: '/run/egress-proxy.sock', method: 'CONNECT', path: process.argv[1],
+      })
+      req.on('connect', (res, s) => { console.log(res.statusCode); s.destroy() })
+      req.on('error', e => console.log(e.code))
+      req.end()
+    `
+      expect(await probe(connectTo, 'github.com:443')).toBe('200')
+      expect(dialled).toEqual([['140.82.121.4', 443]])
+      expect(await probe(connectTo, 'evil.com:443')).toBe('403')
+      expect(denials).toEqual([{ run: `run-${jobId}`, host: 'evil.com', port: 443 }])
     } finally {
       try {
         if (jobId) await provider.stop(jobId)

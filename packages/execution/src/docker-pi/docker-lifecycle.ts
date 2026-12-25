@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import { egressSocketPath } from '../egress-proxy/socket.js'
 
 /** Line-oriented stdio of the process inside a container (pi `--mode rpc`). */
 export interface RpcStdio {
@@ -63,7 +64,7 @@ export interface ContainerSpec {
   readonly image: string
   /** Host dir with the repository clone; the ONLY writable path. */
   readonly workspaceDir: string
-  /** Proxy Unix sockets (credential/model proxy) — the only other mounts. */
+  /** Proxy Unix sockets (credential/model, egress under network rules) — the only other mounts. */
   readonly sockets: readonly SocketMount[]
   /** Command run in the container (e.g. `pi --mode rpc …`). */
   readonly command: readonly string[]
@@ -74,6 +75,7 @@ export class FailClosedError extends Error {
   constructor(
     readonly reason:
       | 'docker-unavailable'
+      | 'egress-unavailable'
       | 'create-failed'
       | 'self-test-failed'
       | 'attach-failed'
@@ -113,10 +115,12 @@ function validateSpec(spec: ContainerSpec): void {
     ['/run/cred.sock', '/run/credential-proxy.sock'].includes(path),
   )
   const model = roles.filter(path => ['/run/model.sock', '/run/model-proxy.sock'].includes(path))
+  const egress = roles.filter(path => path === egressSocketPath)
   if (
     invalidPath ||
     new Set(sources).size !== sources.length ||
-    roles.length !== 2 ||
+    egress.length > 1 ||
+    roles.length !== 2 + egress.length ||
     credential.length !== 1 ||
     model.length !== 1 ||
     !spec.image ||
@@ -124,7 +128,7 @@ function validateSpec(spec: ContainerSpec): void {
   ) {
     throw new FailClosedError(
       'unsafe-spec',
-      'expected a job directory, image and distinct credential/model proxy sockets',
+      'expected a job directory, image and distinct credential/model/egress proxy sockets',
     )
   }
 }

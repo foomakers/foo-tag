@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { mkdtemp, realpath, rmdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { runIsolationSelfTest } from './isolation-self-test.js'
+import { egressSocketPath } from '../egress-proxy/socket.js'
+import { runIsolationSelfTest, type ProbeTargets } from './isolation-self-test.js'
 import { ISOLATION_PROFILE } from './docker-lifecycle.js'
 import type {
   ContainerInspect,
@@ -151,8 +152,12 @@ async function hostCheck<T>(name: string, operation: Promise<T>): Promise<T> {
 }
 
 function socketRole(containerPath: string): string {
+  if (containerPath === egressSocketPath) return 'egress socket'
   return containerPath.startsWith('/run/model') ? 'model socket' : 'credential socket'
 }
+
+const egressPath = ({ sockets }: ContainerSpec) =>
+  sockets.find(s => s.containerPath === egressSocketPath)?.containerPath
 
 /** Default `DockerRuntime` over the host `docker` CLI. */
 export class NodeDockerRuntime implements DockerRuntime {
@@ -200,21 +205,21 @@ export class NodeDockerRuntime implements DockerRuntime {
       identities.add(`${socket.dev}:${socket.ino}`)
     }
     if (identities.size !== spec.sockets.length) {
-      throw new Error('credential and model proxies must use distinct sockets')
+      throw new Error('proxies must use distinct sockets')
     }
     const sibling = await hostCheck('workspace', mkdtemp(join(dirname(workspace), '.isolation-')))
-    await this.probeAndCleanUp(id, database, sibling)
+    await this.probeAndCleanUp(id, { database, workspace: sibling, egress: egressPath(spec) })
   }
 
-  private async probeAndCleanUp(id: string, database: string, sibling: string): Promise<void> {
+  private async probeAndCleanUp(id: string, targets: ProbeTargets): Promise<void> {
     let probeError: Error | undefined
     try {
-      await runIsolationSelfTest(this.exec, id, { database, workspace: sibling })
+      await runIsolationSelfTest(this.exec, id, targets)
     } catch (cause) {
       probeError = cause instanceof Error ? cause : new Error(String(cause))
     }
     try {
-      await hostCheck('workspace', rmdir(sibling))
+      await hostCheck('workspace', rmdir(targets.workspace))
     } catch (cleanup) {
       if (!probeError) throw cleanup
       const detail = cleanup instanceof Error ? cleanup.message : String(cleanup)

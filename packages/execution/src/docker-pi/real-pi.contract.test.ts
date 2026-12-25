@@ -10,6 +10,7 @@ import { ProxyAuditStore } from '@learnn/storage-sqlite'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { createModelProxy } from '../model-proxy/run.js'
 import { anthropicTurn, responsesTurn } from '../test-utils/index.js'
+import { createEgressProxy } from '../egress-proxy/socket.js'
 import { modelCommand } from '../model-proxy/command.js'
 import { requester, setup } from '../sandbox-connectors/__tests__/harness.js'
 import { createConnectorProxy } from '../sandbox-connectors/socket.js'
@@ -61,12 +62,31 @@ const routes: [string, SandboxSnapshot | undefined, string, typeof responsesTurn
     responsesTurn,
   ],
   [
+    'Anthropic, behind the egress proxy',
+    { ...base, provider: 'anthropic', model, network: { level: 'none' } },
+    'https://api.anthropic.com/v1/messages?beta=true',
+    anthropicTurn,
+  ],
+  [
     'OpenRouter',
     { ...base, provider: 'openrouter', model: 'acme/router-x' },
     'https://openrouter.ai/api/v1/responses',
     responsesTurn,
   ],
 ]
+
+/** The third socket of a job with network rules, and what it refused. */
+async function openEgress(root: string, network: SandboxSnapshot['network']) {
+  const denials: unknown[] = []
+  if (!network) return { denials, mounts: [], lease: {} }
+  const egress = await createEgressProxy({
+    socketRoot: root,
+    denials: { append: async row => void denials.push(row) },
+    logger: { warn: () => {}, error: () => {} },
+  }).open(network)
+  onTestFinished(() => egress.close())
+  return { denials, mounts: [egress.socket], lease: { egress } }
+}
 
 describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
   it.each(routes)(
@@ -116,6 +136,7 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
         },
       })
       const lease = await proxy.open(snapshot)
+      const egress = await openEgress(root, snapshot?.network)
       let id: string | undefined
       try {
         const started = await lifecycle.start(
@@ -128,12 +149,17 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
                 containerPath: '/run/credential-proxy.sock',
               },
               lease.socket,
+              ...egress.mounts,
             ],
-            command: modelCommand(lease, [], snapshot, connectorLease),
+            command: modelCommand(lease, [], snapshot, {
+              connectors: connectorLease,
+              ...egress.lease,
+            }),
           },
           container => {
             lease.activate(container)
             connectorLease.activate(container)
+            egress.lease.egress?.activate(container)
           },
         )
         id = started.id
@@ -160,9 +186,15 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
         expect(inspectSandbox(id)).toEqual({
           pi: true,
           leaks: [],
-          sockets: ['/run/credential-proxy.sock', lease.socket.containerPath],
+          sockets: [
+            '/run/credential-proxy.sock',
+            ...egress.mounts.map(s => s.containerPath),
+            lease.socket.containerPath,
+          ],
           interfaces: ['lo'],
         })
+        // pi itself asks nothing of the outside.
+        expect(egress.denials).toEqual([])
         expect(inspectSandbox(id, true).leaks).toEqual(['argv', 'env', 'file'])
       } finally {
         if (id) await lifecycle.stop(id)

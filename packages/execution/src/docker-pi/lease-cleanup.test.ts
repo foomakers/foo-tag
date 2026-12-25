@@ -46,7 +46,7 @@ function setup(clean = false) {
   // Stop and reap share the real lease's memoized close outcome.
   let closing: Promise<void> | undefined
   const close = vi.fn(() => (closing ??= clean ? Promise.resolve() : Promise.reject(closeError)))
-  const { modelProxy, connectorProxy } = fakeProviderProxies()
+  const { modelProxy, connectorProxy, egressProxy } = fakeProviderProxies()
   const open = vi.fn(async () => ({
     ...(await modelProxy.open()),
     close,
@@ -66,6 +66,7 @@ function setup(clean = false) {
     prepareWorkspace: async () => workspace,
     image: 'fixture',
     connectorProxy,
+    egressProxy,
     stopTimeoutMs: deadline,
   })
   async function checkDisposal() {

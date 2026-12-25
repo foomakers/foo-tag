@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import {
   createConnectorProxy,
   createDockerPiFactory,
+  createEgressProxy,
   createModelProxy,
   type ConnectorsFor,
   createProviderResolver,
@@ -55,6 +56,9 @@ const connectorProxy = (connectors: ConnectorsFor | undefined) =>
     ...(connectors && { connectors }),
   })
 
+const egressProxy = ({ execution }: StoragePorts, logger: Logger) =>
+  createEgressProxy({ socketRoot: tmpdir(), denials: execution.egressDenials, logger })
+
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
@@ -102,6 +106,7 @@ export function dockerFactory(
       }),
     // The model socket is the per-job lease above; this fills the credential role.
     connectorProxy: connectorProxy(connectors),
+    egressProxy: egressProxy(ports, logger),
     settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
   })
 }

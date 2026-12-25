@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import type { EgressLease } from '../egress-proxy/socket.js'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import type { ConnectorLease } from '../sandbox-connectors/socket.js'
 import { piModel } from './pi-model.js'
@@ -11,7 +12,13 @@ export function modelCommand(
   lease: Pick<ModelLease, 'model' | 'token' | 'socket'> & Partial<Pick<ModelLease, 'pi'>>,
   skills: readonly string[],
   { setupScript, variables }: Partial<Pick<SandboxSnapshot, 'setupScript' | 'variables'>> = {},
-  connectors?: Pick<ConnectorLease, 'token' | 'socket'>,
+  {
+    connectors,
+    egress,
+  }: {
+    connectors?: Pick<ConnectorLease, 'token' | 'socket'>
+    egress?: Pick<EgressLease, 'socket'> | undefined
+  } = {},
 ): string[] {
   const { effort, ...pi } = lease.pi ?? piModel()
   const launcher = script('./pi-launcher.mjs')
@@ -29,7 +36,10 @@ export function modelCommand(
     lease.socket.containerPath,
     lease.token,
     lease.model,
-    JSON.stringify({ ...pi, setupScript, variables, connectors: tools }),
+    JSON.stringify({
+      ...{ ...pi, setupScript, variables, connectors: tools },
+      egress: egress?.socket.containerPath,
+    }),
     '--mode',
     'rpc',
     '--no-session',

@@ -4,6 +4,7 @@ import { constants } from 'node:os'
 import { join } from 'node:path'
 import { createLogger, type Logger } from '@learnn/shared'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
+import type { EgressLease, RunEgressProxy } from '../egress-proxy/socket.js'
 import type { MountResolver } from '../managed-agents/provider.js'
 import { modelCommand } from '../model-proxy/command.js'
 import type { ModelLease, RunGeneration, RunModelProxy } from '../model-proxy/run.js'
@@ -17,7 +18,7 @@ import type {
 } from '../sandbox-provider.js'
 import type { ConnectorLease, RunConnectorProxy } from '../sandbox-connectors/socket.js'
 import { UnknownJobError } from '../sandbox-provider.js'
-import type { DockerLifecycle } from './docker-lifecycle.js'
+import { FailClosedError, type DockerLifecycle } from './docker-lifecycle.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
 
@@ -36,6 +37,8 @@ export interface DockerPiProviderDeps {
   readonly logger?: LeaseLogger
   /** Fills the credential role with the job's Connector socket. */
   readonly connectorProxy: RunConnectorProxy
+  /** The only way out of a job whose environment has network rules. */
+  readonly egressProxy: RunEgressProxy
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
   readonly stopTimeoutMs?: number
   /** Saves the job output; the workspace is removed only after a verified save (`settleWorkspace`). */
@@ -73,32 +76,27 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const mount = await this.deps.resolveMount(request.repo)
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
     const dispose = () => disposeWorkspace(workspaceDir)
-    let lease: ReturnType<typeof bindLease> | undefined
-    let uncertain: JobState['uncertain']
+    let leases: Awaited<ReturnType<typeof openLeases>> | undefined
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
-      const modelLease = await this.deps.modelProxy.open(request.snapshot)
-      lease = bindLease(modelLease, this.logger, request)
-      const connectorLease = await this.deps.connectorProxy.open(request.requester)
-      uncertain = connectorLease.uncertain
-      lease = withConnectors(lease, connectorLease, this.logger)
+      leases = await openLeases(this.deps, this.logger, request)
       container = await this.deps.lifecycle.start(
         {
           image: this.deps.image,
           workspaceDir,
-          sockets: [connectorLease.socket, modelLease.socket],
-          command: modelCommand(modelLease, mount.skills, request.snapshot, connectorLease),
+          sockets: leases.sockets,
+          command: modelCommand(leases.model, mount.skills, request.snapshot, leases),
         },
-        lease.activate,
+        leases.bound.activate,
       )
     } catch (e) {
-      await lease?.close()
+      await leases?.bound.close()
       await dispose()
       throw e
     }
     const jobId = container.id
     const state: JobState = {
-      ...{ uncertain, closeLease: lease.close },
+      ...{ uncertain: leases.connectors.uncertain, closeLease: leases.bound.close },
       containerId: container.id,
       dispose,
       adapter: new PiRpcAdapter(container.stdio),
@@ -267,26 +265,61 @@ function bindLease(
   }
 }
 
-/** Both leases of a job activate and close together. */
-function withConnectors(
-  model: ReturnType<typeof bindLease>,
-  lease: ConnectorLease,
+/** Network rules without their proxy start nothing (ADR-003). */
+async function openEgress(
+  proxy: RunEgressProxy,
+  network: Parameters<RunEgressProxy['open']>[0],
+): Promise<EgressLease> {
+  try {
+    return await proxy.open(network)
+  } catch (e) {
+    throw new FailClosedError('egress-unavailable', String(e))
+  }
+}
+
+/** The leases of a job activate and close together. */
+function withLease(
+  others: ReturnType<typeof bindLease>,
+  lease: Pick<EgressLease, 'activate' | 'close'>,
+  role: 'connector' | 'egress',
   logger: LeaseLogger,
 ): ReturnType<typeof bindLease> {
   let jobId: string | undefined
   const close = reportedClose(lease, errorCode =>
     logger.error(
-      { event: 'sandbox.connector_lease.close.failed', jobId, errorCode },
-      'connector lease cleanup failed',
+      { event: `sandbox.${role}_lease.close.failed`, jobId, errorCode },
+      `${role} lease cleanup failed`,
     ),
   )
   return {
     activate(id: string) {
       jobId = id
-      model.activate(id)
+      others.activate(id)
       lease.activate(id)
     },
-    close: async () => void (await Promise.all([model.close(), close()])),
+    close: async () => void (await Promise.all([others.close(), close()])),
+  }
+}
+
+/** The sockets of a job; a failure closes those already open. */
+async function openLeases(
+  { modelProxy, connectorProxy, egressProxy }: DockerPiProviderDeps,
+  logger: LeaseLogger,
+  request: StartJobRequest,
+) {
+  const network = request.snapshot?.network
+  const model = await modelProxy.open(request.snapshot)
+  let bound = bindLease(model, logger, request)
+  try {
+    const connectors = await connectorProxy.open(request.requester)
+    bound = withLease(bound, connectors, 'connector', logger)
+    const egress = network && (await openEgress(egressProxy, network))
+    if (egress) bound = withLease(bound, egress, 'egress', logger)
+    const sockets = [connectors.socket, model.socket, ...(egress ? [egress.socket] : [])]
+    return { model, connectors, egress, sockets, bound }
+  } catch (e) {
+    await bound.close()
+    throw e
   }
 }
 
