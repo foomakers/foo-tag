@@ -1,3 +1,4 @@
+import type { AgentId, SandboxSnapshot } from '../environment.js'
 import type { Readable } from '../read.js'
 
 export type ProxyAuditOutcome =
@@ -83,6 +84,27 @@ export interface RunCheckpointRepository {
   forConversation(conversation: string): Promise<RunCheckpoint[]>
   /** The runs of every conversation that are still checkpointed. */
   active(): Promise<Readable<ActiveRun[]>>
+}
+
+/** The sandbox a thread's code requests run in, kept between its runs (ADR-022). */
+export interface ThreadSandbox {
+  /** The thread's job key. */
+  readonly conversation: string
+  readonly agent: AgentId
+  /** pi: the container; Managed Agents: the session. */
+  readonly sandboxId: string
+  /** Managed Agents: the last history event its runs consumed. */
+  readonly cursor?: string
+  readonly state: 'active' | 'idle' | 'stopped'
+  /** When the sandbox was created. */
+  readonly startedAt: number
+  readonly lastRunEndedAt?: number
+  /** The commit it started from. */
+  readonly commit?: string
+  /** What it started with; absent without an environment. */
+  readonly snapshot?: SandboxSnapshot
+  /** The thread's latest run results, oldest first: context for a new sandbox. */
+  readonly results: readonly { readonly at: number; readonly text: string }[]
 }
 
 /** Execution ports: the proxies' audit logs and the run checkpoints. */

@@ -71,6 +71,8 @@ export {
 } from './provider-settings.js'
 export {
   agentIds,
+  autoStopMinutesOf,
+  DEFAULT_AUTO_STOP_MINUTES,
   environmentItemSchema,
   environmentNameKey,
   environmentSeed,
@@ -78,6 +80,7 @@ export {
   sandboxProviderOf,
   sortEnvironments,
   type AgentId,
+  type SandboxSnapshot,
   type ConstraintRefusal,
   type EnvironmentItem,
   type EnvironmentSeed,
@@ -208,6 +211,7 @@ export {
   type ActiveRun,
   type RunCheckpoint,
   type RunCheckpointRepository,
+  type ThreadSandbox,
   type UnavailableReason,
   connectorCallRecordSchema,
   type ConnectorAuditLog,
