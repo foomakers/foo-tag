@@ -54,7 +54,11 @@ export function ProviderStep({ sending, save, page }: ProviderStepProps) {
   const { state } = useSettings<{ providers: Provider[] }>('/api/providers', page)
   if (state === 'loading') return null
   if (typeof state !== 'object') return <Alert>Provider non disponibili. Riprova tra poco.</Alert>
-  const choices = state.providers.filter(p => !p.key)
+  // Those with a key in the environment come first: only their models are missing.
+  const choices = [
+    ...state.providers.filter(p => p.key && !p.models.length),
+    ...state.providers.filter(p => !p.key),
+  ]
   if (choices.length) return <FirstProvider choices={choices} sending={sending} save={save} />
   return (
     <Panel>

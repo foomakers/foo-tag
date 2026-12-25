@@ -20,7 +20,7 @@ export interface SetupDeps {
 export interface SetupState {
   slack: { source: 'console' | 'environment'; botName: string } | null
   telegram: boolean
-  /** A provider that is on; null when none is. */
+  /** A provider that is on and has a model; null when none is. */
   provider: ProviderId | null
   /** The first incomplete step; null when setup is complete. */
   next: 'slack' | 'provider' | null
@@ -39,7 +39,9 @@ export async function readSetupState({ config, environment }: SetupDeps): Promis
       : null
   const { telegram, providers } = environment
   const settings = stored && savedInConsole(stored) ? stored : providers.settings
-  const provider = providerIds.find(id => providerIsOn(settings, id, providers.hasKey)) ?? null
+  const answers = (id: ProviderId) =>
+    providerIsOn(settings, id, providers.hasKey) && settings.models.some(m => m.provider === id)
+  const provider = providerIds.find(answers) ?? null
   const next = !slack && !telegram ? 'slack' : !provider ? 'provider' : null
   return { slack, telegram, provider, next }
 }

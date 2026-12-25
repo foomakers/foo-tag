@@ -2,7 +2,7 @@
 export interface SetupState {
   slack: { source: 'console' | 'environment'; botName: string } | null
   telegram: boolean
-  /** A provider that is on. */
+  /** A provider that is on and has a model. */
   provider: string | null
   /** The first incomplete step. */
   next: 'slack' | 'provider' | null

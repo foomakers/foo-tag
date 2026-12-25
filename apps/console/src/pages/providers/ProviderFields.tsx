@@ -107,7 +107,9 @@ export function useProviderDraft({ choices, save }: ProviderDraftProps) {
   const provider = choices.find(p => p.id === id) as Provider
   const [on, setOn] = useState(provider.on || !provider.key)
   const [key, setKey] = useState('')
-  const [models, setModels] = useState(provider.key ? provider.models.map(draftOf) : [EMPTY])
+  const [models, setModels] = useState(
+    provider.key && provider.models.length ? provider.models.map(draftOf) : [EMPTY],
+  )
   const [cap, setCap] = useState(provider.capUsd === null ? '' : String(provider.capUsd))
   const [refusal, setRefusal] = useState<Refusal>()
   const error = messages(refusal, provider)
@@ -134,7 +136,7 @@ export function ProviderFields({ draft, first = false }: ProviderFieldsProps) {
   const { choices, provider, values, error } = draft
   return (
     <>
-      {!provider.key && (
+      {(first || !provider.key) && (
         <Select
           label='Provider'
           options={choices.map(p => ({ value: p.id, label: providerName(p.id) }))}

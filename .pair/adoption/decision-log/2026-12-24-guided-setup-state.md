@@ -18,7 +18,7 @@ Convention Adoption
 
 ## Decision
 
-- **State is read, not saved.** The chat step is complete when Slack tokens exist, in the console or the environment, or Telegram is configured. The provider step is complete when one provider is on with a key. The first incomplete step is the one shown.
+- **State is read, not saved.** The chat step is complete when Slack tokens exist, in the console or the environment, or Telegram is configured. The provider step is complete when one provider is on with a key and at least one model: a key alone, as with only `OPENAI_API_KEY` in the environment, leaves it open, and the step asks for that provider's models. The first incomplete step is the one shown.
 - **Tokens as [ADR-018](../tech/adr/adr-018-console-managed-secrets.md) keys.** `slack/bot-token` and `slack/signing-secret` in the `SecretStore`. Their references and the bot identity are one write on the workspace item, so a failed save keeps the previous connection. The environment seed never overwrites it.
 - **Checked before stored.** Bot token with `auth.test`, scopes against the manifest, signing secret by format. If Slack does not list the scopes, the token is accepted and reported as not verified.
 - **Console over environment.** A saved connection wins. If its secret cannot be read there is no connection: never a silent return to the environment tokens. A process without `KEYS_PATH` keeps the environment ones.
