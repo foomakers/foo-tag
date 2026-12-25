@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: a7ce99de17e6
+sourceRevision: 89e97d70864e
 ---
 
 ## Mención y después hilo
@@ -35,14 +35,16 @@ Un canal puede [permitir varios repositorios](/docs/operations/onboarding#elige-
 
 - **Nómbralo** en un mensaje al bot, como `owner/name`, o por su nombre corto si ningún otro repositorio permitido lo tiene. El bot lo confirma. Vale el último nombrado antes de que arranque el sandbox.
 - **No nombres ninguno** y el hilo usa el predeterminado del canal. El bot lo dice cuando empieza el trabajo de código.
-- **Nombre dudoso**: otro `x/y` después de “use”, “on” o “in”, como `auth/login`, puede ser una rama o un repositorio no permitido. Mientras no exista el sandbox, el bot no inicia nada y pregunta si usar el permitido. Envía de nuevo la petición con ese `owner/name` en el texto.
+- **Nombre dudoso**: cualquier otro `x/y`, como `auth/login`, puede ser una rama o un repositorio no permitido. Mientras no exista el sandbox, el bot no inicia nada y pregunta si usar el permitido. Las rutas de código como `src/index.ts` no son nombres.
 - **Sin predeterminado**: si la conversación apunta a un repositorio permitido, el bot lo propone y espera. Quien hizo la petición o un administrador del canal pulsa **Use it**. Si no, pregunta cuál usar, con la lista de los permitidos.
+
+**Use it** también inicia la petición en espera: no hace falta enviarla de nuevo.
 
 ```text
 Ada     fix the login redirect
 FooTag  Use `example-org/web` for this thread?
         [Use it] [No]               Ada: Use it
-FooTag  This thread uses `example-org/web`. Send your request again to start.
+FooTag  This thread uses `example-org/web`.
 
 Ada     use example-org/secret
 FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.

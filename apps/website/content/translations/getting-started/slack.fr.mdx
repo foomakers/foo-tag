@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: a7ce99de17e6
+sourceRevision: 89e97d70864e
 ---
 
 ## D’abord la mention, puis le fil
@@ -35,14 +35,16 @@ Un canal peut [autoriser plusieurs dépôts](/docs/operations/onboarding#choisir
 
 - **Nommez-le** dans un message au bot, sous la forme `owner/name`, ou par son nom court si aucun autre dépôt autorisé ne le porte. Le bot confirme. Le dernier nommé avant le démarrage du sandbox l’emporte.
 - **N’en nommez aucun** et le fil utilise le dépôt par défaut du canal. Le bot le dit quand le travail sur le code commence.
-- **Nom ambigu** : un autre `x/y` après « use », « on » ou « in », comme `auth/login`, peut être une branche ou un dépôt non autorisé. Tant que le sandbox n’existe pas, le bot ne démarre rien et demande s’il faut utiliser le dépôt autorisé. Renvoyez la demande avec ce `owner/name` dans le texte.
+- **Nom ambigu** : tout autre `x/y`, comme `auth/login`, peut être une branche ou un dépôt non autorisé. Tant que le sandbox n’existe pas, le bot ne démarre rien et demande s’il faut utiliser le dépôt autorisé. Les chemins de code comme `src/index.ts` ne sont pas des noms.
 - **Sans dépôt par défaut** : si la conversation désigne un dépôt autorisé, le bot le propose et attend. La personne qui a fait la demande ou un admin du canal appuie sur **Use it**. Sinon, il demande lequel utiliser, avec la liste des dépôts autorisés.
+
+**Use it** lance aussi la demande en attente : inutile de la renvoyer.
 
 ```text
 Ada     fix the login redirect
 FooTag  Use `example-org/web` for this thread?
         [Use it] [No]               Ada: Use it
-FooTag  This thread uses `example-org/web`. Send your request again to start.
+FooTag  This thread uses `example-org/web`.
 
 Ada     use example-org/secret
 FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.

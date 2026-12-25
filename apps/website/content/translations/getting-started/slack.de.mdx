@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: a7ce99de17e6
+sourceRevision: 89e97d70864e
 ---
 
 ## Erst erwähnen, dann Thread
@@ -35,14 +35,16 @@ Ein Kanal kann [mehrere Repositorys erlauben](/docs/operations/onboarding#die-re
 
 - **Nenne es** in einer Nachricht an den Bot, als `owner/name` oder mit dem Kurznamen, wenn kein anderes erlaubtes Repository so heißt. Der Bot bestätigt es. Es gilt das zuletzt genannte, bevor die Sandbox startet.
 - **Nenne keines**, und der Thread nutzt den Standard des Kanals. Der Bot sagt das, wenn die Arbeit am Code beginnt.
-- **Unklarer Name**: Ein anderes `x/y` nach „use“, „on“ oder „in“, etwa `auth/login`, kann ein Branch oder ein nicht erlaubtes Repository sein. Solange es keine Sandbox gibt, startet der Bot nichts und fragt, ob er das erlaubte nutzen soll. Sende die Anfrage erneut, mit diesem `owner/name` im Text.
+- **Unklarer Name**: Jedes andere `x/y`, etwa `auth/login`, kann ein Branch oder ein nicht erlaubtes Repository sein. Solange es keine Sandbox gibt, startet der Bot nichts und fragt, ob er das erlaubte nutzen soll. Codepfade wie `src/index.ts` sind keine Namen.
 - **Ohne Standard**: Deutet das Gespräch auf ein erlaubtes Repository hin, schlägt der Bot es vor und wartet. Die anfragende Person oder ein Kanal-Admin drückt **Use it**. Sonst fragt er, welches es sein soll, mit der Liste der erlaubten.
+
+**Use it** startet auch die wartende Anfrage: Du musst sie nicht erneut senden.
 
 ```text
 Ada     fix the login redirect
 FooTag  Use `example-org/web` for this thread?
         [Use it] [No]               Ada: Use it
-FooTag  This thread uses `example-org/web`. Send your request again to start.
+FooTag  This thread uses `example-org/web`.
 
 Ada     use example-org/secret
 FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
