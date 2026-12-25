@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: d5ca4a86c80c
+sourceRevision: 0080db446e8d
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -94,6 +94,18 @@ Slack es un adaptador de canal y arranca cuando sus claves están definidas. `SL
 | `GITHUB_CREATOR_LOGIN` | no | Autor preferido al reconciliar incidencias. Si no se encuentra el marcador, se comprueban todos los autores, incluso después de migrar a la App o revertir la migración. |
 
 Configura las dos variables de la App juntas. En el modo App, el servicio ignora los tres tokens anteriores de GitHub y renueva cada permiso al usarlo cuando le quedan cinco minutos o menos. Para revertir, elimina ambas variables de la App, restaura los tokens anteriores y reinicia.
+
+### GitHub App en la consola
+
+En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#organization-administrators) configura, rota y elimina la App en la página **Connectors → GitHub App** de la consola, sin despliegue ni reinicio.
+
+![Página GitHub App de la consola con datos ficticios: un repositorio verificado, uno bloqueado y uno desconocido, junto a la guía de instalación](/images/console/github-app.png)
+
+- GitHub confirma el App ID y la clave privada antes de guardarlos. Si los rechaza o no responde, siguen en uso las credenciales anteriores.
+- La App de la consola prevalece sobre las dos variables anteriores. Al eliminarla vuelve la App del entorno o, si no hay, el modo anterior sin App.
+- Los trabajos nuevos usan el cambio en 60 segundos. Si la clave guardada no se puede leer, el trabajo con repositorios se rechaza, sin alternativa.
+- Cada repositorio vinculado está **Verificato** (verificado), **Bloccato** (bloqueado, con la causa y el enlace de instalación) o **Sconosciuto** (GitHub no respondió). **Riprova** repite la comprobación.
+- `agent doctor` y un host del servicio fuera del stack siguen leyendo el entorno.
 
 ## Linear y gestor de incidencias
 

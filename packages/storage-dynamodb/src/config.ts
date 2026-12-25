@@ -3,11 +3,12 @@ import {
   channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
+  githubAppSchema,
   workspaceIdentitySchema,
   type ConfigStore,
   type EnvironmentStore,
 } from '@learnn/shared'
-import type { Table } from './client.js'
+import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
 import { environmentStore } from './environments.js'
 import { P } from './keys.js'
@@ -19,6 +20,7 @@ const WS = 'WORKSPACE#'
 const CH = 'CHANNEL#'
 const PROVIDERS = 'PROVIDERS'
 const CN = 'CONNECTOR#'
+const GITHUB_APP = 'GITHUB_APP'
 
 /** Put that leaves an item whose document holds `field`: the console saved it. */
 const seed = (t: Table, sk: string, doc: object, field: string) =>
@@ -26,6 +28,10 @@ const seed = (t: Table, sk: string, doc: object, field: string) =>
     '#doc': 'doc',
     '#field': field,
   })
+
+/** `doc` is null once removed: the console role cannot delete from this partition. */
+const githubAppOf = (item: Item | undefined) =>
+  item?.['doc'] ? githubAppSchema.parse(item['doc']) : undefined
 
 type ChatConfig =
   | 'putWorkspace'
@@ -113,6 +119,11 @@ const assistantConfig = (t: Table): Omit<ConfigStore, ChatConfig | keyof Environ
   },
   listConnectors: async () =>
     (await t.query(P.config, CN)).map(i => connectorDefinitionSchema.parse(i['doc'])),
+  getGitHubApp: async () => githubAppOf(await t.get(P.config, GITHUB_APP)),
+  replaceGitHubApp: async app => {
+    const doc = app ? githubAppSchema.parse(app) : null
+    return githubAppOf(await t.replace({ pk: P.config, sk: GITHUB_APP, doc }))
+  },
 })
 
 /**

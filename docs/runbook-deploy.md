@@ -246,7 +246,7 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
 6. Lambda reads skills through the GitHub Contents API with the repository's read grant. To roll
-   back, remove both App fields from the SecureString and restore `GITHUB_TOKEN` for reads,
+   back, first remove the App saved in the console, if any ([§7.10](#710-github-app-from-the-console-adr-020)), then remove both App fields from the SecureString and restore `GITHUB_TOKEN` for reads,
    `ANTHROPIC_GITHUB_READ_TOKEN` for private mounts and `GITHUB_ISSUES_WRITE_TOKEN` for refinement
    writes. Replace warm worker environments so bootstrap reloads the SecureString. Verify a read,
    a private mount and an issue update. If a run is stuck, check its checkpoint before redelivery
@@ -489,3 +489,43 @@ Needs the console of §7.2. No new key. The deploy lets the console role reach t
 - "Non valido": its provider is off or its model is no longer allowed on **Provider AI**. Pick another model. Nothing replaces it meanwhile.
 - Runs ignore environments until #163: `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` still decide.
 - Rollback: first set **Ambiente** to `Default org` for every channel on **Canali**, the seeded ones included. An older version cannot read channel defaults that hold an environment, and answers in that channel fail. Stored environments and thread choices are ignored.
+
+### 7.10 GitHub App from the console ([ADR-020](../.pair/adoption/tech/adr/adr-020-console-managed-github-app.md))
+
+Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [GitHub App from the console](runbook-onboarding.md#github-app-from-the-console). Exercised: the drill of step 3 on emulated SSM, DynamoDB Local and a simulated GitHub, without running jobs; API handler, both stores, worker and runner wiring in tests; CDK synth; the page in a browser with synthetic data. **Unverified**: real AWS, a live GitHub App.
+
+| What | Where |
+| --- | --- |
+| Key | SSM SecureString `/foo-tag/serverless/keys/github-app/<random id>`, new at each save, deleted once replaced or removed |
+| Store | `pk = CONFIG`, `sk = GITHUB_APP`: App ID and key reference. Never a key |
+| Console role | On that path: write, read (to check the repositories) and delete |
+| Worker and runner roles | `ssm:GetParameter` on that path |
+| Effect | At most 60 seconds, no restart |
+
+1. Deploy the stack (§7, step 2). Until someone saves an App in the console, the environment keeps working as before.
+2. **Runner created before this version**: user data runs only at first boot. Before saving an App, connect with SSM Session Manager, then:
+
+   ```bash
+   echo 'KEYS_PATH=/foo-tag/serverless/keys' | sudo tee -a /etc/foo-tag/runner.env
+   ```
+
+   Check out the deployed commit, rebuild and restart `runner.service` as in [step 3 of the runner cutover](#changing-the-runner-stop-protocol).
+
+   With the new build but no `KEYS_PATH`, docker-pi runs are refused once an App is saved. With the old build they keep using the environment.
+3. Recovery drill, with a **test App**, two repositories bound to two channels and someone who can install the App. Record date, commit and results in the PR or here:
+   - install the App on the first repository only, save it in the console: first **Verificato**, second **Bloccato**;
+   - ask for repository work in both channels: the first starts, the second answers with the install link;
+   - install it on the second, **Riprova**: both **Verificato**;
+   - start a long run, save a second key for the same App ID: the run finishes, and 60 seconds later new work passes with the first key deleted on GitHub;
+   - paste a key of another App: refused, the active one stays;
+   - **Rimuovi**: the source is the environment again and new work passes with it;
+   - search the console, worker and runner logs, the table item and the thread for `PRIVATE KEY`, `ghs_` and a line of the key: nothing.
+
+![Confirmation before removing the console credentials: it names the environment App that will answer again](../apps/website/public/images/console/github-app-remove.png)
+
+- **"Credenziali da sostituire"** on the page, "GitHub unreachable" in threads: the active key cannot be read or was deleted on GitHub. Check that the parameter named by the store item exists and that the role can read it, or save the credentials again.
+- **Save answers `503`**: SSM or DynamoDB failed, and the console log says which by error name only. The previous App stays in use.
+- **`unused key not deleted`** in the console log: the parameter it names is no longer used. Delete it: `aws ssm delete-parameter --name /foo-tag/serverless/keys/<name without the final :version>`.
+- **Changes** are logged as `console setting saved` with actor, target `github-app` and field names.
+- **Host outside the stack**, `agent doctor` and `agent op` use the environment credentials.
+- **Rollback**: **Rimuovi** on the page first, then deploy the previous version, which ignores the item and uses the environment. If the page is not available, delete the item `pk = CONFIG`, `sk = GITHUB_APP`, then the parameter.

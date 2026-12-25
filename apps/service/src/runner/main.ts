@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process'
-import { createLogger } from '@learnn/shared'
+import { cachedSecrets, createLogger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, type Chat } from '../chat.js'
 import { compose } from '../compose.js'
+import { consoleGitHub } from '../github-source.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
+import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
@@ -27,9 +29,12 @@ export async function main(env: Record<string, string | undefined> = process.env
   const slack = config.slack
   if (!slack) throw new Error('Slack config is required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
+  const keysPath = env[KEYS_PATH_ENV]
+  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
   const core = await compose(config, logger, routeChat({ slack: chat }), {
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
+    githubTokens: consoleGitHub(config, ports.config, secrets),
     seedEnvironments: false,
   })
   const { jobControl } = core

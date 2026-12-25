@@ -1,5 +1,4 @@
 import { boundRepo, type AllowlistStore } from '@learnn/collaboration'
-import type { InstallationTokenProvider } from '@learnn/connectors'
 import { tmpdir } from 'node:os'
 import {
   createDockerPiFactory,
@@ -33,7 +32,7 @@ import {
 } from '@learnn/shared'
 import { managedAgentsSdk } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
-import { cloneUrlFor, githubTokensFor } from './github-access.js'
+import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
 import { repositoriesReader } from './repositories.js'
 
 export interface SkillRuntime {
@@ -84,7 +83,7 @@ async function repositoryRuntime(
   config: AppConfig,
   deps: { ports: StoragePorts; logger: Logger },
   { channelId, repo: boundRepoName }: { channelId: string; repo: string },
-  tokens: InstallationTokenProvider,
+  tokens: GitHubSource,
 ): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
   const docker =
@@ -133,7 +132,7 @@ async function runtimesFor(
   config: AppConfig,
   deps: { ports: StoragePorts; logger: Logger },
   runtime: RuntimeOption | undefined,
-  tokens: InstallationTokenProvider,
+  tokens: GitHubSource,
 ): Promise<RuntimeFor> {
   const runtimes = new Map<string, SkillRuntime>()
   const keyOf = (channelId: string, repo: string) => JSON.stringify([channelId, repo])
@@ -175,7 +174,7 @@ type StartCommandsDeps = {
   publisher: ConversationPublisher
   logger: Logger
   tracker?: RunTracker
-  githubTokens?: InstallationTokenProvider
+  githubTokens?: GitHubSource
   allowlist?: Pick<AllowlistStore, 'isAllowed'>
 } & Pick<SkillCommandDeps, 'timings' | 'activity'>
 

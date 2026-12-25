@@ -11,6 +11,8 @@ export interface OperationsBootDeps {
   integrity: IntegrityStore
   notices: Pick<CollaborationReads, 'uncertainRepositoryNotices'>
   connectorFor: (operationType: string) => WriteConnector | undefined
+  /** Runs before each pass: the periodic one outlives the credentials found at boot. */
+  refresh?: () => Promise<void>
   logger: Pick<Logger, 'info' | 'warn' | 'error'>
   /** Periodic trigger; defaults to an unref'd `setInterval`. */
   every?: (fn: () => void, ms: number) => void
@@ -25,8 +27,9 @@ const unrefInterval = (fn: () => void, ms: number): void => void setInterval(fn,
  * periodically. Only runs with writes are loaded, so nothing is ever replayed blindly.
  */
 export async function bootOperations(deps: OperationsBootDeps): Promise<RecoveryResult> {
-  const { integrity, notices, connectorFor, logger, every = unrefInterval } = deps
+  const { integrity, notices, connectorFor, refresh, logger, every = unrefInterval } = deps
   const reconcile = async (): Promise<void> => {
+    await refresh?.()
     const { settled, remaining } = await reconcileUncertain(integrity, connectorFor)
     if (settled > 0)
       logger.info({ event: 'operations.reconciled', settled, remaining }, 'reconciled')
