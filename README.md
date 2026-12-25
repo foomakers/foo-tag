@@ -256,7 +256,9 @@ The [web console](docs/runbook-deploy.md) of the serverless stack adds roles on 
 
 ![Console page "Utenti e ruoli": three synthetic users with chat accounts, role and a control to change it](apps/website/public/images/console/users.png)
 
-The page **Canali** sets the default model, effort and Connectors of a channel: its admins and org admins change them, everyone signed in reads them. Each answer uses the thread choice, then the channel default, then the org default. `Default org` clears a field, an empty Connector list means none, and a default never adds a Connector. See [channel defaults](https://tag.foomakers.com/docs/operations/configuration#channel-defaults).
+The page **Canali** sets the default model, effort, Connectors and environment of a channel: its admins and org admins change them, everyone signed in reads them. Each answer uses the thread choice, then the channel default, then the org default. `Default org` clears a field, an empty Connector list means none, and a default never adds a Connector. See [channel defaults](https://tag.foomakers.com/docs/operations/configuration#channel-defaults).
+
+The page **Ambienti** holds the environments: agent, AI provider, model, effort, setup script and non-secret variables. Org admins edit them and pick the org default, a channel admin picks one on **Canali**, an allowed member one per thread in Tune. Thread wins over channel, channel over org. At the first start they are created once from `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`; later changes to those variables leave them alone. Runs do not use environments yet: they still read the variables ([#163](https://github.com/foomakers/foo-tag/issues/163)). See [environments](https://tag.foomakers.com/docs/operations/configuration#environments).
 
 The **Dashboard** shows service status, running threads, the month spend per provider and alerts. Org admins see every thread, everyone else the threads they started or wrote to the bot in. See [the dashboard](https://tag.foomakers.com/docs/operations/budgets#dashboard).
 
