@@ -37,6 +37,18 @@ describe('environmentItemSchema', () => {
     })
   })
 
+  it('keeps the network rules; an environment without them has none added (#167)', () => {
+    const network = { level: 'allowlist', domains: ['github.com'] }
+    expect(environmentItemSchema.parse({ ...full, network })).toStrictEqual({ ...full, network })
+    expect(environmentItemSchema.parse(full)).not.toHaveProperty('network')
+  })
+
+  it('refuses invalid network rules at the entry', () => {
+    const network = { level: 'allowlist', domains: ['github.com', '10.0.0.1'] }
+    const result = environmentItemSchema.safeParse({ ...full, network })
+    expect(result.error?.issues.map(i => i.path)).toEqual([['network', 'domains', 1]])
+  })
+
   it('trims the name', () => {
     expect(environmentItemSchema.parse({ ...full, name: '  Pi EC2 ' }).name).toBe('Pi EC2')
   })

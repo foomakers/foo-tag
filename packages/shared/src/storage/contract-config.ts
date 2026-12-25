@@ -582,7 +582,11 @@ const withoutEffort: EnvironmentItem = {
   setupScript: 'npm ci\nnpm run build',
   variables: [{ name: 'NODE_ENV', value: 'test' }],
 }
-const alpha: EnvironmentItem = { ...withoutEffort, effort: 'high' }
+const alpha: EnvironmentItem = {
+  ...withoutEffort,
+  effort: 'high',
+  network: { level: 'allowlist', domains: ['github.com', '*.npmjs.org'] },
+}
 const beta: EnvironmentItem = { ...withoutEffort, id: 'e2', name: 'beta', agent: 'managed-agents' }
 
 function describeEnvironments(factory: StorageFactory): void {

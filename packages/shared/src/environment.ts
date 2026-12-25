@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { networkSchema } from './network.js'
 import { efforts, providerIds } from './provider-settings.js'
 import type { SandboxConfig, SandboxProviderName } from './sandbox-config.js'
 
@@ -37,6 +38,8 @@ export const environmentItemSchema = z.strictObject({
       })
     })
     .default([]),
+  /** Absent: the behaviour from before network rules. */
+  network: networkSchema.optional(),
 })
 export type EnvironmentItem = z.infer<typeof environmentItemSchema>
 
