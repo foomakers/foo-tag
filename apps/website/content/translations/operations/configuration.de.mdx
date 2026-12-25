@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 27cf44894f84
+sourceRevision: 0080db446e8d
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -35,11 +35,11 @@ Für Chat bleiben die Zugriffs-Seeds gleich. Lass `repo` weg. Füge den Eintrag 
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `FOO_TAG_REPO`.
+Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Ohne den Eintrag verliert der Kanal sein Repository, bleibt aber verbunden: Um ihn stummzuschalten, entferne alle zugelassenen Personen und Admins. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `FOO_TAG_REPO`.
 
 ### Kanalstandards
 
-Im Serverless-Stack legt die Konsolenseite **Canali** Standardmodell, Effort und Connectors jedes konfigurierten Kanals fest. Ändern kann sie ein Admin dieses Kanals oder ein Org-Admin; die Rolle wird bei jedem Speichern erneut geprüft. Alle anderen angemeldeten Personen lesen dieselben Werte und können nicht speichern.
+Im Serverless-Stack legt die Konsolenseite **Canali** die [erlaubten Repositorys](/docs/operations/onboarding#die-repositorys-wählen) sowie Standardmodell, Effort und Connectors jedes konfigurierten Kanals fest. Ändern kann sie ein Admin dieses Kanals oder ein Org-Admin; die Rolle wird bei jedem Speichern erneut geprüft. Alle anderen angemeldeten Personen lesen dieselben Werte und können nicht speichern. Die Seite legt auch die [Umgebung](#umgebungen) des Kanals fest.
 
 Jedes Feld wird einzeln bei jeder Antwort aufgelöst: zuerst die Wahl im Thread (`model`, `effort`), dann der Kanalstandard, dann der Org-Standard. Beim Start eines Threads wird nichts kopiert, daher gilt eine Änderung auch in offenen Threads ab der nächsten Antwort.
 
@@ -61,11 +61,11 @@ Beispiel: Der Org-Standard ist `claude-example` mit Effort `medium`, der Kanal a
 - Connectors funktionieren nur, wenn ein Anthropic-Modell antwortet. Mit dem Modell eines anderen Providers kommt die Antwort ohne sie, unabhängig vom Standard.
 - Ein Modell ohne Effort-Unterstützung antwortet ohne Effort.
 - Fällt das Standardmodell aus der erlaubten Liste oder ist sein Provider ausgeschaltet oder ohne Schlüssel, werden Antworten mit den erlaubten Modellen abgelehnt: Es gibt keinen stillen Ersatz. Die Seite markiert den Kanal, bis ein Admin ein anderes Modell wählt. Ein Thread kann weiterhin sein eigenes wählen.
-- Ein Neustart oder ein neues `FOO_TAG_CHANNELS` lässt die Standards unverändert.
+- Ein Neustart oder ein neues `FOO_TAG_CHANNELS` lässt die Standards und eine gespeicherte Repository-Liste unverändert.
 
-![Konsolenseite „Canali“, bearbeitet von einem Kanal-Admin: Modell gpt-example, Effort „Default org“, Connectors „Personalizza“ ohne Haken, also wird keiner genutzt](/images/console/channel-edit.png)
+![Konsolenseite „Canali“, bearbeitet von einem Kanal-Admin: Modell gpt-example, Effort „Default org“, Connectors „Personalizza“ ohne Haken, also wird keiner genutzt; zwei erlaubte Repositorys, example-org/web als Standard, Umgebung „Web app“](/images/console/channel-edit.png)
 
-![Derselbe Kanal, von einem Mitglied geöffnet: „Sola lettura“ (nur lesen), die Bedienelemente sind deaktiviert und die Schaltfläche zum Speichern fehlt](/images/console/channel-read.png)
+![Derselbe Kanal, von einem Mitglied geöffnet: „Sola lettura“ (nur lesen), die Bedienelemente sind samt Repositorys deaktiviert und die Schaltfläche zum Speichern fehlt](/images/console/channel-read.png)
 
 Beim Zurückrollen auf eine Version ohne diese Seite entfällt die Kanalebene: Threads behalten ihre Wahl und es gelten die Org-Standards.
 
@@ -94,6 +94,18 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 | `GITHUB_CREATOR_LOGIN` | nein | Bevorzugter Autor beim Abgleich von Issues. Fehlt der Marker, werden alle Autoren geprüft, auch nach der App-Migration oder einem Rollback. |
 
 Setze beide App-Variablen gemeinsam. Im App-Modus ignoriert der Dienst die drei bisherigen GitHub-Tokens und erneuert jede Berechtigung bei Verwendung, sobald höchstens fünf Minuten verbleiben. Für ein Rollback entferne beide App-Variablen, stelle die bisherigen Tokens wieder her und starte den Dienst neu.
+
+### GitHub App in der Konsole
+
+Im Serverless-Stack legt ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die App auf der Konsolenseite **Connectors → GitHub App** fest, rotiert und entfernt sie, ohne Deploy oder Neustart.
+
+![Konsolenseite GitHub App mit fiktiven Daten: ein Repository verifiziert, eines blockiert, eines unbekannt, daneben die Installationsanleitung](/images/console/github-app.png)
+
+- GitHub bestätigt App-ID und privaten Schlüssel vor dem Speichern. Lehnt GitHub sie ab oder antwortet nicht, bleiben die bisherigen Zugangsdaten in Gebrauch.
+- Die App der Konsole hat Vorrang vor den beiden Variablen oben. Nach dem Entfernen gilt wieder die App der Umgebung oder, ohne diese, der bisherige Modus ohne App.
+- Neue Aufgaben nutzen die Änderung innerhalb von 60 Sekunden. Ist der gespeicherte Schlüssel nicht lesbar, wird Arbeit an Repositorys abgelehnt, ohne Ausweichlösung.
+- Jedes verbundene Repository ist **Verificato** (verifiziert), **Bloccato** (blockiert, mit Ursache und Installationslink) oder **Sconosciuto** (GitHub hat nicht geantwortet). **Riprova** prüft erneut.
+- `agent doctor` und ein Dienst-Host außerhalb des Stacks lesen weiterhin die Umgebung.
 
 ## Linear und Tracker
 
@@ -263,6 +275,59 @@ Ohne gültigen `LINK_SIGNING_KEY` antwortet `link`, dass die Verknüpfung nicht 
 | `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | siehe Core | | Wähle den Provider global, überschreibe ihn pro Kanal. |
 
 Jeder Job wird anhand der Ressourcen zugelassen: höchstens 4 gleichzeitige Skill-Läufe, der Rest wartet in einer FIFO-Warteschlange, die Neustarts übersteht.
+
+### Umgebungen
+
+Eine Umgebung ist das, womit eine Sandbox startet: Agent, KI-Anbieter, Modell, Effort, Setup-Skript und Variablen, die nicht geheim sind. Verwaltet werden sie auf der Konsolenseite **Ambienti**, im Serverless-Stack.
+
+**Läufe nutzen Umgebungen noch nicht.** Sie lesen weiterhin `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` und `ANTHROPIC_MODEL`, bis [#163](https://github.com/foomakers/foo-tag/issues/163). Umgebungen und Standards kannst du schon jetzt vorbereiten.
+
+Der erste Start mit gültigem `SANDBOX_PROVIDER` und ohne gespeicherte Umgebung legt eine pro genutztem Agent an:
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+SANDBOX_CHANNEL_PROVIDERS='{"<channel id>":"docker-pi"}'
+ANTHROPIC_MODEL=claude-example
+```
+
+| Umgebung | Inhalt | Genutzt von |
+| --- | --- | --- |
+| Managed Agents | `managed-agents`, Anthropic, `claude-example` | Org-Standard |
+| pi | `pi`, Anthropic, `claude-example` | `<channel id>` |
+
+Das geschieht nur einmal. Ein zweiter Start oder andere Werte in diesen Variablen ändern weder Umgebungen noch Standards.
+
+#### Eine anlegen
+
+Ein Org-Admin öffnet **Ambienti**, wählt **Nuovo ambiente**, füllt das Formular aus und klickt auf **Salva**. Schreibe eine Variable pro Zeile, zum Beispiel `NODE_ENV=test`. Alle anderen angemeldeten Personen können Umgebungen lesen, aber nicht ändern. Löschen ist nicht möglich. Eine Änderung gilt für später gestartete Sandboxes.
+
+![Konsolenseite „Ambienti“: drei Umgebungen, pi ist der Org-Standard, und das Formular von „Web app“ mit Agent, Anbieter, Modell, Effort, Setup-Skript und zwei Variablen](/images/console/environments.png)
+
+- **Managed Agents nutzt nur Anthropic-Modelle.** pi akzeptiert jeden eingeschalteten Anbieter. Das Formular bietet nur Passendes an, und der Server lehnt alles andere mit den erlaubten Werten ab.
+- **Keine Geheimnisse.** Eine Variable wird wegen ihres Namens abgelehnt, wenn ein Teil davon `SECRET`, `TOKEN`, `PASSWORD`, `KEY` oder `CREDENTIAL` ist: also `API_TOKEN=x` und auch `PUBLIC_KEY=x`. Wegen ihres Werts wird sie abgelehnt, wenn er wie ein Schlüssel aussieht. Auch das Setup-Skript wird geprüft. Die Meldung nennt die Variable, und nichts wird gespeichert.
+- Grenzen: eindeutiger Name, Skript bis 10.000 Zeichen, 50 Variablen.
+
+![Dasselbe Formular nach dem Speichern von API_TOKEN=x: Das Variablenfeld ist markiert, und die Meldung sagt, dass der Name API_TOKEN nach einem Geheimnis aussieht](/images/console/environment-refused.png)
+
+#### Den Standard wählen
+
+| Ebene | Wer | Wo |
+| --- | --- | --- |
+| Org | Org-Admin | **Ambienti**, **Imposta come default** |
+| Kanal | Admin dieses Kanals oder Org-Admin | **Canali**, **Ambiente** |
+| Thread | Zugelassenes Mitglied des Kanals | [Tune](/docs/getting-started/slack#einen-thread-mit-tune-einstellen), **Ambiente** |
+
+Es gilt die erste Ebene mit einer Wahl: Thread, dann Kanal, dann Org.
+
+| Org | Kanal | Thread | Wirksame Umgebung |
+| --- | --- | --- | --- |
+| pi | – | – | pi |
+| pi | Web app | – | Web app |
+| pi | Web app | Managed Agents | Managed Agents |
+
+- Eine Wahl entfernst du mit `Default org` auf **Canali** oder `Default` in Tune: Dann gilt die nächste Ebene.
+- Wird ihr Anbieter ausgeschaltet oder ist ihr Modell nicht mehr erlaubt, ist eine Umgebung als **Non valido** markiert. Sie ist nicht wählbar, und wo sie schon gewählt war, bleibt sie: Keine andere Ebene ersetzt sie. Wähle eine andere oder korrigiere das Modell.
+- Bevor du zu einer Version ohne Umgebungen zurückkehrst, setze jeden Kanal auf `Default org`. Diese Version kann einen Kanalstandard mit Umgebung nicht lesen.
 
 ## Zulassung
 

@@ -16,6 +16,7 @@ export interface Deps {
   readonly env: NodeJS.ProcessEnv
   readonly fetch: Fetch
   readonly githubFetch?: typeof globalThis.fetch
+  readonly connectorFetch?: typeof globalThis.fetch
   readonly now?: Date
   /** Write connector for an operation type; absent when no external write is configured. */
   readonly connectors?: (operationType: string) => WriteConnector | undefined

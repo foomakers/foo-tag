@@ -8,7 +8,7 @@ import {
 import type { Table } from './client.js'
 import { P } from './keys.js'
 
-const FIELDS = ['model', 'effort', 'connectors'] as const
+const FIELDS = ['model', 'effort', 'connectors', 'repo', 'environmentId'] as const
 const sk = (t: ThreadKey): string => `${t.teamId}#${t.channelId}#${t.threadTs}`
 
 export class DynamoThreadSettings implements ThreadSettingsStore {
@@ -16,17 +16,22 @@ export class DynamoThreadSettings implements ThreadSettingsStore {
 
   async getThreadSettings(thread: ThreadKey): Promise<ThreadSettings> {
     const i = await this.t.get(P.threadSettings, sk(thread))
+    if (!i) return {}
+    const { model, effort, connectors, repo, repoLocked, environmentId } = i
     const out: ThreadSettings = {}
-    if (typeof i?.['model'] === 'string') out.model = i['model']
-    if (typeof i?.['effort'] === 'string') out.effort = i['effort'] as Effort
-    if (Array.isArray(i?.['connectors'])) out.connectors = i['connectors'] as string[]
+    if (typeof model === 'string') out.model = model
+    if (typeof effort === 'string') out.effort = effort as Effort
+    if (Array.isArray(connectors)) out.connectors = connectors as string[]
+    if (typeof repo === 'string') out.repo = repo
+    if (repoLocked) out.repoLocked = true
+    if (typeof environmentId === 'string') out.environmentId = environmentId
     return out
   }
 
   async setThreadSettings(
     thread: ThreadKey,
     patch: Parameters<ThreadSettingsStore['setThreadSettings']>[1],
-  ): Promise<void> {
+  ): Promise<boolean> {
     threadSettingsPatchSchema.parse(patch)
     const fields = FIELDS.filter(f => f in patch)
     const kept = fields.filter(f => patch[f] !== undefined)
@@ -38,17 +43,28 @@ export class DynamoThreadSettings implements ThreadSettingsStore {
     ]
       .filter(Boolean)
       .join(' ')
-    if (!expr) return
+    if (!expr) return true
     const values = Object.fromEntries(kept.map(f => [`:${f}`, patch[f]]))
     const item = await this.t.update(P.threadSettings, sk(thread), {
       expr,
       ...(kept.length ? { values } : {}),
+      ...('repo' in patch ? { cond: 'attribute_not_exists(repoLocked)' } : {}),
     })
-    if (item && FIELDS.every(f => item[f] === undefined))
+    if (!item) return false
+    if (FIELDS.every(f => item[f] === undefined))
       await this.t.delete(
         P.threadSettings,
         sk(thread),
         FIELDS.map(f => `attribute_not_exists(${f})`).join(' AND '),
       )
+    return true
+  }
+
+  async lockRepository(thread: ThreadKey, repo: string): Promise<void> {
+    await this.t.update(P.threadSettings, sk(thread), {
+      expr: 'SET repo = :repo, repoLocked = :locked',
+      cond: 'attribute_not_exists(repoLocked)',
+      values: { ':repo': repo, ':locked': true },
+    })
   }
 }

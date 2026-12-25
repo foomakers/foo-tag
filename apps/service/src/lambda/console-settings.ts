@@ -1,9 +1,14 @@
 import { can, type RolesStores } from '@learnn/collaboration'
 import {
   listConnectors,
+  removeGitHubApp,
   saveConnector,
+  saveGitHubApp,
+  viewGitHubApp,
   type ConnectorAdminDeps,
   type ConnectorSaveOutcome,
+  type GitHubAppAdminDeps,
+  type GitHubAppSaveOutcome,
 } from '@learnn/connectors'
 import {
   checkProviderKey,
@@ -15,10 +20,11 @@ import {
 import type { AppConfig, ConsoleUser, Logger, SecretStore, StoragePorts } from '@learnn/shared'
 import { environmentProviders } from '../provider-access.js'
 
-/** Provider AI and Connectors pages (#157). */
+/** Provider AI and Connectors pages (#157), GitHub App (#177). */
 export interface SettingsDeps {
   providers: ProviderAdminDeps
   connectors: ConnectorAdminDeps
+  githubApp: GitHubAppAdminDeps
 }
 
 export const SETTINGS_ROUTES = [
@@ -26,6 +32,9 @@ export const SETTINGS_ROUTES = [
   'POST /api/providers',
   'GET /api/connectors',
   'POST /api/connectors',
+  'GET /api/github-app',
+  'POST /api/github-app',
+  'DELETE /api/github-app',
 ] as const
 export type SettingsRoute = (typeof SETTINGS_ROUTES)[number]
 
@@ -37,11 +46,12 @@ type Answer = [status: number, body: unknown]
 /** Providers used through a subscription inside an environment: listed here, managed by #170. */
 const SUBSCRIPTIONS = ['opencode-go']
 
-export function settingsDeps(
+/** Built per request: a channel linked meanwhile can be given Connectors. */
+export async function settingsDeps(
   { config, ports, env }: { config: AppConfig; ports: StoragePorts; env: Record<string, unknown> },
   secrets: SecretStore,
   logger: Logger,
-): SettingsDeps {
+): Promise<SettingsDeps> {
   const shared = { config: ports.config, secrets, logger }
   return {
     providers: {
@@ -53,12 +63,16 @@ export function settingsDeps(
     connectors: {
       ...shared,
       state: ports.connectors.state,
-      environment: { channels: config.channels, hasKey: ref => Boolean(env[ref]) },
+      environment: {
+        channels: await ports.config.listBindings(),
+        hasKey: ref => Boolean(env[ref]),
+      },
     },
+    githubApp: { ...shared, environment: config.github.app },
   }
 }
 
-function saved(outcome: ProviderSaveOutcome | ConnectorSaveOutcome): Answer {
+function saved(outcome: ProviderSaveOutcome | ConnectorSaveOutcome | GitHubAppSaveOutcome): Answer {
   if (outcome.status === 'saved') return [200, outcome]
   if (outcome.status === 'invalid') return [400, { error: 'invalid', field: outcome.field }]
   return [422, { error: outcome.status.replaceAll('-', '_') }]
@@ -74,7 +88,7 @@ export async function settingsAnswer(
   if (!(await can(roles, user.id, { action: 'keys' })))
     return [403, { error: 'org_admin_required' }]
   if (!deps) return [503, { error: 'unavailable' }]
-  const { providers, connectors } = deps
+  const { providers, connectors, githubApp } = deps
   switch (route) {
     case 'GET /api/providers':
       return [200, { ...(await listProviders(providers)), subscriptions: SUBSCRIPTIONS }]
@@ -86,5 +100,11 @@ export async function settingsAnswer(
     }
     case 'POST /api/connectors':
       return saved(await saveConnector(connectors, user.id, body))
+    case 'GET /api/github-app':
+      return [200, await viewGitHubApp(githubApp)]
+    case 'POST /api/github-app':
+      return saved(await saveGitHubApp(githubApp, user.id, body))
+    case 'DELETE /api/github-app':
+      return [200, await removeGitHubApp(githubApp, user.id)]
   }
 }

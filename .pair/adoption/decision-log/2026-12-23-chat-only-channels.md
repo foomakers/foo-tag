@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Active. Revisited by [links from the console](./2026-12-24-link-channels-from-console.md): the stored bindings decide where the bot responds, and removing an entry no longer disables chat.
 
 ## Category
 
@@ -18,7 +18,7 @@ Convention Adoption
 
 ## Decision
 
-An entry in `FOO_TAG_CHANNELS` can omit `repo`. The configured channel list and access grants still control where the bot responds. Chat-only threads use the coordinator and existing budgets. They have no sandbox, skills, repository grounding or memory proposals. For a backlog question, ask which repository to use and wait until an authorized binding is available. If there is none, explain how to configure one. The repository’s tracker rules apply once the binding is available. Thread-level selection belongs to #161.
+An entry in `FOO_TAG_CHANNELS` can omit `repo`. The configured channel list and access grants still control where the bot responds. Chat-only threads use the coordinator and existing budgets. They have no sandbox, skills, repository grounding or memory proposals. For a backlog question, ask which repository to use and wait until an authorized binding is available. If there is none, explain how to configure one. The repository’s tracker rules apply once the binding is available. Thread-level selection: [allowed repositories per channel](./2026-12-24-channel-repositories.md) (#161).
 
 ## Alternatives Considered
 

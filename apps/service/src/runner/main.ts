@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
-import { createLogger } from '@learnn/shared'
+import { cachedSecrets, createLogger, type Logger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, type Chat } from '../chat.js'
 import { compose } from '../compose.js'
+import { consoleGitHub } from '../github-source.js'
 import { currentSlack, withSlack } from '../slack-access.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
 import { claimRun } from './claim.js'
@@ -17,6 +18,17 @@ import { dynamoStopStoreFromEnv } from './stop.js'
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
 const powerOff = () => execFile('/usr/bin/systemctl', ['poweroff'], () => {})
 
+/** The config and the chat with the Slack connection in force, read once at start. */
+async function connect(env: Record<string, string | undefined>, logger: Logger) {
+  const { config, ports } = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
+  const keysPath = env[KEYS_PATH_ENV]
+  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
+  const access = await currentSlack({ store: ports.config, config, secrets, secret: 'botToken' })()
+  if (!access) throw new Error('Slack config is required')
+  const chat: Chat = createSlackWebClients(access.value, logger)
+  return { config: withSlack(config, access), ports, secrets, chat }
+}
+
 /**
  * Runner entry (ADR-012): the single-process core over DynamoDB, serving docker-pi runs that the
  * worker queued. Secrets come from SSM at start; nothing listens for inbound traffic.
@@ -25,21 +37,12 @@ export async function main(env: Record<string, string | undefined> = process.env
   const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
-  const booted = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
-  const { ports } = booted
-  const keysPath = env[KEYS_PATH_ENV]
-  const access = await currentSlack({
-    store: ports.config,
-    config: booted.config,
-    secrets: keysPath ? ssmKeys(keysPath) : undefined,
-    secret: 'botToken',
-  })()
-  if (!access) throw new Error('Slack config is required')
-  const config = withSlack(booted.config, access)
-  const chat: Chat = createSlackWebClients(access.value, logger)
+  const { config, ports, secrets, chat } = await connect(env, logger)
   const core = await compose(config, logger, routeChat({ slack: chat }), {
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
+    githubTokens: consoleGitHub(config, ports.config, secrets),
+    seedEnvironments: false,
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {

@@ -1,7 +1,7 @@
 ---
 title: 'Collegare un repository'
 description: 'Collega un canale a un repository con il minimo privilegio, poi verifica.'
-sourceRevision: 41051f86c2b5
+sourceRevision: 97a9757dfb0b
 ---
 
 Il collegamento è configurazione: nel codice nessun repository o canale è scritto per nome. Prima installazione? Fai prima [Setup da zero](/docs/getting-started/setup). Le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -22,6 +22,22 @@ Aggiungi una voce all'array JSON `FOO_TAG_CHANNELS` nel `.env` del servizio, man
 
 Imposta `LINEAR_API_TOKEN` e `LINEAR_TEAM_KEY` quando un collegamento usa Linear. Il primo seed non vuoto inizializza un canale una sola volta; le modifiche successive passano da `agent allowlist` e `agent admin`.
 
+### Scegli i repository
+
+`repo` è il primo repository del canale: ammesso, e predefinito. Nello stack serverless un admin del canale o un admin org gestisce poi l’elenco nella pagina **Canali** della [console](/docs/operations/configuration#web-console). Chiunque altro abbia fatto l’accesso lo legge.
+
+1. Apri il canale con **Modifica** e scrivi i **Repo ammessi**, un `owner/name` per riga.
+2. Scegli un **Repo di default**, o lascia **Nessuno**: il default è facoltativo.
+3. Premi **Salva**. L’elenco vale dal messaggio successivo, senza riavvio.
+
+![Pagina “Canali” della console: il canale #eng ammette example-org/web, indicato come default, ed example-org/api; il pannello mostra l’elenco, uno per riga, e il default](/images/console/channel-edit.png)
+
+L’elenco salvato sostituisce `repo`. Un elenco vuoto rende il canale solo chat. Un repository che la GitHub App non raggiunge è rifiutato, niente viene salvato e la pagina porta all’installazione:
+
+![La stessa pagina dopo aver aggiunto example-org/docs: “La GitHub App non è installata su example-org/docs”, con il link alle installazioni dell’App](/images/console/channel-refused.png)
+
+Senza console il canale ha il solo repository della sua voce. I membri poi [ne scelgono uno per thread](/docs/getting-started/slack#scegli-il-repository).
+
 ### Configura un canale solo chat
 
 Aggiungi una voce senza `repo` allo stesso array. Mantieni un amministratore e la lista di accesso come in ogni canale configurato.
@@ -30,9 +46,43 @@ Aggiungi una voce senza `repo` allo stesso array. Mantieni un amministratore e l
 {"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
 ```
 
-I membri autorizzati possono [provare un thread solo chat](/docs/getting-started/slack). Per il backlog, aggiungi un repository autorizzato e segui le regole del suo tracker. Rimuovi la voce per disabilitare il canale.
+I membri autorizzati possono [provare un thread solo chat](/docs/getting-started/slack). Per il backlog, aggiungi un repository autorizzato e segui le regole del suo tracker. Togliere la voce toglie il repository, ma il canale resta collegato: per silenziarlo rimuovi tutti gli utenti ammessi e gli admin.
 
 ![Output locale di agent init e agent doctor con C_CHAT_ONLY indicato come «(no repository)» e verifiche di connessione simulate](/images/chat-only/onboarding.png)
+
+### Collega un canale dalla console
+
+Nello stack serverless un admin org collega un canale Slack o un gruppo Telegram senza toccare la configurazione. Il collegamento non ha repository e parte senza utenti ammessi.
+
+1. Per Slack, l’app ha bisogno degli scope bot `channels:read` e `groups:read`: aggiungili e reinstalla l’app. Per Telegram non serve altro.
+2. Aggiungi il bot al canale (`/invite @FooTag`) o al gruppo.
+3. Apri **Canali** e premi **+ Collega canale**. Scegli il client, scrivi l’ID del canale (`<channel id>` per Slack, un numero negativo per un gruppo Telegram) e premi **Verifica nome**.
+4. Controlla il nome, poi premi **Conferma collegamento**. Il bot agisce lì entro 60 secondi, senza riavvii.
+
+![Finestra “Collega canale”: client Slack, l’ID del canale, il nome trovato, #contenuti, e il pulsante “Conferma collegamento”](/images/console/channel-link.png)
+
+![La stessa finestra per un gruppo Telegram: un ID negativo e il nome trovato, Release](/images/console/channel-link-telegram.png)
+
+Il nuovo canale si apre con la lista vuota in **Accessi**. Gli admin org e gli admin di quel canale aggiungono e tolgono persone con l’ID utente della chat; ogni modifica vale dal messaggio successivo. Gli admin mantengono l’accesso anche fuori lista e il loro ruolo si assegna in **Utenti e ruoli**.
+
+![Il canale appena collegato: nessun admin, lista degli utenti ammessi vuota e il campo per aggiungerne uno](/images/console/channel-linked.png)
+
+Chiunque altro abbia fatto l’accesso vede la stessa pagina in sola lettura:
+
+![Un canale collegato aperto da un membro: “Sola lettura”, admin e utenti ammessi elencati, nessun pulsante per cambiarli](/images/console/channel-read.png)
+
+Se il collegamento è rifiutato, la finestra dice perché:
+
+| Messaggio | Cosa fare |
+| --- | --- |
+| ID non valido per questo client | Copia l’ID dai dettagli del canale, non il nome |
+| Canale non trovato | Controlla l’ID. Slack nasconde un canale privato finché il bot non è invitato |
+| Il bot non è nel canale | Invita il bot e riprova |
+| All’app del bot manca un permesso | Aggiungi lo scope indicato e reinstalla l’app Slack |
+| Il client non risponde | Riprova tra poco, poi controlla il token del bot |
+| Questo canale è già collegato | Aprilo dall’elenco |
+
+Un riavvio o un nuovo `FOO_TAG_CHANNELS` non annulla mai un collegamento o una modifica degli accessi, e i collegamenti restano validi anche se la pagina viene ritirata. Un canale non si può scollegare: togli invece le sue persone.
 
 ## 2. Dichiara il tracker nel repository
 
@@ -42,7 +92,9 @@ Le scritture della rifinitura seguono l'adozione del repository di destinazione,
 - Linear is adopted for project management, team `KEY`
 ```
 
-Senza questa riga l'agente lo chiede nel thread invece di indovinare.
+Senza questa riga l'agente lo chiede nel thread invece di indovinare, e non tocca il backlog finché qualcuno non risponde.
+
+Ogni repository vale per sé, anche quando due condividono un canale. Se `example-org/web` dichiara GitHub ed `example-org/api` non dichiara nulla, una domanda sul backlog del primo legge GitHub Issues, una sul secondo chiede prima. La risposta è ricordata solo per `example-org/api`.
 
 ## 3. Installa la GitHub App con il minimo privilegio
 

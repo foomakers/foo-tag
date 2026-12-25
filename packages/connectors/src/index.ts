@@ -26,9 +26,25 @@ export {
   type RepositoryCloneSource,
 } from './github/clone-source.js'
 export {
+  GitHubAppRepositoryAccess,
+  type RepositoryAccess,
+  type RepositoryAccessResult,
+} from './github/repository-access.js'
+export {
   GitHubAppTokenProvider,
+  type GitHubAppAuthentication,
   type GitHubAppTokenProviderOptions,
 } from './github/app-token-provider.js'
+export {
+  removeGitHubApp,
+  saveGitHubApp,
+  viewGitHubApp,
+  type GitHubAppAdminDeps,
+  type GitHubAppRemoveOutcome,
+  type GitHubAppSaveOutcome,
+  type GitHubAppView,
+  type GitHubRepositoryAccess,
+} from './github/app-admin.js'
 export {
   EnvInstallationTokenProvider,
   type EnvInstallationTokenProviderOptions,

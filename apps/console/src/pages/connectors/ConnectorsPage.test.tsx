@@ -130,6 +130,52 @@ describe('Connectors (AC3)', () => {
   })
 })
 
+describe('GitHub App section (#177 AC1)', () => {
+  const show = (answer: Answer) => {
+    const connectors = fakeApi('/api/connectors', [all], saved).fetch
+    const app = fakeApi('/api/github-app', [answer], saved).fetch
+    const fetch: typeof connectors = (url, init) =>
+      String(url) === '/api/github-app' ? app(url, init) : connectors(url, init)
+    render(<App path='/connectors' fetch={fetch} navigate={() => {}} />)
+  }
+
+  it('shows source, App ID and repository access apart from the company tools', async () => {
+    show({
+      status: 200,
+      body: {
+        source: 'console',
+        appId: '81042',
+        name: 'Atlante Demo',
+        repositories: [
+          { repo: 'officina-demo/catalogo', status: 'verified' },
+          { repo: 'officina-demo/ricerca', status: 'unknown' },
+        ],
+      },
+    })
+    const section = within(await screen.findByRole('region', { name: 'GitHub App' }))
+    expect(await section.findByText(/App ID 81042/)).toBeTruthy()
+    const text = screen.getByRole('region', { name: 'GitHub App' }).textContent
+    expect(text).toMatch(/Accesso parziale/)
+    expect(text).toMatch(/Fonte attiva · Console/)
+    expect(text).toMatch(/1 su 2 con accesso verificato/)
+    expect(text).toMatch(/strumenti aziendali restano nel Connector GitHub/)
+    const link = section.getByRole('link', { name: 'Gestisci GitHub App' })
+    expect(link.getAttribute('href')).toBe('/connectors/github-app')
+    expect(section.queryByRole('article')).toBeNull()
+  })
+
+  it.each<[Answer, RegExp]>([
+    [{ status: 200, body: { source: null, repositories: [] } }, /Non configurata/],
+    [{ status: 503, body: { error: 'unavailable' } }, /Stato non disponibile/],
+  ])('says %j', async (answer, text) => {
+    show(answer)
+    const section = await screen.findByRole('region', { name: 'GitHub App' })
+    await waitFor(() => expect(section.textContent).toMatch(text))
+    expect(await card('Linear')).toBeTruthy()
+    expect(within(section).getByRole('link', { name: 'Gestisci GitHub App' })).toBeTruthy()
+  })
+})
+
 describe('+ Server MCP', () => {
   it('adds a server and opens its tools, all off', async () => {
     const { sent } = open([listed(linear), listed(crm, linear)])

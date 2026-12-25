@@ -22,16 +22,47 @@ GITHUB_APP_PRIVATE_KEY='<PEM with \n for line breaks>'
 COMMAND_ALLOWLIST=<IDs allowed run/stop/resume>
 ```
 
-- `allowlist` optional. Binding `tracker` / `FOO_TAG_TRACKER` only scope connector reads and config validation
-  (`LINEAR_API_TOKEN`, `LINEAR_TEAM_KEY` required once any binding uses Linear; config fails otherwise).
-  `LINEAR_TEAM_KEY` filters backlog reads only.
-- **Refinement write (AC4) is routed by the target repo's adoption, not by binding/env.** `trackerRouting`
-  (`apps/service/src/tracker-route.ts`) order: declaration in `learnn-com/learnn` → channel's remembered answer →
-  question in thread. Team key comes from the declaration (`declaredLinearTeam`), not `LINEAR_TEAM_KEY`.
+- `allowlist` optional. `LINEAR_API_TOKEN` and `LINEAR_TEAM_KEY` are required once any binding uses Linear; config
+  fails otherwise. `LINEAR_TEAM_KEY` filters backlog reads of repositories that declare no team.
+- **Backlog reads and refinement writes follow the thread's repository.** `trackerRouting`
+  (`apps/service/src/tracker-route.ts`) order: declaration in that repository → `tracker` of the binding whose `repo`
+  it is, then `FOO_TAG_TRACKER` → the answer remembered for that repository → question in thread, before any backlog
+  operation. An answer never serves another repository of the channel. For reads only, a binding's own `repo` that
+  declares nothing falls back to GitHub, the documented default. A failed checkout skips the configured tracker and
+  this fallback: only that repository's remembered answer or the question decides. The refinement team key comes from the declaration
+  (`declaredLinearTeam`), not `LINEAR_TEAM_KEY`.
 - Tracker: Linear (#43). Results land on the Linear issue with the Slack thread link (#44, #45).
 - Empty allowlist denies everyone except admins. Re-running the seed is idempotent: the first
   nonempty seed initializes the channel once; later changes go through `agent allowlist|admin`
   (README § Channel access).
+
+### Several repositories in one channel
+
+`repo` reads as one allowed repository that is also the default. On the serverless stack, a channel admin or an org admin
+keeps the list on the console page **Canali**: **Repo ammessi**, one `owner/name` per line, and an optional **Repo di
+default**. Others only read it. It applies from the next message, without a restart or a new `FOO_TAG_CHANNELS`, and from
+then on replaces `repo`. An empty list makes the channel chat only. A single host has no console: its channels keep the one
+`repo` of their entry.
+
+![Console page “Canali”: channel #eng allows example-org/web, marked as the default, and example-org/api; its panel shows the list, one per line, and the default](../apps/website/public/images/console/channel-edit.png)
+
+Each added repository is checked: without the GitHub App (§ 2) nothing is saved and the page links the installation. The
+check runs again when a thread uses the repository.
+
+![The same page after adding example-org/docs: “La GitHub App non è installata su example-org/docs”, with a link to the App installations](../apps/website/public/images/console/channel-refused.png)
+
+Two repositories, no default, as a check:
+
+| In the thread | Expected |
+| --- | --- |
+| `use example-org/api` | The bot confirms the repository |
+| `fix the login redirect` in a new thread | It proposes a repository with **Use it** / **No**, or asks which one. No sandbox starts before the answer |
+| `use example-org/secret` | Refused, with the allowed ones |
+| `list open issues in example-org/web`, then the same for `example-org/api` in a new thread | Each reads the tracker its own repository declares. One that declares none is asked about first |
+| Any other repository after the sandbox started | Refused: a new thread is needed |
+
+The requester or a channel admin answers the proposal. **Tune** picks another allowed repository, or **nessuno** to skip the
+default, until the sandbox exists.
 
 ### Chat-only channel
 
@@ -43,9 +74,39 @@ Add a channel entry without `repo` and keep existing entries in the array.
 ]
 ```
 
-Use the same admins and allowlist. Mention the bot from an allowed account and ask how to start a team workshop. The reply stays in the thread and uses no sandbox. Follow up with “What is on the backlog?” The bot asks which repository to use. An admin can configure a repository the channel is authorized to use. Repeat the question once it is configured and the repository’s tracker rules apply. Until then, general chat continues and repository work and skills wait. Remove the entry to disable the channel.
+Use the same admins and allowlist. Mention the bot from an allowed account and ask how to start a team workshop. The reply stays in the thread and uses no sandbox. Follow up with “What is on the backlog?” The bot asks which repository to use. An admin can add a repository, on the page **Canali** or as `repo` in the entry. Repeat the question once it is configured and the repository’s tracker rules apply. Until then, general chat continues and repository work and skills wait. Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin.
 
 ![Local output from agent init and agent doctor listing C_CHAT_ONLY as “(no repository)” with simulated connectivity checks](../apps/website/public/images/chat-only/onboarding.png)
+
+### Link a channel from the console
+
+Serverless stack only ([ADL](../.pair/adoption/decision-log/2026-12-24-link-channels-from-console.md)). An org admin links; org admins and the channel's admins manage access. **Unverified**: live Slack and Telegram, real AWS.
+
+1. Slack: add the bot scopes `channels:read` and `groups:read` to the app and reinstall it. Telegram: nothing to add; the `TELEGRAM_*` keys must be in `/foo-tag/serverless/env`.
+2. Add the bot to the channel (`/invite @FooTag`) or group.
+3. `ConsoleUrl/canali` → **+ Collega canale**: client, channel ID (`<channel id>`, or the negative ID of a Telegram group), **Verifica nome**, check the name, **Conferma collegamento**. The link has no repository and an empty allowlist. The bot acts there within 60 seconds, no restart.
+4. **Accessi** → type a chat user ID (`<member id>`, digits only on Telegram) → **Aggiungi alla lista**. It applies from the next message, and so does **Rimuovi**.
+5. Channel admin is given on **Utenti e ruoli**. Admins keep access even off the list.
+
+![Dialog with the name found for a Slack channel](../apps/website/public/images/console/channel-link.png)
+![The channel just linked: no admins and an empty list of allowed users](../apps/website/public/images/console/channel-linked.png)
+
+Everyone else signed in reads the page and changes nothing:
+
+![A linked channel opened by a member, read-only](../apps/website/public/images/console/channel-read.png)
+
+| Refusal | Action |
+| --- | --- |
+| ID non valido per questo client | Copy the ID, not the name |
+| Canale non trovato | Check the ID; Slack hides a private channel until the bot is invited |
+| Il bot non è nel canale | Invite the bot |
+| All’app del bot manca un permesso | Add the named scope, reinstall the app |
+| Il client non risponde | Retry, then check the bot token |
+| Questo canale è già collegato | Open it from the list |
+
+- No unlink: remove every allowed user and admin to silence a channel.
+- A restart or the seed never undoes a link or an access change. Rolling back the routes leaves links working.
+- Owner check: link, add a user, ask there → answer. Remove the user, ask again → refused.
 
 ### Connectors
 
@@ -81,7 +142,7 @@ To disable a Connector remove its id from the channel entry and restart. The iss
 - Linear is adopted for project management, team `KEY`
 ```
 
-Without it, smoke step 4 asks the tracker in thread instead of writing to Linear. Startup conflict check
+Without it, the bot asks for the tracker of `learnn-com/learnn` in the thread before it writes (smoke step 4). Startup conflict check
 (binding vs declaration) reads the service cwd declaration, not `learnn-com/learnn`.
 
 ## 2. GitHub App (least privilege)
@@ -91,9 +152,11 @@ Without it, smoke step 4 asks the tracker in thread instead of writing to Linear
    set **Contents** to **Read-only** and **Issues** to **Read and write**. GitHub adds Metadata read.
    [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
 2. From the App settings, select **Install App → Only select repositories**, then select
-   `learnn-com/learnn`. Add other repositories as you bind them. [Installing your own GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app)
+   `learnn-com/learnn`. Add other repositories before a channel allows them. [Installing your own GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app)
 3. Copy the numeric App ID and generate a private key. Set the two App variables in the service
    `.env` or the AWS SSM env parameter and restart. Keep the PEM in the service secret configuration.
+   On the serverless stack an org admin can enter them [in the console](#github-app-from-the-console)
+   instead, with no restart.
 
 The service mints one-repository grants for reads, issue writes and mounts. The Managed Agents
 mount grant carries Contents read. Issue writes use a separate grant. The service refreshes grants
@@ -103,6 +166,57 @@ For legacy mode, unset **both** App variables, restore `GITHUB_TOKEN`, `GITHUB_I
 and `ANTHROPIC_GITHUB_READ_TOKEN` as applicable, and restart. The App configuration takes precedence
 over all three legacy tokens. The runner bootstrap `clone-token` keeps its existing purpose.
 
+### GitHub App from the console
+
+Serverless stack only, org admins only ([ADR-020](../.pair/adoption/tech/adr/adr-020-console-managed-github-app.md)). **Unverified**: real AWS and a live GitHub App; exercised with a simulated GitHub that checks the App's signature.
+
+Active credentials: console, else environment, else the legacy tokens. This page is about repositories; company tools stay in the GitHub Connector.
+
+![GitHub App page with synthetic data: App “Atlante Demo”, source Console, one repository verified, one blocked and one unknown, and the installation guide](../apps/website/public/images/console/github-app.png)
+
+**Configure**
+
+1. Register the App as in steps 1–2 above and generate a private key.
+2. `ConsoleUrl/connectors` → **Gestisci GitHub App** → **Configura in console**.
+3. Enter the numeric App ID and paste the whole `.pem` file. **Salva e verifica**. GitHub confirms the pair before anything is stored; no repository access is needed to save.
+4. Read the result of each repository a channel is bound to or may use. Within 60 seconds new work uses only these credentials. Work already running can finish with the previous ones.
+
+**Fix access**
+
+| Result | Meaning | Action |
+| --- | --- | --- |
+| Verificato | GitHub gave both grants: Contents and Issues read, Issues write | none |
+| Bloccato, "Aggiungi il repository…" | The App is not installed there | **Installa su GitHub**, pick the organization and only the repositories to bind |
+| Bloccato, "…sospesa" | The installation is suspended | Reactivate it in the organization's GitHub settings |
+| Bloccato, "Mancano permessi…" | A permission is missing, or its request was not accepted | Set Contents read and Issues read/write on the App, then accept the request on the installation |
+| Sconosciuto | GitHub did not answer | Wait, then **Riprova** |
+
+An organization owner can install the App; a repository admin can if the organization's policy allows it. Otherwise GitHub sends the owner a request ([installation rights](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party)). Back on the page, **Riprova**: access counts only once it says **Verificato**.
+
+**When a save is refused**, the previous credentials stay in use:
+
+![Form after a refused replacement: App ID and key do not match, and the active configuration is unchanged](../apps/website/public/images/console/github-app-refused.png)
+
+| Message | Action |
+| --- | --- |
+| App ID e chiave non corrispondono | Use a key generated for that App ID and not deleted on GitHub |
+| GitHub non ha risposto | Retry; check [GitHub status](https://www.githubstatus.com/) |
+| Salvataggio non riuscito | Retry, then read the console log ([deploy runbook §7.10](runbook-deploy.md#710-github-app-from-the-console-adr-020)) |
+| Incolla l’intera chiave privata RSA… | Paste the file from `-----BEGIN` to `-----END`, both included |
+
+**Rotate**
+
+1. On GitHub generate a second private key. Keep the first.
+2. **Sostituisci credenziali**: same App ID, new key. The page says "Chiave sostituita. App ID invariato."
+3. Check the repositories, wait 60 seconds and for running jobs, then delete the first key on GitHub.
+
+**Roll back**
+
+1. **Rimuovi** → **Conferma rimozione**. The environment App answers again, or the legacy tokens if there is none. The environment and the installation on GitHub do not change.
+2. Check source and repositories on the page. Then delete the removed key on GitHub.
+
+**"Credenziali da sostituire"**: the active key cannot be read, or GitHub no longer accepts it. New repository work is refused, with no fallback, until you replace or remove the credentials.
+
 ## 3. Verify
 
 ```bash
@@ -110,7 +224,7 @@ agent init     # config, slack, binding, connectors, storage, sandbox → exit 0
 agent doctor   # config, database, migrations, binding, slack, connectors, storage → exit 0
 ```
 
-In App mode, both commands report one connector result per bound repository. Each installed repo
+In App mode, both commands report one connector result per bound repository. They read the environment only: for an App saved in the console use its page. Each installed repo
 should pass, and an inaccessible repo should report the cause and installation link. Fix any
 reported failure and re-run.
 
@@ -196,9 +310,12 @@ Same procedure as above, nothing repo-specific in code. Differences:
 
 - Add `learnn-com/website` to the App's selected repositories alongside `learnn-com/learnn`. In legacy mode, the read token needs access to both.
 - Tracker declaration (§ 1 "Required in `learnn-com/learnn` (adoption)") goes in **`learnn-com/website`**
-  `.pair/adoption/tech/way-of-working.md`. Undeclared → the bot asks in thread, never guesses.
+  `.pair/adoption/tech/way-of-working.md`. Undeclared → the bot asks in thread, never guesses, and never reuses the answer
+  given for `learnn-com/learnn`, even when one channel allows both.
+- No second channel needed? Add `learnn-com/website` to the list of `#learnn-channel` instead (§ 1 “Several repositories in
+  one channel”).
 - Least-privilege checklist (§ 2) applies with repo `learnn-com/website`; GitHub App selected repos = both bound repos, nothing else.
-- Isolation: `#website-channel` resolves only to `learnn-com/website`; `#learnn-channel` is unaffected.
+- Isolation: `#website-channel` resolves only to its own allowed repositories; `#learnn-channel` is unaffected.
   Covered by `packages/collaboration/src/__tests__/binding.test.ts` (N bindings) and `packages/shared/src/__tests__/config.test.ts`.
 - Idempotent seed / empty-allowlist-denies-all: `packages/collaboration/src/allowlist.test.ts`. Runtime edits via `agent allowlist|admin`.
 

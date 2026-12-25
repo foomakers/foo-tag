@@ -6,6 +6,9 @@ export const SECRET_TTL_MS = 60_000
 /** `<owner>/<id>:<version>`: names a console-managed key, never holds it. */
 export const secretRefSchema = z.string().regex(/^(provider|connector)\/[a-z0-9-]{1,32}:[1-9]\d*$/)
 
+/** The GitHub App key: apart from {@link secretRefSchema}, so no provider or Connector can name it. */
+export const githubAppRefSchema = z.string().regex(/^github-app\/[a-z0-9]{1,32}:[1-9]\d*$/)
+
 /** The last 4 characters of a key. */
 export const keyHintSchema = z.string().length(4)
 
@@ -14,6 +17,8 @@ export const isSecretRef = (ref: string): boolean => secretRefSchema.safeParse(r
 /** The Slack secrets have their own shape: a Connector must never name one. */
 export const isSlackSecretRef = (ref: string): boolean =>
   /^slack\/(bot-token|signing-secret):[1-9]\d*$/.test(ref)
+
+export const isGitHubAppRef = (ref: string): boolean => githubAppRefSchema.safeParse(ref).success
 
 /** Console-managed keys, outside the store (ADR-018). */
 export interface SecretStore {
@@ -24,6 +29,8 @@ export interface SecretStore {
   put(name: string, value: string): Promise<string>
   /** `undefined` when the reference names nothing. */
   get(ref: string): Promise<string | undefined>
+  /** Deletes a GitHub App key; any other reference, or one that names nothing, is a no-op. */
+  delete(ref: string): Promise<void>
 }
 
 /** A key typed by an admin, trimmed. */

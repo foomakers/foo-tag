@@ -3,6 +3,8 @@ import type { AppConfig } from '../config.js'
 import { newKeySchema } from './secrets.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
+import { githubAppRefSchema } from './secrets.js'
+import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 
 /** References to the secrets the console saved, never the values (ADR-018). */
 const slackAccessSchema = z.strictObject({
@@ -32,6 +34,8 @@ export type WorkspaceIdentity = z.infer<typeof workspaceIdentitySchema>
 
 export const channelBindingItemSchema = z.strictObject({
   channelId: z.string().min(1),
+  /** The name the chat client gave when the channel was linked in the console. */
+  name: z.string().min(1).optional(),
   repo: z.string().min(1).optional(),
   allowlist: z.array(z.string()).default([]),
   admins: z.array(z.string()).default([]),
@@ -46,17 +50,69 @@ export interface ProviderCapChange {
   capMicro: number | undefined
 }
 
-/** Absent field = org default (connectors: every enabled one); empty `connectors` = none. */
-export const channelDefaultsSchema = z.strictObject({
-  channelId: z.string().min(1),
-  model: z.string().min(1).optional(),
-  effort: z.enum(efforts).optional(),
-  connectors: z.array(z.string().min(1)).optional(),
-})
+/** `owner/name` as GitHub spells it. */
+export const repositoryNameSchema = z.string().regex(/^[a-z\d][a-z\d-]*\/[\w.-]+$/i)
+
+/**
+ * Absent field = org default (connectors: every enabled one); empty `connectors` = none.
+ * Absent `repos` = the binding's own `repo`, allowed and default; empty `repos` = none.
+ */
+export const channelDefaultsSchema = z
+  .strictObject({
+    channelId: z.string().min(1),
+    model: z.string().min(1).optional(),
+    effort: z.enum(efforts).optional(),
+    connectors: z.array(z.string().min(1)).optional(),
+    repos: z.array(repositoryNameSchema).optional(),
+    defaultRepo: z.string().optional(),
+    environmentId: z.string().min(1).optional(),
+  })
+  .refine(d => d.defaultRepo === undefined || d.repos?.includes(d.defaultRepo), {
+    message: 'the default repository must be an allowed one',
+    path: ['defaultRepo'],
+  })
 export type ChannelDefaults = z.infer<typeof channelDefaultsSchema>
 
-/** Workspace identity and channel bindings. Each is one JSON document. */
-export interface ConfigStore {
+/** The GitHub App saved in the console (#177): its key stays in the secrets service. */
+export const githubAppSchema = z.strictObject({
+  appId: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d*$/),
+  keyRef: githubAppRefSchema,
+})
+export type GitHubAppSettings = z.infer<typeof githubAppSchema>
+
+/** What an admin saves: always both, so an App never runs with the key of another. */
+export const githubAppChangeSchema = z.strictObject({
+  appId: githubAppSchema.shape.appId,
+  privateKey: z.string(),
+})
+
+/** Environments and the org default. There is no delete. */
+export interface EnvironmentStore {
+  /**
+   * Conditional write: creates or replaces by `id`; false (nothing written) when another
+   * environment has the same name. Rejects an item that fails the schema.
+   */
+  putEnvironment(environment: EnvironmentItem): Promise<boolean>
+  getEnvironment(id: string): Promise<EnvironmentItem | undefined>
+  /** In name order, ignoring case. */
+  listEnvironments(): Promise<EnvironmentItem[]>
+  /** Conditional write: false (nothing written) for an unknown id. */
+  setOrgDefaultEnvironment(id: string): Promise<boolean>
+  /** Its id. */
+  getOrgDefaultEnvironment(): Promise<string | undefined>
+  /**
+   * Idempotent claim: writes the whole seed only when no environment exists, else false (nothing
+   * written). A channel keeps its other defaults and an environment it already has. Rejects an
+   * environment that fails the schema.
+   */
+  applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
+}
+
+/** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */
+export interface ConfigStore extends EnvironmentStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */
@@ -64,6 +120,8 @@ export interface ConfigStore {
   getWorkspace(client: WorkspaceIdentity['client']): Promise<WorkspaceIdentity | undefined>
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putBinding(binding: ChannelBindingItem): Promise<void>
+  /** Conditional write: false, with nothing written, when the channel already has a binding. */
+  addBinding(binding: ChannelBindingItem): Promise<boolean>
   getBinding(channelId: string): Promise<ChannelBindingItem | undefined>
   /** Bindings ordered by `channelId`. */
   listBindings(): Promise<ChannelBindingItem[]>
@@ -91,6 +149,32 @@ export interface ConfigStore {
   getChannelDefaults(channelId: string): Promise<ChannelDefaults | undefined>
   /** Items ordered by `channelId`. */
   listChannelDefaults(): Promise<ChannelDefaults[]>
+  getGitHubApp(): Promise<GitHubAppSettings | undefined>
+  /**
+   * Single-row upsert, `undefined` removes; returns what it replaced, each to one of N concurrent
+   * callers. Rejects (nothing written) an unknown field or value.
+   */
+  replaceGitHubApp(app: GitHubAppSettings | undefined): Promise<GitHubAppSettings | undefined>
+}
+
+/** Upserts the env-declared channels only: a link made in the console stays, and so does its name. */
+export async function seedBindings(
+  store: Pick<ConfigStore, 'addBinding' | 'getBinding' | 'putBinding'>,
+  channels: AppConfig['channels'],
+): Promise<void> {
+  for (const b of channels) {
+    const item = {
+      channelId: b.channelId,
+      ...(b.repo ? { repo: b.repo } : {}),
+      allowlist: b.allowlist,
+      admins: b.admins,
+      ...(b.tracker ? { tracker: b.tracker } : {}),
+      ...(b.connectors ? { connectors: b.connectors } : {}),
+    }
+    if (await store.addBinding(item)) continue
+    const name = (await store.getBinding(b.channelId))?.name
+    await store.putBinding({ ...item, ...(name && { name }) })
+  }
 }
 
 /**
@@ -103,14 +187,6 @@ export async function seedFromConfig(store: ConfigStore, config: AppConfig): Pro
     if (c) await store.seedWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
   }
   if (config.providers) await store.seedProviderSettings(config.providers)
-  for (const b of config.channels)
-    await store.putBinding({
-      channelId: b.channelId,
-      ...(b.repo ? { repo: b.repo } : {}),
-      allowlist: b.allowlist,
-      admins: b.admins,
-      ...(b.tracker ? { tracker: b.tracker } : {}),
-      ...(b.connectors ? { connectors: b.connectors } : {}),
-    })
+  await seedBindings(store, config.channels)
   for (const definition of config.connectors ?? []) await store.seedConnector(definition)
 }

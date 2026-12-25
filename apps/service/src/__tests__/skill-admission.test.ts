@@ -1,6 +1,11 @@
 import { expect, it, vi } from 'vitest'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
-import { makeTestConfig, boundChannel, makeChannelMessage } from '@learnn/shared/test-utils'
+import {
+  makeTestConfig,
+  boundChannel,
+  makeChannelMessage,
+  withChannels,
+} from '@learnn/shared/test-utils'
 import { dirname } from 'node:path'
 import {
   openTestDb,
@@ -33,7 +38,7 @@ function setup() {
     db,
     ports: sqlitePorts(db),
     dataDir: dirname(db.name),
-    config,
+    ...withChannels(config),
     logger: recordingLogger().logger,
     publisher: new RecordingPublisher(),
     connectorState: new SqliteConnectorState(db),

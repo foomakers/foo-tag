@@ -1,5 +1,6 @@
 import { Badge, Button, Card } from '@learnn/brand'
 import { useState } from 'react'
+import { GitHubAppSection } from '../github-app/GitHubAppSection'
 import { NEW_KEY } from '../keys'
 import { SettingsPage } from '../SettingsPage'
 import { useSettings, type PageProps } from '../useSettings'
@@ -80,6 +81,7 @@ export function ConnectorsPage(props: PageProps) {
       action={() => <Button onClick={() => setAdding(true)}>+ Server MCP</Button>}>
       {({ connectors, channels }) => (
         <>
+          <GitHubAppSection {...props} />
           <div className='mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3'>
             {connectors.map(c => (
               <ConnectorCard key={c.id} connector={c} open={() => open(c.id)} />

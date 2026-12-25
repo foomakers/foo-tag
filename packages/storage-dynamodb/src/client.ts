@@ -219,6 +219,14 @@ export class Table {
     }
   }
 
+  /** Put and return the item it replaced: one of N concurrent callers gets each. */
+  async replace(item: Item): Promise<Item | undefined> {
+    const out = await this.run(() =>
+      this.doc.send(new PutCommand({ TableName: this.name, Item: item, ReturnValues: 'ALL_OLD' })),
+    )
+    return out.Attributes as Item | undefined
+  }
+
   /** Update; returns the new item, or undefined when the condition failed. */
   async update(pk: string, sk: string, u: Update): Promise<Item | undefined> {
     try {

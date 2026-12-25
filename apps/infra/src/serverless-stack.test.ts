@@ -150,6 +150,18 @@ describe('ServerlessStack', () => {
     )
     expect(flat(ingress?.[1])).not.toContain('dynamodb:DeleteItem')
   })
+
+  it('lets the ingress list the channel bindings, and query nothing else (#176)', () => {
+    const queries = (
+      policyOf(template, /^Ingress/)?.Properties.PolicyDocument.Statement as {
+        Action: string | string[]
+        Condition?: unknown
+      }[]
+    ).filter(s => flat(s.Action).includes('dynamodb:Query'))
+    expect(queries.map(s => s.Condition)).toEqual([
+      { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['CONFIG'] } },
+    ])
+  })
 })
 
 describe('web console (ADR-015)', () => {
@@ -240,8 +252,23 @@ describe('web console (ADR-015)', () => {
       'sqs:GetQueueAttributes',
       'sqs:GetQueueUrl',
       'sqs:SendMessage',
+      'ssm:DeleteParameter',
       'ssm:GetParameter',
       'ssm:PutParameter',
+    ])
+  })
+
+  it('lets the console read and delete the GitHub App key only (#177)', () => {
+    const statements: { Action: string | string[]; Resource: unknown }[] = policyOf(
+      template,
+      /^ConsoleApi/,
+    )?.Properties.PolicyDocument.Statement
+    const onSsm = statements
+      .filter(s => /ssm:(Get|Delete)/.test(flat(s.Action)))
+      .map(s => [s.Action, /parameter(\/foo-tag[^"]*)/.exec(flat(s.Resource))?.[1]])
+    expect(onSsm).toEqual([
+      ['ssm:GetParameter', '/foo-tag/serverless/env'],
+      [['ssm:GetParameter', 'ssm:DeleteParameter'], '/foo-tag/serverless/keys/github-app/*'],
     ])
   })
 
@@ -278,6 +305,7 @@ describe('web console (ADR-015)', () => {
       ['ssm:GetParameter', ['serverless/keys/slack/signing-secret']],
     ])
     expect(reads(/^RunnerRole/)).toEqual([
+      ['ssm:GetParameter', ['serverless/keys/github-app/*']],
       ['ssm:GetParameter', ['serverless/keys/slack/bot-token']],
     ])
     const [, ingress] = handlers(template).find(([id]) => /^Ingress/.test(id)) ?? []
@@ -296,7 +324,7 @@ describe('web console (ADR-015)', () => {
     expect(api?.Properties.Timeout).toBe(25)
   })
 
-  it('limits the API to the partitions its pages use (#155, #156, #157, #158, #160)', () => {
+  it('limits the API to the partitions its pages use (#155, #156, #157, #158, #160, #162)', () => {
     const statements: { Action: string | string[]; Condition?: Record<string, object> }[] =
       policyOf(template, /^ConsoleApi/)?.Properties.PolicyDocument.Statement
     const reach = statements
@@ -330,6 +358,16 @@ describe('web console (ADR-015)', () => {
       // Tune reads the thread's settings; only the worker writes them (#159).
       ['dynamodb:GetItem', ['THREAD_SETTINGS']],
       [['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'], ['CHANNEL_DEFAULTS']],
+      [
+        [
+          'dynamodb:GetItem',
+          'dynamodb:PutItem',
+          'dynamodb:DeleteItem',
+          'dynamodb:ConditionCheckItem',
+          'dynamodb:Query',
+        ],
+        ['ENVIRONMENTS'],
+      ],
       [
         'dynamodb:Query',
         [
@@ -437,6 +475,15 @@ describe('docker-pi runner (ADR-012)', () => {
     expect(data).toContain('SANDBOX_PROVIDER=docker-pi')
     for (const word of ['xoxb-', 'sk-ant', 'ANTHROPIC_API_KEY', 'SLACK_BOT_TOKEN'])
       expect(data).not.toContain(word)
+  })
+
+  it('lets the runner read the GitHub App key saved in the console, no other key (#177)', () => {
+    const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
+    expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
+    const role = flat(policyOf(template, /RunnerRole/))
+    expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
+    expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
+    expect(role).not.toMatch(/ssm:(Put|Delete)/)
   })
 
   it('reads idleStopMinutes from context', () => {

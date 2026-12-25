@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { jobKey } from '@learnn/session'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig, withChannels } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import {
   presentStopConfirmed,
@@ -77,7 +77,7 @@ function makeDeps(jobs: FakeJobStore): {
     'github:write',
   ])
   const deps: StopResumeDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),

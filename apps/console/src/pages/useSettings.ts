@@ -16,7 +16,13 @@ export type SaveResult = { ok: true; defaultModel?: string } | { ok: false; refu
 
 export type Settings<T> = 'loading' | 'forbidden' | 'unavailable' | T
 
-/** One settings resource: its list, read again after every save, and the save itself. */
+const post = (change: object): RequestInit => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(change),
+})
+
+/** One settings resource: its list, read again after every change or on demand, and the changes. */
 export function useSettings<T extends object>(url: string, { path, fetch, navigate }: PageProps) {
   const [state, setState] = useState<Settings<T>>('loading')
   const [sending, setSending] = useState(false)
@@ -27,23 +33,22 @@ export function useSettings<T extends object>(url: string, { path, fetch, naviga
     return { status: res.status, body: await res.json().catch(() => ({})) }
   }
 
-  const load = async () => {
+  const load = async (): Promise<T | undefined> => {
     try {
       const { status, body } = await request()
-      if (status === 200) setState(body as T)
-      else if (status !== 401) setState(status === 403 ? 'forbidden' : 'unavailable')
+      if (status === 200) return (setState(body as T), body as T)
+      if (status !== 401) setState(status === 403 ? 'forbidden' : 'unavailable')
     } catch {
       setState('unavailable')
     }
+    return undefined
   }
 
   useEffect(() => void load(), [])
 
-  const save = async (change: object): Promise<SaveResult> => {
+  const send = async (init: RequestInit): Promise<SaveResult> => {
     setSending(true)
     try {
-      const headers = { 'content-type': 'application/json' }
-      const init = { method: 'POST', headers, body: JSON.stringify(change) }
       const { status, body } = await request(init)
       if (status !== 200) return { ok: false, refusal: body }
       await load()
@@ -55,5 +60,14 @@ export function useSettings<T extends object>(url: string, { path, fetch, naviga
     }
   }
 
-  return { state, sending, save }
+  const save = (change: object) => send(post(change))
+  const remove = () => send({ method: 'DELETE' })
+  const reload = async () => {
+    setSending(true)
+    const settings = await load()
+    setSending(false)
+    return settings
+  }
+
+  return { state, sending, save, remove, reload }
 }

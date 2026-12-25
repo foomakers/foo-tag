@@ -3,6 +3,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
@@ -37,7 +38,7 @@ describe('status shows budget (AC4)', () => {
     const publisher = new FakeConversationPublisher()
     await handleMention(
       {
-        config: makeTestConfig(),
+        ...withChannels(makeTestConfig()),
         allowlist: { isAllowed: () => true },
         inputs: new SqliteInputStore(db),
         anthropic: new FakeAnthropicClient({ reply: 'unused' }),

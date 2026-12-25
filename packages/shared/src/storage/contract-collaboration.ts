@@ -340,6 +340,22 @@ function allowlistTests(factory: StorageFactory): void {
     expect(await allowlist.isAllowed('C1', 'U2')).toBe(true)
   })
 
+  it('manageGrant removes one grant, and the access with the last one (#176)', async () => {
+    const { allowlist } = await fresh(factory)
+    await allowlist.seedFromConfig({ channelId: 'C1', allowlist: ['A1', 'U2'], admins: ['A1'] })
+    const byAdmin = { channelId: 'C1', operatorId: 'A1', action: 'remove' } as const
+    const remove = (targetId: string, grant: 'allowlist' | 'admin') =>
+      allowlist.manageGrant({ ...byAdmin, targetId, grant })
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await allowlist.isAllowed('C1', 'U2')).toBe(false)
+    expect(await remove('A1', 'allowlist')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'A1', isAdmin: true }])
+    expect(await remove('A1', 'admin')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([])
+    expect(await remove('A1', 'admin')).toBe('admin-required')
+  })
+
   it('seedFromConfig is an idempotent claim: of parallel seeds exactly one applies', async () => {
     const { allowlist } = await fresh(factory)
     await Promise.all(
@@ -445,6 +461,27 @@ function threadSettingsTests(factory: StorageFactory): void {
   })
 }
 
+function threadEnvironmentTests(factory: StorageFactory): void {
+  it('thread settings: the environment is set, replaced and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { environmentId: 'e1' })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e1' })
+    await s.setThreadSettings(conv, { model: 'm1' })
+    await s.setThreadSettings(conv, { environmentId: 'e2' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', environmentId: 'e2' })
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e2' })
+    await s.setThreadSettings(conv, { environmentId: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: an empty environment id is refused, writing nothing', async () => {
+    const s = await settingsOf(factory)
+    await expect(s.setThreadSettings(conv, { environmentId: '' })).rejects.toThrow()
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+}
+
 function threadConnectorTests(factory: StorageFactory): void {
   it('thread settings: the Connector selection is set, replaced and cleared on its own', async () => {
     const s = await settingsOf(factory)
@@ -472,6 +509,41 @@ function threadConnectorTests(factory: StorageFactory): void {
     const bad = { model: 'm2', connectors: 'linear' }
     await expect(s.setThreadSettings(conv, bad as never)).rejects.toThrow()
     expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', connectors: ['crm'] })
+  })
+}
+
+function threadRepositoryTests(factory: StorageFactory): void {
+  it('thread settings: the repository is set, set to none and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    expect(await s.setThreadSettings(conv, { repo: 'org/web', model: 'm1' })).toBe(true)
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: 'org/web', model: 'm1' })
+    await s.setThreadSettings(conv, { repo: '' })
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: '', model: 'm1' })
+    await s.setThreadSettings(conv, { repo: undefined, model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: a locked repository refuses the whole patch that names one', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { repo: 'org/web' })
+    await s.lockRepository(conv, 'org/api')
+    const locked = { repo: 'org/api', repoLocked: true }
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+    expect(await s.setThreadSettings(conv, { repo: 'org/web', model: 'm1' })).toBe(false)
+    expect(await s.setThreadSettings(conv, { repo: undefined })).toBe(false)
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+    expect(await s.setThreadSettings(conv, { model: 'm1' })).toBe(true)
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+  })
+
+  it('thread settings: the first lock stays; other threads are free', async () => {
+    const s = await settingsOf(factory)
+    await s.lockRepository(conv, 'org/web')
+    await s.lockRepository(conv, 'org/api')
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: 'org/web', repoLocked: true })
+    const other = { ...conv, threadTs: '102.0' }
+    expect(await s.setThreadSettings(other, { repo: 'org/api' })).toBe(true)
   })
 }
 
@@ -677,6 +749,8 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     ledgerTests(factory)
     threadSettingsTests(factory)
     threadConnectorTests(factory)
+    threadRepositoryTests(factory)
+    threadEnvironmentTests(factory)
     threadSettingsIsolationTests(factory)
     consoleIdentityTests(factory)
     identityLinkTests(factory)

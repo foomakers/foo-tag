@@ -1,7 +1,9 @@
 import { openSession } from '@learnn/collaboration'
 import type { Logger } from '@learnn/shared'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it } from 'vitest'
+import { environmentDeps } from '../../environments.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 
 const URL_ = 'https://console.example'
@@ -11,7 +13,12 @@ const bob = { id: 'g-2', email: 'bob@example.com', name: 'Bob' }
 const eve = { id: 'g-3', email: 'eve@example.com', name: 'Eve' }
 const LIST = 'GET /api/channels'
 const SAVE = 'PUT /api/channels'
-const allowed = { models: ['claude-a'], efforts: ['low', 'medium', 'high'], connectors: ['crm'] }
+const allowed = {
+  models: ['claude-a'],
+  efforts: ['low', 'medium', 'high'],
+  connectors: ['crm'],
+  environments: [],
+}
 const defaults = { model: 'claude-a', effort: 'high', connectors: [] }
 const change = { channelId: 'C1', ...defaults }
 
@@ -35,8 +42,10 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     store: consoleIdentity,
     orgRoles,
     allowlist,
-    channels: ['C1', '-1001'],
+    bindings: config,
+    lookups: {},
     channelDefaults: config,
+    environments: environmentDeps(makeTestConfig(), config),
     offered: async () => ({
       models: ['claude-a'],
       channels: [{ channelId: 'C1', connectors: ['crm'] }, { channelId: '-1001' }],
@@ -84,6 +93,8 @@ describe('channels API (AC1, AC3)', () => {
             allowed,
             editable: false,
             staleModel: false,
+            admins: [{ id: 'U2', name: 'Bob' }],
+            allowlist: [],
           },
           {
             channelId: '-1001',
@@ -92,8 +103,11 @@ describe('channels API (AC1, AC3)', () => {
             allowed: { ...allowed, connectors: [] },
             editable: false,
             staleModel: false,
+            admins: [],
+            allowlist: [],
           },
         ],
+        linkable: [],
       },
     ])
   })
@@ -139,5 +153,41 @@ describe('channels API (AC1, AC3)', () => {
     }
     const { as } = await setup({ channelDefaults })
     expect(await (await as(ada))(SAVE, change)).toEqual([503, { error: 'unavailable' }])
+  })
+})
+
+describe('channels API: repositories (AC4, AC5)', () => {
+  const repos = ['org/web', 'org/api']
+  const installUrl = 'https://github.com/apps/x/installations/new'
+
+  it('the channel admin saves the list and default; a member only reads them', async () => {
+    const { as } = await setup()
+    const body = { channelId: 'C1', repos, defaultRepo: 'org/web' }
+    expect(await (await as(eve))(SAVE, body)).toEqual([403, { error: 'channel_admin_required' }])
+    expect(await (await as(bob))(SAVE, body)).toEqual([200, { status: 'saved' }])
+    const [, { channels }] = await (await as(eve))(LIST)
+    expect(channels[0]).toMatchObject({
+      defaults: { repos, defaultRepo: 'org/web' },
+      editable: false,
+    })
+  })
+
+  it.each([
+    [['web'], undefined, { error: 'invalid_repository', repo: 'web' }],
+    [
+      repos,
+      { problem: 'app-missing', cause: 'suspended', installUrl } as const,
+      { error: 'repository_refused', repo: 'org/web', problem: 'app-missing', installUrl },
+    ],
+    [
+      repos,
+      { problem: 'unavailable' } as const,
+      { error: 'repository_refused', repo: 'org/web', problem: 'unavailable' },
+    ],
+  ])('refuses %j (%j) with the fix, saving nothing', async (named, problem, answer) => {
+    const { as, config } = await setup({ repositoryCheck: async () => problem })
+    const [status, body] = await (await as(ada))(SAVE, { channelId: 'C1', repos: named })
+    expect([status, body]).toEqual([422, expect.objectContaining(answer)])
+    expect(await config.listChannelDefaults()).toEqual([])
   })
 })

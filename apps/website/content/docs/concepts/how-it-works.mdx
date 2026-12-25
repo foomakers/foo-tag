@@ -27,7 +27,7 @@ One core, three replaceable edges: the **chat channel** (Slack or Telegram), the
 
 ## Configured channels
 
-An operator can bind a configured Slack or Telegram channel to one GitHub repository. Without a binding, the channel supports chat only. Channels keep separate access lists. One bot and one service serve many channels.
+An admin gives a configured Slack or Telegram channel a list of allowed GitHub repositories, with an optional default. Without any, the channel supports chat only. Channels keep separate access lists. One bot and one service serve many channels.
 
 ## Channel adapters
 
@@ -68,9 +68,13 @@ On AWS the first hop is split: the ingress Lambda verifies the Slack signature a
 
 The coordinator answers general questions without a sandbox. Repository work and `run <skill>:` require an authorized repository. Without one, the bot asks which repository to use for backlog questions and gives setup guidance for code or skill requests. A mixed request also gets an answer to its general part.
 
+## One repository per thread
+
+Each thread works on one allowed repository: the one a member names, or the channel's default, which the bot announces. With neither, the coordinator may propose one from the conversation; code accepts only an allowed one, and the requester or a channel admin confirms it with a button. A repository that is not allowed, or that the GitHub App cannot reach, is refused with the fix. **Tune** can pick another one, or none. Once the sandbox exists the choice is locked: another repository needs a new thread. [Choose the repository](/docs/getting-started/slack#choose-the-repository)
+
 ## A sandbox per job
 
-Each job gets its own sandbox with a clone of the bound repository at a fixed commit. The agent can read and modify files in its workspace, as it would locally. Two sandbox providers exist behind one interface:
+Each job gets its own sandbox with a clone of the thread's repository at a fixed commit. The agent can read and modify files in its workspace, as it would locally. Two sandbox providers exist behind one interface:
 
 - **Claude Managed Agents** (first): an Anthropic cloud session with the repository mounted.
 - **Docker + pi** (second): one container per job running `pi --mode rpc`, for multi-model use. In the serverless stack it runs on an on-demand EC2 runner.

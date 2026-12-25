@@ -3,8 +3,15 @@ import {
   channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
+  githubAppSchema,
+  environmentItemSchema,
+  environmentNameKey,
+  sortEnvironments,
   workspaceIdentitySchema,
+  type ChannelDefaults,
   type ConfigStore,
+  type EnvironmentSeed,
+  type EnvironmentStore,
 } from '@learnn/shared'
 import { writeAvailable } from './connectors.js'
 import type { Db } from './open.js'
@@ -53,11 +60,66 @@ const list = (db: Db, kind: string): unknown[] =>
     }[]
   ).map(r => JSON.parse(r.json))
 
+/** `null` once removed. */
+const readGitHubApp = (db: Db) => {
+  const doc = read(db, 'github-app', 'default')
+  return doc ? githubAppSchema.parse(doc) : undefined
+}
+
+const environments = (db: Db) => list(db, 'environment').map(d => environmentItemSchema.parse(d))
+
+/** What the channel already chose wins. */
+const seedChannel = (db: Db, channel: EnvironmentSeed['channels'][number]): void => {
+  const current = read(db, 'channel-defaults', channel.channelId) as ChannelDefaults | undefined
+  const doc = channelDefaultsSchema.parse({ ...channel, ...current })
+  upsert(db, 'channel-defaults', doc.channelId, doc)
+}
+
+const environmentStore = (db: Db): EnvironmentStore => ({
+  putEnvironment: async environment => {
+    const doc = environmentItemSchema.parse(environment)
+    const key = environmentNameKey(doc.name)
+    return db
+      .transaction(() => {
+        if (environments(db).some(e => e.id !== doc.id && environmentNameKey(e.name) === key))
+          return false
+        upsert(db, 'environment', doc.id, doc)
+        return true
+      })
+      .immediate()
+  },
+  getEnvironment: async id => {
+    const doc = read(db, 'environment', id)
+    return doc === undefined ? undefined : environmentItemSchema.parse(doc)
+  },
+  listEnvironments: async () => sortEnvironments(environments(db)),
+  setOrgDefaultEnvironment: async id => {
+    if (read(db, 'environment', id) === undefined) return false
+    upsert(db, 'environment-default', 'org', id)
+    return true
+  },
+  getOrgDefaultEnvironment: async () =>
+    read(db, 'environment-default', 'org') as string | undefined,
+  applyEnvironmentSeed: async seed => {
+    const docs = seed.environments.map(e => environmentItemSchema.parse(e))
+    return db
+      .transaction(() => {
+        if (list(db, 'environment').length > 0) return false
+        for (const doc of docs) upsert(db, 'environment', doc.id, doc)
+        upsert(db, 'environment-default', 'org', seed.orgDefault)
+        for (const channel of seed.channels) seedChannel(db, channel)
+        return true
+      })
+      .immediate()
+  },
+})
+
 type ChatConfig =
   | 'putWorkspace'
   | 'seedWorkspace'
   | 'getWorkspace'
   | 'putBinding'
+  | 'addBinding'
   | 'getBinding'
   | 'listBindings'
   | 'putChannelDefaults'
@@ -81,6 +143,15 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
     const doc = channelBindingItemSchema.parse(binding)
     upsert(db, 'binding', doc.channelId, doc)
   },
+  addBinding: async binding => {
+    const doc = channelBindingItemSchema.parse(binding)
+    const { changes } = db
+      .prepare(
+        `INSERT INTO config_items (kind, id, json) VALUES ('binding', ?, ?) ON CONFLICT DO NOTHING`,
+      )
+      .run(doc.channelId, JSON.stringify(doc))
+    return changes === 1
+  },
   getBinding: async channelId => {
     const doc = read(db, 'binding', channelId)
     return doc === undefined ? undefined : channelBindingItemSchema.parse(doc)
@@ -98,7 +169,7 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
     list(db, 'channel-defaults').map(d => channelDefaultsSchema.parse(d)),
 })
 
-const assistantConfig = (db: Db): Omit<ConfigStore, ChatConfig> => ({
+const assistantConfig = (db: Db): Omit<ConfigStore, ChatConfig | keyof EnvironmentStore> => ({
   putProviderSettings: async settings => {
     upsert(db, 'providers', 'default', providerSettingsItemSchema.parse(settings))
   },
@@ -135,6 +206,21 @@ const assistantConfig = (db: Db): Omit<ConfigStore, ChatConfig> => ({
     return doc === undefined ? undefined : connectorDefinitionSchema.parse(doc)
   },
   listConnectors: async () => list(db, 'connector').map(d => connectorDefinitionSchema.parse(d)),
+  getGitHubApp: async () => readGitHubApp(db),
+  replaceGitHubApp: async app => {
+    const doc = app ? githubAppSchema.parse(app) : null
+    return db
+      .transaction(() => {
+        const replaced = readGitHubApp(db)
+        upsert(db, 'github-app', 'default', doc)
+        return replaced
+      })
+      .immediate()
+  },
 })
 
-export const configStore = (db: Db): ConfigStore => ({ ...chatConfig(db), ...assistantConfig(db) })
+export const configStore = (db: Db): ConfigStore => ({
+  ...chatConfig(db),
+  ...assistantConfig(db),
+  ...environmentStore(db),
+})

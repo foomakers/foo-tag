@@ -7,9 +7,13 @@ import {
   type ConversationPublisher,
   type QuestionPublisher,
   replyThreadTs,
+  seedBindings,
   type AllowlistStore,
   type InputStore,
+  type TrackerId,
   type StoragePorts,
+  environmentSeed,
+  loadSandboxConfig,
   type ProviderId,
   type ProviderSettings,
   type SecretStore,
@@ -26,12 +30,17 @@ import {
   UNLINK_ACTION,
   applyTune,
   authorize,
-  isBoundChannel,
+  bindingReader,
+  boundRepo,
+  completeRepository,
   isCommandAuthorized,
+  isRepositoryQuestion,
   renderMemoryProposal,
   presentConnectorNotice,
   presentRepositorySetup,
+  presentTrackerSaved,
   type ApplyTuneDeps,
+  type Question,
   type TuneSave,
 } from '@learnn/collaboration'
 import {
@@ -42,7 +51,6 @@ import {
   type RepoRef,
   type ConnectorNotice,
   type GitHubTokenSource,
-  type InstallationTokenProvider,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
 import {
@@ -57,8 +65,10 @@ import {
   handleMention,
   handleMessageChange,
   handlePassiveReply,
+  mayHaveSandbox,
   resolveModel,
   routeFollowingMessage,
+  type BacklogTracker,
   type MentionPipelineDeps,
   managedBudgetBlock,
   type SkillCommandContext,
@@ -76,6 +86,7 @@ import {
   linearRefinementProposal,
   refinementProposal,
   type RefinementRoute,
+  type RepositoryDeps,
   type ModelChoice,
   type ModelClient,
   type ModelSettingsDeps,
@@ -86,18 +97,34 @@ import { configuredProvider } from './sandbox.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { linkClick } from './account-links.js'
+import { environmentDeps } from './environments.js'
 import { tuneScopes } from './tune-scope.js'
 import { archivingSave, closeClick, lifecycleDeps } from './lifecycle.js'
 import { bootOperations } from './operations.js'
 import { trackerRouting } from './tracker-route.js'
-import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
-import { repositorySnapshot, startCommands, UNBOUND, type SkillRuntime } from './skills.js'
 import {
+  backlogTrackers,
+  configuredTracker,
+  isAllowedAnywhere,
+  repositoriesReader,
+  type ChannelRepositoriesReader,
+} from './repositories.js'
+import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
+import {
+  repositorySnapshot,
+  startCommands,
+  UNBOUND,
+  type RuntimeOption,
+  type SkillRuntime,
+} from './skills.js'
+import {
+  appTokensFor,
   cloneUrlFor,
   githubAccessNotice,
   githubTokensFor,
   issueWriteTokenFor,
   remoteHeadFor,
+  type GitHubSource,
 } from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
@@ -126,10 +153,13 @@ function replayQuery(q: Queued) {
     : { state: q.state ?? 'open', labels: q.labels ?? [], write }
 }
 
-function replayBinding(q: Queued, channels: AppConfig['channels']) {
-  const binding = channels.find(b => b.channelId === q.thread?.channelId)
-  if (q.repo && binding?.repo && binding.repo !== `${q.repo.owner}/${q.repo.name}`) return undefined
-  return binding
+/** The repository a queued read replays on; undefined once its channel may no longer use it. */
+function replayRepository(
+  { repo }: Queued,
+  { allowed, defaultRepo }: Awaited<ReturnType<ChannelRepositoriesReader>>,
+): string | undefined {
+  const name = repo ? `${repo.owner}/${repo.name}` : defaultRepo
+  return name && allowed.includes(name) ? name : undefined
 }
 
 async function deferReplay(
@@ -154,11 +184,12 @@ async function deferReplay(
   }
 }
 
-/** Recovery: notices go to the most recent active thread; the probe is one cheap backlog read. */
-function scheduleRecovery(o: {
+interface RecoveryDeps {
   connectors: Connectors
   strictApi: BacklogApi
+  apiFor: (tracker: BacklogTracker) => BacklogApi
   channels: AppConfig['channels']
+  repositories: ChannelRepositoriesReader
   repos: RepoRef[]
   trackerOf: (repo: RepoRef) => string
   botName: string
@@ -166,27 +197,56 @@ function scheduleRecovery(o: {
   logger: Logger
   refs: Refs
   notify: (n: ConnectorNotice) => void
-}): void {
-  const { connectors, strictApi, channels, trackerOf, botName, activity, logger, refs, notify } = o
+}
+
+/** Replays a queued read on its own repository and tracker, while its channel may still use it. */
+function replayHandler(o: RecoveryDeps) {
+  const { strictApi, apiFor, channels, repositories, botName, activity, logger, refs } = o
+  return async (payload: string): Promise<void | 'blocked'> => {
+    const q = JSON.parse(payload) as Queued
+    const { thread } = q
+    if (!thread) return 'blocked'
+    const listed = await repositories(thread.channelId)
+    if (!listed.allowed.length)
+      return channels.some(c => c.channelId === thread.channelId)
+        ? deferReplay(q, refs, logger)
+        : 'blocked'
+    const repo = replayRepository(q, listed)
+    if (!repo) return 'blocked'
+    const backlog = q.tracker ? apiFor(q.tracker) : strictApi
+    const { text, answered } = await readBacklogAnswer(
+      { backlog, repo: parseRepo(repo), botName },
+      replayQuery(q),
+    )
+    logger.info({ event: 'connector.replay' }, 'replayed queued connector work')
+    if (!refs.publisher) return
+    await refs.publisher.publishInThread({ ...thread, text })
+    if (answered && q.eventId && q.write === false) void activity.answered(q.eventId)
+  }
+}
+
+/** One cheap read on the next queued item's repository and tracker; false when none can replay. */
+async function probeQueued(o: RecoveryDeps, connector: string): Promise<boolean> {
+  const item = await o.connectors.queue.peek(connector)
+  if (!item) return false
+  const q = JSON.parse(item.payload) as Queued
+  const repo = q.thread && replayRepository(q, await o.repositories(q.thread.channelId))
+  if (!repo) return false
+  const api = q.tracker ? o.apiFor(q.tracker) : o.strictApi
+  await api.listIssues(parseRepo(repo), { state: 'open' })
+  return true
+}
+
+/** Recovery: notices go to the most recent active thread. */
+function scheduleRecovery(o: RecoveryDeps): void {
+  const { connectors, strictApi, trackerOf, notify } = o
   const recovery = {
     ...connectors,
-    handler: async (payload: string): Promise<void | 'blocked'> => {
-      const q = JSON.parse(payload) as Queued
-      const binding = replayBinding(q, channels)
-      if (!q.thread || !binding) return 'blocked'
-      if (binding.repo === undefined) return deferReplay(q, refs, logger)
-      const { text, answered } = await readBacklogAnswer(
-        { backlog: strictApi, repo: parseRepo(binding.repo), botName },
-        replayQuery(q),
-      )
-      logger.info({ event: 'connector.replay' }, 'replayed queued connector work')
-      if (!refs.publisher) return
-      await refs.publisher.publishInThread({ ...q.thread, text })
-      if (answered && q.eventId && q.write === false) void activity.answered(q.eventId)
-    },
+    handler: replayHandler(o),
     notify,
   }
   const probe = async (connector: string): Promise<void> => {
+    if (await probeQueued(o, connector)) return
     for (const repo of o.repos.filter(r => trackerOf(r) === connector))
       await strictApi.listIssues(repo, { state: 'open' })
   }
@@ -222,20 +282,28 @@ async function openThreadInputs({ inputs, pendingInputs }: StoragePorts['collabo
 function threadHooks(
   deps: Pick<
     MentionPipelineDeps,
-    'config' | 'allowlist' | 'inputs' | 'pending' | 'jobs' | 'logger'
+    'config' | 'channels' | 'allowlist' | 'inputs' | 'pending' | 'jobs' | 'logger'
   > & {
+    repositories: ThreadRepositories
     runs: ThreadRuns
     inputs: InputStore
   },
   publisher: () => ConversationPublisher,
 ) {
-  const { config, allowlist, inputs, pending } = deps
+  const { config, channels, allowlist, inputs, pending } = deps
   const routing = { ...deps, followHours: config.slackThreadFollowHours }
   const route = (message: ChannelMessage) => routeFollowingMessage(routing, message)
   return {
     processChange: (change: ChannelChange) =>
       handleMessageChange(
-        { config, allowlist, inputs, ...(pending ? { pending } : {}), publisher: publisher() },
+        {
+          config,
+          channels,
+          allowlist,
+          inputs,
+          ...(pending ? { pending } : {}),
+          publisher: publisher(),
+        },
         change,
       ),
     routeSlackMessage: route,
@@ -244,24 +312,25 @@ function threadHooks(
   }
 }
 
+/** What the core reads of repositories before the chat clients exist. */
+type ThreadRepositories = Pick<RepositoryDeps, 'ofChannel' | 'threads'>
+
+/** The mention pipeline's dependencies that outlive one message. */
+type MentionBase = Awaited<ReturnType<typeof mentionBase>> &
+  Pick<MentionPipelineDeps, 'repositoryAccess'> & { repositories: ThreadRepositories }
+
 type Stores = { ports: StoragePorts; trackers: ReturnType<typeof trackerRouting> }
 
 export function slackHooks(
   stores: Stores,
-  mentionDeps: Awaited<ReturnType<typeof mentionBase>>,
-  jobControl: Pick<
-    ReturnType<typeof wireJobControl>,
-    'pending' | 'jobs' | 'commandAllowlist' | 'provider'
-  >,
+  mentionDeps: MentionBase,
+  jobControl: ClickControl,
   publisher: () => QuestionPublisher & ConversationPublisher,
 ) {
   const { pending } = jobControl
   return {
     ...threadHooks({ ...mentionDeps, pending, jobs: jobControl.jobs }, publisher),
-    questionActions: questionBroker(stores, mentionDeps.allowlist, jobControl, {
-      publisher,
-      logger: mentionDeps.logger,
-    }),
+    questionActions: questionBroker(stores, mentionDeps, jobControl, publisher),
   }
 }
 
@@ -281,37 +350,55 @@ function sandboxFor(
   })
 }
 
+/** The answered proposal → the thread's text, after every check is made again, then the held request. */
+function repositoryAnswer(
+  { repositories, repositoryAccess, inputs }: MentionBase,
+  rerun: ClickControl['rerun'],
+  publish: (q: Question, text: string) => Promise<void>,
+) {
+  const { threads, ofChannel } = repositories
+  const access = repositoryAccess && ((repo: string) => repositoryAccess(parseRepo(repo), 'read'))
+  const deps = { threads, repositories: ofChannel, access, inputs }
+  return async (q: Question) => {
+    const { text, request } = await completeRepository(deps, q)
+    await publish(q, text)
+    if (request) await rerun(request)
+  }
+}
+
 const QUESTION_TTL_MS = 24 * 60 * 60 * 1000
+
+type ClickControl = Pick<
+  ReturnType<typeof wireJobControl>,
+  'pending' | 'jobs' | 'commandAllowlist' | 'provider'
+> & {
+  /** Starts a held request without waiting for its run: the click is not acknowledged yet. */
+  rerun: (request: ChannelMessage) => void | Promise<void>
+}
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
   { ports, trackers }: Stores,
-  allowlist: AllowlistStore,
-  {
-    pending,
-    jobs,
-    commandAllowlist,
-    provider,
-  }: Pick<ReturnType<typeof wireJobControl>, 'pending' | 'jobs' | 'commandAllowlist' | 'provider'>,
-  {
-    publisher,
-    logger,
-  }: { publisher: () => QuestionPublisher & ConversationPublisher; logger: Logger },
+  mentionDeps: MentionBase,
+  { pending, jobs, commandAllowlist, provider, rerun }: ClickControl,
+  publisher: () => QuestionPublisher & ConversationPublisher,
 ) {
+  const { allowlist, logger } = mentionDeps
+  const publish = ({ channelId, threadTs }: Question, text: string) =>
+    publisher().publishInThread({ channelId, threadTs, text })
   const close = closeClick({
     save: archivingSave(ports.integrity, provider, objectStoreFromEnv()),
     jobs,
     commandAllowlist,
-    publish: (q, text) =>
-      publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
+    publish,
     onError: err => logger.error({ err }, 'close click failed'),
   })
   const link = linkClick({
     store: ports.collaboration.identityLinks,
-    publish: (q, text) =>
-      publisher().publishInThread({ channelId: q.channelId, threadTs: q.threadTs, text }),
+    publish,
     onError: err => logger.error({ err }, 'link confirmation failed'),
   })
+  const confirmRepository = repositoryAnswer(mentionDeps, rerun, publish)
   return new QuestionBroker({
     questions: trackers.questions,
     publisher: {
@@ -325,6 +412,7 @@ function questionBroker(
     handBack: async q => {
       if (q.action === LINK_ACTION || q.action === UNLINK_ACTION) await link(q)
       else if (q.action === CLOSE_ACTION) void close.handBack(q)
+      else if (isRepositoryQuestion(q)) await confirmRepository(q)
       else if (!(await trackers.answered(q)))
         await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
@@ -367,6 +455,8 @@ function tuneApplier(config: AppConfig, ports: StoragePorts, publisher: Conversa
     ledger: publishLedger,
     config: config.link,
     scopeOf: tuneScopes(config, ports.config),
+    repositories: repositoriesReader(config, ports.config),
+    environments: environmentDeps(config, ports.config),
     publish: note => publisher.publishInThread(note),
   }
   return (save: TuneSave) => applyTune(deps, save)
@@ -462,6 +552,9 @@ async function mentionBase(
 ) {
   return {
     config,
+    channels: bindingReader(ports.config, {
+      onError: err => logger.warn({ event: 'bindings.unavailable', err }, 'channel gate closed'),
+    }),
     identityLinks: ports.collaboration.identityLinks,
     ...(await openThreadInputs(ports.collaboration)),
     logger,
@@ -478,6 +571,7 @@ async function mentionBase(
 function backlogFor(
   shared: {
     strictApi: BacklogApi
+    apiFor: (tracker: BacklogTracker) => BacklogApi
     connectors: Connectors
     refs: Refs
     trackerOf: (repo: RepoRef) => string
@@ -487,13 +581,14 @@ function backlogFor(
 ) {
   const thread = { channelId: event.channelId, threadTs: replyThreadTs(event) }
   const target = { publisher, thread }
-  return ({ write }: BacklogQuery) => {
+  return ({ write }: BacklogQuery, tracker?: BacklogTracker) => {
     // A concurrent mention can change the recovery target while we wait for Slack.
     shared.refs.thread = thread
     return resilient({
       ...shared,
+      ...(tracker && { strictApi: shared.apiFor(tracker), trackerOf: () => tracker.id }),
       refs: target,
-      source: { eventId: event.eventId, write },
+      source: { eventId: event.eventId, write, ...(tracker && { tracker }) },
       notify: notifier(target),
     })
   }
@@ -505,20 +600,19 @@ const memoryProposals = (ports: StoragePorts, publisher: ConversationPublisher) 
 function checkedProvider(
   config: AppConfig,
   logger: Logger,
-  /** The checkout of a bound repository; `null` for a repository no channel is bound to. */
-  load: (repo: string) => ReturnType<typeof checkoutSkills> | null,
+  /** The checkout of a repository; `null` for one no channel may use. */
+  load: (repo: string) => Promise<Snapshot | null>,
   { continuation, githubTokens }: Pick<CheckoutOptions, 'continuation' | 'githubTokens'>,
 ) {
   const provider = configuredProvider(
     config,
-    repo => {
-      const checkout = load(repo)
+    async repo => {
+      const checkout = await load(repo)
       return (
-        checkout &&
-        checkout.then(({ commit, skills }) => ({
-          commit,
-          skills: skills.runnable.map(s => s.name),
-        }))
+        checkout && {
+          commit: checkout.commit,
+          skills: checkout.skills.runnable.map(s => s.name),
+        }
       )
     },
     continuation,
@@ -541,8 +635,9 @@ const withTeam = (route: RefinementRoute, team?: string): RefinementRoute =>
 
 /** A completed refinement writes through the tracker resolved from the repo declaration, the channel's answer or a thread question. */
 function publishSkillVia(
-  load: () => ReturnType<typeof checkoutSkills>,
-  publish: ReturnType<typeof skillPublication>,
+  { checkout: load, configured }: { checkout: Checkout; configured: TrackerId | undefined },
+  /** Asked when the run publishes: the write carries the credentials in force then. */
+  publication: () => Promise<ReturnType<typeof skillPublication>>,
   publisher: () => ConversationPublisher,
   trackers: ReturnType<typeof trackerRouting>,
 ) {
@@ -554,19 +649,19 @@ function publishSkillVia(
   ) => {
     const thread = { teamId: ctx.teamId ?? '', channelId: ctx.channelId, threadTs: ctx.threadTs }
     // Only a refinement write needs a tracker; any other skill result publishes as is.
-    const t = { ...thread, jobId, userId: ctx.userId }
+    const t = { ...thread, repo: invocation.repo, jobId, userId: ctx.userId }
     const checked = await load().catch(() => undefined)
     const linearTeam = checked?.linearTeam
     const route =
       refinementProposal(invocation, output) || linearRefinementProposal(invocation, output)
-        ? await trackers.route(t, checked?.adoption ?? '').catch(() => undefined)
+        ? await trackers.route(t, checked?.adoption, { configured }).catch(() => undefined)
         : undefined
-    const publishWith = () => publish(thread, publisher())
+    const publishWith = async () => (await publication())(thread, publisher())
     // Hold: publish and save the run now ("held"); only the write waits for the answer.
     if (route?.kind === 'hold') {
       trackers.hold(t, r =>
         publishWith()
-          .late(invocation, jobId, output, withTeam(r, linearTeam))
+          .then(p => p.late(invocation, jobId, output, withTeam(r, linearTeam)))
           .catch(e =>
             publisher().publishInThread({
               ...thread,
@@ -575,24 +670,24 @@ function publishSkillVia(
           ),
       )
     }
-    return publishWith().publish(invocation, jobId, output, route && withTeam(route, linearTeam))
+    const { publish } = await publishWith()
+    return publish(invocation, jobId, output, route && withTeam(route, linearTeam))
   }
 }
 
-type Checkout = () => ReturnType<typeof checkoutSkills>
+type Snapshot = Awaited<ReturnType<typeof checkoutSkills>>
+type Checkout = () => Promise<Snapshot>
 
-/** One lazy checkout per bound repository, read again when `remoteHead` reports another commit. */
+/** One lazy checkout per repository, read again when `remoteHead` reports another commit. */
 function checkoutsFor(
-  { channels }: AppConfig,
-  read: (repo: string) => ReturnType<typeof checkoutSkills>,
+  read: (repo: string) => Promise<Snapshot>,
   remoteHead?: (repo: string) => Promise<string | undefined>,
-): Map<string, Checkout> {
+): (repo: string) => Checkout {
   const checkouts = new Map<string, Checkout>()
-  for (const { repo } of channels) {
-    if (repo === undefined || checkouts.has(repo)) continue
-    let snapshot: Awaited<ReturnType<Checkout>> | undefined
-    let pending: ReturnType<Checkout> | undefined
-    checkouts.set(repo, async () => {
+  const open = (repo: string): Checkout => {
+    let snapshot: Snapshot | undefined
+    let pending: Promise<Snapshot> | undefined
+    return async () => {
       if (snapshot && !pending) {
         const head = await remoteHead?.(repo)
         // An unreadable head keeps the last snapshot.
@@ -602,21 +697,26 @@ function checkoutsFor(
         .then(fresh => (snapshot = fresh))
         .finally(() => (pending = undefined))
       return pending
-    })
+    }
   }
-  return checkouts
+  return repo => {
+    const checkout = checkouts.get(repo) ?? open(repo)
+    checkouts.set(repo, checkout)
+    return checkout
+  }
 }
 
-/** The binding's own repository catalogue, provider executor and publication. */
+/** One repository's catalogue, provider executor and publication, for a channel that may use it. */
 function bindingRuntime(
   { channelId, repo }: { channelId: string; repo: string },
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
-      githubWrite: GitHubTokenSource | undefined
+      githubWrite: () => Promise<GitHubTokenSource | undefined>
+      config: AppConfig
     },
 ): SkillRuntime {
-  const { provider, logger, ports, trackers, publisher } = o
+  const { config, provider, logger, ports, trackers, publisher } = o
   return {
     skills: async () => {
       try {
@@ -627,20 +727,41 @@ function bindingRuntime(
       }
     },
     executor: {
-      run: async (...args: Parameters<SandboxSkillExecutor['run']>) => {
+      run: async (...[invocation, ctx, started]: Parameters<SandboxSkillExecutor['run']>) => {
+        const opened = async () => {
+          const thread = { teamId: ctx?.teamId ?? '', channelId, threadTs: ctx?.threadTs ?? '' }
+          // The sandbox exists: its thread keeps the repository.
+          await ports.collaboration.threadSettings.lockRepository(thread, repo)
+          await started?.()
+        }
         try {
-          return await new SandboxSkillExecutor(provider(channelId)).run(...args)
+          return await new SandboxSkillExecutor(provider(channelId)).run(invocation, ctx, opened)
         } catch {
           return { status: 'failed' as const, output: '', reason: 'open_failed' as const }
         }
       },
     },
     publishSkill: publishSkillVia(
-      checkout,
-      skillPublication(ports, repo, o.githubWrite),
+      { checkout, configured: configuredTracker(config, repo) },
+      async () => skillPublication(ports, repo, await o.githubWrite()),
       publisher,
       trackers,
     ),
+  }
+}
+
+/** One runtime per channel and repository; without `repo`, the channel binding's own. */
+function runtimesFor(
+  deps: Parameters<typeof bindingRuntime>[2],
+  checkoutOf: ReturnType<typeof checkoutsFor>,
+) {
+  const runtimes = new Map<string, SkillRuntime>()
+  return (channelId: string, repo = boundRepo(deps.config, channelId)): SkillRuntime => {
+    if (repo === undefined) return UNBOUND
+    const key = JSON.stringify([channelId, repo])
+    const runtime = runtimes.get(key) ?? bindingRuntime({ channelId, repo }, checkoutOf(repo), deps)
+    runtimes.set(key, runtime)
+    return runtime
   }
 }
 
@@ -652,7 +773,7 @@ function managedOnly(p: unknown): ManagedAgentsSandboxProvider {
 
 /**
  * Thread `stop`/`resume` and skills share the channel's provider, so a stop reaches the session a
- * later mention started. Each binding has its own repository checkout, catalogue and publication.
+ * later mention started. Each repository has its own checkout, catalogue and publication.
  * Resolved lazily: an unavailable sandbox must not disable read-only replies.
  */
 function wireJobControl(
@@ -663,27 +784,25 @@ function wireJobControl(
 ) {
   const { githubTokens: tokens } = o
   const cloneUrl = cloneUrlFor(config, tokens)
-  const appTokens = config.github.app ? tokens : undefined
-  const checkouts = checkoutsFor(
-    config,
+  const checkoutOf = checkoutsFor(
     o.checkout ??
-      (appTokens
-        ? repo => repositorySnapshot(cloneUrl, repo)
-        : repo => checkoutSkills(repo, nodeGitRunner)),
-    appTokens && remoteHeadFor(config, appTokens),
+      (async repo =>
+        (await appTokensFor(config, tokens))
+          ? repositorySnapshot(cloneUrl, repo)
+          : checkoutSkills(repo, nodeGitRunner)),
+    remoteHeadFor(config, tokens),
   )
-  const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.() ?? null, o)
+  const load = async (repo: string) =>
+    (await isAllowedAnywhere(config, ports.config, repo)) ? checkoutOf(repo)() : null
+  const provider = checkedProvider(config, logger, load, o)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
-  const githubWrite = issueWriteTokenFor(config, tokens)
-  const deps = { provider, logger, ports, trackers, publisher, githubWrite }
-  const runtimes = new Map<string, SkillRuntime>()
-  for (const { channelId, repo } of config.channels) {
-    if (repo === undefined) continue
-    const checkout = checkouts.get(repo)
-    if (checkout) runtimes.set(channelId, bindingRuntime({ channelId, repo }, checkout, deps))
-  }
+  const githubWrite = () => issueWriteTokenFor(config, tokens)
+  const runtimeFor = runtimesFor(
+    { config, provider, logger, ports, trackers, publisher, githubWrite },
+    checkoutOf,
+  )
   return {
     /** What the sandbox conversation shares with the thread controls. */
     sandbox: { provider, execution, jobs, pending },
@@ -696,7 +815,8 @@ function wireJobControl(
       stop: (jobId: string, channelId: string) => provider(channelId).stop(jobId),
       result: (jobId: string, channelId: string) => provider(channelId).result(jobId),
     },
-    runtimeFor: (channelId: string) => runtimes.get(channelId) ?? UNBOUND,
+    runtimeFor,
+    declaration: (repo: string) => checkoutOf(repo)(),
     managed: (channelId: string) => managedOnly(provider(channelId)),
   }
 }
@@ -711,35 +831,38 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve }
 }
 
-function recover(deps: {
-  config: AppConfig
-  connectors: Parameters<typeof scheduleRecovery>[0]['connectors']
-  strictApi: Parameters<typeof scheduleRecovery>[0]['strictApi']
-  activity: PilotActivity
-  logger: Logger
-  refs: Refs
-}): void {
-  const { config, connectors, strictApi, activity, logger, refs } = deps
+function recover({ connectors, strictApi, backlogDeps, pilot, mentionDeps, refs }: Parts): void {
+  const { config, logger, repositories } = mentionDeps
+  const { apiFor, trackerOf } = backlogDeps
   const repos = [...new Set(config.channels.map(b => b.repo))]
     .filter(repo => repo !== undefined)
     .map(parseRepo)
   scheduleRecovery({
-    connectors,
-    strictApi,
+    ...{ connectors, strictApi, apiFor, trackerOf, repos, logger, refs },
     channels: config.channels,
-    repos,
-    trackerOf: trackerFor(config),
+    repositories: repositories.ofChannel,
     botName: config.channel.botName,
-    activity,
-    logger,
-    refs,
+    activity: pilot.activity,
     notify: notifier(refs),
   })
 }
 
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
-const strictBacklog = (config: AppConfig, tokens: InstallationTokenProvider) =>
+const strictBacklog = (config: AppConfig, tokens: GitHubSource) =>
   strict(routedBacklogApi(config, undefined, tokens))
+
+/** A strict read API per tracker, for the repositories resolved to it. */
+function trackerApis(config: AppConfig, tokens: GitHubSource) {
+  const apis = new Map<string, BacklogApi>()
+  return ({ id, teamKey }: BacklogTracker): BacklogApi => {
+    const key = JSON.stringify([id, teamKey])
+    const linear = { ...config.linear, teamKey }
+    const api =
+      apis.get(key) ?? strictBacklog({ ...config, tracker: id, linear, channels: [] }, tokens)
+    apis.set(key, api)
+    return api
+  }
+}
 
 /** Process start: a `running` queue item has no live owner, so it is requeued (in place). */
 async function openConnectors({ state, queue }: StoragePorts['connectors']): Promise<Connectors> {
@@ -747,22 +870,68 @@ async function openConnectors({ state, queue }: StoragePorts['connectors']): Pro
   return { state, queue }
 }
 
-/** Recovery of external writes runs before the skill commands start. */
+/** The channel gate reads the stored bindings; recovery of external writes runs before the skill commands start. */
 async function bootCommands(
-  commands: Parameters<typeof startCommands>[0],
+  commands: Parameters<typeof startCommands>[0] & { githubTokens: GitHubSource },
   runtime: Parameters<typeof startCommands>[1],
 ) {
+  const { config, githubTokens } = commands
+  await seedBindings(commands.ports.config, config.channels)
+  const connectors = async () =>
+    writeConnectorsFromEnv(process.env, fetch, await appTokensFor(config, githubTokens))
+  let connectorFor = await connectors()
   await bootOperations({
     integrity: commands.ports.integrity,
     notices: commands.ports.collaboration.reads,
-    connectorFor: writeConnectorsFromEnv(
-      process.env,
-      fetch,
-      commands.config.github.app ? commands.githubTokens : undefined,
-    ),
+    connectorFor: type => connectorFor(type),
+    refresh: async () => void (connectorFor = await connectors()),
     logger: commands.logger,
   })
   return startCommands(commands, runtime)
+}
+
+const TRACKER_NAMES: Record<TrackerId, string> = { github: 'GitHub', linear: 'Linear' }
+
+/** Each channel's repositories and their threads, plus the App check. */
+function repositoryDeps(config: AppConfig, ports: StoragePorts, tokens: GitHubSource) {
+  return {
+    repositories: {
+      ofChannel: repositoriesReader(config, ports.config),
+      threads: ports.collaboration.threadSettings,
+    },
+    repositoryAccess: githubAccessNotice(config, tokens),
+  }
+}
+
+const threadTrackers = (ports: StoragePorts, chat: Chat) =>
+  trackerRouting(
+    ports,
+    () => chat.publisher,
+    ({ channelId, threadTs }, repo, tracker) => {
+      const text = presentTrackerSaved(repo, TRACKER_NAMES[tracker])
+      return chat.publisher.publishInThread({ channelId, threadTs, text })
+    },
+  )
+/** A sandbox configuration the runs would refuse seeds nothing. */
+function sandboxConfig() {
+  try {
+    return loadSandboxConfig()
+  } catch {
+    return undefined
+  }
+}
+
+/** What a start writes from the environment, one at a time; what the console saved stays (ADR-018). */
+function* seeds(
+  { providers, connectors, anthropic }: AppConfig,
+  store: StoragePorts['config'],
+  environments = true,
+) {
+  if (providers) yield store.seedProviderSettings(providers)
+  for (const definition of connectors ?? []) yield store.seedConnector(definition)
+  // Without the environment's provider no sandbox runs: there is nothing to seed.
+  const sandbox = environments && anthropic && sandboxConfig()
+  if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
 }
 
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
@@ -770,37 +939,34 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets'>,
+  o: CheckoutOptions &
+    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets' | 'seedEnvironments'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
-  // What the console saved stays (ADR-018).
-  if (config.providers) await ports.config.seedProviderSettings(config.providers)
-  for (const definition of config.connectors ?? []) await ports.config.seedConnector(definition)
+  for (const write of seeds(config, ports.config, o.seedEnvironments)) await write
   const modelSettings = modelSettingsFor(ports, config)
   const key = providerKey.bind(undefined, config, o.secrets)
   const coordinator = coordinatorFor(ports, { logger, key }, modelSettings)
   const connectors = await openConnectors(ports.connectors)
   const refs: Refs = {}
-  const trackers = trackerRouting(ports, () => chat.publisher)
+  const trackers = threadTrackers(ports, chat)
   const stores = { ports, trackers, dataDir }
   const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, o)
-  const { runtimeFor, ...jobControl } = wiring.jobControl
+  const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
   const strictApi = strictBacklog(config, o.githubTokens)
-  const backlogDeps = { strictApi, connectors, refs, trackerOf: trackerFor(config) }
+  const apiFor = trackerApis(config, o.githubTokens)
+  const backlogDeps = { strictApi, apiFor, connectors, refs, trackerOf: trackerFor(config) }
   const pilot = await pilotState(ports, config, logger)
   const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
-  const withSettings = { ...base, modelSettings }
   const connectorTools = connectorToolsFor(
     config,
     ports,
     connectorKeys(o.secrets, o.connectorKey ?? (ref => process.env[ref])),
     logger,
   )
-  const withAccess = config.github.app
-    ? { ...withSettings, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
-    : withSettings
-  const mentionDeps = { ...withAccess, connectorTools }
+  const repositories = repositoryDeps(config, ports, o.githubTokens)
+  const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools }
   return {
     coordinator,
     connectors,
@@ -814,6 +980,7 @@ async function pipelineParts(
     pilot,
     mentionDeps,
     connectorTools,
+    trackerOf: backlogTrackers(config, trackers, declaration),
   }
 }
 
@@ -828,17 +995,25 @@ function stopThread({ mentionDeps, jobControl }: Pick<Parts, 'mentionDeps' | 'jo
   }
 }
 
-function canStopThread({ mentionDeps: { config, allowlist } }: Pick<Parts, 'mentionDeps'>) {
+function canStopThread({ mentionDeps }: Pick<Parts, 'mentionDeps'>) {
+  const { config, allowlist } = mentionDeps
   return async (message: ChannelMessage) =>
     !message.retryRefusal &&
-    isBoundChannel(config, message.channelId) &&
+    (await mayHaveSandbox(mentionDeps, { ...message, threadTs: replyThreadTs(message) })) &&
     isCommandAuthorized(message.userId, config.commandAllowlist) &&
     (await authorize(allowlist, message.channelId, message.userId).catch(() => false))
 }
 
 type Parts = Awaited<ReturnType<typeof pipelineParts>>
+
+/** Asked for each event: an install without an App has no access check at all. */
+async function checkedDeps(deps: Parts['mentionDeps'], source: GitHubSource) {
+  const { repositoryAccess, ...unchecked } = deps
+  return (await appTokensFor(deps.config, source)) ? { ...unchecked, repositoryAccess } : unchecked
+}
+
 type CheckoutOptions = Pick<ComposeOptions, 'checkout' | 'continuation'> & {
-  githubTokens: InstallationTokenProvider
+  githubTokens: GitHubSource
 }
 
 export type Dispatch = SlackTransportDeps['process']
@@ -854,16 +1029,20 @@ export interface ComposeOptions {
   storage: () => Selected | Promise<Selected>
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
+  /** Default true. The runner passes false: its `SANDBOX_PROVIDER` is not the stack's (ADR-019). */
+  seedEnvironments?: boolean
   /** The bound repository's revision and skills; default: the local git checkout (the host). */
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
   /** Shared with the platform-specific checkout when it needs repository grants. */
-  githubTokens?: InstallationTokenProvider
+  githubTokens?: GitHubSource
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
   /** Reads a Connector key by its env name; default `process.env`. */
   connectorKey?: (ref: string) => string | undefined
   /** Reads the keys saved in the console; absent on the host, which has no console. */
   secrets?: Pick<SecretStore, 'get'>
+  /** Queues a held request for its own invocation (serverless); default: it runs in this process. */
+  rerun?: (request: ChannelMessage) => Promise<void>
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
 }
@@ -903,6 +1082,20 @@ function withSlackRouting(
   }
 }
 
+const overridden = (
+  runtime: ComposeOptions['runtime'],
+  runtimeFor: Parts['runtimeFor'],
+): RuntimeOption =>
+  typeof runtime === 'function'
+    ? (channelId, repo) => runtime(channelId, runtimeFor(channelId, repo))
+    : (runtime ?? runtimeFor)
+
+/** Runs a held request in this process, without waiting for it. */
+const runHere = (dispatch: () => Dispatch, logger: Logger) => (request: ChannelMessage) =>
+  void dispatch()(request, async () => {}).catch((err: unknown) =>
+    logger.error({ err, eventId: request.eventId }, 'held request failed'),
+  )
+
 /**
  * The shared wiring of host and worker: the pipeline over whichever chat clients `chat` routes to,
  * booted (recovery of external writes, skill commands) before it returns.
@@ -910,22 +1103,24 @@ function withSlackRouting(
 export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
   const githubTokens = o.githubTokens ?? githubTokensFor(config)
   const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
-  const { coordinator, connectors, refs, stores, wiring, jobControl, runtimeFor } = parts
-  const { strictApi, backlogDeps, pilot, mentionDeps, connectorTools } = parts
+  const { coordinator, refs, stores, wiring, jobControl, runtimeFor } = parts
+  const { backlogDeps, pilot, mentionDeps, connectorTools, trackerOf } = parts
+  const ask: RepositoryDeps['ask'] = async q => void (await hooks.questionActions.raise(q))
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
   const normal: Dispatch = async (event, acknowledge) => {
     const scope = runScope(coordinator, wiring.sandbox, () => chat.progress)
     const started = await ready
     return handleMention(
       {
-        ...mentionDeps,
+        ...(await checkedDeps(mentionDeps, githubTokens)),
         ...scope(event),
         scope,
         memory,
         backlog: backlogFor(backlogDeps, event, chat.publisher),
         publisher: chat.publisher,
         lifecycle,
-        confirmUnlink: async q => void (await hooks.questionActions.raise(q)),
+        repositories: { ...mentionDeps.repositories, ask, trackerOf },
+        confirmUnlink: ask,
         ...jobControl,
         ...started,
         ...(started.commandsFor && { commands: started.commandsFor(event.channelId) }),
@@ -934,7 +1129,8 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
       acknowledge,
     )
   }
-  const hooks = slackHooks(stores, mentionDeps, jobControl, () => chat.publisher)
+  const clicks = { ...jobControl, rerun: o.rerun ?? runHere(() => dispatch, logger) }
+  const hooks = slackHooks(stores, mentionDeps, clicks, () => chat.publisher)
   const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, chat.publisher)
   const { ports } = stores
   const lifecycle = lifecycleDeps(ports.integrity, () => hooks.questionActions, jobControl.provider)
@@ -942,16 +1138,10 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
   const commands = { config, ...stores, publisher: chat.publisher, logger, githubTokens, ...pilot }
-  const { runtime } = o
-  const resolved =
-    typeof runtime === 'function'
-      ? (id: string) => runtime(id, runtimeFor(id))
-      : (runtime ?? runtimeFor)
-  resolveReady(await bootCommands(commands, resolved))
+  resolveReady(await bootCommands(commands, overridden(o.runtime, runtimeFor)))
   refs.publisher = chat.publisher
   await connectorTools.enableAll()
-  if (o.recovery !== false)
-    recover({ config, connectors, strictApi, activity: pilot.activity, logger, refs })
+  if (o.recovery !== false) recover(parts)
   const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }
   const resume = resumeCore(jobControl, memory)
   const tune = tuneApplier(config, ports, chat.publisher)

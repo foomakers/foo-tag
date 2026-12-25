@@ -3,6 +3,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
@@ -16,7 +17,7 @@ const verdict = JSON.stringify({ verdict: 'answerable', confidence: 'high' })
 function setup() {
   const anthropic = new FakeAnthropicClient((p: string) => (isClassifyPrompt(p) ? verdict : 'ok'))
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic,

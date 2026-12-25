@@ -1,5 +1,5 @@
 import { loadSandboxConfig, type AppConfig } from '@learnn/shared'
-import { RestGitHubReadApi, type InstallationTokenProvider } from '@learnn/connectors'
+import { RestGitHubReadApi } from '@learnn/connectors'
 import {
   AnthropicManagedAgentsSdk,
   type AnthropicManagedAgentsOptions,
@@ -9,7 +9,7 @@ import {
   ManagedAgentsSessionError,
 } from '@learnn/execution'
 import { parseRepo } from '@learnn/session'
-import { githubTokensFor, readTokenFor } from './github-access.js'
+import { githubNow, githubTokensFor, readTokenFor, type GitHubSource } from './github-access.js'
 
 /** Sandboxes keep the environment's Anthropic key (ADR-018): the console one does not reach them. */
 export function sandboxAnthropic({ anthropic }: AppConfig): NonNullable<AppConfig['anthropic']> {
@@ -21,14 +21,15 @@ export function sandboxAnthropic({ anthropic }: AppConfig): NonNullable<AppConfi
 export function managedAgentsSdk(
   config: AppConfig,
   fetch?: AnthropicManagedAgentsOptions['fetch'],
-  tokens: InstallationTokenProvider = githubTokensFor(config),
+  source: GitHubSource = githubTokensFor(config),
 ) {
   return new AnthropicManagedAgentsSdk({
     apiKey: sandboxAnthropic(config).apiKey,
     githubReadToken: async repo => {
+      const { github, tokens } = await githubNow(config, source)
       const grant = await tokens.token(parseRepo(repo), 'mount')
       if (grant.ok && grant.value) return grant.value
-      if (config.github.app) throw new ManagedAgentsSessionError('Repository mount unavailable')
+      if (github.app) throw new ManagedAgentsSessionError('Repository mount unavailable')
       return undefined
     },
     agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
@@ -41,30 +42,33 @@ export function managedAgentsSdk(
 export function configuredProvider(
   config: AppConfig,
   /**
-   * The bound checkout's commit and skills for a repository; failing falls back to the remote head,
-   * `null` refuses a repository no channel is bound to.
+   * The checkout's commit and skills for a repository; failing falls back to the remote head,
+   * `null` refuses a repository no channel may use.
    */
-  checkedOut?: (repo: string) => Promise<{ commit: string; skills: readonly string[] }> | null,
+  checkedOut?: (
+    repo: string,
+  ) => Promise<{ commit: string; skills: readonly string[] } | null> | null,
   /** Serverless: runs are read from history and continue across invocations. */
   continuation?: Continuation,
-  tokens: InstallationTokenProvider = githubTokensFor(config),
+  source: GitHubSource = githubTokensFor(config),
 ) {
-  const token = readTokenFor(config, tokens)
-  const github = new RestGitHubReadApi(token ? { token } : {})
   // One instance keeps its sessions, so a later `stop` reaches a run an earlier mention started.
   let managed: ManagedAgentsSandboxProvider | undefined
   return (channelId: string) =>
     createProviderResolver(loadSandboxConfig(), {
       'managed-agents': () =>
         (managed ??= new ManagedAgentsSandboxProvider({
-          sdk: managedAgentsSdk(config, undefined, tokens),
+          sdk: managedAgentsSdk(config, undefined, source),
           ...(continuation && { continuation }),
           resolveMount: async repo => {
-            const checkout = checkedOut?.(repo)
-            if (checkout === null) throw new Error('Unbound repository')
-            const mount = await checkout?.catch(() => undefined)
-            if (mount) return mount
-            const head = await github.getRemoteHead(parseRepo(repo))
+            const mount = checkedOut?.(repo)
+            const checkout = mount && (await mount.catch(() => undefined))
+            if (mount === null || checkout === null) throw new Error('Unbound repository')
+            if (checkout) return checkout
+            const { github, tokens } = await githubNow(config, source)
+            const token = readTokenFor({ github }, tokens)
+            const api = new RestGitHubReadApi(token ? { token } : {})
+            const head = await api.getRemoteHead(parseRepo(repo))
             if (!head.ok) throw new Error('Repository revision unavailable')
             return { commit: head.value, skills: [] }
           },

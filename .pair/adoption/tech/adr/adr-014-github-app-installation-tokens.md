@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted in story [#126](https://github.com/foomakers/foo-tag/issues/126), with live verification pending.
+Accepted in story [#126](https://github.com/foomakers/foo-tag/issues/126), with live verification pending. Amended by [ADR-020](./adr-020-console-managed-github-app.md): an App saved in the console wins over the environment's.
 
 ## Date
 

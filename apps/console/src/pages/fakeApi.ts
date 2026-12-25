@@ -7,6 +7,10 @@ export function fakeApi(route: string, lists: Answer[], save: Answer) {
   const answerOf = (url: string, init?: RequestInit): Answer => {
     if (url === '/api/session') return { status: 200, body: { user } }
     if (url !== route) return { status: 404 }
+    if (init?.method === 'DELETE') {
+      sent.push({ method: 'DELETE' })
+      return save
+    }
     if (init?.method !== 'POST') return (lists.length > 1 ? lists.shift() : lists[0]) as Answer
     sent.push(JSON.parse(String(init.body)))
     return save

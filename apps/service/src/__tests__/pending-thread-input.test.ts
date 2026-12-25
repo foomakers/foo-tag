@@ -24,6 +24,17 @@ vi.mock('@learnn/slack', async importOriginal => ({
   },
 }))
 
+// The repository declares no tracker: its reads go to GitHub without a question.
+vi.mock('@learnn/execution', async importOriginal => ({
+  ...(await importOriginal<typeof import('@learnn/execution')>()),
+  checkoutSkills: async () => ({
+    commit: 'a'.repeat(40),
+    skills: { runnable: [], errors: [] },
+    githubTracker: false,
+    adoption: '',
+  }),
+}))
+
 const root = makeChannelMessage({ text: 'issue #1', userId: 'UHUMAN' })
 const reply = makeChannelMessage({
   eventId: 'Ev2',

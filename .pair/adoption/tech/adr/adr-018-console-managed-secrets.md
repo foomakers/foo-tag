@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (decision taken in story #157; human approval at PR review, risk:red). Amends [ADR-010](./adr-010-dynamodb-storage-adapter.md) (the store keeps a key hint), [ADR-016](./adr-016-connector-gateway.md) and [ADR-017](./adr-017-multi-provider-model-access.md) (keys and settings change without a restart).
+Accepted (decision taken in story #157; human approval at PR review, risk:red). Amends [ADR-010](./adr-010-dynamodb-storage-adapter.md) (the store keeps a key hint), [ADR-016](./adr-016-connector-gateway.md) and [ADR-017](./adr-017-multi-provider-model-access.md) (keys and settings change without a restart). Amended by [ADR-020](./adr-020-console-managed-github-app.md): the console also reads and deletes the GitHub App key, and only that one.
 
 ## Date
 
@@ -35,7 +35,7 @@ Provider and Connector keys lived in one SSM parameter read once per container, 
 
 - SSM keeps up to 100 versions of a key: revoke a replaced key at its vendor.
 - Sandboxes (docker-pi, Managed Agents) and the tracker connectors still use the keys of the environment parameter.
-- The console role can write the `CONFIG` partition, bindings included. The service reads bindings from its environment, so a write there grants nothing.
+- The console role can write the `CONFIG` partition, bindings included. Since #176 the stored bindings are the channel gate, so a write there can open a channel ([ADL](../../decision-log/2026-12-24-link-channels-from-console.md)); who may use it stays in the allowlist.
 - Two admins saving the same item: the last save wins.
 - To hand a setting back to the environment, delete its item and restart the worker.
 - Console-managed keys exist on the serverless stack only; the host keeps environment keys.

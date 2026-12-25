@@ -14,7 +14,7 @@ import type { StopTarget } from './stop.js'
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
 
 export interface ExecuteDeps {
-  runtimeFor: (channelId: string) => SkillRuntime
+  runtimeFor: (channelId: string, repo: string) => SkillRuntime
   /** The core's thread controls: its job store names the container a stop must reach. */
   scope: RunScope & {
     jobs: NonNullable<RunScope['jobs']>
@@ -45,7 +45,7 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
 async function runRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
   const { invocation, threadTs, teamId } = request
   const { channelId, repo } = invocation
-  const runtime = deps.runtimeFor(channelId)
+  const runtime = deps.runtimeFor(channelId, repo)
   const post = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
   const ctx = {
     channelId,

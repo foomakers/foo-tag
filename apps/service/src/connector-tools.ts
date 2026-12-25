@@ -40,7 +40,7 @@ function collectUncertain(mark: ReturnType<typeof lookupMarker>) {
   }
 }
 
-/** The Connector gateway over the stored definitions, read on every turn; channels stay the service's. */
+/** The Connector gateway over the stored definitions and channel bindings, read on every turn. */
 export function connectorToolsFor(
   { channels }: Pick<AppConfig, 'channels'>,
   ports: Pick<StoragePorts, 'config' | 'connectors' | 'integrity'>,
@@ -49,7 +49,7 @@ export function connectorToolsFor(
 ): ConnectorToolsWiring {
   const definitions = () => ports.config.listConnectors()
   const store: ConnectorGatewayOptions['config'] = {
-    getBinding: async id => channels.find(c => c.channelId === id),
+    getBinding: id => ports.config.getBinding(id),
     getConnector: id => ports.config.getConnector(id),
     listConnectors: definitions,
     getChannelDefaults: id => ports.config.getChannelDefaults(id),

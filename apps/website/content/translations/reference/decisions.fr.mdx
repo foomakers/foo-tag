@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière FooTag.'
-sourceRevision: 9fbc4fbd9166
+sourceRevision: 014f2c89ab26
 ---
 
 | ADR     | Décision                                                                                                                                                                              |
@@ -24,5 +24,7 @@ sourceRevision: 9fbc4fbd9166
 | ADR-016 | **Gateway des Connectors** : un Connector est un serveur MCP avec une clé de service partagée ; le coordinator appelle les outils de lecture accordés via un gateway unique, qui vérifie l’autorisation avant la clé et audite chaque appel sans son contenu. |
 | ADR-017 | **Plusieurs fournisseurs d’IA pour les réponses du chat** : SDK Anthropic et un seul adaptateur pour OpenAI et OpenRouter, modèle et effort par fil, sans modèle de repli ; les exécutions en sandbox restent sur Anthropic (modifie ADR-005). |
 | ADR-018 | **Clés gérées depuis la console** : un paramètre SSM par clé, écrit par la console et lu uniquement par le worker ; le stockage garde une référence versionnée et les 4 derniers caractères ; les réglages s’appliquent sans redémarrage (modifie ADR-010, ADR-016 et ADR-017). |
+| ADR-019 | **Environnements** : configurations de sandbox nommées et sans secret, choisies par organisation, canal ou fil, sans repli depuis une configuration invalide ; créées une fois depuis la configuration ; les runs les utilisent à partir de #163 (modifie ADR-004). |
+| ADR-020 | **Identifiants de la GitHub App depuis la console** : enregistrés après confirmation de l’App ID et de la clé par GitHub, ils priment sur l’environnement ; un paramètre SSM par enregistrement, supprimé une fois remplacé ; les workers suivent en 60 secondes et ne se rabattent jamais si la clé est illisible (modifie ADR-014 et ADR-018). |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.

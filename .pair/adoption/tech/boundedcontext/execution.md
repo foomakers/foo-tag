@@ -12,6 +12,8 @@
 
 Owns everything that runs or mediates untrusted work: per-job workspace with the repository clone and its skills, the Docker container, the pi executor, the credential proxy and the model proxy.
 
+Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected.
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Safe Agent Execution** — isolation profile, proxies, grants
@@ -49,6 +51,9 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Workspace | Per-job directory with the repository clone, mounted in the container |
 | Grant | Connectors and levels assigned to a run |
 | Capability | Local token bound to job, run, generation and expiry |
+| Agent | What runs in the sandbox: `pi` (docker-pi) or `managed-agents` |
+| Environment | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables |
+| Invalid environment | One whose provider is off or whose model is no longer allowed: not selectable, never replaced |
 | Executor | `pi --mode rpc` process of one run |
 
 ## Quality Attributes

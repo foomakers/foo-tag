@@ -8,6 +8,7 @@ import {
   type Logger,
 } from '@learnn/shared'
 import { currentProviders } from '../provider-access.js'
+import { linkedChannels } from '../repositories.js'
 import type { Bootstrapped } from './bootstrap.js'
 
 /** The sandbox only names a column here: a config the runs would refuse leaves it out. */
@@ -37,13 +38,17 @@ export function dashboardReader(
       : environment
   const deps = {
     ports,
-    channels: config.channels,
     sandboxOf: sandboxNames(env),
     now: Date.now,
     logger,
   }
   return async accountId => {
-    const [{ isOn }, probes] = await Promise.all([access(), probesInForce()])
-    return readDashboard({ ...deps, probes, providers: providerIds.filter(isOn) }, accountId)
+    const [{ isOn }, probes, channels] = await Promise.all([
+      access(),
+      probesInForce(),
+      linkedChannels(config, ports.config),
+    ])
+    const providers = providerIds.filter(isOn)
+    return readDashboard({ ...deps, probes, channels, providers }, accountId)
   }
 }

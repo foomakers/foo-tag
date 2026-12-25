@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { InMemorySecrets } from '../test-utils/index.js'
-import { cachedSecrets, isSecretRef, keyHint, newKeySchema, SECRET_TTL_MS } from './secrets.js'
+import {
+  cachedSecrets,
+  isGitHubAppRef,
+  isSecretRef,
+  keyHint,
+  newKeySchema,
+  SECRET_TTL_MS,
+} from './secrets.js'
 
 describe('new key', () => {
   it('is trimmed and hinted by its last 4 characters', () => {
@@ -26,6 +33,18 @@ describe('secret reference', () => {
     'other/x:1',
     'provider/../x:1',
   ])('refuses %s', ref => expect(isSecretRef(ref)).toBe(false))
+})
+
+describe('GitHub App key reference', () => {
+  it('is its own kind, so no provider or Connector can name it', () => {
+    expect(isGitHubAppRef('github-app/0f3c:1')).toBe(true)
+    expect(isSecretRef('github-app/0f3c:1')).toBe(false)
+  })
+
+  it.each(['github-app/0f3c', 'github-app/../env:1', 'provider/openai:1', 'github-app/A:1'])(
+    'refuses %s',
+    ref => expect(isGitHubAppRef(ref)).toBe(false),
+  )
 })
 
 describe('secrets port', () => {

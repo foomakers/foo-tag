@@ -7,19 +7,19 @@
 
 > A chat channel (Slack or Telegram) as the collaborative frontend of a sandboxed coding agent.
 
-In a configured Slack or Telegram channel, FooTag can answer in a thread without a repository. A channel can also have a repository binding. For repository work, the bot can start a sandbox with a clone and the repository’s skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
+In a configured Slack or Telegram channel, FooTag can answer in a thread without a repository. A channel can also allow one or more repositories. For repository work, the bot can start a sandbox with a clone and the repository’s skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
 
 **Status:** POC (increment 1), 6-week timebox. See the [PRD](.pair/adoption/product/PRD.md).
 
 ## How it works
 
-- **Configured channels** can optionally bind to a GitHub repository. The bot stays silent in unknown channels.
+- **Configured channels** can allow GitHub repositories, with an optional default; each thread works on one ([guide](docs/runbook-onboarding.md#several-repositories-in-one-channel)). The bot stays silent in unknown channels.
 - **Mention + triage** — a direct mention starts normal handling. Simple requests get an answer in the thread without a sandbox. Repository work can open a job when a repository is bound.
 - **Slack thread following** — in a repository-bound channel, an allowlisted member’s mention starts or renews a 24-hour window. Any allowlisted member’s ordinary replies can be checked against up to ten earlier eligible inputs. The bot posts once in the thread when it can add a useful answer, correction, or suggestion. Chatter, `//` notes, and failed checks get no feedback. Set `SLACK_THREAD_FOLLOW_HOURS` to change the window or `off` to restore author-specific routing.
 - **Sandbox per job** — two providers: Claude Managed Agents, or Docker + pi (one container per job with a clone of the repository at a fixed commit, no network, no secrets); the agent reaches company tools only through a credential proxy.
 - **Repository skills** — skills are loaded from the cloned repository (e.g. `.claude/skills`, `.agents/skills`).
 - **Storage** — SQLite (default, Litestream replica) or DynamoDB (`STORAGE=dynamodb`); **hosting** — one host or serverless on AWS Lambda.
-- **Connectors** — Linear and GitHub (issues, comments) in the POC; the issue tracker is the one the repository declares.
+- **Connectors** — Linear and GitHub (issues, comments) in the POC; the issue tracker is the one the thread's repository declares, else the bot asks.
 - **Commands** — `run <skill>: …`, `skills`, `status`, `stop`, `resume`, `redo`, `close`, `reopen`.
 
 ## Architecture
@@ -176,9 +176,9 @@ Omit `repo` from a channel entry in `FOO_TAG_CHANNELS`. Keep other entries when 
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Mention the bot from an allowed account and ask a general question. It answers in the thread without a sandbox, repository memory or skills. Budget limits still apply. For a backlog question, the bot asks which repository to use. It waits for an authorized repository and uses that repository’s tracker rules when you repeat the question. If one is unavailable, an admin can add `repo` to the entry and apply the updated service environment. Mixed requests get an answer to the general part plus the repository question or setup guidance.
+Mention the bot from an allowed account and ask a general question. It answers in the thread without a sandbox, repository memory or skills. Budget limits still apply. For a backlog question, the bot asks which repository to use. It waits for an authorized repository and uses that repository’s tracker rules when you repeat the question. If one is unavailable, an admin can add it on the console page **Canali**, or add `repo` to the entry and apply the updated service environment. Mixed requests get an answer to the general part plus the repository question or setup guidance.
 
-Remove the entry to disable the channel. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
+Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
 
 ## Connectors
 
@@ -256,7 +256,13 @@ The [web console](docs/runbook-deploy.md) of the serverless stack adds roles on 
 
 ![Console page "Utenti e ruoli": three synthetic users with chat accounts, role and a control to change it](apps/website/public/images/console/users.png)
 
-The page **Canali** sets the default model, effort and Connectors of a channel: its admins and org admins change them, everyone signed in reads them. Each answer uses the thread choice, then the channel default, then the org default. `Default org` clears a field, an empty Connector list means none, and a default never adds a Connector. See [channel defaults](https://tag.foomakers.com/docs/operations/configuration#channel-defaults).
+On the page **Canali** an org admin links a channel by its ID, with no repository and nobody allowed, and the bot acts there within 60 seconds. Org admins and the channel's admins then change its allowlist by chat user ID, from the next message, without the CLI. Slack needs the bot scopes `channels:read` and `groups:read`. Step by step: [link a channel from the console](docs/runbook-onboarding.md#link-a-channel-from-the-console).
+
+![Channel just linked from the console: no admins and an empty list of allowed users](apps/website/public/images/console/channel-linked.png)
+
+The page **Canali** also sets the default model, effort, Connectors and environment of a channel: its admins and org admins change them, everyone signed in reads them. Each answer uses the thread choice, then the channel default, then the org default. `Default org` clears a field, an empty Connector list means none, and a default never adds a Connector. See [channel defaults](https://tag.foomakers.com/docs/operations/configuration#channel-defaults).
+
+The page **Ambienti** holds the environments: agent, AI provider, model, effort, setup script and non-secret variables. Org admins edit them and pick the org default, a channel admin picks one on **Canali**, an allowed member one per thread in Tune. Thread wins over channel, channel over org. At the first start they are created once from `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`; later changes to those variables leave them alone. Runs do not use environments yet: they still read the variables ([#163](https://github.com/foomakers/foo-tag/issues/163)). See [environments](https://tag.foomakers.com/docs/operations/configuration#environments).
 
 The **Dashboard** shows service status, running threads, the month spend per provider and alerts. Org admins see every thread, everyone else the threads they started or wrote to the bot in. See [the dashboard](https://tag.foomakers.com/docs/operations/budgets#dashboard).
 
@@ -274,6 +280,17 @@ Org admins only, on the serverless stack. **Provider AI** sets keys, allowed mod
 - What the console saved wins over the environment.
 
 Details: [configuration](https://tag.foomakers.com/docs/operations/configuration#providers-in-the-console), [runbook](docs/runbook-deploy.md#75-providers-and-connectors-from-the-console-adr-018), [ADR-018](.pair/adoption/tech/adr/adr-018-console-managed-secrets.md).
+
+### GitHub App from the console
+
+Org admins only, on the serverless stack. **Connectors → GitHub App** sets, rotates and removes the App ID and private key that give access to repositories, and shows whether each bound repository is verified, blocked or unknown.
+
+![GitHub App page with synthetic data: one repository verified, one blocked, one unknown, and the installation guide](apps/website/public/images/console/github-app.png)
+
+- Console credentials win over the environment. Removing them brings the environment back.
+- New work follows a change within 60 seconds. If the active key cannot be read, repository work stops: there is no fallback.
+
+Details: [runbook](docs/runbook-onboarding.md#github-app-from-the-console), [ADR-020](.pair/adoption/tech/adr/adr-020-console-managed-github-app.md).
 
 ## Website
 

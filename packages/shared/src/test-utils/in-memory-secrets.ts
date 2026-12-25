@@ -19,6 +19,11 @@ export class InMemorySecrets implements SecretStore {
     return this.values.get(ref)
   }
 
+  async delete(ref: string): Promise<void> {
+    this.assertUp()
+    this.values.delete(ref)
+  }
+
   private assertUp(): void {
     if (this.failing) throw new Error('secrets unavailable')
   }

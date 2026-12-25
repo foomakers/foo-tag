@@ -99,6 +99,7 @@ function createRunnerRole(
     tableActions: string[]
     envParameterArn: string
     botTokenArn: string
+    keysPath: string
   },
   queue: sqs.Queue,
 ) {
@@ -114,11 +115,10 @@ function createRunnerRole(
       actions: ['ssm:GetParameter'],
       resources: [
         p.envParameterArn,
-        stack.formatArn({
-          service: 'ssm',
-          resource: 'parameter',
-          resourceName: CLONE_TOKEN_PARAMETER,
-        }),
+        // Of the keys saved in the console, only the GitHub App's (#177).
+        ...[CLONE_TOKEN_PARAMETER, `${p.keysPath.slice(1)}/github-app/*`].map(resourceName =>
+          stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName }),
+        ),
       ],
     }),
   )

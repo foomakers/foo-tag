@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { plainText, type LinkConfig, type ThreadSettings, type TuneValues } from '@learnn/shared'
+import {
+  plainText,
+  untrusted,
+  type EnvironmentItem,
+  type LinkConfig,
+  type ThreadSettings,
+  type TuneValues,
+} from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import type { TuneScope } from './thread-settings.js'
 import { applyTune, type ApplyTuneDeps } from './tune-apply.js'
@@ -15,7 +22,21 @@ const START = 1_000
 const who = { teamId: 'T1', userId: 'U1', channelId: 'C1', threadTs: '1.0' }
 const user = { teamId: 'T1', userId: 'U1' }
 const ada = { id: 'g-1', email: 'ada@example.com' }
-const none: TuneValues = { model: null, effort: null, connectors: null }
+const none: TuneValues = { model: null, effort: null, connectors: null, environmentId: null }
+const environment = (id: string, name: string, model = 'm-1'): EnvironmentItem => ({
+  id,
+  name,
+  agent: 'pi',
+  provider: 'anthropic',
+  model,
+  setupScript: '',
+  variables: [],
+})
+/** `gone` is a model no longer allowed. */
+const rules = async () => ({
+  check: (e: EnvironmentItem) =>
+    e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined,
+})
 
 async function setup(before: ThreadSettings = {}) {
   const { collaboration, config: channelDefaults } = openSqliteStorage().ports
@@ -37,6 +58,7 @@ async function setup(before: ThreadSettings = {}) {
     allowlist,
     threads: threadSettings,
     channels: channelDefaults,
+    environments: { store: channelDefaults, rules },
     ledger: publishLedger,
     config,
     scopeOf: () => scope,
@@ -189,5 +211,107 @@ describe('applyTune refusals and failures (AC4)', () => {
     expect(await applyTune(deps, save)).toBe('applied')
     expect(notes).toHaveLength(1)
     expect(await saved()).toEqual({ model: 'm-2' })
+  })
+})
+
+describe('applyTune: the repository (AC6)', () => {
+  const setupRepos = async (before: ThreadSettings = {}) => {
+    const s = await setup(before)
+    s.deps.repositories = async () => ({
+      ...{ allowed: ['org/web', 'org/api'], defaultRepo: 'org/web' },
+    })
+    return s
+  }
+
+  it.each([
+    {
+      repo: 'org/api',
+      before: {},
+      after: { repo: 'org/api' },
+      note: ['`org/web` (default)', '`org/api`'],
+    },
+    { repo: '', before: {}, after: { repo: '' }, note: ['`org/web` (default)', 'none'] },
+    {
+      repo: null,
+      before: { repo: 'org/api' },
+      after: {},
+      note: ['`org/api`', '`org/web` (default)'],
+    },
+  ])('sets $repo and notes it', async ({ before, repo, after, note }) => {
+    const { deps, notes, saveOf, saved } = await setupRepos(before)
+    expect(await applyTune(deps, saveOf({ repo }))).toBe('applied')
+    expect(await saved()).toEqual(after)
+    expect(notes[0]?.text.split('\n').slice(1)).toEqual([`Repository: ${note.join(' → ')}`])
+  })
+
+  it('leaves it alone when the save does not name it', async () => {
+    const { deps, saveOf, saved } = await setupRepos({ repo: 'org/api' })
+    expect(await applyTune(deps, saveOf({ model: 'm-2' }))).toBe('applied')
+    expect(await saved()).toEqual({ model: 'm-2', repo: 'org/api' })
+  })
+
+  it('is refused, with every other value, once a sandbox locked another', async () => {
+    const { deps, notes, saveOf, saved, threadSettings } = await setupRepos()
+    await threadSettings.lockRepository(who, 'org/web')
+    expect(await applyTune(deps, saveOf({ model: 'm-2', repo: 'org/api' }))).toBe('refused')
+    expect(await saved()).toEqual({ repo: 'org/web', repoLocked: true })
+    expect(await applyTune(deps, saveOf({ model: 'm-2', repo: 'org/web' }))).toBe('applied')
+    expect(notes).toHaveLength(1)
+  })
+
+  it('is refused when it is no longer allowed', async () => {
+    const { deps, saveOf, saved } = await setupRepos()
+    expect(await applyTune(deps, saveOf({ repo: 'org/old' }))).toBe('refused')
+    expect(await saved()).toEqual({})
+  })
+})
+
+describe('applyTune environment (#162)', () => {
+  async function withEnvironments(before: ThreadSettings = {}) {
+    const started = await setup(before)
+    const { channelDefaults: config } = started
+    await config.putEnvironment(environment('e-a', 'Alpha'))
+    await config.putEnvironment(environment('e-b', 'Beta <!channel>'))
+    return started
+  }
+
+  it('applies the choice and notes the names, old to new', async () => {
+    const { channelDefaults, deps, notes, saveOf, saved } = await withEnvironments({
+      model: 'm-3',
+      effort: 'high',
+    })
+    const kept = { model: 'm-3', effort: 'high' } as const
+    await channelDefaults.setOrgDefaultEnvironment('e-a')
+    expect(await applyTune(deps, saveOf({ ...kept, environmentId: 'e-b' }))).toBe('applied')
+    expect(await saved()).toEqual({ ...kept, environmentId: 'e-b' })
+    expect(await applyTune(deps, saveOf(kept))).toBe('applied')
+    expect(await saved()).toEqual(kept)
+    expect(notes.map(n => n.text.split('\n').slice(1))).toEqual([
+      ['Environment: `Alpha` (default) → `Beta <!channel>`'],
+      ['Environment: `Beta <!channel>` → `Alpha` (default)'],
+    ])
+  })
+
+  it('marks the name as text, so it can never ping anyone', async () => {
+    const { deps, saveOf } = await withEnvironments()
+    const raw: string[] = []
+    const publish = async (note: { text: string }) => void raw.push(note.text)
+    await applyTune({ ...deps, publish }, saveOf({ environmentId: 'e-b' }))
+    expect(raw[0]).toContain(untrusted('Beta <!channel>'))
+  })
+
+  it('notes a first choice when nothing was set', async () => {
+    const { deps, notes, saveOf } = await withEnvironments()
+    await applyTune(deps, saveOf({ environmentId: 'e-a' }))
+    expect(notes[0]?.text.split('\n').slice(1)).toEqual(['Environment: none (default) → `Alpha`'])
+  })
+
+  it('refuses one that became invalid while queued', async () => {
+    const { channelDefaults, deps, notes, saveOf, saved } = await withEnvironments()
+    const save = saveOf({ environmentId: 'e-a' })
+    await channelDefaults.putEnvironment(environment('e-a', 'Alpha', 'gone'))
+    expect(await applyTune(deps, save)).toBe('refused')
+    expect(notes).toEqual([])
+    expect(await saved()).toEqual({})
   })
 })

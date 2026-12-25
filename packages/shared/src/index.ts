@@ -4,6 +4,7 @@ export {
   loadConfig,
   hostConfig,
   slackUserIdSchema,
+  telegramUserIdSchema,
   DEFAULT_MIN_DISK_BYTES,
   DEFAULT_MIN_MEMORY_BYTES,
   type AppConfig,
@@ -69,6 +70,18 @@ export {
   type ProviderSettings,
   type TuneValues,
 } from './provider-settings.js'
+export {
+  agentIds,
+  environmentItemSchema,
+  environmentNameKey,
+  environmentSeed,
+  sortEnvironments,
+  type AgentId,
+  type ConstraintRefusal,
+  type EnvironmentItem,
+  type EnvironmentSeed,
+  type SecretRefusal,
+} from './environment.js'
 export {
   TRACKER_IDS,
   parseTrackerId,
@@ -168,7 +181,7 @@ export {
   type PendingInputs,
   type LegacyThreadQueue,
   type DeliveryRow,
-  type ChannelAdminChange,
+  type OrgGrantChange,
   type ChannelSeed,
   type AllowlistGrant,
   type AllowlistEntry,
@@ -238,6 +251,8 @@ export {
   type ResultPublisher,
   type AckFn,
   type AnswerHandler,
+  type ChannelLookup,
+  type ChannelLookupResult,
 } from './channel.js'
 export {
   untrusted,
@@ -249,19 +264,26 @@ export {
   type MarkupRenderer,
 } from './markup.js'
 export {
+  seedBindings,
   seedFromConfig,
   workspaceIdentitySchema,
   slackTokensSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
+  githubAppSchema,
+  githubAppChangeSchema,
+  repositoryNameSchema,
   type ConfigStore,
+  type EnvironmentStore,
   type ProviderCapChange,
   type WorkspaceIdentity,
   type ChannelBindingItem,
   type ChannelDefaults,
+  type GitHubAppSettings,
 } from './storage/config.js'
 export {
   cachedSecrets,
+  isGitHubAppRef,
   isSecretRef,
   isSlackSecretRef,
   keyHint,

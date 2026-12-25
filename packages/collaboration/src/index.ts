@@ -1,4 +1,30 @@
-export { isKnownChannel, isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
+export {
+  bindingReader,
+  isBoundChannel,
+  boundRepo,
+  findBinding,
+  trackerOf,
+  type BindingReader,
+} from './binding.js'
+export {
+  channelRepositories,
+  isOnlyRepositoryName,
+  matchRepository,
+  resolveRepository,
+  type ChannelRepositories,
+  type RepositoryCheck,
+  type RepositoryProblem,
+  type RepositoryResolution,
+} from './repository.js'
+export {
+  completeRepository,
+  isRepositoryQuestion,
+  REPOSITORY_ACTION,
+  REPOSITORY_CANCEL,
+  REPOSITORY_CONFIRM,
+  repositoryQuestion,
+  type RepositoryAnswerDeps,
+} from './repository-question.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   can,
@@ -19,6 +45,22 @@ export {
   type ChannelDefaultsRow,
   type SaveChannelDefaultsOutcome,
 } from './channel-defaults.js'
+export {
+  linkChannel,
+  lookUpChannel,
+  type ChannelLinkOutcome,
+  type ChannelLookUpOutcome,
+  type ChannelRef,
+  type ChatClient,
+  type LinkChannelDeps,
+} from './link-channel.js'
+export {
+  changeChannelAccess,
+  channelAccess,
+  type ChannelAccess,
+  type ChannelAccessDeps,
+  type ChannelAccessOutcome,
+} from './change-channel-access.js'
 export { readDashboard, type DashboardDeps } from './dashboard.js'
 export {
   isAllowedAnswerer,
@@ -60,6 +102,21 @@ export {
   type TuneAllowedValues,
   type TuneScope,
 } from './thread-settings.js'
+export {
+  resolveEffectiveEnvironment,
+  type EffectiveEnvironment,
+  type EnvironmentAccess,
+  type EnvironmentOption,
+  type EnvironmentView,
+} from './effective-environment.js'
+export {
+  listEnvironments,
+  saveEnvironment,
+  setOrgDefault,
+  type EnvironmentList,
+  type EnvironmentOutcome,
+  type EnvironmentsDeps,
+} from './environments.js'
 export {
   ingestThreadMessage,
   isModelInput,
@@ -122,6 +179,13 @@ export {
   presentSandboxNeeded,
   presentMixed,
   presentRepositorySetup,
+  presentRepositoryAmbiguous,
+  presentRepositoryChoice,
+  presentRepositoryDefault,
+  presentRepositoryLocked,
+  presentRepositoryNotAllowed,
+  presentRepositorySelected,
+  presentTrackerSaved,
   presentBacklogRepositoryQuestion,
   presentClarification,
   presentSessionOpenFailed,
@@ -178,6 +242,8 @@ export {
   raiseTrackerQuestion,
   openTrackerQuestion,
   trackerAnswer,
+  isTrackerQuestion,
+  trackerRepository,
   TRACKER_ACTION,
   type TrackerAnswer,
 } from './tracker-question.js'
@@ -217,6 +283,7 @@ export {
   type TuneDenied,
   type TuneDeps,
   type TuneSave,
+  type TuneSettings,
   type TuneView,
 } from './tune.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'

@@ -20,7 +20,7 @@ const handlerEntry = (name: string) => `${ROOT}apps/service/src/lambda/${name}.t
 
 const WORKER_TIMEOUT = Duration.minutes(15)
 
-/** The ingress only claims raw events; the worker runs the core. */
+/** The ingress claims raw events and writes missing declared bindings; the worker runs the core. */
 const INGRESS_TABLE_ACTIONS = [
   'dynamodb:DescribeTable',
   'dynamodb:GetItem',
@@ -74,6 +74,17 @@ const CONSOLE_ACCESS = [
     // Channel defaults: apart from the CONFIG partition, which holds bindings and provider settings.
     actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query'],
     partitions: ['CHANNEL_DEFAULTS'],
+  },
+  {
+    // Environments and the org default; a write is a transaction with the lock on the name.
+    actions: [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:Query',
+    ],
+    partitions: ['ENVIRONMENTS'],
   },
   {
     // The dashboard: costs, alerts and running work.
@@ -179,6 +190,26 @@ function grantAccess(
   )
 }
 
+const grantPartitions = (
+  fn: nodejs.NodejsFunction,
+  table: dynamodb.Table,
+  actions: string[],
+  partitions: string[],
+) =>
+  fn.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions,
+      resources: [table.tableArn],
+      conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': partitions } },
+    }),
+  )
+
+function grantIngress(fn: nodejs.NodejsFunction, table: dynamodb.Table, parameter: string) {
+  grantAccess(fn, INGRESS_TABLE_ACTIONS, table, parameter)
+  // The channel gate lists the stored bindings (#176).
+  grantPartitions(fn, table, ['dynamodb:Query'], ['CONFIG'])
+}
+
 /**
  * Slack on Lambda: a Function URL ingress acks and enqueues on SQS FIFO; a worker runs the core
  * on DynamoDB. Idle cost is storage only. Separate from the EC2 stacks, which stay unchanged.
@@ -196,8 +227,8 @@ function createTable(scope: Construct): dynamodb.Table {
 const parameterArn = (stack: Stack, name: string) =>
   stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: name.slice(1) })
 
-const grantKeys = (fn: nodejs.NodejsFunction, action: string, keys: string) =>
-  fn.addToRolePolicy(new iam.PolicyStatement({ actions: [action], resources: [keys] }))
+const grantKeys = (fn: nodejs.NodejsFunction, actions: string[], keys: string) =>
+  fn.addToRolePolicy(new iam.PolicyStatement({ actions, resources: [keys] }))
 
 interface ConsoleResources {
   environment: Record<string, string>
@@ -223,15 +254,12 @@ function createConsole(
   // DescribeTable has no leading key: it cannot sit under the partition condition.
   grantAccess(api, ['dynamodb:DescribeTable'], table, parameter)
   for (const { actions, partitions } of CONSOLE_ACCESS)
-    api.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions,
-        resources: [table.tableArn],
-        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': partitions } },
-      }),
-    )
+    grantPartitions(api, table, actions, partitions)
   // Write-only: the console can replace a key, never read one back.
-  grantKeys(api, 'ssm:PutParameter', keys)
+  grantKeys(api, ['ssm:PutParameter'], keys)
+  // Except the GitHub App key: read to check the repositories, deleted once replaced (#177).
+  const githubAppKeys = parameterArn(Stack.of(scope), `${KEYS_PATH}/github-app/*`)
+  grantKeys(api, ['ssm:GetParameter', 'ssm:DeleteParameter'], githubAppKeys)
   api.addToRolePolicy(
     new iam.PolicyStatement({
       actions: ['dynamodb:Query'],
@@ -260,7 +288,7 @@ function createIngressFunction(stack: Stack, environment: Record<string, string>
     environment: { ...environment, KEYS_PATH },
   })
   const secret = parameterArn(stack, `${KEYS_PATH}/slack/signing-secret`)
-  grantKeys(ingress, 'ssm:GetParameter', secret)
+  grantKeys(ingress, ['ssm:GetParameter'], secret)
   return ingress
 }
 
@@ -298,9 +326,9 @@ export class ServerlessStack extends Stack {
       },
     })
     grantWorker(runner, worker)
-    grantAccess(ingress, INGRESS_TABLE_ACTIONS, table, parameter)
+    grantIngress(ingress, table, parameter)
     grantAccess(worker, WORKER_TABLE_ACTIONS, table, parameter)
-    grantKeys(worker, 'ssm:GetParameter', keys)
+    grantKeys(worker, ['ssm:GetParameter'], keys)
     queue.grantSendMessages(ingress)
     queue.grantSendMessages(worker)
     worker.addEventSource(new sources.SqsEventSource(queue, { batchSize: 1 }))

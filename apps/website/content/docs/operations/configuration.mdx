@@ -34,11 +34,11 @@ For chat only, keep the same access seeds and omit `repo`. The example configure
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Remove the entry to disable the channel. The legacy single-channel environment variables still require `FOO_TAG_REPO`.
+An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin. The legacy single-channel environment variables still require `FOO_TAG_REPO`.
 
 ### Channel defaults
 
-On the serverless stack, the console page **Canali** sets the default model, effort and Connectors of each configured channel. An admin of that channel or an org admin changes them, the role is checked again at every save. Everyone else signed in reads the same values and cannot save.
+On the serverless stack, the console page **Canali** sets the [allowed repositories](/docs/operations/onboarding#choose-the-repositories) and the default model, effort and Connectors of each configured channel. An admin of that channel or an org admin changes them, the role is checked again at every save. Everyone else signed in reads the same values and cannot save. The page also sets the channel’s [environment](#environments).
 
 Each field is resolved on its own, at every answer: the thread choice (`model`, `effort`), then the channel default, then the org default. Nothing is copied when a thread starts, so a change reaches open threads from their next answer.
 
@@ -60,11 +60,11 @@ Example: the org default is `claude-example` with effort `medium`, and the chann
 - Connectors work only when an Anthropic model answers. With a model of another provider the answer comes without them, whatever the default says.
 - A model that takes no effort answers without it.
 - If the default model leaves the allowed list, or its provider is switched off or loses its key, answers are refused with the allowed models: there is no silent fallback. The page flags the channel until an admin picks another model. A thread can still choose its own.
-- A restart or a new `FOO_TAG_CHANNELS` leaves the defaults as they are.
+- A restart or a new `FOO_TAG_CHANNELS` leaves the defaults and a saved repository list as they are.
 
-![Console page “Canali”, edited by a channel admin: model gpt-example, effort “Default org”, Connectors “Personalizza” with nothing ticked, so none is used](/images/console/channel-edit.png)
+![Console page “Canali”, edited by a channel admin: model gpt-example, effort “Default org”, Connectors “Personalizza” with nothing ticked, so none is used; two allowed repositories, example-org/web as the default, environment “Web app”](/images/console/channel-edit.png)
 
-![The same channel opened by a member: “Sola lettura” (read-only), the controls are disabled and there is no save button](/images/console/channel-read.png)
+![The same channel opened by a member: “Sola lettura” (read-only), the controls are disabled, repositories included, and there is no save button](/images/console/channel-read.png)
 
 Rolling back to a version without this page removes the channel level: threads keep their own choices and the org defaults apply.
 
@@ -93,6 +93,18 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 | `GITHUB_CREATOR_LOGIN` | no | Preferred author for issue reconciliation. If no marker matches, the lookup checks all authors, including across App migration or rollback. |
 
 Set both App fields or unset both. App mode ignores the three legacy GitHub tokens and refreshes each repository grant on use when five minutes or less remain. For rollback, unset both App fields, restore the legacy tokens and restart.
+
+### GitHub App in the console
+
+On the serverless stack, an [org admin](/docs/getting-started/setup#organization-administrators) sets, rotates and removes the App on the console page **Connectors → GitHub App**, with no deploy or restart.
+
+![Console page GitHub App with synthetic data: one repository verified, one blocked and one unknown, beside the installation guide](/images/console/github-app.png)
+
+- GitHub confirms App ID and private key before they are saved. If it refuses them or does not answer, the previous credentials stay in use.
+- The console App wins over the two variables above. Removing it brings back the environment App, or legacy mode without one.
+- New work uses a change within 60 seconds. If the saved key cannot be read, repository work is refused: there is no fallback.
+- Each bound repository is **Verificato** (verified), **Bloccato** (blocked, with the cause and the install link) or **Sconosciuto** (GitHub did not answer). **Riprova** checks again.
+- `agent doctor` and a service host outside the stack keep reading the environment.
 
 ## Linear and tracker
 
@@ -262,6 +274,59 @@ Without a valid `LINK_SIGNING_KEY`, `link` answers that linking is not configure
 | `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | see Core | | Choose the provider globally, override per channel. |
 
 Every job is admitted against resources: at most 4 concurrent skill runs, the rest wait in a FIFO queue that survives restarts.
+
+### Environments
+
+An environment is what a sandbox starts from: agent, AI provider, model, effort, setup script and variables that are not secret. The console page **Ambienti** holds them, on the serverless stack.
+
+**Runs do not use environments yet.** They still read `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`, until [#163](https://github.com/foomakers/foo-tag/issues/163). You can prepare environments and defaults now.
+
+The first start with a valid `SANDBOX_PROVIDER` and no environment stored creates one per agent in use:
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+SANDBOX_CHANNEL_PROVIDERS='{"<channel id>":"docker-pi"}'
+ANTHROPIC_MODEL=claude-example
+```
+
+| Environment | Content | Used by |
+| --- | --- | --- |
+| Managed Agents | `managed-agents`, Anthropic, `claude-example` | The org default |
+| pi | `pi`, Anthropic, `claude-example` | `<channel id>` |
+
+This happens once. A second start, or other values in these variables, changes no environment and no default.
+
+#### Create one
+
+An org admin opens **Ambienti**, chooses **Nuovo ambiente**, fills the form and presses **Salva**. Write one variable per line, for example `NODE_ENV=test`. Everyone else signed in can read environments, not change them. There is no delete. A change applies to sandboxes started later.
+
+![Console page “Ambienti”: three environments, pi is the org default, and the form of “Web app” with agent, provider, model, effort, setup script and two variables](/images/console/environments.png)
+
+- **Managed Agents runs Anthropic models only.** pi takes any provider that is on. The form offers only what fits, and the server refuses the rest with the allowed values.
+- **No secrets.** A variable is refused by name when a part of it is `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `CREDENTIAL`, so `API_TOKEN=x` and also `PUBLIC_KEY=x`. It is refused by value when that looks like a key. The setup script is checked too. The message names the variable and nothing is saved.
+- Limits: unique name, script up to 10,000 characters, 50 variables.
+
+![The same form after saving API_TOKEN=x: the variables field is marked and the message says that the name API_TOKEN looks like a secret](/images/console/environment-refused.png)
+
+#### Choose the default
+
+| Level | Who | Where |
+| --- | --- | --- |
+| Org | Org admin | **Ambienti**, **Imposta come default** |
+| Channel | Admin of that channel or org admin | **Canali**, **Ambiente** |
+| Thread | Allowed member of the channel | [Tune](/docs/getting-started/slack#tune-a-thread), **Ambiente** |
+
+The first level with a choice wins: thread, then channel, then org.
+
+| Org | Channel | Thread | Effective environment |
+| --- | --- | --- | --- |
+| pi | – | – | pi |
+| pi | Web app | – | Web app |
+| pi | Web app | Managed Agents | Managed Agents |
+
+- Clear a level with `Default org` on **Canali** or `Default` in Tune: the next level applies.
+- If its provider is switched off or its model is no longer allowed, an environment is marked **Non valido**. It cannot be chosen, and where it was already chosen it stays: no other level replaces it. Pick another, or fix its model.
+- Before you go back to a version without environments, set every channel to `Default org`. That version cannot read a channel default that holds an environment.
 
 ## Admission
 

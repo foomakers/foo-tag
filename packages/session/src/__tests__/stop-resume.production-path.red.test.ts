@@ -9,6 +9,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { openTestDb, openDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
@@ -113,7 +114,7 @@ function setup(execution: InMemoryRunCapabilityStore = new InMemoryRunCapability
   const publisher = new FakeConversationPublisher()
   const producer: ProducerDeps = { provider, progress: new NullSink(), logger, jobs, execution }
   const pipeline: StopDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),
@@ -179,13 +180,9 @@ describe('stop on a job started through the real producer (finding r0-1)', () =>
     const jobId = await start(producer, threadTs)
     const runId = jobs.get(keyFor(threadTs))?.activeRunId ?? ''
     if (channelId !== 'C_FOO_TAG') {
-      pipeline.config = {
-        ...pipeline.config,
-        channels: [
-          ...pipeline.config.channels,
-          { channelId, ...(repo ? { repo } : {}), allowlist: [], admins: [] },
-        ],
-      }
+      const added = { channelId, ...(repo ? { repo } : {}), allowlist: [], admins: [] }
+      const channels = [...pipeline.config.channels, added]
+      Object.assign(pipeline, withChannels({ ...pipeline.config, channels }))
     }
 
     await handleMention(

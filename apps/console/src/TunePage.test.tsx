@@ -13,17 +13,24 @@ const allowed = {
   efforts: ['low', 'medium', 'high'],
   connectors: ['crm', 'linear'],
   withoutEffort: [] as string[],
+  environments: [
+    { id: 'e-1', name: 'Web' },
+    { id: 'e-2', name: 'Api' },
+  ],
 }
+const web = { level: 'org', id: 'e-1', name: 'Web', valid: true }
 const view = {
   settings: {
     model: { value: 'claude-b', level: 'thread' },
     effort: { value: 'low', level: 'org' },
     connectors: { value: ['crm', 'linear'], level: 'channel' },
+    environment: web,
   },
   defaults: {
     model: { value: 'claude-a', level: 'channel' },
     effort: { value: 'low', level: 'org' },
     connectors: { value: ['crm', 'linear'], level: 'channel' },
+    environment: web,
   },
   allowed,
 }
@@ -131,7 +138,10 @@ describe('Tune save (AC3)', () => {
     expect((await screen.findByRole('status')).textContent).toMatch(/annotat.* nel thread/)
     expect(bodies.at(-1)).toEqual([
       SAVE,
-      { token: 'ftl1.a.b', values: { model: null, effort: 'high', connectors: ['crm'] } },
+      {
+        token: 'ftl1.a.b',
+        values: { model: null, effort: 'high', connectors: ['crm'], environmentId: null },
+      },
     ])
   })
 
@@ -184,6 +194,140 @@ describe('Tune save (AC3)', () => {
     save()
     expect((await screen.findByRole('alert')).textContent).toMatch(/non riuscito/i)
     expect((await select('Effort')).value).toBe('high')
+  })
+})
+
+describe('Tune: the repository of the thread (AC6)', () => {
+  const repository = {
+    value: null as string | null,
+    defaultRepo: 'org/web',
+    allowed: ['org/web', 'org/api'],
+    locked: false,
+  }
+  const withRepo = (over: Partial<typeof repository> = {}, saved?: Answer) => ({
+    [VIEW]: { status: 200, body: { ...view, repository: { ...repository, ...over } } },
+    [SAVE]: saved ?? { status: 200, body: { status: 'sent' } },
+  })
+  const shown = async () => (await select('Repo')).selectedOptions[0]?.text
+
+  it('is not offered where the channel has none', async () => {
+    open(filled)
+    await select('Modello')
+    expect(screen.queryByRole('combobox', { name: 'Repo' })).toBeNull()
+  })
+
+  it.each([
+    [null, 'Default (org/web)', 'Canale'],
+    ['org/api', 'org/api', 'Thread'],
+    ['', 'nessuno', 'Thread'],
+  ])('shows %j as %s', async (value, text, level) => {
+    open(withRepo({ value }))
+    expect(await shown()).toBe(text)
+    expect(group('Repo').getByText(level)).toBeTruthy()
+  })
+
+  it.each([
+    ['org/api', 'org/api'],
+    ['nessuno', ''],
+    ['Default (org/web)', null],
+  ])('sends %s', async (text, repo) => {
+    const { bodies } = open(withRepo({ value: 'org/web' }))
+    const field = await select('Repo')
+    const value = [...field.options].find(o => o.text === text)?.value
+    fireEvent.change(field, { target: { value } })
+    save()
+    await screen.findByRole('status')
+    expect(bodies.at(-1)?.[1]).toMatchObject({ values: { repo } })
+  })
+
+  it('is locked once the sandbox exists, and says how to use another', async () => {
+    open(withRepo({ value: 'org/api', locked: true }))
+    expect((await select('Repo')).disabled).toBe(true)
+    expect(await shown()).toBe('org/api')
+    expect(group('Repo').getByText(/nuovo thread/)).toBeTruthy()
+  })
+
+  it.each<[object, RegExp]>([
+    [{ error: 'repository_locked', repo: 'org/web' }, /org\/web.*nuovo thread/],
+    [
+      { error: 'repository_refused', repo: 'org/api', problem: 'unavailable' },
+      /verificare org\/api/,
+    ],
+    [{ error: 'invalid_value', allowed: { ...allowed, repos: ['org/web'] } }, /Repo: org\/web/],
+  ])('says why a save is refused: %j', async (body, text) => {
+    open(withRepo({ value: 'org/api' }, { status: 422, body }))
+    await select('Repo')
+    save()
+    expect((await screen.findByRole('alert')).textContent).toMatch(text)
+  })
+})
+
+describe('Tune environment (#162)', () => {
+  const settings = (environment?: object) => ({ ...view.settings, environment })
+  const sent = { status: 200, body: { status: 'sent' } }
+
+  it('shows the effective one with its level and offers the valid ones', async () => {
+    open(filled)
+    const field = await select('Ambiente')
+    expect([...field.options].map(o => o.text)).toEqual(['Default (Web)', 'Web', 'Api'])
+    expect(field.value).toBe('')
+    expect(group('Ambiente').getByText('Org')).toBeTruthy()
+    expect(group('Ambiente').getByText(/non sono ancora usati/)).toBeTruthy()
+  })
+
+  it('sends the choice, and clears it with the default', async () => {
+    const own = { level: 'thread', id: 'e-2', name: 'Api', valid: true }
+    const body = { ...view, settings: settings(own) }
+    const { bodies } = open({ [VIEW]: { status: 200, body }, [SAVE]: sent })
+    expect((await select('Ambiente')).value).toBe('e-2')
+    expect(group('Ambiente').getByText('Thread')).toBeTruthy()
+    save()
+    await screen.findByRole('status')
+    await change('Ambiente', '')
+    expect(group('Ambiente').getByText('Org')).toBeTruthy()
+    save()
+    await waitFor(() => expect(bodies).toHaveLength(3))
+    const ids = bodies.slice(1).map(b => (b[1] as { values: object }).values)
+    expect(ids).toMatchObject([{ environmentId: 'e-2' }, { environmentId: null }])
+  })
+
+  it('flags a choice, or a default, that is no longer valid', async () => {
+    const old = { id: 'e-old', name: 'Old', valid: false }
+    const body = {
+      ...view,
+      settings: settings({ ...old, level: 'thread' }),
+      defaults: { ...view.defaults, environment: { ...old, level: 'channel' } },
+    }
+    open({ [VIEW]: { status: 200, body } })
+    const field = await select('Ambiente')
+    expect(field.selectedOptions[0]?.text).toBe('Old (non più consentito)')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    await change('Ambiente', '')
+    expect(field.selectedOptions[0]?.text).toBe('Default (Old, non più consentito)')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    await change('Ambiente', 'e-1')
+    expect(field.getAttribute('aria-invalid')).toBe('false')
+  })
+
+  it('says when no level chose one', async () => {
+    const none = { ...view.defaults, environment: undefined }
+    open({ [VIEW]: { status: 200, body: { ...view, settings: settings(), defaults: none } } })
+    expect((await select('Ambiente')).selectedOptions[0]?.text).toBe('Default (nessuno)')
+  })
+
+  it('names the ones allowed when the save is refused', async () => {
+    const now = { ...allowed, environments: [{ id: 'e-1', name: 'Web' }] }
+    const own = { level: 'thread', id: 'e-2', name: 'Api', valid: true }
+    open({
+      [VIEW]: { status: 200, body: { ...view, settings: settings(own) } },
+      [SAVE]: { status: 422, body: { error: 'invalid_value', allowed: now } },
+    })
+    await select('Ambiente')
+    save()
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Ambienti: Web\./)
+    const field = await select('Ambiente')
+    expect(field.selectedOptions[0]?.text).toBe('Api (non più consentito)')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
   })
 })
 
