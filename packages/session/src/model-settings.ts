@@ -1,5 +1,6 @@
 import {
   allowedModels,
+  lockedFields,
   type ChannelDefaults,
   type Effort,
   type ModelEntry,
@@ -43,6 +44,9 @@ export function resolveModel(
   if (!model || !isOn(model.provider)) {
     return { ok: false, requested, origin, allowed: allowedModels(settings, isOn) }
   }
-  const effort = resolveField(thread.effort, channel.effort, settings.defaultEffort).value
+  // Locked with its sandbox, the thread's own effort stands, unset included.
+  const effort = lockedFields(thread.lockedAgent).includes('effort')
+    ? thread.effort
+    : resolveField(thread.effort, channel.effort, settings.defaultEffort).value
   return model.effort && effort ? { ok: true, model, effort } : { ok: true, model }
 }

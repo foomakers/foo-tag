@@ -25,7 +25,7 @@ Also owns which repository a thread works on ([ADL](../../decision-log/2026-12-2
 
 Also owns the dashboard read model of the console and its thread visibility: org admins see every thread, everyone else those where their linked chat user wrote to the bot ([ADL](../../decision-log/2026-12-24-dashboard-running-work.md)). It reads the other contexts only through the storage ports.
 
-Also owns Tune ([ADL](../../decision-log/2026-12-24-tune-link-and-save.md)): a member changes one thread's model, effort, Connectors, repository and environment from a signed link bound to that thread and to them. The channel allowlist decides, on open, on save and when the worker applies the save. Each field takes the first level with a value: thread, channel, org. The bot notes who changed what.
+Also owns Tune ([ADL](../../decision-log/2026-12-24-tune-link-and-save.md)): a member changes one thread's model, effort, Connectors, repository and environment from a signed link bound to that thread and to them. The channel allowlist decides, on open, on save and when the worker applies the save. Each field takes the first level with a value: thread, channel, org. The bot notes who changed what. Once a sandbox exists, a save that changes what it fixed is refused with the fixed values ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)); so are `model` and `effort`.
 
 Also owns environments as settings ([ADR-019](../adr/adr-019-environments.md)): org admins create and edit them and choose the org default, everyone signed in reads them. The effective environment takes the first level with a choice: thread, channel, org. An invalid choice is reported and never falls back.
 
@@ -58,7 +58,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 - Console users (keyed by Google `sub`) and console sessions (token hash, user, expiry), through `CollaborationStore.consoleIdentity`.
 - Identity links (chat user ↔ Google account per workspace, generation) and redeemed link tokens until they expire, through `CollaborationStore.identityLinks`.
 - Org admins (Google account ids) and the seeded emails not used yet, through `CollaborationStore.orgRoles`.
-- Thread settings (the thread's overrides of model, effort, Connectors and environment, its repository and the sandbox lock on it), through `CollaborationStore.threadSettings`. An absent field follows the default; an empty repository is none.
+- Thread settings (the thread's overrides of model, effort, Connectors and environment, its repository, and the locks of its sandbox: repository, agent and what that agent fixes), through `CollaborationStore.threadSettings`. An absent field follows the default; an empty repository is none.
 - [Queued replies](../../decision-log/2026-12-12-slack-input-delivery.md) reference the registered input. Its author can edit or remove it until delivery. A later deletion revokes the retained row.
 
 ## Team Alignment
@@ -84,6 +84,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Org admin | Google account that owns every setting and role; one always remains |
 | Channel admin | Chat user with the admin grant of a channel, given in chat, by the CLI or by an org admin |
 | Thread override | A thread's own model, effort, Connector selection, repository or environment; choosing the default clears it |
+| Sandbox lock | What the created sandbox fixes for the life of its thread: repository and environment, on Managed Agents model and effort too |
 | Channel default | Model, effort or Connector list a channel's answers use unless the thread overrides it |
 | Default org | A channel field with no default: the org default applies, for Connectors every enabled one |
 | Effective environment | The environment of a thread: its own choice, else the channel's, else the org default |

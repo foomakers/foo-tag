@@ -1,31 +1,42 @@
+import type { SandboxSnapshot } from '@learnn/execution'
 import type { SkillRunInvocation } from '@learnn/session'
 
 /**
- * A docker-pi skill run handed from the worker to the EC2 runner. Serializable: live callbacks
+ * A docker-pi run, of a skill or a conversation, handed from the worker to the EC2 runner. Serializable: live callbacks
  * (`proposeMemory`, `consumeInput`) never cross the queue; the input is already claimed.
  * No secret travels in it.
  */
-export interface RunRequest {
+interface RequestBase {
   /** Unique per run; the claim key, so a queue redelivery runs once. */
   readonly id: string
   readonly teamId?: string
   readonly threadTs: string
-  readonly invocation: Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput'>
+  /** The environment it was asked with; absent ⇒ the runner's configured model. */
+  readonly snapshot?: SandboxSnapshot | undefined
 }
+
+export interface SkillRequest extends RequestBase {
+  readonly invocation: Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput' | 'start'>
+  readonly conversation?: never
+}
+
+export interface ConversationRequest extends RequestBase {
+  readonly conversation: { channelId: string; repo: string; prompt: string }
+  readonly invocation?: never
+}
+
+export type RunRequest = SkillRequest | ConversationRequest
 
 export const encodeRequest = (request: RunRequest): string => JSON.stringify(request)
 
+const areText = (...values: unknown[]) => values.every(value => typeof value === 'string')
+
 export function decodeRequest(body: string): RunRequest {
   const value = JSON.parse(body) as Partial<RunRequest> | null
-  const inv = value?.invocation
-  if (
-    typeof value?.id !== 'string' ||
-    typeof value.threadTs !== 'string' ||
-    typeof inv?.channelId !== 'string' ||
-    typeof inv.repo !== 'string' ||
-    typeof inv.skill !== 'string' ||
-    typeof inv.input !== 'string'
-  )
-    throw new Error('Invalid run request')
+  const { invocation: skill, conversation: talk } = value ?? {}
+  const work = skill
+    ? areText(skill.channelId, skill.repo, skill.skill, skill.input)
+    : talk && areText(talk.channelId, talk.repo, talk.prompt)
+  if (!work || !areText(value?.id, value?.threadTs)) throw new Error('Invalid run request')
   return value as RunRequest
 }

@@ -91,18 +91,7 @@ function createRunnerNetwork(scope: Construct) {
   }
 }
 
-function createRunnerRole(
-  stack: Stack,
-  p: {
-    scope: Construct
-    table: dynamodb.Table
-    tableActions: string[]
-    envParameterArn: string
-    botTokenArn: string
-    keysPath: string
-  },
-  queue: sqs.Queue,
-) {
+function createRunnerRole(stack: Stack, p: RunnerProps, queue: sqs.Queue) {
   const role = new iam.Role(p.scope, 'RunnerRole', {
     assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
     managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore')],
@@ -115,8 +104,12 @@ function createRunnerRole(
       actions: ['ssm:GetParameter'],
       resources: [
         p.envParameterArn,
-        // Of the keys saved in the console, only the GitHub App's (#177).
-        ...[CLONE_TOKEN_PARAMETER, `${p.keysPath.slice(1)}/github-app/*`].map(resourceName =>
+        // The runner mounts repositories and proxies model calls using these keys.
+        ...[
+          CLONE_TOKEN_PARAMETER,
+          `${p.keysPath.slice(1)}/github-app/*`,
+          `${p.keysPath.slice(1)}/provider/*`,
+        ].map(resourceName =>
           stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName }),
         ),
       ],
@@ -129,35 +122,37 @@ function createRunnerRole(
   return role
 }
 
+interface RunnerProps {
+  scope: Construct
+  config: RunnerConfig
+  table: dynamodb.Table
+  tableActions: string[]
+  envParameterArn: string
+  envParameter: string
+  /** The keys saved in the console: the service, never the sandbox, reads them (ADR-018). */
+  keysPath: string
+  botTokenArn: string
+}
+
+const runnerEnv = (props: RunnerProps, queue: sqs.Queue, region: string) => ({
+  DYNAMODB_TABLE: props.table.tableName,
+  ENV_PARAMETER: props.envParameter,
+  KEYS_PATH: props.keysPath,
+  RUNNER_QUEUE_URL: queue.queueUrl,
+  IDLE_STOP_MINUTES: String(props.config.idleStopMinutes),
+  SANDBOX_PROVIDER: 'docker-pi',
+  AWS_REGION: region,
+})
+
 /**
  * The docker-pi runner: one Graviton instance (IMDSv2, no inbound, shutdown = stop) that consumes
  * a standard queue and powers itself off when idle.
  */
-export function createRunner(
-  stack: Stack,
-  props: {
-    scope: Construct
-    config: RunnerConfig
-    table: dynamodb.Table
-    tableActions: string[]
-    envParameterArn: string
-    envParameter: string
-    keysPath: string
-    botTokenArn: string
-  },
-) {
-  const { scope, config, table } = props
+export function createRunner(stack: Stack, props: RunnerProps) {
+  const { scope, config } = props
   const queue = createRunnerQueues(scope)
   const { vpc, securityGroup } = createRunnerNetwork(scope)
-  const env = {
-    DYNAMODB_TABLE: table.tableName,
-    ENV_PARAMETER: props.envParameter,
-    KEYS_PATH: props.keysPath,
-    RUNNER_QUEUE_URL: queue.queueUrl,
-    IDLE_STOP_MINUTES: String(config.idleStopMinutes),
-    SANDBOX_PROVIDER: 'docker-pi',
-    AWS_REGION: stack.region,
-  }
+  const env = runnerEnv(props, queue, stack.region)
   const instance = new ec2.Instance(scope, 'Runner', {
     vpc,
     securityGroup,

@@ -21,6 +21,9 @@ export interface BudgetUsage {
   readonly provider: string | undefined
   readonly inputTokens: number
   readonly outputTokens: number
+  readonly settlementId?: string | undefined
+  /** When the usage happened (epoch ms); default now. */
+  readonly at?: number | undefined
 }
 
 export interface BudgetBlock {
@@ -109,7 +112,7 @@ export function createBudget(deps: BudgetDeps): Budget {
     async record(usage) {
       const { provider } = usage
       if (provider === undefined) throw new Error(`no provider for model ${usage.model}`)
-      const at = now()
+      const at = usage.at === undefined ? now() : new Date(usage.at)
       const cost = worstCase(
         await getTariff(store, usage.model),
         usage.inputTokens,
@@ -117,7 +120,11 @@ export function createBudget(deps: BudgetDeps): Budget {
       )
       if (cost === undefined) throw new Error(`cannot price usage for model ${usage.model}`)
       await store.addSpend(
-        { ...keysFor(usage.runId, usage.jobId, at), month: providerMonthKey(provider, at) },
+        {
+          ...keysFor(usage.runId, usage.jobId, at),
+          month: providerMonthKey(provider, at),
+          settlementId: usage.settlementId,
+        },
         cost,
       )
       await alertCap(deps, provider, at)

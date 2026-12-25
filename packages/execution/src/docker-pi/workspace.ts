@@ -10,7 +10,8 @@ export interface GitWorkspaceOptions {
   readonly root: string
   /** Authenticated read-only clone URL for a repo. */
   readonly cloneUrl: (repo: string) => string | Promise<string>
-  readonly branch: string
+  /** Default: the repository's own. */
+  readonly branch?: string | undefined
   readonly git?: GitRunner
 }
 

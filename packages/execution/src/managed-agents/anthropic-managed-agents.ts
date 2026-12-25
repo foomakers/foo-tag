@@ -224,13 +224,14 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
     const { repo, commit } = definition.environment
-    const { tools } = definition.agent
+    const { tools, model } = definition.agent
     const grant = this.options.githubReadToken
     const token = typeof grant === 'function' ? await grant(repo) : grant
     const response = await this.post('/v1/sessions', {
-      agent: tools
-        ? { type: 'agent_with_overrides', id: this.options.agentId, tools }
-        : this.options.agentId,
+      agent:
+        tools || model
+          ? { type: 'agent_with_overrides', id: this.options.agentId, tools, model }
+          : this.options.agentId,
       environment_id: this.options.environmentId,
       resources: [
         {

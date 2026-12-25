@@ -93,6 +93,46 @@ export function presentRepositoryLocked(repo: string): string {
   return `This thread already has a sandbox on \`${repo}\`. Start a new thread to use another repository.`
 }
 
+/** A change of what the thread's sandbox fixed: nothing is saved. */
+export function presentSandboxLocked({
+  environment,
+  model,
+  effort,
+}: {
+  environment?: string
+  model?: string | undefined
+  effort?: string | null | undefined
+}): string {
+  const shown = (value: string) => `\`${untrusted(value)}\``
+  const fixed = [
+    ...(environment === undefined ? [] : [`environment ${shown(environment)}`]),
+    ...(model === undefined
+      ? []
+      : [`model ${shown(model)}`, `effort ${effort ? shown(effort) : 'provider default'}`]),
+  ]
+  return `Nothing was changed. This thread already has a sandbox with ${fixed.join(', ')}. Start a new thread to use others.`
+}
+
+/** The environment, or a value of it, cannot start a sandbox now. */
+export function presentStartRefused({
+  environment,
+  field,
+  value,
+  allowed,
+}: {
+  environment: string
+  field: 'environment' | 'agent' | 'provider' | 'model'
+  value: string
+  allowed: readonly string[]
+}): string {
+  const what =
+    field === 'environment'
+      ? `Environment \`${untrusted(value)}\` no longer exists.`
+      : `The ${field} \`${untrusted(value)}\` is not available in environment \`${untrusted(environment)}\`.`
+  const valid = allowed.length ? codeList(allowed.map(untrusted)) : 'none'
+  return `${what} Valid: ${valid}. Nothing was started. Change it with \`tune\`, or ask an org admin.`
+}
+
 /** The tracker answer is saved, but the operation that asked for it is gone. */
 export function presentTrackerSaved(repo: string, tracker: string): string {
   return `\`${repo}\` uses ${tracker}. Send your request again.`

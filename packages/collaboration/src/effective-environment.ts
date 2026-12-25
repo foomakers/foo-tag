@@ -57,6 +57,8 @@ export function resolveEffectiveEnvironment({
 type Choice = { environmentId?: string | undefined }
 
 export interface EnvironmentChoices {
+  /** Every stored one: a thread may be locked on one that can no longer be chosen. */
+  all: EnvironmentOption[]
   /** The ones that can be chosen. */
   options: EnvironmentOption[]
   /** Undefined when no level chose one. */
@@ -74,6 +76,7 @@ export async function readEnvironments({
     rules(),
   ])
   return {
+    all: environments.map(({ id, name }) => ({ id, name })),
     options: environments.filter(e => !check(e)).map(({ id, name }) => ({ id, name })),
     effective: (thread, channel) => {
       const found = resolveEffectiveEnvironment({

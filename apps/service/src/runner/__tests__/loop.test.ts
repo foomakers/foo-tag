@@ -91,6 +91,27 @@ describe('runner loop', () => {
     )
   })
 
+  it('waits for the preceding run in the same thread before dispatch', async () => {
+    const first = Promise.withResolvers<void>()
+    const execute = vi.fn(async (work: RunRequest) => {
+      if (work.id === 'first') await first.promise
+    })
+    const h = harness({ execute })
+    await h.queue.send(request('first'))
+    await h.queue.send({ ...request('second'), threadTs: 'first.1' })
+    await h.queue.send(request('other'))
+    const loop = h.until(
+      () => execute.mock.calls.some(([work]) => work.id === 'other'),
+      async () => {
+        await tick()
+        first.resolve()
+        expect(execute.mock.calls.map(([work]) => work.id)).toEqual(['first', 'other'])
+      },
+    )
+    await loop
+    expect(execute.mock.calls.map(([work]) => work.id)).toEqual(['first', 'other', 'second'])
+  })
+
   it('leaves a failed request queued for redelivery', async () => {
     const h = harness({
       execute: async () => {

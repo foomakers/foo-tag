@@ -1,3 +1,4 @@
+import { piModel } from '../model-proxy/pi-model.js'
 import { modelSocketPath, type RunModelProxy } from '../model-proxy/run.js'
 import { fakeProxySockets } from './fake-pi-rpc.js'
 
@@ -7,6 +8,7 @@ export function fakeProviderProxies([credential, model] = fakeProxySockets) {
     async open() {
       return {
         model: 'claude',
+        pi: piModel(),
         token: 'fake-capability',
         socket: { hostPath: model!.hostPath, containerPath: modelSocketPath },
         activate() {},

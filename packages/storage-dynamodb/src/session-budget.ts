@@ -241,16 +241,21 @@ const sweeping = (t: Table) => ({
   addSpend: async (keys: SpendKeys, costMicro: number) => {
     assertMicro(costMicro, 'cost')
     const n = await t.nextSeq('ledger')
-    const ok = await t.transact(
-      SCOPES.map(
-        (scope): TxOp => ({
-          update: { pk: P.ledger(scope), sk: keys[scope] },
-          expr: 'SET createdSeq = if_not_exists(createdSeq, :n) ADD spentMicro :c',
-          values: { ':n': n, ':c': costMicro },
-        }),
-      ),
+    const ops = SCOPES.map(
+      (scope): TxOp => ({
+        update: { pk: P.ledger(scope), sk: keys[scope] },
+        expr: 'SET createdSeq = if_not_exists(createdSeq, :n) ADD spentMicro :c',
+        values: { ':n': n, ':c': costMicro },
+      }),
     )
-    if (!ok) throw new StorageError('addSpend refused')
+    if (keys.settlementId !== undefined)
+      ops.push({
+        put: { pk: P.budgetSettlements, sk: keys.settlementId },
+        cond: 'attribute_not_exists(pk)',
+      })
+    // The optional claim is the transaction's only condition.
+    const ok = await t.transact(ops)
+    if (!ok && keys.settlementId === undefined) throw new StorageError('addSpend refused')
   },
 })
 

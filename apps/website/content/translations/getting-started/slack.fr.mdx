@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 6ab6a2317e64
+sourceRevision: 8029d7e4723b
 ---
 
 ## D’abord la mention, puis le fil
@@ -52,9 +52,9 @@ FooTag  `example-org/secret` is not an allowed repository of this channel, so no
 
 Après **No**, ou si la question expire, rien n’est défini. Un dépôt sans la GitHub App est refusé avec le lien d’installation. [Tune](#régler-un-fil-avec-tune) change aussi le dépôt : **nessuno** laisse le fil sans dépôt, même par défaut, jusqu’à ce que quelqu’un en nomme un.
 
-Une fois le sandbox créé, le fil garde son dépôt. Pour un autre, ouvrez un nouveau fil.
+Une fois le sandbox créé, le fil garde son dépôt et son environnement. Pour en utiliser d’autres, ouvrez un nouveau fil.
 
-![Page Tune d’un fil avec un sandbox : le menu Repo est désactivé sur example-org/api, avec l’étiquette « Bloccato » (verrouillé) et une note invitant à ouvrir un nouveau fil pour un autre dépôt](/images/console/tune-locked.png)
+![Tune d’un fil avec un sandbox pi : le panneau « Sandbox creata », avec l’étiquette « Bloccato » (verrouillé), montre Repo example-org/api et Ambiente Web app désactivés, avec une note invitant à ouvrir un nouveau fil pour en utiliser d’autres](/images/console/tune-pi.png)
 
 ## Commandes
 
@@ -92,7 +92,7 @@ Toute personne de l’allowlist du canal peut choisir le modèle et l’effort d
 - Si le modèle du fil est retiré de la configuration, le bot refuse la question suivante et liste les modèles autorisés. Aucun autre modèle ne répond à sa place. Choisissez-en un ou envoyez `model default`.
 - Si le modèle par défaut du canal n’est plus autorisé, les fils sans choix propre sont refusés de la même façon. Dans ce cas, `model default` ne sert à rien : choisissez un modèle pour le fil ou demandez à un admin du canal de changer la valeur par défaut.
 
-Ces commandes ne changent que les réponses du chat. Les [jobs en sandbox](https://github.com/foomakers/foo-tag/issues/163) gardent le modèle défini par l’opérateur et les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
+Ces commandes définissent aussi le modèle et l’effort du sandbox du fil. Sans elles, le sandbox utilise ceux de son [environnement](/docs/operations/configuration#environments). Avec [Managed Agents](/docs/operations/sandbox-managed-agents), ils sont fixes une fois le sandbox créé ; avec pi, un changement s’applique dès le run suivant. Les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
 
 ## Lier votre compte Google
 

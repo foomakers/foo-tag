@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted in story [#150](https://github.com/foomakers/foo-tag/issues/150), with live provider verification pending. Amends [ADR-005](./adr-005-pi-model-transport.md): the service holds keys for several providers, while the pi model proxy stays Anthropic-only until [#163](https://github.com/foomakers/foo-tag/issues/163).
+Accepted in story [#150](https://github.com/foomakers/foo-tag/issues/150), with live provider verification pending. Amends [ADR-005](./adr-005-pi-model-transport.md): the service holds keys for several providers, and since [ADR-021](./adr-021-sandbox-start-from-environment.md) the pi model proxy uses them too.
 
 ## Date
 

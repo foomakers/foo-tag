@@ -27,6 +27,8 @@ import {
   presentModelRefused,
   presentRepositorySelected,
   presentRepositorySetup,
+  presentSessionOpenFailed,
+  presentStartRefused,
   presentBacklogRepositoryQuestion,
   presentClarification,
   parseThreadCommand,
@@ -71,7 +73,8 @@ import {
   type BudgetView,
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
-import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
+import type { SandboxConversationDeps } from './sandbox-conversation.js'
+import { runConversation, type ConversationRun, type SandboxPlanner } from './sandbox-start.js'
 import { applySettingsCommand, type ModelSettingsDeps } from './settings-command.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import {
@@ -200,6 +203,10 @@ export interface MentionPipelineDeps {
   /** Fresh repository access check. Resolves to a safe refusal reply when access is denied. */
   repositoryAccess?: (repo: RepoRef, use: InstallationTokenUse) => Promise<string | undefined>
   sandbox?: SandboxConversationDeps
+  /** What the thread's next sandbox starts with; absent ⇒ the channel's configured provider. */
+  planStart?: SandboxPlanner['plan']
+  /** Hands a pi run to the runner (serverless), false when it cannot; absent ⇒ it runs here. */
+  handOff?: (run: ConversationRun) => Promise<boolean>
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
   activity?: PilotActivity
@@ -1771,43 +1778,25 @@ async function postAnswer(
   if (!failed) void deps.activity?.answered(conv.eventId)
 }
 
+type SandboxDeps = MentionPipelineDeps & { sandbox: SandboxConversationDeps }
+interface SandboxWork {
+  prompt: string
+  proposeMemory: ProposeMemory | undefined
+}
+
 async function runSandbox(
-  deps: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
+  deps: SandboxDeps,
   event: ChannelMessage,
-  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
+  work: SandboxWork,
   reaction: Promise<void>,
 ): Promise<void> {
-  const { sandbox, inputs, timings, activity } = deps
-  const threadTs = replyThreadTs(event)
+  const { inputs } = deps
+  const { teamId, channelId } = event
+  const thread = { teamId, channelId, threadTs: replyThreadTs(event) }
   try {
     await inSandboxSlot(deps, event, async () => {
-      const { teamId, channelId } = event
-      const thread = { teamId, channelId, threadTs }
-      // Read again: the list may have changed while the run waited for its slot.
-      const work = await workRepository(deps, thread)
-      const text = work.kind === 'ready' ? work.notice : work.text
-      if (text) await deps.publisher.publishInThread({ channelId, threadTs, text })
-      if (work.kind !== 'ready') return
-      const { repo } = work
-      const opened = await openSandboxConversation(
-        {
-          ...sandbox,
-          requestedMs: timings?.now() ?? Date.now(),
-          ...(timings && { timings }),
-          ...(activity && { activity }),
-        },
-        {
-          channelId,
-          repo,
-          prompt,
-          ...(proposeMemory ? { proposeMemory } : {}),
-        },
-        thread,
-        reaction,
-      )
-      if (!opened.ok) return
-      await lockRepository(deps, thread, repo)
-      await opened.conversation.done
+      const text = await startWork(deps, thread, work, reaction)
+      if (text) await deps.publisher.publishInThread({ ...reply(thread), text })
     })
   } catch (error) {
     // The sandbox has already handled this input. Recovery must not start another run.
@@ -1817,12 +1806,50 @@ async function runSandbox(
   }
 }
 
-/** The sandbox exists: its thread keeps the repository. A failure must not abandon the run. */
-async function lockRepository(deps: MentionPipelineDeps, thread: ThreadKey, repo: string) {
+const reply = ({ channelId, threadTs }: ThreadKey) => ({ channelId, threadTs })
+
+/** Runs the thread's work to its end, or answers why nothing was started. */
+async function startWork(
+  deps: SandboxDeps,
+  thread: ThreadKey,
+  { prompt, proposeMemory }: SandboxWork,
+  reaction: Promise<void>,
+): Promise<string | undefined> {
+  // Read again: the list may have changed while the run waited for its slot.
+  const work = await workRepository(deps, thread)
+  if (work.kind !== 'ready') return work.text
+  const plan = await startPlan(deps, thread)
+  if (typeof plan === 'string') return plan
+  const { repo, notice } = work
+  if (notice) await deps.publisher.publishInThread({ ...reply(thread), text: notice })
+  const run = { thread, repo, prompt, snapshot: plan?.snapshot }
+  if (plan?.provider === 'docker-pi' && deps.handOff)
+    return (await deps.handOff(run)) ? undefined : presentSessionOpenFailed(UNAVAILABLE)
+  await runConversation(
+    { sandbox: measured(deps), threads: deps.repositories?.threads, logger: deps.logger },
+    run,
+    { reaction, proposeMemory },
+  )
+  return undefined
+}
+
+const measured = ({ sandbox, timings, activity }: SandboxDeps): SandboxConversationDeps => ({
+  ...sandbox,
+  requestedMs: timings?.now() ?? Date.now(),
+  ...(timings && { timings }),
+  ...(activity && { activity }),
+})
+
+const UNAVAILABLE = 'the sandbox is unavailable'
+
+/** What to start with, or what the thread is told instead; undefined ⇒ as configured. */
+async function startPlan({ planStart, logger }: MentionPipelineDeps, thread: ThreadKey) {
   try {
-    await deps.repositories?.threads.lockRepository(thread, repo)
+    const plan = await planStart?.(thread)
+    return !plan || plan.ok ? plan : presentStartRefused(plan.refusal)
   } catch (err) {
-    deps.logger.error({ event: 'repository.lock.failed', err }, 'thread repository not locked')
+    logger.error({ event: 'sandbox.plan.failed', err }, 'sandbox start not planned')
+    return presentSessionOpenFailed(UNAVAILABLE)
   }
 }
 

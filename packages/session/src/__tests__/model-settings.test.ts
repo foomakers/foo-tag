@@ -43,6 +43,12 @@ describe('resolveModel', () => {
       expected: { model: gpt, effort: 'low' },
     },
     {
+      name: 'the unset effort of a Managed Agents sandbox over the default',
+      settings: withEffort,
+      thread: { model: 'claude-a', lockedAgent: 'managed-agents' as const },
+      expected: { model: claude },
+    },
+    {
       name: 'thread effort dropped by a model without effort',
       settings,
       thread: { model: 'claude-plain', effort: 'high' as const },

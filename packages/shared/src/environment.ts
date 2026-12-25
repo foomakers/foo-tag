@@ -59,6 +59,11 @@ const agentOf: Record<SandboxProviderName, AgentId> = {
   'docker-pi': 'pi',
   'managed-agents': 'managed-agents',
 }
+/** ADR-004's sandbox provider that runs each agent. */
+export const sandboxProviderOf: Record<AgentId, SandboxProviderName> = {
+  pi: 'docker-pi',
+  'managed-agents': 'managed-agents',
+}
 const agentNames: Record<AgentId, string> = { pi: 'pi', 'managed-agents': 'Managed Agents' }
 
 /** One environment per agent the sandbox configuration uses; the agent is its id. */
@@ -93,4 +98,12 @@ export type SecretRefusal =
 export interface ConstraintRefusal {
   field: 'provider' | 'model'
   allowed: string[]
+}
+
+/** The thread settings a sandbox of this agent fixes for the life of its thread. */
+export const lockedFields = (
+  agent: AgentId | undefined,
+): readonly ('environmentId' | 'model' | 'effort')[] => {
+  if (!agent) return []
+  return agent === 'managed-agents' ? ['environmentId', 'model', 'effort'] : ['environmentId']
 }

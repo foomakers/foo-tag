@@ -27,12 +27,17 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    Set `S3_ENDPOINT` (for example `http://127.0.0.1:9000`; a path prefix is kept), `S3_BUCKET`,
    `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` for the run archive. **Without all four, every run
    fails its save and is marked `checkpoint_failed`; none is reported done.** Create the bucket first.
-6. **Sandbox provider** — Export `SANDBOX_PROVIDER=managed-agents` or `SANDBOX_PROVIDER=docker-pi`
+6. **Sandbox provider** — Sandboxes start from the stored [environments](#79-environments-adr-019), which
+   replace the two variables below once they exist. The first start creates them from these values.
+   Export `SANDBOX_PROVIDER=managed-agents` or `SANDBOX_PROVIDER=docker-pi`
    to the service process for skill runs (ADR-004). The deploy tool defaults to `managed-agents`.
    The service can omit the provider only for coordinator-only use with no waiting jobs.
    A channel entry in `SANDBOX_CHANNEL_PROVIDERS` overrides the global choice.
    - For `managed-agents`, start the credential-proxy tunnel (#55) and point
      `CREDENTIAL_PROXY_SOCKET` at its socket.
+   - Set up both agents if environments use both. An agent without its settings starts nothing: the
+     thread gets the agents that are available.
+   - For `managed-agents`, set `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`.
    - For `docker-pi`, set `PI_IMAGE` to an image available to Docker with `pi@1.4.0`
      on its PATH. The service runs `pi --mode rpc` inside that image.
    - Set `PI_CREDENTIAL_PROXY_SOCKET` to the absolute path of an existing Unix socket on
@@ -257,11 +262,13 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 
 Only CDK synth and the emulator were exercised; every AWS step below is **unverified**.
 
-1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY` and docker-pi/proxy settings) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
+1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY`, `PI_IMAGE` and `PI_CREDENTIAL_PROXY_SOCKET`; for Managed Agents `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
 2. Optional CDK context: `idleStopMinutes` (default 5), `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
 3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
-5. Rollback: set the provider to managed-agents; `cdk destroy FooTag-serverless` removes runner resources (table retained).
+5. On the instance, build the image named by `PI_IMAGE` and create the socket named by `PI_CREDENTIAL_PROXY_SOCKET` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without them every pi run answers that the sandbox is unavailable (unverified).
+6. A thread whose environment uses pi hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider keys saved in the console (`KEYS_PATH`); no key is in the request. Deploy worker and runner together: an older runner refuses a conversation request.
+7. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 
 #### Changing the runner stop protocol
 
@@ -487,7 +494,10 @@ Needs the console of §7.2. No new key. The deploy lets the console role reach t
 3. Pick another one for a channel on **Canali** and a third in Tune. Clear them in order: Tune shows the thread's, then the channel's, then the org's.
 
 - "Non valido": its provider is off or its model is no longer allowed on **Provider AI**. Pick another model. Nothing replaces it meanwhile.
-- Runs ignore environments until #163: `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` still decide.
+- Sandboxes start from these environments ([ADR-021](../.pair/adoption/tech/adr/adr-021-sandbox-start-from-environment.md)). `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` decide only while none is stored.
+- Owner check of a start, one thread per agent: ask for a code change, then send `tune`. Managed Agents shows repository, environment, model and effort locked. pi shows repository and environment; change the effort and ask again: the next run uses it.
+- Nothing starts and the thread lists the valid values: the environment is gone, its agent is not set up here, its provider is off or the model is not allowed. A start that fails says that the sandbox is unavailable and locks nothing.
+- Back to the variables: clear the environment of every channel, then delete the items of the `ENVIRONMENTS` partition. The variables decide at once; the next start seeds environments from the same variables. A thread that already has a sandbox keeps its environment: continue in a new one.
 - Rollback: first set **Ambiente** to `Default org` for every channel on **Canali**, the seeded ones included. An older version cannot read channel defaults that hold an environment, and answers in that channel fail. Stored environments and thread choices are ignored.
 
 ### 7.10 GitHub App from the console ([ADR-020](../.pair/adoption/tech/adr/adr-020-console-managed-github-app.md))

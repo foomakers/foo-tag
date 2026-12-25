@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 0080db446e8d
+sourceRevision: 55958b3c2d3d
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -280,7 +280,7 @@ Jeder Job wird anhand der Ressourcen zugelassen: höchstens 4 gleichzeitige Skil
 
 Eine Umgebung ist das, womit eine Sandbox startet: Agent, KI-Anbieter, Modell, Effort, Setup-Skript und Variablen, die nicht geheim sind. Verwaltet werden sie auf der Konsolenseite **Ambienti**, im Serverless-Stack.
 
-**Läufe nutzen Umgebungen noch nicht.** Sie lesen weiterhin `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` und `ANTHROPIC_MODEL`, bis [#163](https://github.com/foomakers/foo-tag/issues/163). Umgebungen und Standards kannst du schon jetzt vorbereiten.
+**Jede Sandbox startet aus der Umgebung ihres Threads**, mit Modell und Effort des Threads, wenn er eigene hat. Sobald die Sandbox existiert, behält der Thread die Umgebung: siehe [Docker](/docs/operations/sandbox-docker) und [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` und `SANDBOX_CHANNEL_PROVIDERS` entscheiden nur, solange keine Umgebung gespeichert ist.
 
 Der erste Start mit gültigem `SANDBOX_PROVIDER` und ohne gespeicherte Umgebung legt eine pro genutztem Agent an:
 

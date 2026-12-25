@@ -3,14 +3,14 @@ title: Sandbox Docker
 description: Run each job in a locked-down Docker container with pi, on your own host.
 ---
 
-With `SANDBOX_PROVIDER=docker-pi` each job runs `pi --mode rpc` in its own container, on a clone of the repository at a fixed commit. The **service itself runs on the host** as a plain Node process: there is no Dockerfile or image for it. Docker only runs the sandboxes.
+A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **pi**. Each job runs `pi --mode rpc` in its own container, on a clone of the repository at a fixed commit. The **service itself runs on the host** as a plain Node process: there is no Dockerfile or image for it. Docker only runs the sandboxes.
 
 ## Requirements
 
 - Docker Engine (or OrbStack, Docker Desktop) running on the same host as the service, and `git` for the repository clone.
 - A container image with `pi@1.4.0` on its PATH (below).
 - A Unix socket on the host for the credential proxy, referenced by `PI_CREDENTIAL_PROXY_SOCKET` and mounted at `/run/credential-proxy.sock`. No Docker credential proxy ships yet (pi gets no company tools): any Unix socket, even one that answers nothing, satisfies the isolation profile.
-- `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`: the key stays in the service; the container never sees it.
+- The key of the environment's AI provider: Anthropic, OpenAI or OpenRouter. It stays in the service; the container never sees it.
 
 ## Steps
 
@@ -26,7 +26,7 @@ DOCKERFILE
 docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.0 pi --version
 ```
 
-**2. Configure the host `.env`.**
+**2. Configure the host `.env`.** `SANDBOX_PROVIDER` creates the first environment, once; without any environment it selects the sandbox itself.
 
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
@@ -34,7 +34,7 @@ PI_IMAGE=learnn-pi:1.4.0
 PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` must be an image reference without spaces; `PI_CREDENTIAL_PROXY_SOCKET` an absolute path to an **existing** socket, not `docker.sock`. The service validates both at start and refuses to start the Docker route otherwise. Per channel, use `SANDBOX_CHANNEL_PROVIDERS`.
+`PI_IMAGE` must be an image reference without spaces; `PI_CREDENTIAL_PROXY_SOCKET` an absolute path to an **existing** socket, not `docker.sock`. The service validates both at start and refuses to start the Docker route otherwise. Per channel or thread, choose another environment.
 
 **3. Create the credential socket, then start the service.**
 
@@ -43,7 +43,22 @@ python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/crede
 pnpm --filter @learnn/service start
 ```
 
-The service is the model proxy: each job gets its own private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, applies the model allowlist and the [budgets](/docs/operations/budgets), then calls Anthropic.
+The service is the model proxy: each job gets its own private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, accepts only the run's provider, model and effort, applies the [budgets](/docs/operations/budgets), then calls that provider. It never tries another one.
+
+## When a sandbox starts
+
+1. A member's request needs code, or they send `run <skill>`. A chat answer starts nothing, and so does a request the bot is not sure about.
+2. The thread has a repository: named, confirmed or the channel default. Otherwise the bot asks which one.
+3. The bot reads the thread's environment. The thread's own `model` and `effort` win over the environment's.
+4. The container starts on this host. On the serverless stack it starts on the EC2 runner, never in Lambda.
+
+The environment's setup script runs first, with its variables. The container has no network, so a script that downloads packages fails, and the run with it.
+
+From then on the thread keeps its repository and environment. Model and effort can still change, for the next run:
+
+![Tune of a thread with a pi sandbox: the panel “Sandbox creata”, labelled “Bloccato”, shows Repo example-org/api and Ambiente Web app disabled; Modello gpt-example and Effort high can still be changed](/images/console/tune-pi.png)
+
+Try it: ask for a code change, send `tune`, set another effort and press **Salva**. The next request runs with it. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
 
 ## What the container gets
 
@@ -72,6 +87,7 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 | Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
 | `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, socket paths). Re-check both keys. If both are valid, treat it as a bug and report it. |
 | `checkpoint_failed` | `S3_*` missing or the bucket does not exist. See [configuration](/docs/operations/configuration). |
+| `The provider … is not available in environment …`, or the same for `model` or `agent` | Nothing started. The reply lists the valid values. Pick one with `tune`, or ask an org admin to fix the environment. |
 | Generation blocked | Missing tariff or a budget limit reached: `agent budget show`. |
 | Pre-deploy refusal | Docker is not running: `pnpm deploy` checks it. |
 

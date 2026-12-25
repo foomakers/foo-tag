@@ -1,5 +1,12 @@
 import type { ProgressSink } from '@learnn/collaboration'
-import type { ConversationPublisher, QuestionPublisher } from '@learnn/shared'
+import type {
+  AppConfig,
+  ConversationPublisher,
+  Logger,
+  QuestionPublisher,
+  StoragePorts,
+} from '@learnn/shared'
+import { createTelegramClient } from '@learnn/telegram'
 
 /** One chat client's outgoing side, as the core sees it. */
 export interface Chat {
@@ -10,6 +17,14 @@ export interface Chat {
 export interface ChatClients {
   slack?: Chat
   telegram?: Chat
+}
+
+/** Outgoing only. The host owns Telegram polling. */
+export function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logger) {
+  return (
+    telegram &&
+    createTelegramClient({ config: telegram, ...ports.telegram, logger, process: async () => {} })
+  )
 }
 
 /** Telegram chat ids are (negative) integers; Slack ids are letters-and-digits, so they never collide. */

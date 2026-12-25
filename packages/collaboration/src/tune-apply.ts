@@ -6,8 +6,9 @@ import type {
   TuneValues,
 } from '@learnn/shared'
 import { readEnvironments } from './effective-environment.js'
-import { presentTuneNote } from './present.js'
+import { presentSandboxLocked, presentTuneNote } from './present.js'
 import { validateTuneValues, type TuneScope } from './thread-settings.js'
+import { changesLocked, freeValues, lockedValues, sandboxLock, withoutLocked } from './tune-lock.js'
 import { checkTuneRepository, repositoryChange } from './tune-repository.js'
 import {
   authorizeTune,
@@ -65,9 +66,10 @@ async function planTune(
   input: TuneValues,
 ) {
   const environments = await readEnvironments(deps.environments)
-  const checked = validateTuneValues(input, scope, environments.options)
+  if (changesLocked(before, input)) return 'locked'
+  const checked = validateTuneValues(freeValues(before, input), scope, environments.options)
   if (!checked.ok) return 'refused'
-  const { values } = checked
+  const values = { ...checked.values, ...lockedValues(before) }
   const repositories = await tuneRepositories(deps, channelId)
   if (await checkTuneRepository(repositories, before, values.repo)) return 'refused'
   const channel = (await deps.channels.getChannelDefaults(channelId)) ?? {}
@@ -75,7 +77,7 @@ async function planTune(
   const resolve = (thread: ThreadSettings) => resolveTune(thread, channel, scope, environments)
   const { changes, effortNotSent } = changesOf(
     resolve(before),
-    resolve(patch as ThreadSettings),
+    resolve({ ...patch, lockedAgent: before.lockedAgent } as ThreadSettings),
     scope,
   )
   const repo = repositoryChange(repositories, before, values.repo)
@@ -84,8 +86,8 @@ async function planTune(
   return {
     noted,
     effortNotSent,
-    patch: { ...patch, ...(repo && { repo: repo.repo }) },
-    undo: { ...patchOf(before), ...(repo && { repo: before.repo }) },
+    patch: { ...withoutLocked(before, patch), ...(repo && { repo: repo.repo }) },
+    undo: { ...withoutLocked(before, patchOf(before)), ...(repo && { repo: before.repo }) },
   }
 }
 
@@ -104,11 +106,22 @@ export async function applyTune(
   const access = await authorizeTune({ ...deps, now }, save.token, save.accountId)
   if (access.status !== 'ok') return 'refused'
   const { requester } = access
-  const plan = await planTune(deps, access, await threads.getThreadSettings(requester), save.values)
-  if (typeof plan === 'string') return plan
-  // False once a sandbox locked another repository meanwhile.
-  if (!(await threads.setThreadSettings(requester, plan.patch))) return 'refused'
   const { channelId, threadTs, userId } = requester
+  const refuseLocked = async (saved: ThreadSettings) => {
+    const locked = sandboxLock(saved, await deps.environments.store.listEnvironments())
+    if (locked) await publish({ channelId, threadTs, text: presentSandboxLocked(locked) })
+    await ledger.record(key)
+    return 'refused' as const
+  }
+  const before = await threads.getThreadSettings(requester)
+  const plan = await planTune(deps, access, before, save.values)
+  if (plan === 'locked') return refuseLocked(before)
+  if (typeof plan === 'string') return plan
+  // False once a sandbox locked the repository or the environment meanwhile.
+  if (!(await threads.setThreadSettings(requester, plan.patch))) {
+    const now = await threads.getThreadSettings(requester)
+    return changesLocked(now, save.values) ? refuseLocked(now) : 'refused'
+  }
   try {
     const text = presentTuneNote(userId, plan.noted, plan.effortNotSent)
     await publish({ channelId, threadTs, text })

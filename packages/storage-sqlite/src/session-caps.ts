@@ -40,6 +40,7 @@ export const budgetCaps = (
   db: Db,
 ): Pick<BudgetStore, 'addSpend' | 'setProviderCap' | 'getProviderCaps'> => ({
   addSpend: async (keys, costMicro) => {
+    assertMicro(costMicro, 'cost')
     const add = db.prepare(
       `INSERT INTO budget_ledger (scope, key, spent_micro) VALUES (?, ?, ?)
          ON CONFLICT(scope, key) DO UPDATE SET spent_micro = spent_micro + excluded.spent_micro`,
@@ -50,6 +51,12 @@ export const budgetCaps = (
     )
     const split = keys.month.indexOf(':')
     db.transaction(() => {
+      if (keys.settlementId !== undefined) {
+        const claim = db
+          .prepare('INSERT INTO budget_settlements (id) VALUES (?) ON CONFLICT(id) DO NOTHING')
+          .run(keys.settlementId)
+        if (!claim.changes) return
+      }
       for (const scope of SCOPES) add.run(scope, keys[scope], costMicro)
       addMonth.run(keys.month.slice(0, split), keys.month.slice(split + 1), costMicro)
     })()

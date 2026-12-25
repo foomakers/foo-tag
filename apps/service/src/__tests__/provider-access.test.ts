@@ -2,7 +2,7 @@ import type { ProviderSettings } from '@learnn/shared'
 import { InMemorySecrets, makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { connectorKeys, currentProviders, providerKey } from '../provider-access.js'
+import { connectorKeys, currentProviders, modelRoutes, providerKey } from '../provider-access.js'
 import { managedAgentsSdk } from '../sandbox.js'
 
 const config = makeTestConfig({ openai: { apiKey: 'env-openai' } })
@@ -53,6 +53,20 @@ describe('providers in force', () => {
     const after = await now()
     expect([after.settings, after.isOn('openai')]).toEqual([off, false])
   })
+})
+
+it('grants a pi run its own route only, while the provider is on', async () => {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(() => close())
+  const { secrets, settings: after } = await saved()
+  await ports.config.putProviderSettings(after)
+  const routes = modelRoutes(config, ports.config, secrets)
+  const route = { provider: 'openai', model: 'gpt-x' } as const
+  expect(await routes(route)).toEqual({ apiKey: 'saved-openai', inputLimit: 1, effort: undefined })
+  expect(await routes({ ...route, model: 'gpt-y' })).toBeUndefined()
+  expect(await routes({ ...route, provider: 'openrouter' })).toBeUndefined()
+  await ports.config.putProviderSettings({ ...settings, access: { openai: { on: false } } })
+  expect(await routes(route)).toBeUndefined()
 })
 
 it('providers in force ignore settings seeded from a variable that is gone', async () => {

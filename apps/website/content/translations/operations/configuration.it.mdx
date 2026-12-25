@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 0080db446e8d
+sourceRevision: 55958b3c2d3d
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -280,7 +280,7 @@ Ogni job è ammesso in base alle risorse: al massimo 4 esecuzioni di skill conco
 
 Un ambiente è ciò da cui parte una sandbox: agent, provider di IA, modello, effort, script di setup e variabili non segrete. Si gestiscono nella pagina **Ambienti** della console, nello stack serverless.
 
-**Le esecuzioni non usano ancora gli ambienti.** Leggono ancora `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` e `ANTHROPIC_MODEL`, fino a [#163](https://github.com/foomakers/foo-tag/issues/163). Puoi già preparare ambienti e default.
+**Ogni sandbox parte dall’ambiente del suo thread**, con modello ed effort del thread se li ha. Quando la sandbox esiste il thread mantiene l’ambiente: vedi [Docker](/docs/operations/sandbox-docker) e [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` e `SANDBOX_CHANNEL_PROVIDERS` decidono solo finché non c’è alcun ambiente.
 
 Il primo avvio con un `SANDBOX_PROVIDER` valido e nessun ambiente salvato ne crea uno per ogni agent in uso:
 

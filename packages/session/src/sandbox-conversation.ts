@@ -1,4 +1,4 @@
-import type { Logger } from '@learnn/shared'
+import { sandboxProviderOf, type Logger, type SandboxProviderName } from '@learnn/shared'
 import {
   PromptDeliveryUnknownError,
   ProviderConstructionError,
@@ -32,8 +32,10 @@ import {
 export type { RunIssuer } from './sandbox-run.js'
 
 export interface SandboxConversationDeps {
-  /** The configured sandbox provider (e.g. `managed-agents`). */
-  readonly provider: SandboxProvider | ((channelId: string) => SandboxProvider)
+  /** The sandbox provider; a function gets the environment's, or none for the configured one. */
+  readonly provider:
+    | SandboxProvider
+    | ((channelId: string, name?: SandboxProviderName) => SandboxProvider)
   readonly checkBudget?: (
     provider: SandboxProvider,
   ) => BudgetBlock | undefined | Promise<BudgetBlock | undefined>
@@ -133,8 +135,12 @@ function requestStart(deps: SandboxConversationDeps): number {
   return deps.requestedMs ?? deps.timings?.now() ?? Date.now()
 }
 
-function resolveProvider(source: SandboxConversationDeps['provider'], channelId: string) {
-  return typeof source === 'function' ? source(channelId) : source
+function resolveProvider(
+  source: SandboxConversationDeps['provider'],
+  { channelId, snapshot }: StartJobRequest,
+) {
+  if (typeof source !== 'function') return source
+  return source(channelId, snapshot && sandboxProviderOf[snapshot.agent])
 }
 
 type Bound = SandboxConversationDeps & { provider: SandboxProvider }
@@ -240,7 +246,7 @@ export async function openSandboxConversation(
   if (!canStartRun({ ...deps, ...target })) return notify(presentSessionNotReady())
   let provider: SandboxProvider
   try {
-    provider = resolveProvider(deps.provider, request.channelId)
+    provider = resolveProvider(deps.provider, request)
   } catch (error) {
     return openFailed(error)
   }
