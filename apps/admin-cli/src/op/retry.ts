@@ -39,9 +39,11 @@ export async function retryOperation(
     await appendAudit(store, { operationId: id, actor: operatorId, action, detail: op.state })
     return { code: 1, output }
   }
-  if (op.state !== 'failed' && op.state !== 'uncertain')
+  if (!['failed', 'uncertain'].includes(op.state))
     return reject('retry-noop', `operation ${id} is ${op.state}; nothing to retry`)
   if (!connector) return reject('retry-noconnector', `no connector configured for ${op.type}`)
+  if (connector.keyMissing)
+    return reject('retry-nokey', `Connector key is unavailable for ${op.type}`)
   if (!op.idempotencyKey || (op.state === 'uncertain' && connector.keyless))
     return reject('retry-rejected', refusalMessage(id, op, connector))
   let outcome: string
