@@ -14,6 +14,7 @@
  *    the agent.
  */
 
+import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
 
 /** Request to start a sandboxed job. */
@@ -28,6 +29,8 @@ export interface StartJobRequest {
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
   readonly repo: string
+  /** What the thread's environment starts it with; absent without environments. */
+  readonly snapshot?: SandboxSnapshot | undefined
   /** The instruction the agent runs. */
   readonly prompt: string
   /** A provider that can start a single turn with input acknowledges it on the handle. */
