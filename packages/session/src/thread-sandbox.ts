@@ -1,3 +1,4 @@
+import { presentRestore } from '@learnn/collaboration'
 import {
   PromptDeliveryUnknownError,
   SessionUnavailableError,
@@ -45,6 +46,14 @@ export function planResume(sandbox: ThreadSandbox | undefined, now: number): Res
 export const sandboxState = (sandbox: ThreadSandbox, now: number): ThreadSandbox['state'] =>
   sandbox.state === 'idle' && planResume(sandbox, now) === 'new-sandbox' ? 'stopped' : sandbox.state
 
+export async function currentState(
+  { store, now = Date.now }: ThreadSandboxes,
+  conversation: string,
+): Promise<ThreadSandbox['state'] | 'none'> {
+  const sandbox = await store.get(conversation)
+  return sandbox ? sandboxState(sandbox, now()) : 'none'
+}
+
 /** Records the end of a thread's sandbox; with an id, only while it is still the thread's. */
 export async function endSandbox(
   store: ThreadSandboxRepository,
@@ -68,6 +77,8 @@ export async function endCrashedSandboxes(
   }
 }
 
+const withoutNotice = ({ notice: _notice, ...sandbox }: ThreadSandbox): ThreadSandbox => sandbox
+
 /** A run of the thread's sandbox ended: idle when it is kept, with the result a later one is told. */
 export async function recordRunEnd(
   { store, now = Date.now }: ThreadSandboxes,
@@ -75,9 +86,10 @@ export async function recordRunEnd(
   sandboxId: string,
   { kept, output = '' }: Partial<Pick<SandboxResult, 'kept' | 'output'>> = {},
 ): Promise<void> {
-  const sandbox = await store.get(conversation)
+  const running = await store.get(conversation)
   // Another run may have replaced it meanwhile.
-  if (sandbox?.sandboxId !== sandboxId) return
+  if (running?.sandboxId !== sandboxId) return
+  const sandbox = withoutNotice(running)
   const at = now()
   const text = output.trim().slice(0, RESULT_CAP)
   const results = text ? [...sandbox.results, { at, text }].slice(-RESULTS_KEPT) : sandbox.results
@@ -132,19 +144,32 @@ function requestsFor(
   return { fresh, continued: { ...request, prompt, keep: { ...keep, resume } } }
 }
 
-function startedRecord(
+function newRecord(
   { jobId, restored }: SandboxJob,
   { conversation, snapshot }: ThreadRun,
+  startedAt: number,
+): Omit<ThreadSandbox, 'results'> {
+  return {
+    ...{ conversation, sandboxId: jobId, state: 'active', startedAt },
+    ...(snapshot && { agent: snapshot.agent, snapshot }),
+    ...(restored?.state === 'new-sandbox' && { commit: restored.commit }),
+  }
+}
+
+function startedRecord(
+  job: SandboxJob,
+  run: ThreadRun,
   previous: ThreadSandbox | undefined,
   now: number,
 ): ThreadSandbox {
-  if (previous && restored && restored.state !== 'new-sandbox')
-    return { ...previous, state: 'active' }
+  // A thread's first sandbox restores nothing.
+  if (!previous || !job.restored) return { ...newRecord(job, run, now), results: [] }
+  const notice = presentRestore(job.restored)
+  const isNew = job.restored.state === 'new-sandbox'
   return {
-    ...{ conversation, sandboxId: jobId, state: 'active', startedAt: now },
-    ...(snapshot && { agent: snapshot.agent, snapshot }),
-    ...(restored?.state === 'new-sandbox' && { commit: restored.commit }),
-    results: previous?.results ?? [],
+    ...(isNew ? { ...newRecord(job, run, now), results: previous.results } : previous),
+    ...{ state: 'active' },
+    ...(notice && { notice }),
   }
 }
 
@@ -156,7 +181,7 @@ function startedRecord(
 export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
   const { store, now = Date.now } = sandboxes
   const { conversation, logger } = run
-  let sandboxId: string | undefined
+  let record: ThreadSandbox | undefined
   const quietly = (write: Promise<void>) =>
     write.catch((err: unknown) =>
       logger.error({ event: 'sandbox.record.failed', err }, 'thread sandbox not recorded'),
@@ -180,16 +205,17 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
   const open: OpenSandbox = async (request, provider) => {
     const previous = await store.get(conversation)
     const job = await start(previous, request, provider)
-    const record = startedRecord(job, run, previous, now())
-    sandboxId = record.sandboxId
+    record = startedRecord(job, run, previous, now())
     await quietly(store.put(record))
     return job
   }
   return {
     open,
+    /** What the thread is told of the sandbox, once open. */
+    notice: () => record?.notice,
     async end(result?: SandboxResult) {
-      if (sandboxId === undefined || result?.yielded) return
-      await quietly(recordRunEnd(sandboxes, conversation, sandboxId, result))
+      if (!record || result?.yielded) return
+      await quietly(recordRunEnd(sandboxes, conversation, record.sandboxId, result))
     },
   }
 }

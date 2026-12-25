@@ -123,7 +123,7 @@ export async function runConversation(
   const conversation = jobKey(thread)
   const kept = sandboxes && threadSandboxRun(sandboxes, { conversation, snapshot, context, logger })
   const opened = await openSandboxConversation(
-    { ...sandbox, ...(kept && { open: kept.open }) },
+    { ...sandbox, ...(kept && { open: kept.open, notice: kept.notice }) },
     {
       channelId: thread.channelId,
       repo,

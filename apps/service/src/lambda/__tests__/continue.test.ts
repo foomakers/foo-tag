@@ -257,6 +257,16 @@ describe('the thread sandbox of a continued run (#165)', () => {
     })
   })
 
+  it('keeps the restore line in the progress message, up to the result', async () => {
+    const t = await kept(done, 1000, { ...running, notice: 'Session resumed.' })
+    t.checkpoints.items.set(`${group}#run-s`, checkpoint({ progressTs: 'p1' }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.updates).toHaveLength(2)
+    expect(t.updates[0]).toBe('Session resumed.\n\nhi')
+    expect(t.updates[1]).toMatch(/^Session resumed\.\n\n[^]*answer/)
+    expect(await t.sandbox()).not.toHaveProperty('notice')
+  })
+
   it('stays active while the run is handed over again', async () => {
     const t = await kept({ ...done, status: 'yielded', cursor: 'e2' })
     await continueRun(t.deps, q(1), 5000)

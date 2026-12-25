@@ -56,6 +56,13 @@ class Sandboxes extends InMemoryFakeSandboxProvider {
     })
     return job
   }
+  /** What a run says while it works. */
+  override async *events(jobId: string) {
+    for await (const event of super.events(jobId)) {
+      yield event
+      if (event.type === 'started') yield { type: 'output', jobId, text: 'working' } as const
+    }
+  }
   override async stop(jobId: string) {
     this.stops.push(jobId)
     return super.stop(jobId)
@@ -316,5 +323,60 @@ it('a pi run handed to the runner carries the context; the runner keeps the reco
   expect(handOff.mock.calls[1]![0]).toMatchObject({
     prompt: 'now add a test',
     context: expect.stringMatching(/fix the login[^]*|done before[^]*/),
+  })
+})
+
+describe('the restore line and status', () => {
+  const SESSION = 'Session resumed, with its files and history.'
+  /** The progress message once the run has started. */
+  const started = ({ progress }: { progress: string[] }) =>
+    progress.filter(text => !text.startsWith('Starting'))
+  const NEW = 'New sandbox at commit `c0ffee`. Earlier changes that were not saved are not in it.'
+
+  it('names a resumed session in the one progress message, until its end', async () => {
+    const run = setup('managed-agents')
+    await run.say('fix the login')
+    expect(run.said()).not.toMatch(/resumed|New sandbox/)
+    run.progress.length = 0
+    await run.say('now add a test')
+    expect(started(run)).toHaveLength(2)
+    for (const text of started(run)) expect(text.startsWith(SESSION)).toBe(true)
+  })
+
+  it('names the commit of a new sandbox', async () => {
+    const run = setup('pi', { minutes: 0 })
+    await run.say('fix the login')
+    run.progress.length = 0
+    await run.say('now add a test')
+    expect(started(run)).toHaveLength(2)
+    for (const text of started(run)) expect(text.startsWith(NEW)).toBe(true)
+  })
+
+  it('says nothing of a pi sandbox that is still there', async () => {
+    const run = setup('pi')
+    await run.say('fix the login')
+    await run.say('now add a test')
+    expect(run.said()).not.toMatch(/resumed|New sandbox/)
+  })
+
+  it('a replaced session shows the new sandbox only', async () => {
+    const run = setup('managed-agents')
+    await run.say('fix the login')
+    run.provider.failures.push(new SessionUnavailableError())
+    await run.say('now add a test')
+    expect(run.said()).toContain(NEW)
+    expect(run.said()).not.toContain(SESSION)
+  })
+
+  it('status shows the state of the sandbox', async () => {
+    const run = setup('pi')
+    await run.say('status')
+    expect(run.said()).toContain('Sandbox: none')
+    await run.say('fix the login')
+    await run.say('status')
+    expect(run.said()).toContain('Sandbox: idle')
+    run.clock.now += 30 * MINUTE
+    await run.say('status')
+    expect(run.said()).toContain('Sandbox: stopped')
   })
 })

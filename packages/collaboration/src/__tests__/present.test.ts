@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { plainText } from '@learnn/shared'
 import {
+  presentRestore,
   presentAnswer,
   presentUncertainOperations,
   presentError,
@@ -186,6 +187,17 @@ describe('presentUncertainOperations', () => {
     expect(presentStatus({ ...base, uncertain: [] })).not.toContain('uncertain')
     expect(presentStatus({ ...base, uncertain: [{ id: 1, type: 't', keyed: true }] })).toContain(
       '1 uncertain operation —',
+    )
+  })
+})
+
+describe('presentRestore (#165)', () => {
+  it('names each state in one line, and nothing for the same pi sandbox', () => {
+    expect(presentRestore({ state: 'same-sandbox' })).toBeUndefined()
+    expect(presentRestore({ state: 'same-session' })).toMatch(/^Session resumed[^\n]*$/)
+    const commit = '0123456789abcdef0123456789abcdef01234567'
+    expect(presentRestore({ state: 'new-sandbox', commit })).toMatch(
+      /^New sandbox at commit `0123456`[^\n]*not saved[^\n]*$/,
     )
   })
 })

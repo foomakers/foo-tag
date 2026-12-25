@@ -106,6 +106,8 @@ export interface ThreadSandbox {
   readonly commit?: string
   /** What it started with; absent without an environment. */
   readonly snapshot?: SandboxSnapshot
+  /** While active: what the run's progress message says of a restored sandbox. */
+  readonly notice?: string
   /** The thread's latest run results, oldest first: context for a new sandbox. */
   readonly results: readonly { readonly at: number; readonly text: string }[]
 }

@@ -33,8 +33,18 @@ export interface ContinueDeps {
 
 type Continue = Extract<QueueMessage, { kind: 'continue' }>
 
+const threadOf = (m: ChannelMessage) => jobKey({ ...m, threadTs: replyThreadTs(m) })
+
+/** Under the line on the run's sandbox, when it has one. */
+async function underNotice({ sandboxes }: ContinueDeps, m: ChannelMessage, cp: RunCheckpoint) {
+  const sandbox = await sandboxes?.store.get(threadOf(m))
+  const notice = sandbox?.sandboxId === cp.sessionId ? sandbox.notice : undefined
+  return (text: string) => (notice ? `${notice}\n\n${text}` : text)
+}
+
 /** Replaces the run's progress message when there is one, else posts in the thread. */
-async function reply(d: ContinueDeps, m: ChannelMessage, cp: RunCheckpoint, text: string) {
+async function reply(d: ContinueDeps, m: ChannelMessage, cp: RunCheckpoint, body: string) {
+  const text = (await underNotice(d, m, cp))(body)
   const target = { channelId: m.channelId, threadTs: replyThreadTs(m) }
   if (
     cp.progressTs !== undefined &&
@@ -52,7 +62,7 @@ async function recordEnd(
   outcome?: ResumeOutcome,
 ): Promise<void> {
   if (!sandboxes) return
-  const conversation = jobKey({ ...message, threadTs: replyThreadTs(message) })
+  const conversation = threadOf(message)
   const { cursor, output } = outcome ?? {}
   const ended = outcome?.status === 'completed' && {
     ...{ kept: cursor === undefined ? {} : { cursor }, output: output ?? '' },
@@ -107,7 +117,7 @@ function resumeRequest(
   d: ContinueDeps,
   message: ChannelMessage,
   cp: RunCheckpoint,
-  stream: { text: string },
+  stream: { text: string; show: (text: string) => string },
 ): ResumeRequest {
   const proposeMemory = d.resume.proposeMemory(message)
   const target = { channelId: message.channelId, threadTs: replyThreadTs(message) }
@@ -121,7 +131,8 @@ function resumeRequest(
     onOutput: async text => {
       stream.text += text
       if (live && cp.progressTs !== undefined)
-        live = (await d.chat.progress.update(target, cp.progressTs, stream.text)) !== false
+        live =
+          (await d.chat.progress.update(target, cp.progressTs, stream.show(stream.text))) !== false
     },
     onCheckpoint: s =>
       d.control.save({ sessionId: cp.sessionId, ...s, progressText: stream.text, yielded: false }),
@@ -157,7 +168,7 @@ export async function continueRun(
     deadlineAt: now + remainingMs - (d.marginMs ?? DEADLINE_MARGIN_MS),
     resumed: cp,
   })
-  const stream = { text: cp.progressText ?? '' }
+  const stream = { text: cp.progressText ?? '', show: await underNotice(d, message, cp) }
   const outcome = await d.resume.resume(message.channelId, resumeRequest(d, message, cp, stream))
   await settle(d, message, cp, { outcome, progressText: stream.text })
 }

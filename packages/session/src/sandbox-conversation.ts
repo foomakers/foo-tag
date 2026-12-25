@@ -56,6 +56,8 @@ export interface SandboxConversationDeps {
   readonly execution?: RunIssuer
   /** Chooses the sandbox of the run; absent ⇒ a new one that ends with it. */
   readonly open?: OpenSandbox
+  /** The line on its sandbox that the progress message of the run keeps on top. */
+  readonly notice?: () => string | undefined
   readonly requestedMs?: number
   readonly timings?: SessionTimings
   readonly activity?: PilotActivity
@@ -120,6 +122,8 @@ async function streamToProgress(
   target: JobConversation,
 ): Promise<SandboxResult> {
   let output = ''
+  const notice = deps.notice?.()
+  if (notice) await progress.leadWith(notice)
   const metrics = { startedMs: requestStart(deps), timings: deps.timings, activity: deps.activity }
   const ctx = { ...deps, ...target, metrics }
   const result = await watchSandboxRun(deps.provider, ctx, jobId, async text => {

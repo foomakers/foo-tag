@@ -108,7 +108,7 @@ import {
 import type { ThreadRuns } from './next-run-input.js'
 import type { SandboxQueue } from './sandbox-queue.js'
 import { buildThreadContext } from './thread-context.js'
-import { stopIdleSandbox, type ThreadSandboxes } from './thread-sandbox.js'
+import { currentState, stopIdleSandbox, type ThreadSandboxes } from './thread-sandbox.js'
 import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 import type { RunIssuer } from './sandbox-run.js'
@@ -755,7 +755,8 @@ function skillContext(deps: MentionPipelineDeps, work: WorkRepository) {
 }
 
 /** What `status` reads besides inputs and connectors. */
-const statusDeps = ({ budget, uncertainOperations }: MentionPipelineDeps) => ({
+const statusDeps = ({ budget, uncertainOperations, sandboxes }: MentionPipelineDeps) => ({
+  ...(sandboxes && { sandboxState: (key: string) => currentState(sandboxes, key) }),
   ...(budget && { budget }),
   ...(uncertainOperations && { uncertainOperations }),
 })
