@@ -4,7 +4,7 @@ description: 'Ejecuta cada job en un contenedor Docker restringido con pi, en tu
 sourceRevision: 014efc2e1b06
 ---
 
-Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#environments) de su hilo tiene el agente **pi**. Cada job ejecuta `pi --mode rpc` en su propio contenedor, sobre un clon del repositorio en un commit fijo. El **servicio en sí se ejecuta en el host** como un proceso Node normal: no hay Dockerfile ni imagen para él. Docker solo ejecuta los sandboxes.
+Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **pi**. Cada job ejecuta `pi --mode rpc` en su propio contenedor, sobre un clon del repositorio en un commit fijo. El **servicio en sí se ejecuta en el host** como un proceso Node normal: no hay Dockerfile ni imagen para él. Docker solo ejecuta los sandboxes.
 
 ## Requisitos
 

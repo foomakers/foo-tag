@@ -10,20 +10,20 @@ Un solo núcleo, tres bordes intercambiables: el **canal de chat** (Slack o Tele
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a configured channel]) --> slack[Slack adapter]
-  team --> telegram[Telegram adapter]
+  team([Equipo en un canal configurado]) --> slack[Adaptador de Slack]
+  team --> telegram[Adaptador de Telegram]
   slack --> core
   telegram --> core
-  subgraph service[FooTag service]
-    core[Core: triage, jobs, budgets, skills]
-    proxy[Model and credential proxies]
+  subgraph service[Servicio FooTag]
+    core[Core: triaje, jobs, presupuestos, skills]
+    proxy[Proxies de modelo y credenciales]
     core --> proxy
   end
-  core --> storage[(Storage<br/>SQLite or DynamoDB)]
-  core --> sandbox{Sandbox provider}
+  core --> storage[(Storage<br/>SQLite o DynamoDB)]
+  core --> sandbox{Proveedor de sandbox}
   sandbox --> managed[Claude Managed Agents]
   sandbox --> docker[Docker + pi]
-  proxy --> trackers[Linear and GitHub]`}
+  proxy --> trackers[Linear y GitHub]`}
 />
 
 ## Canales configurados
@@ -43,24 +43,24 @@ Una conversación se identifica por workspace, canal e hilo, así que la misma l
 
 <Mermaid
   chart={`sequenceDiagram
-  participant U as User
-  participant C as Chat adapter
+  participant U as Usuario
+  participant C as Adaptador de chat
   participant K as Core
-  participant S as Storage
+  participant S as Almacenamiento
   participant B as Sandbox
-  U->>C: mention or thread reply
+  U->>C: mención o respuesta en el hilo
   C->>K: ChannelMessage
-  K->>S: persist the conversation
-  K->>K: triage (coordinator)
-  alt simple question
-    K-->>C: answer
-  else run a skill
-    K->>B: job with a clone at a fixed commit
-    B-->>K: result and output
-    K->>S: record run, budget, log
-    K-->>C: reply in the thread
+  K->>S: guarda la conversación
+  K->>K: triaje (coordinador)
+  alt pregunta sencilla
+    K-->>C: respuesta
+  else ejecutar una skill
+    K->>B: job con un clon en un commit fijo
+    B-->>K: resultado y salida
+    K->>S: registra ejecución, presupuesto, log
+    K-->>C: respuesta en el hilo
   end
-  C-->>U: message`}
+  C-->>U: mensaje`}
 />
 
 En AWS el primer salto se divide: la Lambda de entrada verifica la firma de Slack y encola el evento en SQS FIFO, y una Lambda worker ejecuta el núcleo. Una ejecución managed-agents larga guarda un checkpoint en DynamoDB y continúa por la cola, con tope `maxRunMinutes`. Consulta [Infraestructura](/docs/operations/infrastructure).

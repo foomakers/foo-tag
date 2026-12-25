@@ -4,7 +4,7 @@ description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo ho
 sourceRevision: 014efc2e1b06
 ---
 
-Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#environments) del suo thread ha l’agent **pi**. Ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
+Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#ambienti) del suo thread ha l’agent **pi**. Ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
 
 ## Requisiti
 

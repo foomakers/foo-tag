@@ -4,7 +4,7 @@ description: 'Führe jeden Job in einem abgesicherten Docker-Container mit pi au
 sourceRevision: 014efc2e1b06
 ---
 
-Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#environments) ihres Threads den Agenten **pi** hat. Dabei führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
+Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umgebungen) ihres Threads den Agenten **pi** hat. Dabei führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
 
 ## Voraussetzungen
 

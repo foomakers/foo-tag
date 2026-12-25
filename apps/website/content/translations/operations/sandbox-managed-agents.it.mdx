@@ -4,7 +4,7 @@ description: 'Esegui ogni job in una sessione cloud gestita da Anthropic, senza 
 sourceRevision: 2f8a59aab22a
 ---
 
-Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#environments) del suo thread ha l’agent **Managed Agents**. Ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
+Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#ambienti) del suo thread ha l’agent **Managed Agents**. Ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
 
 ## Requisiti
 

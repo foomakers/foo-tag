@@ -4,7 +4,7 @@ description: 'Ejecuta cada job en una sesión en la nube gestionada por Anthropi
 sourceRevision: 2f8a59aab22a
 ---
 
-Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#environments) de su hilo tiene el agente **Managed Agents**. Cada job es una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
+Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **Managed Agents**. Cada job es una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
 
 ## Requisitos
 

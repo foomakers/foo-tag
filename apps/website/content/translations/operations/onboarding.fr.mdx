@@ -24,7 +24,7 @@ Définissez `LINEAR_API_TOKEN` et `LINEAR_TEAM_KEY` dès qu’une liaison utilis
 
 ### Choisir les dépôts
 
-`repo` est le premier dépôt du canal : autorisé, et par défaut. Sur la pile serverless, un admin du canal ou de l’organisation tient ensuite la liste sur la page **Canali** de la [console](/docs/operations/configuration#web-console). Toute autre personne connectée la lit.
+`repo` est le premier dépôt du canal : autorisé, et par défaut. Sur la pile serverless, un admin du canal ou de l’organisation tient ensuite la liste sur la page **Canali** de la [console](/docs/operations/configuration#console-web). Toute autre personne connectée la lit.
 
 1. Ouvrez le canal avec **Modifica** et écrivez les **Repo ammessi**, un `owner/name` par ligne.
 2. Choisissez un **Repo di default**, ou laissez **Nessuno** : le dépôt par défaut est facultatif.
@@ -105,8 +105,8 @@ Générez une clé privée et placez `GITHUB_APP_ID` et `GITHUB_APP_PRIVATE_KEY`
 ## 4. Vérifier
 
 ```bash
-agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, binding, slack, connectors, storage
+agent init     # config, slack, binding, connecteurs, stockage, sandbox
+agent doctor   # config, base de données, migrations, binding, slack, connecteurs, stockage
 ```
 
 Les deux se terminent avec le code 0 quand toutes les lignes sont OK, et nomment sinon la surface en échec. Les deux sont idempotentes.

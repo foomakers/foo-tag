@@ -1,7 +1,7 @@
 ---
 title: 'Sicherheitsmodell'
 description: 'Kein Netzwerk und keine Secrets in der Sandbox, Schreibzugriffe werden protokolliert, bevor sie passieren.'
-sourceRevision: 82c111eb15c3
+sourceRevision: 7dce73bc1115
 ---
 
 Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindliche Anweisungen enthalten, daher verlässt sich das Design nie darauf, dass sich der Agent gut verhält.
@@ -24,8 +24,8 @@ Der Chat und beide Sandboxes rufen [Connectors](/docs/operations/configuration#c
 - **Erst Freigabe, dann Schlüssel**: Ein Tool außerhalb der Leseliste des Kanals wird abgelehnt, bevor der Schlüssel gesucht wird. Das Modell sieht den Schlüssel nie, und ein Ergebnis, das ihn enthält, wird verworfen.
 - **Audit ohne Inhalte**: Jeder Aufruf protokolliert Kanal, Thread, Person, Connector, Tool und Ausgang; nie Argumente oder Ergebnisse.
 - **Grenzen**: 10 Sekunden pro Aufruf, 16 KB pro Ergebnis. Im Chat fünf Tool-Runden pro Antwort, und Budgets gelten für jede Runde. Ein Sandbox-Lauf hat keine Obergrenze für die Zahl der Aufrufe.
-- **Widerruf**: HTTP 401 vom Tool markiert den Connector als widerrufen und stoppt seine Aufrufe, bis beim Start ein neuer Schlüssel akzeptiert wird. Das ist keine Ablehnung; diese betrifft die Freigabe eines einzelnen Kanals.
-- **Deaktivieren**: Entferne die ID des Connectors aus dem Kanaleintrag.
+- **Widerruf**: HTTP 401 vom Tool markiert den Connector als widerrufen und stoppt seine Aufrufe, bis ein neuer Schlüssel akzeptiert wird, beim Start oder auf der Konsolenseite **Connectors**. Das ist keine Ablehnung; diese betrifft die Freigabe eines einzelnen Kanals.
+- **Deaktivieren**: Entferne die ID des Connectors aus dem Kanaleintrag oder schalte ihn [in der Konsole](/docs/operations/configuration#connectors-in-der-konsole) aus.
 
 ![Audit-Einträge einer synthetischen Wiedergabe: ok, rejected-grant für ein nicht freigegebenes Tool, upstream-error beim HTTP 401, danach rejected-no-key, solange er widerrufen ist](/images/connectors/audit-replay.png)
 
@@ -39,7 +39,7 @@ Jeder externe Schreibzugriff wird **vor** dem Aufruf in der Tabelle `operations`
 
 Für Schreibzugriffe über Connectors gilt dieselbe Regel:
 
-- **Standardmäßig aus**: Ein Admin aktiviert einzelne Tools zum Anlegen oder Ändern mit [`enabledWrites`](/docs/operations/configuration#connectors). Der Katalog enthält keine Löschungen.
+- **Standardmäßig aus**: Ein Admin aktiviert einzelne Tools zum Anlegen oder Ändern mit [`enabledWrites`](/docs/operations/configuration#connectors) oder [in der Konsole](/docs/operations/configuration#connectors-in-der-konsole). Ein nicht aktiviertes Tool wird [verweigert](/docs/getting-started/walkthrough#3-einen-verweigerten-schreibzugriff-prüfen) und nichts wird gesendet. Der Katalog enthält keine Löschungen.
 - **Keine Bestätigung**: Ein aktivierter Schreibzugriff läuft für jedes zugelassene Mitglied eines Kanals mit diesem Connector. Feindlicher Text kann ihn auslösen; aktiviere nur, was du unbeaufsichtigt akzeptierst.
 - **Ergebnis**: Eine Ablehnung durch das Tool ist `failed`. Eine Zeitüberschreitung, ein Serverfehler oder eine verlorene Antwort ist `uncertain`: Die Antwort und `agent status` zeigen es an.
 - **Kein zweites Senden**: Solange ein Aufruf `uncertain` ist, wird derselbe Aufruf weder vom Modell noch durch eine erneut zugestellte Nachricht, einen fortgesetzten Lauf oder eine spätere Anfrage noch einmal gesendet, außer das Tool ist idempotent. Nur eine identische Eingabe gilt als derselbe Aufruf.
@@ -49,4 +49,4 @@ Für Schreibzugriffe über Connectors gilt dieselbe Regel:
 
 ## Zugriff und Budgets
 
-Kanäle haben Admins und eine Allowlist; ein leerer Kanal lehnt alle ab. Die Modellausgaben sind pro Lauf, Job und Tag über den Modell-Proxy begrenzt. Siehe [Modellbudgets](/docs/operations/budgets).
+Kanäle haben Admins und eine Allowlist; ein leerer Kanal lehnt alle ab. Die Modellausgaben sind pro Lauf, Job und Tag sowie pro Anbieter und Monat begrenzt. Siehe [Modellbudgets](/docs/operations/budgets).

@@ -1,7 +1,7 @@
 ---
 title: 'Modello di sicurezza'
 description: 'Niente rete e niente segreti nella sandbox, scritture registrate prima che avvengano.'
-sourceRevision: 82c111eb15c3
+sourceRevision: 7dce73bc1115
 ---
 
 La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
@@ -24,8 +24,8 @@ La chat e le due sandbox chiamano i [Connector](/docs/operations/configuration#c
 - **Prima il permesso, poi la chiave**: uno strumento fuori dall'elenco di lettura del canale è rifiutato prima di cercare la chiave. Il modello non vede mai la chiave e un risultato che la contiene viene scartato.
 - **Audit senza contenuti**: ogni chiamata registra canale, thread, utente, Connector, strumento ed esito; mai argomenti o risultati.
 - **Limiti**: 10 secondi per chiamata, 16 KB per risultato. In chat, cinque giri di strumenti per risposta, e i budget valgono per ogni giro. Un'esecuzione in sandbox non ha un tetto al numero di chiamate.
-- **Revoca**: un HTTP 401 dallo strumento segna il Connector come revocato e ferma le sue chiamate finché una nuova chiave non è accettata all'avvio. Non è un rifiuto, che riguarda il permesso di un solo canale.
-- **Disattivazione**: togli l'id del Connector dalla voce del canale.
+- **Revoca**: un HTTP 401 dallo strumento segna il Connector come revocato e ferma le sue chiamate finché una nuova chiave non è accettata, all'avvio o nella pagina **Connectors** della console. Non è un rifiuto, che riguarda il permesso di un solo canale.
+- **Disattivazione**: togli l'id del Connector dalla voce del canale, oppure spegnilo [dalla console](/docs/operations/configuration#connectors-dalla-console).
 
 ![Record di audit di un replay sintetico: ok, rejected-grant per uno strumento non concesso, upstream-error all'HTTP 401, poi rejected-no-key finché è revocato](/images/connectors/audit-replay.png)
 
@@ -39,7 +39,7 @@ Ogni scrittura esterna viene registrata nella tabella `operations` **prima** del
 
 Le scritture dei Connector seguono la stessa regola:
 
-- **Disattivate di default**: un admin abilita singoli strumenti di creazione o modifica con [`enabledWrites`](/docs/operations/configuration#connectors). Il catalogo non contiene eliminazioni.
+- **Disattivate di default**: un admin abilita singoli strumenti di creazione o modifica con [`enabledWrites`](/docs/operations/configuration#connectors) o [dalla console](/docs/operations/configuration#connectors-dalla-console). Uno strumento non abilitato è [negato](/docs/getting-started/walkthrough#3-verifica-una-scrittura-negata) e non viene inviato nulla. Il catalogo non contiene eliminazioni.
 - **Nessuna conferma**: una scrittura abilitata viene eseguita per ogni membro ammesso in un canale che ha il Connector. Un testo ostile può richiederla: abilita solo ciò che accetti senza supervisione.
 - **Esito**: un rifiuto dello strumento è `failed`. Un timeout, un errore del server o una risposta persa è `uncertain`: lo dicono la risposta e `agent status`.
 - **Nessun secondo invio**: finché una chiamata è `uncertain`, la stessa chiamata non viene inviata di nuovo dal modello, da un messaggio riconsegnato, da un'esecuzione che continua o da una richiesta successiva, a meno che lo strumento sia idempotente. Conta come stessa chiamata solo un input identico.
@@ -49,4 +49,4 @@ Le scritture dei Connector seguono la stessa regola:
 
 ## Accessi e budget
 
-I canali hanno admin e una allowlist; un canale vuoto rifiuta tutti. La spesa sul modello ha un tetto per esecuzione, job e giorno tramite il model proxy. Vedi [Budget del modello](/docs/operations/budgets).
+I canali hanno admin e una allowlist; un canale vuoto rifiuta tutti. La spesa sul modello ha un tetto per esecuzione, job e giorno, e per provider e mese. Vedi [Budget del modello](/docs/operations/budgets).

@@ -10,20 +10,20 @@ Un seul cœur, trois bords interchangeables : le **canal de discussion** (Slack 
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a configured channel]) --> slack[Slack adapter]
-  team --> telegram[Telegram adapter]
+  team([Équipe dans un canal configuré]) --> slack[Adaptateur Slack]
+  team --> telegram[Adaptateur Telegram]
   slack --> core
   telegram --> core
-  subgraph service[FooTag service]
-    core[Core: triage, jobs, budgets, skills]
-    proxy[Model and credential proxies]
+  subgraph service[Service FooTag]
+    core[Core : triage, jobs, budgets, skills]
+    proxy[Proxys de modèle et d’identifiants]
     core --> proxy
   end
-  core --> storage[(Storage<br/>SQLite or DynamoDB)]
-  core --> sandbox{Sandbox provider}
+  core --> storage[(Storage<br/>SQLite ou DynamoDB)]
+  core --> sandbox{Fournisseur de sandbox}
   sandbox --> managed[Claude Managed Agents]
   sandbox --> docker[Docker + pi]
-  proxy --> trackers[Linear and GitHub]`}
+  proxy --> trackers[Linear et GitHub]`}
 />
 
 ## Canaux configurés
@@ -43,22 +43,22 @@ Une conversation est identifiée par workspace, canal et fil, si bien que la mê
 
 <Mermaid
   chart={`sequenceDiagram
-  participant U as User
-  participant C as Chat adapter
+  participant U as Utilisateur
+  participant C as Adaptateur de chat
   participant K as Core
-  participant S as Storage
+  participant S as Stockage
   participant B as Sandbox
-  U->>C: mention or thread reply
+  U->>C: mention ou réponse dans le fil
   C->>K: ChannelMessage
-  K->>S: persist the conversation
-  K->>K: triage (coordinator)
-  alt simple question
-    K-->>C: answer
-  else run a skill
-    K->>B: job with a clone at a fixed commit
-    B-->>K: result and output
-    K->>S: record run, budget, log
-    K-->>C: reply in the thread
+  K->>S: enregistre la conversation
+  K->>K: triage (coordinateur)
+  alt question simple
+    K-->>C: réponse
+  else exécuter une skill
+    K->>B: job avec un clone à un commit fixe
+    B-->>K: résultat et sortie
+    K->>S: enregistre run, budget, log
+    K-->>C: réponse dans le fil
   end
   C-->>U: message`}
 />

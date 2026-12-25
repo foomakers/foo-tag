@@ -85,7 +85,7 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 
 ### Slack in der Konsole
 
-Im Serverless-Stack verbindet ein [Org-Admin](/docs/getting-started/setup#organization-administrators) Slack im [geführten Setup](/docs/getting-started/setup#geführtes-setup) und ersetzt dort später die Tokens. Die fünf Pflichtschlüssel oben können dann entfallen.
+Im Serverless-Stack verbindet ein [Org-Admin](/docs/getting-started/setup#organisationsadmins) Slack im [geführten Setup](/docs/getting-started/setup#geführtes-setup) und ersetzt dort später die Tokens. Die fünf Pflichtschlüssel oben können dann entfallen.
 
 - Das Bot-Token wird bei Slack geprüft, Berechtigungen eingeschlossen; ID und Name des Bots kommen von Slack. Das Signing Secret wird am Format geprüft, dann durch die erste signierte Anfrage.
 - Lehnt Slack das Token ab, antwortet nicht oder fehlt eine Berechtigung, wird nichts gespeichert und die bisherige Verbindung bleibt in Gebrauch.
@@ -107,7 +107,7 @@ Setze beide App-Variablen gemeinsam. Im App-Modus ignoriert der Dienst die drei 
 
 ### GitHub App in der Konsole
 
-Im Serverless-Stack legt ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die App auf der Konsolenseite **Connectors → GitHub App** fest, rotiert und entfernt sie, ohne Deploy oder Neustart.
+Im Serverless-Stack legt ein [Organisationsadmin](/docs/getting-started/setup#organisationsadmins) die App auf der Konsolenseite **Connectors → GitHub App** fest, rotiert und entfernt sie, ohne Deploy oder Neustart.
 
 ![Konsolenseite GitHub App mit fiktiven Daten: ein Repository verifiziert, eines blockiert, eines unbekannt, daneben die Installationsanleitung](/images/console/github-app.png)
 
@@ -170,7 +170,7 @@ Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie 
 
 ### Connectors in der Konsole
 
-Im Serverless-Stack verwaltet ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die Connectors auf der Konsolenseite **Connectors**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
+Im Serverless-Stack verwaltet ein [Organisationsadmin](/docs/getting-started/setup#organisationsadmins) die Connectors auf der Konsolenseite **Connectors**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
 
 1. Wähle **Attiva** bei einem Connector aus dem Katalog oder **+ Server MCP** für einen anderen HTTPS-Server und füge den Dienstschlüssel ein. Lehnt der Server den Schlüssel ab oder antwortet er nicht, wird nichts gespeichert.
 2. Hake die Tools und die Kanäle an und wähle **Salva**.
@@ -223,7 +223,7 @@ Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe
 
 ### Anbieter in der Konsole
 
-Im Serverless-Stack ändert ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die Anbieter auf der Konsolenseite **Provider AI**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
+Im Serverless-Stack ändert ein [Organisationsadmin](/docs/getting-started/setup#organisationsadmins) die Anbieter auf der Konsolenseite **Provider AI**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
 
 1. Wähle **Modifica** oder für einen Anbieter ohne Schlüssel **+ Aggiungi provider**.
 2. Füge den Schlüssel ein, liste die erlaubten Modelle auf und lege die monatliche Obergrenze in US-Dollar fest. Ein leeres Feld bedeutet keine Obergrenze.

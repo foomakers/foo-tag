@@ -85,7 +85,7 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 
 ### Slack nella console
 
-Sullo stack serverless un [admin org](/docs/getting-started/setup#organization-administrators) collega Slack nel [setup guidato](/docs/getting-started/setup#setup-guidato), e da lì ne sostituisce i token in seguito. Le cinque chiavi obbligatorie qui sopra si possono allora omettere.
+Sullo stack serverless un [admin org](/docs/getting-started/setup#amministratori-dellorganizzazione) collega Slack nel [setup guidato](/docs/getting-started/setup#setup-guidato), e da lì ne sostituisce i token in seguito. Le cinque chiavi obbligatorie qui sopra si possono allora omettere.
 
 - Il bot token viene verificato con Slack, permessi compresi; ID e nome del bot arrivano da Slack. Il signing secret viene verificato nel formato, poi dalla prima richiesta firmata.
 - Se Slack rifiuta il token, non risponde o manca un permesso, non viene salvato nulla e resta in uso il collegamento precedente.
@@ -107,7 +107,7 @@ Imposta entrambe le variabili dell’App. In modalità App il servizio ignora i 
 
 ### GitHub App dalla console
 
-Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-administrators) imposta, ruota e rimuove l’App nella pagina **Connectors → GitHub App** della console, senza deploy né riavvii.
+Sullo stack serverless, un [admin org](/docs/getting-started/setup#amministratori-dellorganizzazione) imposta, ruota e rimuove l’App nella pagina **Connectors → GitHub App** della console, senza deploy né riavvii.
 
 ![Pagina GitHub App della console con dati fittizi: un repository verificato, uno bloccato e uno sconosciuto, accanto alla guida all’installazione](/images/console/github-app.png)
 
@@ -170,7 +170,7 @@ Un rifiuto (`rejected-grant`) significa che quello strumento non è mai stato co
 
 ### Connectors dalla console
 
-Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-administrators) gestisce i Connector nella pagina **Connectors** della console, senza deploy né riavvio. A tutti gli altri l’accesso è rifiutato.
+Sullo stack serverless, un [admin org](/docs/getting-started/setup#amministratori-dellorganizzazione) gestisce i Connector nella pagina **Connectors** della console, senza deploy né riavvio. A tutti gli altri l’accesso è rifiutato.
 
 1. Scegli **Attiva** su un Connector del catalogo, oppure **+ Server MCP** per un altro server HTTPS, e incolla la chiave di servizio. Se il server rifiuta la chiave o non risponde, non viene salvato nulla.
 2. Spunta i tool e i canali, poi scegli **Salva**.
@@ -223,7 +223,7 @@ Tariffe e limiti non sono chiavi d'ambiente: si impostano con `agent budget`, ve
 
 ### Provider dalla console
 
-Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-administrators) modifica i provider nella pagina **Provider AI** della console, senza deploy né riavvio. A tutti gli altri l’accesso è rifiutato.
+Sullo stack serverless, un [admin org](/docs/getting-started/setup#amministratori-dellorganizzazione) modifica i provider nella pagina **Provider AI** della console, senza deploy né riavvio. A tutti gli altri l’accesso è rifiutato.
 
 1. Scegli **Modifica**, oppure **+ Aggiungi provider** per un provider senza chiave.
 2. Incolla la chiave, elenca i modelli ammessi e imposta il tetto mensile in dollari USA. Un tetto vuoto significa nessun tetto.
