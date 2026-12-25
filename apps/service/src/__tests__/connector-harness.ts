@@ -1,7 +1,13 @@
 import { FakeMcpServer, textResult, type FakeMcpOptions } from '@learnn/connectors/test-utils'
 import { setTariff } from '@learnn/session'
 import { isClassifyPrompt } from '@learnn/session/test-utils'
-import { createLogger, plainText, type AppConfig } from '@learnn/shared'
+import {
+  createLogger,
+  plainText,
+  replyThreadTs,
+  type AppConfig,
+  type ThreadSettings,
+} from '@learnn/shared'
 import {
   boundChannel,
   FakeConversationPublisher,
@@ -128,7 +134,15 @@ export async function setup({
   }
   const { audit, state } = ports.connectors
   const { integrity } = ports
-  return { ask, server, modelRequests, logs, audit, state, publisher, integrity, ...views }
+  /** What a Tune save leaves for the thread `ask` writes in. */
+  const tune = (settings: ThreadSettings, channelId = 'C_CHAT') => {
+    const { teamId, ...message } = makeChannelMessage({ channelId })
+    const thread = { teamId, channelId, threadTs: replyThreadTs({ teamId, ...message }) }
+    return ports.collaboration.threadSettings.setThreadSettings(thread, settings)
+  }
+  const { config: configStore } = ports
+  const io = { modelRequests, logs, publisher }
+  return { ask, tune, server, audit, state, integrity, config: configStore, ...io, ...views }
 }
 
 export const outcomes = async ({ audit }: Pick<Awaited<ReturnType<typeof setup>>, 'audit'>) =>

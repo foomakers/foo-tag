@@ -1,16 +1,18 @@
 import type {
   AuditEntry,
+  AuditRecord,
   CallPlan,
   IntegrityStore,
   KeyOperation,
   Operation,
+  OperationFailure,
   OperationRow,
   OperationStatus,
   RecordedOperation,
   UncertainOperation,
 } from '@learnn/shared'
 import type { Db } from './open.js'
-import { readIfPresent } from './read.js'
+import { isoUtc, readIfPresent } from './read.js'
 
 type Ledger = Pick<
   IntegrityStore,
@@ -28,7 +30,10 @@ type Manifests = Pick<
   IntegrityStore,
   'insertManifest' | 'getManifestJson' | 'markManifestVerified' | 'hasVerifiedManifest'
 >
-type Reads = Pick<IntegrityStore, 'uncertainCount' | 'lastBackupAt' | 'uncertainList'>
+type Reads = Pick<
+  IntegrityStore,
+  'uncertainCount' | 'lastBackupAt' | 'uncertainList' | 'failuresSince'
+>
 
 interface RawOperation {
   id: number
@@ -61,7 +66,7 @@ function selectOperation(db: Db, id: number): Operation | undefined {
       input: JSON.parse(r.input_json ?? '{}') as Record<string, unknown>,
       externalRef: r.external_ref,
       detail: r.detail,
-      plannedAt: `${r.created_at.replace(' ', 'T')}Z`,
+      plannedAt: isoUtc(r.created_at),
     }
   )
 }
@@ -88,6 +93,12 @@ const planCall = (db: Db) =>
     return { planned: true, id: Number(result.lastInsertRowid) }
   })
 
+function insertAudit(db: Db, a: AuditRecord): void {
+  db.prepare(
+    `INSERT INTO operation_audit (operation_id, actor, action, detail) VALUES (?, ?, ?, ?)`,
+  ).run(a.operationId, a.actor, a.action, a.detail ?? null)
+}
+
 const ledger = (db: Db): Ledger => ({
   planCall: async c => planCall(db).immediate(c),
   recordOperation: async row => insertOperation(db, row),
@@ -102,15 +113,21 @@ const ledger = (db: Db): Ledger => ({
   },
   getOperation: async id => selectOperation(db, id),
   transitionOperation: async (id, { from, to }, extras = {}) => {
-    const result = db
-      .prepare(
-        `UPDATE operations SET status = ?, detail = COALESCE(?, detail), external_ref = COALESCE(?, external_ref)
-       WHERE id = ? AND status = ?`,
-      )
-      .run(to, extras.detail ?? null, extras.externalRef ?? null, id, from)
-    if (result.changes === 1) return true
-    if (!selectOperation(db, id)) throw new Error(`operation ${id} not found`)
-    return false
+    const apply = () => {
+      const result = db
+        .prepare(
+          `UPDATE operations SET status = ?, detail = COALESCE(?, detail), external_ref = COALESCE(?, external_ref)
+         WHERE id = ? AND status = ?`,
+        )
+        .run(to, extras.detail ?? null, extras.externalRef ?? null, id, from)
+      if (result.changes === 1) {
+        if (extras.audit) insertAudit(db, { ...extras.audit, operationId: id })
+        return true
+      }
+      if (!selectOperation(db, id)) throw new Error(`operation ${id} not found`)
+      return false
+    }
+    return extras.audit ? db.transaction(apply)() : apply()
   },
   setOperationStatus: async (id, status, detail) => {
     db.prepare(`UPDATE operations SET status = ?, detail = ? WHERE id = ?`).run(
@@ -122,11 +139,7 @@ const ledger = (db: Db): Ledger => ({
 })
 
 const audit = (db: Db): Audit => ({
-  appendAudit: async a => {
-    db.prepare(
-      `INSERT INTO operation_audit (operation_id, actor, action, detail) VALUES (?, ?, ?, ?)`,
-    ).run(a.operationId, a.actor, a.action, a.detail ?? null)
-  },
+  appendAudit: async a => insertAudit(db, a),
   listAudit: async operationId => {
     const rows = db
       .prepare(
@@ -272,6 +285,17 @@ const reads = (db: Db): Reads => ({
           )
           .all() as { id: number; type: string; keyed: number }[]
       ).map((r): UncertainOperation => ({ id: r.id, type: r.type, keyed: r.keyed === 1 })),
+    ),
+  failuresSince: async since =>
+    readIfPresent(db, 'operations', ['run_id', 'type', 'status', 'created_at'], () =>
+      (
+        db
+          .prepare(
+            `SELECT run_id AS runId, type, status AS state, created_at AS at FROM operations
+             WHERE status IN ('failed', 'uncertain') AND created_at >= datetime(?) ORDER BY id`,
+          )
+          .all(since.toISOString()) as OperationFailure[]
+      ).map(r => ({ ...r, at: isoUtc(r.at) })),
     ),
 })
 

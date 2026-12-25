@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (decision taken in story #141; human approval at PR review, risk:red)
+Accepted (decision taken in story #141; human approval at PR review, risk:red). Amended by [ADR-021](./adr-021-sandbox-start-from-environment.md): the thread's environment, not the channel, decides the handoff; conversations are handed over too; requests carry the environment snapshot.
 
 ## Date
 

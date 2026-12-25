@@ -36,6 +36,8 @@ export interface ChannelMessage {
   retryRefusal?: true
   /** A raw duplicate may deliver a saved repository notice only. */
   repositoryNoticeOnly?: true
+  /** A held request, run again once the thread's repository was confirmed for it. */
+  repositoryConfirmed?: true
 }
 
 /** A message's path before any client feedback or job handling starts. */
@@ -146,6 +148,15 @@ export interface ResultPublisher {
   /** False when the destination message was deleted before delivery. */
   publishResult(message: ResultMessage): Promise<boolean | void>
 }
+
+export type ChannelLookupResult =
+  | { status: 'found'; name: string }
+  /** `scope`: the permission the bot's app lacks. */
+  | { status: 'missing-scope'; scope: string }
+  | { status: 'bad-id' | 'unknown' | 'not-member' | 'unreachable' }
+
+/** What one client's bot sees of a channel. Every failure is an outcome: it never rejects. */
+export type ChannelLookup = (channelId: string) => Promise<ChannelLookupResult>
 
 /** Ack callback: the adapter confirms receipt to the client. */
 export type AckFn = () => Promise<void>

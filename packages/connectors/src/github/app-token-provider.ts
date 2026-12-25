@@ -42,6 +42,11 @@ export interface GitHubAppTokenProviderOptions {
   now?: () => number
 }
 
+export type GitHubAppAuthentication =
+  | { ok: true; name: string; installUrl: string }
+  /** `unreadable`: the pair is malformed; `refused`: GitHub does not accept it. */
+  | { ok: false; reason: 'unreadable' | 'refused' | 'unavailable' }
+
 function statusOf(error: unknown): unknown {
   return error && typeof error === 'object' && 'status' in error ? error.status : undefined
 }
@@ -52,6 +57,13 @@ function validKey(privateKey: string): boolean {
   } catch {
     return false
   }
+}
+
+async function readApp(request: AppRequest) {
+  const { data } = await withDeadline(signal => request('GET /app', { request: { signal } }))
+  if (!data?.slug || !/^[a-z0-9-]+$/.test(data.slug)) throw new Error('Invalid GitHub App slug')
+  const installUrl = `https://github.com/apps/${data.slug}/installations/new`
+  return { id: String(data.id), name: data.name, installUrl }
 }
 
 function matchesRepositoryScope(
@@ -66,6 +78,7 @@ function matchesRepositoryScope(
 }
 
 export class GitHubAppTokenProvider implements InstallationTokenProvider {
+  readonly #id: string
   readonly #auth: AppRequest | string
   readonly #now: () => number
   readonly #tokens = new Map<string, { value: string; expiresAt: number; installationId: number }>()
@@ -73,6 +86,7 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
   #installUrl: Promise<string> | undefined
 
   constructor(options: GitHubAppTokenProviderOptions) {
+    this.#id = options.id
     this.#now = options.now ?? Date.now
     if (!/^[1-9]\d*$/.test(options.id)) {
       this.#auth = 'Invalid GITHUB_APP_ID'
@@ -93,6 +107,18 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
       headers: { 'X-GitHub-Api-Version': '2022-11-28' },
       request: { fetch: options.fetch ?? globalThis.fetch },
     })
+  }
+
+  /** Asks GitHub whether App ID and key belong together. */
+  async authenticate(): Promise<GitHubAppAuthentication> {
+    if (typeof this.#auth === 'string') return { ok: false, reason: 'unreadable' }
+    try {
+      const { id, name, installUrl } = await readApp(this.#auth)
+      return id === this.#id ? { ok: true, name, installUrl } : { ok: false, reason: 'refused' }
+    } catch (error) {
+      const refused = [401, 404].some(status => status === statusOf(error))
+      return { ok: false, reason: refused ? 'refused' : 'unavailable' }
+    }
   }
 
   async token(
@@ -198,12 +224,8 @@ export class GitHubAppTokenProvider implements InstallationTokenProvider {
     request: AppRequest,
     cause: GitHubAppMissingCause,
   ): Promise<InstallationTokenResult> {
-    this.#installUrl ??= withDeadline(signal => request('GET /app', { request: { signal } }))
-      .then(({ data }) => {
-        if (!data?.slug || !/^[a-z0-9-]+$/.test(data.slug))
-          throw new Error('Invalid GitHub App slug')
-        return `https://github.com/apps/${data.slug}/installations/new`
-      })
+    this.#installUrl ??= readApp(request)
+      .then(app => app.installUrl)
       .catch((error: unknown) => {
         this.#installUrl = undefined
         throw error

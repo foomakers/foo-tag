@@ -1,0 +1,205 @@
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
+import { DockerPiSandboxProvider, ManagedAgentsSandboxProvider } from '@learnn/execution'
+import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
+import { RealAnthropicClient, setLimit } from '@learnn/session'
+import { FakeSkillExecutor, scriptCoordinator } from '@learnn/session/test-utils'
+import { createLogger, plainText, type AgentId, type EnvironmentItem } from '@learnn/shared'
+import {
+  FakeConversationPublisher,
+  FakeQuestionPublisher,
+  makeChannelMessage,
+  makeTestConfig,
+} from '@learnn/shared/test-utils'
+import { recordingProgress } from '@learnn/slack/test-utils'
+import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
+import { routeChat } from '../chat.js'
+import { compose } from '../compose.js'
+import { configuredProvider } from '../sandbox.js'
+
+const channelId = 'C_MANY'
+const threadTs = '1700000000.000100'
+const { teamId } = makeChannelMessage()
+const thread = { teamId, channelId, threadTs }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+const environment = (agent: AgentId, model: string): EnvironmentItem => ({
+  ...{ id: `env-${agent}`, name: `Env ${agent}`, agent, provider: 'anthropic', model },
+  setupScript: 'pnpm install',
+  variables: [{ name: 'NODE_ENV', value: 'test' }],
+})
+
+/** The serverless wiring: the sandbox settings come from the secrets, not from the process. */
+async function wire(agent: AgentId, model?: string) {
+  for (const name of ['SANDBOX_PROVIDER', 'ANTHROPIC_AGENT_ID', 'ANTHROPIC_ENVIRONMENT_ID'])
+    vi.stubEnv(name, undefined)
+  const db = openTestDb()
+  onTestFinished(() => void db.close())
+  const ports = sqlitePorts(db)
+  const members = { allowlist: ['U_HUMAN'], admins: [] }
+  const config = makeTestConfig({
+    github: { app: { id: '1', privateKey: 'fixture' } },
+    commandAllowlist: ['U_HUMAN'],
+    channels: [{ channelId, ...members }],
+  })
+  const item = environment(agent, model ?? config.anthropic.model)
+  await ports.config.putEnvironment(item)
+  await ports.config.setOrgDefaultEnvironment(item.id)
+  await ports.config.putChannelDefaults({ channelId, repos: ['org/web'], defaultRepo: 'org/web' })
+  const coordinator = scriptCoordinator({
+    verdict: { verdict: 'needs-sandbox', confidence: 'high' },
+  })
+  vi.spyOn(RealAnthropicClient.prototype, 'complete').mockImplementation(
+    coordinator.complete.bind(coordinator),
+  )
+  const managed = vi
+    .spyOn(ManagedAgentsSandboxProvider.prototype, 'startJob')
+    .mockRejectedValue(new Error('fixture startup refused'))
+  const docker = vi.spyOn(DockerPiSandboxProvider.prototype, 'startJob')
+  const publisher = new FakeConversationPublisher()
+  const slack = recordingProgress()
+  const client = {
+    publisher: Object.assign(new FakeQuestionPublisher(), {
+      addReaction: async () => {},
+      publishInThread: publisher.publishInThread.bind(publisher),
+    }),
+    progress: slack.progress,
+  }
+  const skill = new FakeSkillExecutor(() => ({ status: 'stopped', output: '' }))
+  const conversation = vi.fn(async () => true)
+  const frontmatter = { name: 'refine', description: 'x', connectors: [], levels: [] }
+  const core = await compose(config, createLogger('silent'), routeChat({ slack: client }), {
+    env: {
+      SANDBOX_PROVIDER: 'managed-agents',
+      ANTHROPIC_AGENT_ID: 'agent',
+      ANTHROPIC_ENVIRONMENT_ID: 'env',
+    },
+    handoff: { skill, conversation },
+    githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
+    storage: () => ({ ports, dataDir: '/tmp' }),
+    checkout: async () => ({
+      commit: 'a'.repeat(40),
+      skills: { runnable: [{ name: 'refine', path: 'SKILL.md', frontmatter }], errors: [] },
+      githubTracker: false,
+      adoption: '',
+    }),
+    recovery: false,
+  })
+  let n = 0
+  const say = (text: string) =>
+    core.dispatch(
+      makeChannelMessage({
+        ...{ channelId, threadTs, text, addressed: true },
+        eventId: `Ev-${++n}`,
+        ts: `1700000001.00000${n}`,
+      }),
+    )
+  const said = () => plainText(JSON.stringify([publisher.replies, slack.posts, slack.updates]))
+  const saved = () => ports.collaboration.threadSettings.getThreadSettings(thread)
+  const { provider, setupScript, variables } = item
+  const chosen = { environmentId: item.id, agent, provider, model: item.model }
+  const snapshot = { ...chosen, setupScript, variables }
+  return { core, ports, say, said, saved, managed, docker, skill, conversation, snapshot }
+}
+
+const requests = [
+  ['a request that needs code', 'fix the login'],
+  ['a skill', 'run refine: #7'],
+] as const
+
+describe('an environment on pi', () => {
+  it('hands code requests and skills to the runner, never building docker-pi here', async () => {
+    const run = await wire('pi')
+    await run.say('fix the login')
+    expect(run.conversation).toHaveBeenCalledExactlyOnceWith({
+      thread,
+      repo: 'org/web',
+      prompt: 'fix the login',
+      snapshot: run.snapshot,
+    })
+    await run.say('run refine: #7')
+    expect(run.skill.invocations).toMatchObject([
+      { repo: 'org/web', start: { provider: 'docker-pi', snapshot: run.snapshot } },
+    ])
+    expect(run.managed).not.toHaveBeenCalled()
+    expect(run.docker).not.toHaveBeenCalled()
+    expect(await run.core.providerOf(thread)).toBe('docker-pi')
+  })
+})
+
+describe('an environment on Managed Agents', () => {
+  it.each(requests)(
+    'starts %s here with its snapshot; a failed start locks nothing',
+    async (_, text) => {
+      const run = await wire('managed-agents')
+      await run.say(text)
+      expect(run.managed).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ repo: 'org/web', snapshot: run.snapshot }),
+      )
+      expect(run.conversation).not.toHaveBeenCalled()
+      expect(run.skill.invocations).toEqual([])
+      expect(await run.saved()).toEqual({})
+    },
+  )
+
+  it.each(requests)('starts %s only without a budget limit', async (_, text) => {
+    const run = await wire('managed-agents')
+    await setLimit(run.ports.session, 'day', 1_000_000)
+    await run.say(text)
+    expect(run.managed).not.toHaveBeenCalled()
+    expect(run.said()).toContain('Budget block')
+  })
+
+  it('locks the thread when a skill sandbox exists', async () => {
+    const run = await wire('managed-agents')
+    run.managed.mockResolvedValue({ jobId: 's1' })
+    vi.spyOn(ManagedAgentsSandboxProvider.prototype, 'sendInput').mockResolvedValue()
+    vi.spyOn(ManagedAgentsSandboxProvider.prototype, 'events').mockImplementation(
+      async function* () {
+        yield { type: 'completed', jobId: 's1' }
+      },
+    )
+    vi.spyOn(ManagedAgentsSandboxProvider.prototype, 'result').mockResolvedValue({
+      ...{ jobId: 's1', status: 'completed', output: 'done' },
+    })
+    await run.say('run refine: #7')
+    expect(await run.saved()).toEqual({
+      ...{ repo: 'org/web', repoLocked: true, environmentId: run.snapshot.environmentId },
+      ...{ lockedAgent: 'managed-agents', model: run.snapshot.model },
+    })
+  })
+})
+
+it.each(requests)(
+  'refuses %s when the model is not allowed, listing the valid ones',
+  async (_, text) => {
+    const run = await wire('managed-agents', 'gone')
+    await run.say(text)
+    expect(run.managed).not.toHaveBeenCalled()
+    expect(run.said()).toMatch(/`gone` is not available in environment `Env managed-agents`/)
+    expect(run.said()).toContain(makeTestConfig().anthropic.model)
+  },
+)
+
+describe('configuredProvider', () => {
+  it('takes the provider of the environment, and finds the one that owns a job', async () => {
+    const pi = Object.assign(new InMemoryFakeSandboxProvider(), {
+      has: (jobId: string) => jobId === 'fake-job-1',
+    })
+    const env = { ANTHROPIC_AGENT_ID: 'agent', ANTHROPIC_ENVIRONMENT_ID: 'env' }
+    const provider = configuredProvider(makeTestConfig(), undefined, {
+      env,
+      docker: () => pi,
+    })
+    expect(provider('C1', 'docker-pi')).toBe(pi)
+    expect(provider('C1', 'managed-agents')).toBeInstanceOf(ManagedAgentsSandboxProvider)
+    expect(() => provider('C1')).toThrow() // No SANDBOX_PROVIDER.
+    await pi.startJob({ channelId: 'C1', repo: 'o/r', prompt: 'x' })
+    expect(provider.ownerOf('fake-job-1')).toBe(pi)
+    expect(provider.ownerOf('other')).toBeUndefined()
+  })
+})

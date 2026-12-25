@@ -4,7 +4,7 @@ import {
   writeConnectorsFromEnv,
   type WriteConnector,
 } from '@learnn/connectors'
-import { connectorDefinitionsFromEnv } from '@learnn/shared'
+import { connectorDefinitionsFromEnv, type ConnectorDefinition } from '@learnn/shared'
 
 type Fetch = Parameters<typeof writeConnectorsFromEnv>[1]
 
@@ -12,12 +12,13 @@ type Fetch = Parameters<typeof writeConnectorsFromEnv>[1]
 export function operationConnectors(
   env: NodeJS.ProcessEnv,
   fetch: Fetch,
+  definitions?: readonly ConnectorDefinition[],
 ): (type: string) => WriteConnector | undefined {
   const rest = writeConnectorsFromEnv(env, fetch)
   let gateway: ReturnType<typeof gatewayWriteConnectors> | undefined
   return type => {
     gateway ??= gatewayWriteConnectors(
-      connectorDefinitionsFromEnv(env),
+      definitions ?? connectorDefinitionsFromEnv(env),
       ref => env[ref],
       new HttpMcpClient({ fetch }),
     )

@@ -14,6 +14,69 @@ This document defines the **validated user experience and interface design decis
 - The web console (`apps/console`) is for settings, never a second chat ([ADR-015](./adr/adr-015-web-console-and-identity.md)). Company members sign in with Google. Italian copy, no i18n, desktop layout.
 - The console uses only `packages/brand` tokens and components; a missing primitive is added there. Navigation follows the approved frames (`docs/mockups`) and shows only delivered pages.
 
+## Channels
+
+The console page **Canali**. The table keeps the columns of the approved frame; dialog and access section are states of it.
+
+- **+ Collega canale**, org admins only: a dialog with client and channel ID. **Verifica nome** shows the name found, then **Conferma collegamento** links. Changing client or ID asks for the name again. A refusal states its reason in the dialog.
+- A new link opens its panel with an empty list.
+- **Accessi**, in the panel of a channel: **Amministratori** (read-only, changed on Utenti e ruoli) and **Utenti ammessi**, added by chat user ID and removed. The name shows next to the ID when the user linked an account.
+- Without the role the same content is read-only, with no controls. The server refuses any change on its own.
+
+![A channel just linked: no admins, an empty list of allowed users and the field to add one](../../../apps/website/public/images/console/channel-linked.png)
+
+## GitHub App
+
+The page **Connectors → GitHub App** (`/connectors/github-app`), org admins only, follows the [approved frame](https://github.com/foomakers/foo-tag/blob/7d40063adc173d629cbeb81c7d55201d4e7fbc46/docs/design/github-app-177/README.md). It is about repositories; company tools stay in the GitHub Connector.
+
+- **Connectors** opens with a summary of it: status, active source, App ID, verified repositories.
+- Source and App first, then one result per repository, then how to install. **Verificato** appears only after GitHub gave both grants; no answer is **Sconosciuto**, never an error of the repository.
+- Replacing and removing are states of the page, not dialogs. A refusal says what stays in use. The key field is always empty: nothing of a saved key is shown.
+
+![GitHub App page with synthetic data: one repository verified, one blocked and one unknown, beside the installation guide](../../../apps/website/public/images/console/github-app.png)
+
+## Dashboard
+
+The console home (`/`). Read-only: no control changes anything. It loads once; reload the page to refresh.
+
+| Card                   | Shows                                                                          | Who sees it                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Summary                | Service status, active threads, month cost, errors of the last 24 hours        | Everyone signed in; threads and thread errors as below                                   |
+| Lavoro nei thread      | Threads running, queued or blocked: client, sandbox, repository, last activity | Org admins: all. Members and channel admins: threads they started or wrote to the bot in |
+| Spesa per provider     | USD of the current Europe/Rome month, with a bar only against a cap            | Everyone signed in                                                                       |
+| Avvisi                 | Provider caps at 80% or reached, unavailable Connectors, day limits            | Everyone signed in                                                                       |
+| Avvisi, about a thread | Blocked runs, failed or uncertain writes of the last 24 hours                  | As the thread. Unknown thread: org admins only                                           |
+
+- **Degradato** names what does not answer: Slack, Telegram or the storage.
+- A read that fails marks its own card "Non disponibile"; the other cards render. Unavailable spend is never shown as zero.
+- An account with no linked chat user sees how to link it, not an empty list. No work, no spend and no alerts each have their own text.
+- Work comes before costs. Primitives: Stat, Meter, Table, Badge, Card, Callout ([BRAND.md](../../../packages/brand/BRAND.md)).
+
+![Dashboard of an org admin: every active thread, month spend per provider and alerts](../../../apps/website/public/images/console/dashboard.png)
+![The same moment seen by a member: only the thread they took part in, same costs](../../../apps/website/public/images/console/dashboard-member.png)
+
+## Repositories
+
+Rules: [ADL](../decision-log/2026-12-24-channel-repositories.md).
+
+- **Canali**: the table lists the allowed repositories, the default marked with `*`. The panel edits them as one `owner/name` per line (brand `TextArea`) plus a select for the optional default. A repository taken off the list stops being the default. Read-only for members.
+- **Tune**: the `Repo` select offers the channel default, `nessuno` and each allowed repository; hidden when the channel has none. Once the sandbox exists it moves to the locked panel below.
+- A refused repository keeps what was typed, says that nothing changed and links the GitHub App installation when that is the fix.
+- **Thread**: naming a repository needs no command. The bot confirms it, announces a default, proposes with **Use it** / **No**, or asks with the allowed list. Every refusal lists what is allowed or how to fix it.
+
+![Canali: allowed repositories with the default marked, and the panel that edits them](../../../apps/website/public/images/console/channel-edit.png)
+
+## Tune once a sandbox exists
+
+Rules: [ADR-021](./adr/adr-021-sandbox-start-from-environment.md). Primitives: Card, Badge, Select (disabled: muted text and border).
+
+- The panel **Sandbox creata**, labelled **Bloccato**, lists the fixed values as disabled selects and says to open a new thread for others.
+- Managed Agents: repository, environment, model and effort. pi: repository and environment; model and effort stay in the form and apply from the next run.
+- A page opened before the sandbox started gets the fixed values in the refusal. Nothing is saved.
+
+![Tune on Managed Agents: repository, environment, model and effort are locked](../../../apps/website/public/images/console/tune-managed.png)
+![Tune on pi: repository and environment are locked, model and effort are not](../../../apps/website/public/images/console/tune-pi.png)
+
 ## Commands
 
 Commands are deterministic, handled by code (never by the model), and in **English**:
@@ -21,7 +84,7 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | Command | Effect |
 | ------- | ------ |
 | `run <skill>: <request>` | Start a job with that repository skill, skipping triage |
-| `skills` | List the skills available in the channel's repository and the connectors they use |
+| `skills` | List the skills available in the thread's repository and the connectors they use |
 | `status` | Phase, blocks, last save, writes made, cost |
 | `stop` | Revoke execution and grants, keep inputs, add `manual_stop` |
 | `resume` | Remove `manual_stop` (other blocks stay) |
@@ -29,8 +92,9 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | `close` | Archive after a verified save (confirmation, permission rechecked on click) |
 | `reopen` | Reopen the job with a new generation |
 | `model` / `effort` | Show the thread's current value and the allowed ones |
-| `model <id>` / `effort <level>` | Set it for the next chat answers in the thread. An unlisted value is refused and never echoed ([ADR-017](./adr/adr-017-multi-provider-model-access.md)) |
+| `model <id>` / `effort <level>` | Set it for the next chat answers and sandboxes of the thread. Refused with the fixed values once a Managed Agents sandbox exists ([ADR-021](./adr/adr-021-sandbox-start-from-environment.md)). An unlisted value is refused and never echoed ([ADR-017](./adr/adr-017-multi-provider-model-access.md)) |
 | `model default` / `effort default` | Clear the thread's choice |
+| `tune` | Personal signed link to the console's Tune page: model, effort, Connectors, repository and environment of the thread; each change is noted there ([ADL](../decision-log/2026-12-24-tune-link-and-save.md)). Any allowed member, no repository needed |
 | `link` | Link the requester's chat user to their Google account: signed console link, then confirmation in the thread ([ADL](../decision-log/2026-12-24-account-link-confirmation.md)). Any allowed member, no repository needed |
 | `unlink` | Remove that link after a confirmation in the thread; `link` then starts over |
 | `close refusal: <declaration>` | Channel admins only: close the thread's GitHub App refusals with unconfirmed delivery, audited, never resent ([ADL](../decision-log/2026-12-23-github-app-refusal-delivery.md)) |

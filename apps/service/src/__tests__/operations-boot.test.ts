@@ -112,4 +112,23 @@ describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', ()
       expect((await getOperation(integrityStore(db), later))?.state).toBe('succeeded'),
     )
   })
+
+  it('asks for the connectors again before each pass, so new credentials apply (#177)', async () => {
+    const { db, deps, scheduled } = rig()
+    let current: 'unresolved' | 'succeeded' = 'unresolved'
+    let inForce = connector(current)
+    const refreshed = {
+      ...deps,
+      connectorFor: () => inForce,
+      refresh: async () => void (inForce = connector(current)),
+    }
+    const write = await op(db, 'r5', 'issue.create', 'uncertain')
+    await bootOperations(refreshed)
+    expect((await getOperation(integrityStore(db), write))?.state).toBe('uncertain')
+    current = 'succeeded'
+    scheduled[0]!.fn()
+    await vi.waitFor(async () =>
+      expect((await getOperation(integrityStore(db), write))?.state).toBe('succeeded'),
+    )
+  })
 })

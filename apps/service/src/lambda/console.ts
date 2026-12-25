@@ -9,25 +9,60 @@ import {
   type GooglePort,
   type LinkConfirmation,
   type LinkPage,
+  type RepositoryCheck,
   type SignInAttempt,
+  type LinkChannelDeps,
+  type TuneDeps,
 } from '@learnn/collaboration'
 import {
   createLogger,
+  dashboardSchema,
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
+  seedBindings,
   type AllowlistStore,
   type ConsoleConfig,
   type ConsoleIdentityStore,
   type ConsoleUser,
+  type ConfigStore,
+  type Dashboard,
   type IdentityLinkStore,
   type LinkConfig,
   type Logger,
   type OrgRoleStore,
+  type SecretStore,
+  type ThreadSettingsStore,
 } from '@learnn/shared'
-import { createBootstrap, ssmSecrets, type BootstrapDeps } from './bootstrap.js'
+import { createBootstrap, ssmSecrets, type BootstrapDeps, type Bootstrapped } from './bootstrap.js'
+import {
+  channelLookups,
+  channelsAnswer,
+  isChannelRoute,
+  offeredNow,
+  type Offered,
+} from './console-channels.js'
+import { dashboardReader } from './console-dashboard.js'
+import {
+  defaultEnvironmentAnswer,
+  environmentsAnswer,
+  saveEnvironmentAnswer,
+} from './console-environments.js'
+import {
+  isSettingsRoute,
+  settingsAnswer,
+  settingsDeps,
+  type SettingsDeps,
+} from './console-settings.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
+import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { repositoryCheckFor } from '../github-access.js'
+import { consoleGitHub } from '../github-source.js'
+import { repositoriesReader, type ChannelRepositoriesReader } from '../repositories.js'
+import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
+import { environmentDeps, type EnvironmentConfig } from '../environments.js'
+import { tuneScopes } from '../tune-scope.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
 export interface ConsoleRequest {
@@ -54,8 +89,21 @@ export interface ConsoleDeps {
   store: ConsoleIdentityStore
   orgRoles: OrgRoleStore
   allowlist: AllowlistStore
-  /** Ids of the configured channels. */
-  channels: string[]
+  /** The linked channels: the console adds to them. */
+  bindings: Pick<ConfigStore, 'listBindings' | 'getBinding' | 'addBinding'>
+  /** Finds a channel on each client the service runs. */
+  lookups: LinkChannelDeps['lookups']
+  /** The allowed repositories of a channel and its default. */
+  repositories: ChannelRepositoriesReader
+  /** Whether the service reaches a repository; missing without a GitHub App. */
+  repositoryCheck?: RepositoryCheck | undefined
+  channelDefaults: Pick<
+    ConfigStore,
+    'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
+  >
+  environments: EnvironmentConfig
+  /** Asked on every use: the console changes models and Connectors at any time. */
+  offered: () => Promise<Offered>
   google: GooglePort
   /** Epoch ms. */
   now: () => number
@@ -63,8 +111,15 @@ export interface ConsoleDeps {
   links: IdentityLinkStore
   /** Missing ⇒ linking is off. */
   link?: LinkConfig | undefined
-  /** The chat queue: the confirmation question is raised by the worker. */
+  /** The chat queue: the worker raises the confirmation question and applies a Tune save. */
   queue?: Queue | undefined
+  /** Missing ⇒ the stack has no path for keys: both settings pages are unavailable. */
+  settings?: (() => Promise<SettingsDeps>) | undefined
+  /** The dashboard as the account may see it. */
+  dashboard: (accountId: string) => Promise<Dashboard>
+  /** Read only: the worker writes them. */
+  threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
+  tuneScope: TuneDeps['scopeOf']
 }
 
 type Handler = (req: ConsoleRequest) => Promise<ConsoleResponse>
@@ -73,8 +128,14 @@ const START = 'GET /api/auth/start'
 const CALLBACK = 'GET /api/auth/callback'
 const PREVIEW = 'POST /api/link/preview'
 const CONFIRM = 'POST /api/link/confirm'
+const DASHBOARD = 'GET /api/dashboard'
+const TUNE_VIEW = 'POST /api/tune/view'
+const TUNE_SAVE = 'POST /api/tune/save'
 const USERS = 'GET /api/users'
 const ROLES = 'POST /api/roles'
+const ENVIRONMENTS = 'GET /api/environments'
+const ENVIRONMENT_SAVE = 'PUT /api/environments'
+const ENVIRONMENT_DEFAULT = 'PUT /api/environments/default'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -201,6 +262,40 @@ async function link(
   )
 }
 
+async function tune(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const { links, allowlist, link: config, queue, now, threads, tuneScope: scopeOf } = deps
+  if (!config || !queue) return json(503, { error: 'unavailable' })
+  const access = {
+    ...{ links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf },
+    repositories: deps.repositories,
+    access: deps.repositoryCheck,
+    environments: deps.environments,
+  }
+  const body = jsonBody(req)
+  return json(
+    ...(routeOf(req) === TUNE_VIEW
+      ? await tuneViewAnswer(access, user, body)
+      : await tuneSaveAnswer(access, queue, user, body)),
+  )
+}
+
+async function environments(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const { orgRoles, allowlist, links: identityLinks, logger } = deps
+  const access = { ...deps.environments, roles: { orgRoles, allowlist, identityLinks }, logger }
+  const name = routeOf(req)
+  if (name === ENVIRONMENTS) return json(...(await environmentsAnswer(access, user)))
+  const answer = name === ENVIRONMENT_SAVE ? saveEnvironmentAnswer : defaultEnvironmentAnswer
+  return json(...(await answer(access, user, jsonBody(req))))
+}
+
 async function signedIn(
   deps: ConsoleDeps,
   req: ConsoleRequest,
@@ -219,10 +314,41 @@ async function signedIn(
     }
   }
   if (name === PREVIEW || name === CONFIRM) return link(deps, req, user)
-  const { orgRoles, allowlist, links: identityLinks, channels } = deps
-  const roles = { stores: { orgRoles, allowlist, identityLinks }, channels }
-  if (name === USERS) return json(...(await usersAnswer(roles, user)))
-  if (name === ROLES) return json(...(await rolesAnswer(roles, user, jsonBody(req))))
+  if (name === DASHBOARD) return json(200, dashboardSchema.parse(await deps.dashboard(user.id)))
+  if (name === TUNE_VIEW || name === TUNE_SAVE) return tune(deps, req, user)
+  return adminRoutes(deps, req, user)
+}
+
+async function adminRoutes(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const name = routeOf(req)
+  const { orgRoles, allowlist, links: identityLinks } = deps
+  const stores = { orgRoles, allowlist, identityLinks }
+  if (isSettingsRoute(name)) {
+    const request = { route: name, body: jsonBody(req) }
+    return json(...(await settingsAnswer(stores, await deps.settings?.(), user, request)))
+  }
+  if (isChannelRoute(name)) {
+    const { bindings, lookups, channelDefaults: defaults, environments, offered, logger } = deps
+    const access = deps.repositoryCheck
+    const shown = { defaults, environments, offered, access }
+    const channels = { roles: stores, bindings, lookups, ...shown, logger }
+    return json(...(await channelsAnswer(channels, user, { route: name, body: jsonBody(req) })))
+  }
+  if (name === USERS || name === ROLES) {
+    const channels = (await deps.bindings.listBindings()).map(b => b.channelId)
+    const roles = { stores, channels }
+    return json(
+      ...(name === USERS
+        ? await usersAnswer(roles, user)
+        : await rolesAnswer(roles, user, jsonBody(req))),
+    )
+  }
+  if ([ENVIRONMENTS, ENVIRONMENT_SAVE, ENVIRONMENT_DEFAULT].includes(name))
+    return environments(deps, req, user)
   return json(404, { error: 'not found' })
 }
 
@@ -234,7 +360,7 @@ async function route(deps: ConsoleDeps, req: ConsoleRequest): Promise<ConsoleRes
   const token = readCookie(req, SESSION_COOKIE)
   const user = await resolveSession(deps.store, token, deps.now())
   if (!token || !user) return json(401, { error: 'unauthorized' })
-  if (req.requestContext.http.method === 'POST' && req.headers['origin'] !== deps.config.url)
+  if (req.requestContext.http.method !== 'GET' && req.headers['origin'] !== deps.config.url)
     return json(403, { error: 'forbidden' })
   return signedIn(deps, req, token, user)
 }
@@ -261,28 +387,56 @@ export function createConsoleApi(deps: ConsoleDeps): Handler {
   }
 }
 
+interface ConsoleHandlerOptions {
+  keys?: SecretStore | undefined
+  logger?: Logger
+  fetch?: typeof globalThis.fetch
+  lookups?: LinkChannelDeps['lookups']
+}
+
+/** Shown before any worker started; what the console saved stays. */
+async function seed({ env, ports, config }: Bootstrapped): Promise<void> {
+  await ports.collaboration.orgRoles.seedOrgAdmins(loadOrgAdmins(env))
+  for (const definition of config.connectors ?? []) await ports.config.seedConnector(definition)
+  await seedBindings(ports.config, config.channels)
+}
+
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
-export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
-  const logger = createLogger()
+export function createConsoleHandler(
+  bootstrapDeps: BootstrapDeps,
+  { keys, logger = createLogger(), fetch = globalThis.fetch, lookups }: ConsoleHandlerOptions = {},
+): Handler {
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
-    const { env, ports, config: chat } = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const boot = await createBootstrap({ ...bootstrapDeps, seed: false })()
+    const { env, ports, config: chat } = boot
     const config = loadConsoleConfig(env)
-    const { consoleIdentity, orgRoles, allowlist, identityLinks } = ports.collaboration
-    await orgRoles.seedOrgAdmins(loadOrgAdmins(env))
+    const { consoleIdentity, orgRoles, allowlist, identityLinks, threadSettings } =
+      ports.collaboration
+    await seed(boot)
     const queueUrl = env['QUEUE_URL']
     return createConsoleApi({
       config,
       store: consoleIdentity,
       orgRoles,
       allowlist,
-      channels: chat.channels.map(c => c.channelId),
+      bindings: ports.config,
+      lookups: lookups ?? channelLookups(chat),
+      repositories: repositoriesReader(chat, ports.config),
+      repositoryCheck: repositoryCheckFor(chat, consoleGitHub(chat, ports.config, keys)),
+      channelDefaults: ports.config,
+      environments: environmentDeps(chat, ports.config),
+      offered: offeredNow(ports.config, chat),
       google: googleOverFetch(config),
       now: Date.now,
       logger,
       links: identityLinks,
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
+      settings: keys && (() => settingsDeps(boot, keys, logger)),
+      dashboard: dashboardReader(boot, fetch, logger),
+      threads: threadSettings,
+      tuneScope: tuneScopes(chat, ports.config),
     })
   }
   return async req => {
@@ -295,5 +449,10 @@ export function createConsoleHandler(bootstrapDeps: BootstrapDeps): Handler {
   }
 }
 
+const keysPath = process.env[KEYS_PATH_ENV]
+
 /** Lambda Function URL entry. */
-export const handler = createConsoleHandler({ env: process.env, secrets: ssmSecrets() })
+export const handler = createConsoleHandler(
+  { env: process.env, secrets: ssmSecrets() },
+  { keys: keysPath ? ssmKeys(keysPath) : undefined },
+)

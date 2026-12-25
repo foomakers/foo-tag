@@ -1,10 +1,19 @@
 ---
 title: 'Budget del modello'
-description: 'Limita la spesa sul modello per esecuzione, job e giorno tramite il model proxy.'
-sourceRevision: 7a3c19d95a01
+description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
+sourceRevision: 65fbfe2bd637
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
+
+Che cosa fa un limite a una sandbox:
+
+| Agent | Con un limite per esecuzione, job o giorno, o un tetto sul suo provider |
+| --- | --- |
+| Managed Agents | Non parte mai, né per le richieste né per le skill. Il thread riceve il blocco di budget. |
+| pi | Parte. Ogni richiesta al modello è controllata prima; quella che potrebbe superare un limite è rifiutata e l’esecuzione fallisce. |
+
+Per pi su OpenAI o OpenRouter ogni richiesta è controllata sull’intero `inputLimit` del modello più l’output richiesto, quindi un’esecuzione può fermarsi prima di raggiungere il limite. Il costo registrato è l’uso dichiarato dal provider. Una risposta interrotta prima di dichiararlo è addebitata per quanto inviato e per l’output richiesto. Nessun altro provider o modello subentra.
 
 Imposta una tariffa per ogni modello prima di usarlo: senza prezzi la generazione è bloccata. Gli importi sono micro-dollari interi (un dollaro è 1.000.000).
 
@@ -17,3 +26,49 @@ agent budget show
 ```
 
 I valori sono esempi. I limiti omessi non hanno tetto. Un rifiuto lascia il saldo disponibile per una richiesta più piccola. Il totale giornaliero riparte a mezzanotte (Europe/Rome); i totali per esecuzione e job restano.
+
+## Stack serverless
+
+`agent budget` scrive nello store scelto da `STORAGE`, SQLite se non impostato. Lo stack serverless legge la sua tabella DynamoDB: indica quella tabella e usa credenziali AWS che possano leggerla e scriverla. Non serve nessuna chiave del servizio.
+
+```sh
+STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff gpt-example 3 15
+```
+
+`agent status` legge solo SQLite: qui controlla i valori con `agent budget show`.
+
+## Tetto mensile per provider
+
+Un tetto limita quanto un provider (`anthropic`, `openai` o `openrouter`) può spendere in un mese di calendario, in micro-dollari interi. Senza tetto, per quel provider non cambia nulla.
+
+```sh
+agent budget set-cap anthropic 50000000
+agent budget show
+agent status
+agent budget unset-cap anthropic
+```
+
+`agent budget show` e `agent status` mostrano la spesa del mese accanto al tetto. La spesa è il costo registrato di tutti i modelli del provider, dalle risposte in chat e dalle esecuzioni di pi in Docker. Il conteggio parte dalla prima richiesta dopo il rilascio di questa funzione.
+
+![Terminale con un tetto mensile di 50 dollari per anthropic, la spesa del mese e il rifiuto mostrati da agent status, e il tetto rimosso.](/images/providers/monthly-cap.png)
+
+- **Rifiuto**: una richiesta è rifiutata quando la spesa del mese più il suo caso peggiore supera il tetto. Se lo raggiunge esattamente è ammessa. In chat, la risposta indica il provider e la data di azzeramento. Nessun altro provider risponde al suo posto. I limiti per esecuzione, job e giorno valgono comunque.
+- **Avviso**: quando la spesa raggiunge l'80% del tetto, il servizio salva un solo avviso per quel provider e quel mese e registra `budget.cap_alert` nel log come warning.
+- **Managed Agents**: un tetto su `anthropic` lo blocca prima dell'avvio, come ogni limite.
+- **Azzeramento**: alla mezzanotte del giorno 1 (Europe/Rome) la spesa riparte da 0 e i blocchi del mese precedente si cancellano. L'azzeramento giornaliero non li tocca.
+- **Modifiche**: un tetto nuovo o rimosso vale dalla richiesta successiva. Un rifiuto già elencato in `agent status` resta visibile fino a fine mese.
+
+## Dashboard
+
+La home della [console web](/docs/getting-started/setup) mostra che cosa sta facendo e spendendo l'assistente. Legge soltanto, una volta per caricamento: ricarica la pagina per aggiornarla.
+
+![Dashboard della console di un admin org: servizio operativo, tre thread in corso, in coda e bloccato, spesa del mese per provider e avvisi](/images/console/dashboard.png)
+
+- **Costi**: dollari spesi nel mese di calendario corrente (Europe/Rome) per provider, con una barra rispetto al tetto. Un provider senza tetto mostra solo la spesa.
+- **Avvisi**: tetti all'80% o raggiunti, Connectors non disponibili, esecuzioni bloccate, scritture non riuscite o da controllare nelle ultime 24 ore. Restano sulla pagina: in chat non arriva nulla.
+- **Thread**: quelli in corso, in coda o bloccati. Gli admin org li vedono tutti. Tutti gli altri, admin di canale compresi, vedono i thread che hanno avviato o in cui hanno scritto al bot, e solo gli errori di quei thread.
+- **Uguale per chiunque abbia eseguito l'accesso**: stato del servizio, costi, avvisi su tetti e Connectors.
+
+![La stessa dashboard aperta da un membro: un thread a cui ha partecipato, gli stessi costi](/images/console/dashboard-member.png)
+
+Se non vedi thread, collega il tuo account chat: scrivi `link` al bot. "Non disponibile" su una scheda significa che i dati non si sono potuti leggere, non che valgono zero; le altre schede funzionano. "Degradato" indica il client di chat che non risponde.

@@ -1,6 +1,11 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { ProviderSettings, ThreadSettings } from '@learnn/shared'
-import { collaborationStore, openTestDb } from '@learnn/storage-sqlite'
+import {
+  plainText,
+  type ChannelDefaults,
+  type ProviderSettings,
+  type ThreadSettings,
+} from '@learnn/shared'
+import { collaborationStore, openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { applySettingsCommand } from '../settings-command.js'
 
 const settings: ProviderSettings = {
@@ -17,17 +22,24 @@ const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
 const allowedModels = ['claude-a', 'claude-plain', 'gpt-b']
 const efforts = ['low', 'medium', 'high']
 
-async function setup(saved: ThreadSettings = {}, org = settings) {
+async function setup(
+  saved: ThreadSettings = {},
+  org = settings,
+  defaults: Omit<ChannelDefaults, 'channelId'> = {},
+) {
   const db = openTestDb()
   onTestFinished(() => {
     db.close()
   })
   const { threadSettings: threads } = collaborationStore(db)
   await threads.setThreadSettings(thread, saved)
-  const deps = { settings: org, isOn: (p: string) => p !== 'openrouter', threads }
+  const channels = sqlitePorts(db).config
+  await channels.putChannelDefaults({ channelId: thread.channelId, ...defaults })
+  const access = { settings: org, isOn: (p: string) => p !== 'openrouter' }
+  const deps = { access: async () => access, threads, channels }
   const apply = (command: Parameters<typeof applySettingsCommand>[2]) =>
     applySettingsCommand(deps, thread, command)
-  return { apply, stored: () => threads.getThreadSettings(thread) }
+  return { apply, threads, stored: () => threads.getThreadSettings(thread) }
 }
 
 const show = (field: 'model' | 'effort') => ({ field, action: 'show' as const })
@@ -118,6 +130,32 @@ describe('clear', () => {
   })
 })
 
+describe('channel defaults (#158)', () => {
+  const defaults = { model: 'gpt-b', effort: 'low' as const }
+
+  it('are shown with their origin; a thread value wins', async () => {
+    const inherited = await setup({}, withEffort, defaults)
+    expect(await inherited.apply(show('model'))).toContain('`gpt-b` (channel)')
+    expect(await inherited.apply(show('effort'))).toContain('`low` (channel)')
+    const overridden = await setup({ model: 'claude-a' }, withEffort, defaults)
+    expect(await overridden.apply(show('model'))).toContain('`claude-a` (thread)')
+    expect(await overridden.apply(show('effort'))).toContain('`low` (channel)')
+  })
+
+  it('are what a cleared thread value falls back to', async () => {
+    const { apply } = await setup({ model: 'claude-a' }, settings, defaults)
+    expect(await apply(clear('model'))).toContain('`gpt-b` (channel)')
+  })
+
+  it('no longer allowed: says so, naming the channel and the allowed models', async () => {
+    const { apply } = await setup({}, settings, { model: 'gpt-gone' })
+    const reply = await apply(show('model'))
+    expect(reply).toMatch(/channel.*no longer available/i)
+    expect(reply).not.toContain('`model default`')
+    for (const id of allowedModels) expect(reply).toContain(id)
+  })
+})
+
 describe('effort on a model without effort support', () => {
   it.each([
     {
@@ -134,5 +172,34 @@ describe('effort on a model without effort support', () => {
   ])('$name says it is not sent', async ({ saved, command }) => {
     const { apply } = await setup(saved)
     expect(await apply(command)).toMatch(/not sent/i)
+  })
+})
+
+describe('once a sandbox exists', () => {
+  const lock = { environmentId: 'e1', model: 'claude-a', effort: 'low' } as const
+
+  it.each([set('model', 'gpt-b'), set('effort', 'high'), set('model', 'gone'), clear('model')])(
+    'on Managed Agents refuses %j with the locked values, saving nothing',
+    async command => {
+      const { apply, stored, threads } = await setup()
+      const locked = await threads.lockSandbox(thread, { agent: 'managed-agents', ...lock })
+      const reply = plainText(await apply(command))
+      for (const part of ['`claude-a`', '`low`', 'new thread']) expect(reply).toContain(part)
+      expect(await stored()).toEqual(locked)
+    },
+  )
+
+  it('still shows the value', async () => {
+    const { apply, threads } = await setup()
+    await threads.lockSandbox(thread, { agent: 'managed-agents', ...lock })
+    expect(await apply(show('model'))).toContain('Model: `claude-a` (thread)')
+  })
+
+  it('on pi saves model and effort for the next run', async () => {
+    const { apply, stored, threads } = await setup()
+    await threads.lockSandbox(thread, { agent: 'pi', ...lock })
+    await apply(set('model', 'gpt-b'))
+    await apply(set('effort', 'high'))
+    expect(await stored()).toMatchObject({ model: 'gpt-b', effort: 'high', lockedAgent: 'pi' })
   })
 })

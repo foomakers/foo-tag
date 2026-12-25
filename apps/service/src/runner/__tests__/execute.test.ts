@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { SandboxSnapshot } from '@learnn/execution'
 import { FakeConversationPublisher } from '@learnn/shared/test-utils'
 import { jobKey, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
 import type { RunRequest } from '../request.js'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { repositoriesReader } from '../../repositories.js'
 
 const request: RunRequest = {
   id: 'r1',
@@ -21,6 +24,7 @@ const target = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
 function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']) {
   const publisher = new FakeConversationPublisher()
   const stop = vi.fn(async () => {})
+  const { config, session, collaboration } = openSqliteStorage().ports
   const jobs = { get: (key: string) => (key === jobKey(target) ? { jobId: 'job-1' } : null) }
   const deps = {
     runtimeFor: publishSkill ?? (() => ({ skills: { runnable: [], errors: [] }, executor })),
@@ -28,11 +32,46 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
     provider: { stop },
     publisher,
     botName: 'bot',
+    runs: session,
+    threads: collaboration.threadSettings,
+    repositories: repositoriesReader({ channels: [{ channelId: 'C1', repo: 'o/r' }] }, config),
   } as unknown as ExecuteDeps
-  return { deps, publisher, stop }
+  return { config, deps, publisher, stop, session, threads: collaboration.threadSettings }
 }
 
 describe('executeRequest', () => {
+  it.each(['skill', 'conversation'])(
+    'checks the originating channel before running a queued %s',
+    async kind => {
+      const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+      const converse = vi.fn(async () => {})
+      const { config, deps, publisher } = setup({ run })
+      await config.putChannelDefaults({ channelId: 'C2', repos: ['o/r'] })
+      await config.putChannelDefaults({ channelId: 'C1', repos: [] })
+      const queued =
+        kind === 'skill'
+          ? request
+          : {
+              id: 'r2',
+              teamId: 'T1',
+              threadTs: '1.1',
+              conversation: { channelId: 'C1', repo: 'o/r', prompt: 'go' },
+            }
+
+      await executeRequest({ ...deps, converse }, queued)
+
+      expect(run).not.toHaveBeenCalled()
+      expect(converse).not.toHaveBeenCalled()
+      expect(publisher.replies).toEqual([
+        expect.objectContaining({
+          channelId: 'C1',
+          threadTs: '1.1',
+          text: expect.stringContaining('nothing was started'),
+        }),
+      ])
+    },
+  )
+
   it('runs the invocation in the thread scope and posts the answer', async () => {
     const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
     const { deps, publisher } = setup({ run })
@@ -42,6 +81,40 @@ describe('executeRequest', () => {
       expect.objectContaining({ channelId: 'C1', threadTs: '1.1', teamId: 'T1' }),
     )
     expect(publisher.replies).toHaveLength(1)
+  })
+
+  it('runs a skill with the environment it was asked with', async () => {
+    const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+    const { deps } = setup({ run })
+    const snapshot = { environmentId: 'e1', agent: 'pi', model: 'gpt-x' } as never
+    await executeRequest(deps, { ...request, snapshot })
+    const start = { ok: true, provider: 'docker-pi', snapshot }
+    expect(run).toHaveBeenCalledWith({ ...request.invocation, start }, expect.anything())
+  })
+
+  it('runs a conversation, shown as running until it ends', async () => {
+    const { deps, publisher, session } = setup({ run: vi.fn() })
+    let during: unknown
+    const converse = vi.fn(async () => void (during = await session.threadRuns()))
+    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it' }
+    await executeRequest(
+      { ...deps, converse },
+      { ...{ id: 'r2', teamId: 'T1', threadTs: '1.1' }, conversation },
+    )
+    expect(converse).toHaveBeenCalledExactlyOnceWith({
+      ...{ thread: target, repo: 'o/r', prompt: 'fix it', snapshot: undefined },
+    })
+    expect(during).toMatchObject({ value: [{ ...target, id: 'r2', state: 'running' }] })
+    expect(await session.threadRuns()).toEqual({ available: true, value: [] })
+    expect(publisher.replies).toEqual([])
+  })
+
+  it('says why a planned skill was refused', async () => {
+    const { deps, publisher } = setup({
+      run: async () => ({ status: 'failed', output: '', notice: 'Not available.' }),
+    })
+    await executeRequest(deps, request)
+    expect(publisher.replies.map(r => r.text)).toEqual(['Not available.'])
   })
 
   it('replies that the session could not start when the executor fails (self-test red)', async () => {
@@ -64,5 +137,84 @@ describe('executeRequest', () => {
     expect(stop).toHaveBeenCalledWith('job-1', 'C1')
     await stopRun(deps, { ...target, threadTs: '2.2' })
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, () => Promise<{ status: 'completed'; output: string }>]>([
+    ['completes', async () => ({ status: 'completed', output: 'done' })],
+    ['fails', () => Promise.reject(new Error('boom'))],
+  ])('records the thread as running until the run %s (#160)', async (_, end) => {
+    let during: unknown
+    const { deps, session } = setup({
+      run: async () => {
+        during = await session.threadRuns()
+        return end()
+      },
+    })
+    await session.putThreadRun({ ...target, id: 'r1', state: 'queued', at: '2026-12-24T10:00:00Z' })
+    await executeRequest(deps, request)
+    expect(during).toEqual({
+      available: true,
+      value: [{ ...target, id: 'r1', state: 'running', at: expect.any(String) }],
+    })
+    expect(await session.threadRuns()).toEqual({ available: true, value: [] })
+  })
+})
+
+describe('sandbox lock at dequeue', () => {
+  const snapshot: SandboxSnapshot = {
+    environmentId: 'e1',
+    agent: 'pi',
+    provider: 'openai',
+    model: 'gpt-x',
+    setupScript: '',
+    variables: [],
+  }
+  const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
+  const queued = { id: 'r2', teamId: 'T1', threadTs: '1.1', conversation }
+
+  it.each<RunRequest>([
+    { ...queued, snapshot },
+    { ...request, snapshot },
+  ])('refuses queued $id when the thread is locked to another allowed repository', async work => {
+    const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+    const converse = vi.fn(async () => {})
+    const { config, deps, publisher, threads } = setup({ run })
+    await config.putChannelDefaults({ channelId: 'C1', repos: ['o/r', 'o/locked'] })
+    await threads.lockRepository(target, 'o/locked')
+    await threads.lockSandbox(target, snapshot)
+
+    await executeRequest({ ...deps, converse }, work)
+
+    expect(run).not.toHaveBeenCalled()
+    expect(converse).not.toHaveBeenCalled()
+    expect(publisher.replies[0]?.text).toContain('o/locked')
+  })
+
+  it.each<RunRequest>([
+    { ...queued, snapshot },
+    { ...request, snapshot },
+    queued,
+    { ...queued, snapshot: { ...snapshot, environmentId: 'e2' } },
+  ])('refuses queued $id when it conflicts with the thread lock', async work => {
+    const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+    const converse = vi.fn(async () => {})
+    const { deps, publisher, threads } = setup({ run })
+    const agent = work.snapshot?.environmentId === 'e2' ? 'managed-agents' : 'pi'
+    await threads.lockSandbox(target, { agent, environmentId: 'e2', model: 'claude-x' })
+
+    await executeRequest({ ...deps, converse }, work)
+
+    expect(run).not.toHaveBeenCalled()
+    expect(converse).not.toHaveBeenCalled()
+    expect(publisher.replies[0]?.text).toContain('already has a sandbox')
+  })
+
+  it('accepts model and effort changes for the locked pi environment', async () => {
+    const { deps, threads } = setup({ run: vi.fn() })
+    const converse = vi.fn(async () => {})
+    await threads.lockRepository(target, 'o/r')
+    await threads.lockSandbox(target, { ...snapshot, model: 'gpt-y', effort: 'low' })
+    await executeRequest({ ...deps, converse }, { ...queued, snapshot })
+    expect(converse).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ snapshot }))
   })
 })

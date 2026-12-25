@@ -340,6 +340,22 @@ function allowlistTests(factory: StorageFactory): void {
     expect(await allowlist.isAllowed('C1', 'U2')).toBe(true)
   })
 
+  it('manageGrant removes one grant, and the access with the last one (#176)', async () => {
+    const { allowlist } = await fresh(factory)
+    await allowlist.seedFromConfig({ channelId: 'C1', allowlist: ['A1', 'U2'], admins: ['A1'] })
+    const byAdmin = { channelId: 'C1', operatorId: 'A1', action: 'remove' } as const
+    const remove = (targetId: string, grant: 'allowlist' | 'admin') =>
+      allowlist.manageGrant({ ...byAdmin, targetId, grant })
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await allowlist.isAllowed('C1', 'U2')).toBe(false)
+    expect(await remove('A1', 'allowlist')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'A1', isAdmin: true }])
+    expect(await remove('A1', 'admin')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([])
+    expect(await remove('A1', 'admin')).toBe('admin-required')
+  })
+
   it('seedFromConfig is an idempotent claim: of parallel seeds exactly one applies', async () => {
     const { allowlist } = await fresh(factory)
     await Promise.all(
@@ -442,6 +458,171 @@ function threadSettingsTests(factory: StorageFactory): void {
     expect(await s.getThreadSettings(conv)).toEqual({})
     await s.setThreadSettings(conv, { effort: 'high' })
     expect(await s.getThreadSettings(conv)).toEqual({ effort: 'high' })
+  })
+}
+
+function threadEnvironmentTests(factory: StorageFactory): void {
+  it('thread settings: the environment is set, replaced and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { environmentId: 'e1' })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e1' })
+    await s.setThreadSettings(conv, { model: 'm1' })
+    await s.setThreadSettings(conv, { environmentId: 'e2' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', environmentId: 'e2' })
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e2' })
+    await s.setThreadSettings(conv, { environmentId: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: an empty environment id is refused, writing nothing', async () => {
+    const s = await settingsOf(factory)
+    await expect(s.setThreadSettings(conv, { environmentId: '' })).rejects.toThrow()
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+}
+
+function threadConnectorTests(factory: StorageFactory): void {
+  it('thread settings: the Connector selection is set, replaced and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { connectors: ['crm', 'linear'] })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: ['crm', 'linear'] })
+    await s.setThreadSettings(conv, { model: 'm1' })
+    await s.setThreadSettings(conv, { connectors: ['linear'] })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', connectors: ['linear'] })
+    expect(await s.getThreadSettings({ ...conv, threadTs: '102.0' })).toEqual({})
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: ['linear'] })
+    await s.setThreadSettings(conv, { connectors: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: an empty selection is kept, not read as none', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { connectors: [] })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: [] })
+  })
+
+  it('thread settings: a refused write leaves the previous settings intact', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', connectors: ['crm'] })
+    const bad = { model: 'm2', connectors: 'linear' }
+    await expect(s.setThreadSettings(conv, bad as never)).rejects.toThrow()
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', connectors: ['crm'] })
+  })
+}
+
+function threadRepositoryTests(factory: StorageFactory): void {
+  it('thread settings: the repository is set, set to none and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    expect(await s.setThreadSettings(conv, { repo: 'org/web', model: 'm1' })).toBe(true)
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: 'org/web', model: 'm1' })
+    await s.setThreadSettings(conv, { repo: '' })
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: '', model: 'm1' })
+    await s.setThreadSettings(conv, { repo: undefined, model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: a locked repository refuses the whole patch that names one', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { repo: 'org/web' })
+    await s.lockRepository(conv, 'org/api')
+    const locked = { repo: 'org/api', repoLocked: true }
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+    expect(await s.setThreadSettings(conv, { repo: 'org/web', model: 'm1' })).toBe(false)
+    expect(await s.setThreadSettings(conv, { repo: undefined })).toBe(false)
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+    expect(await s.setThreadSettings(conv, { model: 'm1' })).toBe(true)
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+  })
+
+  it('thread settings: the first lock stays; other threads are free', async () => {
+    const s = await settingsOf(factory)
+    await s.lockRepository(conv, 'org/web')
+    await s.lockRepository(conv, 'org/api')
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: 'org/web', repoLocked: true })
+    const other = { ...conv, threadTs: '102.0' }
+    expect(await s.setThreadSettings(other, { repo: 'org/api' })).toBe(true)
+  })
+}
+
+const managedLock = {
+  agent: 'managed-agents',
+  environmentId: 'e1',
+  model: 'm1',
+  effort: 'low',
+} as const
+const managedFixed = {
+  lockedAgent: 'managed-agents',
+  environmentId: 'e1',
+  model: 'm1',
+  effort: 'low',
+}
+
+function threadSandboxTests(factory: StorageFactory): void {
+  it('thread settings: a Managed Agents sandbox fixes environment, model and effort', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm0', connectors: ['crm'] })
+    expect(await s.lockSandbox(conv, managedLock)).toEqual({ ...managedFixed, connectors: ['crm'] })
+    for (const patch of [
+      { model: 'm2' },
+      { model: undefined, connectors: [] },
+      { effort: undefined },
+      { environmentId: 'e2' },
+    ])
+      expect(await s.setThreadSettings(conv, patch)).toBe(false)
+    expect(await s.getThreadSettings(conv)).toEqual({ ...managedFixed, connectors: ['crm'] })
+    expect(await s.setThreadSettings(conv, { connectors: undefined })).toBe(true)
+    expect(await s.getThreadSettings(conv)).toEqual(managedFixed)
+  })
+
+  it('thread settings: a locked model without effort clears the effort', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { effort: 'high' })
+    expect(await s.lockSandbox(conv, { ...managedLock, effort: undefined })).toEqual({
+      lockedAgent: 'managed-agents',
+      environmentId: 'e1',
+      model: 'm1',
+    })
+  })
+
+  it('thread settings: a pi sandbox fixes only the environment', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm0' })
+    const pi = { agent: 'pi', environmentId: 'e1', model: 'm1', effort: 'low' } as const
+    const locked = { lockedAgent: 'pi', environmentId: 'e1' }
+    expect(await s.lockSandbox(conv, pi)).toEqual({ ...locked, model: 'm0' })
+    expect(await s.setThreadSettings(conv, { environmentId: undefined })).toBe(false)
+    expect(await s.setThreadSettings(conv, { model: 'm2', effort: 'high' })).toBe(true)
+    await s.setThreadSettings(conv, { model: undefined, effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+  })
+}
+
+function threadLockRaceTests(factory: StorageFactory): void {
+  it('thread settings: concurrent locks leave the first one, answered to all', async () => {
+    const s = await settingsOf(factory)
+    const answers = await Promise.all(
+      ['e1', 'e2', 'e3'].map(environmentId =>
+        s.lockSandbox(conv, { ...managedLock, environmentId }),
+      ),
+    )
+    const stored = await s.getThreadSettings(conv)
+    expect(answers).toEqual([stored, stored, stored])
+    expect(await s.lockSandbox(conv, { ...managedLock, agent: 'pi' })).toEqual(stored)
+    expect(await s.setThreadSettings({ ...conv, threadTs: '102.0' }, { model: 'm2' })).toBe(true)
+  })
+
+  it('thread settings: the repository and sandbox locks do not touch each other', async () => {
+    const s = await settingsOf(factory)
+    await s.lockRepository(conv, 'org/web')
+    await s.lockSandbox(conv, managedLock)
+    expect(await s.getThreadSettings(conv)).toEqual({
+      ...managedFixed,
+      repo: 'org/web',
+      repoLocked: true,
+    })
   })
 }
 
@@ -646,6 +827,11 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     questionTests(factory)
     ledgerTests(factory)
     threadSettingsTests(factory)
+    threadConnectorTests(factory)
+    threadRepositoryTests(factory)
+    threadSandboxTests(factory)
+    threadLockRaceTests(factory)
+    threadEnvironmentTests(factory)
     threadSettingsIsolationTests(factory)
     consoleIdentityTests(factory)
     identityLinkTests(factory)

@@ -12,10 +12,12 @@
 
 Owns the agent's work: triage (answer directly with read-only tools, or open a job with a sandbox), jobs, generations, runs, resume after crash, budget limits, and the model and effort that answer each thread. Decides state; never runs agent code.
 
+Also plans every sandbox start from the thread's environment, or refuses it with the valid values, and locks the thread once the sandbox exists ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Agent Session** — triage, job and run lifecycle, resume
-- **Budget Control** — limits per run, job and day; budget blocks
+- **Budget Control** — limits per run, job, day and provider month; budget blocks; cap alerts
 
 ### Cross-Context Relationship Assessment
 
@@ -32,14 +34,15 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 - Synchronous: starts and stops runs through `execution`'s public API and consumes run events.
 - Inputs and commands arrive from `collaboration`; results and questions go back to it for presentation.
-- Chat answers and triage call the model providers directly (Anthropic, OpenAI, OpenRouter) behind the `ModelClient` seam and the budget check ([ADR-017](../adr/adr-017-multi-provider-model-access.md)).
-- Coordinator answers on Anthropic models can use the channel's Connector tools through an injected executor: at most five rounds, budget checked on each request ([ADR-016](../adr/adr-016-connector-gateway.md)).
+- Chat answers and triage call the model providers directly (Anthropic, OpenAI, OpenRouter) behind the `ModelClient` seam and the budget check ([ADR-017](../adr/adr-017-multi-provider-model-access.md)). Settings and key are read on each request; `provider-admin.ts` owns what an org admin may save ([ADR-018](../adr/adr-018-console-managed-secrets.md)).
+- Coordinator answers on Anthropic models can use the channel's Connector tools, narrowed by the thread's selection, through an injected executor: at most five rounds, budget checked on each request ([ADR-016](../adr/adr-016-connector-gateway.md)).
 - Apart from the model providers, no external system is called directly.
 
 ## Data Ownership
 
 - Persisted through `SessionStore` (`packages/shared/src/storage/session.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - jobs, runs, blocks, triage decisions, budget ledger tables.
+- `ThreadRun` records of skill runs that wait or run, for the console dashboard ([ADL](../../decision-log/2026-12-24-dashboard-running-work.md)).
 
 ## Team Alignment
 
@@ -50,9 +53,10 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Term | Definition |
 | ---- | ---------- |
 | Triage | Decision to answer directly or open a job with a sandbox |
-| Job | Unit of work on the channel's repository, with its workspace |
+| Job | Unit of work on the thread's repository, with its workspace |
 | Generation | Progressive number of a job in the same conversation |
 | Run | One agent execution on a job; one active per job |
+| Start plan | Sandbox provider and snapshot of the thread's environment for one start, or why it is refused |
 | Block | manual_stop, budget, policy, question, uncertain_operation |
 
 ## Quality Attributes

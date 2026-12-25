@@ -70,13 +70,14 @@ function queueTests(factory: StorageFactory): void {
 }
 
 function trackerTests(factory: StorageFactory): void {
-  it('a channel tracker answer is an upsert: the latest wins, per channel', async () => {
+  it('a tracker answer is an upsert: the latest wins, per repository of a channel', async () => {
     const { channelTrackers } = await fresh(factory)
-    expect(await channelTrackers.get('T1', 'C1')).toBeUndefined()
-    await channelTrackers.set('T1', 'C1', 'github')
-    await channelTrackers.set('T1', 'C1', 'linear')
-    expect(await channelTrackers.get('T1', 'C1')).toBe('linear')
-    expect(await channelTrackers.get('T1', 'C2')).toBeUndefined()
+    expect(await channelTrackers.get('T1', 'C1', 'org/web')).toBeUndefined()
+    await channelTrackers.set('T1', 'C1', 'org/web', 'github')
+    await channelTrackers.set('T1', 'C1', 'org/web', 'linear')
+    expect(await channelTrackers.get('T1', 'C1', 'org/web')).toBe('linear')
+    expect(await channelTrackers.get('T1', 'C1', 'org/api')).toBeUndefined()
+    expect(await channelTrackers.get('T1', 'C2', 'org/web')).toBeUndefined()
   })
 }
 

@@ -8,6 +8,7 @@ import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
 import { routeChat } from '../chat.js'
 import { compose } from '../compose.js'
+import { repositoriesReader } from '../repositories.js'
 import { claimRun } from '../runner/claim.js'
 import { executeRequest, stopRun, type ExecuteDeps } from '../runner/execute.js'
 import { runLoop } from '../runner/loop.js'
@@ -65,7 +66,10 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
     })
     const { jobControl } = core
     deps = {
+      repositories: repositoriesReader(config, ports.config),
+      threads: ports.collaboration.threadSettings,
       runtimeFor: () => runtime,
+      converse: core.converse,
       scope: {
         jobs: jobControl.jobs,
         pending: jobControl.pending,
@@ -73,6 +77,7 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
       },
       provider: fake,
       publisher,
+      runs: ports.session,
       botName: config.channel.botName,
     }
   })
@@ -82,9 +87,14 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
   })
 
   it('posts the result of a run in the thread (AC3)', async () => {
+    let delivered = false
+    const send = fake.sendInput.bind(fake)
+    fake.sendInput = async (...input) => {
+      await send(...input)
+      delivered = true
+    }
     const run = executeRequest(deps, request('r1'))
-    await until(() => fake.startedChannels.length === 1)
-    await new Promise(r => setTimeout(r, 100)) // the startup input is delivered
+    await until(() => delivered)
     await fake.complete('fake-job-1')
     await run
     expect(publisher.replies).toHaveLength(1)

@@ -289,7 +289,7 @@ export function begin(options: Options = {}) {
   const selected = configure(options)
   const http = transport(options)
   const slack = feedback(options)
-  const resolve = configuredProvider(selected, undefined, undefined, options.appTokens)
+  const resolve = configuredProvider(selected, undefined, { tokens: options.appTokens })
   let resolved: ReturnType<typeof resolve> | undefined
   function provider(id: string) {
     resolved = resolve(id)

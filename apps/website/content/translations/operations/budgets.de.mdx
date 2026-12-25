@@ -1,10 +1,19 @@
 ---
 title: 'Modellbudgets'
-description: 'Begrenze die Modellausgaben pro Lauf, Job und Tag über den Modell-Proxy.'
-sourceRevision: 7a3c19d95a01
+description: 'Begrenze die Modellausgaben pro Lauf, Job, Tag und Anbietermonat.'
+sourceRevision: 65fbfe2bd637
 ---
 
 Der Dienst misst Anfragen des Koordinators und Anfragen von Docker-pi, die über seinen Modell-Proxy laufen. Ein Slack-Ereignis ist ein Lauf des Koordinators; sein Thread ist der Job. Managed Agents führt seine eigene Modellschleife außerhalb des Proxys aus, deshalb weigert sich der Dienst, es zu starten, sobald ein Limit konfiguriert ist.
+
+Was ein Limit mit einer Sandbox macht:
+
+| Agent | Mit einem Lauf-, Job- oder Tageslimit oder einer Obergrenze für seinen Anbieter |
+| --- | --- |
+| Managed Agents | Startet nie, weder für Anfragen noch für Skills. Der Thread erhält die Budgetsperre. |
+| pi | Startet. Jede Modellanfrage wird vorher geprüft; eine, die ein Limit überschreiten könnte, wird abgelehnt und der Lauf scheitert. |
+
+Für pi mit OpenAI oder OpenRouter wird jede Anfrage mit dem vollen `inputLimit` des Modells plus der angeforderten Ausgabe geprüft. Ein Lauf kann daher enden, bevor das Limit erreicht ist. Erfasst werden die Kosten der vom Anbieter gemeldeten Nutzung. Bricht eine Antwort vor dieser Meldung ab, werden das Gesendete und die angeforderte Ausgabe berechnet. Kein anderer Anbieter und kein anderes Modell springt ein.
 
 Lege für jedes Modell einen Tarif fest, bevor du es nutzt: Fehlende Preise blockieren die Generierung. Beträge sind ganze Mikro-Dollar (ein Dollar sind 1.000.000).
 
@@ -17,3 +26,49 @@ agent budget show
 ```
 
 Die Werte sind Beispiele. Nicht gesetzte Limits haben keine Obergrenze. Eine Ablehnung lässt das Guthaben für eine kleinere Anfrage verfügbar. Die Tagessumme beginnt um Mitternacht (Europe/Rome) neu; die Summen pro Lauf und Job bleiben bestehen.
+
+## Serverless-Stack
+
+`agent budget` schreibt in den Speicher, den `STORAGE` auswählt, standardmäßig SQLite. Der Serverless-Stack liest seine DynamoDB-Tabelle: Gib diese Tabelle an und nutze AWS-Zugangsdaten, die sie lesen und beschreiben dürfen. Ein Schlüssel des Dienstes ist nicht nötig.
+
+```sh
+STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff gpt-example 3 15
+```
+
+`agent status` liest nur SQLite: Prüfe die Werte hier mit `agent budget show`.
+
+## Monatsobergrenze pro Anbieter
+
+Eine Obergrenze legt fest, wie viel ein Anbieter (`anthropic`, `openai` oder `openrouter`) in einem Kalendermonat ausgeben darf, in ganzen Mikro-Dollar. Ohne Obergrenze ändert sich für diesen Anbieter nichts.
+
+```sh
+agent budget set-cap anthropic 50000000
+agent budget show
+agent status
+agent budget unset-cap anthropic
+```
+
+`agent budget show` und `agent status` zeigen die Monatsausgaben neben der Obergrenze. Die Ausgaben sind die erfassten Kosten aller Modelle des Anbieters, aus Chat-Antworten und Docker-pi-Läufen. Gezählt wird ab der ersten Anfrage nach der Bereitstellung dieser Funktion.
+
+![Terminal mit einer Monatsobergrenze von 50 Dollar für anthropic, den Monatsausgaben und der Ablehnung in agent status sowie der entfernten Obergrenze.](/images/providers/monthly-cap.png)
+
+- **Ablehnung**: Eine Anfrage wird abgelehnt, wenn die Monatsausgaben plus ihr ungünstigster Fall über der Obergrenze liegen. Genau bis zur Obergrenze ist sie erlaubt. Im Chat nennt die Antwort den Anbieter und das Datum der Rücksetzung. Kein anderer Anbieter antwortet stattdessen. Lauf-, Job- und Tageslimits gelten weiterhin.
+- **Warnung**: Erreichen die Ausgaben 80 % der Obergrenze, speichert der Dienst eine einzige Warnung für diesen Anbieter und Monat und protokolliert `budget.cap_alert` als Warnung.
+- **Managed Agents**: Eine Obergrenze für `anthropic` blockiert den Start, wie jedes Limit.
+- **Rücksetzung**: Um Mitternacht am 1. (Europe/Rome) beginnen die Ausgaben wieder bei 0 und die Sperren des alten Monats werden aufgehoben. Die tägliche Rücksetzung lässt sie bestehen.
+- **Änderungen**: Eine neue oder entfernte Obergrenze gilt ab der nächsten Anfrage. Eine bereits in `agent status` gelistete Ablehnung bleibt dort bis zum Monatsende.
+
+## Dashboard
+
+Die Startseite der [Webkonsole](/docs/getting-started/setup) zeigt, was der Assistent gerade tut und ausgibt. Sie liest nur, einmal pro Seitenaufruf: Lade die Seite neu, um sie zu aktualisieren.
+
+![Konsolen-Dashboard eines Org-Admins: Dienst in Betrieb, drei Threads laufend, wartend und blockiert, Monatsausgaben pro Anbieter und Warnungen](/images/console/dashboard.png)
+
+- **Kosten**: US-Dollar im laufenden Kalendermonat (Europe/Rome) pro Anbieter, mit einem Balken gegen die Obergrenze. Ein Anbieter ohne Obergrenze zeigt nur die Ausgaben.
+- **Warnungen**: Obergrenzen bei 80 % oder erreicht, nicht verfügbare Connectors, blockierte Läufe, Schreibvorgänge der letzten 24 Stunden, die fehlgeschlagen oder zu prüfen sind. Sie bleiben auf der Seite: In den Chat wird nichts gesendet.
+- **Threads**: laufende, wartende oder blockierte. Org-Admins sehen alle. Alle anderen, auch Kanal-Admins, sehen die Threads, die sie gestartet oder in denen sie dem Bot geschrieben haben, und nur deren Fehler.
+- **Für alle Angemeldeten gleich**: Dienststatus, Kosten, Warnungen zu Obergrenzen und Connectors.
+
+![Dasselbe Dashboard, von einem Mitglied geöffnet: ein Thread mit eigener Beteiligung, dieselben Kosten](/images/console/dashboard-member.png)
+
+Siehst du keine Threads, verknüpfe dein Chat-Konto: Schreibe dem Bot `link`. „Non disponibile“ auf einer Karte heißt, dass ihre Daten nicht gelesen werden konnten, nicht dass sie null sind; die anderen Karten funktionieren weiter. „Degradato“ nennt den Chat-Client, der nicht antwortet.

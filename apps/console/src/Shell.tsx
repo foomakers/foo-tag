@@ -16,21 +16,19 @@ interface ShellProps {
 
 const NAV = [
   { href: '/', label: 'Dashboard' },
+  { href: '/provider-ai', label: 'Provider AI' },
+  { href: '/ambienti', label: 'Ambienti' },
+  { href: '/connectors', label: 'Connectors' },
+  { href: '/canali', label: 'Canali' },
   { href: '/utenti', label: 'Utenti e ruoli' },
 ]
 
-function Empty({ label }: { label?: string }) {
-  return (
-    <>
-      <h1 className='text-2xl font-bold'>{label ?? 'Pagina non trovata'}</h1>
-      {label && <p className='mt-1 text-tag-muted'>Nulla da mostrare per ora.</p>}
-    </>
-  )
-}
+/** A section stays current on its subpages. */
+const isCurrent = (href: string, path: string) =>
+  path === href || (href !== '/' && path.startsWith(`${href}/`))
 
 export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
   const [failed, setFailed] = useState(false)
-  const page = NAV.find(n => n.href === path)
 
   const signOut = async () => {
     setFailed(false)
@@ -44,17 +42,19 @@ export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
   }
 
   return (
-    <div className='flex min-h-screen'>
-      <aside className='flex w-60 shrink-0 flex-col gap-6 border-r border-tag-border p-4'>
+    <div className='flex min-h-screen flex-col md:flex-row'>
+      <aside className='flex shrink-0 flex-col gap-4 border-b border-tag-border p-4 md:w-60 md:gap-6 md:border-b-0 md:border-r'>
         <Logo variant='navbar' />
-        <nav aria-label='Principale' className='flex flex-1 flex-col gap-1'>
+        <nav
+          aria-label='Principale'
+          className='flex flex-wrap gap-1 md:flex-1 md:flex-col md:flex-nowrap'>
           {NAV.map(n => (
-            <NavLink key={n.href} href={n.href} current={n === page}>
+            <NavLink key={n.href} href={n.href} current={isCurrent(n.href, path)}>
               {n.label}
             </NavLink>
           ))}
         </nav>
-        <div className='flex flex-col items-start gap-3'>
+        <div className='flex flex-wrap items-center gap-3 md:flex-col md:items-start'>
           <ThemeToggle inline labels={{ light: 'Tema chiaro', dark: 'Tema scuro' }} />
           <p className='text-sm font-medium'>{user.name}</p>
           <Button variant='ghost' onClick={signOut}>
@@ -62,7 +62,7 @@ export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
           </Button>
         </div>
       </aside>
-      <main className='flex-1 p-8'>
+      <main className='min-w-0 flex-1 p-4 md:p-8'>
         {failed && (
           <div role='alert' className='mb-6'>
             <Callout type='warning' title='Uscita non riuscita'>
@@ -70,7 +70,7 @@ export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
             </Callout>
           </div>
         )}
-        {children || <Empty label={page?.label} />}
+        {children || <h1 className='text-2xl font-bold'>Pagina non trovata</h1>}
       </main>
     </div>
   )

@@ -85,8 +85,11 @@ export async function setup(
     now: () => at,
   })
   const { state, audit } = ports.connectors
+  const setDefault = (connectors?: string[]) =>
+    ports.config.putChannelDefaults({ channelId: 'C1', ...(connectors && { connectors }) })
   const { integrity } = ports
-  return { gateway, server, state, audit, keyReads, logs, bind, events, ledger, integrity }
+  const views = { state, audit, keyReads, logs, events, ledger, integrity }
+  return { gateway, server, bind, setDefault, ...views }
 }
 
 export const record = (outcome: string, tool = 'get', connector = 'linear') => ({

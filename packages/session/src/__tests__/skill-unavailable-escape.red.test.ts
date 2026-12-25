@@ -3,6 +3,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { createLogger, plainText, untrusted } from '@learnn/shared'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
@@ -19,7 +20,7 @@ function productionShapedDeps(): {
   const publisher = new FakeConversationPublisher()
   const anthropic = new FakeAnthropicClient({ reply: 'unused' })
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig({ commandAllowlist: ['U_HUMAN'] }),
+    ...withChannels(makeTestConfig({ commandAllowlist: ['U_HUMAN'] })),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic,

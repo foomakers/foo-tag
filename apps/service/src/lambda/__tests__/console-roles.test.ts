@@ -1,7 +1,9 @@
 import { openSession } from '@learnn/collaboration'
 import type { Logger } from '@learnn/shared'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it } from 'vitest'
+import { environmentDeps } from '../../environments.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 
 const URL_ = 'https://console.example'
@@ -17,13 +19,15 @@ const forbidden = [403, { error: 'org_admin_required' }]
 
 /** Ada is org admin; Bob is linked on Slack and channel admin of C2; Eve is a member with no link. */
 async function setup(over: Partial<ConsoleDeps> = {}) {
-  const { consoleIdentity, identityLinks, orgRoles, allowlist } =
-    openSqliteStorage().ports.collaboration
+  const { collaboration, config } = openSqliteStorage().ports
+  const { consoleIdentity, identityLinks, orgRoles, allowlist } = collaboration
   for (const user of [ada, bob, eve]) await consoleIdentity.recordUser(user)
   await orgRoles.seedOrgAdmins([ada.email])
   await orgRoles.claimSeed(ada)
   await identityLinks.link({ user: { teamId: 'T1', userId: 'U2' }, generation: 0, account: bob })
   await allowlist.add('C2', 'U2', 'admin')
+  for (const channelId of ['C1', 'C2', '-1001'])
+    await config.putBinding({ channelId, allowlist: [], admins: [] })
   const api = createConsoleApi({
     config: {
       googleClientId: 'client-1',
@@ -35,7 +39,11 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     store: consoleIdentity,
     orgRoles,
     allowlist,
-    channels: ['C1', 'C2', '-1001'],
+    bindings: config,
+    lookups: {},
+    channelDefaults: config,
+    environments: environmentDeps(makeTestConfig(), config),
+    offered: async () => ({ models: [], channels: [] }),
     google: { exchangeCode: () => Promise.reject(new Error('unused')) },
     now: () => NOW,
     logger: { info() {}, warn() {}, error() {}, debug() {} } as unknown as Logger,
@@ -72,7 +80,7 @@ describe('console API: users and roles (AC1, AC3)', () => {
           { ...bob, platforms: ['Slack'], orgAdmin: false, adminOf: ['C2'] },
           { ...eve, platforms: [], orgAdmin: false, adminOf: [] },
         ],
-        channels: ['C1', 'C2', '-1001'],
+        channels: ['-1001', 'C1', 'C2'],
       },
     ])
   })

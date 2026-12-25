@@ -74,14 +74,14 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     let lease: ReturnType<typeof bindLease> | undefined
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
-      const modelLease = await this.deps.modelProxy.open()
-      lease = bindLease(modelLease, this.logger, request.run)
+      const modelLease = await this.deps.modelProxy.open(request.snapshot)
+      lease = bindLease(modelLease, this.logger, request)
       container = await this.deps.lifecycle.start(
         {
           image: this.deps.image,
           workspaceDir,
           sockets: [...this.deps.sockets, modelLease.socket],
-          command: modelCommand(modelLease, mount.skills),
+          command: modelCommand(modelLease, mount.skills, request.snapshot),
         },
         lease.activate,
       )
@@ -112,6 +112,11 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     this.jobs.set(jobId, state)
     state.done = this.pump(jobId, state)
     return { jobId }
+  }
+
+  /** Whether this instance runs, or ran, the job. */
+  has(jobId: string): boolean {
+    return this.jobs.has(jobId)
   }
 
   async sendInput(jobId: string, input: string): Promise<void> {
@@ -212,8 +217,10 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 function bindLease(
   lease: ModelLease,
   logger: LeaseLogger,
-  run: RunGeneration = { id: randomUUID(), generation: 1 },
+  { thread, run: assigned = { id: randomUUID(), generation: 1 } }: StartJobRequest,
 ) {
+  const inThread = (id: string) => (thread ? `${thread}/${id}` : id)
+  const run: RunGeneration = { ...assigned, id: inThread(assigned.id) }
   let jobId: string | undefined
   let closing: Promise<void> | undefined
   async function close() {
@@ -239,7 +246,7 @@ function bindLease(
   return {
     activate(id: string) {
       jobId = id
-      lease.activate(id, run)
+      lease.activate(inThread(id), run)
     },
     close: () => (closing ??= close()),
   }

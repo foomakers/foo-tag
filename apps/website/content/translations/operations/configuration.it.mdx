@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 600fdf77ee2e
+sourceRevision: 45065187b0a8
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -35,7 +35,39 @@ Per la sola chat, mantieni gli stessi seed di accesso e ometti `repo`. Se hai gi
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-I membri autorizzati ricevono risposte nel thread senza sandbox. Per il backlog, configura un repository autorizzato e segui le regole del suo tracker. Rimuovi la voce per disabilitare il canale. Le variabili legacy per un singolo canale richiedono ancora `FOO_TAG_REPO`.
+I membri autorizzati ricevono risposte nel thread senza sandbox. Per il backlog, configura un repository autorizzato e segui le regole del suo tracker. Togliere la voce toglie il repository, ma il canale resta collegato: per silenziarlo rimuovi tutti gli utenti ammessi e gli admin. Le variabili legacy per un singolo canale richiedono ancora `FOO_TAG_REPO`.
+
+### Default del canale
+
+Nello stack serverless, la pagina **Canali** della console imposta i [repository ammessi](/docs/operations/onboarding#scegli-i-repository) e modello, effort e Connectors predefiniti di ogni canale configurato. Li cambia un admin di quel canale o un admin org; il ruolo è ricontrollato a ogni salvataggio. Chiunque altro abbia fatto l’accesso legge gli stessi valori e non può salvare. La pagina imposta anche l’[ambiente](#ambienti) del canale.
+
+Ogni campo si risolve da solo, a ogni risposta: la scelta del thread (`model`, `effort`), poi il default del canale, poi il default org. Nulla viene copiato all’avvio di un thread, quindi una modifica vale anche nei thread aperti dalla risposta successiva.
+
+| Campo nella pagina | Modello o effort | Connectors |
+| --- | --- | --- |
+| `Default org` | Il default org, da `FOO_TAG_PROVIDERS` o **Provider AI** | Tutti i Connectors abilitati per il canale |
+| Un valore | Quel valore | **Personalizza**: solo quelli spuntati |
+| Nessuna spunta | – | Nessuno |
+
+Esempio: il default org è `claude-example` con effort `medium` e il canale abilita `linear` e `github`.
+
+| Default del canale | Scelta del thread | La risposta usa |
+| --- | --- | --- |
+| Nessuno | Nessuna | `claude-example`, `medium`, `linear` e `github` |
+| Modello `claude-other`, Connectors `linear` | Nessuna | `claude-other`, `medium`, `linear` |
+| Modello `claude-other`, nessun Connector spuntato | `effort high` | `claude-other`, `high`, nessun Connector |
+
+- Un default non aggiunge mai un Connector. Uno non più abilitato per il canale non viene offerto, anche se è ancora nel default.
+- I Connectors funzionano solo quando risponde un modello Anthropic. Con un modello di un altro provider la risposta arriva senza, qualunque sia il default.
+- Un modello che non accetta l’effort risponde senza.
+- Se il modello predefinito esce dalla lista ammessa, o il suo provider è spento o perde la chiave, le risposte sono rifiutate con l’elenco dei modelli ammessi: nessun ripiego silenzioso. La pagina segnala il canale finché un admin non sceglie un altro modello. Un thread può comunque scegliere il proprio.
+- Un riavvio o un nuovo `FOO_TAG_CHANNELS` lascia come sono i default e l’elenco di repository salvato.
+
+![Pagina “Canali” della console, modificata da un admin del canale: modello gpt-example, effort “Default org”, Connectors “Personalizza” senza spunte, quindi nessuno in uso; due repository ammessi, example-org/web come default, ambiente “Web app”](/images/console/channel-edit.png)
+
+![Lo stesso canale aperto da un membro: “Sola lettura”, i controlli sono disabilitati, repository compresi, e manca il pulsante per salvare](/images/console/channel-read.png)
+
+Tornando a una versione senza questa pagina il livello del canale sparisce: i thread tengono le proprie scelte e valgono i default org.
 
 ## Slack
 
@@ -62,6 +94,18 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 | `GITHUB_CREATOR_LOGIN` | no | Autore preferito per la riconciliazione delle issue. Se il marker non compare, la ricerca controlla tutti gli autori, anche dopo la migrazione alla App o il rollback. |
 
 Imposta entrambe le variabili dell’App. In modalità App il servizio ignora i tre token GitHub legacy e rinnova ciascun permesso all’uso quando restano cinque minuti o meno. Per il rollback, rimuovi entrambe le variabili dell’App, ripristina i token legacy e riavvia.
+
+### GitHub App dalla console
+
+Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-administrators) imposta, ruota e rimuove l’App nella pagina **Connectors → GitHub App** della console, senza deploy né riavvii.
+
+![Pagina GitHub App della console con dati fittizi: un repository verificato, uno bloccato e uno sconosciuto, accanto alla guida all’installazione](/images/console/github-app.png)
+
+- GitHub conferma App ID e chiave privata prima del salvataggio. Se li rifiuta o non risponde, restano in uso le credenziali precedenti.
+- L’App della console prevale sulle due variabili qui sopra. Rimuovendola torna l’App dell’ambiente o, se manca, la modalità legacy.
+- I nuovi lavori usano la modifica entro 60 secondi. Se la chiave salvata non è leggibile, il lavoro sui repository è rifiutato, senza ripieghi.
+- Ogni repository collegato è **Verificato**, **Bloccato** (con causa e link di installazione) o **Sconosciuto** (GitHub non ha risposto). **Riprova** ripete il controllo.
+- `agent doctor` e un host del servizio fuori dallo stack continuano a leggere l’ambiente.
 
 ## Linear e tracker
 
@@ -114,6 +158,24 @@ Vedi [Scritture registrate](/docs/concepts/security#scritture-registrate) per es
 
 Un rifiuto (`rejected-grant`) significa che quello strumento non è mai stato concesso al canale. Una revoca significa che lo strumento ha rifiutato la chiave: sostituiscila e riavvia. Per disattivare un Connector togli l'id da `connectors` e riavvia. Il tracker qui sopra è separato. Vedi [Credential proxy](/docs/concepts/security#credential-proxy).
 
+### Connectors dalla console
+
+Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-administrators) gestisce i Connector nella pagina **Connectors** della console, senza deploy né riavvio. A tutti gli altri l’accesso è rifiutato.
+
+1. Scegli **Attiva** su un Connector del catalogo, oppure **+ Server MCP** per un altro server HTTPS, e incolla la chiave di servizio. Se il server rifiuta la chiave o non risponde, non viene salvato nulla.
+2. Spunta i tool e i canali, poi scegli **Salva**.
+3. Dal turno successivo i canali scelti ricevono esattamente quei tool, gli altri canali nessuno.
+
+![Pannello della console per il Connector sintetico crm: chiave mostrata con gli ultimi 4 caratteri, get_account segnato come lettura e abilitato, due tool di scrittura spenti, canale C1 scelto](/images/console/connector.png)
+
+- I tool di scrittura sono spenti finché non li spunti. I tool di un nuovo server partono tutti spenti e contano come **scrittura** finché non li segni come **lettura**.
+- **chiave scaduta** significa che il server ha rifiutato la chiave durante una chiamata. Salvare una chiave accettata riattiva il Connector.
+- Un Connector si può spegnere, conservando chiave, tool e canali. Non si può eliminare.
+- Un [default del canale](#default-del-canale) può restringere i Connectors di un canale, mai aggiungerne.
+- Una volta salvato nella console, un Connector non segue più `FOO_TAG_CONNECTORS` né gli elenchi `connectors` dei canali.
+
+![Pagina Connectors della console: crm e Linear attivi, con il numero di tool, e il resto del catalogo spento](/images/console/connectors.png)
+
 ## Modello e budget
 
 | Chiave | Obbligatoria | Significato |
@@ -148,6 +210,26 @@ I membri cambiano modello ed effort per thread [con i comandi](/docs/getting-sta
 Tariffe e limiti non sono chiavi d'ambiente: si impostano con `agent budget`, vedi [Budget del modello](/docs/operations/budgets). Ogni modello elencato ha bisogno della propria tariffa, altrimenti le sue risposte sono bloccate. OpenRouter può instradare un modello verso fornitori con prezzi diversi: imposta il più alto.
 
 ![Terminale con tariffe di esempio per tre modelli, uno per provider, un limite giornaliero e la tariffa salvata di gpt-example.](/images/providers/tariffs.png)
+
+### Provider dalla console
+
+Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-administrators) modifica i provider nella pagina **Provider AI** della console, senza deploy né riavvio. A tutti gli altri l’accesso è rifiutato.
+
+1. Scegli **Modifica**, oppure **+ Aggiungi provider** per un provider senza chiave.
+2. Incolla la chiave, elenca i modelli ammessi e imposta il tetto mensile in dollari USA. Un tetto vuoto significa nessun tetto.
+3. Scegli **Salva**. La prossima richiesta in chat usa le nuove impostazioni.
+
+![Pagina Provider AI della console: Anthropic con la chiave dell’ambiente, OpenAI con una chiave mostrata con gli ultimi 4 caratteri e un tetto di 150 USD, OpenCode Go in sola lettura](/images/console/providers.png)
+
+- La chiave viene verificata con il provider, poi conservata come segreto. Se ne vedono solo gli ultimi 4 caratteri: si può sostituire, mai rileggere.
+- Se il provider rifiuta la chiave o non risponde, non viene salvato nulla e resta in uso la chiave precedente.
+- I worker usano la chiave sostituita entro 60 secondi. Poi revoca quella vecchia presso il provider.
+- Un provider si può spegnere, non eliminare. Se così il modello predefinito non è più utilizzabile, lo diventa il primo modello utilizzabile e la pagina lo segnala.
+- Un modello nuovo ha comunque bisogno della sua [tariffa](/docs/operations/budgets#stack-serverless), scritta nella tabella dello stack.
+- Le chiavi salvate qui servono per le risposte in chat. Le sandbox continuano a usare `ANTHROPIC_API_KEY`.
+- Dopo il primo salvataggio nella console, `FOO_TAG_PROVIDERS` non viene più applicato.
+
+![Modulo di OpenAI dopo una sostituzione rifiutata: il messaggio sotto la chiave dice che resta in uso la chiave che termina con 7f2a](/images/console/provider-refused.png)
 
 ## Telegram
 
@@ -205,6 +287,59 @@ Senza una `LINK_SIGNING_KEY` valida, `link` risponde che il collegamento non è 
 | `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | vedi Core | | Scelgono il provider globale e per canale. |
 
 Ogni job è ammesso in base alle risorse: al massimo 4 esecuzioni di skill concorrenti, le altre aspettano in una coda FIFO che sopravvive ai riavvii.
+
+### Ambienti
+
+Un ambiente è ciò da cui parte una sandbox: agent, provider di IA, modello, effort, script di setup e variabili non segrete. Si gestiscono nella pagina **Ambienti** della console, nello stack serverless.
+
+**Ogni sandbox parte dall’ambiente del suo thread**, con modello ed effort del thread se li ha. Quando la sandbox esiste il thread mantiene l’ambiente: vedi [Docker](/docs/operations/sandbox-docker) e [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` e `SANDBOX_CHANNEL_PROVIDERS` decidono solo finché non c’è alcun ambiente.
+
+Il primo avvio con un `SANDBOX_PROVIDER` valido e nessun ambiente salvato ne crea uno per ogni agent in uso:
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+SANDBOX_CHANNEL_PROVIDERS='{"<channel id>":"docker-pi"}'
+ANTHROPIC_MODEL=claude-example
+```
+
+| Ambiente | Contenuto | Usato da |
+| --- | --- | --- |
+| Managed Agents | `managed-agents`, Anthropic, `claude-example` | Il default org |
+| pi | `pi`, Anthropic, `claude-example` | `<channel id>` |
+
+Succede una volta sola. Un secondo avvio, o altri valori in queste variabili, non cambia né ambienti né default.
+
+#### Creane uno
+
+Un admin org apre **Ambienti**, sceglie **Nuovo ambiente**, compila il modulo e preme **Salva**. Scrivi una variabile per riga, per esempio `NODE_ENV=test`. Chiunque altro abbia fatto l’accesso può leggere gli ambienti, non cambiarli. Non si possono eliminare. Una modifica vale per le sandbox avviate dopo.
+
+![Pagina “Ambienti” della console: tre ambienti, pi è il default org, e il modulo di “Web app” con agent, provider, modello, effort, script di setup e due variabili](/images/console/environments.png)
+
+- **Managed Agents usa solo modelli Anthropic.** pi accetta ogni provider attivo. Il modulo propone solo ciò che è compatibile e il server rifiuta il resto indicando i valori ammessi.
+- **Niente segreti.** Una variabile è rifiutata per il nome quando una sua parte è `SECRET`, `TOKEN`, `PASSWORD`, `KEY` o `CREDENTIAL`: quindi `API_TOKEN=x` e anche `PUBLIC_KEY=x`. È rifiutata per il valore quando sembra una chiave. Anche lo script di setup è controllato. Il messaggio nomina la variabile e nulla viene salvato.
+- Limiti: nome unico, script fino a 10.000 caratteri, 50 variabili.
+
+![Lo stesso modulo dopo aver salvato API_TOKEN=x: il campo delle variabili è evidenziato e il messaggio dice che il nome API_TOKEN sembra quello di un segreto](/images/console/environment-refused.png)
+
+#### Scegli il default
+
+| Livello | Chi | Dove |
+| --- | --- | --- |
+| Org | Admin org | **Ambienti**, **Imposta come default** |
+| Canale | Admin di quel canale o admin org | **Canali**, **Ambiente** |
+| Thread | Membro ammesso nel canale | [Tune](/docs/getting-started/slack#regola-un-thread-con-tune), **Ambiente** |
+
+Vince il primo livello con una scelta: thread, poi canale, poi org.
+
+| Org | Canale | Thread | Ambiente effettivo |
+| --- | --- | --- | --- |
+| pi | – | – | pi |
+| pi | Web app | – | Web app |
+| pi | Web app | Managed Agents | Managed Agents |
+
+- Per togliere una scelta usa `Default org` in **Canali** o `Default` in Tune: vale il livello successivo.
+- Se il suo provider viene spento o il suo modello non è più ammesso, un ambiente è segnato **Non valido**. Non si può scegliere e, dove era già scelto, resta: nessun altro livello lo sostituisce. Scegline un altro o correggi il modello.
+- Prima di tornare a una versione senza ambienti, imposta ogni canale su `Default org`. Quella versione non sa leggere un default di canale che contiene un ambiente.
 
 ## Ammissione
 

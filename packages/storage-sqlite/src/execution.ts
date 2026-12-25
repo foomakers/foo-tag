@@ -1,13 +1,16 @@
 import type {
+  ActiveRun,
   ExecutionStore,
   ModelProxyAudit,
   ProxyAuditRecord,
   ProxyAuditSink,
   ProxyCallMetadata,
+  Readable,
   RunCheckpoint,
   RunCheckpointRepository,
 } from '@learnn/shared'
 import type { Db } from './open.js'
+import { readIfPresent } from './read.js'
 
 /** SQLite-backed credential-proxy audit sink. Table has no body column. */
 export class SqliteAuditSink implements ProxyAuditSink {
@@ -83,6 +86,21 @@ export class SqliteRunCheckpoints implements RunCheckpointRepository {
       .prepare('SELECT body FROM run_checkpoints WHERE conversation = ?')
       .all(conversation) as { body: string }[]
     return rows.map(r => JSON.parse(r.body) as RunCheckpoint)
+  }
+
+  async active(): Promise<Readable<ActiveRun[]>> {
+    return readIfPresent(
+      this.db,
+      'run_checkpoints',
+      ['conversation', 'body'],
+      () =>
+        this.db
+          .prepare(
+            `SELECT conversation, json_extract(body, '$.startedAt') AS startedAt
+             FROM run_checkpoints`,
+          )
+          .all() as ActiveRun[],
+    )
   }
 
   async delete(conversation: string, runId: string): Promise<void> {

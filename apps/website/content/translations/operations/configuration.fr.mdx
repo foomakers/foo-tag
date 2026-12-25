@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 600fdf77ee2e
+sourceRevision: 45065187b0a8
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -35,7 +35,39 @@ Pour la discussion sans dépôt, conservez les mêmes seeds d’accès et omette
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Les membres autorisés reçoivent des réponses dans le fil sans sandbox. Pour le backlog, configurez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimez l’entrée pour désactiver le canal. Les anciennes variables de canal unique exigent toujours `FOO_TAG_REPO`.
+Les membres autorisés reçoivent des réponses dans le fil sans sandbox. Pour le backlog, configurez un dépôt autorisé et suivez les règles de son gestionnaire de tickets. Supprimer l’entrée retire son dépôt, mais le canal reste lié : pour le rendre muet, retirez tous les utilisateurs autorisés et les admins. Les anciennes variables de canal unique exigent toujours `FOO_TAG_REPO`.
+
+### Valeurs par défaut du canal
+
+Sur la pile serverless, la page **Canali** de la console définit les [dépôts autorisés](/docs/operations/onboarding#choisir-les-dépôts) ainsi que le modèle, l’effort et les Connectors par défaut de chaque canal configuré. Un admin de ce canal ou un admin de l’organisation les modifie ; le rôle est revérifié à chaque enregistrement. Toute autre personne connectée lit les mêmes valeurs et ne peut pas enregistrer. La page définit aussi l’[environnement](#environnements) du canal.
+
+Chaque champ est résolu séparément, à chaque réponse : le choix du fil (`model`, `effort`), puis la valeur du canal, puis celle de l’organisation. Rien n’est copié au début d’un fil : une modification s’applique donc aux fils ouverts dès leur prochaine réponse.
+
+| Champ sur la page | Modèle ou effort | Connectors |
+| --- | --- | --- |
+| `Default org` | La valeur de l’organisation, depuis `FOO_TAG_PROVIDERS` ou **Provider AI** | Tous les Connectors activés pour le canal |
+| Une valeur | Cette valeur | **Personalizza** : seulement ceux cochés |
+| Rien de coché | – | Aucun |
+
+Exemple : l’organisation utilise `claude-example` avec l’effort `medium`, et le canal active `linear` et `github`.
+
+| Valeur du canal | Choix du fil | La réponse utilise |
+| --- | --- | --- |
+| Aucune | Aucun | `claude-example`, `medium`, `linear` et `github` |
+| Modèle `claude-other`, Connectors `linear` | Aucun | `claude-other`, `medium`, `linear` |
+| Modèle `claude-other`, aucun Connector coché | `effort high` | `claude-other`, `high`, aucun Connector |
+
+- Une valeur par défaut n’ajoute jamais de Connector. Un Connector qui n’est plus activé pour le canal n’est pas proposé, même s’il figure encore dans la valeur par défaut.
+- Les Connectors ne fonctionnent que si un modèle Anthropic répond. Avec un modèle d’un autre fournisseur, la réponse arrive sans eux, quelle que soit la valeur par défaut.
+- Un modèle qui n’accepte pas l’effort répond sans.
+- Si le modèle par défaut quitte la liste autorisée, ou si son fournisseur est désactivé ou perd sa clé, les réponses sont refusées avec les modèles autorisés : aucun remplacement silencieux. La page signale le canal jusqu’à ce qu’un admin choisisse un autre modèle. Un fil peut toujours choisir le sien.
+- Un redémarrage ou un nouveau `FOO_TAG_CHANNELS` laisse telles quelles ces valeurs et la liste de dépôts enregistrée.
+
+![Page « Canali » de la console, modifiée par un admin du canal : modèle gpt-example, effort « Default org », Connectors « Personalizza » sans rien de coché, donc aucun n’est utilisé ; deux dépôts autorisés, example-org/web par défaut, environnement « Web app »](/images/console/channel-edit.png)
+
+![Le même canal ouvert par un membre : « Sola lettura » (lecture seule), les contrôles sont désactivés, dépôts compris, et il n’y a pas de bouton pour enregistrer](/images/console/channel-read.png)
+
+Revenir à une version sans cette page supprime le niveau du canal : les fils gardent leurs choix et les valeurs de l’organisation s’appliquent.
 
 ## Slack
 
@@ -62,6 +94,18 @@ Slack est un adaptateur de canal et démarre dès que ses clés sont définies. 
 | `GITHUB_CREATOR_LOGIN` | non | Auteur privilégié pour le rapprochement des issues. Si le marqueur est introuvable, la recherche vérifie tous les auteurs, y compris après la migration vers l’App ou son annulation. |
 
 Renseignez les deux variables App ensemble. En mode App, le service ignore les trois anciens tokens GitHub et renouvelle chaque autorisation à l’usage lorsqu’il reste cinq minutes ou moins. Pour revenir en arrière, retirez les deux variables App, rétablissez les anciens tokens et redémarrez.
+
+### GitHub App dans la console
+
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) configure, renouvelle et retire l’App sur la page **Connectors → GitHub App** de la console, sans déploiement ni redémarrage.
+
+![Page GitHub App de la console avec des données fictives : un dépôt vérifié, un bloqué et un inconnu, à côté du guide d’installation](/images/console/github-app.png)
+
+- GitHub confirme l’App ID et la clé privée avant l’enregistrement. S’il les refuse ou ne répond pas, les identifiants précédents restent utilisés.
+- L’App de la console prime sur les deux variables ci-dessus. Une fois retirée, l’App de l’environnement revient ou, sans elle, l’ancien mode sans App.
+- Les nouveaux travaux suivent le changement en 60 secondes. Si la clé enregistrée est illisible, le travail sur les dépôts est refusé, sans solution de repli.
+- Chaque dépôt lié est **Verificato** (vérifié), **Bloccato** (bloqué, avec la cause et le lien d’installation) ou **Sconosciuto** (GitHub n’a pas répondu). **Riprova** relance la vérification.
+- `agent doctor` et un hôte du service hors de la pile continuent de lire l’environnement.
 
 ## Linear et gestionnaire de tickets
 
@@ -114,6 +158,24 @@ Voir [Écritures enregistrées](/docs/concepts/security#écritures-enregistrées
 
 Un refus (`rejected-grant`) signifie que cet outil n’a jamais été accordé au canal. Une révocation signifie que l’outil a refusé la clé : remplacez-la et redémarrez. Pour désactiver un Connector, retirez son id de `connectors` et redémarrez. Le gestionnaire de tickets ci-dessus est distinct. Voir [Proxy d’identifiants](/docs/concepts/security#proxy-didentifiants).
 
+### Connectors dans la console
+
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) gère les Connectors dans la page **Connectors** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
+
+1. Choisissez **Attiva** sur un Connector du catalogue, ou **+ Server MCP** pour un autre serveur HTTPS, puis collez la clé de service. Si le serveur refuse la clé ou ne répond pas, rien n’est enregistré.
+2. Cochez les outils et les canaux, puis choisissez **Salva**.
+3. Dès le tour suivant, les canaux choisis reçoivent exactement ces outils et les autres canaux aucun.
+
+![Panneau de la console pour le Connector synthétique crm : clé affichée par ses 4 derniers caractères, get_account marqué en lecture et activé, deux outils d’écriture désactivés, canal C1 choisi](/images/console/connector.png)
+
+- Les outils d’écriture restent désactivés tant que vous ne les cochez pas. Ceux d’un nouveau serveur sont tous désactivés au départ et comptent comme écriture (**scrittura**) tant que vous ne les marquez pas en lecture (**lettura**).
+- **chiave scaduta** signifie que le serveur a refusé la clé pendant un appel. Enregistrer une clé acceptée réactive le Connector.
+- Un Connector peut être désactivé, en conservant sa clé, ses outils et ses canaux. Il ne peut pas être supprimé.
+- Une [valeur par défaut du canal](#valeurs-par-défaut-du-canal) peut restreindre les Connectors d’un canal, jamais en ajouter.
+- Une fois enregistré dans la console, un Connector ne suit plus `FOO_TAG_CONNECTORS` ni les listes `connectors` des canaux.
+
+![Page Connectors de la console : crm et Linear actifs, avec leur nombre d’outils, et le reste du catalogue désactivé](/images/console/connectors.png)
+
 ## Modèle et budget
 
 | Clé | Requise | Signification |
@@ -148,6 +210,26 @@ Les membres changent le modèle et l’effort de chaque fil [avec des commandes]
 Tarifs et limites ne sont pas des clés d’environnement : définissez-les avec `agent budget`, voir [Budgets du modèle](/docs/operations/budgets). Chaque modèle listé a besoin de son propre tarif, sinon ses réponses sont bloquées. OpenRouter peut diriger un modèle vers des fournisseurs aux prix différents : définissez le plus élevé.
 
 ![Terminal avec des tarifs d’exemple pour trois modèles, un par fournisseur, une limite journalière et le tarif enregistré de gpt-example.](/images/providers/tariffs.png)
+
+### Fournisseurs dans la console
+
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) modifie les fournisseurs dans la page **Provider AI** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
+
+1. Choisissez **Modifica**, ou **+ Aggiungi provider** pour un fournisseur sans clé.
+2. Collez la clé, listez les modèles autorisés et fixez le plafond mensuel en dollars américains. Un plafond vide signifie aucun plafond.
+3. Choisissez **Salva**. La prochaine requête de chat utilise les nouveaux réglages.
+
+![Page Provider AI de la console : Anthropic avec la clé de l’environnement, OpenAI avec une clé affichée par ses 4 derniers caractères et un plafond de 150 USD, OpenCode Go en lecture seule](/images/console/providers.png)
+
+- La clé est vérifiée auprès du fournisseur, puis conservée comme secret. Seuls ses 4 derniers caractères sont affichés : elle peut être remplacée, jamais relue.
+- Si le fournisseur refuse la clé ou ne répond pas, rien n’est enregistré et la clé précédente reste utilisée.
+- Les workers utilisent une clé remplacée dans les 60 secondes. Révoquez ensuite l’ancienne chez le fournisseur.
+- Un fournisseur peut être désactivé, pas supprimé. Si le modèle par défaut devient inutilisable, le premier modèle utilisable le remplace et la page l’indique.
+- Un nouveau modèle a toujours besoin de son [tarif](/docs/operations/budgets#stack-serverless), écrit dans la table de la stack.
+- Les clés enregistrées ici servent aux réponses du chat. Les sandboxes continuent d’utiliser `ANTHROPIC_API_KEY`.
+- Après le premier enregistrement dans la console, `FOO_TAG_PROVIDERS` n’est plus appliqué.
+
+![Formulaire d’OpenAI après un remplacement refusé : le message du champ de la clé indique que la clé se terminant par 7f2a reste utilisée](/images/console/provider-refused.png)
 
 ## Telegram
 
@@ -205,6 +287,59 @@ Sans `LINK_SIGNING_KEY` valide, `link` répond que la liaison n’est pas config
 | `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | voir Core | | Choisissent le fournisseur globalement, avec remplacement par canal. |
 
 Chaque job est admis selon les ressources : au plus 4 runs de skill simultanés, les autres attendent dans une file FIFO qui survit aux redémarrages.
+
+### Environnements
+
+Un environnement est ce dont part une sandbox : agent, fournisseur d’IA, modèle, effort, script de préparation et variables non secrètes. Ils se gèrent sur la page **Ambienti** de la console, sur la pile serverless.
+
+**Chaque sandbox démarre depuis l’environnement de son fil**, avec le modèle et l’effort du fil s’il en a. Une fois le sandbox créé, le fil garde l’environnement : voir [Docker](/docs/operations/sandbox-docker) et [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` et `SANDBOX_CHANNEL_PROVIDERS` ne décident que tant qu’aucun environnement n’est enregistré.
+
+Le premier démarrage avec un `SANDBOX_PROVIDER` valide et aucun environnement enregistré en crée un par agent utilisé :
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+SANDBOX_CHANNEL_PROVIDERS='{"<channel id>":"docker-pi"}'
+ANTHROPIC_MODEL=claude-example
+```
+
+| Environnement | Contenu | Utilisé par |
+| --- | --- | --- |
+| Managed Agents | `managed-agents`, Anthropic, `claude-example` | La valeur de l’organisation |
+| pi | `pi`, Anthropic, `claude-example` | `<channel id>` |
+
+Cela n’arrive qu’une fois. Un second démarrage, ou d’autres valeurs dans ces variables, ne change ni les environnements ni les valeurs par défaut.
+
+#### En créer un
+
+Un admin de l’organisation ouvre **Ambienti**, choisit **Nuovo ambiente**, remplit le formulaire et clique sur **Salva**. Écrivez une variable par ligne, par exemple `NODE_ENV=test`. Toute autre personne connectée peut lire les environnements, pas les modifier. La suppression n’existe pas. Une modification vaut pour les sandboxes démarrées ensuite.
+
+![Page « Ambienti » de la console : trois environnements, pi est celui de l’organisation, et le formulaire de « Web app » avec agent, fournisseur, modèle, effort, script de préparation et deux variables](/images/console/environments.png)
+
+- **Managed Agents n’utilise que des modèles Anthropic.** pi accepte tout fournisseur actif. Le formulaire ne propose que ce qui convient, et le serveur refuse le reste en indiquant les valeurs autorisées.
+- **Aucun secret.** Une variable est refusée pour son nom quand une de ses parties est `SECRET`, `TOKEN`, `PASSWORD`, `KEY` ou `CREDENTIAL` : donc `API_TOKEN=x` et aussi `PUBLIC_KEY=x`. Elle est refusée pour sa valeur quand celle-ci ressemble à une clé. Le script de préparation est vérifié aussi. Le message nomme la variable et rien n’est enregistré.
+- Limites : nom unique, script de 10 000 caractères au plus, 50 variables.
+
+![Le même formulaire après l’enregistrement de API_TOKEN=x : le champ des variables est marqué et le message dit que le nom API_TOKEN ressemble à celui d’un secret](/images/console/environment-refused.png)
+
+#### Choisir la valeur par défaut
+
+| Niveau | Qui | Où |
+| --- | --- | --- |
+| Org | Admin de l’organisation | **Ambienti**, **Imposta come default** |
+| Canal | Admin de ce canal ou de l’organisation | **Canali**, **Ambiente** |
+| Thread | Membre autorisé du canal | [Tune](/docs/getting-started/slack#régler-un-fil-avec-tune), **Ambiente** |
+
+Le premier niveau avec un choix l’emporte : fil, puis canal, puis organisation.
+
+| Org | Canal | Thread | Environnement effectif |
+| --- | --- | --- | --- |
+| pi | – | – | pi |
+| pi | Web app | – | Web app |
+| pi | Web app | Managed Agents | Managed Agents |
+
+- Pour retirer un choix, utilisez `Default org` sur **Canali** ou `Default` dans Tune : le niveau suivant s’applique.
+- Si son fournisseur est désactivé ou si son modèle n’est plus autorisé, un environnement est marqué **Non valido**. Il ne peut pas être choisi et, là où il l’était déjà, il reste : aucun autre niveau ne le remplace. Choisissez-en un autre ou corrigez le modèle.
+- Avant de revenir à une version sans environnements, mettez chaque canal sur `Default org`. Cette version ne sait pas lire une valeur de canal qui contient un environnement.
 
 ## Admission
 

@@ -6,12 +6,14 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import { type AdmissionStore, type AppConfig, type Logger } from '@learnn/shared'
+import { type AdmissionStore, type AppConfig, type Logger, type ThreadRun } from '@learnn/shared'
 import {
   RunTracker,
   type ProposeMemory,
   type SandboxProvider,
   type SkillSet,
+  type StartJobRequest,
+  type StartPlan,
 } from '@learnn/execution'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -21,8 +23,9 @@ import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
 import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
 import { legacyThreadQueue, previousQueueId, queueKey } from '../next-run-input.js'
-import { beginStart, endStart, waitForCommands } from '../stop-resume.js'
+import { beginStart, commandPending, endStart, waitForCommands } from '../stop-resume.js'
 import { jobKey } from '../job-key.js'
+import { threadRunRecorder, type ThreadRunWrites } from '../thread-runs.js'
 import {
   probeAndResume,
   type ConnectorNotice,
@@ -30,6 +33,7 @@ import {
   type WorkQueue,
 } from '@learnn/connectors'
 import {
+  channelRepositories,
   parseSkillCommand,
   resolveRun,
   presentAnswer,
@@ -47,6 +51,7 @@ import {
   presentUnauthorized,
   authorize,
   type AllowlistStore,
+  type ChannelRepositories,
 } from '@learnn/collaboration'
 import { type ConversationPublisher, type ThreadReply } from '@learnn/shared'
 
@@ -69,6 +74,8 @@ export interface SkillRunInvocation {
   /** Claim the current argument at handoff. False withdraws the invocation. */
   readonly consumeInput?: () => Promise<string | false>
   readonly grants: SkillGrants
+  /** What its sandbox starts with, when already planned; read when the run starts, never queued. */
+  readonly start?: Extract<StartPlan, { ok: true }>
 }
 
 /** Run scope plus the pilot KPI producers; every field is optional for a bare executor call. */
@@ -80,6 +87,8 @@ export interface SkillRunResult {
   readonly status: 'completed' | 'stopped' | 'failed'
   readonly output: string
   readonly reason?: 'open_failed'
+  /** Why nothing was started, as the thread is told. */
+  readonly notice?: string
 }
 
 /**
@@ -96,7 +105,7 @@ export interface SkillExecutor {
 }
 
 /** What the admission queue persists: a run bound to its thread, minus live callbacks. */
-export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput'> & {
+export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput' | 'start'> & {
   readonly teamId?: string
   readonly threadTs: string
 }
@@ -114,6 +123,8 @@ export interface SkillCommandContext extends RunContext {
   readonly consumeInput?: () => Promise<string | false>
   /** Persist and deliver a repository refusal for this resolved invocation before admission. */
   readonly refuseRun?: ((invocation: SkillRunInvocation) => Promise<boolean>) | undefined
+  /** Tells the thread what the run was not asked about, once nothing refuses it. */
+  readonly announce?: () => Promise<void>
 }
 
 export interface SkillMetrics {
@@ -133,7 +144,7 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
       ) => Promise<void>)
     | undefined
   /** The validated runnable set loaded from the clone (execution). */
-  readonly skills: SkillSet | (() => Promise<SkillSet>)
+  readonly skills: SkillSet | ((repo: string) => Promise<SkillSet>)
   readonly admission: Admission<SkillJob>
   readonly publisher: Pick<ConversationPublisher, 'publishInThread'>
   readonly inputs: Pick<InputStore, 'pendingCount'>
@@ -160,7 +171,7 @@ interface SkillRunner extends Pick<SkillMetrics, 'timings' | 'activity'> {
 }
 
 interface SkillAdmissionDeps extends SkillRunner {
-  readonly store: AdmissionStore
+  readonly store: AdmissionStore & ThreadRunWrites
   /** Directory whose free disk space gates admission (the data directory). */
   readonly dataDir: string
   /** Connector state consulted when a queued job is dequeued. */
@@ -169,8 +180,10 @@ interface SkillAdmissionDeps extends SkillRunner {
   readonly limits: AppConfig['admission']
   readonly logger: Logger
   readonly channels: AppConfig['channels']
-  /** The runnable set of the channel's bound repository. */
-  readonly skills: SkillSet | ((channelId: string) => SkillSet)
+  /** The channel's repositories now; default: its binding's own. */
+  readonly repositories?: (channelId: string) => Promise<ChannelRepositories>
+  /** The runnable set of one of the channel's repositories. */
+  readonly skills: SkillSet | ((channelId: string, repo: string) => Promise<SkillSet>)
   /** When set, the requester is authorized again at dequeue; a store that cannot answer denies. */
   readonly allowlist?: Pick<AllowlistStore, 'isAllowed'>
 }
@@ -185,13 +198,16 @@ async function stillAllowed(deps: SkillAdmissionDeps, job: SkillJob): Promise<bo
 }
 
 async function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): Promise<string | undefined> {
-  const { channels } = deps
-  const skills = typeof deps.skills === 'function' ? deps.skills(job.channelId) : deps.skills
+  const { channelId, repo } = job
   if (!(await stillAllowed(deps, job))) return presentUnauthorized()
+  const binding = deps.channels.find(c => c.channelId === channelId)
+  const { allowed } =
+    (await deps.repositories?.(channelId)) ?? channelRepositories(binding, undefined)
+  if (!allowed.includes(repo)) return presentSkillUnavailable(job.skill)
+  const skills =
+    typeof deps.skills === 'function' ? await deps.skills(channelId, repo) : deps.skills
   const skill = resolveRun(skills.runnable, job.skill)
-  if (!skill || !channels.some(c => c.channelId === job.channelId && c.repo === job.repo)) {
-    return presentSkillUnavailable(job.skill)
-  }
+  if (!skill) return presentSkillUnavailable(job.skill)
   const { connectors, levels } = skill.frontmatter
   if (!isDeepStrictEqual(job.grants, { connectors, levels })) {
     return 'This skill is blocked because its permissions changed. Please submit it again.'
@@ -232,20 +248,29 @@ export async function startSkillAdmission(
   deps: SkillAdmissionDeps,
   resources: () => Resources = hostResources(deps.dataDir),
 ): Promise<Admission<SkillJob>> {
+  const records = threadRunRecorder(deps.store, deps.logger)
+  const record = (job: { ref: string; payload: SkillJob }, state: ThreadRun['state']) =>
+    records.put({ teamId: '', ...job.payload, id: job.ref, state })
   const admission = new Admission<SkillJob>({
     store: deps.store,
     tracker: deps.tracker ?? new RunTracker(),
     limits: deps.limits,
     resources,
     logger: deps.logger,
+    onQueued: job => void record(job, 'queued'),
     start: async (job, queued, claim) => {
       if (claim && !(await claim.deferStart())) return
-      await runSkillJob(deps, job.payload, queued, {
-        started: claim?.acknowledge,
-        finish: job.finish,
-        live: liveRuns.get(job.ref),
-      })
-      liveRuns.delete(job.ref)
+      void record(job, 'running')
+      try {
+        await runSkillJob(deps, job.payload, queued, {
+          started: claim?.acknowledge,
+          finish: job.finish,
+          live: liveRuns.get(job.ref),
+        })
+        liveRuns.delete(job.ref)
+      } finally {
+        await records.end(job.ref)
+      }
     },
     recordRefusal: async ({ ref, payload }, atCapacity) => {
       const text = atCapacity ? presentAtCapacity() : await queuedRefusal(deps, payload)
@@ -253,7 +278,10 @@ export async function startSkillAdmission(
       const { channelId, threadTs } = payload
       return {
         row: { ref, channelId, threadTs, text },
-        notify: () => void deliverRefusal(deps, ref, { channelId, threadTs, text }),
+        notify: () => {
+          void records.end(ref)
+          void deliverRefusal(deps, ref, { channelId, threadTs, text })
+        },
       }
     },
   })
@@ -286,19 +314,19 @@ export async function handleSkillCommand(
     return true
   }
   if (command.kind === 'list') {
-    await postList(deps, ctx, await skillCatalog(deps.skills))
+    await postList(deps, ctx, await skillCatalog(deps.skills, ctx.repo))
     return true
   }
   return dispatchRun(deps, ctx, command.skill, command.input)
 }
 
-const skillCatalog = (skills: SkillCommandDeps['skills']) =>
-  typeof skills === 'function' ? skills() : skills
+const skillCatalog = (skills: SkillCommandDeps['skills'], repo: string) =>
+  typeof skills === 'function' ? skills(repo) : skills
 
 async function resolveSkill(deps: SkillCommandDeps, ctx: SkillCommandContext, name: string) {
-  const first = await skillCatalog(deps.skills)
+  const first = await skillCatalog(deps.skills, ctx.repo)
   // App-mode dispatch can recover once from a transient checkout failure.
-  const set = first.unavailable && ctx.refuseRun ? await skillCatalog(deps.skills) : first
+  const set = first.unavailable && ctx.refuseRun ? await skillCatalog(deps.skills, ctx.repo) : first
   return resolveRun(set.runnable, name)
 }
 
@@ -339,7 +367,7 @@ async function dispatchRun(
       if (await ctx.refuseRun?.(invocation)) return true
       if (await postIfBlocked(deps, ctx, skill)) return true
     }
-    await waitForCommands(ctx.jobs, key)
+    while (commandPending(ctx.jobs, key)) await waitForCommands(ctx.jobs, key)
   } finally {
     endStart(ctx.jobs, key, starting)
   }
@@ -378,12 +406,14 @@ async function runSkill(
     { event: 'skill.run', skill: invocation.skill, channelId: ctx.channelId },
     'running repository skill (no model triage)',
   )
+  await ctx.announce?.()
   await submitSkillJob(deps, ctx, invocation)
 }
 
 function skillFailure(ctx: SkillCommandContext, result: SkillRunResult, botName: string): string {
   const job = ctx.jobs?.get(jobKey(ctx))
   if (job?.stopPending) return 'The session may still be running. Retry `stop` before resuming.'
+  if (result.notice) return result.notice
   if (result.reason !== 'open_failed') return presentError(botName)
   const retry = job?.blocks.includes('manual_stop')
     ? 'Send `resume` before you retry.'
@@ -701,17 +731,12 @@ export class SandboxSkillExecutor implements SkillExecutor {
     )
     const tracked: { jobId?: string; stopFailed: boolean } = { stopFailed: false }
     const provider = this.track(tracked)
-    const job = await startSandboxRun(
-      provider,
-      {
-        channelId: invocation.channelId,
-        repo: invocation.repo,
-        prompt: this.buildPrompt(invocation),
-        ...(invocation.proposeMemory ? { proposeMemory: invocation.proposeMemory } : {}),
-      },
-      context,
-      { grants, input: invocation.input, consumeInput: invocation.consumeInput, started },
-    ).catch(error => ({ error }))
+    const job = await startSandboxRun(provider, this.request(invocation), context, {
+      grants,
+      input: invocation.input,
+      consumeInput: invocation.consumeInput,
+      started,
+    }).catch(error => ({ error }))
     const openedJob = tracked.jobId
     if (openedJob !== undefined && ('error' in job || job.status === 'failed')) {
       // A failed handoff keeps the slot until the opened job reaches a terminal event.
@@ -723,6 +748,17 @@ export class SandboxSkillExecutor implements SkillExecutor {
     if (job.status !== 'started') return { status: job.status, output: '' }
     const result = await watchSandboxRun(this.provider, context, job.jobId)
     return { jobId: job.jobId, status: result.status, output: result.output }
+  }
+
+  private request(invocation: SkillRunInvocation): StartJobRequest {
+    const { channelId, repo, start, proposeMemory } = invocation
+    return {
+      channelId,
+      repo,
+      prompt: this.buildPrompt(invocation),
+      ...(start?.snapshot && { snapshot: start.snapshot }),
+      ...(proposeMemory && { proposeMemory }),
+    }
   }
 
   /** The provider, recording the opened job and whether its last stop failed. */

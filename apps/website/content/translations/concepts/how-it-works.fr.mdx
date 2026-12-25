@@ -1,7 +1,7 @@
 ---
 title: 'Fonctionnement'
 description: 'Adaptateurs de canal, triage, un sandbox par job, skills du dépôt, stockage interchangeable.'
-sourceRevision: b0e50cf30781
+sourceRevision: 05b5c5addbbe
 ---
 
 ## Vue d’ensemble du système
@@ -28,7 +28,7 @@ Un seul cœur, trois bords interchangeables : le **canal de discussion** (Slack 
 
 ## Canaux configurés
 
-Un opérateur peut lier un canal Slack ou Telegram configuré à un dépôt GitHub. Sans dépôt, le canal sert à discuter. Chaque canal garde sa propre liste d’accès. Un bot et un service desservent plusieurs canaux.
+Un admin donne à un canal Slack ou Telegram configuré une liste de dépôts GitHub autorisés, avec un dépôt par défaut facultatif. Sans dépôt, le canal sert à discuter. Chaque canal garde sa propre liste d’accès. Un bot et un service desservent plusieurs canaux.
 
 ## Adaptateurs de canal
 
@@ -69,9 +69,13 @@ Sur AWS, le premier saut se scinde : la Lambda d’entrée vérifie la signature
 
 Le coordinateur répond aux questions générales sans sandbox. Le travail sur le dépôt et `run <skill>:` demandent un dépôt autorisé. Pour le backlog, le bot demande quel dépôt utiliser. Pour le code ou les skills, il explique la configuration. Pour une demande mixte, il répond aussi à la partie générale.
 
+## Un dépôt par fil
+
+Chaque fil travaille sur un dépôt autorisé : celui que nomme un membre, ou celui par défaut du canal, que le bot annonce. Sans l’un ni l’autre, le coordinateur peut en proposer un d’après la conversation ; le code n’accepte qu’un dépôt autorisé, et la personne qui a fait la demande ou un admin du canal le confirme avec un bouton. Un dépôt non autorisé, ou que la GitHub App n’atteint pas, est refusé avec la solution. **Tune** peut en choisir un autre, ou aucun. Une fois le sandbox créé, le choix est verrouillé : un autre dépôt demande un nouveau fil. [Choisir le dépôt](/docs/getting-started/slack#choisir-le-dépôt)
+
 ## Un sandbox par job
 
-Chaque job reçoit son propre sandbox avec un clone du dépôt lié à un commit fixe. L’agent peut lire et modifier les fichiers de son espace de travail, comme il le ferait en local. Deux fournisseurs de sandbox existent derrière une même interface :
+Chaque job reçoit son propre sandbox avec un clone du dépôt du fil à un commit fixe. L’agent peut lire et modifier les fichiers de son espace de travail, comme il le ferait en local. Deux fournisseurs de sandbox existent derrière une même interface :
 
 - **Claude Managed Agents** (premier) : une session cloud Anthropic avec le dépôt monté.
 - **Docker + pi** (second) : un conteneur par job exécutant `pi --mode rpc`, pour l’usage multi-modèles. Dans la pile serverless, il tourne sur un runner EC2 à la demande.

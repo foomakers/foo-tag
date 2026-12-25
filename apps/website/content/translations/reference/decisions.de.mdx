@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter FooTag.'
-sourceRevision: 33abd1bb7022
+sourceRevision: e95c9d064985
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                  |
@@ -22,6 +22,10 @@ sourceRevision: 33abd1bb7022
 | ADR-014 | **GitHub App-Installationsberechtigungen** gelten für ein Repository und einen Zweck. Der Dienst erneuert Berechtigungen für Lesezugriffe, Issue-Änderungen und reine Inhalts-Mounts getrennt. |
 | ADR-015 | **Webkonsole und Identität**: statische Website und API-Lambda auf einem CloudFront-Origin; Google-Anmeldung mit PKCE, Firmendomain serverseitig geprüft; widerrufbare 8-Stunden-Sitzungen, als Hash gespeichert. |
 | ADR-016 | **Connector-Gateway**: Ein Connector ist ein MCP-Server mit einem gemeinsamen Dienstschlüssel; der Coordinator ruft freigegebene Lese-Tools über ein einziges Gateway auf, das die Freigabe vor dem Schlüssel prüft und jeden Aufruf ohne Inhalt protokolliert. |
-| ADR-017 | **Mehrere KI-Anbieter für Chat-Antworten**: Anthropic-SDK plus ein gemeinsamer Adapter für OpenAI und OpenRouter, Modell und Effort pro Thread, kein Ersatzmodell; Sandbox-Läufe bleiben bei Anthropic (ändert ADR-005). |
+| ADR-017 | **Mehrere KI-Anbieter für Chat-Antworten**: Anthropic-SDK plus ein gemeinsamer Adapter für OpenAI und OpenRouter, Modell und Effort pro Thread, kein Ersatzmodell; Sandbox-Läufe folgen ADR-021 (ändert ADR-005). |
+| ADR-018 | **In der Konsole verwaltete Schlüssel**: ein SSM-Parameter pro Schlüssel, von der Konsole geschrieben und nur vom Worker gelesen; der Speicher hält eine versionierte Referenz und die letzten 4 Zeichen; Einstellungen gelten ohne Neustart (ändert ADR-010, ADR-016 und ADR-017). |
+| ADR-019 | **Umgebungen**: benannte Sandbox-Einstellungen ohne Geheimnisse, gewählt pro Org, Kanal oder Thread, ohne Ersatz für eine ungültige; einmalig aus der Konfiguration angelegt (ändert ADR-004). |
+| ADR-020 | **GitHub-App-Zugangsdaten aus der Konsole**: gespeichert, nachdem GitHub App-ID und Schlüssel bestätigt hat, haben sie Vorrang vor der Umgebung; ein SSM-Parameter pro Speichern, nach dem Ersetzen gelöscht; Worker folgen innerhalb von 60 Sekunden und weichen bei unlesbarem Schlüssel nie aus (ändert ADR-014 und ADR-018). |
+| ADR-021 | **Eine Sandbox startet aus der Umgebung ihres Threads**: Der Agent wählt die Sandbox, eine Momentaufnahme reist mit dem Job, und was der Agent festlegt, wird am Thread gesperrt; pi erreicht Anthropic, OpenAI oder OpenRouter über den Proxy des Dienstes (ändert ADR-004, ADR-005, ADR-012 und ADR-018). |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.

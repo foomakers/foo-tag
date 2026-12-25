@@ -2,12 +2,27 @@ import { request, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { text } from 'node:stream/consumers'
 import { createModelProxy } from '@learnn/execution'
-import { expect, it, onTestFinished } from 'vitest'
+import { responsesTurn } from '@learnn/execution/test-utils'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
 import { ProxyAuditStore, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
-const config = { socketRoot: tmpdir(), apiKey: 'service-fixture', model: 'claude', ttlMs: 10000 }
+const config = {
+  socketRoot: tmpdir(),
+  apiKey: 'service-fixture',
+  model: 'claude',
+  provider: 'anthropic',
+  ttlMs: 10000,
+}
 const context = { runId: 'run1', jobId: 'job1', now: new Date('2026-03-10T10:00:00Z') }
+
+// The proxy stamps usage with the real clock: align it with the ledger's.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: context.now })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 const prompt = {
   model: config.model,
   system: 'Answer briefly.',
@@ -24,6 +39,7 @@ async function setup(
   generate = () => Response.json(reply),
   count = () => Response.json({ input_tokens: 10 }),
   modelInfo = () => Response.json({ id: config.model, max_input_tokens: 10 }),
+  options: { provider: string | undefined } = config,
 ) {
   const db = openTestDb()
   const budget = createBudget({ store: sessionStore(db), now: () => context.now })
@@ -32,6 +48,7 @@ async function setup(
   const counts: Request[] = []
   const proxy = createModelProxy({
     ...config,
+    provider: options.provider,
     audit: new ProxyAuditStore(db),
     budget,
     transport: async (input, init) => {
@@ -135,7 +152,6 @@ it('forwards two generations then refuses the third against the same run budget'
 it('rechecks the run balance after the other request on this lease settles', async () => {
   const stream = new TransformStream<Uint8Array, Uint8Array>()
   const writer = stream.writable.getWriter()
-  const counted = Promise.withResolvers<void>()
   let requests = 0
   let generations = 0
   const { db, post, status } = await setup(
@@ -144,7 +160,7 @@ it('rechecks the run balance after the other request on this lease settles', asy
         ? new Response(stream.readable, { headers: { 'content-type': 'text/event-stream' } })
         : Response.json({ usage: { input_tokens: 10, output_tokens: 5 } }),
     () => {
-      if (++requests === 2) counted.resolve()
+      requests++
       return Response.json({ input_tokens: 10 })
     },
   )
@@ -157,9 +173,9 @@ it('rechecks the run balance after the other request on this lease settles', asy
   expect(response.statusCode).toBe(200)
   const wire = text(response)
   const second = post()
-  await counted.promise
   await new Promise(resolve => setImmediate(resolve))
   expect.soft(generations).toBe(1)
+  expect.soft(requests).toBe(1)
   await writer.write(
     Buffer.from(
       'data: {"type":"message_delta","usage":{"output_tokens":5}}\n\ndata: {"type":"message_stop"}\n\n',
@@ -170,6 +186,7 @@ it('rechecks the run balance after the other request on this lease settles', asy
   await writer.close()
   await wire
   expect.soft(next.statusCode).toBe(403)
+  expect(requests).toBe(2)
   expect((await status()).used).toEqual({ run: 20, job: 20, day: 20 })
   expect((await status()).blocks).toMatchObject([{ scope: 'run:run1' }])
 })
@@ -250,4 +267,119 @@ it('relays split SSE before EOF and charges cached input and final cumulative ou
   await writer.close()
   expect(await wire).toBe(first + tail)
   expect((await status()).used).toEqual({ run: 17, job: 17, day: 17 })
+})
+
+it('bills proxy usage to the provider month and refuses the call over its cap', async () => {
+  const { db, post, paths } = await setup()
+  const store = sessionStore(db)
+  await store.setProviderCap('openai', 0)
+  await store.setProviderCap('anthropic', 20) // Worst case: 10 input + 5 output at 2.
+  const first = await post()
+  await text(first)
+  expect(first.statusCode).toBe(200)
+  expect(await store.providerMonths('2026-03')).toEqual([
+    { provider: 'anthropic', used: 13, cap: 20 },
+    { provider: 'openai', used: 0, cap: 0 },
+  ])
+  const second = await post()
+  await text(second)
+  expect(second.statusCode).toBe(403)
+  expect(paths.filter(path => path === '/v1/messages')).toHaveLength(1)
+  expect(await store.activeBlocks('2026-03-10')).toMatchObject([
+    { scope: 'month:2026-03:anthropic' },
+  ])
+})
+
+it('refuses a model without a provider and never forwards it', async () => {
+  const { db, post, paths, status } = await setup(undefined, undefined, undefined, {
+    provider: undefined,
+  })
+  expect((await post()).statusCode).toBe(403)
+  expect(paths).toEqual([countPath])
+  expect((await status()).blocks).toMatchObject([{ reason: 'no provider for model claude' }])
+  expect(db.prepare('SELECT outcome FROM model_proxy_audit').all()).toEqual([
+    { outcome: 'refused-budget' },
+  ])
+})
+
+const routed = { model: 'gpt-x', max_output_tokens: 5, input: [], stream: true }
+
+/** A run of an environment on `provider`, whose model takes prompts of at most 10 tokens. */
+async function setupRoute(provider: 'openai' | 'openrouter', isOn = () => true) {
+  const db = openTestDb()
+  const store = sessionStore(db)
+  const generations: string[] = []
+  const proxy = createModelProxy({
+    ...config,
+    audit: new ProxyAuditStore(db),
+    budget: createBudget({ store, now: () => context.now }),
+    routes: async () => (isOn() ? { apiKey: 'service-fixture', inputLimit: 10 } : undefined),
+    transport: async input => {
+      generations.push(String(input))
+      return responsesTurn('gpt-x', { text: 'hi' }) // Reports 10 in, 5 out.
+    },
+  })
+  const lease = await proxy.open({ provider, model: 'gpt-x' })
+  onTestFinished(async () => {
+    await lease.close()
+    db.close()
+  })
+  lease.activate(context.jobId, { id: context.runId, generation: 1 })
+  const post = async (payload: object = routed) => {
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      const headers = { authorization: `Bearer ${lease.token}` }
+      const target = { socketPath: lease.socket.hostPath, path: '/v1/responses', method: 'POST' }
+      request({ ...target, headers }, resolve)
+        .on('error', reject)
+        .end(JSON.stringify(payload))
+    })
+    await text(response)
+    return response.statusCode
+  }
+  const outcomes = () =>
+    db
+      .prepare('SELECT outcome FROM model_proxy_audit ORDER BY id')
+      .all()
+      .map(row => (row as { outcome: string }).outcome)
+  const price = () => setTariff(store, 'gpt-x', { inputMicroPerToken: 1, outputMicroPerToken: 2 })
+  return { store, post, generations, outcomes, price, status: () => budgetStatus(store, context) }
+}
+
+describe.each(['openai', 'openrouter'] as const)('a pi run on %s', provider => {
+  it('allows an exact fit, charges it once and refuses the next request', async () => {
+    const { store, post, generations, outcomes, price, status } = await setupRoute(provider)
+    await price()
+    await setLimit(store, 'run', 20) // 10 input + 5 × 2 output
+    expect(await post()).toBe(200)
+    expect((await status()).used).toEqual({ run: 20, job: 20, day: 20 })
+    expect(await store.providerMonths('2026-03')).toMatchObject([{ provider, used: 20 }])
+    expect(await post()).toBe(403)
+    expect(generations).toHaveLength(1)
+    expect(outcomes()).toEqual(['forward', 'refused-budget'])
+  })
+
+  it('refuses without a charge: over the limit, over the month, no tariff', async () => {
+    const { store, post, generations, price, status } = await setupRoute(provider)
+    expect(await post()).toBe(403) // No tariff.
+    await price()
+    await setLimit(store, 'day', 19)
+    expect(await post({ ...routed, input_tokens: 0 })).toBe(403) // Not a field pi sends.
+    expect(await post()).toBe(403)
+    await setLimit(store, 'day', 100)
+    await store.setProviderCap(provider, 19)
+    expect(await post()).toBe(403)
+    expect(generations).toEqual([])
+    expect((await status()).used).toEqual({ run: 0, job: 0, day: 0 })
+  })
+
+  it('refuses the next request once an admin switches the provider off', async () => {
+    let on = true
+    const { post, generations, outcomes, price } = await setupRoute(provider, () => on)
+    await price()
+    expect(await post()).toBe(200)
+    on = false
+    expect(await post()).toBe(403)
+    expect(generations).toHaveLength(1)
+    expect(outcomes()).toEqual(['forward', 'refused-provider'])
+  })
 })

@@ -37,6 +37,8 @@ export interface GatewayCaller {
   userId: string
   /** Ledger run id of the turn; never reaches the audit record. */
   turnId: string
+  /** The thread's own selection; absent ⇒ the channel default, or every enabled Connector without one. */
+  connectors?: readonly string[] | undefined
 }
 
 export interface GatewayResult {
@@ -67,15 +69,30 @@ export function target(def: ConnectorDefinition): Target {
 
 const oauthOnly = (def: ConnectorDefinition) => !!def.preset && !!CATALOG[def.preset].oauthOnly
 
+/** Another endpoint, mode or key may list other tools. */
+const cacheKey = (def: ConnectorDefinition) =>
+  JSON.stringify([def.id, target(def).server, def.keyRef])
+
 const operations = (def: ConnectorDefinition) =>
   operationList(target(def).readTools, def.allowTools, writeToolsOf(def), def.enabledWrites)
 
+/** The Connectors a channel can use: the channels saved in the console, else those of its binding. */
+export const enabledConnectors = (
+  all: readonly ConnectorDefinition[],
+  { channelId, connectors }: { channelId: string; connectors?: readonly string[] | undefined },
+): ConnectorDefinition[] =>
+  all.filter(
+    d =>
+      d.on !== false && (d.channels ? d.channels.includes(channelId) : connectors?.includes(d.id)),
+  )
+
 export interface ConnectorGatewayOptions {
-  config: Pick<ConfigStore, 'getBinding' | 'getConnector'>
+  config: Pick<ConfigStore, 'getBinding' | 'getConnector' | 'listConnectors' | 'getChannelDefaults'>
   state: ConnectorStateStore
   audit: ConnectorAuditLog
   ledger: WriteLedger
-  key: (ref: string) => string | undefined
+  /** Asked on every use, so a replaced key applies without a restart. */
+  key: (ref: string) => string | undefined | Promise<string | undefined>
   client?: McpClient
   logger: { warn: (...entry: unknown[]) => void }
   now?: () => Date
@@ -86,7 +103,8 @@ type Outcome = ConnectorCallRecord['outcome']
 const TTL_MS = 5 * 60_000
 const ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const TOOL = /^[A-Za-z0-9_-]{1,128}$/
-const stateKey = (id: string) => `mcp:${id}`
+/** Entry of a Connector in `ConnectorStateStore`, apart from the tracker connectors'. */
+export const stateKey = (id: string) => `mcp:${id}`
 
 function parseName(name: string): { connector: string; tool: string } {
   const at = name.indexOf('__')
@@ -120,6 +138,16 @@ function refusedArg(tool: CatalogWriteTool | undefined, input: unknown): string 
   return tool?.refusedArgs?.find(a => (args[a] ?? false) !== false)
 }
 
+/** The server's tools seen with `key`, without any that repeats it. */
+export async function usableTools(
+  client: McpClient,
+  def: ConnectorDefinition,
+  key: string,
+): Promise<McpTool[]> {
+  const listed = await client.listTools({ ...target(def).server, key })
+  return listed.filter(t => !JSON.stringify(t).includes(key))
+}
+
 export class ConnectorGateway {
   private readonly client: McpClient
   private readonly now: () => Date
@@ -130,20 +158,20 @@ export class ConnectorGateway {
     this.now = options.now ?? (() => new Date())
   }
 
-  async enabledFor(channelId: string): Promise<string[]> {
-    return (await this.definitions(channelId)).map(d => d.id)
+  async enabledFor(channelId: string, selected?: readonly string[]): Promise<string[]> {
+    return (await this.definitions(channelId, selected)).map(d => d.id)
   }
 
   /** Writes the admin enabled for the channel, as `<connector>.<tool>`. */
-  async writesFor(channelId: string): Promise<string[]> {
-    return (await this.definitions(channelId)).flatMap(d =>
+  async writesFor(channelId: string, selected?: readonly string[]): Promise<string[]> {
+    return (await this.definitions(channelId, selected)).flatMap(d =>
       (d.enabledWrites ?? []).map(w => `${d.id}.${w}`),
     )
   }
 
-  async toolsFor(channelId: string): Promise<GatewayTool[]> {
+  async toolsFor(channelId: string, selected?: readonly string[]): Promise<GatewayTool[]> {
     const tools: GatewayTool[] = []
-    for (const def of await this.definitions(channelId)) {
+    for (const def of await this.definitions(channelId, selected)) {
       const ops = operations(def)
       const upstream = await this.upstreamTools(def)
       for (const op of ops) {
@@ -156,8 +184,8 @@ export class ConnectorGateway {
 
   async call(caller: GatewayCaller, name: string, input: unknown): Promise<GatewayResult> {
     const { connector, tool } = parseName(name)
-    const def = await this.granted(caller.channelId, connector, tool)
-    const { turnId, ...audited } = caller
+    const { turnId, connectors, ...audited } = caller
+    const def = await this.granted(caller.channelId, connector, tool, connectors)
     const record = async (outcome: Outcome, sent = false) => {
       const entry = { ...audited, connector, tool, outcome, at: this.now().toISOString() }
       if (!sent) return this.options.audit.append(entry)
@@ -174,14 +202,14 @@ export class ConnectorGateway {
     if (await this.options.state.isBlocked(stateKey(connector))) {
       return fail('rejected-no-key', `connector ${connector} is revoked: it needs a new key`)
     }
-    const key = this.key(def)
+    const key = await this.key(def)
     if (!key) return fail('rejected-no-key', `connector ${connector} has no key configured`)
     const server = { ...target(def).server, key }
     const writeTool = writeToolsOf(def).find(w => w.name === tool)
     const banned = refusedArg(writeTool, input)
     if (banned) return fail('rejected-grant', `${banned} is not allowed for ${name}`)
     if (writeTool) {
-      const call = { ...audited, connector, tool, key, server, input }
+      const call = { ...audited, def, tool, key, server, input }
       const report = await this.write(turnId, writeTool.idempotent === true, call)
       await record(report.outcome, true)
       return report.result
@@ -193,7 +221,7 @@ export class ConnectorGateway {
       return { ok: !result.isError, content: truncate(result.text) }
     } catch (error) {
       if (!(error instanceof McpError)) throw error
-      await this.onError(connector, error)
+      await this.onError(def, error)
       return fail('upstream-error', `connector ${connector} failed: ${error.kind}`)
     }
   }
@@ -201,7 +229,7 @@ export class ConnectorGateway {
   private async write(
     runId: string,
     idempotent: boolean,
-    c: { channelId: string; threadTs: string; connector: string; tool: string } & {
+    c: { channelId: string; threadTs: string; def: ConnectorDefinition; tool: string } & {
       key: string
       server: McpServer
       input: unknown
@@ -210,15 +238,15 @@ export class ConnectorGateway {
     const report = await runWrite({
       ledger: this.options.ledger,
       runId,
-      callKey: callKey(c, c.input),
-      type: `${c.connector}.${c.tool}`,
+      callKey: callKey({ ...c, connector: c.def.id }, c.input),
+      type: `${c.def.id}.${c.tool}`,
       input: (c.input ?? {}) as Record<string, unknown>,
       idempotent,
       key: c.key,
       send: () => this.client.callTool(c.server, c.tool, c.input),
       warn: (...entry) => this.options.logger.warn(...entry),
     })
-    if (report.error) await this.onError(c.connector, report.error)
+    if (report.error) await this.onError(c.def, report.error)
     return report
   }
 
@@ -228,66 +256,81 @@ export class ConnectorGateway {
     if (!def) return { ok: false, reason: `unknown connector ${id}` }
     if (oauthOnly(def))
       return { ok: false, reason: `the ${def.preset} server only accepts OAuth, not a static key` }
-    const key = this.key(def)
+    const key = await this.key(def)
     if (!key) return { ok: false, reason: `${def.keyRef} is not set` }
     try {
-      const tools = await this.client.listTools({ ...target(def).server, key })
-      const usable = this.remember(def, key, tools)
+      const usable = await this.askTools(def, key)
       const names = operations(def).filter(op => usable.some(t => t.name === op))
-      if (!names.some(op => target(def).readTools.includes(op)))
+      const reads = operations(def).filter(op => target(def).readTools.includes(op))
+      if (reads.length && !names.some(op => reads.includes(op)))
         return { ok: false, reason: 'none of its read tools exist upstream' }
       await this.options.state.markAvailable(stateKey(id))
       return { ok: true, tools: names }
     } catch (error) {
       if (!(error instanceof McpError)) throw error
-      await this.onError(id, error)
+      await this.onError(def, error)
       return { ok: false, reason: failure(error) }
     }
   }
 
-  private remember(def: ConnectorDefinition, key: string, listed: McpTool[]): McpTool[] {
-    const tools = listed.filter(t => !JSON.stringify(t).includes(key))
-    this.cache.set(def.id, { at: this.now().getTime(), tools })
+  private async askTools(def: ConnectorDefinition, key: string): Promise<McpTool[]> {
+    const tools = await usableTools(this.client, def, key)
+    this.cache.set(cacheKey(def), { at: this.now().getTime(), tools })
     return tools
   }
 
-  private key(def: ConnectorDefinition): string | undefined {
+  private async key(def: ConnectorDefinition): Promise<string | undefined> {
     if (oauthOnly(def)) return undefined
-    const key = this.options.key(def.keyRef)
+    const key = await this.options.key(def.keyRef)
     return key?.trim() || undefined
   }
 
-  private async onError(connector: string, error: McpError): Promise<void> {
-    this.options.logger.warn({ connector, reason: error.kind }, 'connector call failed')
-    if (error.kind === 'unauthorized') {
-      await this.options.state.markUnavailable(stateKey(connector), 'revoked')
-    }
+  private async onError({ id, keyRef }: ConnectorDefinition, error: McpError): Promise<void> {
+    this.options.logger.warn({ connector: id, reason: error.kind }, 'connector call failed')
+    if (error.kind !== 'unauthorized') return
+    // The refused key may have been replaced during the call: the new one stays available.
+    if ((await this.options.config.getConnector(id))?.keyRef !== keyRef) return
+    await this.options.state.markUnavailable(stateKey(id), 'revoked')
   }
 
-  private async definitions(channelId: string): Promise<ConnectorDefinition[]> {
-    const binding = await this.options.config.getBinding(channelId)
-    const found = await Promise.all(
-      (binding?.connectors ?? []).map(id => this.options.config.getConnector(id)),
+  /** Enabled Connectors, narrowed by the thread's selection or else the channel default, never widened. */
+  private async definitions(
+    channelId: string,
+    selected?: readonly string[],
+  ): Promise<ConnectorDefinition[]> {
+    const { config } = this.options
+    const [binding, all, defaults] = await Promise.all([
+      config.getBinding(channelId),
+      config.listConnectors(),
+      config.getChannelDefaults(channelId),
+    ])
+    const kept = selected ?? defaults?.connectors
+    return enabledConnectors(all, { channelId, connectors: binding?.connectors }).filter(
+      d => !kept || kept.includes(d.id),
     )
-    return found.filter((d): d is ConnectorDefinition => d !== undefined)
   }
 
-  private async granted(channelId: string, connector: string, tool: string) {
-    const def = (await this.definitions(channelId)).find(d => d.id === connector)
+  private async granted(
+    channelId: string,
+    connector: string,
+    tool: string,
+    selected?: readonly string[],
+  ) {
+    const def = (await this.definitions(channelId, selected)).find(d => d.id === connector)
     return def && operations(def).includes(tool) ? def : undefined
   }
 
   /** Upstream tools, cached; `undefined` when unavailable (the caller still names the operations). */
   private async upstreamTools(def: ConnectorDefinition): Promise<McpTool[] | undefined> {
-    const hit = this.cache.get(def.id)
+    const hit = this.cache.get(cacheKey(def))
     if (hit && this.now().getTime() - hit.at < TTL_MS) return hit.tools
-    const key = this.key(def)
+    const key = await this.key(def)
     if (!key || (await this.options.state.isBlocked(stateKey(def.id)))) return undefined
     try {
-      return this.remember(def, key, await this.client.listTools({ ...target(def).server, key }))
+      return await this.askTools(def, key)
     } catch (error) {
       if (!(error instanceof McpError)) throw error
-      await this.onError(def.id, error)
+      await this.onError(def, error)
       return undefined
     }
   }

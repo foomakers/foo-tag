@@ -26,9 +26,25 @@ export {
   type RepositoryCloneSource,
 } from './github/clone-source.js'
 export {
+  GitHubAppRepositoryAccess,
+  type RepositoryAccess,
+  type RepositoryAccessResult,
+} from './github/repository-access.js'
+export {
   GitHubAppTokenProvider,
+  type GitHubAppAuthentication,
   type GitHubAppTokenProviderOptions,
 } from './github/app-token-provider.js'
+export {
+  removeGitHubApp,
+  saveGitHubApp,
+  viewGitHubApp,
+  type GitHubAppAdminDeps,
+  type GitHubAppRemoveOutcome,
+  type GitHubAppSaveOutcome,
+  type GitHubAppView,
+  type GitHubRepositoryAccess,
+} from './github/app-admin.js'
 export {
   EnvInstallationTokenProvider,
   type EnvInstallationTokenProviderOptions,
@@ -95,6 +111,7 @@ export {
   type GatewayEnableResult,
   type GatewayResult,
   type GatewayTool,
+  enabledConnectors,
 } from './gateway/gateway.js'
 export {
   HttpMcpClient,
@@ -105,5 +122,12 @@ export {
   type McpTool,
   type McpToolResult,
 } from './gateway/mcp-client.js'
+export {
+  listConnectors,
+  saveConnector,
+  type ConnectorAdminDeps,
+  type ConnectorSaveOutcome,
+  type ConnectorView,
+} from './admin.js'
 export { gatewayWriteConnectors } from './gateway/write-connector.js'
 export { CATALOG, type CatalogEntry } from './gateway/catalog.js'

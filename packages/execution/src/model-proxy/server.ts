@@ -11,6 +11,10 @@ export interface ModelRequest {
   readonly bytes: number
 }
 
+/** Anthropic clients send `x-api-key`, the others a bearer token. */
+const tokenOf = ({ headers }: IncomingMessage) =>
+  headers['x-api-key'] ?? headers.authorization?.replace(/^Bearer /, '')
+
 async function parseRequest(req: IncomingMessage): Promise<ModelRequest> {
   const chunks: Buffer[] = []
   let bytes = 0
@@ -31,7 +35,7 @@ async function parseRequest(req: IncomingMessage): Promise<ModelRequest> {
   return {
     method: req.method ?? '',
     path: req.url ?? '',
-    token: req.headers['x-api-key'],
+    token: tokenOf(req),
     beta: req.headers['anthropic-beta'],
     body,
     bytes,

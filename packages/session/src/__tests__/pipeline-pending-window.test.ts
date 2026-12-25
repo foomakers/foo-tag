@@ -3,6 +3,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
 import { testAdmission } from '../test-utils/test-admission.js'
@@ -39,7 +40,7 @@ function setup() {
     answer: 'ok',
   })
   const deps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     pending,

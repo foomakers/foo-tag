@@ -1,0 +1,278 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { App } from './App'
+
+const agents = {
+  pi: [
+    { provider: 'anthropic', models: ['claude-a', 'claude-b'] },
+    { provider: 'openai', models: ['gpt-a'] },
+  ],
+  'managed-agents': [{ provider: 'anthropic', models: ['claude-a', 'claude-b'] }],
+}
+const web = {
+  id: 'e-1',
+  name: 'Web',
+  agent: 'pi',
+  provider: 'openai',
+  model: 'gpt-a',
+  effort: 'high',
+  setupScript: 'pnpm install',
+  variables: [
+    { name: 'NODE_ENV', value: 'test' },
+    { name: 'FLAGS', value: 'a=b' },
+  ],
+  orgDefault: true,
+}
+const managed = {
+  id: 'e-2',
+  name: 'Managed',
+  agent: 'managed-agents',
+  provider: 'anthropic',
+  model: 'claude-a',
+  setupScript: '',
+  variables: [],
+  orgDefault: false,
+}
+const old = { ...managed, id: 'e-3', name: 'Old', model: 'gone' }
+const stale = { ...old, invalid: { field: 'model', allowed: ['claude-a', 'claude-b'] } }
+
+type Answer = { status: number; body?: unknown } | 'network error'
+const listed = (environments: object[], editable = true): Answer => ({
+  status: 200,
+  body: { environments, agents, efforts: ['low', 'medium', 'high'], editable },
+})
+const saved: Answer = { status: 200, body: { status: 'saved', id: 'e-1' } }
+
+/** Lists answer in turn, the last one again; every write gets the same answer. */
+function open(lists: Answer[], write: Answer = saved) {
+  const sent: [string, unknown][] = []
+  const visited: string[] = []
+  const answerOf = (url: string, init?: RequestInit): Answer => {
+    if (url === '/api/session')
+      return { status: 200, body: { user: { email: 'ada@example.com', name: 'Ada' } } }
+    if (init?.method !== 'PUT') return (lists.length > 1 ? lists.shift() : lists[0]) as Answer
+    sent.push([url, JSON.parse(String(init.body))])
+    return write
+  }
+  const fetch = async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const answer = answerOf(String(url), init)
+    if (answer === 'network error') throw new TypeError('Failed to fetch')
+    return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status })
+  }
+  render(<App path='/ambienti' fetch={fetch} navigate={url => void visited.push(url)} />)
+  return { sent, visited }
+}
+
+const card = async (name: string) => screen.findByRole('article', { name })
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const edit = async (name: string) => {
+  await card(name)
+  click(`Modifica ${name}`)
+}
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name)
+const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } })
+const options = (name: string) =>
+  [...(field(name) as unknown as HTMLSelectElement).options].map(o => o.text)
+const chosen = (name: string) =>
+  (field(name) as unknown as HTMLSelectElement).selectedOptions[0]?.text
+const FIELDS = [
+  'Nome',
+  'Agent',
+  'Provider',
+  'Modello di default',
+  'Effort',
+  'Script di setup',
+  'Variabili (non segrete)',
+]
+
+describe('environments page', () => {
+  it('lists them with agent, provider, model and the org default (AC1)', async () => {
+    open([listed([managed, web])])
+    const first = await card('Web')
+    expect(first.textContent).toMatch(/pi.*OpenAI.*gpt-a.*high/)
+    expect(within(first).getByText('Default org')).toBeDefined()
+    const second = await card('Managed')
+    expect(second.textContent).toMatch(/Managed Agents.*Anthropic.*claude-a/)
+    expect(within(second).queryByText('Default org')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Ambienti' })).toBeDefined()
+    expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('Ambienti')
+    expect(screen.getByRole('main').textContent).toMatch(/vale per le sandbox create dopo/)
+  })
+
+  it('edits one, starting from its values, and shows what the server has', async () => {
+    const { sent } = open([listed([web]), listed([{ ...web, name: 'Web 2' }])])
+    await edit('Web')
+    expect(field('Nome').value).toBe('Web')
+    expect(chosen('Provider')).toBe('OpenAI')
+    expect(field('Variabili (non segrete)').value).toBe('NODE_ENV=test\nFLAGS=a=b')
+    type('Nome', 'Web 2')
+    type('Effort', '')
+    type('Script di setup', 'npm ci')
+    type('Variabili (non segrete)', 'NODE_ENV=prod\n\nEMPTY=\nURL=http://x?a=b')
+    click('Salva')
+    expect((await screen.findByRole('status')).textContent).toMatch(/Web 2/)
+    expect(sent).toEqual([
+      [
+        '/api/environments',
+        {
+          id: 'e-1',
+          name: 'Web 2',
+          agent: 'pi',
+          provider: 'openai',
+          model: 'gpt-a',
+          setupScript: 'npm ci',
+          variables: [
+            { name: 'NODE_ENV', value: 'prod' },
+            { name: 'EMPTY', value: '' },
+            { name: 'URL', value: 'http://x?a=b' },
+          ],
+        },
+      ],
+    ])
+    expect(await card('Web 2')).toBeDefined()
+    expect(screen.queryByLabelText('Nome')).toBeNull()
+  })
+
+  it('creates one, without an id', async () => {
+    const { sent } = open([listed([])])
+    fireEvent.click(await screen.findByRole('button', { name: 'Nuovo ambiente' }))
+    type('Nome', 'Api')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent).toEqual([
+      [
+        '/api/environments',
+        {
+          name: 'Api',
+          agent: 'pi',
+          provider: 'anthropic',
+          model: 'claude-a',
+          setupScript: '',
+          variables: [],
+        },
+      ],
+    ])
+  })
+
+  it('offers only what the agent can use (AC4)', async () => {
+    open([listed([web])])
+    await edit('Web')
+    expect(options('Provider')).toEqual(['Anthropic', 'OpenAI'])
+    expect(options('Modello di default')).toEqual(['gpt-a'])
+    type('Agent', 'managed-agents')
+    expect(options('Provider')).toEqual(['Anthropic'])
+    expect(chosen('Modello di default')).toBe('claude-a')
+    type('Agent', 'pi')
+    type('Provider', 'openai')
+    expect(options('Modello di default')).toEqual(['gpt-a'])
+    expect(chosen('Modello di default')).toBe('gpt-a')
+  })
+
+  it('makes a valid one the org default', async () => {
+    const after = [
+      { ...managed, orgDefault: true },
+      { ...web, orgDefault: false },
+    ]
+    const { sent } = open([listed([managed, web, stale]), listed(after)])
+    await card('Web')
+    expect(screen.queryByRole('button', { name: 'Imposta Web come default' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Imposta Old come default' })).toBeNull()
+    click('Imposta Managed come default')
+    expect((await screen.findByRole('status')).textContent).toMatch(/Managed/)
+    expect(sent).toEqual([['/api/environments/default', { id: 'e-2' }]])
+    expect(within(await card('Managed')).getByText('Default org')).toBeDefined()
+  })
+
+  it('flags one that is no longer valid, and what to change', async () => {
+    open([listed([stale])])
+    expect((await card('Old')).textContent).toMatch(/Non valido/)
+    await edit('Old')
+    expect(chosen('Modello di default')).toMatch(/gone \(non più disponibile\)/)
+    expect(field('Modello di default').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('is read-only for who is not an org admin', async () => {
+    open([listed([managed, web], false)])
+    await card('Web')
+    expect(screen.queryByRole('button', { name: /Nuovo|Modifica|Imposta/ })).toBeNull()
+    click('Vedi Web')
+    expect(screen.getByText('Sola lettura')).toBeDefined()
+    for (const name of FIELDS) expect(field(name).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Salva' })).toBeNull()
+  })
+})
+
+describe('environment refusals and failures', () => {
+  const secret = { error: 'secret', field: 'variables', variable: 'FLAGS' }
+  it.each<[string, Answer, RegExp, string | undefined]>([
+    [
+      'a secret-looking name (AC3)',
+      { status: 422, body: { ...secret, rule: 'name' } },
+      /FLAGS.*nome/,
+      'Variabili (non segrete)',
+    ],
+    [
+      'a secret-looking value (AC3)',
+      { status: 422, body: { ...secret, rule: 'value' } },
+      /FLAGS.*valore/,
+      'Variabili (non segrete)',
+    ],
+    [
+      'a secret in the script (AC3)',
+      { status: 422, body: { error: 'secret', field: 'setupScript', rule: 'value' } },
+      /Script di setup/,
+      'Script di setup',
+    ],
+    [
+      'a provider not allowed (AC4)',
+      { status: 422, body: { error: 'not_allowed', field: 'provider', allowed: ['anthropic'] } },
+      /Provider.*Anthropic/,
+      'Provider',
+    ],
+    [
+      'a model not allowed (AC4)',
+      { status: 422, body: { error: 'not_allowed', field: 'model', allowed: ['only-x'] } },
+      /Modello.*only-x/,
+      'Modello di default',
+    ],
+    ['a taken name', { status: 409, body: { error: 'name_taken' } }, /nome/, 'Nome'],
+    [
+      'an invalid variable',
+      { status: 422, body: { error: 'invalid_field', field: 'variables', index: 1 } },
+      /FLAGS/,
+      'Variabili (non segrete)',
+    ],
+    [
+      'an invalid name',
+      { status: 422, body: { error: 'invalid_field', field: 'name' } },
+      /Nome/,
+      'Nome',
+    ],
+    ['a lost role', { status: 403, body: { error: 'org_admin_required' } }, /admin org/, undefined],
+    ['an unknown one', { status: 404, body: { error: 'unknown' } }, /non esiste più/, undefined],
+    ['a failing store', { status: 503, body: { error: 'unavailable' } }, /Riprova/, undefined],
+    ['a network error', 'network error', /Riprova/, undefined],
+  ])('%s says why and keeps the draft', async (_, answer, text, marked) => {
+    open([listed([web])], answer)
+    await edit('Web')
+    type('Nome', 'Draft')
+    click('Salva')
+    expect((await screen.findByRole('alert')).textContent).toMatch(text)
+    expect(field('Nome').value).toBe('Draft')
+    expect(FIELDS.filter(f => field(f).getAttribute('aria-invalid') === 'true')).toEqual(
+      marked ? [marked] : [],
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it.each<Answer>([{ status: 503 }, 'network error'])('says so when the list fails', async a => {
+    open([a])
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Riprova/)
+    expect(screen.queryByRole('article')).toBeNull()
+  })
+
+  it('leads to sign-in when the session ended', async () => {
+    const { visited } = open([{ status: 401 }])
+    await waitFor(() => expect(visited).toEqual(['/sign-in?return=%2Fambienti']))
+  })
+})

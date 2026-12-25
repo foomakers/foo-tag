@@ -45,6 +45,16 @@ export const CONNECTOR_MIGRATIONS: readonly string[] = [
      outcome TEXT NOT NULL,
      at TEXT NOT NULL
    )`,
+  // The tracker answered for one repository of a channel (#161). Rows of the older
+  // `channel_trackers` do not name their repository, so they are not carried over.
+  `CREATE TABLE IF NOT EXISTS repository_trackers (
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     repo TEXT NOT NULL,
+     tracker TEXT NOT NULL,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+     PRIMARY KEY (team_id, channel_id, repo)
+   )`,
 ]
 
 export function runConnectorMigrations(db: Db): void {
@@ -65,6 +75,14 @@ const toState = (r: Row): ConnectorState => ({
   updatedAt: r.updated_at,
 })
 
+/** Synchronous, so a caller can include it in its transaction. */
+export function writeAvailable(db: Db, connector: string): void {
+  db.prepare(
+    `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'available', NULL)
+         ON CONFLICT(connector) DO UPDATE SET status = 'available', reason = NULL, updated_at = datetime('now')`,
+  ).run(connector)
+}
+
 export class SqliteConnectorState implements ConnectorStateStore {
   constructor(private readonly db: Db) {}
 
@@ -78,12 +96,7 @@ export class SqliteConnectorState implements ConnectorStateStore {
   }
 
   async markAvailable(connector: string): Promise<void> {
-    this.db
-      .prepare(
-        `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'available', NULL)
-         ON CONFLICT(connector) DO UPDATE SET status = 'available', reason = NULL, updated_at = datetime('now')`,
-      )
-      .run(connector)
+    writeAvailable(this.db, connector)
   }
 
   async get(connector: string): Promise<ConnectorState> {
@@ -186,21 +199,23 @@ export class SqliteWorkQueue implements WorkQueue {
 export class SqliteChannelTrackers implements ChannelTrackerStore {
   constructor(private readonly db: Db) {}
 
-  async get(teamId: string, channelId: string): Promise<TrackerId | undefined> {
+  async get(teamId: string, channelId: string, repo: string): Promise<TrackerId | undefined> {
     const row = this.db
-      .prepare('SELECT tracker FROM channel_trackers WHERE team_id = ? AND channel_id = ?')
-      .get(teamId, channelId) as { tracker: string } | undefined
+      .prepare(
+        'SELECT tracker FROM repository_trackers WHERE team_id = ? AND channel_id = ? AND repo = ?',
+      )
+      .get(teamId, channelId, repo) as { tracker: string } | undefined
     const id = row && parseTrackerId(row.tracker)
     return id && isTrackerId(id) ? id : undefined
   }
 
-  async set(teamId: string, channelId: string, tracker: TrackerId): Promise<void> {
+  async set(teamId: string, channelId: string, repo: string, tracker: TrackerId): Promise<void> {
     this.db
       .prepare(
-        `INSERT INTO channel_trackers (team_id, channel_id, tracker) VALUES (?, ?, ?)
-         ON CONFLICT(team_id, channel_id) DO UPDATE SET tracker = excluded.tracker, updated_at = datetime('now')`,
+        `INSERT INTO repository_trackers (team_id, channel_id, repo, tracker) VALUES (?, ?, ?, ?)
+         ON CONFLICT(team_id, channel_id, repo) DO UPDATE SET tracker = excluded.tracker, updated_at = datetime('now')`,
       )
-      .run(teamId, channelId, tracker)
+      .run(teamId, channelId, repo, tracker)
   }
 }
 

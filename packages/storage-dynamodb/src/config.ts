@@ -1,12 +1,18 @@
 import {
   channelBindingItemSchema,
+  channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
+  githubAppSchema,
   workspaceIdentitySchema,
   type ConfigStore,
+  type EnvironmentStore,
 } from '@learnn/shared'
-import type { Table } from './client.js'
+import type { Item, Table } from './client.js'
+import { availableOp } from './connectors.js'
+import { environmentStore } from './environments.js'
 import { P } from './keys.js'
+import { providerCapOp } from './session-budget.js'
 
 export { seedFromConfig } from '@learnn/shared'
 
@@ -14,12 +20,31 @@ const WS = 'WORKSPACE#'
 const CH = 'CHANNEL#'
 const PROVIDERS = 'PROVIDERS'
 const CN = 'CONNECTOR#'
+const GITHUB_APP = 'GITHUB_APP'
 
-/**
- * Each document is one item (`doc` holds the JSON); `ConsistentRead` throughout.
- * Strict schemas run on write and on read, so no secret-looking field is ever stored.
- */
-export const configStore = (t: Table): ConfigStore => ({
+/** Put that leaves an item whose document holds `field`: the console saved it. */
+const seed = (t: Table, sk: string, doc: object, field: string) =>
+  t.put({ pk: P.config, sk, doc }, 'attribute_not_exists(#doc.#field)', {
+    '#doc': 'doc',
+    '#field': field,
+  })
+
+/** `doc` is null once removed: the console role cannot delete from this partition. */
+const githubAppOf = (item: Item | undefined) =>
+  item?.['doc'] ? githubAppSchema.parse(item['doc']) : undefined
+
+type ChatConfig =
+  | 'putWorkspace'
+  | 'getWorkspace'
+  | 'putBinding'
+  | 'addBinding'
+  | 'getBinding'
+  | 'listBindings'
+  | 'putChannelDefaults'
+  | 'getChannelDefaults'
+  | 'listChannelDefaults'
+
+const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
     await t.put({ pk: P.config, sk: WS + doc.client, doc })
@@ -32,15 +57,42 @@ export const configStore = (t: Table): ConfigStore => ({
     const doc = channelBindingItemSchema.parse(binding)
     await t.put({ pk: P.config, sk: CH + doc.channelId, doc })
   },
+  addBinding: async binding => {
+    const doc = channelBindingItemSchema.parse(binding)
+    return t.put({ pk: P.config, sk: CH + doc.channelId, doc }, 'attribute_not_exists(pk)')
+  },
   getBinding: async channelId => {
     const item = await t.get(P.config, CH + channelId)
     return item && channelBindingItemSchema.parse(item['doc'])
   },
   listBindings: async () =>
     (await t.query(P.config, CH)).map(i => channelBindingItemSchema.parse(i['doc'])),
+  putChannelDefaults: async defaults => {
+    const doc = channelDefaultsSchema.parse(defaults)
+    await t.put({ pk: P.channelDefaults, sk: doc.channelId, doc })
+  },
+  getChannelDefaults: async channelId => {
+    const item = await t.get(P.channelDefaults, channelId)
+    return item && channelDefaultsSchema.parse(item['doc'])
+  },
+  listChannelDefaults: async () =>
+    (await t.query(P.channelDefaults)).map(i => channelDefaultsSchema.parse(i['doc'])),
+})
+
+const assistantConfig = (t: Table): Omit<ConfigStore, ChatConfig | keyof EnvironmentStore> => ({
   putProviderSettings: async settings => {
     const doc = providerSettingsItemSchema.parse(settings)
     await t.put({ pk: P.config, sk: PROVIDERS, doc })
+  },
+  seedProviderSettings: async settings => {
+    await seed(t, PROVIDERS, providerSettingsItemSchema.parse(settings), 'access')
+  },
+  saveProvider: async (settings, { provider, capMicro }) => {
+    const doc = providerSettingsItemSchema.parse(settings)
+    await t.transact([
+      { put: { pk: P.config, sk: PROVIDERS, doc } },
+      providerCapOp(provider, capMicro),
+    ])
   },
   getProviderSettings: async () => {
     const item = await t.get(P.config, PROVIDERS)
@@ -50,10 +102,36 @@ export const configStore = (t: Table): ConfigStore => ({
     const doc = connectorDefinitionSchema.parse(definition)
     await t.put({ pk: P.config, sk: CN + doc.id, doc })
   },
+  seedConnector: async definition => {
+    const doc = connectorDefinitionSchema.parse(definition)
+    await seed(t, CN + doc.id, doc, 'channels')
+  },
+  saveConnector: async (definition, available) => {
+    const doc = connectorDefinitionSchema.parse(definition)
+    await t.transact([
+      { put: { pk: P.config, sk: CN + doc.id, doc } },
+      ...(available ? [availableOp(available)] : []),
+    ])
+  },
   getConnector: async id => {
     const item = await t.get(P.config, CN + id)
     return item && connectorDefinitionSchema.parse(item['doc'])
   },
   listConnectors: async () =>
     (await t.query(P.config, CN)).map(i => connectorDefinitionSchema.parse(i['doc'])),
+  getGitHubApp: async () => githubAppOf(await t.get(P.config, GITHUB_APP)),
+  replaceGitHubApp: async app => {
+    const doc = app ? githubAppSchema.parse(app) : null
+    return githubAppOf(await t.replace({ pk: P.config, sk: GITHUB_APP, doc }))
+  },
+})
+
+/**
+ * Each document is one item (`doc` holds the JSON); `ConsistentRead` throughout.
+ * Strict schemas run on write and on read, so no secret-looking field is ever stored.
+ */
+export const configStore = (t: Table): ConfigStore => ({
+  ...chatConfig(t),
+  ...assistantConfig(t),
+  ...environmentStore(t),
 })

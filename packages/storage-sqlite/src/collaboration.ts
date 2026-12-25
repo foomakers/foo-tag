@@ -3,7 +3,6 @@ import {
   type AllowlistGrant,
   type AllowlistStore,
   type AnswerOutcome,
-  type ChannelAdminChange,
   type ChannelSeed,
   type Click,
   type ClosedRepositoryNotice,
@@ -27,10 +26,12 @@ import {
   type InputCandidate,
   type InputKey,
   type InputStore,
+  type InputTrace,
   type LegacyThreadQueue,
   type MessageKey,
   type MessageOrigin,
   type OrgAdminChange,
+  type OrgGrantChange,
   type OrgRoleStore,
   type Origin,
   type PendingInputs,
@@ -46,11 +47,13 @@ import {
   type ThreadKey,
   type ThreadSettings,
   type ThreadSettingsStore,
+  type SandboxLock,
+  lockedFields,
   threadSettingsPatchSchema,
   isAllowedAnswerer,
 } from '@learnn/shared'
 import type { Db } from './open.js'
-import { readIfPresent, tableColumns } from './read.js'
+import { isoUtc, readIfPresent, tableColumns } from './read.js'
 
 export const QUEUED_PARTICIPANTS_SCHEMA = `CREATE TABLE IF NOT EXISTS queued_participants (
   team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL, author_id TEXT NOT NULL,
@@ -912,12 +915,13 @@ export class SqliteAllowlistStore implements AllowlistStore {
       .immediate()
   }
 
-  async changeChannelAdmin({ actorId, channelId, targetId, action }: ChannelAdminChange) {
+  async changeGrantAsOrgAdmin(change: OrgGrantChange) {
+    const { actorId, channelId, targetId, action, grant } = change
     return this.db
       .transaction((): 'applied' | 'org-admin-required' => {
         if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
-        if (action === 'add') this.grant(channelId, targetId, 'admin')
-        else this.revoke(channelId, targetId, 'admin')
+        if (action === 'add') this.grant(channelId, targetId, grant)
+        else this.revoke(channelId, targetId, grant)
         return 'applied'
       })
       .immediate()
@@ -1165,8 +1169,31 @@ export class SqlitePublishLedger implements PublishLedger {
 
 const THREAD_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS thread_settings (
   team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
-  model TEXT, effort TEXT,
+  model TEXT, effort TEXT, connectors TEXT, repo TEXT, repo_locked INTEGER, locked_agent TEXT,
   PRIMARY KEY (team_id, channel_id, thread_ts))`
+
+/** Patch field and its column. */
+const THREAD_SETTINGS_COLUMNS = [
+  ['model', 'model'],
+  ['effort', 'effort'],
+  ['connectors', 'connectors'],
+  ['repo', 'repo'],
+  ['environmentId', 'environment_id'],
+] as const
+
+function runThreadSettingsMigration(db: Db): void {
+  db.exec(THREAD_SETTINGS_SCHEMA)
+  const cols = db.prepare('PRAGMA table_info(thread_settings)').all() as { name: string }[]
+  for (const added of [
+    'connectors TEXT',
+    'repo TEXT',
+    'repo_locked INTEGER',
+    'environment_id TEXT',
+    'locked_agent TEXT',
+  ])
+    if (!cols.some(c => added.startsWith(`${c.name} `)))
+      db.exec(`ALTER TABLE thread_settings ADD COLUMN ${added}`)
+}
 
 class SqliteThreadSettings implements ThreadSettingsStore {
   constructor(private readonly db: Db) {}
@@ -1174,42 +1201,100 @@ class SqliteThreadSettings implements ThreadSettingsStore {
   async getThreadSettings(t: ThreadKey): Promise<ThreadSettings> {
     const row = this.db
       .prepare(
-        'SELECT model, effort FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
+        'SELECT model, effort, connectors, repo, repo_locked, environment_id, locked_agent FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
       )
       .get(t.teamId, t.channelId, t.threadTs) as
-      | { model: string | null; effort: ThreadSettings['effort'] | null }
+      | {
+          model: string | null
+          effort: ThreadSettings['effort'] | null
+          /** JSON array. */
+          connectors: string | null
+          repo: string | null
+          repo_locked: number | null
+          environment_id: string | null
+          locked_agent: ThreadSettings['lockedAgent'] | null
+        }
       | undefined
+    if (!row) return {}
     return {
-      ...(row?.model != null && { model: row.model }),
-      ...(row?.effort != null && { effort: row.effort }),
+      ...(row.model !== null && { model: row.model }),
+      ...(row.effort && { effort: row.effort }),
+      ...(row.connectors !== null && { connectors: JSON.parse(row.connectors) as string[] }),
+      ...(row.repo !== null && { repo: row.repo }),
+      ...(row.repo_locked && { repoLocked: true as const }),
+      ...(row.environment_id !== null && { environmentId: row.environment_id }),
+      ...(row.locked_agent && { lockedAgent: row.locked_agent }),
     }
   }
 
   async setThreadSettings(
     t: ThreadKey,
     patch: Parameters<ThreadSettingsStore['setThreadSettings']>[1],
-  ): Promise<void> {
+  ): Promise<boolean> {
     threadSettingsPatchSchema.parse(patch)
     const key = [t.teamId, t.channelId, t.threadTs]
-    this.db.transaction(() => {
+    const row = { ...patch, connectors: patch.connectors && JSON.stringify(patch.connectors) }
+    const thread = 'WHERE team_id = ? AND channel_id = ? AND thread_ts = ?'
+    return this.db.transaction(() => {
+      const lock = this.db
+        .prepare(`SELECT repo_locked, locked_agent FROM thread_settings ${thread}`)
+        .get(...key) as
+        | { repo_locked: number | null; locked_agent: ThreadSettings['lockedAgent'] | null }
+        | undefined
+      if ('repo' in patch && lock?.repo_locked) return false
+      if (lockedFields(lock?.locked_agent ?? undefined).some(f => f in patch)) return false
       this.db
         .prepare(
           'INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts) VALUES (?, ?, ?)',
         )
         .run(...key)
-      for (const f of ['model', 'effort'] as const)
+      for (const [f, column] of THREAD_SETTINGS_COLUMNS)
         if (f in patch)
           this.db
-            .prepare(
-              `UPDATE thread_settings SET ${f} = ? WHERE team_id = ? AND channel_id = ? AND thread_ts = ?`,
-            )
-            .run(patch[f] ?? null, ...key)
+            .prepare(`UPDATE thread_settings SET ${column} = ? ${thread}`)
+            .run(row[f] ?? null, ...key)
       this.db
         .prepare(
-          'DELETE FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND model IS NULL AND effort IS NULL',
+          `DELETE FROM thread_settings ${thread} AND model IS NULL AND effort IS NULL AND connectors IS NULL AND repo IS NULL AND environment_id IS NULL`,
         )
         .run(...key)
+      return true
     })()
+  }
+
+  async lockRepository(t: ThreadKey, repo: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO thread_settings (team_id, channel_id, thread_ts, repo, repo_locked) VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(team_id, channel_id, thread_ts) DO UPDATE SET repo = excluded.repo, repo_locked = 1
+         WHERE repo_locked IS NULL`,
+      )
+      .run(t.teamId, t.channelId, t.threadTs, repo)
+  }
+
+  async lockSandbox(
+    t: ThreadKey,
+    { agent, environmentId, model, effort }: SandboxLock,
+  ): Promise<ThreadSettings> {
+    const values = { ...t, agent, environmentId, model, effort: effort ?? null }
+    const fixed = lockedFields(agent).includes('model')
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts)
+           VALUES (@teamId, @channelId, @threadTs)`,
+        )
+        .run(values)
+      this.db
+        .prepare(
+          `UPDATE thread_settings SET locked_agent = @agent, environment_id = @environmentId
+           ${fixed ? ', model = @model, effort = @effort' : ''}
+           WHERE team_id = @teamId AND channel_id = @channelId AND thread_ts = @threadTs
+             AND locked_agent IS NULL`,
+        )
+        .run(values)
+    })()
+    return this.getThreadSettings(t)
   }
 }
 
@@ -1241,10 +1326,35 @@ function readUncertainNotices(db: Db): Readable<UncertainRepositoryNotice[]> {
   )
 }
 
+/** Inputs that addressed the bot, without their text. Read-only. */
+function readInputTraces(db: Db): Readable<InputTrace[]> {
+  const columns = ['author_id', 'event_ts', 'state', 'consumed_at', 'revoked_at', 'passive']
+  return readIfPresent(db, 'inputs', columns, () =>
+    (
+      db
+        .prepare(
+          `SELECT team_id, channel_id, event_id, thread_ts, author_id, event_ts, state, consumed_at
+           FROM inputs WHERE revoked_at IS NULL AND passive = 0`,
+        )
+        .all() as (Omit<Row, 'text'> & { state: InputTrace['state']; consumed_at: string | null })[]
+    ).map(r => ({
+      teamId: r.team_id,
+      channelId: r.channel_id,
+      eventId: r.event_id,
+      threadTs: r.thread_ts,
+      ...(r.author_id === null ? {} : { authorId: r.author_id }),
+      ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
+      state: r.state,
+      ...(r.consumed_at === null ? {} : { consumedAt: isoUtc(r.consumed_at) }),
+    })),
+  )
+}
+
 /** Read-only collaboration reads; never migrates (safe on a read-only handle). */
 export function collaborationReads(db: Db): CollaborationReads {
   return {
     queueDepth: async () => readQueueDepth(db),
+    inputTraces: async () => readInputTraces(db),
     uncertainRepositoryNotices: async () => readUncertainNotices(db),
     collaborativeRefinements: async () => readCollaborativeRefinements(db),
   }
@@ -1533,7 +1643,7 @@ export class SqliteOrgRoles implements OrgRoleStore {
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
   runPublishLedgerMigration(db)
-  db.exec(THREAD_SETTINGS_SCHEMA)
+  runThreadSettingsMigration(db)
   runConsoleIdentityMigration(db)
   db.exec(IDENTITY_LINK_MIGRATION)
   db.exec(ORG_ROLE_MIGRATION)

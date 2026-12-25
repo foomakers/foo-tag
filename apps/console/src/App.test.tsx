@@ -26,7 +26,7 @@ const href = (name: string) => screen.getByRole('link', { name }).getAttribute('
 const noShell = () => expect(screen.queryByRole('navigation')).toBeNull()
 
 describe('shell', () => {
-  it('shows logo, navigation, theme toggle, user name, sign-out and an empty home', async () => {
+  it('shows logo, navigation, theme toggle, user name, sign-out and the dashboard', async () => {
     open('/', { 'GET /api/session': ada })
     expect(await screen.findByText('Ada Rossi')).toBeDefined()
     expect(screen.getByRole('img', { name: 'FooTag' })).toBeDefined()
@@ -39,11 +39,18 @@ describe('shell', () => {
   it('links only delivered pages', async () => {
     open('/', { 'GET /api/session': ada })
     await screen.findByText('Ada Rossi')
-    expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual(['/', '/utenti'])
+    expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual([
+      '/',
+      '/provider-ai',
+      '/ambienti',
+      '/connectors',
+      '/canali',
+      '/utenti',
+    ])
   })
 
   it('says so when a page does not exist', async () => {
-    open('/canali', { 'GET /api/session': ada })
+    open('/nessuna', { 'GET /api/session': ada })
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Pagina non trovata' }),
     ).toBeDefined()
@@ -108,7 +115,7 @@ describe('access-refused screen', () => {
 
 describe('sign-out', () => {
   const signOut = async (answer: Answer) => {
-    const app = open('/', { 'GET /api/session': ada, 'POST /api/auth/sign-out': answer })
+    const app = open('/nessuna', { 'GET /api/session': ada, 'POST /api/auth/sign-out': answer })
     fireEvent.click(await screen.findByRole('button', { name: 'Esci' }))
     return app
   }

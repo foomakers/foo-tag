@@ -30,7 +30,7 @@ Session: a signed stateless cookie cannot be revoked and carries stale roles; a 
 - **Roles**: sign-in grants none (#156). The first sign-in records the user, keyed by Google `sub`.
 - **Placement**: rules in `packages/collaboration/src/console`, port `ConsoleIdentityStore` in `CollaborationStore`, thin handler in `apps/service/src/lambda/console.ts`.
 - **Configuration**: `CONSOLE_GOOGLE_CLIENT_ID`, `CONSOLE_GOOGLE_CLIENT_SECRET`, `CONSOLE_COMPANY_DOMAIN`, `CONSOLE_URL` in the SSM env parameter of ADR-011. They are parsed only by the console Lambda, so a console mistake never stops chat. Missing or invalid ⇒ no sign-in.
-- **Console → service handoff** (shape only; grant and first message kind in #155): the API Lambda sends to the FIFO queue of ADR-011, as the ingress does: one `QueueMessage` kind per action, group id = conversation key, dedup id = action id. The console never calls chat APIs or the worker.
+- **Console → service handoff** (shape only; grant and first message kind in #155): the API Lambda sends to the FIFO queue of ADR-011, as the ingress does: one `QueueMessage` kind per action, group id = conversation key, dedup id = action id. The console never calls chat APIs or the worker. Exception since #160: the dashboard's read-only client probes ([ADL](../../decision-log/2026-12-24-dashboard-running-work.md)). Since #176: the read-only lookup of a channel to link ([ADL](../../decision-log/2026-12-24-link-channels-from-console.md)).
 
 ### API
 

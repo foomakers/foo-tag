@@ -8,6 +8,7 @@
  * provider itself exposes the five-operation `SandboxProvider` contract (#53).
  */
 
+import type { Effort } from '@learnn/shared'
 import type { memoryTool } from '../propose-memory.js'
 
 /** The agent definition for a session: the instruction and the repository skills loaded. */
@@ -16,6 +17,8 @@ export interface AgentDefinition {
     | { readonly type: 'agent_toolset_20260401' }
     | (typeof memoryTool & { type: 'custom' })
   )[]
+  /** Replaces the configured agent's model; without effort the model's own default applies. */
+  readonly model?: { readonly id: string; readonly effort?: Effort }
   /** The instruction the agent runs. */
   readonly prompt: string
   /** Repository skills loaded into the session (AC-1). */

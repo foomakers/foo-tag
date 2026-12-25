@@ -1,4 +1,30 @@
-export { isKnownChannel, isBoundChannel, boundRepo, findBinding, trackerOf } from './binding.js'
+export {
+  bindingReader,
+  isBoundChannel,
+  boundRepo,
+  findBinding,
+  trackerOf,
+  type BindingReader,
+} from './binding.js'
+export {
+  channelRepositories,
+  isOnlyRepositoryName,
+  matchRepository,
+  resolveRepository,
+  type ChannelRepositories,
+  type RepositoryCheck,
+  type RepositoryProblem,
+  type RepositoryResolution,
+} from './repository.js'
+export {
+  completeRepository,
+  isRepositoryQuestion,
+  REPOSITORY_ACTION,
+  REPOSITORY_CANCEL,
+  REPOSITORY_CONFIRM,
+  repositoryQuestion,
+  type RepositoryAnswerDeps,
+} from './repository-question.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   can,
@@ -8,8 +34,35 @@ export {
   type Role,
   type RoleChange,
   type RoleChangeOutcome,
+  type RolesStores,
   type UserRoles,
 } from './roles.js'
+export {
+  listChannelDefaults,
+  saveChannelDefaults,
+  type AllowedValues,
+  type ChannelDefaultsDeps,
+  type ChannelDefaultsRow,
+  type SaveChannelDefaultsOutcome,
+} from './channel-defaults.js'
+export {
+  linkChannel,
+  lookUpChannel,
+  type ChannelLinkOutcome,
+  type ChannelLookUpOutcome,
+  type ChannelRef,
+  type ChatClient,
+  type LinkChannelDeps,
+} from './link-channel.js'
+export {
+  changeChannelAccess,
+  channelAccess,
+  type ChannelAccess,
+  type ChannelAccessDeps,
+  type ChannelAccessOutcome,
+} from './change-channel-access.js'
+export type { SandboxLockView } from './tune-lock.js'
+export { readDashboard, type DashboardDeps } from './dashboard.js'
 export {
   isAllowedAnswerer,
   type AllowlistEntry,
@@ -43,6 +96,29 @@ export {
 } from './lifecycle-command.js'
 export { parseSettingsCommand, type SettingsCommand } from './settings-command.js'
 export {
+  resolveThreadSettings,
+  validateTuneValues,
+  type EffectiveSettings,
+  type SettingLevel,
+  type TuneAllowedValues,
+  type TuneScope,
+} from './thread-settings.js'
+export {
+  resolveEffectiveEnvironment,
+  type EffectiveEnvironment,
+  type EnvironmentAccess,
+  type EnvironmentOption,
+  type EnvironmentView,
+} from './effective-environment.js'
+export {
+  listEnvironments,
+  saveEnvironment,
+  setOrgDefault,
+  type EnvironmentList,
+  type EnvironmentOutcome,
+  type EnvironmentsDeps,
+} from './environments.js'
+export {
   ingestThreadMessage,
   isModelInput,
   isThreadControl,
@@ -64,6 +140,7 @@ export {
   presentError,
   presentLinkDisabled,
   presentLinkIssued,
+  presentTuneIssued,
   presentLinked,
   presentLinkPrompt,
   presentLinkConfirmed,
@@ -103,6 +180,15 @@ export {
   presentSandboxNeeded,
   presentMixed,
   presentRepositorySetup,
+  presentRepositoryAmbiguous,
+  presentRepositoryChoice,
+  presentRepositoryDefault,
+  presentRepositoryLocked,
+  presentStartRefused,
+  presentSandboxLocked,
+  presentRepositoryNotAllowed,
+  presentRepositorySelected,
+  presentTrackerSaved,
   presentBacklogRepositoryQuestion,
   presentClarification,
   presentSessionOpenFailed,
@@ -159,6 +245,8 @@ export {
   raiseTrackerQuestion,
   openTrackerQuestion,
   trackerAnswer,
+  isTrackerQuestion,
+  trackerRepository,
   TRACKER_ACTION,
   type TrackerAnswer,
 } from './tracker-question.js'
@@ -179,7 +267,21 @@ export {
   type AccountCommand,
   type IssuedLink,
   type IssueLinkDeps,
+  type Requester,
 } from './link-command.js'
+export { isTuneCommand, issueTuneLink } from './tune-command.js'
+export { applyTune, type ApplyTuneDeps } from './tune-apply.js'
+export {
+  authorizeTune,
+  readTune,
+  requestTune,
+  type TuneAccess,
+  type TuneDenied,
+  type TuneDeps,
+  type TuneSave,
+  type TuneSettings,
+  type TuneView,
+} from './tune.js'
 export { mintLinkToken, verifyLinkToken, type LinkClaims, type LinkVerdict } from './link-token.js'
 export {
   LINK_ACTION,

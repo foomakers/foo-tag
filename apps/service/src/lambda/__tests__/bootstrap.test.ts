@@ -27,8 +27,8 @@ function fixture(value: string | null = JSON.stringify(secrets), seed?: boolean)
   const puts: string[] = []
   const config = {
     putWorkspace: async (w: { client: string }) => void puts.push(`ws:${w.client}`),
-    putBinding: async (b: { channelId: string }) => void puts.push(`ch:${b.channelId}`),
-    putProviderSettings: async () => {},
+    addBinding: async (b: { channelId: string }) => puts.push(`ch:${b.channelId}`) > 0,
+    seedProviderSettings: async () => {},
   } as unknown as ConfigStore
   const opened: Record<string, string | undefined>[] = []
   const bootstrap = createBootstrap({
@@ -117,8 +117,8 @@ it('seeds the provider settings from the environment', async () => {
   const stored: unknown[] = []
   const config = {
     putWorkspace: async () => {},
-    putBinding: async () => {},
-    putProviderSettings: async (s: unknown) => void stored.push(s),
+    addBinding: async () => true,
+    seedProviderSettings: async (s: unknown) => void stored.push(s),
   } as unknown as ConfigStore
   const providers = {
     models: [{ id: 'gpt-x', provider: 'openai', inputLimit: 1000 }],

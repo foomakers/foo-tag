@@ -1,4 +1,5 @@
 import type { AppConfig } from '../config.js'
+import type { AgentId } from '../environment.js'
 import type { Effort } from '../provider-settings.js'
 import type { Readable } from '../read.js'
 
@@ -228,11 +229,12 @@ export interface GrantChange {
 }
 
 /** `actorId` is a Google account id, `targetId` a chat user id. */
-export interface ChannelAdminChange {
+export interface OrgGrantChange {
   actorId: string
   channelId: string
   targetId: string
   action: 'add' | 'remove'
+  grant: AllowlistGrant
 }
 
 export interface AllowlistStore {
@@ -256,10 +258,10 @@ export interface AllowlistStore {
    */
   manageGrant(change: GrantChange): Promise<'applied' | 'admin-required'>
   /**
-   * Conditional write: give or remove channel admin of any channel, only if the actor is org
-   * admin at write time, else nothing is written.
+   * Conditional write: give or remove a grant in any channel, only if the actor is org admin at
+   * write time, else nothing is written.
    */
-  changeChannelAdmin(change: ChannelAdminChange): Promise<'applied' | 'org-admin-required'>
+  changeGrantAsOrgAdmin(change: OrgGrantChange): Promise<'applied' | 'org-admin-required'>
 }
 
 export interface RaiseQuestion {
@@ -375,26 +377,72 @@ export interface ClosedRepositoryNotice extends InputKey, ThreadKey {
   declaration: string
 }
 
+/** A registered input as the dashboard reads it: who, where and how far. Never the text. */
+export type InputTrace = ThreadKey &
+  InputKey & {
+    authorId?: string
+    eventTs?: string
+    state: 'pending' | 'leased' | 'consumed' | 'completed'
+    /** ISO UTC. */
+    consumedAt?: string
+  }
+
 export interface CollaborationReads {
   /** Claimed, unconfirmed repository notices not closed by an operator, oldest first. */
   uncertainRepositoryNotices(): Promise<Readable<UncertainRepositoryNotice[]>>
   /** Queue depth: inputs registered but not yet processed. */
   queueDepth(): Promise<Readable<number>>
+  /** Every input except passive and revoked ones, in no particular order. */
+  inputTraces(): Promise<Readable<InputTrace[]>>
   /** Threads whose published refinement had more than one participant (0 when not measured). */
   collaborativeRefinements(): Promise<number>
 }
 
-/** Model and effort chosen for one thread; an absent field means the org default. */
-export type ThreadSettings = { model?: string; effort?: Effort }
+/**
+ * What one thread overrides; an absent field means the default.
+ * Empty `connectors` = none of those enabled for the channel. Empty `repo` = no repository, not
+ * even the channel default. `repoLocked`: a sandbox was created on `repo`, which stays.
+ * `lockedAgent`: the agent of that sandbox; the fields of `lockedFields` stay too.
+ */
+export type ThreadSettings = {
+  model?: string
+  effort?: Effort
+  connectors?: string[]
+  repo?: string
+  repoLocked?: true
+  environmentId?: string
+  lockedAgent?: AgentId
+}
+
+/** What a created sandbox runs with; its agent decides which fields it fixes (`lockedFields`). */
+export interface SandboxLock {
+  agent: AgentId
+  environmentId: string
+  model: string
+  effort?: Effort | undefined
+}
 
 export interface ThreadSettingsStore {
   /** The thread's settings; `{}` when none. */
   getThreadSettings(thread: ThreadKey): Promise<ThreadSettings>
-  /** Atomic partial update: absent field untouched, `undefined` clears it. Both cleared ⇒ no item. */
+  /**
+   * Atomic partial update: absent field untouched, `undefined` clears it. All cleared ⇒ no item.
+   * Conditional write: a patch naming a locked field writes nothing and returns false.
+   */
   setThreadSettings(
     thread: ThreadKey,
-    patch: { model?: string | undefined; effort?: Effort | undefined },
-  ): Promise<void>
+    patch: {
+      model?: string | undefined
+      effort?: Effort | undefined
+      connectors?: string[] | undefined
+      repo?: string | undefined
+      environmentId?: string | undefined
+    },
+  ): Promise<boolean>
+  /** Idempotent claim: the thread's sandbox is on `repo`; the first lock stays. */
+  lockRepository(thread: ThreadKey, repo: string): Promise<void>
+  /** Write-once: the first lock stays. Answers the settings then in force. */
+  lockSandbox(thread: ThreadKey, lock: SandboxLock): Promise<ThreadSettings>
 }
 
 /** A company member who signed in to the console, keyed by Google `sub`. */

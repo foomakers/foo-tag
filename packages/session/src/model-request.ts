@@ -32,7 +32,12 @@ function serializeJob<T>(jobId: string, generate: () => Promise<T>): Promise<T> 
  * sending, usage recorded once (the checked worst case when the provider gives none).
  */
 export function budgetedRequest<T>(
-  scope: { budget: Budget; run: { runId: string; jobId: string }; model: string },
+  scope: {
+    budget: Budget
+    run: { runId: string; jobId: string }
+    model: string
+    provider: string | undefined
+  },
   request: {
     maxOutputTokens: number
     signal?: AbortSignal | undefined
@@ -43,13 +48,13 @@ export function budgetedRequest<T>(
     }>
   },
 ): Promise<T> {
-  const { budget, run, model } = scope
+  const { budget, run, model, provider } = scope
   const { maxOutputTokens, signal } = request
   return serializeJob(run.jobId, async () => {
     signal?.throwIfAborted()
     const promptTokens = await request.promptTokens()
     signal?.throwIfAborted()
-    const ids = { ...run, model }
+    const ids = { ...run, model, provider }
     const decision = await budget.check({ ...ids, promptTokens, maxOutputTokens })
     if (!decision.allowed) throw new BudgetRefusal(decision.block)
     signal?.throwIfAborted()

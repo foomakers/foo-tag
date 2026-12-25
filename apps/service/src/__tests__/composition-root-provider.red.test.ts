@@ -122,7 +122,8 @@ vi.mock('@learnn/slack', async importOriginal => {
       h.dispatchRef.current = deps.process
       const publisher = {
         publishInThread: async (r: { text: string }): Promise<void> => {
-          h.replies.push(r.text)
+          // Every run of this channel first announces its default repository (#161).
+          if (!r.text.includes('default repository')) h.replies.push(r.text)
         },
       }
       return { app: { start: async () => undefined }, publisher }
@@ -178,6 +179,8 @@ const say = (text: string, eventId: string) =>
 describe("main() composition of the stop path's provider and shared stores (r0-1)", () => {
   beforeEach(() => {
     vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
+    vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent')
+    vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env')
     vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', undefined)
     h.sdk = undefined
     h.calls.length = 0

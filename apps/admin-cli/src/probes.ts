@@ -1,7 +1,7 @@
 import { presentGitHubAppMissing } from '@learnn/collaboration'
 import { GitHubAppTokenProvider, parseRepoName, type WriteConnector } from '@learnn/connectors'
 import type { ReplicaPort } from '@learnn/integrity'
-import type { AppConfig } from '@learnn/shared'
+import { slackAuthTest, type AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
 
 export type Fetch = (
@@ -16,6 +16,7 @@ export interface Deps {
   readonly env: NodeJS.ProcessEnv
   readonly fetch: Fetch
   readonly githubFetch?: typeof globalThis.fetch
+  readonly connectorFetch?: typeof globalThis.fetch
   readonly now?: Date
   /** Write connector for an operation type; absent when no external write is configured. */
   readonly connectors?: (operationType: string) => WriteConnector | undefined
@@ -26,13 +27,6 @@ export interface Deps {
 }
 
 const cause = (err: unknown): string => (err instanceof Error ? err.message : String(err))
-
-export function slackAuthTest(token: string, fetch: Fetch) {
-  return fetch('https://slack.com/api/auth.test', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  })
-}
 
 /** Slack bot token accepted by `auth.test` (read-only call). */
 export async function slackCheck(config: AppConfig, fetch: Fetch): Promise<Check> {

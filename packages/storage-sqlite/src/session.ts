@@ -2,6 +2,9 @@ import {
   StorageError,
   type AdmissionStore,
   dayKey,
+  monthCapReason,
+  monthKey,
+  providerMonthKey,
   withinLimits,
   worstCase,
   type BudgetCheck,
@@ -16,12 +19,13 @@ import {
   type SessionReads,
   type SessionStore,
   type Tariff,
+  type ThreadRun,
+  type ThreadRunStore,
 } from '@learnn/shared'
 import type { Db } from './open.js'
 import { readIfPresent, tableColumns } from './read.js'
+import { assertMicro, budgetCaps, capQueries, capReports } from './session-caps.js'
 import { runSessionMigrations } from './session-schema.js'
-
-const SCOPES = ['run', 'job', 'day'] as const
 
 const busy = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'SQLITE_BUSY'
@@ -48,11 +52,6 @@ async function untilFree<T>(write: () => T): Promise<T> {
   }
 }
 
-const assertMicro = (n: number, what: string): void => {
-  if (!Number.isSafeInteger(n) || n < 0)
-    throw new Error(`${what} must be a non-negative integer (micro-dollars)`)
-}
-
 const budgetQueries = (db: Db) => {
   const limits = (): Partial<Record<LimitScope, number>> =>
     Object.fromEntries(
@@ -67,9 +66,10 @@ const budgetQueries = (db: Db) => {
     db
       .prepare(
         `UPDATE blocks SET cleared_at = ?
-       WHERE type = 'budget' AND cleared_at IS NULL AND day < ?`,
+       WHERE type = 'budget' AND cleared_at IS NULL
+         AND CASE WHEN substr(scope, 1, 6) = 'month:' THEN substr(day, 1, 7) < ? ELSE day < ? END`,
       )
-      .run(at.toISOString(), dayKey(at)).changes
+      .run(at.toISOString(), monthKey(at), dayKey(at)).changes
   const spent = (keys: LedgerKeys) => {
     const get = db.prepare('SELECT spent_micro AS s FROM budget_ledger WHERE scope = ? AND key = ?')
     const of = (scope: LimitScope): number =>
@@ -88,11 +88,15 @@ const budgetQueries = (db: Db) => {
     db
       .prepare(
         `SELECT scope, reason FROM blocks
-       WHERE type = 'budget' AND day = ? AND cleared_at IS NULL ORDER BY id`,
+       WHERE type = 'budget' AND cleared_at IS NULL
+         AND CASE WHEN substr(scope, 1, 6) = 'month:' THEN substr(day, 1, 7) = ? ELSE day = ? END
+       ORDER BY id`,
       )
-      .all(day) as { scope: string; reason: string }[]
+      .all(day.slice(0, 7), day) as { scope: string; reason: string }[]
   return { limits, sweep, spent, tariff, blocks }
 }
+
+type Queries = ReturnType<typeof budgetQueries> & ReturnType<typeof capQueries>
 
 const placer = (db: Db) => {
   /** Place (or reuse) the active `budget` block of `scope`. */
@@ -141,7 +145,7 @@ const budgetConfig = (
 
 /** The decision half of `checkBudget`; runs inside its transaction, after the sweep. */
 const decide = (
-  { limits, spent, tariff }: ReturnType<typeof budgetQueries>,
+  { limits, spent, tariff, cap, monthSpent }: Queries,
   place: ReturnType<typeof placer>,
   req: BudgetCheckRequest,
   at: Date,
@@ -150,25 +154,41 @@ const decide = (
     const reason = `no reliable input token limit for model ${req.model}`
     return { allowed: false, ...place(`run:${req.runId}`, 'input', reason, at) }
   }
+  const { provider } = req
+  if (provider === undefined) {
+    const reason = `no provider for model ${req.model}`
+    return { allowed: false, ...place(`model:${req.model}`, 'provider', reason, at) }
+  }
   const worst = worstCase(tariff(req.model), req.promptTokens, req.maxOutputTokens)
   const keys = { run: req.runId, job: req.jobId, day: dayKey(at) }
-  const verdict = withinLimits(worst, spent(keys), limits())
+  const month = providerMonthKey(provider, at)
+  const verdict = withinLimits(worst, spent(keys), limits(), {
+    spent: monthSpent(monthKey(at), provider),
+    cap: cap(provider),
+  })
   if (verdict.ok && worst !== undefined) return { allowed: true, worstCase: worst }
   const binding = verdict.ok ? 'tariff' : verdict.binding
-  const scope = binding === 'tariff' ? `model:${req.model}` : `${binding}:${keys[binding]}`
+  const scope =
+    binding === 'tariff'
+      ? `model:${req.model}`
+      : binding === 'month'
+        ? `month:${month}`
+        : `${binding}:${keys[binding]}`
   const reason =
     binding === 'tariff'
       ? `no price for model ${req.model}`
-      : `${binding} budget limit would be exceeded`
+      : binding === 'month'
+        ? monthCapReason(provider, at)
+        : `${binding} budget limit would be exceeded`
   return { allowed: false, ...place(scope, binding, reason, at) }
 }
 
 const budgetEnforcement = (
   db: Db,
-  queries: ReturnType<typeof budgetQueries>,
+  queries: Queries,
   place: ReturnType<typeof placer>,
-): Pick<BudgetStore, 'sweepBlocks' | 'spent' | 'checkBudget' | 'managedBlock' | 'addSpend'> => {
-  const { limits, sweep, spent } = queries
+): Pick<BudgetStore, 'sweepBlocks' | 'spent' | 'checkBudget' | 'managedBlock'> => {
+  const { limits, sweep, spent, cap } = queries
   return {
     sweepBlocks: async at => sweep(at),
     spent: async (keys: LedgerKeys) => spent(keys),
@@ -177,28 +197,26 @@ const budgetEnforcement = (
         sweep(at)
         return decide(queries, place, req, at)
       })(),
-    managedBlock: async (runId, at) =>
+    managedBlock: async (runId, provider, at) =>
       db.transaction((): PlacedBlock | undefined => {
         sweep(at)
         const configured = limits()
         const binding = (['day', 'job', 'run'] as const).find(s => configured[s] !== undefined)
-        if (!binding) return undefined
+        if (binding)
+          return place(
+            `run:${runId}`,
+            binding,
+            `Managed Agents cannot enforce the ${binding} budget limit`,
+            at,
+          )
+        if (cap(provider) === undefined) return undefined
         return place(
           `run:${runId}`,
-          binding,
-          `Managed Agents cannot enforce the ${binding} budget limit`,
+          'month',
+          `Managed Agents cannot enforce the monthly cap for provider ${provider}`,
           at,
         )
       })(),
-    addSpend: async (keys, costMicro) => {
-      const add = db.prepare(
-        `INSERT INTO budget_ledger (scope, key, spent_micro) VALUES (?, ?, ?)
-         ON CONFLICT(scope, key) DO UPDATE SET spent_micro = spent_micro + excluded.spent_micro`,
-      )
-      db.transaction(() => {
-        for (const scope of SCOPES) add.run(scope, keys[scope], costMicro)
-      })()
-    },
   }
 }
 
@@ -229,10 +247,12 @@ const budgetViews = (
 })
 
 const budget = (db: Db): BudgetStore => {
-  const queries = budgetQueries(db)
+  const queries = { ...budgetQueries(db), ...capQueries(db) }
   return {
     ...budgetConfig(db, queries),
     ...budgetEnforcement(db, queries, placer(db)),
+    ...budgetCaps(db),
+    ...capReports(db, queries),
     ...budgetViews(db, queries),
   }
 }
@@ -410,6 +430,33 @@ const pilot = (db: Db): PilotStore => {
   }
 }
 
+const threadRuns = (db: Db): ThreadRunStore => ({
+  putThreadRun: run =>
+    guarded(() => {
+      db.prepare(
+        `INSERT OR REPLACE INTO thread_runs (id, team_id, channel_id, thread_ts, state, at)
+         VALUES (@id, @teamId, @channelId, @threadTs, @state, @at)`,
+      ).run(run)
+    }),
+  endThreadRun: id =>
+    guarded(() => {
+      db.prepare('DELETE FROM thread_runs WHERE id = ?').run(id)
+    }),
+  threadRuns: async () =>
+    readIfPresent(
+      db,
+      'thread_runs',
+      ['id'],
+      () =>
+        db
+          .prepare(
+            `SELECT id, team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs, state, at
+             FROM thread_runs ORDER BY id`,
+          )
+          .all() as ThreadRun[],
+    ),
+})
+
 const reads = (db: Db): SessionReads => ({
   runCounts: async () =>
     readIfPresent(db, 'runs', ['status'], () => {
@@ -447,5 +494,5 @@ const reads = (db: Db): SessionReads => ({
 /** SQLite implementation of the session ports. Creates its tables on a writable handle. */
 export function sessionStore(db: Db): SessionStore {
   runSessionMigrations(db)
-  return { ...budget(db), ...admission(db), ...pilot(db), ...reads(db) }
+  return { ...budget(db), ...admission(db), ...pilot(db), ...threadRuns(db), ...reads(db) }
 }

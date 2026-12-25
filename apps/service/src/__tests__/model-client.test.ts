@@ -37,7 +37,8 @@ function setup(choice: { model: ModelEntry; effort?: Effort }) {
     check: vi.fn(async () => ({ allowed: true as const, worstCase: 1 })),
     record: vi.fn(async () => 1),
   } satisfies Budget
-  return { client: modelClientFor(config, choice, budget, run), budget, requests }
+  const { apiKey } = config[choice.model.provider]
+  return { client: modelClientFor(apiKey, choice, budget, run), budget, requests }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -56,7 +57,7 @@ describe('modelClientFor anthropic', () => {
       output_config: { effort: 'high' },
     })
     expect(budget.check).toHaveBeenCalledWith(
-      expect.objectContaining({ ...run, model: 'claude-a' }),
+      expect.objectContaining({ ...run, model: 'claude-a', provider: 'anthropic' }),
     )
     expect(client.memoryReply).toBeTypeOf('function')
   })
@@ -84,7 +85,7 @@ describe.each(['openai', 'openrouter'] as const)('modelClientFor %s', provider =
       max_output_tokens: 2048,
     })
     expect(budget.check).toHaveBeenCalledWith(
-      expect.objectContaining({ ...run, model: 'm-1', promptTokens: 1000 }),
+      expect.objectContaining({ ...run, model: 'm-1', provider, promptTokens: 1000 }),
     )
     expect(client.memoryReply).toBeUndefined()
   })

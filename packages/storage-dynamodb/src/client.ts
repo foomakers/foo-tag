@@ -103,6 +103,12 @@ function queryCondition(pk: string, sort?: SortKeyQuery) {
   }
 }
 
+const projection = (attributes: string[]) => ({
+  Select: 'SPECIFIC_ATTRIBUTES' as const,
+  ProjectionExpression: attributes.map(a => `#${a}`).join(', '),
+  ExpressionAttributeNames: Object.fromEntries(attributes.map(a => [`#${a}`, a])),
+})
+
 export type TxOp =
   | { put: Item; cond?: string; names?: Record<string, string>; values?: Record<string, unknown> }
   | ({ update: { pk: string; sk: string } } & Update)
@@ -213,6 +219,14 @@ export class Table {
     }
   }
 
+  /** Put and return the item it replaced: one of N concurrent callers gets each. */
+  async replace(item: Item): Promise<Item | undefined> {
+    const out = await this.run(() =>
+      this.doc.send(new PutCommand({ TableName: this.name, Item: item, ReturnValues: 'ALL_OLD' })),
+    )
+    return out.Attributes as Item | undefined
+  }
+
   /** Update; returns the new item, or undefined when the condition failed. */
   async update(pk: string, sk: string, u: Update): Promise<Item | undefined> {
     try {
@@ -264,12 +278,19 @@ export class Table {
     }
   }
 
-  /** All items of a partition (optionally `sk` prefix), consistent, in `sk` order. */
-  async query<T extends Item = Item>(pk: string, prefix = ''): Promise<T[]> {
+  /**
+   * All items of a partition (optionally `sk` prefix), consistent, in `sk` order.
+   * With `attributes`, items carry only those.
+   */
+  async query<T extends Item = Item>(pk: string, prefix = '', attributes?: string[]): Promise<T[]> {
     const items: T[] = []
     let start: Record<string, unknown> | undefined
     do {
-      const page = await this.queryPage<T>(pk, { sort: prefix ? { prefix } : undefined, start })
+      const page = await this.queryPage<T>(pk, {
+        sort: prefix ? { prefix } : undefined,
+        start,
+        attributes,
+      })
       items.push(...page.items)
       start = page.next
     } while (start)
@@ -284,6 +305,7 @@ export class Table {
       limit?: number
       newestFirst?: boolean
       start?: Record<string, unknown> | undefined
+      attributes?: string[] | undefined
     },
   ) {
     const { expression, values } = queryCondition(pk, opts.sort)
@@ -297,6 +319,7 @@ export class Table {
           Limit: opts.limit,
           ScanIndexForward: !opts.newestFirst,
           ExclusiveStartKey: opts.start,
+          ...(opts.attributes && projection(opts.attributes)),
         }),
       ),
     )

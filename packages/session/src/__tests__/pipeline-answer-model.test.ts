@@ -13,6 +13,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore, SqlitePendingInputs } from '@learnn/storage-sqlite'
 import { BudgetRefusal } from '../coordinator.js'
@@ -25,7 +26,12 @@ const prompt = 'What is photosynthesis?'
 const answerable = { verdict: 'answerable', confidence: 'high' }
 const mixed = { verdict: 'mixed', confidence: 'high', deferred: 'run the tests' }
 const needsSandbox = { verdict: 'needs-sandbox', confidence: 'high' }
-const refusal = { ok: false as const, requested: 'gpt-gone', allowed: ['claude-a', 'gpt-b'] }
+const refusal = {
+  ok: false as const,
+  requested: 'gpt-gone',
+  origin: 'thread' as const,
+  allowed: ['claude-a', 'gpt-b'],
+}
 const decision = JSON.stringify({ decision: 'reply', text: 'Passive answer' })
 
 function setup({
@@ -47,7 +53,7 @@ function setup({
     throw new Error('Unexpected sandbox')
   })
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     inputs: new SqliteInputStore(db),
     runs: new ThreadRuns(new SqlitePendingInputs(db)),

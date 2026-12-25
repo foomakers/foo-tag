@@ -1,10 +1,19 @@
 ---
 title: 'Budgets du modèle'
-description: 'Plafonnez la dépense en modèle par run, job et jour via le proxy de modèle.'
-sourceRevision: 7a3c19d95a01
+description: 'Plafonnez la dépense en modèle par run, job, jour et mois du fournisseur.'
+sourceRevision: 65fbfe2bd637
 ---
 
 Le service mesure les requêtes du coordinateur et celles de Docker pi qui passent par son proxy de modèle. Un événement Slack est un run du coordinateur ; son fil est le job. Managed Agents exécute sa propre boucle de modèle hors du proxy : le service refuse donc de le démarrer dès qu’une limite est configurée.
+
+Ce qu’une limite fait à un sandbox :
+
+| Agent | Avec une limite de run, de job ou de jour, ou un plafond sur son fournisseur |
+| --- | --- |
+| Managed Agents | Ne démarre jamais, ni pour les demandes ni pour les skills. Le fil reçoit le blocage de budget. |
+| pi | Démarre. Chaque requête au modèle est vérifiée avant ; celle qui pourrait dépasser une limite est refusée et le run échoue. |
+
+Pour pi sur OpenAI ou OpenRouter, chaque requête est vérifiée avec l’`inputLimit` complet du modèle plus la sortie demandée : un run peut donc s’arrêter avant d’atteindre la limite. Le coût enregistré est l’usage déclaré par le fournisseur. Une réponse coupée avant cette déclaration est facturée pour ce qui a été envoyé et la sortie demandée. Aucun autre fournisseur ni modèle ne prend le relais.
 
 Définissez un tarif pour chaque modèle avant de l’utiliser : sans prix, la génération est bloquée. Les montants sont en micro-dollars entiers (un dollar vaut 1 000 000).
 
@@ -17,3 +26,49 @@ agent budget show
 ```
 
 Les valeurs sont des exemples. Les limites omises n’ont pas de plafond. Un refus laisse le solde disponible pour une requête plus petite. Le total du jour repart de zéro à minuit Europe/Rome ; les totaux par run et par job persistent.
+
+## Stack serverless
+
+`agent budget` écrit dans le stockage choisi par `STORAGE`, SQLite par défaut. La stack serverless lit sa table DynamoDB : indiquez cette table et utilisez des identifiants AWS qui peuvent la lire et y écrire. Aucune clé du service n’est nécessaire.
+
+```sh
+STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff gpt-example 3 15
+```
+
+`agent status` ne lit que SQLite : ici, vérifiez les valeurs avec `agent budget show`.
+
+## Plafond mensuel par fournisseur
+
+Un plafond limite ce qu’un fournisseur (`anthropic`, `openai` ou `openrouter`) peut dépenser sur un mois civil, en micro-dollars entiers. Sans plafond, rien ne change pour ce fournisseur.
+
+```sh
+agent budget set-cap anthropic 50000000
+agent budget show
+agent status
+agent budget unset-cap anthropic
+```
+
+`agent budget show` et `agent status` affichent la dépense du mois à côté du plafond. La dépense est le coût enregistré de tous les modèles du fournisseur, pour les réponses du chat et les runs pi dans Docker. Le décompte commence à la première requête après le déploiement de cette fonction.
+
+![Terminal avec un plafond mensuel de 50 dollars pour anthropic, la dépense du mois et le refus affichés par agent status, puis le plafond supprimé.](/images/providers/monthly-cap.png)
+
+- **Refus** : une requête est refusée quand la dépense du mois plus son pire cas dépasse le plafond. Si elle l’atteint exactement, elle est admise. Dans le chat, la réponse indique le fournisseur et la date de remise à zéro. Aucun autre fournisseur ne répond à sa place. Les limites de run, de job et de jour s’appliquent toujours.
+- **Alerte** : quand la dépense atteint 80 % du plafond, le service enregistre une seule alerte pour ce fournisseur et ce mois et journalise `budget.cap_alert` en avertissement.
+- **Managed Agents** : un plafond sur `anthropic` le bloque avant son démarrage, comme toute limite.
+- **Remise à zéro** : à minuit le 1er (Europe/Rome), la dépense repart de 0 et les blocages du mois précédent sont levés. La remise à zéro quotidienne n’y touche pas.
+- **Modifications** : un plafond nouveau ou supprimé s’applique à la requête suivante. Un refus déjà listé dans `agent status` y reste jusqu’à la fin du mois.
+
+## Dashboard
+
+L’accueil de la [console web](/docs/getting-started/setup) montre ce que l’assistant fait et dépense. Il lit seulement, une fois par chargement : rechargez la page pour l’actualiser.
+
+![Dashboard de la console d’un admin org : service opérationnel, trois fils en cours, en attente et bloqué, dépense du mois par fournisseur et alertes](/images/console/dashboard.png)
+
+- **Coûts** : dollars dépensés pendant le mois civil en cours (Europe/Rome) par fournisseur, avec une barre par rapport au plafond. Un fournisseur sans plafond n’affiche que la dépense.
+- **Alertes** : plafonds à 80 % ou atteints, Connectors indisponibles, runs bloqués, écritures échouées ou à vérifier des dernières 24 heures. Elles restent sur la page : rien n’est envoyé dans le chat.
+- **Fils** : en cours, en attente ou bloqués. Les admins org les voient tous. Les autres, admins de canal compris, voient les fils qu’ils ont lancés ou dans lesquels ils ont écrit au bot, et seulement les erreurs de ces fils.
+- **Identique pour toute personne connectée** : état du service, coûts, alertes de plafond et de Connectors.
+
+![Le même dashboard ouvert par un membre : un fil auquel il a participé, les mêmes coûts](/images/console/dashboard-member.png)
+
+Si vous ne voyez aucun fil, associez votre compte de chat : écrivez `link` au bot. « Non disponibile » sur une carte signifie que ses données n’ont pas pu être lues, pas qu’elles valent zéro ; les autres cartes fonctionnent. « Degradato » nomme le client de chat qui ne répond pas.

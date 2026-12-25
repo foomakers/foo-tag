@@ -6,12 +6,14 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import {
   collaborationStore,
   openTestDb,
   SqliteInputStore,
   SqlitePendingInputs,
+  sqlitePorts,
 } from '@learnn/storage-sqlite'
 import { jobKey } from '../job-key.js'
 import { queueKey, ThreadRuns } from '../next-run-input.js'
@@ -42,13 +44,17 @@ function setup(answer: () => string | Promise<string> = () => 'Answer') {
   const pending = new SqlitePendingInputs(db)
   const { threadSettings: threads } = collaborationStore(db)
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs,
     runs: new ThreadRuns(pending),
     pending,
     anthropic,
-    modelSettings: { settings, isOn: () => true, threads },
+    modelSettings: {
+      access: async () => ({ settings, isOn: () => true }),
+      threads,
+      channels: sqlitePorts(db).config,
+    },
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger: createLogger('silent'),

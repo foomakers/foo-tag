@@ -59,11 +59,11 @@ export interface WorkQueue {
   blocked(connector: string): Promise<number>
 }
 
-/** The tracker a channel answered in its thread, persisted across restarts. */
+/** The tracker answered in a thread for one repository of a channel, persisted across restarts. */
 export interface ChannelTrackerStore {
-  get(teamId: string, channelId: string): Promise<TrackerId | undefined>
+  get(teamId: string, channelId: string, repo: string): Promise<TrackerId | undefined>
   /** Upsert: the latest answer wins. */
-  set(teamId: string, channelId: string, tracker: TrackerId): Promise<void>
+  set(teamId: string, channelId: string, repo: string, tracker: TrackerId): Promise<void>
 }
 
 export interface ConnectorSummary {

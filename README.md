@@ -7,19 +7,19 @@
 
 > A chat channel (Slack or Telegram) as the collaborative frontend of a sandboxed coding agent.
 
-In a configured Slack or Telegram channel, FooTag can answer in a thread without a repository. A channel can also have a repository binding. For repository work, the bot can start a sandbox with a clone and the repository’s skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
+In a configured Slack or Telegram channel, FooTag can answer in a thread without a repository. A channel can also allow one or more repositories. For repository work, the bot can start a sandbox with a clone and the repository’s skills, running [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent). The team works with the agent in the thread — doing from Slack, together, what one person would do locally (first use case: collaborative story refinement).
 
 **Status:** POC (increment 1), 6-week timebox. See the [PRD](.pair/adoption/product/PRD.md).
 
 ## How it works
 
-- **Configured channels** can optionally bind to a GitHub repository. The bot stays silent in unknown channels.
+- **Configured channels** can allow GitHub repositories, with an optional default; each thread works on one ([guide](docs/runbook-onboarding.md#several-repositories-in-one-channel)). The bot stays silent in unknown channels.
 - **Mention + triage** — a direct mention starts normal handling. Simple requests get an answer in the thread without a sandbox. Repository work can open a job when a repository is bound.
 - **Slack thread following** — in a repository-bound channel, an allowlisted member’s mention starts or renews a 24-hour window. Any allowlisted member’s ordinary replies can be checked against up to ten earlier eligible inputs. The bot posts once in the thread when it can add a useful answer, correction, or suggestion. Chatter, `//` notes, and failed checks get no feedback. Set `SLACK_THREAD_FOLLOW_HOURS` to change the window or `off` to restore author-specific routing.
 - **Sandbox per job** — two providers: Claude Managed Agents, or Docker + pi (one container per job with a clone of the repository at a fixed commit, no network, no secrets); the agent reaches company tools only through a credential proxy.
 - **Repository skills** — skills are loaded from the cloned repository (e.g. `.claude/skills`, `.agents/skills`).
 - **Storage** — SQLite (default, Litestream replica) or DynamoDB (`STORAGE=dynamodb`); **hosting** — one host or serverless on AWS Lambda.
-- **Connectors** — Linear and GitHub (issues, comments) in the POC; the issue tracker is the one the repository declares.
+- **Connectors** — Linear and GitHub (issues, comments) in the POC; the issue tracker is the one the thread's repository declares, else the bot asks.
 - **Commands** — `run <skill>: …`, `skills`, `status`, `stop`, `resume`, `redo`, `close`, `reopen`.
 
 ## Architecture
@@ -111,15 +111,15 @@ Modular monolith, one package per bounded context ([ADR-001](.pair/adoption/tech
 
 ## AI providers and models
 
-Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPENROUTER_API_KEY` turn their provider on. `FOO_TAG_PROVIDERS` lists the allowed models with the default model and effort. Without it, `ANTHROPIC_MODEL` is the only model. In a thread, `model` and `effort` show, set or clear the choice for its next answers. Sandbox runs keep using Anthropic. See the [configuration reference](https://tag.foomakers.com/docs/operations/configuration#model-and-budget) and the [deploy runbook](docs/runbook-deploy.md#ai-providers-and-models).
+Chat answers can use Anthropic, OpenAI or OpenRouter. `OPENAI_API_KEY` and `OPENROUTER_API_KEY` turn their provider on. `FOO_TAG_PROVIDERS` lists the allowed models with the default model and effort. Without it, `ANTHROPIC_MODEL` is the only model. In a thread, `model` and `effort` show, set or clear the choice for its next answers. Sandbox runs keep using Anthropic. See the [configuration reference](https://tag.foomakers.com/docs/operations/configuration#model-and-budget) and the [deploy runbook](docs/runbook-deploy.md#ai-providers-and-models). On the serverless stack an org admin changes keys, models and caps [from the console](#providers-and-connectors-from-the-console).
 
 ## Model budgets
 
-The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit is configured. Without limits, remote spend remains unmetered.
+The service checks coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run, and its thread is the job. Managed Agents runs its own model loop outside this proxy. The service refuses to start Managed Agents whenever a run, job or day limit or a monthly `anthropic` cap is configured. Without limits, remote spend remains unmetered.
 
-Run the admin CLI with the service's environment and `DB_PATH`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
+Run the admin CLI with the service's environment and `DB_PATH`. With `STORAGE=dynamodb`, `agent budget` writes to `DYNAMODB_TABLE` and needs only AWS credentials and `AWS_REGION`. Set a tariff for each model before using it. Missing prices block generation. Use whole micro-dollars per input and output token and whole micro-dollars for limits. One dollar is 1,000,000 micro-dollars.
 
-For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
+For capped requests with a positive input price, set `ANTHROPIC_MODEL` to a fixed model ID. [Token counts are estimates](https://platform.claude.com/docs/en/build-with-claude/token-counting). Each limit or cap must cover the model's full [input window](https://platform.claude.com/docs/en/models/overview) at the input rate plus the requested maximum output at the output rate, even for short prompts. Missing or inconsistent model metadata blocks generation. For OpenAI and OpenRouter models the input window is the declared `inputLimit`. Only actual usage is charged. If a provider reports no usage, the checked maximum is charged.
 
 The following values are examples. Replace them with your model prices and spending limits.
 
@@ -133,7 +133,25 @@ agent budget show "$ANTHROPIC_MODEL"
 agent status
 ```
 
-Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Each proxy lease waits for the previous generation's usage before checking the next request. The coordinator does the same for mentions in one Slack thread. Separate jobs can still spend against the same daily balance.
+Omitted limits have no cap. A refusal leaves the balance available for a smaller request. At midnight in Europe/Rome the day total starts over and budget blocks expire. Run and job totals persist. Each proxy lease waits for the previous generation's usage before checking the next request. The coordinator does the same for mentions in one Slack thread. Separate jobs can still spend against the same daily or monthly balance.
+
+### Monthly cap per provider
+
+A cap limits what one provider (`anthropic`, `openai` or `openrouter`) can spend in a calendar month, in whole micro-dollars. Without a cap nothing changes for that provider.
+
+```sh
+agent budget set-cap anthropic 50000000
+agent budget show
+agent status
+agent budget unset-cap anthropic
+```
+
+`agent budget show` and `agent status` print the month spend next to the cap. Spend is the recorded cost of all the provider's models, from chat answers and Docker pi runs. It counts from the first request after this feature is deployed.
+
+- **Refusal**: a request is refused when the month spend plus its worst case is over the cap. An exact fit is allowed. In chat, the reply names the provider and the reset date. No other provider answers in its place. Run, job and day limits still apply.
+- **Alert**: when the spend reaches 80% of the cap, the service stores one alert for that provider and month and logs `budget.cap_alert` as a warning.
+- **Reset**: at midnight on the 1st in Europe/Rome the spend starts from 0 and the old month's blocks clear. The daily reset leaves them in place.
+- **Changes**: a new or removed cap applies to the next request. A refusal already listed in `agent status` stays there until the month ends.
 
 ## Development
 
@@ -158,9 +176,9 @@ Omit `repo` from a channel entry in `FOO_TAG_CHANNELS`. Keep other entries when 
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Mention the bot from an allowed account and ask a general question. It answers in the thread without a sandbox, repository memory or skills. Budget limits still apply. For a backlog question, the bot asks which repository to use. It waits for an authorized repository and uses that repository’s tracker rules when you repeat the question. If one is unavailable, an admin can add `repo` to the entry and apply the updated service environment. Mixed requests get an answer to the general part plus the repository question or setup guidance.
+Mention the bot from an allowed account and ask a general question. It answers in the thread without a sandbox, repository memory or skills. Budget limits still apply. For a backlog question, the bot asks which repository to use. It waits for an authorized repository and uses that repository’s tracker rules when you repeat the question. If one is unavailable, an admin can add it on the console page **Canali**, or add `repo` to the entry and apply the updated service environment. Mixed requests get an answer to the general part plus the repository question or setup guidance.
 
-Remove the entry to disable the channel. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
+Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
 
 ## Connectors
 
@@ -188,7 +206,7 @@ Result per preset of the check against its real server, as of 2026-12-24 (tracke
 
 A preset whose server accepts only OAuth cannot be enabled with a static key: the start log gives that reason. No preset is marked OAuth only yet.
 
-Remove the id from the channel entry and restart to disable it. Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
+Remove the id from the channel entry and restart to disable it, or use [the console](#providers-and-connectors-from-the-console). Connectors do not change the [issue tracker](docs/runbook-onboarding.md#connectors) of a repository. Decision: [ADR-016](.pair/adoption/tech/adr/adr-016-connector-gateway.md).
 
 ### Enable a write
 
@@ -246,11 +264,45 @@ The [web console](docs/runbook-deploy.md) of the serverless stack adds roles on 
 | Channel admin | Also the defaults of that channel |
 | Org admin | Everything, in every channel. The only role that changes roles |
 
-`FOO_TAG_ORG_ADMINS` names the first org admins by email and is [applied once](docs/runbook-deploy.md#74-org-admins-and-roles-adl). Later changes happen on the console page **Utenti e ruoli**.
+`FOO_TAG_ORG_ADMINS` names the first org admins by email and is [applied once](docs/runbook-deploy.md#74-org-admins-and-roles-adl). Later changes happen on the console page **Utenti e ruoli**. Tuning a thread starts from `tune` in the chat, so org admins need the allowlist entry for it too.
 
 ![Console page "Utenti e ruoli": three synthetic users with chat accounts, role and a control to change it](apps/website/public/images/console/users.png)
 
+On the page **Canali** an org admin links a channel by its ID, with no repository and nobody allowed, and the bot acts there within 60 seconds. Org admins and the channel's admins then change its allowlist by chat user ID, from the next message, without the CLI. Slack needs the bot scopes `channels:read` and `groups:read`. Step by step: [link a channel from the console](docs/runbook-onboarding.md#link-a-channel-from-the-console).
+
+![Channel just linked from the console: no admins and an empty list of allowed users](apps/website/public/images/console/channel-linked.png)
+
+The page **Canali** also sets the default model, effort, Connectors and environment of a channel: its admins and org admins change them, everyone signed in reads them. Each answer uses the thread choice, then the channel default, then the org default. `Default org` clears a field, an empty Connector list means none, and a default never adds a Connector. See [channel defaults](https://tag.foomakers.com/docs/operations/configuration#channel-defaults).
+
+The page **Ambienti** holds the environments: agent, AI provider, model, effort, setup script and non-secret variables. Org admins edit them and pick the org default, a channel admin picks one on **Canali**, an allowed member one per thread in Tune. Thread wins over channel, channel over org. At the first start they are created once from `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`; later changes to those variables leave them alone. A sandbox starts from its thread's environment and fixes it for that thread; on Managed Agents model and effort too. Without any environment, runs read those variables. See [environments](https://tag.foomakers.com/docs/operations/configuration#environments).
+
+The **Dashboard** shows service status, running threads, the month spend per provider and alerts. Org admins see every thread, everyone else the threads they started or wrote to the bot in. See [the dashboard](https://tag.foomakers.com/docs/operations/budgets#dashboard).
+
 A change, revocation included, applies from that person's next request. Channel admin needs a chat user linked on that channel's client. The last org admin cannot be removed, so hand the role over first. Channel admins changed from the console are ordinary grants: they stay valid for chat and CLI if the page is removed.
+
+### Providers and Connectors from the console
+
+Org admins only, on the serverless stack. **Provider AI** sets keys, allowed models, the monthly cap in US dollars (empty: no cap) and on/off. **Connectors** sets the service key, tools and channels of each Connector and adds other MCP servers over HTTPS. Changes apply from the next request, with no deploy or restart.
+
+![Console page "Provider AI": synthetic providers with keys shown by their last 4 characters, models, caps and status](apps/website/public/images/console/providers.png)
+
+- A key is checked before it is stored. If it is refused or the service does not answer, nothing changes and the previous key stays in use.
+- A stored key is never readable again: the page shows its last 4 characters. Workers use a replaced key within 60 seconds.
+- Write tools are off until ticked. Nothing can be deleted, only switched off.
+- What the console saved wins over the environment.
+
+Details: [configuration](https://tag.foomakers.com/docs/operations/configuration#providers-in-the-console), [runbook](docs/runbook-deploy.md#75-providers-and-connectors-from-the-console-adr-018), [ADR-018](.pair/adoption/tech/adr/adr-018-console-managed-secrets.md).
+
+### GitHub App from the console
+
+Org admins only, on the serverless stack. **Connectors → GitHub App** sets, rotates and removes the App ID and private key that give access to repositories, and shows whether each bound repository is verified, blocked or unknown.
+
+![GitHub App page with synthetic data: one repository verified, one blocked, one unknown, and the installation guide](apps/website/public/images/console/github-app.png)
+
+- Console credentials win over the environment. Removing them brings the environment back.
+- New work follows a change within 60 seconds. If the active key cannot be read, repository work stops: there is no fallback.
+
+Details: [runbook](docs/runbook-onboarding.md#github-app-from-the-console), [ADR-020](.pair/adoption/tech/adr/adr-020-console-managed-github-app.md).
 
 ## Website
 

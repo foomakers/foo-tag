@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (amended 2026-12-24 — chat answers can use other providers, [ADR-017](./adr-017-multi-provider-model-access.md))
+Accepted (amended 2026-12-24 — chat answers can use other providers, [ADR-017](./adr-017-multi-provider-model-access.md); pi reaches Anthropic, OpenAI or OpenRouter, [ADR-021](./adr-021-sandbox-start-from-environment.md))
 
 ## Date
 
@@ -18,7 +18,7 @@ A pi provider extension could implement a Unix-socket transport and maintain its
 
 ## Decision
 
-Use a container-local loopback listener with a single Unix-socket destination. Give each container a separate socket and an expiring local capability. Bind it to the Docker job ID, run ID and generation before attaching pi. The service owns the model allowlist and upstream SDK authentication. This transport reaches Anthropic only. Coordinator answers follow [ADR-017](./adr-017-multi-provider-model-access.md).
+Use a container-local loopback listener with a single Unix-socket destination. Give each container a separate socket and an expiring local capability. Bind it to the Docker job ID, run ID and generation before attaching pi. The service owns the model allowlist and upstream SDK authentication. This transport reaches the one provider of the run ([ADR-021](./adr-021-sandbox-start-from-environment.md)); without an environment, Anthropic. Coordinator answers follow [ADR-017](./adr-017-multi-provider-model-access.md).
 
 ## Consequences
 

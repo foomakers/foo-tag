@@ -6,7 +6,7 @@ import { InMemoryObjectStore } from '@learnn/integrity'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { recordingLogger } from '@learnn/session/test-utils'
 import { expectProgressBody } from './progress-body.js'
-import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore, sqlitePorts } from '@learnn/storage-sqlite'
 
 const db = openTestDb()
 const base = makeTestConfig()
@@ -89,8 +89,13 @@ beforeAll(async () => {
   }))
   vi.doMock('@learnn/execution', async original => ({
     ...(await original<typeof import('@learnn/execution')>()),
-    // No bound checkout offline: the mount falls back to the remote head.
-    nodeGitRunner: async () => ({ stdout: '', stderr: '', exitCode: 1 }),
+    // No git offline. The repository declares no tracker.
+    checkoutSkills: async () => ({
+      commit: revision,
+      skills: { runnable: [], errors: [] },
+      githubTracker: false,
+      adoption: '',
+    }),
     AnthropicManagedAgentsSdk: class {
       openSession = open
       async closeSession(id: string) {
@@ -109,6 +114,8 @@ beforeAll(async () => {
     objectStoreFromEnv: () => new InMemoryObjectStore(),
   }))
   vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
+  vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent')
+  vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env')
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))
   await import('../main.js')
 })
@@ -188,9 +195,11 @@ it('registers before reacting, starts one configured conversation, and publishes
       environment: { repo: boundChannel(config).repo, commit: revision },
     }),
   )
-  expect(post).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ channel, thread_ts: mention.thread_ts }),
-  )
+  const inThread = { channel, thread_ts: mention.thread_ts }
+  expect(post.mock.calls).toMatchObject([
+    [{ ...inThread, text: expect.stringContaining('default repository') }],
+    [inThread],
+  ])
   expectPublication(writes, true)
   for (const field of writes[3]!.fields) expect(field).toBe('first tail\n\nRun complete.')
 })
@@ -339,16 +348,20 @@ it('keeps stopped and interrupted notices visible after long output or a rejecte
   expect(warnings.length).toBeGreaterThan(0)
 })
 
-it('reports an unavailable configured provider without falling back', async () => {
-  vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', '{}')
+it('reports an environment whose agent is not installed without falling back', async () => {
+  const channels = sqlitePorts(db).config
+  const saved = await channels.getChannelDefaults(channel)
+  // The seed made one environment per configured provider; no Docker is set up here.
+  await channels.putChannelDefaults({ ...saved, channelId: channel, environmentId: 'pi' })
   try {
-    await deliver()
+    // Another thread: earlier sandboxes locked this one.
+    await deliver({ ...mention, ts: '9.2', thread_ts: '9.1' }, 'E-pi')
   } finally {
-    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))
+    await channels.putChannelDefaults({ ...saved, channelId: channel })
   }
   expect(open).not.toHaveBeenCalled()
   expect(post).toHaveBeenCalledOnce()
-  expect(post.mock.lastCall?.[0].text).toMatch(/couldn't start/i)
+  expect(post.mock.lastCall?.[0].text).toMatch(/agent .*pi.* not available.*managed-agents/)
   expect(edit).not.toHaveBeenCalled()
 })
 

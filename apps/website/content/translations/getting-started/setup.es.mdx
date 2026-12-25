@@ -1,7 +1,7 @@
 ---
 title: 'Configuración desde cero'
 description: 'Checklist de extremo a extremo para ejecutar FooTag en un host, con Docker o Claude Managed Agents.'
-sourceRevision: 23348aa9a6f4
+sourceRevision: 0c59d06c4e01
 ---
 
 Esta página configura el **modo host** con Slack. Para Telegram, DynamoDB o el stack serverless en AWS Lambda, consulta [Infraestructura](/docs/operations/infrastructure) y la [referencia de configuración](/docs/operations/configuration). El servicio es un proceso Node que se ejecuta **en tu host**. No hay Dockerfile ni imagen del servicio. Docker solo lo usa el proveedor `docker-pi`, para los contenedores sandbox de cada job. Todas las claves están en la [referencia de configuración](/docs/operations/configuration).
@@ -34,6 +34,8 @@ oauth_config:
       - app_mentions:read
       - channels:history
       - groups:history
+      - channels:read
+      - groups:read
       - chat:write
       - reactions:write
       - files:write
@@ -142,7 +144,7 @@ En el canal vinculado, como admin:
 
 ## 11. Consola web e inicio de sesión con Google (solo stack serverless)
 
-La consola web forma parte del [stack serverless](/docs/operations/infrastructure); el modo host no la incluye. Los miembros de la empresa inician sesión con Google. Ofrece el inicio de sesión, usuarios y roles, y un panel vacío. AWS real y un inicio de sesión real con Google **no están verificados**.
+La consola web forma parte del [stack serverless](/docs/operations/infrastructure); el modo host no la incluye. Los miembros de la empresa inician sesión con Google. Ofrece el inicio de sesión, los [valores predeterminados del canal](/docs/operations/configuration#valores-predeterminados-del-canal), usuarios y roles, y un panel vacío. AWS real y un inicio de sesión real con Google **no están verificados**.
 
 1. Despliega `FooTag-serverless` y lee la salida `ConsoleUrl`.
 2. En Google Cloud, configura la pantalla de consentimiento de OAuth como **Interno** y crea un ID de cliente de OAuth de tipo **Aplicación web**.
@@ -158,7 +160,7 @@ Solo entran las cuentas verificadas del dominio de la empresa. Cualquier otra cu
 
 Tras iniciar sesión, la consola muestra la navegación, el nombre de la persona, el cambio de tema y **Esci** (cerrar sesión):
 
-![Estructura de la consola con las entradas Dashboard y Utenti e ruoli en la barra lateral, el usuario ficticio Ada Rossi y el botón “Esci”](/images/console/shell.png)
+![Estructura de la consola con las entradas Dashboard, Provider AI, Connectors, Canali y Utenti e ruoli en la barra lateral, el usuario ficticio Ada Rossi y el botón “Esci”](/images/console/shell.png)
 
 **Esci** cierra la sesión en este dispositivo, no la de Google. Si no, una sesión dura 8 horas. Sin una sesión válida, una página abre el inicio de sesión y luego vuelve al enlace solicitado, mientras que la API responde 401. Si un inicio de sesión falla, reintentar es seguro. Quitar la consola del stack no afecta al chat.
 

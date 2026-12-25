@@ -6,12 +6,14 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import {
   collaborationStore,
   openTestDb,
   SqliteInputStore,
   SqlitePendingInputs,
+  sqlitePorts,
 } from '@learnn/storage-sqlite'
 import type { Budget } from '../budget/index.js'
 import { BudgetRefusal, RealAnthropicClient } from '../coordinator.js'
@@ -76,13 +78,17 @@ function pipeline(client: RealAnthropicClient | OpenAiCompatibleClient) {
   const { logger, ...logs } = recordingLogger()
   const { threadSettings: threads } = collaborationStore(db)
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: async () => true },
     inputs: new SqliteInputStore(db),
     runs: new ThreadRuns(new SqlitePendingInputs(db)),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),
     answerModel: async () => ({ ok: true, client }),
-    modelSettings: { settings, isOn: () => true, threads },
+    modelSettings: {
+      access: async () => ({ settings, isOn: () => true }),
+      threads,
+      channels: sqlitePorts(db).config,
+    },
     publisher,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
     logger,

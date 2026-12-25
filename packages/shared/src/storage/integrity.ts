@@ -53,6 +53,8 @@ export interface Operation {
 export interface TransitionExtras {
   readonly detail?: string
   readonly externalRef?: string
+  /** Append this audit record atomically with a successful transition. */
+  readonly audit?: Omit<AuditRecord, 'operationId'>
 }
 
 export interface AuditRecord {
@@ -75,6 +77,15 @@ export interface UncertainOperation {
   readonly type: string
   /** Keyed writes can be retried safely; key-less ones must be linked. */
   readonly keyed: boolean
+}
+
+/** An operation that did not succeed, as the dashboard reads it. Never its input. */
+export interface OperationFailure {
+  readonly runId: string
+  readonly type: string
+  readonly state: 'failed' | 'uncertain'
+  /** ISO UTC time the row was recorded. */
+  readonly at: string
 }
 
 /** Stored operation of a run, as recovery reads it (raw status). */
@@ -153,4 +164,6 @@ export interface IntegrityStore {
   lastBackupAt(): Promise<Readable<string | null>>
   /** Uncertain operations, oldest first; `unavailable` on an older schema. */
   uncertainList(): Promise<Readable<readonly UncertainOperation[]>>
+  /** Failed and uncertain operations recorded at or after `since`, in id order; `unavailable` on an older schema. */
+  failuresSince(since: Date): Promise<Readable<OperationFailure[]>>
 }

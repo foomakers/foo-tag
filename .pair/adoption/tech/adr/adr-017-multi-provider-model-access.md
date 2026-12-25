@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted in story [#150](https://github.com/foomakers/foo-tag/issues/150), with live provider verification pending. Amends [ADR-005](./adr-005-pi-model-transport.md): the service holds keys for several providers, while the pi model proxy stays Anthropic-only until [#163](https://github.com/foomakers/foo-tag/issues/163).
+Accepted in story [#150](https://github.com/foomakers/foo-tag/issues/150), with live provider verification pending. Amends [ADR-005](./adr-005-pi-model-transport.md): the service holds keys for several providers, and since [ADR-021](./adr-021-sandbox-start-from-environment.md) the pi model proxy uses them too.
 
 ## Date
 
@@ -34,7 +34,7 @@ The coordinator answered with one Anthropic model from the environment. Teams ne
 - Non-Anthropic models need `inputLimit`: they have no token count endpoint in use, so a capped request reserves the declared window.
 - Each model needs a tariff before use. OpenRouter prices vary by upstream, so its tariff must be the highest one.
 - Removing a model leaves threads that chose it refused until someone picks another or sends `model default`.
-- Changing models or keys requires a restart.
+- Changing models or keys in the environment requires a restart; in the console it does not ([ADR-018](./adr-018-console-managed-secrets.md)).
 
 ## Adoption Impact
 

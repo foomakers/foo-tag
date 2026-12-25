@@ -1,13 +1,21 @@
-import { link, untrusted } from '@learnn/shared'
+import { link, mention, untrusted } from '@learnn/shared'
+import type { Resolved } from './thread-settings.js'
 
 /** In-thread presentation of a generated answer. */
 export function presentAnswer(text: string): string {
   return text.trim()
 }
 
-/** Refusal for a thread model that is no longer allowed; ids only. */
-export function presentModelRefused(requested: string, allowed: readonly string[]): string {
-  return `Model \`${requested}\` is not available. Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one or \`model default\` to reset.`
+/** Refusal for a model that is no longer allowed; ids only. A thread reset cannot clear a channel default. */
+export function presentModelRefused(
+  requested: string,
+  allowed: readonly string[],
+  origin: SettingView['origin'],
+): string {
+  const list = `Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one`
+  return origin === 'channel'
+    ? `The channel default model \`${requested}\` is not available. ${list} for this thread, or ask a channel admin to change it.`
+    : `Model \`${requested}\` is not available. ${list} or \`model default\` to reset.`
 }
 
 export function presentUnauthorized(): string {
@@ -39,6 +47,94 @@ export function presentRepositorySetup(): string {
 
 export function presentBacklogRepositoryQuestion(): string {
   return `Which repository should I use for the backlog? ${presentRepositorySetup()}`
+}
+
+const codeList = (values: readonly string[]) => values.map(v => `\`${v}\``).join(', ')
+
+/** The thread's repository was named or confirmed. */
+export function presentRepositorySelected(repo: string): string {
+  return `This thread uses \`${repo}\`.`
+}
+
+/** Code work starts on the channel default: nobody chose it in this thread. */
+export function presentRepositoryDefault(repo: string): string {
+  return `Using \`${repo}\`, the default repository of this channel.`
+}
+
+export function presentRepositoryPrompt(repo: string): string {
+  return `Use \`${repo}\` for this thread?`
+}
+
+/** `name` may be a branch or a module, not a repository. */
+export function presentRepositoryUnsure(name: string, repo: string): string {
+  return `\`${name}\` is not an allowed repository of this channel. ${presentRepositoryPrompt(repo)} Your request starts once you confirm.`
+}
+
+export function presentRepositoryDeclined(): string {
+  return 'Nothing was set. Name the repository to use, as `owner/name`.'
+}
+
+/** Nothing named, no default, nothing deduced. */
+export function presentRepositoryChoice(allowed: readonly string[]): string {
+  return `Which repository should this thread use? Allowed: ${codeList(allowed)}. Name one with your request.`
+}
+
+export function presentRepositoryAmbiguous(candidates: readonly string[]): string {
+  return `More than one repository matches: ${codeList(candidates)}. Nothing was started. Name one as \`owner/name\`.`
+}
+
+export function presentRepositoryNotAllowed(repo: string, allowed: readonly string[]): string {
+  const others = allowed.length ? ` Allowed: ${codeList(allowed)}.` : ''
+  return `\`${repo}\` is not an allowed repository of this channel, so nothing was started.${others} A channel admin can add it on the Channels page of the console.`
+}
+
+export function presentRepositoryLocked(repo: string): string {
+  return `This thread already has a sandbox on \`${repo}\`. Start a new thread to use another repository.`
+}
+
+/** A change of what the thread's sandbox fixed: nothing is saved. */
+export function presentSandboxLocked({
+  environment,
+  model,
+  effort,
+}: {
+  environment?: string
+  model?: string | undefined
+  effort?: string | null | undefined
+}): string {
+  const shown = (value: string) => `\`${untrusted(value)}\``
+  const fixed = [
+    ...(environment === undefined ? [] : [`environment ${shown(environment)}`]),
+    ...(model === undefined
+      ? []
+      : [`model ${shown(model)}`, `effort ${effort ? shown(effort) : 'provider default'}`]),
+  ]
+  return `Nothing was changed. This thread already has a sandbox with ${fixed.join(', ')}. Start a new thread to use others.`
+}
+
+/** The environment, or a value of it, cannot start a sandbox now. */
+export function presentStartRefused({
+  environment,
+  field,
+  value,
+  allowed,
+}: {
+  environment: string
+  field: 'environment' | 'agent' | 'provider' | 'model'
+  value: string
+  allowed: readonly string[]
+}): string {
+  const what =
+    field === 'environment'
+      ? `Environment \`${untrusted(value)}\` no longer exists.`
+      : `The ${field} \`${untrusted(value)}\` is not available in environment \`${untrusted(environment)}\`.`
+  const valid = allowed.length ? codeList(allowed.map(untrusted)) : 'none'
+  return `${what} Valid: ${valid}. Nothing was started. Change it with \`tune\`, or ask an org admin.`
+}
+
+/** The tracker answer is saved, but the operation that asked for it is gone. */
+export function presentTrackerSaved(repo: string, tracker: string): string {
+  return `\`${repo}\` uses ${tracker}. Send your request again.`
 }
 
 /** In-thread presentation asking for more detail on an empty or non-actionable mention. */
@@ -89,11 +185,18 @@ export interface UncertainOperationView {
   readonly id: number
   readonly type: string
   readonly keyed: boolean
+  readonly connectorUnavailable?: boolean
   /** The tool has no lookup: `agent op link` is always refused. */
   readonly unverifiable?: boolean
 }
 
-function resolutionOf({ id, keyed, unverifiable }: UncertainOperationView): string {
+function resolutionOf({
+  id,
+  keyed,
+  unverifiable,
+  connectorUnavailable,
+}: UncertainOperationView): string {
+  if (connectorUnavailable) return 'Connector unavailable'
   const retry = `\`agent op ${id} retry\``
   if (unverifiable) return keyed ? `${retry} (no lookup)` : 'no lookup: check by hand'
   const link = `\`agent op ${id} link <external-ref>\``
@@ -126,6 +229,7 @@ export interface BudgetView {
   readonly used: { readonly run: number; readonly job: number; readonly day: number }
   readonly limits: { readonly run?: number; readonly job?: number; readonly day?: number }
   readonly blocks: readonly { readonly scope: string; readonly reason: string }[]
+  readonly month?: { readonly provider: string; readonly used: number; readonly cap: number }
 }
 
 const usd = (micro: number): string => `$${(Math.trunc(micro / 10_000) / 100).toFixed(2)}`
@@ -134,8 +238,12 @@ const budgetLine = (label: string, used: number, limit: number | undefined): str
   `${label} ${usd(used)}${limit === undefined ? '' : ` / ${usd(limit)}`}`
 
 /** Thread message for a placed `budget` block — distinct from other block types. */
-export function presentBudgetBlock(block: { readonly reason: string }): string {
-  return `:no_entry: Budget block: ${untrusted(block.reason)}. The request was not sent to the model. Budget blocks clear at midnight (Europe/Rome).`
+export function presentBudgetBlock(block: {
+  readonly reason: string
+  readonly binding?: string
+}): string {
+  const clears = block.binding === 'month' ? '' : ' Budget blocks clear at midnight (Europe/Rome).'
+  return `:no_entry: Budget block: ${untrusted(block.reason)}. The request was not sent to the model.${clears}`
 }
 
 export interface ConnectorStatusView {
@@ -183,7 +291,7 @@ export function presentStatus(view: StatusView): string {
   const b = view.budget
   const cost = b
     ? [
-        `• Budget: ${budgetLine('run', b.used.run, b.limits.run)} · ${budgetLine('job', b.used.job, b.limits.job)} · ${budgetLine('day', b.used.day, b.limits.day)}`,
+        `• Budget: ${budgetLine('run', b.used.run, b.limits.run)} · ${budgetLine('job', b.used.job, b.limits.job)} · ${budgetLine('day', b.used.day, b.limits.day)}${b.month ? ` · month (${b.month.provider}) ${usd(b.month.used)} / ${usd(b.month.cap)}` : ''}`,
         `• Budget blocks: ${b.blocks.length === 0 ? 'none' : b.blocks.map(x => `${untrusted(x.scope)} (${untrusted(x.reason)})`).join('; ')}`,
       ]
     : ['• Cost: not tracked yet (0)']
@@ -367,7 +475,7 @@ export interface SettingView {
   readonly action: 'show' | 'set' | 'clear'
   /** The value in effect; absent for an effort left to the provider default. */
   readonly value?: string | undefined
-  readonly origin: 'thread' | 'default'
+  readonly origin: 'thread' | 'channel' | 'default'
   readonly allowed: readonly string[]
   /** The model in effect is no longer allowed. */
   readonly unavailable?: boolean
@@ -375,29 +483,71 @@ export interface SettingView {
   readonly notSent?: boolean
 }
 
-const allowedList = (allowed: readonly string[]) => allowed.map(a => `\`${a}\``).join(', ')
-
 /** Refused `model` / `effort` value: nothing saved, the value itself is never echoed. */
 export function presentSettingRefused(field: 'model' | 'effort', allowed: readonly string[]) {
-  return `Not saved: that ${field} is not allowed. Allowed: ${allowedList(allowed)}.`
+  return `Not saved: that ${field} is not allowed. Allowed: ${codeList(allowed)}.`
 }
+
+const EFFORT_NOT_SENT = 'The current model takes no effort, so it is not sent.'
 
 /** Reply to a `model` / `effort` show, set or clear. */
 export function presentSetting(view: SettingView): string {
   const { field, action, value, origin, allowed } = view
   if (view.unavailable) {
-    return `The thread ${field} is no longer available. Allowed: ${allowedList(allowed)}. Use \`${field} <value>\` to pick one or \`${field} default\` to reset.`
+    const pick = `Use \`${field} <value>\` to pick one`
+    return origin === 'channel'
+      ? `The channel default ${field} is no longer available. Allowed: ${codeList(allowed)}. ${pick} for this thread, or ask a channel admin to change it.`
+      : `The thread ${field} is no longer available. Allowed: ${codeList(allowed)}. ${pick} or \`${field} default\` to reset.`
   }
   const prefix = { show: '', set: 'Saved. ', clear: 'Cleared. ' }[action]
   const current = value === undefined ? 'provider default' : `\`${value}\` (${origin})`
-  const note = view.notSent ? ' The current model takes no effort, so it is not sent.' : ''
-  const choices = action === 'show' ? ` Allowed: ${allowedList(allowed)}.` : ''
+  const note = view.notSent ? ` ${EFFORT_NOT_SENT}` : ''
+  const choices = action === 'show' ? ` Allowed: ${codeList(allowed)}.` : ''
   return `${prefix}${field === 'model' ? 'Model' : 'Effort'}: ${current}.${note}${choices}`
 }
 
 /** The signed console link; single use. */
 export function presentLinkIssued(url: string, minutes: number): string {
   return `Open ${link('this link', url)} to link your Google account. It works once, for ${minutes} minutes. Then confirm here in the thread.`
+}
+
+/** The signed Tune address, for its requester only. */
+export function presentTuneIssued(url: string, minutes: number): string {
+  return `Open ${link('Tune', url)} to change the model, effort, Connectors and repository of this thread. The link is yours only and works for ${minutes} minutes.`
+}
+
+type TuneValue = Resolved<string | readonly string[] | undefined>
+
+function tuneValue({ value, level }: TuneValue): string {
+  const ids = typeof value === 'string' ? [value].filter(Boolean) : value
+  const shown = ids
+    ? ids.map(id => `\`${untrusted(id)}\``).join(', ') || 'none'
+    : 'provider default'
+  return level === 'thread' ? shown : `${shown} (default)`
+}
+
+/** The one note of an applied Tune save: who changed what, old to new. */
+export function presentTuneNote(
+  userId: string,
+  changes: readonly {
+    field: 'model' | 'effort' | 'connectors' | 'repo' | 'environment'
+    from: TuneValue
+    to: TuneValue
+  }[],
+  effortNotSent: boolean,
+): string {
+  const names = {
+    model: 'Model',
+    effort: 'Effort',
+    connectors: 'Connectors',
+    repo: 'Repository',
+    environment: 'Environment',
+  }
+  return [
+    `${mention(userId)} changed the settings of this thread:`,
+    ...changes.map(c => `${names[c.field]}: ${tuneValue(c.from)} → ${tuneValue(c.to)}`),
+    ...(effortNotSent ? [EFFORT_NOT_SENT] : []),
+  ].join('\n')
 }
 
 export function presentLinked(email: string): string {
