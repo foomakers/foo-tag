@@ -123,7 +123,10 @@ describe('marketplaces API: add and enable (AC1, AC2)', () => {
             plugins: [plugin('notes', ['notes', 'plan']), plugin('data', ['sql'])],
           },
         ],
-        channels: [{ id: 'C1', name: 'product' }, { id: 'C2' }],
+        channels: [
+          { id: 'C1', name: 'product', platform: 'Slack' },
+          { id: 'C2', platform: 'Slack' },
+        ],
       },
     ])
     expect(changed).toEqual([])

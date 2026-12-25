@@ -17,6 +17,7 @@ import {
 import {
   createLogger,
   dashboardSchema,
+  isTelegramChat,
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
@@ -338,7 +339,10 @@ async function marketplaces(
 ): Promise<ConsoleResponse> {
   if (!own) return json(503, { error: 'unavailable' })
   const channels = async () =>
-    (await bindings.listBindings()).map(({ channelId: id, name }) => ({ id, name }))
+    (await bindings.listBindings()).map(({ channelId: id, name }) => ({
+      ...{ id, name },
+      platform: isTelegramChat(id) ? 'Telegram' : 'Slack',
+    }))
   const deps = { ...own, roles: { orgRoles, allowlist, identityLinks }, channels, logger }
   return json(...(await marketplacesAnswer(deps, user, { route, body: jsonBody(req) })))
 }

@@ -52,12 +52,18 @@ export const marketplaceReader =
     return loadMarketplace({ repo, token, ...(fetch && { fetch }) }, commit)
   }
 
+interface LinkedChannel {
+  id: string
+  name?: string | undefined
+  platform: string
+}
+
 export interface MarketplacesDeps {
   roles: Parameters<typeof can>[0]
   store: MarketplaceStore
   read: ReadMarketplace
   /** The linked channels. */
-  channels: () => Promise<{ id: string; name?: string | undefined }[]>
+  channels: () => Promise<LinkedChannel[]>
   /** Called after a pin or an enablement: Managed Agents needs the skills registered. */
   changed: (marketplace: Marketplace) => Promise<void>
   logger: {
@@ -88,7 +94,7 @@ interface PluginView extends Pick<MarketplacePlugin, 'name' | 'errors' | 'unsupp
 
 export interface MarketplaceList {
   marketplaces: { repo: string; commit: string; plugins: PluginView[] }[]
-  channels: { id: string; name?: string | undefined }[]
+  channels: LinkedChannel[]
 }
 
 /** What a pin would change; plugins it switches off come first. */
