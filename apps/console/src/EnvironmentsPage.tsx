@@ -306,8 +306,7 @@ function Network({
 }: FieldsProps & { environment: Environment | undefined }) {
   const { draft, change, disabled, marked } = fields
   const levels = Object.entries(LEVELS).map(([value, label]) => ({ value, label }))
-  const unset =
-    environment && !environment.network ? [{ value: '', label: 'Senza regole (come prima)' }] : []
+  const unset = environment ? [{ value: '', label: 'Senza regole (come prima)' }] : []
   return (
     <>
       <Field name='network'>

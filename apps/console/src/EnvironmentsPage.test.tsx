@@ -231,6 +231,16 @@ describe('environment network rules', () => {
     expect(sent[0]?.[1]).not.toHaveProperty('network')
   })
 
+  it('one with rules can go back to none saved', async () => {
+    const { sent } = open([listed([limited])])
+    await edit('Web')
+    type('Rete', '')
+    expect(chosen('Rete')).toBe('Senza regole (come prima)')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
+  })
+
   it('sends the domains split on commas, spaces and lines', async () => {
     const { sent } = open([listed([web])])
     await edit('Web')
