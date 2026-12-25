@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ConnectorDefinition } from '../connector-config.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
+import type { Marketplace, MarketplacePlugin } from '../marketplace.js'
 import {
   seedFromConfig,
   type ChannelBindingItem,
@@ -855,6 +856,137 @@ function describeEnvironmentSeedClaim(factory: StorageFactory): void {
         orgDefault: undefined,
         channels: [],
       })
+    })
+  })
+}
+
+const plugin: MarketplacePlugin = {
+  name: 'release-notes',
+  skills: [
+    {
+      name: 'notes',
+      description: 'Writes release notes',
+      dir: 'plugins/release-notes/skills/notes',
+      tree: '1'.repeat(40),
+      connectors: ['github'],
+      levels: ['read'],
+      managed: { skillId: 'skill_1', version: 'skver_1' },
+    },
+    {
+      name: 'Loud',
+      description: 'Refused by the Skills API',
+      dir: 'plugins/release-notes/skills/loud',
+      tree: '2'.repeat(40),
+      connectors: [],
+      levels: [],
+      refused: 'HTTP 400',
+    },
+  ],
+  errors: [{ skill: 'broken', reason: 'missing SKILL.md manifest' }],
+}
+const market: Marketplace = {
+  repo: 'learnn-com/skills',
+  commit: 'a'.repeat(40),
+  revision: 1,
+  plugins: [plugin, { name: 'elsewhere', skills: [], errors: [], unsupported: 'external-source' }],
+}
+
+export function describeMarketplaceContract(factory: StorageFactory): void {
+  describeMarketplaces(factory)
+  describeMarketplaceRejects(factory)
+  describePluginEnablement(factory)
+}
+
+function describeMarketplaces(factory: StorageFactory): void {
+  describe('config port marketplaces (#168)', () => {
+    it('are absent until added, then read back equal, whatever the case of the name', async () => {
+      const config = await fresh(factory)
+      expect(await config.getMarketplace(market.repo)).toBeUndefined()
+      expect(await config.listMarketplaces()).toEqual([])
+      expect(await config.putMarketplace(market)).toBe(true)
+      expect(await config.getMarketplace('Learnn-Com/Skills')).toStrictEqual(market)
+      const other = { ...market, repo: 'acme/tools', plugins: [] }
+      await config.putMarketplace(other)
+      expect(await config.listMarketplaces()).toStrictEqual([other, market])
+    })
+
+    it('adding twice is refused: the first pin stays', async () => {
+      const config = await fresh(factory)
+      await config.putMarketplace(market)
+      const again = { ...market, repo: 'Learnn-com/skills', commit: 'b'.repeat(40) }
+      expect(await config.putMarketplace(again)).toBe(false)
+      expect(await config.getMarketplace(market.repo)).toStrictEqual(market)
+    })
+
+    it('of concurrent pins over one revision a single one applies', async () => {
+      const config = await fresh(factory)
+      await config.putMarketplace(market)
+      const pins = ['b', 'c', 'd'].map(c => ({ ...market, commit: c.repeat(40), revision: 2 }))
+      const applied = await Promise.all(pins.map(pin => config.putMarketplace(pin)))
+      expect(applied.filter(Boolean)).toHaveLength(1)
+      const stored = await config.getMarketplace(market.repo)
+      expect(stored).toStrictEqual(pins[applied.indexOf(true)])
+      expect(await config.putMarketplace({ ...market, revision: 4 })).toBe(false)
+    })
+
+    it('a pin switches the plugins it drops off in the same write, or writes nothing', async () => {
+      const config = await fresh(factory)
+      const enabled = { repo: market.repo, plugin: plugin.name, scope: 'all' as const }
+      await config.putMarketplace(market)
+      await config.putPluginEnablement(enabled)
+      expect(await config.putMarketplace({ ...market, plugins: [] }, [plugin.name])).toBe(false)
+      expect(await config.listPluginEnablements()).toStrictEqual([enabled])
+      const next = { ...market, revision: 2, plugins: [] }
+      expect(await config.putMarketplace(next, [plugin.name])).toBe(true)
+      expect(await config.listPluginEnablements()).toStrictEqual([{ ...enabled, scope: 'off' }])
+    })
+  })
+}
+
+function describeMarketplaceRejects(factory: StorageFactory): void {
+  const [skill] = plugin.skills
+  describe('config port marketplace rejects (#168)', () => {
+    it.each([
+      ['an unknown field', { ...market, token: 'ghs_secret' }],
+      [
+        'an unknown field in a skill',
+        { plugins: [{ ...plugin, skills: [{ ...skill, key: 'x' }] }] },
+      ],
+      ['a branch as pin', { commit: 'main' }],
+      ['a URL as repository', { repo: 'https://github.com/o/r' }],
+      ['a repeated plugin', { plugins: [plugin, plugin] }],
+      [
+        'a skill directory outside the repository',
+        { plugins: [{ ...plugin, skills: [{ ...skill, dir: '../x' }] }] },
+      ],
+    ])('rejects %s and writes nothing', async (_, bad) => {
+      const config = await fresh(factory)
+      await expect(config.putMarketplace({ ...market, ...bad } as never)).rejects.toThrow()
+      expect(await config.listMarketplaces()).toEqual([])
+    })
+  })
+}
+
+function describePluginEnablement(factory: StorageFactory): void {
+  const enabled = { repo: market.repo, plugin: plugin.name, scope: ['C1', 'C2'] }
+  describe('config port plugin enablement (#168)', () => {
+    it('keeps chosen channels, all, then off: never deleted', async () => {
+      const config = await fresh(factory)
+      expect(await config.listPluginEnablements()).toEqual([])
+      for (const scope of [['C1', 'C2'], 'all' as const, 'off' as const]) {
+        await config.putPluginEnablement({ ...enabled, scope })
+        expect(await config.listPluginEnablements()).toStrictEqual([{ ...enabled, scope }])
+      }
+    })
+
+    it.each([
+      ['an unknown field', { token: 'x' }],
+      ['an unknown scope', { scope: 'some' }],
+      ['no channel', { scope: [] }],
+    ])('rejects %s and writes nothing', async (_, bad) => {
+      const config = await fresh(factory)
+      await expect(config.putPluginEnablement({ ...enabled, ...bad } as never)).rejects.toThrow()
+      expect(await config.listPluginEnablements()).toEqual([])
     })
   })
 }
