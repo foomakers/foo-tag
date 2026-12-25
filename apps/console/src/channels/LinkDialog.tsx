@@ -95,7 +95,7 @@ export function LinkDialog(props: LinkDialogProps) {
           value={id}
           onChange={value => edit(() => link.setId(value))}
         />
-        <Button type='submit' variant={found ? 'ghost' : 'primary'} aria-disabled={sending}>
+        <Button type='submit' aria-disabled={sending}>
           Verifica nome
         </Button>
         {found && (
