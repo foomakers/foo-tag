@@ -70,6 +70,23 @@ it('redacts the credentials of a clone URL whatever the token looks like (#161)'
   expect(out).not.toContain('opaque')
 })
 
+it('redacts a cut clone URL and keeps the record valid JSON (#161)', () => {
+  const lines: string[] = []
+  const logger = createLogger('info', { write: (line: string) => lines.push(line) })
+  logger.info({ quoted: '"https://x-access-token:opaque"', cut: 'x-access-token:opaque\nnext' })
+  expect(JSON.parse(lines.join(''))).toMatchObject({
+    quoted: '"https://x-access-token:[redacted]"',
+    cut: 'x-access-token:[redacted]\nnext',
+  })
+})
+
+it('redacts repeated credential prefixes in linear time (#161)', () => {
+  const logger = createLogger('info', { write: () => undefined })
+  const start = performance.now()
+  logger.info('x-access-token:'.repeat(32_000))
+  expect(performance.now() - start).toBeLessThan(1_000)
+})
+
 it.each(['anthropic', 'openai', 'openrouter'])(
   'redacts the %s key of a logged config',
   provider => {

@@ -43,7 +43,7 @@ export function createLogger(
         streamWrite: line =>
           line
             .replace(/(?:gh[oprsu]|github_pat)_[\w.-]+/g, '[redacted]')
-            .replace(/(x-access-token:)[^@\s"]+@/g, '$1[redacted]@')
+            .replace(/(x-access-token:)[^@\s"\\]+/g, '$1[redacted]')
             .replace(/ftl1\.[\w.-]+/g, '[redacted]')
             .replace(
               /-----BEGIN (?:RSA )?PRIVATE KEY-----[^"]*?-----END (?:RSA )?PRIVATE KEY-----/g,
