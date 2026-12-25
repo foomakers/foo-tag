@@ -2,26 +2,28 @@ import { execFile, spawn } from 'node:child_process'
 import { mkdtemp, realpath, rmdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { runIsolationSelfTest } from './isolation-self-test.js'
-import { ISOLATION_PROFILE } from './docker-lifecycle.js'
+import { ISOLATION_PROFILE, isolationArgs } from './docker-lifecycle.js'
 import type {
   ContainerInspect,
   ContainerSpec,
+  DockerBuildRuntime,
   DockerRuntime,
   RpcStdio,
 } from './docker-lifecycle.js'
 
 /** Runs `docker <args>`; resolves stdout, rejects on non-zero exit. */
-export type DockerExec = (args: readonly string[]) => Promise<string>
+export type DockerExec = (args: readonly string[], input?: string) => Promise<string>
 
-const nodeDockerExec: DockerExec = args =>
+const nodeDockerExec: DockerExec = (args, input) =>
   new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       'docker',
       [...args],
-      { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 },
+      { timeout: args[0] === 'build' ? 540_000 : 10_000, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) =>
         error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(String(stdout)),
     )
+    if (input !== undefined) child.stdin?.on('error', reject).end(input)
   })
 
 /** Split a byte stream into records on LF only (CR stripped), per the pi RPC framing. */
@@ -155,7 +157,7 @@ function socketRole(containerPath: string): string {
 }
 
 /** Default `DockerRuntime` over the host `docker` CLI. */
-export class NodeDockerRuntime implements DockerRuntime {
+export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
   constructor(
     private readonly exec: DockerExec = nodeDockerExec,
     private readonly dbPath = process.env['DB_PATH'],
@@ -164,6 +166,14 @@ export class NodeDockerRuntime implements DockerRuntime {
   async ping(): Promise<void> {
     const version = await this.exec(['version', '--format', '{{.Server.Version}}'])
     if (!version.trim()) throw new Error('Docker daemon returned no server version')
+  }
+
+  async buildImage(tag: string, dockerfile: string): Promise<void> {
+    await this.exec(['build', '-t', tag, '-'], dockerfile)
+  }
+
+  imageVersion(tag: string, command: string): Promise<string> {
+    return this.exec(['run', '--rm', '--pull=never', ...isolationArgs(), tag, command, '--version'])
   }
 
   async create(args: readonly string[]): Promise<string> {

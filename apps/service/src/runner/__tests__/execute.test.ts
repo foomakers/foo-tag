@@ -41,6 +41,18 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
 }
 
 describe('executeRequest', () => {
+  it('runs an image build on the runner without creating a thread run or posting a reply', async () => {
+    const run = vi.fn()
+    const { deps, publisher, session } = setup({ run })
+    const buildAgent = vi.fn(async () => {
+      expect(await session.threadRuns()).toEqual({ available: true, value: [] })
+    })
+    await executeRequest({ ...deps, buildAgent }, { id: 'attempt', build: 'claude-code' })
+    expect(buildAgent).toHaveBeenCalledExactlyOnceWith('attempt')
+    expect(run).not.toHaveBeenCalled()
+    expect(publisher.replies).toEqual([])
+  })
+
   it.each(['skill', 'conversation'])(
     'checks the originating channel before running a queued %s',
     async kind => {

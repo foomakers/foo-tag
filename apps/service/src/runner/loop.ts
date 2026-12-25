@@ -29,6 +29,13 @@ async function safePollStops({ stops, stopRun, logger }: LoopDeps): Promise<void
   await pollStops(stops, stopRun).catch(error => logger?.error({ err: error }, 'stop poll failed'))
 }
 
+function requestKey(request: RunRequest): string {
+  if ('build' in request) return `build:${request.id}`
+  const { teamId = '', threadTs } = request
+  const { channelId } = request.invocation ?? request.conversation
+  return jobKey({ teamId, channelId, threadTs })
+}
+
 /** Runs one received request to completion, tracked in `running` and in the idle timer. */
 function track(
   deps: LoopDeps,
@@ -36,9 +43,7 @@ function track(
   byThread: Map<string, Promise<void>>,
   { request, receipt }: { request: RunRequest; receipt: string },
 ): void {
-  const { teamId = '', threadTs } = request
-  const { channelId } = request.invocation ?? request.conversation
-  const thread = jobKey({ teamId, channelId, threadTs })
+  const thread = requestKey(request)
   const previous = byThread.get(thread)
   deps.idle.begin()
   const settled = { done: undefined as Promise<void> | undefined }

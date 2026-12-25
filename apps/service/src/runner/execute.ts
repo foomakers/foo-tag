@@ -23,6 +23,7 @@ import type { StopTarget } from './stop.js'
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
 
 export interface ExecuteDeps {
+  buildAgent: (attemptId: string) => Promise<void>
   repositories: ChannelRepositoriesReader
   threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
   runtimeFor: (channelId: string, repo: string) => SkillRuntime
@@ -44,7 +45,7 @@ async function sandboxLockRefusal(
   threads: ExecuteDeps['threads'],
   thread: ThreadKey,
   repo: string,
-  snapshot: RunRequest['snapshot'],
+  snapshot: SkillRequest['snapshot'],
 ) {
   const {
     repo: lockedRepo,
@@ -68,6 +69,7 @@ async function sandboxLockRefusal(
  * result in the thread exactly as the single-process host publishes it.
  */
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
+  if ('build' in request) return deps.buildAgent(request.id)
   const { id, teamId = '', threadTs, invocation, conversation, snapshot } = request
   const { channelId, repo } = invocation ?? conversation
   const thread = { teamId, channelId, threadTs }
