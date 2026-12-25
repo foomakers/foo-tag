@@ -98,6 +98,8 @@ export {
   declaredLinearTeam,
   loadSkills,
   validateSkills,
+  type ExcludedSkill,
+  type PluginSkill,
   type Skill,
   type SkillFrontmatter,
   type SkillError,
@@ -199,6 +201,7 @@ export {
   type GitHubFetch,
   type GitHubSkillSource,
 } from './repository-workspace/skill-github.js'
+export { resolveChannelSkills } from './repository-workspace/channel-skills.js'
 export {
   diffMarketplace,
   loadMarketplace,

@@ -31,6 +31,7 @@ import {
   type SecretStore,
   type StoragePorts,
 } from '@learnn/shared'
+import { channelSkills } from './channel-skills.js'
 import { managedAgentsSdk, sandboxAnthropic } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
@@ -233,6 +234,7 @@ export async function startCommands(deps: StartCommandsDeps, runtime?: RuntimeOp
   const runtimeFor = await runtimesFor(config, deps, runtime, tokens)
   const repositories = repositoriesReader(config, ports.config)
   const { load, known } = catalogue()
+  const withPlugins = channelSkills(ports.config)
   const allowedRuntime = async (channelId: string, repo: string) =>
     (await repositories(channelId)).allowed.includes(repo) ? runtimeFor(channelId, repo) : UNBOUND
   const executor: SkillExecutor = {
@@ -249,15 +251,19 @@ export async function startCommands(deps: StartCommandsDeps, runtime?: RuntimeOp
     channels: config.channels,
     repositories,
     tracker,
-    skills: async (channelId, repo) => known(runtimeFor(channelId, repo)),
+    skills: async (channelId, repo) =>
+      withPlugins(channelId, await known(runtimeFor(channelId, repo))),
     executor,
     ...(publishSkill && { publishSkill }),
     limits: config.admission,
     botName: config.channel.botName,
   })
   const commandsFor = (channelId: string) => ({
-    skills: async (repo = boundRepo(config, channelId) ?? '') =>
-      load(await allowedRuntime(channelId, repo)),
+    skills: async (repo = boundRepo(config, channelId) ?? '') => {
+      const runtime = await allowedRuntime(channelId, repo)
+      const own = await load(runtime)
+      return runtime === UNBOUND ? own : withPlugins(channelId, own)
+    },
     executor,
     admission,
     ...(publishSkill && { publishSkill }),

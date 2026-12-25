@@ -33,6 +33,8 @@ export interface StartJobRequest {
   readonly snapshot?: SandboxSnapshot | undefined
   /** The instruction the agent runs. */
   readonly prompt: string
+  /** The plugin skill it was started for: without it nothing starts. */
+  readonly pluginSkill?: string
   /** A provider that can start a single turn with input acknowledges it on the handle. */
   readonly initialInput?: string
 }
