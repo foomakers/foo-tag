@@ -206,6 +206,24 @@ describe.skipIf(!testEndpoint())('agent op on DynamoDB', () => {
     expect(mcp.requests.at(-1)?.params).toMatchObject({ arguments: input })
   })
 
+  it('leaves a retry uncertain and unsent when DynamoDB denies the audit write', async () => {
+    const { env, op, operation, audit, mcp } = await setup({ tool: 'set_plan' })
+    const denied = { type: 'AccessDeniedException', message: 'audit write denied' }
+    const { endpoint } = await fakeDynamo(
+      { PutItem: denied, TransactWriteItems: denied },
+      env['DYNAMODB_ENDPOINT'],
+    )
+    env['DYNAMODB_ENDPOINT'] = endpoint
+    const before = await operation()
+    expect(await op('retry')).toMatchObject({
+      code: 1,
+      output: expect.stringContaining('AccessDeniedException'),
+    })
+    expect(mcp.requests).toEqual([])
+    expect(await operation()).toEqual(before)
+    expect(await audit()).toEqual([])
+  })
+
   it('refuses a non-idempotent retry before contacting the Connector', async () => {
     const { op, operation, audit, mcp } = await setup()
     const before = await operation()
