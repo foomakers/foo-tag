@@ -568,6 +568,76 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+const setupState = {
+  slack: null,
+  telegram: false,
+  provider: null,
+  next: 'slack',
+  manifestUrl: 'https://api.slack.com/apps?new_app=1&manifest_json=%7B%7D',
+}
+const bot = { source: 'console', botName: 'FooTag' }
+const newProvider = { id: 'anthropic', key: null, on: false, models: [], capUsd: null }
+const savedProvider = { ...newProvider, key: { source: 'console', hint: '7f2a' }, on: true }
+const setupScreens: { name: string; setup: object; provider: object; shows: string }[] = [
+  {
+    name: 'provider step',
+    setup: { json: { ...setupState, slack: bot, next: 'provider' } },
+    provider: newProvider,
+    shows: 'Primo provider AI',
+  },
+  {
+    name: 'summary',
+    setup: { json: { ...setupState, slack: bot, provider: 'anthropic', next: null } },
+    provider: savedProvider,
+    shows: 'chiave ••••7f2a',
+  },
+  {
+    name: 'refused role',
+    setup: { status: 403, json: { error: 'org_admin_required' } },
+    provider: newProvider,
+    shows: 'Serve un admin org',
+  },
+]
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`setup Slack step passes axe, missing permissions included, in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const scopes = ['files:write', 'reactions:write']
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/setup', route => route.fulfill({ json: setupState }))
+    await page.route('**/api/setup/slack', route =>
+      route.fulfill({ status: 422, json: { error: 'missing_scope', scopes } }),
+    )
+    const app = await mount(<ConsoleApp path='/setup' theme={theme} />)
+    await app.getByLabel('Bot User OAuth Token').fill('example-token')
+    await expect(page.locator('html')).toHaveClass(theme)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    await app.getByLabel('Signing Secret').fill('example-secret')
+    await page.keyboard.press('Enter')
+    await expect(app.getByRole('alert')).toContainText('files:write e reactions:write')
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
+
+  for (const { name, setup, provider, shows } of setupScreens) {
+    test(`setup ${name} passes axe in ${theme}`, async ({ mount, page }) => {
+      const list = { defaultModel: '', providers: [provider], subscriptions: [] }
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/setup', route => route.fulfill(setup))
+      await page.route('**/api/providers', route => route.fulfill({ json: list }))
+      const app = await mount(<ConsoleApp path='/setup' theme={theme} />)
+      await expect(app.getByRole('main')).toContainText(shows)
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
+}
+
 test('is set in the brand font', async ({ mount, page }) => {
   const app = await mount(<ConsoleApp path='/sign-in' theme='light' />)
   await expect(app.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^"?Manrope/)

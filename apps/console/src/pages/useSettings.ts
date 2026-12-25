@@ -10,9 +10,13 @@ export interface PageProps {
 export interface Refusal {
   error?: string
   field?: string
+  /** Slack permissions the bot token lacks. */
+  scopes?: string[]
 }
 
-export type SaveResult = { ok: true; defaultModel?: string } | { ok: false; refusal: Refusal }
+export type SaveResult =
+  | { ok: true; defaultModel?: string; scopesVerified?: boolean }
+  | { ok: false; refusal: Refusal }
 
 export type Settings<T> = 'loading' | 'forbidden' | 'unavailable' | T
 
@@ -27,8 +31,8 @@ export function useSettings<T extends object>(url: string, { path, fetch, naviga
   const [state, setState] = useState<Settings<T>>('loading')
   const [sending, setSending] = useState(false)
 
-  const request = async (init?: RequestInit) => {
-    const res = await fetch(url, init)
+  const request = async (init?: RequestInit, to = url) => {
+    const res = await fetch(to, init)
     if (res.status === 401) navigate(`/sign-in?return=${encodeURIComponent(path)}`)
     return { status: res.status, body: await res.json().catch(() => ({})) }
   }
@@ -46,10 +50,10 @@ export function useSettings<T extends object>(url: string, { path, fetch, naviga
 
   useEffect(() => void load(), [])
 
-  const send = async (init: RequestInit): Promise<SaveResult> => {
+  const send = async (init: RequestInit, to?: string): Promise<SaveResult> => {
     setSending(true)
     try {
-      const { status, body } = await request(init)
+      const { status, body } = await request(init, to)
       if (status !== 200) return { ok: false, refusal: body }
       await load()
       return { ok: true, ...body }
@@ -60,7 +64,8 @@ export function useSettings<T extends object>(url: string, { path, fetch, naviga
     }
   }
 
-  const save = (change: object) => send(post(change))
+  /** `to` is another route whose change shows in this resource. */
+  const save = (change: object, to?: string) => send(post(change), to)
   const remove = () => send({ method: 'DELETE' })
   const reload = async () => {
     setSending(true)
