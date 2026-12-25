@@ -727,9 +727,12 @@ function wireJobControl(
         : repo => checkoutSkills(repo, nodeGitRunner)),
     appTokens && remoteHeadFor(config, appTokens),
   )
-  const load = async (repo: string) =>
-    (await isAllowedAnywhere(config, ports.config, repo)) ? checkoutOf(repo)() : null
-  const starts = sandboxStarts({ config, logger }, ports, { load, cloneUrl }, o)
+  const source = {
+    isAllowed: (repo: string) => isAllowedAnywhere(config, ports.config, repo),
+    checkout: (repo: string) => checkoutOf(repo)(),
+    cloneUrl,
+  }
+  const starts = sandboxStarts({ config, logger }, ports, source, o)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs

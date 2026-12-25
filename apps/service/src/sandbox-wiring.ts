@@ -32,7 +32,7 @@ import {
 import type { cloneUrlFor } from './github-access.js'
 import { currentProviders } from './provider-access.js'
 import { configuredProvider, hasManagedAgents, type ConfiguredProvider } from './sandbox.js'
-import { dockerFactory } from './skills.js'
+import { dockerFactory, repositorySnapshot } from './skills.js'
 
 /** Runs pi on another host: a skill, or a request that needs code. */
 export interface RunnerHandoff {
@@ -110,23 +110,26 @@ export function plannedExecutor(
   }
 }
 
-/** docker-pi on this host, over the checkouts of the allowed repositories. Built when first used. */
+/** The repositories a sandbox may mount, and how each is read. */
+interface RepositorySource {
+  /** Whether any channel may use it: nothing else is ever mounted. */
+  isAllowed: (repo: string) => Promise<boolean>
+  checkout: (repo: string) => Promise<Checkout>
+  cloneUrl: ReturnType<typeof cloneUrlFor>
+}
+
+/** docker-pi on this host. Built when first used. */
 function dockerPi(
   { config, logger }: { config: AppConfig; logger: Logger },
   ports: StoragePorts,
-  {
-    load,
-    cloneUrl,
-  }: {
-    load: (repo: string) => Promise<Checkout | null>
-    cloneUrl: ReturnType<typeof cloneUrlFor>
-  },
+  { isAllowed, checkout, cloneUrl }: RepositorySource,
   { env = process.env, secrets }: Pick<SandboxOptions, 'env' | 'secrets'>,
 ) {
   const resolveMount = async (repo: string) => {
-    const checkout = await load(repo)
-    if (!checkout) throw new Error('Unbound repository')
-    return { commit: checkout.commit, skills: checkout.skills.runnable.map(s => s.path) }
+    if (!(await isAllowed(repo))) throw new Error('Unbound repository')
+    // The local checkout is of one repository only: any other is read from its clone.
+    const { commit, skills } = await checkout(repo).catch(() => repositorySnapshot(cloneUrl, repo))
+    return { commit, skills: skills.runnable.map(s => s.path) }
   }
   return () =>
     dockerFactory(config, { ports, logger, secrets, env }, loadDockerPiConfig(env), {
@@ -165,20 +168,15 @@ const plannerFor = (
 export function sandboxStarts(
   { config, logger }: { config: AppConfig; logger: Logger },
   ports: StoragePorts,
-  source: {
-    /** The checkout of a repository; `null` for one no channel may use. */
-    load: (repo: string) => Promise<Checkout | null>
-    cloneUrl: ReturnType<typeof cloneUrlFor>
-  },
+  source: RepositorySource,
   o: SandboxOptions & { githubTokens: InstallationTokenProvider },
 ): SandboxStarts {
   const { env, continuation, handoff, githubTokens: tokens } = o
   const docker = handoff ? undefined : dockerPi({ config, logger }, ports, source, o)
   const mount = async (repo: string) => {
-    const checkout = await source.load(repo)
-    return (
-      checkout && { commit: checkout.commit, skills: checkout.skills.runnable.map(s => s.name) }
-    )
+    if (!(await source.isAllowed(repo))) return null
+    const { commit, skills } = await source.checkout(repo)
+    return { commit, skills: skills.runnable.map(s => s.name) }
   }
   const provider = configuredProvider(config, mount, { continuation, tokens, env, docker })
   for (const { channelId, repo } of config.channels) {
