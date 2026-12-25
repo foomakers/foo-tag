@@ -72,7 +72,7 @@ function sessionsApi() {
   return { fetch, asked, refuse: (id: string) => refused.set(id, 404) }
 }
 
-async function wire() {
+async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = () => {}) {
   for (const name of ['SANDBOX_PROVIDER', 'ANTHROPIC_AGENT_ID', 'ANTHROPIC_ENVIRONMENT_ID'])
     vi.stubEnv(name, undefined)
   const api = sessionsApi()
@@ -80,6 +80,7 @@ async function wire() {
   const db = openTestDb()
   onTestFinished(() => void db.close())
   const ports = sqlitePorts(db)
+  prepare(ports)
   const config = makeTestConfig({
     github: { app: { id: '1', privateKey: 'fixture' } },
     commandAllowlist: ['U_HUMAN'],
@@ -167,4 +168,12 @@ it('a request while a run is handed over starts nothing', async () => {
   await say('now add a test')
   expect(api.asked()).toEqual([[expect.stringContaining('fix the login')]])
   expect(said()).toContain("isn't ready")
+})
+
+it('a serverless start, where no container runs, does not read the records', async () => {
+  let list = vi.fn()
+  await wire(ports => {
+    list = vi.spyOn(ports.execution.threadSandboxes, 'list')
+  })
+  expect(list).not.toHaveBeenCalled()
 })
