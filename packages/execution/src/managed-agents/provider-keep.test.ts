@@ -12,6 +12,7 @@ import {
   type ManagedAgentsProviderDeps,
 } from './provider.js'
 import { ManagedAgentsSessionError } from './sdk.js'
+import { AnthropicManagedAgentsSdk, type FetchResponse } from './anthropic-managed-agents.js'
 
 type Saved = Parameters<Continuation['save']>[0]
 
@@ -156,4 +157,26 @@ it('a session that holds a proxy token is not kept: the token ends with its run'
   const { jobId } = await start('one')
   sdk.completeTurn(jobId)
   expect((await finish(jobId)).result.kept).toBeUndefined()
+})
+
+describe('the next run through the real transport', () => {
+  const resumeWith = (status: number) => {
+    const response = (ok: boolean): FetchResponse => ({
+      ...{ ok, status: ok ? 200 : status, json: async () => ({ data: [], next_page: null }) },
+      body: (async function* () {})(),
+    })
+    const sdk = new AnthropicManagedAgentsSdk({
+      ...{ agentId: 'agent', environmentId: 'env', apiKey: 'fixture' },
+      fetch: async (_url, init) => response(init?.method !== 'POST'),
+    })
+    return setup('stream', { sdk }).start('two', { sandboxId: 'sesn_1', cursor: 'e1' })
+  }
+
+  it.each([400, 404, 409, 410])('a session that refuses it (%d) is unavailable', async status => {
+    await expect(resumeWith(status)).rejects.toBeInstanceOf(SessionUnavailableError)
+  })
+
+  it('a server error leaves the delivery unconfirmed', async () => {
+    await expect(resumeWith(500)).rejects.toBeInstanceOf(PromptDeliveryUnknownError)
+  })
 })
