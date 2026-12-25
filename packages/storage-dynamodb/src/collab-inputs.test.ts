@@ -89,6 +89,27 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     expect(await inputs.recoverLeased()).toBe(3)
   })
 
+  it.each([true, false])('reconciles a terminal SDK timeout (committed: %s)', async committed => {
+    await inputs.register(event(1))
+    await inputs.register(event(2))
+    const timeout = Object.assign(new Error('response lost'), { name: 'TimeoutError' })
+    test.table.doc.middlewareStack.add(
+      next => async args => {
+        if (!('TransactItems' in args.input)) return next(args)
+        if (committed) await next(args)
+        throw timeout
+      },
+      { step: 'initialize' },
+    )
+
+    const lease = inputs.leaseConversation(conv)
+    if (committed) {
+      expect(await lease).toEqual([event(1), event(2)])
+    } else {
+      await expect(lease).rejects.toMatchObject({ name: 'StorageError', cause: timeout })
+    }
+  })
+
   it('drops an input revoked after the read and leaves a newly registered input pending', async () => {
     await inputs.register(event(2))
     await inputs.register(event(3))
