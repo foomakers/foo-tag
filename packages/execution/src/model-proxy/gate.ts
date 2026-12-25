@@ -5,16 +5,14 @@ import { anthropicApi } from './anthropic-api.js'
 import type { ModelApi, Upstream } from './api.js'
 import type { Generation, issueCapability } from './capability.js'
 import type { ModelRequest } from './server.js'
-
-type Call = { jobId: string; runId: string; model: string; provider: string | undefined }
-type Settlement = { settlementId: string; inputTokens: number; outputTokens: number }
+import { createUsageSettlements, type ModelCall, type Settlement } from './settlements.js'
 
 export interface BudgetContract {
   requiresInputBound(model: string, provider: string | undefined): boolean | Promise<boolean>
   check(
-    request: Call & { promptTokens: number | null; maxOutputTokens: number },
+    request: ModelCall & { promptTokens: number | null; maxOutputTokens: number },
   ): { allowed: boolean } | Promise<{ allowed: boolean }>
-  record(usage: Call & Settlement): unknown
+  record(usage: ModelCall & Settlement): unknown
 }
 
 type GateOptions = GateContext &
@@ -35,36 +33,6 @@ interface GateContext {
 }
 
 type Unreported = { inputTokens: number; outputTokens: number } | undefined
-
-/** Keep each charge and its in-flight write until the ledger confirms it. */
-export function createUsageSettlements(record: BudgetContract['record']) {
-  const pending = new Set<() => Promise<void>>()
-  return {
-    record(usage: Call & Settlement) {
-      let writing: Promise<void> | undefined
-      const write = () =>
-        (writing ??= Promise.resolve()
-          .then(() => record(usage))
-          .then(
-            () => void pending.delete(write),
-            error => {
-              writing = undefined
-              throw error
-            },
-          ))
-      pending.add(write)
-      return write()
-    },
-    async reconcile() {
-      try {
-        while (pending.size) await Promise.all(Array.from(pending, write => write()))
-        return true
-      } catch {
-        return false
-      }
-    },
-  }
-}
 
 /** A lease stays busy until the response is accounted for, even after headers arrive. */
 function serializeGenerations(record: (usage: Settlement) => unknown, api: ModelApi) {

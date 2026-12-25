@@ -7,8 +7,9 @@ import type { ModelApi, ModelRoute, Upstream } from './api.js'
 import { issueCapability } from './capability.js'
 import { piModel, type PiModel } from './pi-model.js'
 import { openRoute, type Routes } from './routes.js'
-import { createUsageSettlements, modelGate, type BudgetContract } from './gate.js'
+import { modelGate, type BudgetContract } from './gate.js'
 import { listenModelSocket } from './server.js'
+import { createUsageSettlements } from './settlements.js'
 
 export const modelSocketPath = '/run/model-proxy.sock'
 export interface RunGeneration {
@@ -20,6 +21,8 @@ interface ModelProxyOptions {
   audit: ModelProxyAudit
   budget: BudgetContract
   socketRoot: string
+  /** Private runner state directory that survives a stop and start. */
+  settlementDir?: string | undefined
   /** The route of a run without an environment. */
   model: string
   provider: string | undefined
@@ -38,6 +41,7 @@ export function createModelProxy({
   audit,
   budget,
   socketRoot,
+  settlementDir,
   model,
   provider,
   apiKey,
@@ -49,7 +53,7 @@ export function createModelProxy({
   if (!model.trim() || !Number.isSafeInteger(ttlMs) || ttlMs <= 0)
     throw new Error('invalid model proxy configuration')
   const forward = anthropicForwarder(apiKey, transport)
-  const settlements = createUsageSettlements(usage => budget.record(usage))
+  const settlements = createUsageSettlements(usage => budget.record(usage), settlementDir)
   const gateFor = (route: GateRoute) => (job: string, run: RunGeneration, token: string) => {
     const context = { job, run: run.id, generation: run.generation }
     const cap = issueCapability(context, Date.now() + ttlMs, token)

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { cachedSecrets, createLogger, type Logger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, telegramChat } from '../chat.js'
@@ -15,6 +16,8 @@ import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
 import { sqsRunQueue } from '../lambda/runner-aws.js'
 import { dynamoStopStoreFromEnv } from './stop.js'
+
+const RUNNER_STATE_DIR = '/var/lib/foo-tag'
 
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
 const powerOff = () => execFile('/usr/bin/systemctl', ['poweroff'], () => {})
@@ -56,7 +59,8 @@ export async function main(env: Record<string, string | undefined> = process.env
   })
   const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
   const core = await compose(config, logger, chat, {
-    storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
+    storage: () => ({ ports, dataDir: RUNNER_STATE_DIR }),
+    settlementDir: join(RUNNER_STATE_DIR, 'model-settlements'),
     recovery: false,
     githubTokens: consoleGitHub(config, ports.config, secrets),
     seedEnvironments: false,

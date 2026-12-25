@@ -53,11 +53,13 @@ export function dockerFactory(
     ports,
     logger,
     secrets,
+    settlementDir,
     env = process.env,
   }: {
     ports: StoragePorts
     logger: Logger
     secrets?: Pick<SecretStore, 'get'> | undefined
+    settlementDir?: string | undefined
     env?: NodeJS.ProcessEnv | undefined
   },
   docker: ReturnType<typeof loadDockerPiConfig>,
@@ -74,6 +76,7 @@ export function dockerFactory(
       audit: ports.execution.modelAudit,
       budget: createBudget({ store: ports.session, logger }),
       socketRoot: tmpdir(),
+      settlementDir,
       model: config.anthropic.model,
       provider: 'anthropic',
       apiKey: config.anthropic.apiKey,

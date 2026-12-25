@@ -46,6 +46,8 @@ export interface SandboxOptions {
   handoff?: RunnerHandoff
   /** Reads the keys saved in the console; absent on the host, which has no console. */
   secrets?: Pick<SecretStore, 'get'>
+  /** Runner state directory for pending model usage. */
+  settlementDir?: string
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
 }
@@ -122,7 +124,11 @@ function dockerPi(
   { config, logger }: { config: AppConfig; logger: Logger },
   ports: StoragePorts,
   { isAllowed, checkout, cloneUrl }: RepositorySource,
-  { env = process.env, secrets }: Pick<SandboxOptions, 'env' | 'secrets'>,
+  {
+    env = process.env,
+    secrets,
+    settlementDir,
+  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir'>,
 ) {
   const resolveMount = async (repo: string) => {
     if (!(await isAllowed(repo))) throw new Error('Unbound repository')
@@ -131,7 +137,7 @@ function dockerPi(
     return { commit, skills: skills.runnable.map(s => s.path) }
   }
   return () =>
-    dockerFactory(config, { ports, logger, secrets, env }, loadDockerPiConfig(env), {
+    dockerFactory(config, { ports, logger, secrets, env, settlementDir }, loadDockerPiConfig(env), {
       resolveMount,
       workspace: gitWorkspace({ root: tmpdir(), cloneUrl }),
     })()
