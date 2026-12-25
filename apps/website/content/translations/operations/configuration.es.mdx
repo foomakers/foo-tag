@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 27cf44894f84
+sourceRevision: 0a736c54e365
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -35,7 +35,7 @@ Para solo chat, conserva las mismas semillas de acceso y omite `repo`. Si ya hay
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Los miembros autorizados reciben respuestas en el hilo sin sandbox. Para el backlog, configura un repositorio autorizado y sigue las reglas de su gestor de incidencias. Elimina la entrada para desactivar el canal. Las variables heredadas para un solo canal siguen requiriendo `FOO_TAG_REPO`.
+Los miembros autorizados reciben respuestas en el hilo sin sandbox. Para el backlog, configura un repositorio autorizado y sigue las reglas de su gestor de incidencias. Quitar la entrada quita su repositorio, pero el canal sigue vinculado: para silenciarlo, elimina a todos los usuarios permitidos y administradores. Las variables heredadas para un solo canal siguen requiriendo `FOO_TAG_REPO`.
 
 ### Valores predeterminados del canal
 

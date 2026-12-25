@@ -34,7 +34,7 @@ For chat only, keep the same access seeds and omit `repo`. The example configure
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Remove the entry to disable the channel. The legacy single-channel environment variables still require `FOO_TAG_REPO`.
+An allowed member can get thread replies without starting a sandbox. For backlog work, configure an authorized repository and use its tracker rules. Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin. The legacy single-channel environment variables still require `FOO_TAG_REPO`.
 
 ### Channel defaults
 

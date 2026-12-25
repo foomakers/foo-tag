@@ -453,3 +453,27 @@ Needs the console of §7.2; members see their threads after §7.3. No setup and 
 - A run whose process died stays listed as running for up to 24 hours. Runs already waiting when this version is deployed appear from their next step.
 - Owner check: open `ConsoleUrl` as an org admin and as a member while a thread runs. Both see the same costs; the member sees only threads where they wrote to the bot.
 - Disable: remove the `GET /api/dashboard` route and redeploy. The page then says it is unavailable and no data changes. Run records expire by themselves.
+
+### 7.8 Channels linked from the console ([ADL](../.pair/adoption/decision-log/2026-12-24-link-channels-from-console.md))
+
+Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [link a channel](runbook-onboarding.md#link-a-channel-from-the-console). **Unverified**: real AWS, live Slack and Telegram.
+
+The bot now acts in the channels **stored in the table**, not in those of `FOO_TAG_CHANNELS`. The variable still adds and updates its own entries at start, and still gives repository and tracker.
+
+1. **Before the first deploy of this version**, list the stored channels. One removed from the variable in the past becomes active again for whoever still has a grant there:
+
+   ```bash
+   aws dynamodb query --table-name <table> --projection-expression sk \
+     --key-condition-expression 'pk = :p AND begins_with(sk, :s)' \
+     --expression-attribute-values '{":p":{"S":"CONFIG"},":s":{"S":"CHANNEL#"}}'
+   ```
+
+   Delete the ones you do not want: item `pk = CONFIG`, `sk = CHANNEL#<channel id>`.
+2. Add `channels:read` and `groups:read` to the Slack app and reinstall it.
+3. Deploy: the ingress role gains `dynamodb:Query` on the `CONFIG` partition, nothing else changes.
+4. Owner check: link a channel, add a user, ask there; remove the user, ask again.
+
+- **The bot ignores every channel**: `channel gate closed` in the ingress or worker log means that the bindings could not be read. Check the role and the table. It recovers at the next message.
+- **Changes** are logged as `channel linked` and `channel access changed` with actor, channel, action and target id.
+- **Disconnect a channel**: no page does it. Remove its users and admins, or delete its item as above (from the variable too, or the next start writes it back) and wait 60 seconds.
+- **Rollback**: without the routes the links keep working. A version older than #176 acts only in the channels of the variable; the links wait in the table.
