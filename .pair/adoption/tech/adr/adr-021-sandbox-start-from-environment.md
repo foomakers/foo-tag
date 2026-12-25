@@ -1,4 +1,4 @@
-# ADR-020 — A sandbox starts from its thread's environment
+# ADR-021 — A sandbox starts from its thread's environment
 
 ## Status
 

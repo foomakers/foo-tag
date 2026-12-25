@@ -1,5 +1,5 @@
 import { loadSandboxConfig, type AppConfig, type SandboxProviderName } from '@learnn/shared'
-import { RestGitHubReadApi, type InstallationTokenProvider } from '@learnn/connectors'
+import { RestGitHubReadApi } from '@learnn/connectors'
 import {
   AnthropicManagedAgentsSdk,
   type AnthropicManagedAgentsOptions,
@@ -10,21 +10,22 @@ import {
   type SandboxProvider,
 } from '@learnn/execution'
 import { parseRepo } from '@learnn/session'
-import { githubTokensFor, readTokenFor } from './github-access.js'
+import { githubNow, githubTokensFor, readTokenFor, type GitHubSource } from './github-access.js'
 
 /** The one construction of the Managed Agents client, so every route mounts private repositories. */
 export function managedAgentsSdk(
   config: AppConfig,
   fetch?: AnthropicManagedAgentsOptions['fetch'],
-  tokens: InstallationTokenProvider = githubTokensFor(config),
+  source: GitHubSource = githubTokensFor(config),
   env: NodeJS.ProcessEnv = process.env,
 ) {
   return new AnthropicManagedAgentsSdk({
     apiKey: config.anthropic.apiKey,
     githubReadToken: async repo => {
+      const { github, tokens } = await githubNow(config, source)
       const grant = await tokens.token(parseRepo(repo), 'mount')
       if (grant.ok && grant.value) return grant.value
-      if (config.github.app) throw new ManagedAgentsSessionError('Repository mount unavailable')
+      if (github.app) throw new ManagedAgentsSessionError('Repository mount unavailable')
       return undefined
     },
     agentId: env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
@@ -42,7 +43,7 @@ type JobOwner = SandboxProvider & { has(jobId: string): boolean }
 interface ProviderOptions {
   /** Serverless: runs are read from history and continue across invocations. */
   continuation?: Continuation | undefined
-  tokens?: InstallationTokenProvider | undefined
+  tokens?: GitHubSource | undefined
   /** The sandbox settings; default `process.env`. */
   env?: NodeJS.ProcessEnv | undefined
   /** Builds docker-pi where containers run; absent in Lambda. */
@@ -62,21 +63,18 @@ export function configuredProvider(
   checkedOut?: (
     repo: string,
   ) => Promise<{ commit: string; skills: readonly string[] } | null> | null,
-  {
-    continuation,
-    tokens = githubTokensFor(config),
-    env = process.env,
-    docker,
-  }: ProviderOptions = {},
+  options: ProviderOptions = {},
 ) {
-  const token = readTokenFor(config, tokens)
-  const github = new RestGitHubReadApi(token ? { token } : {})
+  const { continuation, tokens = githubTokensFor(config), env = process.env, docker } = options
   const resolveMount = async (repo: string) => {
     const mount = checkedOut?.(repo)
     const checkout = mount && (await mount.catch(() => undefined))
     if (mount === null || checkout === null) throw new Error('Unbound repository')
     if (checkout) return checkout
-    const head = await github.getRemoteHead(parseRepo(repo))
+    const current = await githubNow(config, tokens)
+    const token = readTokenFor(current, current.tokens)
+    const api = new RestGitHubReadApi(token ? { token } : {})
+    const head = await api.getRemoteHead(parseRepo(repo))
     if (!head.ok) throw new Error('Repository revision unavailable')
     return { commit: head.value, skills: [] }
   }

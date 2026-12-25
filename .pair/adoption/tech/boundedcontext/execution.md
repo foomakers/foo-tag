@@ -14,7 +14,7 @@ Owns everything that runs or mediates untrusted work: per-job workspace with the
 
 Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected. `planSandboxStart` applies the same constraints to one start.
 
-The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-020](../adr/adr-020-sandbox-start-from-environment.md)).
+The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
 ## Relationships Between Bounded Context and Sub Domains
 

@@ -1,6 +1,5 @@
 import { tmpdir } from 'node:os'
 import { presentBudgetBlock, presentStartRefused } from '@learnn/collaboration'
-import type { InstallationTokenProvider } from '@learnn/connectors'
 import {
   gitWorkspace,
   ManagedAgentsSandboxProvider,
@@ -29,7 +28,7 @@ import {
   type StoragePorts,
   type ThreadKey,
 } from '@learnn/shared'
-import type { cloneUrlFor } from './github-access.js'
+import type { cloneUrlFor, GitHubSource } from './github-access.js'
 import { currentProviders } from './provider-access.js'
 import { configuredProvider, hasManagedAgents, type ConfiguredProvider } from './sandbox.js'
 import { dockerFactory, repositorySnapshot } from './skills.js'
@@ -169,7 +168,7 @@ export function sandboxStarts(
   { config, logger }: { config: AppConfig; logger: Logger },
   ports: StoragePorts,
   source: RepositorySource,
-  o: SandboxOptions & { githubTokens: InstallationTokenProvider },
+  o: SandboxOptions & { githubTokens: GitHubSource },
 ): SandboxStarts {
   const { env, continuation, handoff, githubTokens: tokens } = o
   const docker = handoff ? undefined : dockerPi({ config, logger }, ports, source, o)

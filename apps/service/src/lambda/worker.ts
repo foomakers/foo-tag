@@ -22,8 +22,9 @@ import {
   type TuneSave,
 } from '@learnn/collaboration'
 import { createTelegramClient } from '@learnn/telegram'
-import { compose, type ClientHooks, type ComposeOptions, type Dispatch } from '../compose.js'
-import { githubTokensFor, readTokenFor } from '../github-access.js'
+import { compose, type ClientHooks, type Dispatch } from '../compose.js'
+import { readTokenFor } from '../github-access.js'
+import { consoleGitHub } from '../github-source.js'
 import { routeChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
@@ -254,13 +255,15 @@ function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logg
   )
 }
 
-const snapshotReader =
-  (token: ReturnType<typeof readTokenFor>): NonNullable<ComposeOptions['checkout']> =>
-  async repo => {
-    const { commit, skills, githubTracker, linearTeam, adoption } =
-      await loadSkillSnapshotFromGitHub({ repo, ...(token && { token }) })
-    return { commit, skills, githubTracker, linearTeam, adoption }
-  }
+/** Skills from the GitHub API, with the credentials in force at each checkout. */
+const snapshotWith = (source: ReturnType<typeof consoleGitHub>) => async (repo: string) => {
+  const { github, tokens } = await source()
+  const token = readTokenFor({ github }, tokens)
+  const { commit, skills, githubTracker, linearTeam, adoption } = await loadSkillSnapshotFromGitHub(
+    { repo, ...(token && { token }) },
+  )
+  return { commit, skills, githubTracker, linearTeam, adoption }
+}
 
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
 async function initWorker(): Promise<ReturnType<typeof createWorker>> {
@@ -270,8 +273,7 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     secrets: ssmSecrets(),
   })()
   const slack = config.slack
-  const queueUrl = process.env['QUEUE_URL']
-  const keysPath = process.env[KEYS_PATH_ENV]
+  const { QUEUE_URL: queueUrl, [KEYS_PATH_ENV]: keysPath } = process.env
   if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
   const { handoff, stops } = runnerWiring(ports.session, logger)
@@ -279,7 +281,8 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const telegram = telegramChat(config, ports, logger)
   const routed = routeChat({ slack: chat, ...(telegram && { telegram }) })
-  const githubTokens = githubTokensFor(config)
+  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
+  const githubTokens = consoleGitHub(config, ports.config, secrets)
   const core = await compose(
     config,
     logger,
@@ -289,12 +292,12 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       recovery: false,
       rerun: requeue(queue),
       connectorKey: ref => env[ref],
-      ...(keysPath && { secrets: cachedSecrets(ssmKeys(keysPath)) }),
+      ...(secrets && { secrets }),
       continuation: control,
       githubTokens,
       env,
       ...(handoff && { handoff }),
-      checkout: snapshotReader(readTokenFor(config, githubTokens)),
+      checkout: snapshotWith(githubTokens),
     },
   )
   const maxRunMinutes = Number(process.env['MAX_RUN_MINUTES']) || DEFAULT_MAX_RUN_MINUTES

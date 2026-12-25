@@ -4,6 +4,7 @@ import { cachedSecrets, createLogger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, type Chat } from '../chat.js'
 import { compose } from '../compose.js'
+import { consoleGitHub } from '../github-source.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
 import { claimRun } from './claim.js'
@@ -28,24 +29,25 @@ function abortOnExit(): AbortSignal {
  * worker queued. Secrets come from SSM at start; nothing listens for inbound traffic.
  */
 export async function main(env: Record<string, string | undefined> = process.env): Promise<void> {
-  const queueUrl = env['RUNNER_QUEUE_URL']
+  const { RUNNER_QUEUE_URL: queueUrl, [KEYS_PATH_ENV]: keysPath } = env
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
   const boot = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
   const { config, ports, env: settings } = boot
-  const keysPath = env[KEYS_PATH_ENV]
   // The isolation self-test proves that a container cannot reach this file: storage is DynamoDB.
   if (settings['DB_PATH']) await writeFile(settings['DB_PATH'], '', { flag: 'a' })
   const slack = config.slack
   if (!slack) throw new Error('Slack config is required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
+  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
   const core = await compose(config, logger, routeChat({ slack: chat }), {
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
+    githubTokens: consoleGitHub(config, ports.config, secrets),
     seedEnvironments: false,
     // Whatever the shared settings say, this host runs docker-pi.
     env: { ...settings, SANDBOX_PROVIDER: 'docker-pi', SANDBOX_CHANNEL_PROVIDERS: undefined },
-    ...(keysPath && { secrets: cachedSecrets(ssmKeys(keysPath)) }),
+    ...(secrets && { secrets }),
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {

@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 3c1aecaa3782
+sourceRevision: 55958b3c2d3d
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -94,6 +94,18 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 | `GITHUB_CREATOR_LOGIN` | nein | Bevorzugter Autor beim Abgleich von Issues. Fehlt der Marker, werden alle Autoren geprüft, auch nach der App-Migration oder einem Rollback. |
 
 Setze beide App-Variablen gemeinsam. Im App-Modus ignoriert der Dienst die drei bisherigen GitHub-Tokens und erneuert jede Berechtigung bei Verwendung, sobald höchstens fünf Minuten verbleiben. Für ein Rollback entferne beide App-Variablen, stelle die bisherigen Tokens wieder her und starte den Dienst neu.
+
+### GitHub App in der Konsole
+
+Im Serverless-Stack legt ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die App auf der Konsolenseite **Connectors → GitHub App** fest, rotiert und entfernt sie, ohne Deploy oder Neustart.
+
+![Konsolenseite GitHub App mit fiktiven Daten: ein Repository verifiziert, eines blockiert, eines unbekannt, daneben die Installationsanleitung](/images/console/github-app.png)
+
+- GitHub bestätigt App-ID und privaten Schlüssel vor dem Speichern. Lehnt GitHub sie ab oder antwortet nicht, bleiben die bisherigen Zugangsdaten in Gebrauch.
+- Die App der Konsole hat Vorrang vor den beiden Variablen oben. Nach dem Entfernen gilt wieder die App der Umgebung oder, ohne diese, der bisherige Modus ohne App.
+- Neue Aufgaben nutzen die Änderung innerhalb von 60 Sekunden. Ist der gespeicherte Schlüssel nicht lesbar, wird Arbeit an Repositorys abgelehnt, ohne Ausweichlösung.
+- Jedes verbundene Repository ist **Verificato** (verifiziert), **Bloccato** (blockiert, mit Ursache und Installationslink) oder **Sconosciuto** (GitHub hat nicht geantwortet). **Riprova** prüft erneut.
+- `agent doctor` und ein Dienst-Host außerhalb des Stacks lesen weiterhin die Umgebung.
 
 ## Linear und Tracker
 

@@ -323,3 +323,34 @@ it.each([installationPath, mintPath, '/app'])(
     }
   },
 )
+
+describe('authenticate (#177)', () => {
+  const app = (body: object, status = 200) =>
+    github(request =>
+      new URL(request.url).pathname === '/app' ? Response.json(body, { status }) : undefined,
+    )
+
+  it('names the App the pair belongs to and where to install it', async () => {
+    const tokens = await provider(app({ id: 12345, name: 'Learnn Test', slug: 'learnn-test' }))
+    expect(await tokens.authenticate()).toEqual({ ok: true, name: 'Learnn Test', installUrl })
+  })
+
+  it.each([
+    [401, {}, 'refused'],
+    [404, {}, 'refused'],
+    [403, {}, 'unavailable'],
+    [500, {}, 'unavailable'],
+    [200, { id: 999, name: 'Another', slug: 'another' }, 'refused'],
+    [200, { id: 12345, name: 'Odd', slug: '../evil' }, 'unavailable'],
+  ])('answers HTTP %i %j as %s', async (status, body, reason) => {
+    const tokens = await provider(app(body, status))
+    expect(await tokens.authenticate()).toEqual({ ok: false, reason })
+  })
+
+  it('refuses a key it cannot read without asking GitHub', async () => {
+    const api = github()
+    const tokens = await provider(api, 'test-invalid-key-material')
+    expect(await tokens.authenticate()).toEqual({ ok: false, reason: 'unreadable' })
+    expect(api.calls).toEqual([])
+  })
+})

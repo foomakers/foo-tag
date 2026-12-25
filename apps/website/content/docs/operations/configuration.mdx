@@ -94,6 +94,18 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 
 Set both App fields or unset both. App mode ignores the three legacy GitHub tokens and refreshes each repository grant on use when five minutes or less remain. For rollback, unset both App fields, restore the legacy tokens and restart.
 
+### GitHub App in the console
+
+On the serverless stack, an [org admin](/docs/getting-started/setup#organization-administrators) sets, rotates and removes the App on the console page **Connectors → GitHub App**, with no deploy or restart.
+
+![Console page GitHub App with synthetic data: one repository verified, one blocked and one unknown, beside the installation guide](/images/console/github-app.png)
+
+- GitHub confirms App ID and private key before they are saved. If it refuses them or does not answer, the previous credentials stay in use.
+- The console App wins over the two variables above. Removing it brings back the environment App, or legacy mode without one.
+- New work uses a change within 60 seconds. If the saved key cannot be read, repository work is refused: there is no fallback.
+- Each bound repository is **Verificato** (verified), **Bloccato** (blocked, with the cause and the install link) or **Sconosciuto** (GitHub did not answer). **Riprova** checks again.
+- `agent doctor` and a service host outside the stack keep reading the environment.
+
 ## Linear and tracker
 
 | Key | Required | Meaning |

@@ -104,12 +104,14 @@ function createRunnerRole(stack: Stack, p: RunnerProps, queue: sqs.Queue) {
       actions: ['ssm:GetParameter'],
       resources: [
         p.envParameterArn,
-        p.keysArn,
-        stack.formatArn({
-          service: 'ssm',
-          resource: 'parameter',
-          resourceName: CLONE_TOKEN_PARAMETER,
-        }),
+        // The runner mounts repositories and proxies model calls using these keys.
+        ...[
+          CLONE_TOKEN_PARAMETER,
+          `${p.keysPath.slice(1)}/github-app/*`,
+          `${p.keysPath.slice(1)}/provider/*`,
+        ].map(resourceName =>
+          stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName }),
+        ),
       ],
     }),
   )
@@ -125,7 +127,6 @@ interface RunnerProps {
   envParameterArn: string
   envParameter: string
   /** The keys saved in the console: the service, never the sandbox, reads them (ADR-018). */
-  keysArn: string
   keysPath: string
 }
 

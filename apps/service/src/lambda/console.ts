@@ -57,7 +57,8 @@ import {
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
-import { githubTokensFor, repositoryCheckFor } from '../github-access.js'
+import { repositoryCheckFor } from '../github-access.js'
+import { consoleGitHub } from '../github-source.js'
 import { repositoriesReader, type ChannelRepositoriesReader } from '../repositories.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { environmentDeps, type EnvironmentConfig } from '../environments.js'
@@ -422,7 +423,7 @@ export function createConsoleHandler(
       bindings: ports.config,
       lookups: lookups ?? channelLookups(chat),
       repositories: repositoriesReader(chat, ports.config),
-      repositoryCheck: repositoryCheckFor(chat, githubTokensFor(chat)),
+      repositoryCheck: repositoryCheckFor(chat, consoleGitHub(chat, ports.config, keys)),
       channelDefaults: ports.config,
       environments: environmentDeps(chat, ports.config),
       offered: offeredNow(ports.config, chat),

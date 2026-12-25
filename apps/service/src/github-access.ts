@@ -18,6 +18,27 @@ import {
 } from '@learnn/collaboration'
 import type { AppConfig } from '@learnn/shared'
 
+/** The repository credentials in force. */
+export type GitHubNow = { github: AppConfig['github']; tokens: InstallationTokenProvider }
+
+/** The environment's own provider, or a read of what is in force: asked again on each use. */
+export type GitHubSource = InstallationTokenProvider | (() => Promise<GitHubNow>)
+
+type GitHubConfig = Pick<AppConfig, 'github'>
+
+export async function githubNow(
+  { github }: GitHubConfig,
+  source: GitHubSource,
+): Promise<GitHubNow> {
+  return typeof source === 'function' ? source() : { github, tokens: source }
+}
+
+/** The grants of the App in force; `undefined` without an App. */
+export async function appTokensFor(config: GitHubConfig, source: GitHubSource) {
+  const { github, tokens } = await githubNow(config, source)
+  return github.app && tokens
+}
+
 export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
   if (config.github.app) return new GitHubAppTokenProvider(config.github.app)
 
@@ -31,40 +52,37 @@ export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
 }
 
 /** Only a GitHub App can be checked; with the legacy tokens GitHub answers at use. */
-export const repositoryAccessFor = (
-  config: Pick<AppConfig, 'github'>,
-  tokens: InstallationTokenProvider,
-): RepositoryAccess | undefined =>
-  config.github.app ? new GitHubAppRepositoryAccess(tokens) : undefined
+async function repositoryAccessFor(
+  config: GitHubConfig,
+  source: GitHubSource,
+): Promise<RepositoryAccess | undefined> {
+  const tokens = await appTokensFor(config, source)
+  return tokens && new GitHubAppRepositoryAccess(tokens)
+}
 
 /** The same check, for the console: it words the problem itself. */
-export const repositoryCheckFor = (
-  config: Pick<AppConfig, 'github'>,
-  tokens: InstallationTokenProvider,
-): RepositoryCheck | undefined => {
-  const access = repositoryAccessFor(config, tokens)
-  if (!access) return undefined
-  return async repo => {
-    const result = await access.check(parseRepoName(repo))
-    if (result.status === 'accessible') return undefined
+export const repositoryCheckFor =
+  (config: GitHubConfig, source: GitHubSource): RepositoryCheck =>
+  async repo => {
+    const access = await repositoryAccessFor(config, source)
+    const result = await access?.check(parseRepoName(repo))
+    if (!result || result.status === 'accessible') return undefined
     if (result.status === 'unavailable') return { problem: 'unavailable' }
     const { cause, installUrl } = result
     return { problem: 'app-missing', cause, installUrl }
   }
-}
 
-/** The refusal with its fix, or undefined when the repository is accessible. */
-export async function githubAccessNotice(
-  access: RepositoryAccess,
-  repo: RepoRef,
-  use: InstallationTokenUse,
-): Promise<string | undefined> {
-  const result = await access.check(repo, use)
-  if (result.status === 'accessible') return undefined
-  return result.status === 'app-missing'
-    ? presentGitHubAppMissing(result.cause, result.installUrl)
-    : presentGitHubUnreachable()
-}
+/** The refusal with its fix, or undefined when the repository is accessible or there is no App. */
+export const githubAccessNotice =
+  (config: GitHubConfig, source: GitHubSource) =>
+  async (repo: RepoRef, use: InstallationTokenUse): Promise<string | undefined> => {
+    const access = await repositoryAccessFor(config, source)
+    const result = await access?.check(repo, use)
+    if (!result || result.status === 'accessible') return undefined
+    return result.status === 'app-missing'
+      ? presentGitHubAppMissing(result.cause, result.installUrl)
+      : presentGitHubUnreachable()
+  }
 
 function legacyIssueWriteToken(config: AppConfig) {
   return (
@@ -72,13 +90,12 @@ function legacyIssueWriteToken(config: AppConfig) {
   )
 }
 
-export function issueWriteTokenFor(
+export async function issueWriteTokenFor(
   config: AppConfig,
-  provider: InstallationTokenProvider,
-): GitHubTokenSource | undefined {
-  return config.github.app
-    ? repo => provider.token(repo, 'issue-write')
-    : legacyIssueWriteToken(config)
+  source: GitHubSource,
+): Promise<GitHubTokenSource | undefined> {
+  const tokens = await appTokensFor(config, source)
+  return tokens ? repo => tokens.token(repo, 'issue-write') : legacyIssueWriteToken(config)
 }
 
 /** Mount credentials must stay distinct from service credentials. */
@@ -105,23 +122,25 @@ export function readTokenFor(
   return repo => provider.token(repo, 'read')
 }
 
-export function remoteHeadFor(config: AppConfig, tokens: InstallationTokenProvider) {
-  const token = readTokenFor(config, tokens)
-  const github = new RestGitHubReadApi(token ? { token } : {})
+/** Without an App the head is not asked. */
+export function remoteHeadFor(config: AppConfig, source: GitHubSource) {
   return async (repo: string) => {
+    const tokens = await appTokensFor(config, source)
+    if (!tokens) return undefined
+    const github = new RestGitHubReadApi({ token: ref => tokens.token(ref, 'read') })
     const head = await github.getRemoteHead(parseRepoName(repo))
     return head.ok ? head.value : undefined
   }
 }
 
-export function cloneUrlFor(config: AppConfig, tokens: InstallationTokenProvider) {
-  const app = config.github.app && new GitHubAppCloneSource({ token: tokens })
+export function cloneUrlFor(config: AppConfig, source: GitHubSource) {
   return async (repo: string) => {
     const ref = parseRepoName(repo)
-    if (app) {
-      const source = await app.cloneUrl(ref)
-      if (!source.ok) throw new Error('Repository clone access unavailable')
-      return source.value
+    const { github, tokens } = await githubNow(config, source)
+    if (github.app) {
+      const clone = await new GitHubAppCloneSource({ token: tokens }).cloneUrl(ref)
+      if (!clone.ok) throw new Error('Repository clone access unavailable')
+      return clone.value
     }
     const url = new URL(
       `https://github.com/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}.git`,

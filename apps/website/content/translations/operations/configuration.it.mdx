@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 3c1aecaa3782
+sourceRevision: 55958b3c2d3d
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -94,6 +94,18 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 | `GITHUB_CREATOR_LOGIN` | no | Autore preferito per la riconciliazione delle issue. Se il marker non compare, la ricerca controlla tutti gli autori, anche dopo la migrazione alla App o il rollback. |
 
 Imposta entrambe le variabili dell’App. In modalità App il servizio ignora i tre token GitHub legacy e rinnova ciascun permesso all’uso quando restano cinque minuti o meno. Per il rollback, rimuovi entrambe le variabili dell’App, ripristina i token legacy e riavvia.
+
+### GitHub App dalla console
+
+Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-administrators) imposta, ruota e rimuove l’App nella pagina **Connectors → GitHub App** della console, senza deploy né riavvii.
+
+![Pagina GitHub App della console con dati fittizi: un repository verificato, uno bloccato e uno sconosciuto, accanto alla guida all’installazione](/images/console/github-app.png)
+
+- GitHub conferma App ID e chiave privata prima del salvataggio. Se li rifiuta o non risponde, restano in uso le credenziali precedenti.
+- L’App della console prevale sulle due variabili qui sopra. Rimuovendola torna l’App dell’ambiente o, se manca, la modalità legacy.
+- I nuovi lavori usano la modifica entro 60 secondi. Se la chiave salvata non è leggibile, il lavoro sui repository è rifiutato, senza ripieghi.
+- Ogni repository collegato è **Verificato**, **Bloccato** (con causa e link di installazione) o **Sconosciuto** (GitHub non ha risposto). **Riprova** ripete il controllo.
+- `agent doctor` e un host del servizio fuori dallo stack continuano a leggere l’ambiente.
 
 ## Linear e tracker
 

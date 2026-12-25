@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted in story [#162](https://github.com/foomakers/foo-tag/issues/162). Amends the selection rule of [ADR-004](./adr-004-sandbox-provider-abstraction.md): the effective environment, not `SANDBOX_PROVIDER`, decides how a sandbox starts ([ADR-020](./adr-020-sandbox-start-from-environment.md)).
+Accepted in story [#162](https://github.com/foomakers/foo-tag/issues/162). Amends the selection rule of [ADR-004](./adr-004-sandbox-provider-abstraction.md): the effective environment, not `SANDBOX_PROVIDER`, decides how a sandbox starts ([ADR-021](./adr-021-sandbox-start-from-environment.md)).
 
 ## Date
 

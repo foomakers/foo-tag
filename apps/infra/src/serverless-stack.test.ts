@@ -252,8 +252,23 @@ describe('web console (ADR-015)', () => {
       'sqs:GetQueueAttributes',
       'sqs:GetQueueUrl',
       'sqs:SendMessage',
+      'ssm:DeleteParameter',
       'ssm:GetParameter',
       'ssm:PutParameter',
+    ])
+  })
+
+  it('lets the console read and delete the GitHub App key only (#177)', () => {
+    const statements: { Action: string | string[]; Resource: unknown }[] = policyOf(
+      template,
+      /^ConsoleApi/,
+    )?.Properties.PolicyDocument.Statement
+    const onSsm = statements
+      .filter(s => /ssm:(Get|Delete)/.test(flat(s.Action)))
+      .map(s => [s.Action, /parameter(\/foo-tag[^"]*)/.exec(flat(s.Resource))?.[1]])
+    expect(onSsm).toEqual([
+      ['ssm:GetParameter', '/foo-tag/serverless/env'],
+      [['ssm:GetParameter', 'ssm:DeleteParameter'], '/foo-tag/serverless/keys/github-app/*'],
     ])
   })
 
@@ -414,7 +429,7 @@ describe('docker-pi runner (ADR-012)', () => {
       /RunnerRole/.test(id),
     )
     const text = flat(role?.[1])
-    expect(text).toContain('parameter/foo-tag/serverless/keys/*')
+    expect(text).toContain('parameter/foo-tag/serverless/keys/provider/*')
     for (const action of [
       'sqs:ReceiveMessage',
       'sqs:DeleteMessage',
@@ -435,6 +450,16 @@ describe('docker-pi runner (ADR-012)', () => {
     expect(data).toContain('SANDBOX_PROVIDER=docker-pi')
     for (const word of ['xoxb-', 'sk-ant', 'ANTHROPIC_API_KEY', 'SLACK_BOT_TOKEN'])
       expect(data).not.toContain(word)
+  })
+
+  it('limits runner access to console keys to the GitHub App and model providers (#177, #163)', () => {
+    const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
+    expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
+    const role = flat(policyOf(template, /RunnerRole/))
+    expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
+    expect(role).toContain('parameter/foo-tag/serverless/keys/provider/*')
+    expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
+    expect(role).not.toMatch(/ssm:(Put|Delete)/)
   })
 
   it('reads idleStopMinutes from context', () => {

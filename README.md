@@ -281,6 +281,17 @@ Org admins only, on the serverless stack. **Provider AI** sets keys, allowed mod
 
 Details: [configuration](https://tag.foomakers.com/docs/operations/configuration#providers-in-the-console), [runbook](docs/runbook-deploy.md#75-providers-and-connectors-from-the-console-adr-018), [ADR-018](.pair/adoption/tech/adr/adr-018-console-managed-secrets.md).
 
+### GitHub App from the console
+
+Org admins only, on the serverless stack. **Connectors → GitHub App** sets, rotates and removes the App ID and private key that give access to repositories, and shows whether each bound repository is verified, blocked or unknown.
+
+![GitHub App page with synthetic data: one repository verified, one blocked, one unknown, and the installation guide](apps/website/public/images/console/github-app.png)
+
+- Console credentials win over the environment. Removing them brings the environment back.
+- New work follows a change within 60 seconds. If the active key cannot be read, repository work stops: there is no fallback.
+
+Details: [runbook](docs/runbook-onboarding.md#github-app-from-the-console), [ADR-020](.pair/adoption/tech/adr/adr-020-console-managed-github-app.md).
+
 ## Website
 
 Landing page and docs (en, it, es, de, fr) live in [`apps/website`](apps/website/README.md) (Next.js + Fumadocs, static export to Cloudflare Pages); brand identity in [`packages/brand`](packages/brand/BRAND.md).

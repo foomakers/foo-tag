@@ -12,7 +12,7 @@
 
 Owns the agent's work: triage (answer directly with read-only tools, or open a job with a sandbox), jobs, generations, runs, resume after crash, budget limits, and the model and effort that answer each thread. Decides state; never runs agent code.
 
-Also plans every sandbox start from the thread's environment, or refuses it with the valid values, and locks the thread once the sandbox exists ([ADR-020](../adr/adr-020-sandbox-start-from-environment.md)).
+Also plans every sandbox start from the thread's environment, or refuses it with the valid values, and locks the thread once the sandbox exists ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
 ## Relationships Between Bounded Context and Sub Domains
 

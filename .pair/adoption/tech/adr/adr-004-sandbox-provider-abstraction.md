@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (amended 2026-12-24 — the environment's agent selects the provider, [ADR-019](./adr-019-environments.md) and [ADR-020](./adr-020-sandbox-start-from-environment.md))
+Accepted (amended 2026-12-24 — the environment's agent selects the provider, [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md))
 
 ## Date
 
@@ -30,7 +30,7 @@ Accepted (amended 2026-12-24 — the environment's agent selects the provider, [
 
 ### Option 3: Provider abstraction with both, Managed Agents first
 
-- **Description**: the `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations, `managed-agents` and `docker-pi`, selected by configuration (global, overridable per channel). _Amended by [ADR-020](./adr-020-sandbox-start-from-environment.md): the agent of the thread's effective environment selects; the configuration seeds the environments once and decides only without any._
+- **Description**: the `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations, `managed-agents` and `docker-pi`, selected by configuration (global, overridable per channel). _Amended by [ADR-021](./adr-021-sandbox-start-from-environment.md): the agent of the thread's effective environment selects; the configuration seeds the environments once and decides only without any._
 - **Pros**: early delivery with Managed Agents; Docker + pi stays available for multi-model and data-locality needs.
 - **Cons**: two implementations to keep behind one contract.
 
