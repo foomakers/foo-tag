@@ -75,4 +75,25 @@ describe('worker stop for docker-pi runs', () => {
     await worker(sqs('stop'), context)
     expect(await store.get(conversation)).toMatchObject({ state: 'stopped' })
   })
+
+  it.each([
+    ['idle', /idle sandbox/i, /resume/],
+    ['active', /resume/, /idle sandbox/i],
+  ] as const)('stop on an %s sandbox says what it did (#165)', async (state, says, never) => {
+    const store = openSqliteStorage().ports.execution.threadSandboxes
+    const { teamId, channelId } = makeChannelMessage()
+    const conversation = jobKey({ teamId, channelId, threadTs: '1.1' })
+    const snapshot = {
+      ...{ environmentId: 'e1', agent: 'pi', provider: 'anthropic', model: 'm' },
+      ...{ setupScript: '', variables: [] },
+    } as const
+    const sandbox = { sandboxId: 'box', startedAt: Date.now(), results: [], snapshot }
+    await store.put({ conversation, agent: 'pi', state, ...sandbox })
+    const { stops, worker, publisher } = setup(true, { sandboxes: { store } })
+    await worker(sqs('stop'), context)
+    expect(await stops.pending()).toHaveLength(1)
+    expect(publisher.replies).toHaveLength(1)
+    expect(publisher.replies[0]!.text).toMatch(says)
+    expect(publisher.replies[0]!.text).not.toMatch(never)
+  })
 })
