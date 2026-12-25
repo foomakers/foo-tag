@@ -73,7 +73,10 @@ it('mounts a per-run socket, rejects another lease and closes the socket on revo
   }
 })
 
-it('reconciles a closed lease’s usage before checking the next run', async () => {
+it.each([
+  { mode: 'on the same runner', restart: false },
+  { mode: 'after a runner restart', restart: true },
+])('reconciles a closed lease’s usage before checking the next run $mode', async ({ restart }) => {
   const root = await mkdtemp(join(tmpdir(), 'm-'))
   const db = new Database(':memory:')
   let ledgerAvailable = false
@@ -84,26 +87,28 @@ it('reconciles a closed lease’s usage before checking the next run', async () 
   })
   const check = vi.fn(() => ({ allowed: !charged }))
   const forward = vi.fn(() => Response.json({ usage: { input_tokens: 10, output_tokens: 5 } }))
-  const proxy = createModelProxy({
+  const options = {
     audit: new ProxyAuditStore(db),
     socketRoot: root,
+    ...(restart && { settlementDir: join(root, 'settlements') }),
     model: 'claude',
     provider: 'anthropic',
     apiKey: 'service-key',
     ttlMs: 10000,
     budget: { requiresInputBound: () => false, check, record },
-    transport: async (input, init) =>
+    transport: (async (input, init) =>
       new URL(new Request(input, init).url).pathname === '/v1/messages/count_tokens'
         ? Response.json({ input_tokens: 1 })
-        : forward(),
-  })
+        : forward()) satisfies typeof fetch,
+  }
+  const proxy = createModelProxy(options)
   const first = await proxy.open()
   try {
     first.activate('j', { id: 'r1', generation: 1 })
     await expect(callSocket(first.socket.hostPath, first.token, 'claude')).rejects.toThrow()
     await first.close()
 
-    const next = await proxy.open()
+    const next = await (restart ? createModelProxy(options) : proxy).open()
     try {
       next.activate('j', { id: 'r2', generation: 1 })
       const generate = () => callSocket(next.socket.hostPath, next.token, 'claude')
