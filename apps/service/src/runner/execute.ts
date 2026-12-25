@@ -1,6 +1,7 @@
 import {
   presentAnswer,
   presentError,
+  presentRepositoryLocked,
   presentRepositoryNotAllowed,
   presentSandboxLocked,
 } from '@learnn/collaboration'
@@ -38,16 +39,19 @@ export interface ExecuteDeps {
   logger?: Logger
 }
 
-async function startRefusal(
-  { repositories, threads }: ExecuteDeps,
+async function sandboxLockRefusal(
+  threads: ExecuteDeps['threads'],
   thread: ThreadKey,
   repo: string,
   snapshot: RunRequest['snapshot'],
 ) {
-  const { allowed } = await repositories(thread.channelId)
-  if (!allowed.includes(repo)) return presentRepositoryNotAllowed(repo, allowed)
-
-  const { lockedAgent, environmentId } = await threads.getThreadSettings(thread)
+  const {
+    repo: lockedRepo,
+    repoLocked,
+    lockedAgent,
+    environmentId,
+  } = await threads.getThreadSettings(thread)
+  if (repoLocked && lockedRepo !== repo) return presentRepositoryLocked(lockedRepo ?? '')
   if (!lockedAgent) return
   if (
     lockedAgent !== 'pi' ||
@@ -70,7 +74,9 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
   const records = threadRunRecorder(deps.runs, deps.logger)
   await records.put({ ...thread, id, state: 'running' })
   try {
-    const refusal = await startRefusal(deps, thread, repo, snapshot)
+    const { allowed } = await deps.repositories(channelId)
+    if (!allowed.includes(repo)) return await post(presentRepositoryNotAllowed(repo, allowed))
+    const refusal = await sandboxLockRefusal(deps.threads, thread, repo, snapshot)
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
     else {
