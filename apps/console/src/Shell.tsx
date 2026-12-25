@@ -15,7 +15,8 @@ interface ShellProps {
 }
 
 const NAV = [
-  { href: '/', label: 'Dashboard' },
+  { href: '/setup', label: 'Setup' },
+  { href: '/dashboard', label: 'Dashboard' },
   { href: '/provider-ai', label: 'Provider AI' },
   { href: '/ambienti', label: 'Ambienti' },
   { href: '/connectors', label: 'Connectors' },
@@ -23,9 +24,9 @@ const NAV = [
   { href: '/utenti', label: 'Utenti e ruoli' },
 ]
 
-/** A section stays current on its subpages. */
+/** A section stays current on its subpages; the home shows the dashboard. */
 const isCurrent = (href: string, path: string) =>
-  path === href || (href !== '/' && path.startsWith(`${href}/`))
+  path === href || path.startsWith(`${href}/`) || (path === '/' && href === '/dashboard')
 
 export function Shell({ user, path, fetch, navigate, children }: ShellProps) {
   const [failed, setFailed] = useState(false)

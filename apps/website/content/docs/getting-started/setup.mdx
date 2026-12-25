@@ -18,7 +18,7 @@ Pick the sandbox now ([Docker](/docs/operations/sandbox-docker) or [Managed Agen
 
 ## 2. Create the Slack app
 
-The repository ships no manifest. This one is derived from the Slack calls the code makes. Create the app from it (api.slack.com/apps, **From a manifest**):
+On the serverless stack the console does this step for you: [guided setup](#guided-setup). On a host, create the app from this manifest (api.slack.com/apps, **From a manifest**):
 
 ```yaml
 display_information:
@@ -74,7 +74,7 @@ or `- Linear is adopted for project management, team \`KEY\``. Without a declara
 
 ## 5. Model key
 
-Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` (a fixed model ID). Both are required, even with `managed-agents`: the coordinator uses them.
+Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` (a fixed model ID). Both are required on a host, even with `managed-agents`: the coordinator uses them. On the serverless stack the first provider can come from the [guided setup](#guided-setup).
 
 ## 6. Write the `.env`
 
@@ -159,7 +159,7 @@ Only verified accounts of the company domain enter. Any other account is refused
 
 After sign-in the console shows the navigation, the person’s name, the theme switch and **Esci** (sign out):
 
-![Console shell with the Dashboard, Provider AI, Connectors, Canali and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
+![Console shell with the Setup, Dashboard, Provider AI, Ambienti, Connectors, Canali and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
 
 **Esci** ends the session on this device, not the Google session. Otherwise a session lasts 8 hours. Without a valid session a page opens the sign-in and then returns to the requested link, while the API answers 401. If a sign-in fails, retrying is safe. Removing the console from the stack does not touch chat.
 
@@ -180,5 +180,34 @@ The first list is stored once. Restarting, or changing the variable later, gives
 A channel admin needs a chat account [linked](/docs/getting-started/slack#link-your-google-account) on that channel’s client; without it the change is refused. The last org admin cannot be removed: make someone else org admin first.
 
 ![The same page after trying to remove the only org admin, with the notice “Deve restare almeno un admin org.” (at least one org admin must remain)](/images/console/last-org-admin.png)
+
+### Guided setup
+
+An org admin connects Slack and the first AI provider from the console, without editing files. You need the console and its first org admin (above) and a Slack workspace where you may install apps. A real Slack workspace is **unverified**.
+
+While a step is missing the console opens on **Setup** for org admins; the other pages stay reachable.
+
+1. **Slack, the app.** Choose **Crea l’app su Slack**. Slack opens with permissions (`app_mentions:read`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `chat:write`, `reactions:write`, `files:write`), events (`app_mention`, `message.channels`, `message.groups`) and Request URL already filled in. Pick the workspace, create the app and install it.
+2. **Slack, the tokens.** Paste the **Bot User OAuth Token** and the **Signing Secret**, then choose **Verifica e salva**. No app-level token is needed.
+3. **Request URL.** Slack can verify it only once the tokens are saved. If it is marked as not verified, open **Event Subscriptions** in Slack and choose **Retry**.
+4. **Provider.** Paste the key of the first provider, list its models, set a monthly cap if you want one and choose **Verifica e salva**. A new model answers once the operator has set its [tariff](/docs/operations/budgets#serverless-stack).
+5. The summary shows what is connected. Next, [link a channel](/docs/operations/onboarding#link-a-channel-from-the-console).
+
+![Setup, Slack step with synthetic data: link that creates the prefilled app, the two token fields and what to do when the Request URL is not verified](/images/console/setup-slack.png)
+
+![Setup, provider step: Slack is marked as completed and the form asks for the first AI provider, its key, models and cap](/images/console/setup-provider.png)
+
+![Setup, summary: Slack and the provider are connected, the key shows only its last 4 characters](/images/console/setup-summary.png)
+
+- **Interrupted?** Come back at any time, from any browser: setup opens at the first missing step.
+- **Refused token or missing permission**: the page says which one, and nothing is saved. When you replace a token, the previous one stays in use.
+
+![The Slack step after a token without two permissions: the message names them and says that nothing was saved](/images/console/setup-slack-refused.png)
+
+- **Telegram only**: the chat step is already complete; Telegram stays in the [environment](/docs/operations/configuration#telegram).
+- **Already configured by environment**: setup opens as complete. What you save in the console wins.
+- Tokens and keys can be replaced, never read back. Anyone who is not an org admin is refused:
+
+![Setup opened by a member: “Serve un admin org” (an org admin is needed), with a link to the dashboard](/images/console/setup-denied.png)
 
 Next: [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).

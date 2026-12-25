@@ -255,11 +255,14 @@ function createConsole(
   grantAccess(api, ['dynamodb:DescribeTable'], table, parameter)
   for (const { actions, partitions } of CONSOLE_ACCESS)
     grantPartitions(api, table, actions, partitions)
-  // Write-only: the console can replace a key, never read one back.
+  // Write-only but for the two below: the console can replace a key, never read one back.
   grantKeys(api, ['ssm:PutParameter'], keys)
   // Except the GitHub App key: read to check the repositories, deleted once replaced (#177).
   const githubAppKeys = parameterArn(Stack.of(scope), `${KEYS_PATH}/github-app/*`)
   grantKeys(api, ['ssm:GetParameter', 'ssm:DeleteParameter'], githubAppKeys)
+  // And the Slack bot token: it looks channels up and checks the connection (#174).
+  const botToken = parameterArn(Stack.of(scope), `${KEYS_PATH}/slack/bot-token`)
+  grantKeys(api, ['ssm:GetParameter'], botToken)
   api.addToRolePolicy(
     new iam.PolicyStatement({
       actions: ['dynamodb:Query'],
@@ -278,6 +281,20 @@ function createConsole(
   createConsoleSite(scope, api.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE }))
 }
 
+/** The ingress is public: of the keys, it reads only the one secret it verifies with. */
+function createIngressFunction(stack: Stack, environment: Record<string, string>) {
+  const ingress = createFunction(stack, 'Ingress', {
+    entry: handlerEntry('ingress'),
+    memorySize: 512,
+    timeout: Duration.seconds(10),
+    reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
+    environment: { ...environment, KEYS_PATH },
+  })
+  const secret = parameterArn(stack, `${KEYS_PATH}/slack/signing-secret`)
+  grantKeys(ingress, ['ssm:GetParameter'], secret)
+  return ingress
+}
+
 export class ServerlessStack extends Stack {
   constructor(scope: Construct, id: string, props: StackProps = {}) {
     super(scope, id, props)
@@ -287,13 +304,7 @@ export class ServerlessStack extends Stack {
     const keys = parameterArn(this, `${KEYS_PATH}/*`)
     const environment = { DYNAMODB_TABLE: table.tableName, ENV_PARAMETER }
 
-    const ingress = createFunction(this, 'Ingress', {
-      entry: handlerEntry('ingress'),
-      memorySize: 512,
-      timeout: Duration.seconds(10),
-      reservedConcurrentExecutions: PUBLIC_CONCURRENCY,
-      environment: { ...environment, QUEUE_URL: queue.queueUrl },
-    })
+    const ingress = createIngressFunction(this, { ...environment, QUEUE_URL: queue.queueUrl })
     const runner = createRunner(this, {
       scope: this,
       config: readRunnerConfig(this.node),
@@ -302,6 +313,7 @@ export class ServerlessStack extends Stack {
       envParameterArn: parameter,
       envParameter: ENV_PARAMETER,
       keysPath: KEYS_PATH,
+      botTokenArn: parameterArn(this, `${KEYS_PATH}/slack/bot-token`),
     })
     const worker = createFunction(this, 'Worker', {
       entry: handlerEntry('worker'),
@@ -327,6 +339,7 @@ export class ServerlessStack extends Stack {
     const url = ingress.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE })
     new CfnOutput(this, 'IngressUrl', { value: url.url })
 
-    createConsole(this, { environment, table, parameter, keys, queue })
+    const consoleEnv = { ...environment, INGRESS_URL: url.url }
+    createConsole(this, { environment: consoleEnv, table, parameter, keys, queue })
   }
 }

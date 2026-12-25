@@ -1,7 +1,7 @@
 ---
 title: 'Riferimento configurazione'
 description: 'Ogni chiave d''ambiente letta da servizio, CLI agent e strumenti di deploy, per gruppo.'
-sourceRevision: 6b7d4ee62902
+sourceRevision: 8170f78855ef
 ---
 
 Tutta la configurazione è fatta di variabili d'ambiente, lette all'avvio (riavvia dopo ogni modifica). Stanno in un `.env` locale all'host e ignorato da git; caricalo con `node --env-file=.env …`. Parti da [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Passo passo: [Setup da zero](/docs/getting-started/setup).
@@ -82,6 +82,16 @@ Slack è un adapter di canale e parte quando le sue chiavi sono impostate. `SLAC
 | `SLACK_BOT_NAME` | sì | Nome visualizzato usato nei messaggi. |
 | `SLACK_THREAD_FOLLOW_HOURS` | no | Durata del monitoraggio passivo nei canali collegati a un repository, dall’ultima menzione autorizzata. Valore predefinito: 24 ore. Usa `off` per ripristinare l’instradamento per autore. |
 | `SLACK_USER_TOKEN` | solo operatore | Token utente di un admin del canale, usato da `agent allowlist` e `agent admin` per verificare chi sei. Tienilo fuori dall'ambiente del servizio. |
+
+### Slack nella console
+
+Sullo stack serverless un [admin org](/docs/getting-started/setup#organization-administrators) collega Slack nel [setup guidato](/docs/getting-started/setup#setup-guidato), e da lì ne sostituisce i token in seguito. Le cinque chiavi obbligatorie qui sopra si possono allora omettere.
+
+- Il bot token viene verificato con Slack, permessi compresi; ID e nome del bot arrivano da Slack. Il signing secret viene verificato nel formato, poi dalla prima richiesta firmata.
+- Se Slack rifiuta il token, non risponde o manca un permesso, non viene salvato nulla e resta in uso il collegamento precedente.
+- Entrambi sono salvati come segreti e non vengono più mostrati. Il servizio usa una modifica entro 60 secondi. Poi revoca il vecchio token in Slack.
+- Quello che la console ha salvato prevale sulle variabili qui sopra. Se un token salvato non è leggibile, Slack è spento: le variabili non tornano in uso da sole.
+- Finché Slack non è collegato, il servizio rifiuta ogni richiesta Slack. Un host non ha la console: gli servono ancora un client di chat e `ANTHROPIC_API_KEY` nell’ambiente.
 
 ## GitHub
 
@@ -180,7 +190,7 @@ Sullo stack serverless, un [admin org](/docs/getting-started/setup#organization-
 
 | Chiave | Obbligatoria | Significato |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | sì | Chiave del modello. Resta nel servizio; non entra mai in una sandbox. |
+| `ANTHROPIC_API_KEY` | su un host; sullo stack serverless, per le sandbox | Chiave del modello. Resta nel servizio; non entra mai in una sandbox. |
 | `ANTHROPIC_MODEL` | sì | ID del modello per pi in Docker, e unico modello della chat se `FOO_TAG_PROVIDERS` non è impostata. Usa un ID fisso se imposti budget. |
 | `OPENAI_API_KEY` | no | Attiva OpenAI per le risposte in chat. Stessa custodia della chiave Anthropic. |
 | `OPENROUTER_API_KEY` | no | Attiva OpenRouter per le risposte in chat. Stessa custodia. |

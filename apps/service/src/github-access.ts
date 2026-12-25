@@ -104,7 +104,7 @@ function legacyMountToken(config: AppConfig, issueWrite: string | undefined) {
   const serviceSecrets = [
     config.github.token,
     issueWrite,
-    config.anthropic.apiKey,
+    config.anthropic?.apiKey,
     config.slack?.botToken,
     config.slack?.appToken,
     config.slack?.signingSecret,

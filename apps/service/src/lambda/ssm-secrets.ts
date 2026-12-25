@@ -4,7 +4,7 @@ import {
   PutParameterCommand,
   SSMClient,
 } from '@aws-sdk/client-ssm'
-import { isGitHubAppRef, isSecretRef, type SecretStore } from '@learnn/shared'
+import { isGitHubAppRef, isSecretRef, isSlackSecretRef, type SecretStore } from '@learnn/shared'
 
 /** Env var carrying the path the console-managed keys live under. */
 export const KEYS_PATH_ENV = 'KEYS_PATH'
@@ -39,7 +39,7 @@ export function ssmKeys(path: string, client: SSMClient = new SSMClient({})): Se
       return `${name}:${Version}`
     },
     get: async ref => {
-      if (!isSecretRef(ref) && !isGitHubAppRef(ref)) return undefined
+      if (![isSecretRef, isGitHubAppRef, isSlackSecretRef].some(is => is(ref))) return undefined
       try {
         const out = await client.send(
           new GetParameterCommand({ Name: `${path}/${ref}`, WithDecryption: true }),

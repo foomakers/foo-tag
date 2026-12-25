@@ -116,6 +116,9 @@ function createRunnerRole(stack: Stack, p: RunnerProps, queue: sqs.Queue) {
       ],
     }),
   )
+  role.addToPolicy(
+    new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [p.botTokenArn] }),
+  )
   queue.grantConsumeMessages(role)
   return role
 }
@@ -129,6 +132,7 @@ interface RunnerProps {
   envParameter: string
   /** The keys saved in the console: the service, never the sandbox, reads them (ADR-018). */
   keysPath: string
+  botTokenArn: string
 }
 
 const runnerEnv = (props: RunnerProps, queue: sqs.Queue, region: string) => ({

@@ -44,6 +44,7 @@ const settings: ProviderSettings = {
 
 export function describeConfigContract(factory: StorageFactory): void {
   describeConfigSecrets(factory)
+  describeSlackConnection(factory)
   describeProviderSettings(factory)
   describeProviderSeed(factory)
   describeConnectorConfig(factory)
@@ -172,6 +173,49 @@ function describeConfigSecrets(factory: StorageFactory): void {
       ])
       expect(second).toBe(first)
       expect(first).not.toMatch(/xoxb|secret|signingSecret/)
+    })
+  })
+}
+
+const connected: WorkspaceIdentity = {
+  ...identity,
+  access: { botTokenRef: 'slack/bot-token:2', signingSecretRef: 'slack/signing-secret:3' },
+}
+
+/** The Slack connection saved in the console (#174): kept across environment seeds. */
+function describeSlackConnection(factory: StorageFactory): void {
+  const app = {
+    slack: { botToken: 'x', appToken: 'x', signingSecret: 'x', botUserId: 'UENV', botName: 'env' },
+    channels: [],
+  } as never
+
+  describe('config port Slack connection', () => {
+    it('reads the identity back with the references of its secrets', async () => {
+      const config = await fresh(factory)
+      await config.putWorkspace(connected)
+      expect(await config.getWorkspace('slack')).toStrictEqual(connected)
+    })
+
+    it('the environment seed replaces what it seeded, never what the console saved', async () => {
+      const config = await fresh(factory)
+      await config.putWorkspace(identity)
+      await seedFromConfig(config, app)
+      expect((await config.getWorkspace('slack'))?.botUserId).toBe('UENV')
+      await config.putWorkspace(connected)
+      await seedFromConfig(config, app)
+      expect(await config.getWorkspace('slack')).toStrictEqual(connected)
+    })
+
+    it.each([
+      ['a value', { ...connected.access, botTokenRef: 'xoxb-secret' }],
+      ['the reference of another key', { ...connected.access, botTokenRef: 'provider/openai:1' }],
+      ['swapped references', { ...connected.access, botTokenRef: 'slack/signing-secret:1' }],
+      ['one reference only', { botTokenRef: 'slack/bot-token:1' }],
+      ['an extra field', { ...connected.access, botToken: 'xoxb-secret' }],
+    ])('rejects %s and writes nothing', async (_, access) => {
+      const config = await fresh(factory)
+      await expect(config.putWorkspace({ ...identity, access } as never)).rejects.toThrow()
+      expect(await config.getWorkspace('slack')).toBeUndefined()
     })
   })
 }

@@ -237,7 +237,9 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 1. Create SSM SecureString `/foo-tag/serverless/env` (unverified on AWS) as a JSON object of strings.
    Include `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` (placeholder, unused on Lambda),
    `SLACK_SIGNING_SECRET`, `SLACK_BOT_USER_ID`, `SLACK_BOT_NAME`, `ANTHROPIC_API_KEY`,
-   `ANTHROPIC_MODEL` and the `FOO_TAG_*` channel bindings. Add both GitHub App fields. For other
+   `ANTHROPIC_MODEL` and the `FOO_TAG_*` channel bindings. To connect Slack and the first provider
+   from the console instead, leave their keys out and follow [§7.12](#712-guided-setup-from-the-console-adl).
+   Add both GitHub App fields. For other
    [AI providers](#ai-providers-and-models), add their keys and `FOO_TAG_PROVIDERS` as a JSON string.
 
    ```json
@@ -247,7 +249,7 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
    }
    ```
 2. `pnpm build` (the deploy uploads `apps/console/dist` as it is), then `pnpm --filter @learnn/infra exec cdk deploy FooTag-serverless` (emulator: `deploy:local`, verified).
-3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified).
+3. Set the Slack Request URL (Event Subscriptions and Interactivity) to the `IngressUrl` output (unverified). An app created from the [guided setup](#712-guided-setup-from-the-console-adl) already has it.
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
 6. Lambda reads skills through the GitHub Contents API with the repository's read grant. To roll
@@ -411,7 +413,7 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 | What | Where |
 | --- | --- |
 | Keys | One SSM SecureString each: `/foo-tag/serverless/keys/provider/<id>`, `/foo-tag/serverless/keys/connector/<id>` |
-| Console role | `ssm:PutParameter` on that path, no read |
+| Console role | `ssm:PutParameter` on that path, no read (exceptions: [§7.10](#710-github-app-from-the-console-adr-020), [§7.12](#712-guided-setup-from-the-console-adl)) |
 | Worker role | `ssm:GetParameter` on that path, no write |
 | Store | Reference with the parameter version, last 4 characters, settings. Never a key |
 | Worker cache | At most 60 seconds per key; settings are read on every request |
@@ -552,3 +554,42 @@ Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [GitHub A
 7. Use `agent op <id> link <ref>` if the artifact exists and the Connector can verify it. Use `agent op <id> retry` if the write is absent and idempotent. Run `agent status` again to confirm it cleared. If the service resolved it first, `agent op` records a no-op in the audit.
 
 Exercised on DynamoDB Local with simulated Slack and Connector responses. Real AWS is unverified.
+
+### 7.12 Guided setup from the console ([ADL](../.pair/adoption/decision-log/2026-12-24-guided-setup-state.md))
+
+Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [guided setup](https://tag.foomakers.com/docs/getting-started/setup#guided-setup). Exercised: API handler on both stores, ingress and worker before and after a save, CDK synth, the pages in a browser with synthetic data. **Unverified**: real AWS and a live Slack workspace, in particular whether `auth.test` lists the token scopes and when Slack checks the Request URL.
+
+| What | Where |
+| --- | --- |
+| Tokens | SSM SecureStrings `/foo-tag/serverless/keys/slack/bot-token` and `/foo-tag/serverless/keys/slack/signing-secret` |
+| Store | `pk = CONFIG`, `sk = WORKSPACE#slack`: bot ID and name, references to the tokens. Never a token |
+| Console role | Writes both. Reads the bot token only, to look channels up and to check the connection for the dashboard |
+| Ingress, runner and worker roles | Ingress reads the signing secret, the docker-pi runner the bot token, the worker both |
+| Effect | At most 60 seconds, no restart. The runner reads the token when it starts |
+
+1. **New installation**: put in `/foo-tag/serverless/env` only the `CONSOLE_*` keys and `FOO_TAG_ORG_ADMINS` of §7.2. No `SLACK_*` key and no provider key: the service starts, and the ingress answers `503` to every Slack request until Slack is connected.
+2. **Runner created before this version**: add `KEYS_PATH` and rebuild it as in [§7.10, step 2](#710-github-app-from-the-console-adr-020). Without it the runner keeps the environment token.
+3. Owner check, with a workspace where you can install apps:
+   - open `ConsoleUrl` as an org admin: it opens on **Setup**, Slack step;
+   - **Crea l’app su Slack**: scopes, events and Request URL are filled in; create and install the app;
+   - save the bot token and the signing secret: the provider step opens and names the bot;
+   - in Slack, **Event Subscriptions → Retry**: the Request URL is verified;
+   - open the console in another browser: it opens on the provider step;
+   - save the first provider key, then set the price of its models (§7.5, step 2): the summary shows the last 4 characters;
+   - [link a channel](runbook-onboarding.md#link-a-channel-from-the-console), allow yourself and ask something there;
+   - open `/setup` as a member: refused. `GET /api/setup` answers `403`;
+   - search the console, ingress and worker logs and the table item for `xoxb-` and the signing secret: nothing.
+4. **Sandboxes** still need `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in the environment: Managed Agents runs with that key, and the docker-pi runner does not open a sandbox without it. With a console key only, chat answers and sandbox runs are refused. No [environment](#79-environments-adr-019) is seeded either: after adding the key, create one on **Ambienti** or replace the warm worker.
+
+![Slack step after a token without two permissions: they are named and nothing was saved](../apps/website/public/images/console/setup-slack-refused.png)
+
+- **Installation configured by environment**: setup opens as complete and nothing changes until someone saves. What the console saved then wins.
+- **Missing permission** when replacing the token of an older app: add the scopes named by the page, `channels:read` and `groups:read` included, and reinstall the app.
+- **Permissions to check by hand**: Slack did not list the token's scopes, so the page saved it and lists them.
+- **Failed replacement**: the previous connection keeps working. A version written to SSM without its reference saved is never used.
+- **After a replacement**, revoke the old token in Slack: SSM keeps earlier versions of a parameter.
+- **Slack down on the dashboard, ingress `503`**: a saved token cannot be read. Check the parameter and the role, or save the tokens again. The environment does not come back by itself.
+- **Changes** are logged as `console setting saved` with actor, target `slack` and field names.
+- **Host outside the stack**: it has no console and still refuses to start without a chat client and `ANTHROPIC_API_KEY`.
+- **Back to the environment tokens**: put the five `SLACK_*` keys in `/foo-tag/serverless/env`, delete the item `pk = CONFIG`, `sk = WORKSPACE#slack`, then replace the warm environments of the three Lambdas.
+- **Rollback**: without the routes `GET /api/setup` and `POST /api/setup/slack` the saved tokens keep working. Before deploying a previous version, go back to the environment tokens as above and set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`: that version needs them to start and cannot read the saved item.

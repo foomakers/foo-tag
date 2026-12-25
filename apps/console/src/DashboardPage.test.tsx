@@ -67,7 +67,7 @@ async function open(dashboard: object | number | 'network error' = filled) {
     return Response.json(dashboard)
   }
   const visited: string[] = []
-  render(<App path='/' fetch={fetch} navigate={url => void visited.push(url)} />)
+  render(<App path='/dashboard' fetch={fetch} navigate={url => void visited.push(url)} />)
   await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
   return { calls, visited }
 }
@@ -216,6 +216,6 @@ describe('dashboard page: empty and unavailable', () => {
 
   it('goes to sign-in when the session ended', async () => {
     const { visited } = await open(401)
-    await expect.poll(() => visited).toEqual(['/sign-in?return=%2F'])
+    await expect.poll(() => visited).toEqual(['/sign-in?return=%2Fdashboard'])
   })
 })
