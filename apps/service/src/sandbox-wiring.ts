@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os'
 import { presentBudgetBlock, presentStartRefused } from '@learnn/collaboration'
 import {
   gitWorkspace,
+  isClaudeCodeActive,
   type ConnectorsFor,
   ManagedAgentsSandboxProvider,
   resolveProviderName,
@@ -149,8 +150,11 @@ function dockerPi(
     )()
 }
 
-/** The agents this deployment can run: pi on a runner or on a host with its image. */
-function availableAgents({ env = process.env, handoff }: Pick<SandboxOptions, 'env' | 'handoff'>) {
+/** Recheck the installed pin on every start, including a thread with a locked agent. */
+async function availableAgents(
+  store: StoragePorts['config'],
+  { env = process.env, handoff }: Pick<SandboxOptions, 'env' | 'handoff'>,
+) {
   const hasDocker = () => {
     try {
       return !!loadDockerPiConfig(env)
@@ -158,9 +162,12 @@ function availableAgents({ env = process.env, handoff }: Pick<SandboxOptions, 'e
       return false
     }
   }
-  return agentIds.filter(id =>
-    id === 'managed-agents' ? hasManagedAgents(env) : id === 'pi' && (handoff || hasDocker()),
-  )
+  const docker = !!handoff || hasDocker()
+  const claude = docker && (await isClaudeCodeActive(store))
+  return agentIds.filter(id => {
+    if (id === 'managed-agents') return hasManagedAgents(env)
+    return id === 'pi' ? docker : claude
+  })
 }
 
 const plannerFor = (
@@ -171,7 +178,7 @@ const plannerFor = (
   sandboxPlanner({
     ...modelSettingsFor(ports, config),
     environments: ports.config,
-    agents: () => availableAgents(o),
+    agents: () => availableAgents(ports.config, o),
     legacy: channelId => resolveProviderName(loadSandboxConfig(o.env), channelId),
   })
 

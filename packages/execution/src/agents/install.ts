@@ -7,7 +7,32 @@ const id = 'claude-code'
 const { image, dockerfile, command, version } = dockerAgents[id]
 const agent = { id, image, default: false } as const
 type Installing = Extract<AgentItem, { state: 'installing' }>
-type BuildTarget = { runtime: DockerBuildRuntime } | { dispatch: (id: string) => Promise<void> }
+type Dispatch = (id: string) => Promise<void>
+export type BuildTarget = { runtime: DockerBuildRuntime } | { dispatch: Dispatch }
+const failures = {
+  dispatch: 'Runner dispatch failed',
+  build: 'Image build failed',
+  version: 'Version check failed',
+}
+
+/** Only catalogue metadata and the failed step leave the service. */
+export async function listAgents(store: Pick<AgentStore, 'getAgent'>) {
+  const current = await store.getAgent(id)
+  const failed = current?.state === 'failed'
+  const reason =
+    failed && Object.values(failures).includes(current.reason) ? current.reason : failures.build
+  return [
+    { id: 'pi', version: dockerAgents.pi.version, default: true, state: 'active' },
+    {
+      id,
+      version,
+      default: false,
+      state: current?.state ?? 'off',
+      ...(current?.state === 'active' && current.image !== image && { outdated: true }),
+      ...(failed && { reason }),
+    },
+  ]
+}
 
 /** An active record from an older release cannot authorize a different image. */
 export async function isClaudeCodeActive(store: Pick<AgentStore, 'getAgent'>) {
@@ -16,19 +41,41 @@ export async function isClaudeCodeActive(store: Pick<AgentStore, 'getAgent'>) {
 }
 
 /** Only the winner of the conditional write may start a build. */
-export async function installAgent(store: AgentStore, name: AgentItem['id'], target: BuildTarget) {
-  if (name !== id) return
+export async function installAgent(
+  store: AgentStore,
+  name: AgentItem['id'],
+  target: BuildTarget,
+  from?: 'off' | 'failed',
+) {
+  if (name !== id) return false
   const current = await store.getAgent(id)
-  if (current?.state === 'active' || current?.state === 'installing') return
+  const allowed: AgentItem['state'][] = from ? [from] : ['off', 'failed']
+  if (!allowed.includes(current?.state ?? 'off')) return false
   if ('runtime' in target) await target.runtime.ping()
   const attempt: Installing = { ...agent, state: 'installing', attemptId: randomUUID() }
-  if (!(await store.putAgent(attempt, current))) return
-  if ('runtime' in target) return build(store, attempt, target.runtime)
+  if (!(await store.putAgent(attempt, current))) return false
+  if ('runtime' in target) await build(store, attempt, target.runtime)
+  else await dispatchBuild(store, attempt, target.dispatch)
+  return true
+}
+
+async function dispatchBuild(store: AgentStore, attempt: Installing, dispatch: Dispatch) {
   try {
-    await target.dispatch(attempt.attemptId)
+    await dispatch(attempt.attemptId)
   } catch {
-    await store.putAgent({ ...agent, state: 'failed', reason: 'Runner dispatch failed' }, attempt)
+    await store.putAgent({ ...agent, state: 'failed', reason: failures.dispatch }, attempt)
   }
+}
+
+async function currentAttempt(store: AgentStore, attemptId: string) {
+  const attempt = await store.getAgent(id)
+  return attempt?.state === 'installing' && attempt.attemptId === attemptId ? attempt : undefined
+}
+
+/** The worker must not start EC2 for a stale console request. */
+export async function dispatchAgentBuild(store: AgentStore, attemptId: string, dispatch: Dispatch) {
+  const attempt = await currentAttempt(store, attemptId)
+  if (attempt) await dispatchBuild(store, attempt, dispatch)
 }
 
 /** A delayed runner delivery cannot build or publish a superseded attempt. */
@@ -37,16 +84,15 @@ export async function finishAgentBuild(
   attemptId: string,
   runtime: DockerBuildRuntime,
 ) {
-  const attempt = await store.getAgent(id)
-  if (attempt?.state !== 'installing' || attempt.attemptId !== attemptId) return
-  await build(store, attempt, runtime)
+  const attempt = await currentAttempt(store, attemptId)
+  if (attempt) await build(store, attempt, runtime)
 }
 
 async function build(store: AgentStore, attempt: Installing, runtime: DockerBuildRuntime) {
-  let reason = 'Image build failed'
+  let reason = failures.build
   try {
     await runtime.buildImage(image, dockerfile)
-    reason = 'Version check failed'
+    reason = failures.version
     const reported = await runtime.imageVersion(image, command)
     if (reported.trim() === `${version} (Claude Code)`) reason = ''
   } catch {

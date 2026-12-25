@@ -115,9 +115,12 @@ export { checkOutFiles, containsSecret } from './out/out-checks.js'
 export { checkEnvironmentSecrets } from './environment/secret-check.js'
 export {
   disableAgent,
+  dispatchAgentBuild,
   finishAgentBuild,
   installAgent,
   isClaudeCodeActive,
+  listAgents,
+  type BuildTarget,
 } from './agents/install.js'
 export { agentChoices, checkAgentConstraints } from './environment/agent-constraints.js'
 export {

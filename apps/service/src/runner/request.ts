@@ -25,7 +25,7 @@ export interface ConversationRequest extends RequestBase {
   readonly invocation?: never
 }
 
-interface BuildRequest {
+export interface BuildRequest {
   readonly id: string
   readonly build: 'claude-code'
 }

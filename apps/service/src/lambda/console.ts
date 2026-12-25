@@ -14,6 +14,7 @@ import {
   type LinkChannelDeps,
   type TuneDeps,
 } from '@learnn/collaboration'
+import type { DockerBuildRuntime } from '@learnn/execution'
 import {
   createLogger,
   dashboardSchema,
@@ -36,6 +37,7 @@ import {
   type ThreadSettingsStore,
 } from '@learnn/shared'
 import { createBootstrap, ssmSecrets, type BootstrapDeps, type Bootstrapped } from './bootstrap.js'
+import { agentsAnswer, agentTarget, isAgentsRoute, type AgentsDeps } from './console-agents.js'
 import {
   channelLookups,
   channelsAnswer,
@@ -104,6 +106,7 @@ export interface ConsoleDeps {
     'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
   >
   environments: EnvironmentConfig
+  agents?: AgentsDeps
   /** Asked on every use: the console changes models and Connectors at any time. */
   offered: () => Promise<Offered>
   google: GooglePort
@@ -331,6 +334,10 @@ async function adminRoutes(
   const name = routeOf(req)
   const { orgRoles, allowlist, links: identityLinks } = deps
   const stores = { orgRoles, allowlist, identityLinks }
+  if (isAgentsRoute(name)) {
+    const request = { route: name, body: jsonBody(req) }
+    return json(...(await agentsAnswer(stores, deps.agents, user, request)))
+  }
   if (isSettingsRoute(name)) {
     const request = { route: name, body: jsonBody(req) }
     return json(...(await settingsAnswer(stores, await deps.settings?.(), user, request)))
@@ -396,6 +403,8 @@ export function createConsoleApi(deps: ConsoleDeps): Handler {
 }
 
 interface ConsoleHandlerOptions {
+  agentRuntime?: DockerBuildRuntime
+  queue?: Queue
   keys?: SecretStore | undefined
   logger?: Logger
   fetch?: typeof globalThis.fetch
@@ -413,8 +422,9 @@ async function seed({ env, ports, config }: Bootstrapped): Promise<void> {
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
 export function createConsoleHandler(
   bootstrapDeps: BootstrapDeps,
-  { keys, logger = createLogger(), fetch = globalThis.fetch, lookups }: ConsoleHandlerOptions = {},
+  options: ConsoleHandlerOptions = {},
 ): Handler {
+  const { keys, logger = createLogger(), fetch = globalThis.fetch, lookups } = options
   let api: Handler | undefined
   const init = async (): Promise<Handler> => {
     const boot = await createBootstrap({ ...bootstrapDeps, seed: false })()
@@ -424,6 +434,7 @@ export function createConsoleHandler(
       ports.collaboration
     await seed(boot)
     const queueUrl = env['QUEUE_URL']
+    const queue = options.queue ?? (queueUrl ? sqsQueue(queueUrl) : undefined)
     return createConsoleApi({
       config,
       store: consoleIdentity,
@@ -435,13 +446,14 @@ export function createConsoleHandler(
       repositoryCheck: repositoryCheckFor(chat, consoleGitHub(chat, ports.config, keys)),
       channelDefaults: ports.config,
       environments: environmentDeps(chat, ports.config),
+      agents: { store: ports.config, target: agentTarget(options.agentRuntime, queue) },
       offered: offeredNow(ports.config, chat),
       google: googleOverFetch(config),
       now: Date.now,
       logger,
       links: identityLinks,
       link: loadLinkConfig(env),
-      queue: queueUrl ? sqsQueue(queueUrl) : undefined,
+      queue,
       settings: keys && (() => settingsDeps(boot, keys, logger)),
       setup: keys && setupDeps(boot, keys, { logger, fetch }),
       dashboard: dashboardReader(boot, keys, { fetch, logger }),

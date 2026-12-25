@@ -20,7 +20,7 @@ import type { ModelSettingsDeps } from './settings-command.js'
 export interface SandboxPlannerDeps extends ModelSettingsDeps {
   environments: Pick<EnvironmentStore, 'listEnvironments' | 'getOrgDefaultEnvironment'>
   /** The agents this deployment can run. */
-  agents: () => readonly AgentId[]
+  agents: () => readonly AgentId[] | Promise<readonly AgentId[]>
   /** The configured provider of a channel, for a deployment without environments. */
   legacy: (channelId: string) => SandboxProviderName
 }
@@ -63,7 +63,7 @@ export function sandboxPlanner(deps: SandboxPlannerDeps): SandboxPlanner {
         environment: effective?.environment,
         thread: saved,
         access: await deps.access(),
-        agents: deps.agents(),
+        agents: await deps.agents(),
         legacy: () => legacy(thread),
       })
     },
