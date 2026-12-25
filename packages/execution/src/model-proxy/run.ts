@@ -7,7 +7,7 @@ import type { ModelApi, ModelRoute, Upstream } from './api.js'
 import { issueCapability } from './capability.js'
 import { piModel, type PiModel } from './pi-model.js'
 import { openRoute, type Routes } from './routes.js'
-import { modelGate, type BudgetContract } from './gate.js'
+import { createUsageSettlements, modelGate, type BudgetContract } from './gate.js'
 import { listenModelSocket } from './server.js'
 
 export const modelSocketPath = '/run/model-proxy.sock'
@@ -29,6 +29,11 @@ interface ModelProxyOptions {
   transport?: typeof fetch
 }
 
+type GateRoute = { model: string; provider: string | undefined; api?: ModelApi } & (
+  | Upstream
+  | { upstream: () => Promise<Upstream | undefined> }
+)
+
 export function createModelProxy({
   audit,
   budget,
@@ -44,28 +49,22 @@ export function createModelProxy({
   if (!model.trim() || !Number.isSafeInteger(ttlMs) || ttlMs <= 0)
     throw new Error('invalid model proxy configuration')
   const forward = anthropicForwarder(apiKey, transport)
-  const gateFor =
-    (
-      call: { model: string; provider: string | undefined; api?: ModelApi },
-      upstream: Upstream | { upstream: () => Promise<Upstream | undefined> },
-    ) =>
-    (job: string, run: RunGeneration, token: string) => {
-      const context = { job, run: run.id, generation: run.generation }
-      const cap = issueCapability(context, Date.now() + ttlMs, token)
-      return modelGate({
-        ...call,
-        ...upstream,
-        context,
-        cap,
-        budget,
-        audit: row => audit.append(row),
-        now: Date.now,
-      })
-    }
-  const byDefault = gateFor(
-    { model, provider },
-    { forward, countTokens: forward.countTokens, inputBound: forward.inputBound },
-  )
+  const settlements = createUsageSettlements(usage => budget.record(usage))
+  const gateFor = (route: GateRoute) => (job: string, run: RunGeneration, token: string) => {
+    const context = { job, run: run.id, generation: run.generation }
+    const cap = issueCapability(context, Date.now() + ttlMs, token)
+    return modelGate({
+      ...route,
+      context,
+      cap,
+      budget,
+      settlements,
+      audit: row => audit.append(row),
+      now: Date.now,
+    })
+  }
+  const { countTokens, inputBound } = forward
+  const byDefault = gateFor({ model, provider, forward, countTokens, inputBound })
   return {
     /** `requested` is the environment's route; without one the run uses the configured model. */
     async open(requested?: ModelRoute) {
@@ -74,7 +73,7 @@ export function createModelProxy({
       return openModelLease(
         socketRoot,
         { model: route.model, pi: piModel(route, inputLimit) },
-        gateFor({ ...route, api }, { upstream }),
+        gateFor({ ...route, api, upstream }),
       )
     },
   }

@@ -99,7 +99,6 @@ function readLine(line: string, usage: Usage, read: ModelApi['readUsage']): bool
 }
 
 type Counts = { inputTokens: number; outputTokens: number }
-export type RetrySettlement = () => Promise<void>
 
 interface Tracking {
   read?: ModelApi['readUsage']
@@ -147,7 +146,7 @@ function usageRelay(
 export function trackUsage(
   response: Response,
   record: (usage: Counts) => unknown,
-  settled: (retry?: RetrySettlement) => void = () => {},
+  settled: () => void = () => {},
   { read = readAnthropicUsage, unreported }: Tracking = {},
 ): Response {
   const type = response.headers.get('content-type')
@@ -165,26 +164,20 @@ export function trackUsage(
   return new Response(relay.readable, response)
 }
 
-/** A failed write keeps its original counts and can be retried by the next waiter. */
 function usageSettlement(
   record: (usage: Counts) => unknown,
-  settled: (retry?: RetrySettlement) => void,
+  settled: () => void,
   unreported: Counts | undefined,
 ) {
-  let charge: { retry: RetrySettlement; written: Promise<void> } | undefined
-  const recordOnce = (counts: Counts) => {
-    if (!charge) {
-      const retry = async () => {
-        await record(counts)
-      }
-      charge = { retry, written: retry().then(() => settled()) }
-    }
-    return charge.written
-  }
+  let written: Promise<void> | undefined
+  const recordOnce = (counts: Counts) =>
+    (written ??= Promise.resolve()
+      .then(() => record(counts))
+      .then(() => settled()))
   const finish = async () => {
     // Cancellation and upstream errors can bypass flush before providing counts.
-    const written = charge?.written ?? (unreported && recordOnce(unreported))
-    if (written) await written.catch(() => settled(charge?.retry))
+    const charge = written ?? (unreported && recordOnce(unreported))
+    if (charge) await charge.catch(() => settled())
     else settled()
   }
   return { recordOnce, finish }

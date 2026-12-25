@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ProxyCallMetadata } from '@learnn/shared'
-import { trackUsage, type RetrySettlement } from './anthropic-forwarder.js'
+import { trackUsage } from './anthropic-forwarder.js'
 import { anthropicApi } from './anthropic-api.js'
 import type { ModelApi, Upstream } from './api.js'
 import type { Generation, issueCapability } from './capability.js'
@@ -29,16 +29,46 @@ interface GateContext {
   /** Default: Anthropic's. */
   api?: ModelApi
   budget: BudgetContract
+  settlements?: ReturnType<typeof createUsageSettlements>
   audit(row: ProxyCallMetadata): Promise<void>
   now(): number
 }
 
 type Unreported = { inputTokens: number; outputTokens: number } | undefined
 
+/** Keep each charge and its in-flight write until the ledger confirms it. */
+export function createUsageSettlements(record: BudgetContract['record']) {
+  const pending = new Set<() => Promise<void>>()
+  return {
+    record(usage: Call & Settlement) {
+      let writing: Promise<void> | undefined
+      const write = () =>
+        (writing ??= Promise.resolve()
+          .then(() => record(usage))
+          .then(
+            () => void pending.delete(write),
+            error => {
+              writing = undefined
+              throw error
+            },
+          ))
+      pending.add(write)
+      return write()
+    },
+    async reconcile() {
+      try {
+        while (pending.size) await Promise.all(Array.from(pending, write => write()))
+        return true
+      } catch {
+        return false
+      }
+    },
+  }
+}
+
 /** A lease stays busy until the response is accounted for, even after headers arrive. */
 function serializeGenerations(record: (usage: Settlement) => unknown, api: ModelApi) {
   let ready = Promise.resolve()
-  let unsettled: RetrySettlement | undefined
   return async (send: () => Promise<{ response: Response; unreported?: Unreported }>) => {
     const previous = ready
     let release!: () => void
@@ -47,24 +77,9 @@ function serializeGenerations(record: (usage: Settlement) => unknown, api: Model
     })
     await previous
     try {
-      if (
-        unsettled &&
-        !(await unsettled().then(
-          () => true,
-          () => false,
-        ))
-      ) {
-        release()
-        return
-      }
-      unsettled = undefined
       const { response, unreported } = await send()
       const settlementId = randomUUID()
-      const settled = (retry?: RetrySettlement) => {
-        unsettled = retry
-        release()
-      }
-      return trackUsage(response, usage => record({ ...usage, settlementId }), settled, {
+      return trackUsage(response, usage => record({ ...usage, settlementId }), release, {
         read: api.readUsage,
         unreported,
       })
@@ -109,10 +124,10 @@ interface Admitted {
 }
 
 export function modelGate(options: GateOptions) {
-  const { model, provider, context, cap, budget } = options
-  const api = options.api ?? anthropicApi({ model })
+  const { model, provider, context, cap, budget, api = anthropicApi({ model }) } = options
   const call = { jobId: context.job, runId: context.run, model, provider }
-  const serialize = serializeGenerations(usage => budget.record({ ...call, ...usage }), api)
+  const settlements = options.settlements ?? createUsageSettlements(usage => budget.record(usage))
+  const serialize = serializeGenerations(usage => settlements.record({ ...call, ...usage }), api)
   const generate = async ({ request, parsed, upstream, estimate, refuse, signal }: Admitted) => {
     const { body, beta, maxOutputTokens } = parsed
     const { token, bytes } = request
@@ -120,6 +135,7 @@ export function modelGate(options: GateOptions) {
     const promptTokens = (await budget.requiresInputBound(model, provider))
       ? await upstream.inputBound(model, estimate, signal)
       : estimate
+    if (!(await settlements.reconcile())) return { response: await refuse('refused-budget', 503) }
     signal.throwIfAborted()
     if (!cap.validate(token, context, options.now()))
       return { response: await refuse('rejected-capability', 403) }
@@ -144,7 +160,7 @@ export function modelGate(options: GateOptions) {
     if (!known || request.method !== 'POST') return refuse('invalid-request', 400)
     const parsed = api.validate(request)
     if (parsed.error !== undefined) return refuse(parsed.error, parsed.status)
-    const response = await serialize(async () => {
+    return serialize(async () => {
       signal.throwIfAborted()
       if (!cap.validate(request.token, context, options.now()))
         return { response: await refuse('rejected-capability', 403) }
@@ -155,6 +171,5 @@ export function modelGate(options: GateOptions) {
       if (estimate === undefined) return { response: await refuse('refused-budget', 502) }
       return generate({ request, parsed, upstream, estimate, refuse, signal })
     })
-    return response ?? refuse('refused-budget', 503)
   }
 }
