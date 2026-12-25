@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { request } from 'node:http'
 import Database from 'better-sqlite3'
 import { ProxyAuditStore } from '@learnn/storage-sqlite'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import type { BudgetContract } from './gate.js'
 import { createModelProxy } from './run.js'
 
 export function callSocket(socketPath: string, token: string, model: string) {
@@ -17,7 +18,10 @@ export function callSocket(socketPath: string, token: string, model: string) {
         headers: { 'x-api-key': token },
       },
       res => {
-        res.resume().on('end', () => resolve(res.statusCode!))
+        res
+          .on('error', reject)
+          .resume()
+          .on('end', () => resolve(res.statusCode!))
       },
     )
     req.on('error', reject).end(JSON.stringify({ model, max_tokens: 10, stream: true }))
@@ -64,6 +68,68 @@ it('mounts a per-run socket, rejects another lease and closes the socket on revo
     await expect(callSocket(first.socket.hostPath, first.token, 'claude')).rejects.toThrow()
   } finally {
     await Promise.all([first.close(), second.close()])
+    db.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('reconciles a closed lease’s usage before checking the next run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'm-'))
+  const db = new Database(':memory:')
+  let ledgerAvailable = false
+  let charged = false
+  const record = vi.fn<BudgetContract['record']>(async () => {
+    if (!ledgerAvailable) throw new Error('ledger unavailable')
+    charged = true
+  })
+  const check = vi.fn(() => ({ allowed: !charged }))
+  const forward = vi.fn(() => Response.json({ usage: { input_tokens: 10, output_tokens: 5 } }))
+  const proxy = createModelProxy({
+    audit: new ProxyAuditStore(db),
+    socketRoot: root,
+    model: 'claude',
+    provider: 'anthropic',
+    apiKey: 'service-key',
+    ttlMs: 10000,
+    budget: { requiresInputBound: () => false, check, record },
+    transport: async (input, init) =>
+      new URL(new Request(input, init).url).pathname === '/v1/messages/count_tokens'
+        ? Response.json({ input_tokens: 1 })
+        : forward(),
+  })
+  const first = await proxy.open()
+  try {
+    first.activate('j', { id: 'r1', generation: 1 })
+    await expect(callSocket(first.socket.hostPath, first.token, 'claude')).rejects.toThrow()
+    await first.close()
+
+    const next = await proxy.open()
+    try {
+      next.activate('j', { id: 'r2', generation: 1 })
+      const generate = () => callSocket(next.socket.hostPath, next.token, 'claude')
+      await expect(generate()).resolves.toBe(503)
+      expect(check).toHaveBeenCalledOnce()
+
+      ledgerAvailable = true
+      await expect(generate()).resolves.toBe(403)
+      expect(check).toHaveBeenCalledTimes(2)
+      expect(forward).toHaveBeenCalledOnce()
+      const [charge] = record.mock.calls[0] ?? []
+      expect(charge).toEqual({
+        jobId: 'j',
+        runId: 'r1',
+        model: 'claude',
+        provider: 'anthropic',
+        inputTokens: 10,
+        outputTokens: 5,
+        settlementId: expect.any(String),
+      })
+      expect(record.mock.calls).toEqual([[charge], [charge], [charge]])
+    } finally {
+      await next.close()
+    }
+  } finally {
+    await first.close()
     db.close()
     await rm(root, { recursive: true, force: true })
   }
