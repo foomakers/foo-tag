@@ -6,7 +6,6 @@ import { init } from './commands/init.js'
 import { grantCommand, GRANT_USAGE } from './commands/manage-grant.js'
 import { restore } from './commands/restore.js'
 import { status } from './commands/status.js'
-import { readReplicaAgeMs } from '@learnn/integrity'
 import type { Deps } from './probes.js'
 
 export const packageName = '@learnn/admin-cli'
@@ -27,9 +26,6 @@ type Handler = (argv: readonly string[], deps: Deps) => CommandResult | Promise<
 
 const usage = (code: number): CommandResult => ({ output: USAGE, code })
 
-const replicaAge = (deps: Deps) =>
-  deps.replica ? readReplicaAgeMs(deps.replica, deps.now) : Promise.resolve(undefined)
-
 const bare =
   (fn: (deps: Deps) => CommandResult | Promise<CommandResult>): Handler =>
   (argv, deps) =>
@@ -37,7 +33,7 @@ const bare =
 
 const COMMANDS: Record<string, Handler> = {
   init: (_argv, deps) => init(deps),
-  status: bare(async deps => status(deps, await replicaAge(deps))),
+  status: bare(status),
   restore: bare(restore),
   budget: (argv, deps) => budget(argv.slice(1), deps),
   doctor: (_argv, deps) => doctor(deps),

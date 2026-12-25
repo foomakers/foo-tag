@@ -71,8 +71,12 @@ async function move(
     throw new Error(`illegal transition ${op.state} → ${to}`)
 }
 
-export function markInFlight(store: IntegrityStore, id: number): Promise<void> {
-  return move(store, id, 'in_flight')
+export function markInFlight(
+  store: IntegrityStore,
+  id: number,
+  extras?: TransitionExtras,
+): Promise<void> {
+  return move(store, id, 'in_flight', extras)
 }
 
 /** Settle an `in_flight` (or `uncertain`) operation. Default for an ambiguous outcome is `uncertain`. */
