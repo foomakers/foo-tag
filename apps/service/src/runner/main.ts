@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
-import { cachedSecrets, createLogger } from '@learnn/shared'
+import { cachedSecrets, createLogger, type Logger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, type Chat } from '../chat.js'
 import { compose } from '../compose.js'
 import { consoleGitHub } from '../github-source.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
+import { repositoriesReader } from '../repositories.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
@@ -17,6 +18,16 @@ import { dynamoStopStoreFromEnv } from './stop.js'
 
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
 const powerOff = () => execFile('/usr/bin/systemctl', ['poweroff'], () => {})
+
+async function runnerShutdown(env: NodeJS.ProcessEnv, logger: Logger) {
+  const drain = dynamoDrainMarkerFromEnv(env)
+  await drain.clear()
+  // Mark the drain before powering off so workers can see it while EC2 still reports running.
+  return async () => {
+    await drain.set().catch(error => logger.error({ err: error }, 'drain marker failed'))
+    powerOff()
+  }
+}
 
 function abortOnExit(): AbortSignal {
   const abort = new AbortController()
@@ -51,6 +62,7 @@ export async function main(env: Record<string, string | undefined> = process.env
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {
+    repositories: repositoriesReader(config, ports.config),
     runtimeFor: core.runtimeFor,
     scope: { jobs: jobControl.jobs, pending: jobControl.pending, execution: jobControl.execution },
     converse: core.converse,
@@ -60,13 +72,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     runs: ports.session,
     logger,
   }
-  const drain = dynamoDrainMarkerFromEnv(env)
-  await drain.clear()
-  /** Marker first so a worker sees the drain while EC2 still reports `running`; poweroff regardless. */
-  const shutdown = async () => {
-    await drain.set().catch(error => logger.error({ err: error }, 'drain marker failed'))
-    powerOff()
-  }
+  const shutdown = await runnerShutdown(env, logger)
   await runLoop({
     queue: sqsRunQueue(queueUrl),
     claim: request => claimRun(ports.integrity, request),

@@ -1,4 +1,4 @@
-import { presentAnswer, presentError } from '@learnn/collaboration'
+import { presentAnswer, presentError, presentRepositoryNotAllowed } from '@learnn/collaboration'
 import {
   jobKey,
   threadRunRecorder,
@@ -9,6 +9,7 @@ import {
 } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { ConversationPublisher } from '@learnn/shared'
+import type { ChannelRepositoriesReader } from '../repositories.js'
 import type { SkillRuntime } from '../skills.js'
 import type { RunRequest, SkillRequest } from './request.js'
 import type { StopTarget } from './stop.js'
@@ -16,6 +17,7 @@ import type { StopTarget } from './stop.js'
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
 
 export interface ExecuteDeps {
+  repositories: ChannelRepositoriesReader
   runtimeFor: (channelId: string, repo: string) => SkillRuntime
   /** The core's thread controls: its job store names the container a stop must reach. */
   scope: RunScope & {
@@ -37,13 +39,20 @@ export interface ExecuteDeps {
  */
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
   const { id, teamId = '', threadTs, invocation, conversation, snapshot } = request
-  const { channelId } = invocation ?? conversation
+  const { channelId, repo } = invocation ?? conversation
   const records = threadRunRecorder(deps.runs, deps.logger)
   await records.put({ id, teamId, channelId, threadTs, state: 'running' })
   try {
+    const { allowed } = await deps.repositories(channelId)
+    if (!allowed.includes(repo))
+      return await deps.publisher.publishInThread({
+        channelId,
+        threadTs,
+        text: presentRepositoryNotAllowed(repo, allowed),
+      })
     if (invocation) await runSkill(deps, request)
     else {
-      const { repo, prompt } = conversation
+      const { prompt } = conversation
       await deps.converse({ thread: { teamId, channelId, threadTs }, repo, prompt, snapshot })
     }
   } finally {
