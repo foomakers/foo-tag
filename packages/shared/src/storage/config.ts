@@ -34,14 +34,27 @@ export interface ProviderCapChange {
   capMicro: number | undefined
 }
 
-/** Absent field = org default (connectors: every enabled one); empty `connectors` = none. */
-export const channelDefaultsSchema = z.strictObject({
-  channelId: z.string().min(1),
-  model: z.string().min(1).optional(),
-  effort: z.enum(efforts).optional(),
-  connectors: z.array(z.string().min(1)).optional(),
-  environmentId: z.string().min(1).optional(),
-})
+/** `owner/name` as GitHub spells it. */
+export const repositoryNameSchema = z.string().regex(/^[a-z\d][a-z\d-]*\/[\w.-]+$/i)
+
+/**
+ * Absent field = org default (connectors: every enabled one); empty `connectors` = none.
+ * Absent `repos` = the binding's own `repo`, allowed and default; empty `repos` = none.
+ */
+export const channelDefaultsSchema = z
+  .strictObject({
+    channelId: z.string().min(1),
+    model: z.string().min(1).optional(),
+    effort: z.enum(efforts).optional(),
+    connectors: z.array(z.string().min(1)).optional(),
+    repos: z.array(repositoryNameSchema).optional(),
+    defaultRepo: z.string().optional(),
+    environmentId: z.string().min(1).optional(),
+  })
+  .refine(d => d.defaultRepo === undefined || d.repos?.includes(d.defaultRepo), {
+    message: 'the default repository must be an allowed one',
+    path: ['defaultRepo'],
+  })
 export type ChannelDefaults = z.infer<typeof channelDefaultsSchema>
 
 /** Environments and the org default. There is no delete. */

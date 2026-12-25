@@ -90,7 +90,7 @@ describe('validateTuneValues (AC3, AC4)', () => {
     ['a Connector not enabled for the channel', { ...ok, connectors: ['crm', 'posthog'] }],
     ['an environment that is not selectable', { ...ok, environmentId: 'e-old' }],
     ['a missing field', { model: null, effort: null }],
-    ['an unknown field', { ...ok, repo: 'x' }],
+    ['an unknown field', { ...ok, token: 'x' }],
     ['no object', 'm-org'],
     ['nothing', undefined],
   ])('refuses %s with the allowed values', (_, values) => {

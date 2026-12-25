@@ -180,6 +180,19 @@ describe('running work (AC2)', () => {
     expect(await states()).toEqual([[A.threadTs, 'running']])
   })
 
+  it('names the repository of the thread, not only the one of the channel', async () => {
+    const { ports, say, threads } = await setup()
+    await ports.config.putChannelDefaults({ channelId: 'C1', repos: ['o/r', 'o/api'] })
+    await ports.collaboration.threadSettings.setThreadSettings(A, { repo: 'o/api' })
+    await say(A, 'U1', 'consumed')
+    await say(B, 'U1', 'consumed')
+    const rows = await threads(ada)
+    const repoOf = ({ threadTs }: Thread) =>
+      rows !== 'unavailable' && rows.find(r => r.threadTs === threadTs)
+    expect(repoOf(A)).toMatchObject({ repo: 'o/api', sandbox: 'docker-pi' })
+    expect(repoOf(B)).not.toHaveProperty('repo')
+  })
+
   it('describes a thread: client, repository, sandbox and last activity', async () => {
     const { ports, say, threads } = await setup()
     await say(A, 'U2', 'pending', ts(30))

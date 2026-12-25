@@ -8,6 +8,7 @@ import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { routeChat } from '../../chat.js'
 import { compose } from '../../compose.js'
 import { environmentDeps } from '../../environments.js'
+import { repositoriesReader } from '../../repositories.js'
 import { tuneScopes } from '../../tune-scope.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 import type { QueueEnvelope } from '../queue.js'
@@ -75,6 +76,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     },
     store: consoleIdentity,
     allowlist,
+    repositories: repositoriesReader(chat, ports.config),
     google: { exchangeCode: () => Promise.reject(new Error('unused')) },
     now,
     logger: { info: log, warn: log, error: log, debug: log } as unknown as Logger,
@@ -267,5 +269,34 @@ describe('console API: Tune access (AC4)', () => {
     expect((await post(VIEW, save(`${token}x`)))[0]).toBe(403)
     expect(logs).not.toEqual([])
     expect(JSON.stringify(logs)).not.toContain(token)
+  })
+})
+
+describe('console API: the repository of a thread (AC6)', () => {
+  const allow = async (s: Awaited<ReturnType<typeof setup>>) =>
+    s.ports.config.putChannelDefaults({
+      ...{ channelId: 'C1', repos: ['org/web', 'org/api'], defaultRepo: 'org/web' },
+    })
+
+  it('is shown with the allowed ones and the default', async () => {
+    const s = await setup()
+    await allow(s)
+    const [status, body] = await s.post(VIEW)
+    expect([status, body.repository]).toEqual([
+      200,
+      { value: null, defaultRepo: 'org/web', allowed: ['org/web', 'org/api'], locked: false },
+    ])
+  })
+
+  it('refuses a locked thread and an unreachable repository, sending nothing', async () => {
+    const s = await setup({ over: { repositoryCheck: async () => ({ problem: 'unavailable' }) } })
+    await allow(s)
+    const save = (repo: string) => s.post(SAVE, { token: s.token, values: { ...defaults, repo } })
+    expect(await save('org/api')).toEqual([
+      ...[422, { error: 'repository_refused', repo: 'org/api', problem: 'unavailable' }],
+    ])
+    await s.threadSettings.lockRepository(who, 'org/web')
+    expect(await save('org/api')).toEqual([422, { error: 'repository_locked', repo: 'org/web' }])
+    expect(s.sent).toEqual([])
   })
 })

@@ -7,6 +7,7 @@ import {
   type RepoRef,
   type WorkQueue,
 } from '@learnn/connectors'
+import type { BacklogTracker } from '@learnn/session'
 import type { AppConfig } from '@learnn/shared'
 import { type ConversationPublisher } from '@learnn/shared'
 
@@ -20,7 +21,12 @@ type Op =
   | { op: 'list'; state?: 'open' | 'closed' | 'all'; labels?: string[] }
   | { op: 'get'; n: number | string }
 /** The mention a backlog read serves, so a replay credits the original event. */
-export type Source = { eventId: string; write: boolean }
+export type Source = {
+  eventId: string
+  write: boolean
+  /** Absent for a read queued before trackers were resolved per repository. */
+  tracker?: BacklogTracker
+}
 export type Queued = Op & { repo?: RepoRef; thread?: Refs['thread'] } & Partial<Source>
 
 /** The connector serving a repo: its binding's tracker, else the global one (default github). */

@@ -1,7 +1,7 @@
 ---
 title: 'Come funziona'
 description: 'Adapter di canale, triage, una sandbox per job, skill del repository, storage sostituibile.'
-sourceRevision: b0e50cf30781
+sourceRevision: 05b5c5addbbe
 ---
 
 ## Panoramica del sistema
@@ -28,7 +28,7 @@ Un solo core, tre bordi sostituibili: il **canale di chat** (Slack o Telegram), 
 
 ## Canali configurati
 
-Un operatore può collegare un canale Slack o Telegram configurato a un repository GitHub. Senza repository, il canale resta disponibile per chattare. Ogni canale ha la propria lista di accesso. Un bot e un servizio possono servire più canali.
+Un admin assegna a un canale Slack o Telegram configurato un elenco di repository GitHub ammessi, con un default facoltativo. Senza repository, il canale resta disponibile per chattare. Ogni canale ha la propria lista di accesso. Un bot e un servizio possono servire più canali.
 
 ## Adapter di canale
 
@@ -69,9 +69,13 @@ Su AWS il primo passaggio si divide: la Lambda di ingresso verifica la firma di 
 
 Il coordinatore risponde alle domande generali senza sandbox. Il lavoro sul repository e `run <skill>:` richiedono un repository autorizzato. Per il backlog, il bot chiede quale usare. Per codice o skill, spiega come configurarlo. In una richiesta mista risponde anche alla parte generale.
 
+## Un repository per thread
+
+Ogni thread lavora su un repository ammesso: quello nominato da un membro, o il default del canale, che il bot annuncia. Senza nessuno dei due, il coordinatore può proporne uno in base alla conversazione; il codice accetta solo un repository ammesso, e chi ha fatto la richiesta o un admin del canale lo conferma con un pulsante. Un repository non ammesso, o che la GitHub App non raggiunge, è rifiutato con la soluzione. **Tune** può sceglierne un altro, o nessuno. Quando la sandbox esiste la scelta è bloccata: per un altro repository serve un nuovo thread. [Scegli il repository](/docs/getting-started/slack#scegli-il-repository)
+
 ## Una sandbox per job
 
-Ogni job ha la propria sandbox con un clone del repository collegato a un commit fisso. L'agente può leggere e modificare i file nel suo workspace, come farebbe in locale. Dietro un'unica interfaccia esistono due provider di sandbox:
+Ogni job ha la propria sandbox con un clone del repository del thread a un commit fisso. L'agente può leggere e modificare i file nel suo workspace, come farebbe in locale. Dietro un'unica interfaccia esistono due provider di sandbox:
 
 - **Claude Managed Agents** (il primo): una sessione cloud Anthropic con il repository montato.
 - **Docker + pi** (secondo): un container per job che esegue `pi --mode rpc`, per l'uso multi-modello. Nello stack serverless gira su un runner EC2 on-demand.

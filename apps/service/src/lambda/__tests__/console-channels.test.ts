@@ -155,3 +155,39 @@ describe('channels API (AC1, AC3)', () => {
     expect(await (await as(ada))(SAVE, change)).toEqual([503, { error: 'unavailable' }])
   })
 })
+
+describe('channels API: repositories (AC4, AC5)', () => {
+  const repos = ['org/web', 'org/api']
+  const installUrl = 'https://github.com/apps/x/installations/new'
+
+  it('the channel admin saves the list and default; a member only reads them', async () => {
+    const { as } = await setup()
+    const body = { channelId: 'C1', repos, defaultRepo: 'org/web' }
+    expect(await (await as(eve))(SAVE, body)).toEqual([403, { error: 'channel_admin_required' }])
+    expect(await (await as(bob))(SAVE, body)).toEqual([200, { status: 'saved' }])
+    const [, { channels }] = await (await as(eve))(LIST)
+    expect(channels[0]).toMatchObject({
+      defaults: { repos, defaultRepo: 'org/web' },
+      editable: false,
+    })
+  })
+
+  it.each([
+    [['web'], undefined, { error: 'invalid_repository', repo: 'web' }],
+    [
+      repos,
+      { problem: 'app-missing', cause: 'suspended', installUrl } as const,
+      { error: 'repository_refused', repo: 'org/web', problem: 'app-missing', installUrl },
+    ],
+    [
+      repos,
+      { problem: 'unavailable' } as const,
+      { error: 'repository_refused', repo: 'org/web', problem: 'unavailable' },
+    ],
+  ])('refuses %j (%j) with the fix, saving nothing', async (named, problem, answer) => {
+    const { as, config } = await setup({ repositoryCheck: async () => problem })
+    const [status, body] = await (await as(ada))(SAVE, { channelId: 'C1', repos: named })
+    expect([status, body]).toEqual([422, expect.objectContaining(answer)])
+    expect(await config.listChannelDefaults()).toEqual([])
+  })
+})

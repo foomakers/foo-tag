@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Callout } from '@learnn/brand'
+import { repositoryNotice } from './repository'
 import { TuneForm } from './TuneForm'
 import type { SaveOutcome, TuneValues, TuneView } from './tune-values'
 
@@ -44,7 +45,10 @@ function useTune({ path, token, fetch, navigate }: TunePageProps) {
 
   const save = async (values: TuneValues): Promise<SaveOutcome> => {
     const res = await post('save', values).catch(() => ({ status: 0, body: {} }))
-    if (res?.status === 422) return { allowed: res.body.allowed }
+    if (res?.status === 422) {
+      const notice = repositoryNotice(res.body)
+      return notice ? { notice } : { allowed: res.body.allowed }
+    }
     return res?.status === 200 ? 'sent' : 'failed'
   }
 

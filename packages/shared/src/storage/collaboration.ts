@@ -399,28 +399,37 @@ export interface CollaborationReads {
 
 /**
  * What one thread overrides; an absent field means the default.
- * Empty `connectors` = none of those enabled for the channel.
+ * Empty `connectors` = none of those enabled for the channel. Empty `repo` = no repository, not
+ * even the channel default. `repoLocked`: a sandbox was created on `repo`, which stays.
  */
 export type ThreadSettings = {
   model?: string
   effort?: Effort
   connectors?: string[]
+  repo?: string
+  repoLocked?: true
   environmentId?: string
 }
 
 export interface ThreadSettingsStore {
   /** The thread's settings; `{}` when none. */
   getThreadSettings(thread: ThreadKey): Promise<ThreadSettings>
-  /** Atomic partial update: absent field untouched, `undefined` clears it. All cleared ⇒ no item. */
+  /**
+   * Atomic partial update: absent field untouched, `undefined` clears it. All cleared ⇒ no item.
+   * Conditional write: a patch naming `repo` writes nothing and returns false once it is locked.
+   */
   setThreadSettings(
     thread: ThreadKey,
     patch: {
       model?: string | undefined
       effort?: Effort | undefined
       connectors?: string[] | undefined
+      repo?: string | undefined
       environmentId?: string | undefined
     },
-  ): Promise<void>
+  ): Promise<boolean>
+  /** Idempotent claim: the thread's sandbox is on `repo`; the first lock stays. */
+  lockRepository(thread: ThreadKey, repo: string): Promise<void>
 }
 
 /** A company member who signed in to the console, keyed by Google `sub`. */

@@ -36,6 +36,8 @@ export interface ChannelMessage {
   retryRefusal?: true
   /** A raw duplicate may deliver a saved repository notice only. */
   repositoryNoticeOnly?: true
+  /** A held request, run again once the thread's repository was confirmed for it. */
+  repositoryConfirmed?: true
 }
 
 /** A message's path before any client feedback or job handling starts. */

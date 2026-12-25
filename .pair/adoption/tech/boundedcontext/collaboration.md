@@ -9,7 +9,7 @@
 
 ## Business Scope and Purpose
 
-Owns the collaborative conversation on Slack: channel↔repository binding and channel configuration, per-channel allowlist, thread inputs from several people (ordering, `//` notes, edits and deletions), command parsing (`model` and `effort` included), per-thread model and effort settings, questions with buttons, progress and result presentation. Speaks Slack only through the `slack` package; hands repository work to `session`.
+Owns the collaborative conversation on Slack: the repositories a channel allows and channel configuration, per-channel allowlist, thread inputs from several people (ordering, `//` notes, edits and deletions), command parsing (`model` and `effort` included), per-thread model and effort settings, questions with buttons, progress and result presentation. Speaks Slack only through the `slack` package; hands repository work to `session`.
 
 Also owns who may enter the web console: Google sign-in rules, console users and sessions ([ADR-015](../adr/adr-015-web-console-and-identity.md)). Signing in grants no role.
 
@@ -21,9 +21,11 @@ Also owns linking and channel access from the console ([ADL](../../decision-log/
 
 Also owns channel defaults: per linked channel, an optional model, effort, Connector list and environment. Only that channel's admins and org admins change them, checked with `can` right before the write; every signed-in account reads them. Per field and per answer: thread override, channel default, org default. `Default org` clears a field; without a Connector list every Connector enabled for the channel applies, an empty list means none, and a default only narrows the enabled ones. `session` and `connectors` apply them, nothing is copied to a thread.
 
+Also owns which repository a thread works on ([ADL](../../decision-log/2026-12-24-channel-repositories.md)): the channel's allowed list and optional default, saved like its other defaults and read on every request; then, per thread, the locked one, the one named in the message, the thread's choice (`nessuno` included), the default. The model may only propose an allowed one, confirmed by the requester or a channel admin. A legacy `repo` reads as a list of one, also the default. `session` locks the repository once the sandbox exists. The tracker question and its answer belong to a repository, not to a channel.
+
 Also owns the dashboard read model of the console and its thread visibility: org admins see every thread, everyone else those where their linked chat user wrote to the bot ([ADL](../../decision-log/2026-12-24-dashboard-running-work.md)). It reads the other contexts only through the storage ports.
 
-Also owns Tune ([ADL](../../decision-log/2026-12-24-tune-link-and-save.md)): a member changes one thread's model, effort, Connectors and environment from a signed link bound to that thread and to them. The channel allowlist decides, on open, on save and when the worker applies the save. Each field takes the first level with a value: thread, channel, org. The bot notes who changed what.
+Also owns Tune ([ADL](../../decision-log/2026-12-24-tune-link-and-save.md)): a member changes one thread's model, effort, Connectors, repository and environment from a signed link bound to that thread and to them. The channel allowlist decides, on open, on save and when the worker applies the save. Each field takes the first level with a value: thread, channel, org. The bot notes who changed what.
 
 Also owns environments as settings ([ADR-019](../adr/adr-019-environments.md)): org admins create and edit them and choose the org default, everyone signed in reads them. The effective environment takes the first level with a choice: thread, channel, org. An invalid choice is reported and never falls back.
 
@@ -40,7 +42,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | slack | contract | low | Low | balanced | contract (inbound events, publisher, Block Kit) | contract tests expected |
 | session | contract | low | High | balanced | contract (submit input/command, results, questions) | contract tests expected; both Core — narrow API |
 | slack, telegram (`ChannelLookup`) | contract | low | Low | balanced | contract (name and membership of a channel) | port in `shared`, adapters injected |
-| execution | contract | low | Medium | balanced | contract (repository of a channel, skills list) | contract tests expected |
+| execution | contract | low | Medium | balanced | contract (repository of a thread, skills list) | contract tests expected |
 
 ## Integration Patterns
 
@@ -56,7 +58,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 - Console users (keyed by Google `sub`) and console sessions (token hash, user, expiry), through `CollaborationStore.consoleIdentity`.
 - Identity links (chat user ↔ Google account per workspace, generation) and redeemed link tokens until they expire, through `CollaborationStore.identityLinks`.
 - Org admins (Google account ids) and the seeded emails not used yet, through `CollaborationStore.orgRoles`.
-- Thread settings (the thread's overrides of model, effort, Connectors and environment), through `CollaborationStore.threadSettings`. An absent field follows the default.
+- Thread settings (the thread's overrides of model, effort, Connectors and environment, its repository and the sandbox lock on it), through `CollaborationStore.threadSettings`. An absent field follows the default; an empty repository is none.
 - [Queued replies](../../decision-log/2026-12-12-slack-input-delivery.md) reference the registered input. Its author can edit or remove it until delivery. A later deletion revokes the retained row.
 
 ## Team Alignment
@@ -67,8 +69,11 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 | Term | Definition |
 | ---- | ---------- |
-| Channel | Slack channel or Telegram group the bot acts in, with or without a repository |
+| Channel | Slack channel or Telegram group the bot acts in, with a list of allowed repositories, empty for chat only |
 | Link | Stored binding of a channel, made in the console or declared in the environment |
+| Allowed repository | `owner/name` a channel's threads may work on; saved only if the GitHub App reaches it |
+| Default repository | The allowed repository a thread uses when nobody named one; optional |
+| Thread repository | The one repository of a thread: named, confirmed, chosen in Tune or the default; locked once its sandbox exists |
 | Conversation | Slack thread: team_id + channel_id + root_ts |
 | Input | An authorized user's message in a conversation, registered before ack |
 | Note | A `//` message between people, never passed to the model |
@@ -78,7 +83,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Identity link | One chat user and one Google account of the same workspace, each confirmed by its owner |
 | Org admin | Google account that owns every setting and role; one always remains |
 | Channel admin | Chat user with the admin grant of a channel, given in chat, by the CLI or by an org admin |
-| Thread override | A thread's own model, effort, Connector selection or environment; choosing the default clears it |
+| Thread override | A thread's own model, effort, Connector selection, repository or environment; choosing the default clears it |
 | Channel default | Model, effort or Connector list a channel's answers use unless the thread overrides it |
 | Default org | A channel field with no default: the org default applies, for Connectors every enabled one |
 | Effective environment | The environment of a thread: its own choice, else the channel's, else the org default |
@@ -92,7 +97,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Encapsulated Knowledge
 
-Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules, identity link rules, roles and their permissions, Tune access and settings resolution, environment resolution.
+Conversation rules (ordering, deduplication, edit/delete semantics), command grammar, button authorization and expiry, console sign-in and session rules, identity link rules, roles and their permissions, Tune access and settings resolution, repository and environment resolution.
 
 ## Change Vectors
 

@@ -14,6 +14,7 @@ import { Checkbox } from './Checkbox'
 import { FormControls } from './FormControls.story'
 import { Meter } from './Meter'
 import { Select } from './Select'
+import { TextArea } from './TextArea'
 import { Stat } from './Stat'
 import { Table } from './Table'
 import { TextField } from './TextField'
@@ -247,6 +248,17 @@ describe('Select', () => {
   })
 })
 
+describe('TextArea', () => {
+  it('has its label as accessible name and reports what is typed', () => {
+    const onChange = vi.fn()
+    render(<TextArea label='Repositories' value='a' onChange={onChange} />)
+    const field = screen.getByRole('textbox', { name: 'Repositories' }) as HTMLTextAreaElement
+    expect(field.value).toBe('a')
+    fireEvent.change(field, { target: { value: 'b' } })
+    expect(onChange).toHaveBeenCalledWith('b')
+  })
+})
+
 describe('Checkbox', () => {
   it('is a labelled native checkbox reporting its next state', () => {
     const onChange = vi.fn()
@@ -303,6 +315,7 @@ describe('form control states', () => {
   it.each([
     ['combobox', 'Locked model', 'Refused model', 'Model'],
     ['checkbox', 'Locked', 'Refused', 'Linear'],
+    ['textbox', 'Locked list', 'Refused list', 'List'],
   ])('%s can be disabled or marked invalid', (role, locked, refused, plain) => {
     render(<FormControls />)
     const named = (name: string) => screen.getByRole(role, { name }) as HTMLInputElement

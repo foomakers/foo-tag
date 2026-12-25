@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 5e2fb61b8a3a
+sourceRevision: d5ca4a86c80c
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -39,7 +39,7 @@ Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backl
 
 ### Kanalstandards
 
-Im Serverless-Stack legt die Konsolenseite **Canali** Standardmodell, Effort und Connectors jedes konfigurierten Kanals fest. Ändern kann sie ein Admin dieses Kanals oder ein Org-Admin; die Rolle wird bei jedem Speichern erneut geprüft. Alle anderen angemeldeten Personen lesen dieselben Werte und können nicht speichern. Die Seite legt auch die [Umgebung](#umgebungen) des Kanals fest.
+Im Serverless-Stack legt die Konsolenseite **Canali** die [erlaubten Repositorys](/docs/operations/onboarding#die-repositorys-wählen) sowie Standardmodell, Effort und Connectors jedes konfigurierten Kanals fest. Ändern kann sie ein Admin dieses Kanals oder ein Org-Admin; die Rolle wird bei jedem Speichern erneut geprüft. Alle anderen angemeldeten Personen lesen dieselben Werte und können nicht speichern. Die Seite legt auch die [Umgebung](#umgebungen) des Kanals fest.
 
 Jedes Feld wird einzeln bei jeder Antwort aufgelöst: zuerst die Wahl im Thread (`model`, `effort`), dann der Kanalstandard, dann der Org-Standard. Beim Start eines Threads wird nichts kopiert, daher gilt eine Änderung auch in offenen Threads ab der nächsten Antwort.
 
@@ -61,11 +61,11 @@ Beispiel: Der Org-Standard ist `claude-example` mit Effort `medium`, der Kanal a
 - Connectors funktionieren nur, wenn ein Anthropic-Modell antwortet. Mit dem Modell eines anderen Providers kommt die Antwort ohne sie, unabhängig vom Standard.
 - Ein Modell ohne Effort-Unterstützung antwortet ohne Effort.
 - Fällt das Standardmodell aus der erlaubten Liste oder ist sein Provider ausgeschaltet oder ohne Schlüssel, werden Antworten mit den erlaubten Modellen abgelehnt: Es gibt keinen stillen Ersatz. Die Seite markiert den Kanal, bis ein Admin ein anderes Modell wählt. Ein Thread kann weiterhin sein eigenes wählen.
-- Ein Neustart oder ein neues `FOO_TAG_CHANNELS` lässt die Standards unverändert.
+- Ein Neustart oder ein neues `FOO_TAG_CHANNELS` lässt die Standards und eine gespeicherte Repository-Liste unverändert.
 
-![Konsolenseite „Canali“, bearbeitet von einem Kanal-Admin: Modell gpt-example, Effort „Default org“, Connectors „Personalizza“ ohne Haken, also wird keiner genutzt, Umgebung „Web app“](/images/console/channel-edit.png)
+![Konsolenseite „Canali“, bearbeitet von einem Kanal-Admin: Modell gpt-example, Effort „Default org“, Connectors „Personalizza“ ohne Haken, also wird keiner genutzt; zwei erlaubte Repositorys, example-org/web als Standard, Umgebung „Web app“](/images/console/channel-edit.png)
 
-![Derselbe Kanal, von einem Mitglied geöffnet: „Sola lettura“ (nur lesen), die Bedienelemente sind deaktiviert und die Schaltfläche zum Speichern fehlt](/images/console/channel-read.png)
+![Derselbe Kanal, von einem Mitglied geöffnet: „Sola lettura“ (nur lesen), die Bedienelemente sind samt Repositorys deaktiviert und die Schaltfläche zum Speichern fehlt](/images/console/channel-read.png)
 
 Beim Zurückrollen auf eine Version ohne diese Seite entfällt die Kanalebene: Threads behalten ihre Wahl und es gelten die Org-Standards.
 

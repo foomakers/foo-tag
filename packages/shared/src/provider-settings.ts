@@ -91,6 +91,7 @@ export const threadSettingsPatchSchema = z.strictObject({
   model: z.string().min(1).optional(),
   effort: z.enum(efforts).optional(),
   connectors: z.array(z.string().min(1)).optional(),
+  repo: z.string().optional(),
   environmentId: z.string().min(1).optional(),
 })
 
@@ -99,6 +100,8 @@ export const tuneValuesSchema = z.strictObject({
   model: z.string().nullable(),
   effort: z.enum(efforts).nullable(),
   connectors: z.array(z.string()).nullable(),
+  /** Empty is no repository; absent leaves the thread's own. */
+  repo: z.string().nullable().optional(),
   environmentId: z.string().nullable().default(null),
 })
 

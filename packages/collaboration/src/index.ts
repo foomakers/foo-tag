@@ -6,6 +6,25 @@ export {
   trackerOf,
   type BindingReader,
 } from './binding.js'
+export {
+  channelRepositories,
+  isOnlyRepositoryName,
+  matchRepository,
+  resolveRepository,
+  type ChannelRepositories,
+  type RepositoryCheck,
+  type RepositoryProblem,
+  type RepositoryResolution,
+} from './repository.js'
+export {
+  completeRepository,
+  isRepositoryQuestion,
+  REPOSITORY_ACTION,
+  REPOSITORY_CANCEL,
+  REPOSITORY_CONFIRM,
+  repositoryQuestion,
+  type RepositoryAnswerDeps,
+} from './repository-question.js'
 export { authorize, isAdmin } from './authorize.js'
 export {
   can,
@@ -160,6 +179,13 @@ export {
   presentSandboxNeeded,
   presentMixed,
   presentRepositorySetup,
+  presentRepositoryAmbiguous,
+  presentRepositoryChoice,
+  presentRepositoryDefault,
+  presentRepositoryLocked,
+  presentRepositoryNotAllowed,
+  presentRepositorySelected,
+  presentTrackerSaved,
   presentBacklogRepositoryQuestion,
   presentClarification,
   presentSessionOpenFailed,
@@ -216,6 +242,8 @@ export {
   raiseTrackerQuestion,
   openTrackerQuestion,
   trackerAnswer,
+  isTrackerQuestion,
+  trackerRepository,
   TRACKER_ACTION,
   type TrackerAnswer,
 } from './tracker-question.js'

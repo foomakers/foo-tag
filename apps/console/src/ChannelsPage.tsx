@@ -1,15 +1,18 @@
-import { Badge, Button, Card, Checkbox, Select, Table } from '@learnn/brand'
+import { Badge, Button, Card, Checkbox, Select, Table, TextArea } from '@learnn/brand'
 import { useEffect, useState } from 'react'
 import { Access, sendAccess } from './channels/Access'
 import { channelName, FAILED, send, type ChannelAccess, type Client } from './channels/channel'
 import { LinkDialog } from './channels/LinkDialog'
 import { Alert, Outcome, requestOf, type Notice, type PageProps, type Request } from './page'
+import { repositoryNotice } from './repository'
 
-/** An absent field means the org default. */
+/** An absent field means the org default; absent `repos`, none yet. */
 interface Defaults {
   model?: string
   effort?: string
   connectors?: string[]
+  repos?: string[]
+  defaultRepo?: string
   environmentId?: string
 }
 
@@ -62,7 +65,7 @@ async function sendDefaults(
   const { status, body } = await send(request, 'PUT', '/api/channels', { channelId, ...defaults })
   return status === 200
     ? { ok: true, text: `Default di ${channelId} salvati. Valgono dalla prossima risposta.` }
-    : { ok: false, text: refusal(channelId, body) }
+    : (repositoryNotice(body) ?? { ok: false, text: refusal(channelId, body) })
 }
 
 interface Listed {
@@ -119,6 +122,9 @@ function connectorsLabel(channel: Channel) {
   return connectors ? connectors.join(', ') || 'Nessuno' : 'Tutti gli abilitati'
 }
 
+/** The allowed repositories, the default marked with `*`. */
+const reposLabel = ({ defaults: { repos = [], defaultRepo } }: Channel) =>
+  repos.map(repo => (repo === defaultRepo ? `${repo}*` : repo)).join(', ') || '—'
 const LEVELS = { channel: 'Canale', org: 'Org' }
 
 function EnvironmentCell({ environment }: Channel) {
@@ -196,6 +202,51 @@ function Connectors({ enabled, value, onChange, disabled }: ConnectorsProps) {
 }
 
 const same = (value: string) => ({ value, label: value })
+
+const namesIn = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+
+interface RepositoriesProps {
+  value: Pick<Defaults, 'repos' | 'defaultRepo'>
+  onChange: (value: Required<Pick<Defaults, 'repos'>> & Pick<Defaults, 'defaultRepo'>) => void
+  disabled: boolean
+}
+
+function Repositories({ value, onChange, disabled }: RepositoriesProps) {
+  const { repos = [], defaultRepo } = value
+  const [typed, setTyped] = useState('')
+  // What was typed, blank lines included, while it still says the same.
+  const text = namesIn(typed).join() === repos.join() ? typed : repos.join('\n')
+  const type = (next: string) => {
+    const names = namesIn(next)
+    setTyped(next)
+    onChange({ repos: names, defaultRepo: names.find(repo => repo === defaultRepo) })
+  }
+  return (
+    <>
+      <label className='flex w-full max-w-md flex-col gap-1 text-sm font-medium'>
+        Repo ammessi
+        <TextArea
+          label='Repo ammessi'
+          value={text}
+          onChange={type}
+          placeholder='owner/name'
+          disabled={disabled}
+        />
+      </label>
+      <p className='text-sm text-tag-muted'>
+        Uno per riga, come owner/name. La GitHub App deve essere installata su ognuno.
+      </p>
+      <Field
+        label='Repo di default'
+        unset='Nessuno'
+        options={repos.map(same)}
+        value={defaultRepo}
+        onChange={next => onChange({ repos, defaultRepo: next })}
+        disabled={disabled}
+      />
+    </>
+  )
+}
 
 function modelOptions({ allowed, defaults, staleModel }: Channel) {
   const options = allowed.models.map(same)
@@ -285,6 +336,8 @@ function Panel({ channel, sending, save }: { channel: Channel; sending: boolean;
         onChange={connectors => change({ connectors })}
         disabled={disabled}
       />
+      <h2 className='text-lg font-semibold'>Codice</h2>
+      <Repositories value={draft} onChange={change} disabled={disabled} />
       {editable && (
         // aria-disabled, not disabled: a disabled button would drop the keyboard focus.
         <Button aria-disabled={sending} onClick={() => save(channelId, draft)}>
@@ -322,15 +375,17 @@ function ChannelTable({ channels, open }: { channels: Channel[]; open: (id: stri
       <h2 className='text-lg font-semibold'>Canali</h2>
       <Table
         label='Canali'
-        head={['Canale', 'Client', 'Ambiente', 'Connectors', 'Azioni']}
+        head={['Canale', 'Client', 'Repo ammessi (* default)', 'Ambiente', 'Connectors', 'Azioni']}
         rows={channels.map(c => [
           <ChannelName {...c} />,
           c.platform,
+          reposLabel(c),
           <EnvironmentCell {...c} />,
           connectorsLabel(c),
           action(c),
         ])}
       />
+      <p className='text-sm text-tag-muted'>Il repo di default è facoltativo.</p>
     </Card>
   )
 }
@@ -341,7 +396,9 @@ function Header({ link }: { link: (() => void) | undefined }) {
     <div className='flex items-start justify-between gap-4'>
       <div>
         <h1 className='text-2xl font-bold'>Canali</h1>
-        <p className='mt-1 text-tag-muted'>Default e accessi per ogni canale collegato</p>
+        <p className='mt-1 text-tag-muted'>
+          Repo ammessi, default e accessi per ogni canale collegato
+        </p>
       </div>
       {link && <Button onClick={link}>+ Collega canale</Button>}
     </div>

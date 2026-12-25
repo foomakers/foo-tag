@@ -9,7 +9,7 @@
 
 ### Executive Summary
 
-FooTag turns Slack into the collaborative frontend of a sandboxed coding agent (pi) working on a company repository. Mentioning the bot opens a thread and, when code work is needed, starts a sandbox with a clone of a repository and its skills; the team works with the agent in the thread — doing from Slack what they would do locally, together. Increment 1 binds each channel to one repository. Initiative #145 (increments 2–3) makes FooTag a configurable team assistant: it chats without repository or sandbox using the configured AI providers and company tools (Connectors), is managed from a web console, and opens a code sandbox only when needed; the channel→repository binding becomes an optional default.
+FooTag turns Slack into the collaborative frontend of a sandboxed coding agent (pi) working on a company repository. Mentioning the bot opens a thread and, when code work is needed, starts a sandbox with a clone of a repository and its skills; the team works with the agent in the thread — doing from Slack what they would do locally, together. Increment 1 binds each channel to one repository. Initiative #145 (increments 2–3) makes FooTag a configurable team assistant: it chats without repository or sandbox using the configured AI providers and company tools (Connectors), is managed from a web console, and opens a code sandbox only when needed; the channel→repository binding becomes a list of allowed repositories with an optional default (#161, [decision](../decision-log/2026-12-24-channel-repositories.md)).
 
 ## 2. Product Vision & Mission
 
@@ -92,13 +92,13 @@ Target (epic #129, owner decision 2026-12-21): a serverless core independent of 
 
 #### Must-Have (P0) — increment 1
 
-1. **Configured channels:** An admin can bind a Slack or Telegram channel to one GitHub repository. A configured channel without a repository supports chat only. One bot and one service support multiple channels.
+1. **Configured channels:** An admin can bind a Slack or Telegram channel to one GitHub repository; from increment 3, to a list of allowed repositories with an optional default (#161, [decision](../decision-log/2026-12-24-channel-repositories.md)). A configured channel without a repository supports chat only. One bot and one service support multiple channels.
 2. **Mention and triage:** in the main channel the bot acts only when mentioned; the coordinator answers simple requests without a sandbox and opens a job only for repository work.
-3. **Sandbox per job on the repository:** clone of the bound repository at a fixed commit; the agent can read and modify files in its workspace as it would locally.
+3. **Sandbox per job on the repository:** clone of the thread's repository at a fixed commit; the agent can read and modify files in its workspace as it would locally.
 4. **Repository skills:** skills are loaded only from the cloned repository (e.g. `.claude/skills`, `.agents/skills`) and validated; a skill's declared connectors and levels bound what it can do.
 5. **Thread as the frontend:** authorized users converse in the thread, invoke skills (`run <skill>: …`), answer questions with buttons; commands `status`, `stop`, `resume`, `redo`, `close`, `reopen`, `skills`.
 6. **Linear and GitHub connectors:** Linear (issues, comments, labels) and GitHub (issues, comments) through the credential proxy; no push, no PR in the POC. GitHub code access is read-only (clone), sufficient for the first iteration focused on refinement.
-7. **Issue tracker per repository:** where a repository's issues live (Linear or GitHub) is read from the repository itself (e.g. its pair adoption `way-of-working.md`); when the repository does not declare it, the agent asks in the thread and the answer is recorded for that channel. Only the resolved tracker's connector is granted for issue writes.
+7. **Issue tracker per repository:** where a repository's issues live (Linear or GitHub) is read from the repository itself (e.g. its pair adoption `way-of-working.md`); when the repository does not declare it, the agent asks in the thread before any backlog operation and the answer is recorded for that repository, never reused for another one of the channel. Only the resolved tracker's connector is granted for issue writes.
 8. **Security model:** fail-closed sandbox, no external network, no secrets in the sandbox, per-skill and per-user grants.
 9. **Operations and recovery:** every external write recorded before the call; after a crash, jobs that already wrote are blocked until an admin unblocks them.
 10. **Configurable bot identity:** the bot name and mention handle are configuration; nothing hard-codes a name.
@@ -132,7 +132,7 @@ Out of scope: usage and audit dashboards, identity providers other than Google, 
 
 #### Increment 3 — Code work (#147, P2)
 
-1. **Repository in the thread:** named, or proposed from context and confirmed, among the channel's allowed repositories, with an optional channel default; GitHub App (#161, #126, #127).
+1. **Repository in the thread:** named, or proposed from context and confirmed, among the channel's allowed repositories, with an optional channel default; one per thread, locked with the sandbox; GitHub App (#161, #126, #127, [decision](../decision-log/2026-12-24-channel-repositories.md)).
 2. **Environments:** agent, provider, default model and effort, setup script, non-secret variables, network rules; default chosen by thread, channel, org; locked once the sandbox exists (on Managed Agents model and effort are locked too) (#162, #167).
 3. **On-demand sandbox:** started only when needed; stopped when idle and resumed with the thread context; unsaved changes kept as a named patch in our storage (#163, #165, #166).
 4. **Connectors in the sandbox** with the same rules as the chat; no connector key inside it (#164).

@@ -23,10 +23,11 @@ import {
   type ThreadKey,
   type ThreadRun,
 } from '@learnn/shared'
+import { channelRepositories, resolveRepository } from './repository.js'
 
 export interface DashboardDeps {
   ports: StoragePorts
-  /** The configured channels. */
+  /** The linked channels. */
   channels: { channelId: string; repo?: string | undefined }[]
   sandboxOf: (channelId: string) => SandboxProviderName | undefined
   /** Providers listed even without spend. */
@@ -162,7 +163,22 @@ function workOf({ traces, runs, checkpoints, blocks }: WorkReads): Work[] {
   return (['blocked', 'queued', 'running'] as const).flatMap(s => all.filter(w => w.state === s))
 }
 
-function threadRows(deps: DashboardDeps, reads: WorkReads, sees: Sees): DashboardThread[] {
+/** The repository the thread works on: its own, else its channel's default. */
+async function repositoryOf({ ports, channels }: DashboardDeps, thread: ThreadKey) {
+  const binding = channels.find(c => c.channelId === thread.channelId)
+  const [defaults, saved] = await Promise.all([
+    ports.config.getChannelDefaults(thread.channelId),
+    ports.collaboration.threadSettings.getThreadSettings(thread),
+  ])
+  const found = resolveRepository(channelRepositories(binding, defaults), saved, '')
+  return found.kind === 'use' ? found.repo : undefined
+}
+
+async function threadRows(
+  deps: DashboardDeps,
+  reads: WorkReads,
+  sees: Sees,
+): Promise<DashboardThread[]> {
   const work = workOf(reads)
   const lastActivity = new Map<string, number>()
   for (const { thread, at = 0 } of [
@@ -175,11 +191,13 @@ function threadRows(deps: DashboardDeps, reads: WorkReads, sees: Sees): Dashboar
   const live = work.filter(w => sees(w.thread) && (w.at === undefined || w.at >= since))
   // The last entry of a thread wins: its strongest state.
   const strongest = new Map(live.map(w => [threadId(w.thread), w]))
-  return [...strongest.values()]
+  const rows = [...strongest.values()]
     .map(w => ({ ...w, last: lastActivity.get(threadId(w.thread)) ?? 0 }))
     .sort((a, b) => b.last - a.last)
-    .map(({ thread: { channelId, threadTs }, state, last }) => {
-      const repo = deps.channels.find(c => c.channelId === channelId)?.repo
+  return Promise.all(
+    rows.map(async ({ thread, state, last }) => {
+      const { channelId, threadTs } = thread
+      const repo = await repositoryOf(deps, thread)
       const sandbox = repo && deps.sandboxOf(channelId)
       return {
         channelId,
@@ -190,7 +208,8 @@ function threadRows(deps: DashboardDeps, reads: WorkReads, sees: Sees): Dashboar
         state,
         ...(last > 0 && { lastActivityAt: new Date(last).toISOString() }),
       }
-    })
+    }),
+  )
 }
 
 function costsOf(enabled: string[], months: readonly ProviderMonth[]) {
@@ -300,7 +319,9 @@ export async function readDashboard(deps: DashboardDeps, accountId: string): Pro
     },
     work: {
       scope: viewer.orgAdmin ? 'all' : viewer.users.length > 0 ? 'own' : 'unlinked',
-      threads: work.available ? available(threadRows(deps, work.value, sees)) : UNAVAILABLE,
+      threads: work.available
+        ? await threadRows(deps, work.value, sees).then(available, () => UNAVAILABLE)
+        : UNAVAILABLE,
     },
     costs: months.available
       ? available({ month: monthKey(at), providers: costsOf(deps.providers, months.value) })

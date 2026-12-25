@@ -249,3 +249,78 @@ describe('refusals and failures', () => {
     await waitFor(() => expect(visited).toEqual(['/sign-in?return=%2Fcanali']))
   })
 })
+
+describe('repositories of a channel (AC5)', () => {
+  const repos = ['org/web', 'org/api']
+  const withRepos = { ...eng, defaults: { repos, defaultRepo: 'org/api' } }
+  const field = () => screen.getByRole('textbox', { name: 'Repo ammessi' }) as HTMLTextAreaElement
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+
+  it('are listed, the default marked', async () => {
+    open([listed(withRepos, release)])
+    expect((await row(/C1/)).textContent).toMatch(/org\/web, org\/api\*/)
+    expect((await row(/-1001/)).textContent).toMatch(/—/)
+    await panel(/C1/)
+    expect(field().value).toBe('org/web\norg/api')
+    expect(chosen('Repo di default')).toBe('org/api')
+  })
+
+  it('are saved one per line, with a default among them', async () => {
+    const { sent } = open([listed({ ...eng, defaults: {} })])
+    await panel(/C1/)
+    type('org/web\n\n org/new \n')
+    pick('Repo di default', 'org/new')
+    saveIt()
+    await screen.findByRole('status')
+    expect(sent).toEqual([
+      { channelId: 'C1', repos: ['org/web', 'org/new'], defaultRepo: 'org/new' },
+    ])
+  })
+
+  it('a default taken off the list is no longer one', async () => {
+    const { sent } = open([listed(withRepos)])
+    await panel(/C1/)
+    type('org/web')
+    expect(chosen('Repo di default')).toBe('Nessuno')
+    saveIt()
+    await screen.findByRole('status')
+    expect(sent).toEqual([{ channelId: 'C1', repos: ['org/web'] }])
+  })
+
+  it('are read-only where the user is not admin', async () => {
+    open([listed({ ...withRepos, editable: false })])
+    await panel(/C1/)
+    expect(field().disabled).toBe(true)
+    expect(select('Repo di default').disabled).toBe(true)
+  })
+
+  const installUrl = 'https://github.com/apps/x/installations/new'
+  const refused = { error: 'repository_refused', repo: 'org/new' }
+  it.each<{ why: string; body: object; text: RegExp; href?: string }>([
+    {
+      why: 'without the App',
+      body: { ...refused, problem: 'app-missing', cause: 'not-installed', installUrl },
+      text: /non è installata su org\/new/,
+      href: installUrl,
+    },
+    {
+      why: 'unverified',
+      body: { ...refused, problem: 'unavailable' },
+      text: /verificare org\/new/,
+    },
+    {
+      why: 'malformed',
+      body: { error: 'invalid_repository', repo: 'web' },
+      text: /web.*owner\/name/,
+    },
+  ])('one $why is refused with the fix, the list kept as typed', async ({ body, text, href }) => {
+    open([listed(withRepos)], { status: 422, body })
+    await panel(/C1/)
+    type('org/web\norg/new')
+    saveIt()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(text)
+    expect(within(alert).queryByRole<HTMLAnchorElement>('link')?.href).toBe(href)
+    expect(field().value).toBe('org/web\norg/new')
+  })
+})

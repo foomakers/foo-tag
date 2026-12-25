@@ -174,6 +174,85 @@ describe('list channel defaults', () => {
   })
 })
 
+describe('repositories of a channel (AC4, AC5)', () => {
+  const installUrl = 'https://github.com/apps/x/installations/new'
+  const missing = { problem: 'app-missing', cause: 'not-installed', installUrl } as const
+  const repos = ['org/web', 'org/api']
+  const channels = [{ channelId: 'C1', repo: 'org/old' }, { channelId: 'C2' }]
+  const save = { channelId: 'C1', repos, defaultRepo: 'org/api' }
+
+  it('reads a legacy binding as one allowed repository that is also the default', async () => {
+    const { list } = await setup({ channels })
+    expect((await list(eve)).map(r => r.defaults)).toEqual([
+      { repos: ['org/old'], defaultRepo: 'org/old' },
+      {},
+    ])
+  })
+
+  it('a channel admin saves the list and an optional default; everyone reads them', async () => {
+    const { save: put, list, logs } = await setup({ channels })
+    expect(await put(bob, save)).toEqual({ status: 'saved' })
+    expect((await list(eve))[0]).toMatchObject({
+      defaults: { repos, defaultRepo: 'org/api' },
+      editable: false,
+    })
+    expect(logs[0]?.[0]).toMatchObject({ fields: ['repos', 'defaultRepo'] })
+    expect(JSON.stringify(logs)).not.toContain('org/api')
+    await put(bob, { channelId: 'C1', repos: [] })
+    expect((await list(eve))[0]?.defaults).toEqual({ repos: [] })
+  })
+
+  it('a member cannot', async () => {
+    const { save: put, config } = await setup({ channels })
+    expect(await put(eve, save)).toEqual({ status: 'admin-required' })
+    expect(await config.listChannelDefaults()).toEqual([])
+  })
+
+  it('a save that does not name repositories keeps them', async () => {
+    const { save: put, config } = await setup({ channels })
+    await put(ada, save)
+    await put(ada, { channelId: 'C1', model: 'gpt-b' })
+    expect(await config.getChannelDefaults('C1')).toEqual({ ...save, model: 'gpt-b' })
+  })
+
+  it('keeps one spelling of a repository named twice', async () => {
+    const { save: put, config } = await setup({ channels })
+    await put(ada, { channelId: 'C1', repos: ['org/web', 'Org/Web'] })
+    expect((await config.getChannelDefaults('C1'))?.repos).toEqual(['org/web'])
+  })
+
+  it.each([
+    ['a malformed name', { repos: ['web'] }, { status: 'invalid-repository', repo: 'web' }],
+    [
+      'a default outside the list',
+      { repos, defaultRepo: 'org/old' },
+      { status: 'invalid-repository', repo: 'org/old' },
+    ],
+  ])('refuses %s, changing nothing', async (_, values, outcome) => {
+    const { save: put, config } = await setup({ channels })
+    expect(await put(ada, { channelId: 'C1', ...values })).toEqual(outcome)
+    expect(await config.listChannelDefaults()).toEqual([])
+  })
+
+  it.each([missing, { problem: 'unavailable' } as const])(
+    'refuses a new repository the service cannot reach: %j',
+    async problem => {
+      const checked: string[] = []
+      const access = async (repo: string) => {
+        checked.push(repo)
+        return repo === 'org/api' ? problem : undefined
+      }
+      const { save: put, config } = await setup({ channels, access })
+      expect(await put(ada, { channelId: 'C1', repos: ['org/old', ...repos] })).toEqual({
+        ...{ status: 'repository-refused', repo: 'org/api' },
+        ...problem,
+      })
+      expect(checked).toEqual(repos)
+      expect(await config.listChannelDefaults()).toEqual([])
+    },
+  )
+})
+
 describe('channel default environment (#162)', () => {
   async function withEnvironments() {
     const started = await setup()

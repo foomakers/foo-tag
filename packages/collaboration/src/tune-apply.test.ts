@@ -214,6 +214,58 @@ describe('applyTune refusals and failures (AC4)', () => {
   })
 })
 
+describe('applyTune: the repository (AC6)', () => {
+  const setupRepos = async (before: ThreadSettings = {}) => {
+    const s = await setup(before)
+    s.deps.repositories = async () => ({
+      ...{ allowed: ['org/web', 'org/api'], defaultRepo: 'org/web' },
+    })
+    return s
+  }
+
+  it.each([
+    {
+      repo: 'org/api',
+      before: {},
+      after: { repo: 'org/api' },
+      note: ['`org/web` (default)', '`org/api`'],
+    },
+    { repo: '', before: {}, after: { repo: '' }, note: ['`org/web` (default)', 'none'] },
+    {
+      repo: null,
+      before: { repo: 'org/api' },
+      after: {},
+      note: ['`org/api`', '`org/web` (default)'],
+    },
+  ])('sets $repo and notes it', async ({ before, repo, after, note }) => {
+    const { deps, notes, saveOf, saved } = await setupRepos(before)
+    expect(await applyTune(deps, saveOf({ repo }))).toBe('applied')
+    expect(await saved()).toEqual(after)
+    expect(notes[0]?.text.split('\n').slice(1)).toEqual([`Repository: ${note.join(' → ')}`])
+  })
+
+  it('leaves it alone when the save does not name it', async () => {
+    const { deps, saveOf, saved } = await setupRepos({ repo: 'org/api' })
+    expect(await applyTune(deps, saveOf({ model: 'm-2' }))).toBe('applied')
+    expect(await saved()).toEqual({ model: 'm-2', repo: 'org/api' })
+  })
+
+  it('is refused, with every other value, once a sandbox locked another', async () => {
+    const { deps, notes, saveOf, saved, threadSettings } = await setupRepos()
+    await threadSettings.lockRepository(who, 'org/web')
+    expect(await applyTune(deps, saveOf({ model: 'm-2', repo: 'org/api' }))).toBe('refused')
+    expect(await saved()).toEqual({ repo: 'org/web', repoLocked: true })
+    expect(await applyTune(deps, saveOf({ model: 'm-2', repo: 'org/web' }))).toBe('applied')
+    expect(notes).toHaveLength(1)
+  })
+
+  it('is refused when it is no longer allowed', async () => {
+    const { deps, saveOf, saved } = await setupRepos()
+    expect(await applyTune(deps, saveOf({ repo: 'org/old' }))).toBe('refused')
+    expect(await saved()).toEqual({})
+  })
+})
+
 describe('applyTune environment (#162)', () => {
   async function withEnvironments(before: ThreadSettings = {}) {
     const started = await setup(before)

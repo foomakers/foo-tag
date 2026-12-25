@@ -9,6 +9,7 @@ import {
   type GooglePort,
   type LinkConfirmation,
   type LinkPage,
+  type RepositoryCheck,
   type SignInAttempt,
   type LinkChannelDeps,
   type TuneDeps,
@@ -56,6 +57,8 @@ import {
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { githubTokensFor, repositoryCheckFor } from '../github-access.js'
+import { repositoriesReader, type ChannelRepositoriesReader } from '../repositories.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { environmentDeps, type EnvironmentConfig } from '../environments.js'
 import { tuneScopes } from '../tune-scope.js'
@@ -89,6 +92,10 @@ export interface ConsoleDeps {
   bindings: Pick<ConfigStore, 'listBindings' | 'getBinding' | 'addBinding'>
   /** Finds a channel on each client the service runs. */
   lookups: LinkChannelDeps['lookups']
+  /** The allowed repositories of a channel and its default. */
+  repositories: ChannelRepositoriesReader
+  /** Whether the service reaches a repository; missing without a GitHub App. */
+  repositoryCheck?: RepositoryCheck | undefined
   channelDefaults: Pick<
     ConfigStore,
     'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
@@ -262,13 +269,9 @@ async function tune(
   const { links, allowlist, link: config, queue, now, threads, tuneScope: scopeOf } = deps
   if (!config || !queue) return json(503, { error: 'unavailable' })
   const access = {
-    links,
-    allowlist,
-    config,
-    now,
-    threads,
-    channels: deps.channelDefaults,
-    scopeOf,
+    ...{ links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf },
+    repositories: deps.repositories,
+    access: deps.repositoryCheck,
     environments: deps.environments,
   }
   const body = jsonBody(req)
@@ -329,7 +332,9 @@ async function adminRoutes(
   }
   if (isChannelRoute(name)) {
     const { bindings, lookups, channelDefaults: defaults, environments, offered, logger } = deps
-    const channels = { roles: stores, bindings, lookups, defaults, environments, offered, logger }
+    const access = deps.repositoryCheck
+    const shown = { defaults, environments, offered, access }
+    const channels = { roles: stores, bindings, lookups, ...shown, logger }
     return json(...(await channelsAnswer(channels, user, { route: name, body: jsonBody(req) })))
   }
   if (name === USERS || name === ROLES) {
@@ -416,6 +421,8 @@ export function createConsoleHandler(
       allowlist,
       bindings: ports.config,
       lookups: lookups ?? channelLookups(chat),
+      repositories: repositoriesReader(chat, ports.config),
+      repositoryCheck: repositoryCheckFor(chat, githubTokensFor(chat)),
       channelDefaults: ports.config,
       environments: environmentDeps(chat, ports.config),
       offered: offeredNow(ports.config, chat),

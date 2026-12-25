@@ -1,3 +1,5 @@
+import type { Notice } from './page'
+
 export type Level = 'thread' | 'channel' | 'org'
 
 export interface EnvironmentOption {
@@ -19,12 +21,25 @@ interface Settings {
   environment?: EnvironmentView
 }
 
+/** `null` is the channel default, `''` none. */
+type RepositoryChoice = string | null
+
+export interface Repository {
+  value: RepositoryChoice
+  defaultRepo?: string
+  allowed: string[]
+  /** The sandbox exists: the thread keeps `value`. */
+  locked: boolean
+}
+
 export interface Allowed {
   models: string[]
   efforts: string[]
   connectors: string[]
   /** Models that take no effort. */
   withoutEffort: string[]
+  /** Only when the repository is what was refused. */
+  repos?: string[]
   environments: EnvironmentOption[]
 }
 
@@ -33,6 +48,8 @@ export interface TuneView {
   /** What each field falls back to without the thread's override. */
   defaults: Settings
   allowed: Allowed
+  /** Absent when the thread has none to choose. */
+  repository?: Repository
 }
 
 /** What a save asks for; `null` is the default. */
@@ -40,10 +57,12 @@ export interface TuneValues {
   model: string | null
   effort: string | null
   connectors: string[] | null
+  /** Absent when there is none to choose. */
+  repo?: RepositoryChoice
   environmentId: string | null
 }
 
-export type SaveOutcome = 'sent' | 'failed' | { allowed: Allowed }
+export type SaveOutcome = 'sent' | 'failed' | { allowed: Allowed } | { notice: Notice }
 
 /** A refused save narrows what is allowed: a Connector no longer shown is not sent again. */
 export const withShownConnectors = (values: TuneValues, allowed: Allowed): TuneValues => ({

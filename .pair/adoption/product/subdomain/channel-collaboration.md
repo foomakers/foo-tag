@@ -8,7 +8,7 @@ Make a Slack channel and its threads the place where several people work togethe
 
 **Key Capabilities:**
 
-- Channel bound to one repository, with its configuration
+- Channel with its configuration: allowed repositories, optional default; one repository per thread
 - Channel members and allowlist per channel; authorization by Slack user ID
 - Thread conversation: inputs from several users, ordering, `//` notes between people, edited and deleted messages, other bots ignored
 - Progress and result presentation (one coalesced progress message, result published once)

@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 5e2fb61b8a3a
+sourceRevision: d5ca4a86c80c
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -39,7 +39,7 @@ Les membres autorisés reçoivent des réponses dans le fil sans sandbox. Pour l
 
 ### Valeurs par défaut du canal
 
-Sur la pile serverless, la page **Canali** de la console définit le modèle, l’effort et les Connectors par défaut de chaque canal configuré. Un admin de ce canal ou un admin de l’organisation les modifie ; le rôle est revérifié à chaque enregistrement. Toute autre personne connectée lit les mêmes valeurs et ne peut pas enregistrer. La page définit aussi l’[environnement](#environnements) du canal.
+Sur la pile serverless, la page **Canali** de la console définit les [dépôts autorisés](/docs/operations/onboarding#choisir-les-dépôts) ainsi que le modèle, l’effort et les Connectors par défaut de chaque canal configuré. Un admin de ce canal ou un admin de l’organisation les modifie ; le rôle est revérifié à chaque enregistrement. Toute autre personne connectée lit les mêmes valeurs et ne peut pas enregistrer. La page définit aussi l’[environnement](#environnements) du canal.
 
 Chaque champ est résolu séparément, à chaque réponse : le choix du fil (`model`, `effort`), puis la valeur du canal, puis celle de l’organisation. Rien n’est copié au début d’un fil : une modification s’applique donc aux fils ouverts dès leur prochaine réponse.
 
@@ -61,11 +61,11 @@ Exemple : l’organisation utilise `claude-example` avec l’effort `medium`, et
 - Les Connectors ne fonctionnent que si un modèle Anthropic répond. Avec un modèle d’un autre fournisseur, la réponse arrive sans eux, quelle que soit la valeur par défaut.
 - Un modèle qui n’accepte pas l’effort répond sans.
 - Si le modèle par défaut quitte la liste autorisée, ou si son fournisseur est désactivé ou perd sa clé, les réponses sont refusées avec les modèles autorisés : aucun remplacement silencieux. La page signale le canal jusqu’à ce qu’un admin choisisse un autre modèle. Un fil peut toujours choisir le sien.
-- Un redémarrage ou un nouveau `FOO_TAG_CHANNELS` laisse ces valeurs telles quelles.
+- Un redémarrage ou un nouveau `FOO_TAG_CHANNELS` laisse telles quelles ces valeurs et la liste de dépôts enregistrée.
 
-![Page « Canali » de la console, modifiée par un admin du canal : modèle gpt-example, effort « Default org », Connectors « Personalizza » sans rien de coché, donc aucun n’est utilisé, environnement « Web app »](/images/console/channel-edit.png)
+![Page « Canali » de la console, modifiée par un admin du canal : modèle gpt-example, effort « Default org », Connectors « Personalizza » sans rien de coché, donc aucun n’est utilisé ; deux dépôts autorisés, example-org/web par défaut, environnement « Web app »](/images/console/channel-edit.png)
 
-![Le même canal ouvert par un membre : « Sola lettura » (lecture seule), les contrôles sont désactivés et il n’y a pas de bouton pour enregistrer](/images/console/channel-read.png)
+![Le même canal ouvert par un membre : « Sola lettura » (lecture seule), les contrôles sont désactivés, dépôts compris, et il n’y a pas de bouton pour enregistrer](/images/console/channel-read.png)
 
 Revenir à une version sans cette page supprime le niveau du canal : les fils gardent leurs choix et les valeurs de l’organisation s’appliquent.
 
