@@ -37,6 +37,8 @@ import { dockerFactory, repositorySnapshot } from './skills.js'
 export interface RunnerHandoff {
   skill: SkillExecutor
   conversation: (run: ConversationRun) => Promise<boolean>
+  /** Stops what the runner has for the thread, a waiting sandbox included. */
+  stop: (thread: ThreadKey) => Promise<void>
 }
 
 export interface SandboxOptions {
@@ -207,7 +209,7 @@ export function sandboxControls({ provider, planner, handoff }: SandboxStarts) {
     },
     planStart: planner.plan,
     providerOf: planner.providerOf,
-    ...(handoff && { handOff: handoff.conversation }),
+    ...(handoff && { handOff: handoff.conversation, stopOnRunner: handoff.stop }),
     managed: provider.managed,
     kept: provider.kept,
   }

@@ -241,9 +241,14 @@ function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
     runs,
     logger,
   }
+  const stops = dynamoStopStoreFromEnv(process.env)
   return {
-    handoff: { skill: handoffExecutor(deps), conversation: handoffConversation(deps) },
-    stops: dynamoStopStoreFromEnv(process.env),
+    handoff: {
+      skill: handoffExecutor(deps),
+      conversation: handoffConversation(deps),
+      stop: (thread: ThreadKey) => stops.request(thread),
+    },
+    stops,
   }
 }
 

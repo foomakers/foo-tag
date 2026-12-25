@@ -216,6 +216,8 @@ export interface MentionPipelineDeps {
   planStart?: SandboxPlanner['plan']
   /** Hands a pi run to the runner (serverless), false when it cannot; absent ⇒ it runs here. */
   handOff?: (run: ConversationRun) => Promise<boolean>
+  /** Stops the pi sandbox that waits on the runner (serverless); absent ⇒ it waits here. */
+  stopOnRunner?: (thread: ThreadKey) => Promise<void>
   /** The sandbox of each thread, kept between its runs; absent ⇒ each run gets a new one. */
   sandboxes?: ThreadSandboxes
   /** Pilot KPI producers; absent means nothing is measured. */
@@ -295,7 +297,8 @@ async function dispatchThreadCommand(
 
   const key = jobKey({ ...event, threadTs })
   const post = (text: string) => serializeReply(jobs, key, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
+  const thread = { teamId: event.teamId, channelId: event.channelId, threadTs }
+  const ctx: CommandCtx = { jobs, execution, key, thread, channelId: event.channelId, post }
   const reply = await serializeCommand(jobs, key, async () => {
     if (command === 'stop' && (await stopIdle(deps, ctx))) return presentIdleSandboxStopped()
     const job = jobs.get(key)
@@ -318,20 +321,22 @@ async function dispatchLifecycle(
     return publish(presentError(deps.config.channel.botName))
   const key = jobKey({ ...event, threadTs })
   const post = (text: string) => serializeReply(jobs, key, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
+  const thread = { teamId: event.teamId, channelId: event.channelId, threadTs }
+  const ctx: CommandCtx = { jobs, execution, key, thread, channelId: event.channelId, post }
   const stop = async (job: JobState): Promise<boolean> => {
     await applyStop(deps, ctx, job)
     const current = jobs.get(key)
     return current !== null && current.activeRunId === null && !current.stopPending
   }
-  const { reply, startRun } = await serializeCommand(jobs, key, () =>
-    runLifecycleCommand({ jobs, lifecycle, stop }, command, {
-      teamId: event.teamId,
-      channelId: event.channelId,
-      threadTs,
+  const { reply, startRun } = await serializeCommand(jobs, key, async () => {
+    // The runner or an earlier invocation held the job: only its idle sandbox is left to end.
+    if (command.kind !== 'reopen' && !jobs.get(key) && (await stopIdle(deps, ctx)))
+      return { reply: presentIdleSandboxStopped(), startRun: command.kind === 'redo' }
+    return runLifecycleCommand({ jobs, lifecycle, stop }, command, {
+      ...thread,
       requesterId: event.userId,
-    }),
-  )
+    })
+  })
   if (reply !== undefined) await post(reply)
   if (!startRun || command.kind !== 'redo') return
   // A redo starts over: not on what the last run left.
@@ -366,17 +371,19 @@ interface CommandCtx {
   jobs: JobStore
   execution: RunCapabilityStore
   key: string
+  thread: ThreadKey
   channelId: string
   post: (text: string) => Promise<void>
 }
 
 /** Ends the sandbox that waits for the thread's next run; false when a run is active or none waits. */
 async function stopIdle(
-  { sandboxes, provider }: MentionPipelineDeps,
-  { jobs, key, channelId }: Pick<CommandCtx, 'jobs' | 'key' | 'channelId'>,
+  { sandboxes, provider, stopOnRunner }: MentionPipelineDeps,
+  { jobs, key, thread }: Pick<CommandCtx, 'jobs' | 'key' | 'thread'>,
 ): Promise<boolean> {
   if (!sandboxes || jobs.get(key)?.activeRunId || startingRun(jobs, key)) return false
-  const stop = async (sandboxId: string) => provider?.stop(sandboxId, channelId)
+  const stop = async (sandboxId: string) =>
+    stopOnRunner ? stopOnRunner(thread) : provider?.stop(sandboxId, thread.channelId)
   return stopIdleSandbox({ sandboxes, stop }, key)
 }
 
