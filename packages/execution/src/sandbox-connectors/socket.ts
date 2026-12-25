@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { issueCapability } from '../model-proxy/capability.js'
-import { openSocketLease, type ModelRequest } from '../model-proxy/server.js'
+import { listenModelSocket, openSocketLease, type ModelRequest } from '../model-proxy/server.js'
 import type { RunRequester } from '../sandbox-provider.js'
 import type { ConnectorsFor, SandboxConnectors } from './bridge.js'
 
@@ -44,10 +44,12 @@ async function openConnectorLease(
   const token = randomBytes(32).toString('hex')
   let admit: ((req: ModelRequest) => string | undefined) | undefined
   let closed = false
-  const socket = await openSocketLease(socketRoot, 'conn-', async req => {
-    const runId = admit?.(req)
-    return runId ? answer(connectors, runId, req.body) : new Response(null, { status: 403 })
-  })
+  const socket = await openSocketLease(socketRoot, 'conn-', path =>
+    listenModelSocket(path, async req => {
+      const runId = admit?.(req)
+      return runId ? answer(connectors, runId, req.body) : new Response(null, { status: 403 })
+    }),
+  )
   return {
     token,
     uncertain: () => connectors.uncertain(),

@@ -6,7 +6,7 @@ import { issueCapability } from './capability.js'
 import { piModel, type PiModel } from './pi-model.js'
 import { openRoute, type Routes } from './routes.js'
 import { modelGate, type BudgetContract } from './gate.js'
-import { openSocketLease } from './server.js'
+import { listenModelSocket, openSocketLease } from './server.js'
 import { createUsageSettlements } from './settlements.js'
 
 export const modelSocketPath = '/run/model-proxy.sock'
@@ -89,8 +89,10 @@ async function openModelLease(
   const token = randomBytes(32).toString('hex')
   let gate: ReturnType<typeof modelGate> | undefined
   let closed = false
-  const socket = await openSocketLease(socketRoot, 'model-', (req, signal) =>
-    gate ? gate(req, signal) : Promise.resolve(new Response(null, { status: 403 })),
+  const socket = await openSocketLease(socketRoot, 'model-', path =>
+    listenModelSocket(path, (req, signal) =>
+      gate ? gate(req, signal) : Promise.resolve(new Response(null, { status: 403 })),
+    ),
   )
   return {
     ...target,
