@@ -198,6 +198,17 @@ describe.skipIf(!testEndpoint())('agent op on DynamoDB', () => {
     expect(mcp.requests).toEqual([])
   })
 
+  it('refuses a retry without the stored Connector key and keeps the operation uncertain', async () => {
+    const { op, operation, audit, mcp } = await setup({ tool: 'set_plan', key: '' })
+    const before = await operation()
+    const result = await op('retry')
+    expect(result.code).toBe(1)
+    expect(await operation()).toEqual(before)
+    expect(result.output).toContain('key is unavailable for crm.set_plan')
+    expect(await audit()).toMatchObject([{ actor: operatorId, action: 'retry-nokey' }])
+    expect(mcp.requests).toEqual([])
+  })
+
   it('audits a no-op if the service settles the operation during lookup', async () => {
     const { op, operation, audit, mcp } = await setup({ settleDuringLookup: true })
     expect(await op('link', ref)).toMatchObject({
