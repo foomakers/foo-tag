@@ -42,7 +42,7 @@ export type RepositoryResolution =
 
 const OWNER_NAME = String.raw`([a-z\d][a-z\d-]*\/[\w.-]*[\w-])`
 const GITHUB_URL = new RegExp(
-  String.raw`(?<![\w./-])(?:https?:\/\/)?(?:www\.)?github\.com\/${OWNER_NAME}\S*`,
+  String.raw`(?<=^|[^\w./-])(?:https?:\/\/)?(?:www\.)?github\.com\/${OWNER_NAME}\S*`,
   'gi',
 )
 const FULL_NAME = new RegExp(String.raw`(?<=^|[^\w./-])${OWNER_NAME}`, 'gi')
