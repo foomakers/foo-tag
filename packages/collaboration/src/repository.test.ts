@@ -84,6 +84,7 @@ describe('resolveRepository', () => {
     'https://github.com/evil/site/pull/1',
     'fix org/secret',
     'evil/site',
+    'fix the login of repo evil/site',
   ])('refuses a repository that is not allowed: %s', text => {
     expect(resolve(text, {}, 'org/web')).toMatchObject({ kind: 'not-allowed' })
   })
@@ -98,6 +99,24 @@ describe('resolveRepository', () => {
     '',
   ])('a path or a lookalike names nothing: %j', text => {
     expect(resolve(text)).toEqual({ kind: 'none' })
+  })
+
+  it.each([
+    'what shipped on 12/24?',
+    'improve our notes on CI/CD',
+    'work on CI/CD',
+    'use async/await in the handler',
+    'riassumi le note su client/server',
+    'check the repo and/or the wiki',
+    'install https://github.com/apps/foo-tag/installations/new',
+    'see https://github.com/orgs/acme/projects/3',
+    'read github.com/features/actions',
+    'read https://docs.github.com/en/actions',
+    'see https://gist.github.com/someone/abc123',
+  ])('ordinary text or a non-repository GitHub link names nothing: %s', text => {
+    expect(resolve(text, {}, 'org/web')).toMatchObject({ kind: 'use', source: 'default' })
+    const locked = { repo: 'org/web', repoLocked: true as const }
+    expect(resolve(text, locked)).toMatchObject({ kind: 'use', source: 'thread' })
   })
 
   it('falls back to the thread choice, then to the default, then to nothing', () => {
