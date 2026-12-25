@@ -2,6 +2,8 @@ export const BOT_SCOPES = [
   'app_mentions:read',
   'channels:history',
   'groups:history',
+  'channels:read',
+  'groups:read',
   'chat:write',
   'reactions:write',
   'files:write',

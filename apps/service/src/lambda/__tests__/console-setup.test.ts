@@ -141,6 +141,8 @@ describe.each(stores)('setup from a new installation ($name) (AC3, AC4)', ({ ope
       next: 'provider',
     })
 
+    expect((await api('GET', '/api/channels'))[1]).toEqual({ channels: [], linkable: ['slack'] })
+
     expect((await api('POST', PROVIDERS, provider))[0]).toBe(200)
     expect((await api('GET', SETUP))[1]).toMatchObject({ provider: 'openai', next: null })
   })

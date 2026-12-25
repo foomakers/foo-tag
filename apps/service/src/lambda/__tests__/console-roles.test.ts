@@ -40,7 +40,7 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     orgRoles,
     allowlist,
     bindings: config,
-    lookups: {},
+    lookups: async () => ({}),
     channelDefaults: config,
     environments: environmentDeps(makeTestConfig(), config),
     offered: async () => ({ models: [], channels: [] }),

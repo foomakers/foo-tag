@@ -258,7 +258,7 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('lets the console read and delete the GitHub App key only (#177)', () => {
+  it('lets the console read the GitHub App key and the Slack bot token only (#177, #174)', () => {
     const statements: { Action: string | string[]; Resource: unknown }[] = policyOf(
       template,
       /^ConsoleApi/,
@@ -269,6 +269,7 @@ describe('web console (ADR-015)', () => {
     expect(onSsm).toEqual([
       ['ssm:GetParameter', '/foo-tag/serverless/env'],
       [['ssm:GetParameter', 'ssm:DeleteParameter'], '/foo-tag/serverless/keys/github-app/*'],
+      ['ssm:GetParameter', '/foo-tag/serverless/keys/slack/bot-token'],
     ])
   })
 

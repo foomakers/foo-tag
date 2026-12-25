@@ -255,11 +255,14 @@ function createConsole(
   grantAccess(api, ['dynamodb:DescribeTable'], table, parameter)
   for (const { actions, partitions } of CONSOLE_ACCESS)
     grantPartitions(api, table, actions, partitions)
-  // Write-only: the console can replace a key, never read one back.
+  // Write-only but for the two below: the console can replace a key, never read one back.
   grantKeys(api, ['ssm:PutParameter'], keys)
   // Except the GitHub App key: read to check the repositories, deleted once replaced (#177).
   const githubAppKeys = parameterArn(Stack.of(scope), `${KEYS_PATH}/github-app/*`)
   grantKeys(api, ['ssm:GetParameter', 'ssm:DeleteParameter'], githubAppKeys)
+  // And the Slack bot token: it looks channels up and checks the connection (#174).
+  const botToken = parameterArn(Stack.of(scope), `${KEYS_PATH}/slack/bot-token`)
+  grantKeys(api, ['ssm:GetParameter'], botToken)
   api.addToRolePolicy(
     new iam.PolicyStatement({
       actions: ['dynamodb:Query'],

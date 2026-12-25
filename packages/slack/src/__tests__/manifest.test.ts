@@ -19,9 +19,11 @@ describe('create-from-manifest link (AC2)', () => {
     expect([...BOT_SCOPES].sort()).toEqual([
       'app_mentions:read',
       'channels:history',
+      'channels:read',
       'chat:write',
       'files:write',
       'groups:history',
+      'groups:read',
       'reactions:write',
     ])
     expect(settings.event_subscriptions.bot_events).toEqual([

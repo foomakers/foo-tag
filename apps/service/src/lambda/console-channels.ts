@@ -21,11 +21,13 @@ import {
   type AppConfig,
   type ConfigStore,
   type ConsoleUser,
+  type SecretStore,
 } from '@learnn/shared'
 import { slackChannelLookup } from '@learnn/slack'
 import { telegramChannelLookup } from '@learnn/telegram'
 import { currentProviders } from '../provider-access.js'
 import { linkedChannels } from '../repositories.js'
+import { currentSlack } from '../slack-access.js'
 
 /** The allowed models, and the linked channels with their legacy repository and the Connectors enabled for each. */
 export interface Offered extends Pick<ChannelDefaultsDeps, 'models'> {
@@ -53,13 +55,31 @@ export function offeredNow(store: ConfigStore, config: AppConfig): () => Promise
   }
 }
 
-/** The clients the service runs, asked with the bot token of its environment. */
-export const channelLookups = ({ slack, telegram }: AppConfig): LinkChannelDeps['lookups'] => ({
-  ...(slack && { slack: slackChannelLookup(slack.botToken) }),
-  ...(telegram && { telegram: telegramChannelLookup(telegram) }),
-})
+/** The clients the service runs. The Slack token is read at each lookup: a save applies at once. */
+export function channelLookups(
+  config: AppConfig,
+  store: ConfigStore,
+  secrets: Pick<SecretStore, 'get'> | undefined,
+  slackLookup = slackChannelLookup,
+): () => Promise<LinkChannelDeps['lookups']> {
+  const { telegram } = config
+  const slack: LinkChannelDeps['lookups']['slack'] = async channelId => {
+    const source = { store, config, secrets, secret: 'botToken' as const }
+    const access = await currentSlack(source)().catch(() => undefined)
+    return access ? slackLookup(access.value)(channelId) : { status: 'unreachable' }
+  }
+  return async () => {
+    const connected = config.slack || (secrets && (await store.getWorkspace('slack'))?.access)
+    return {
+      ...(connected && { slack }),
+      ...(telegram && { telegram: telegramChannelLookup(telegram) }),
+    }
+  }
+}
 
-export interface ChannelsDeps extends LinkChannelDeps {
+export interface ChannelsDeps extends Omit<LinkChannelDeps, 'lookups'> {
+  /** Read only where needed: it asks the store for the Slack connection. */
+  lookups: () => Promise<LinkChannelDeps['lookups']>
   defaults: ChannelDefaultsDeps['defaults']
   environments: ChannelDefaultsDeps['environments']
   offered: () => Promise<Offered>
@@ -111,7 +131,7 @@ async function listAnswer(deps: ChannelsDeps, actor: ConsoleUser): Promise<Answe
         platform: isTelegramChat(row.channelId) ? 'Telegram' : 'Slack',
         ...access.get(row.channelId),
       })),
-      linkable: mayLink ? Object.keys(lookups) : [],
+      linkable: mayLink ? Object.keys(await lookups()) : [],
     },
   ]
 }
@@ -189,5 +209,6 @@ export async function channelsAnswer(
   const channel = channelOf(body)
   if (!channel) return linkAnswer({ status: 'bad-id' })
   const use = route === 'POST /api/channels/lookup' ? lookUpChannel : linkChannel
-  return linkAnswer(await use(deps, actor.id, channel))
+  const lookups = await deps.lookups()
+  return linkAnswer(await use({ ...deps, lookups }, actor.id, channel))
 }

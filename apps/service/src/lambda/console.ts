@@ -93,7 +93,7 @@ export interface ConsoleDeps {
   /** The linked channels: the console adds to them. */
   bindings: Pick<ConfigStore, 'listBindings' | 'getBinding' | 'addBinding'>
   /** Finds a channel on each client the service runs. */
-  lookups: LinkChannelDeps['lookups']
+  lookups: () => Promise<LinkChannelDeps['lookups']>
   /** The allowed repositories of a channel and its default. */
   repositories: ChannelRepositoriesReader
   /** Whether the service reaches a repository; missing without a GitHub App. */
@@ -428,7 +428,7 @@ export function createConsoleHandler(
       orgRoles,
       allowlist,
       bindings: ports.config,
-      lookups: lookups ?? channelLookups(chat),
+      lookups: lookups ? async () => lookups : channelLookups(chat, ports.config, keys),
       repositories: repositoriesReader(chat, ports.config),
       repositoryCheck: repositoryCheckFor(chat, consoleGitHub(chat, ports.config, keys)),
       channelDefaults: ports.config,
@@ -442,7 +442,7 @@ export function createConsoleHandler(
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
       settings: keys && (() => settingsDeps(boot, keys, logger)),
       setup: keys && setupDeps(boot, keys, { logger, fetch }),
-      dashboard: dashboardReader(boot, fetch, logger),
+      dashboard: dashboardReader(boot, keys, { fetch, logger }),
       threads: threadSettings,
       tuneScope: tuneScopes(chat, ports.config),
     })
