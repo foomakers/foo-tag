@@ -96,6 +96,13 @@ describe('trackerRouting', () => {
     expect(posts).toEqual([])
   })
 
+  it('an unavailable declaration asks: nothing configured stands in for it (AC8)', async () => {
+    const { trackers, posts } = setup()
+    const known = { configured: 'linear', fallback: 'github' } as const
+    expect(await trackers.route(thread, undefined, known)).toEqual({ kind: 'hold' })
+    expect(posts).toHaveLength(1)
+  })
+
   it('failed post: question closed, retry asks again (F7)', async () => {
     const db = openDb(':memory:')
     let fail = true

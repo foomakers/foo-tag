@@ -33,10 +33,15 @@ interface Options {
   adoption?: Record<string, string>
   suggests?: string
   verdict?: string
+  /** What the environment binds the Slack channel to. */
+  bound?: { repo: string; tracker?: 'github' | 'linear' }
+  /** Every checkout fails. */
+  unreadable?: boolean
 }
 
-/** Both channels allow `org/web` and `org/api` from the console; neither is bound to a repository. */
-async function wire({ adoption = {}, suggests, verdict = 'needs-sandbox' }: Options = {}) {
+/** Both channels allow `org/web` and `org/api` from the console; neither is bound unless `bound`. */
+async function wire(o: Options = {}) {
+  const { adoption = {}, suggests, verdict = 'needs-sandbox', bound, unreadable } = o
   const db = openTestDb()
   onTestFinished(() => void db.close())
   const ports = sqlitePorts(db)
@@ -81,7 +86,10 @@ async function wire({ adoption = {}, suggests, verdict = 'needs-sandbox' }: Opti
     github: { app: { id: '1', privateKey: 'fixture' } },
     linear: { token: 'lin', teamKey: 'ENG' },
     commandAllowlist: ['U_HUMAN'],
-    channels: [slackChannel, telegramChannel].map(channelId => ({ channelId, ...members })),
+    channels: [
+      { channelId: slackChannel, ...members, ...bound },
+      { channelId: telegramChannel, ...members },
+    ],
   })
   const executor = new FakeSkillExecutor()
   const catalogue = (repo: string) => ({
@@ -108,12 +116,15 @@ async function wire({ adoption = {}, suggests, verdict = 'needs-sandbox' }: Opti
     {
       githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
       storage: () => ({ ports, dataDir: '/tmp' }),
-      checkout: async repo => ({
-        commit: 'a'.repeat(40),
-        skills: catalogue(repo),
-        githubTracker: false,
-        adoption: adoption[repo] ?? '',
-      }),
+      checkout: async repo => {
+        if (unreadable) throw new Error('fixture checkout refused')
+        return {
+          commit: 'a'.repeat(40),
+          skills: catalogue(repo),
+          githubTracker: false,
+          adoption: adoption[repo] ?? '',
+        }
+      },
       runtime: (_, base) => ({ ...base, executor }),
       recovery: false,
     },
@@ -149,7 +160,15 @@ async function wire({ adoption = {}, suggests, verdict = 'needs-sandbox' }: Opti
     )
   const canStop = () => core.canStop(makeChannelMessage({ channelId: slackChannel, threadTs }))
   const texts = () => publisher.replies.map(r => r.text)
-  return { say, click, saved, lock, canStop, texts, allow, start, executor, questions, urls }
+  /** Publishes a completed refinement of issue 7 of `org/web`. */
+  const publishRefinement = () => {
+    const grants = { connectors: ['github'], levels: ['write'] }
+    const call = { channelId: slackChannel, repo: 'org/web', skill: 'refine', input: '#7', grants }
+    const context = { ...makeChannelMessage(), channelId: slackChannel, threadTs }
+    const output = JSON.stringify({ summary: 'Refined #7', refinedBody: 'body' })
+    return core.runtimeFor(slackChannel, 'org/web').publishSkill?.(context, call, 'j1', output)
+  }
+  return { publishRefinement, say, click, saved, lock, canStop, texts, allow, start, executor, questions, urls }
 }
 
 describe('a channel whose repositories come from the console', () => {
@@ -224,4 +243,17 @@ describe('backlog reads (AC8)', () => {
     expect(run.questions.posts).toHaveLength(2)
     expect(run.questions.posts[1]).toMatchObject({ prompt: expect.stringContaining('org/api') })
   })
+
+  it.each([undefined, 'github'] as const)(
+    'failed checkout of a bound repository, tracker %s: asked, nothing read or written',
+    async tracker => {
+      const bound = { repo: 'org/web', ...(tracker && { tracker }) }
+      const run = await wire({ unreadable: true, bound })
+      await run.say('list open issues in org/web')
+      expect(run.questions.posts).toMatchObject([{ prompt: expect.stringContaining('org/web') }])
+      await run.publishRefinement()
+      expect(run.texts().at(-1)).toContain('held')
+      expect(run.urls.filter(u => u.includes('/issues'))).toEqual([])
+    },
+  )
 })
