@@ -20,7 +20,7 @@ const handlerEntry = (name: string) => `${ROOT}apps/service/src/lambda/${name}.t
 
 const WORKER_TIMEOUT = Duration.minutes(15)
 
-/** The ingress only claims raw events; the worker runs the core. */
+/** The ingress claims raw events and writes missing declared bindings; the worker runs the core. */
 const INGRESS_TABLE_ACTIONS = [
   'dynamodb:DescribeTable',
   'dynamodb:GetItem',
@@ -190,6 +190,26 @@ function grantAccess(
   )
 }
 
+const grantPartitions = (
+  fn: nodejs.NodejsFunction,
+  table: dynamodb.Table,
+  actions: string[],
+  partitions: string[],
+) =>
+  fn.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions,
+      resources: [table.tableArn],
+      conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': partitions } },
+    }),
+  )
+
+function grantIngress(fn: nodejs.NodejsFunction, table: dynamodb.Table, parameter: string) {
+  grantAccess(fn, INGRESS_TABLE_ACTIONS, table, parameter)
+  // The channel gate lists the stored bindings (#176).
+  grantPartitions(fn, table, ['dynamodb:Query'], ['CONFIG'])
+}
+
 /**
  * Slack on Lambda: a Function URL ingress acks and enqueues on SQS FIFO; a worker runs the core
  * on DynamoDB. Idle cost is storage only. Separate from the EC2 stacks, which stay unchanged.
@@ -234,13 +254,7 @@ function createConsole(
   // DescribeTable has no leading key: it cannot sit under the partition condition.
   grantAccess(api, ['dynamodb:DescribeTable'], table, parameter)
   for (const { actions, partitions } of CONSOLE_ACCESS)
-    api.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions,
-        resources: [table.tableArn],
-        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': partitions } },
-      }),
-    )
+    grantPartitions(api, table, actions, partitions)
   // Write-only: the console can replace a key, never read one back.
   grantKeys(api, 'ssm:PutParameter', keys)
   api.addToRolePolicy(
@@ -299,7 +313,7 @@ export class ServerlessStack extends Stack {
       },
     })
     grantWorker(runner, worker)
-    grantAccess(ingress, INGRESS_TABLE_ACTIONS, table, parameter)
+    grantIngress(ingress, table, parameter)
     grantAccess(worker, WORKER_TABLE_ACTIONS, table, parameter)
     grantKeys(worker, 'ssm:GetParameter', keys)
     queue.grantSendMessages(ingress)

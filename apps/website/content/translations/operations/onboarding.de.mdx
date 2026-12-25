@@ -1,7 +1,7 @@
 ---
 title: 'Ein Repository anbinden'
 description: 'Einen Kanal mit minimalen Rechten an ein Repository binden und dann prüfen.'
-sourceRevision: 41051f86c2b5
+sourceRevision: 29d116dab6ac
 ---
 
 Die Anbindung ist Konfiguration: Nichts im Code nennt ein Repository oder einen Kanal. Erste Installation? Mach zuerst [Setup von Grund auf](/docs/getting-started/setup). Schlüssel: [Konfigurationsreferenz](/docs/operations/configuration).
@@ -30,9 +30,43 @@ Füge demselben Array einen Eintrag ohne `repo` hinzu. Behalte einen Admin und d
 {"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
 ```
 
-Berechtigte Mitglieder können [einen Chat-Thread ausprobieren](/docs/getting-started/slack). Für den Backlog füge ein autorisiertes Repository hinzu und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren.
+Berechtigte Mitglieder können [einen Chat-Thread ausprobieren](/docs/getting-started/slack). Für den Backlog füge ein autorisiertes Repository hinzu und befolge dessen Tracker-Regeln. Ohne den Eintrag verliert der Kanal sein Repository, bleibt aber verbunden: Um ihn stummzuschalten, entferne alle zugelassenen Personen und Admins.
 
 ![Lokale Ausgabe von agent init und agent doctor mit C_CHAT_ONLY als „(no repository)“ und simulierten Verbindungsprüfungen](/images/chat-only/onboarding.png)
+
+### Einen Kanal in der Konsole verbinden
+
+Im Serverless-Stack verbindet ein Org-Admin einen Slack-Kanal oder eine Telegram-Gruppe, ohne die Konfiguration anzufassen. Die Verbindung hat kein Repository und beginnt ohne zugelassene Personen.
+
+1. Bei Slack braucht die App die Bot-Scopes `channels:read` und `groups:read`: Füge sie hinzu und installiere die App neu. Telegram braucht nichts weiter.
+2. Füge den Bot dem Kanal (`/invite @FooTag`) oder der Gruppe hinzu.
+3. Öffne **Canali** und klicke auf **+ Collega canale**. Wähle den Client, gib die Kanal-ID ein (`<channel id>` bei Slack, eine negative Zahl bei einer Telegram-Gruppe) und klicke auf **Verifica nome**.
+4. Prüfe den Namen und klicke auf **Conferma collegamento**. Der Bot arbeitet dort innerhalb von 60 Sekunden, ohne Neustart.
+
+![Dialog „Collega canale“: Client Slack, die Kanal-ID, der gefundene Name #contenuti und die Schaltfläche „Conferma collegamento“](/images/console/channel-link.png)
+
+![Derselbe Dialog für eine Telegram-Gruppe: eine negative ID und der gefundene Name Release](/images/console/channel-link-telegram.png)
+
+Der neue Kanal öffnet sich mit einer leeren Liste unter **Accessi**. Org-Admins und die Admins dieses Kanals fügen Personen über ihre Chat-Benutzer-ID hinzu oder entfernen sie; jede Änderung gilt ab der nächsten Nachricht. Admins behalten den Zugriff auch ohne Listeneintrag, ihre Rolle wird unter **Utenti e ruoli** vergeben.
+
+![Der gerade verbundene Kanal: keine Admins, eine leere Liste zugelassener Personen und das Feld zum Hinzufügen](/images/console/channel-linked.png)
+
+Alle anderen angemeldeten Personen sehen dieselbe Seite nur lesend:
+
+![Ein verbundener Kanal, von einem Mitglied geöffnet: „Sola lettura“, Admins und zugelassene Personen sind aufgeführt, Schaltflächen zum Ändern fehlen](/images/console/channel-read.png)
+
+Wird die Verbindung abgelehnt, nennt der Dialog den Grund:
+
+| Meldung | Was zu tun ist |
+| --- | --- |
+| ID non valido per questo client | Kopiere die ID aus den Kanaldetails, nicht den Namen |
+| Canale non trovato | Prüfe die ID. Slack verbirgt einen privaten Kanal, bis der Bot eingeladen ist |
+| Il bot non è nel canale | Lade den Bot ein und versuche es erneut |
+| All’app del bot manca un permesso | Füge den genannten Scope hinzu und installiere die Slack-App neu |
+| Il client non risponde | Versuche es gleich noch einmal, prüfe dann das Bot-Token |
+| Questo canale è già collegato | Öffne ihn aus der Liste |
+
+Ein Neustart oder ein neues `FOO_TAG_CHANNELS` macht eine Verbindung oder Zugriffsänderung nie rückgängig, und Verbindungen funktionieren weiter, wenn die Seite zurückgezogen wird. Ein Kanal lässt sich nicht trennen: Entferne stattdessen seine Personen.
 
 ## 2. Den Tracker im Repository festlegen
 

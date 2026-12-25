@@ -150,6 +150,18 @@ describe('ServerlessStack', () => {
     )
     expect(flat(ingress?.[1])).not.toContain('dynamodb:DeleteItem')
   })
+
+  it('lets the ingress list the channel bindings, and query nothing else (#176)', () => {
+    const queries = (
+      policyOf(template, /^Ingress/)?.Properties.PolicyDocument.Statement as {
+        Action: string | string[]
+        Condition?: unknown
+      }[]
+    ).filter(s => flat(s.Action).includes('dynamodb:Query'))
+    expect(queries.map(s => s.Condition)).toEqual([
+      { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['CONFIG'] } },
+    ])
+  })
 })
 
 describe('web console (ADR-015)', () => {

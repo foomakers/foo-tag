@@ -26,6 +26,8 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
   await orgRoles.claimSeed(ada)
   await identityLinks.link({ user: { teamId: 'T1', userId: 'U2' }, generation: 0, account: bob })
   await allowlist.add('C2', 'U2', 'admin')
+  for (const channelId of ['C1', 'C2', '-1001'])
+    await config.putBinding({ channelId, allowlist: [], admins: [] })
   const api = createConsoleApi({
     config: {
       googleClientId: 'client-1',
@@ -37,7 +39,8 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     store: consoleIdentity,
     orgRoles,
     allowlist,
-    channels: ['C1', 'C2', '-1001'],
+    bindings: config,
+    lookups: {},
     channelDefaults: config,
     environments: environmentDeps(makeTestConfig(), config),
     offered: async () => ({ models: [], channels: [] }),
@@ -77,7 +80,7 @@ describe('console API: users and roles (AC1, AC3)', () => {
           { ...bob, platforms: ['Slack'], orgAdmin: false, adminOf: ['C2'] },
           { ...eve, platforms: [], orgAdmin: false, adminOf: [] },
         ],
-        channels: ['C1', 'C2', '-1001'],
+        channels: ['-1001', 'C1', 'C2'],
       },
     ])
   })

@@ -3,7 +3,6 @@ import {
   type AllowlistGrant,
   type AllowlistStore,
   type AnswerOutcome,
-  type ChannelAdminChange,
   type ChannelSeed,
   type Click,
   type ClosedRepositoryNotice,
@@ -32,6 +31,7 @@ import {
   type MessageKey,
   type MessageOrigin,
   type OrgAdminChange,
+  type OrgGrantChange,
   type OrgRoleStore,
   type Origin,
   type PendingInputs,
@@ -913,12 +913,13 @@ export class SqliteAllowlistStore implements AllowlistStore {
       .immediate()
   }
 
-  async changeChannelAdmin({ actorId, channelId, targetId, action }: ChannelAdminChange) {
+  async changeGrantAsOrgAdmin(change: OrgGrantChange) {
+    const { actorId, channelId, targetId, action, grant } = change
     return this.db
       .transaction((): 'applied' | 'org-admin-required' => {
         if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
-        if (action === 'add') this.grant(channelId, targetId, 'admin')
-        else this.revoke(channelId, targetId, 'admin')
+        if (action === 'add') this.grant(channelId, targetId, grant)
+        else this.revoke(channelId, targetId, grant)
         return 'applied'
       })
       .immediate()

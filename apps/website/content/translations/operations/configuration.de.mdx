@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 0284a5f7a0c1
+sourceRevision: 5e2fb61b8a3a
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -35,7 +35,7 @@ Für Chat bleiben die Zugriffs-Seeds gleich. Lass `repo` weg. Füge den Eintrag 
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}]'
 ```
 
-Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Entferne den Eintrag, um den Kanal zu deaktivieren. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `FOO_TAG_REPO`.
+Berechtigte Mitglieder erhalten Antworten im Thread ohne Sandbox. Für den Backlog richte ein autorisiertes Repository ein und befolge dessen Tracker-Regeln. Ohne den Eintrag verliert der Kanal sein Repository, bleibt aber verbunden: Um ihn stummzuschalten, entferne alle zugelassenen Personen und Admins. Die alten Variablen für einen einzelnen Kanal brauchen weiterhin `FOO_TAG_REPO`.
 
 ### Kanalstandards
 

@@ -30,11 +30,15 @@ For a chat-only group, omit `repo` from its entry and keep the same access seeds
 [{"channelId":"-1001234567890","allowlist":["123456"],"admins":["123456"]}]
 ```
 
+On the serverless stack an org admin can link the group from the console instead: **Canali** → **+ Collega canale**, client Telegram, the negative chat ID, **Verifica nome**, **Conferma collegamento**. The bot must already be in the group. The link has no repository and an empty allowlist; add numeric user IDs under **Accessi**. The bot acts there within 60 seconds and each access change applies from the next message ([steps and refusals](./runbook-onboarding.md#link-a-channel-from-the-console)). The host that polls Telegram must use the table of the stack (`STORAGE=dynamodb`). Broadcast channels and private chats cannot be linked.
+
+![Dialog with the name found for a Telegram group](../apps/website/public/images/console/channel-link-telegram.png)
+
 The token never leaves the env file and is redacted from logs.
 
 ## 3. Use it
 
-Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It answers in the same reply chain, or in the same topic. Questions appear as inline buttons; only allowlisted users can answer (others get an alert). The bot stays silent in chats absent from configuration. The allowlist still governs access in configured groups. In a chat-only group, general questions get replies without a sandbox or skills. For a backlog question the bot asks which repository to use and explains how to configure one. It waits for an authorized binding, then uses that repository’s tracker rules when you repeat the question. A mixed request also gets its general answer. Remove the entry to disable the group.
+Mention the bot (`@name run <skill>: ...`) or reply to one of its messages. It answers in the same reply chain, or in the same topic. Questions appear as inline buttons; only allowlisted users can answer (others get an alert). The bot stays silent in groups that are not linked. The allowlist still governs access in configured groups. In a chat-only group, general questions get replies without a sandbox or skills. For a backlog question the bot asks which repository to use and explains how to configure one. It waits for an authorized binding, then uses that repository’s tracker rules when you repeat the question. A mixed request also gets its general answer. Removing the entry drops its repository but the group stays linked: to silence it, remove every allowed user and admin.
 
 ### Choose the model and effort
 
@@ -109,7 +113,7 @@ The requirements of the account link apply here too. Unverified against live Tel
 
 - Message **deletion is not supported**: the Bot API does not deliver it. Edits are.
 - A reply to a non-bot message that does not mention the bot is not delivered under privacy mode and is ignored.
-- **Group → supergroup migration** changes the chat id: the service logs it; update the binding's `channelId`.
+- **Group → supergroup migration** changes the chat id: the service logs it; update the binding's `channelId`, or link the new ID from the console.
 - Reactions: only Telegram's allowed emoji; others are skipped silently.
 - **Bot name in texts**: with Slack and Telegram both configured, help/error texts use the Slack bot name (`config.channel`); Telegram chats may show the wrong handle. Known limitation (F2).
 - Out of scope: private chats, WhatsApp, webhook delivery.
@@ -118,6 +122,6 @@ The requirements of the account link apply here too. Unverified against live Tel
 
 1. Start the service with Telegram config; confirm `getUpdates` polling in the logs (no token in any line).
 2. Mention the bot from an allowlisted account → reply in the same chain.
-3. From a non-allowlisted account → no job. In a group absent from configuration → silence.
+3. From a non-allowlisted account → no job. In a group that is not linked → silence.
 4. In a chat-only group, ask a general question, then ask what is on the backlog. Expect an answer, then a repository question, both in the same chain. No sandbox starts.
 5. In a repo-bound group, `run <skill>:` → acknowledgement (👀), progress edits, an inline-button question, the final text and any files.

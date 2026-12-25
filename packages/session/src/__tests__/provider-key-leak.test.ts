@@ -6,6 +6,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import {
   collaborationStore,
@@ -77,7 +78,7 @@ function pipeline(client: RealAnthropicClient | OpenAiCompatibleClient) {
   const { logger, ...logs } = recordingLogger()
   const { threadSettings: threads } = collaborationStore(db)
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: async () => true },
     inputs: new SqliteInputStore(db),
     runs: new ThreadRuns(new SqlitePendingInputs(db)),

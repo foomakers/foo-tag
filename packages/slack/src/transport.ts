@@ -336,7 +336,6 @@ export interface SlackTransportDeps extends Pick<ReceiveDeps, 'rawEvents' | 'pro
 function isThreadReply(deps: SlackTransportDeps, event: SlackMessageEvent): boolean {
   const { botUserId } = deps.config.slack
   return (
-    deps.config.channels.some(binding => binding.channelId === event.channelId) &&
     !!event.threadTs &&
     event.threadTs !== event.ts &&
     !!event.userId &&

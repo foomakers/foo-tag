@@ -111,6 +111,7 @@ type ChatConfig =
   | 'putWorkspace'
   | 'getWorkspace'
   | 'putBinding'
+  | 'addBinding'
   | 'getBinding'
   | 'listBindings'
   | 'putChannelDefaults'
@@ -129,6 +130,15 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
   putBinding: async binding => {
     const doc = channelBindingItemSchema.parse(binding)
     upsert(db, 'binding', doc.channelId, doc)
+  },
+  addBinding: async binding => {
+    const doc = channelBindingItemSchema.parse(binding)
+    const { changes } = db
+      .prepare(
+        `INSERT INTO config_items (kind, id, json) VALUES ('binding', ?, ?) ON CONFLICT DO NOTHING`,
+      )
+      .run(doc.channelId, JSON.stringify(doc))
+    return changes === 1
   },
   getBinding: async channelId => {
     const doc = read(db, 'binding', channelId)

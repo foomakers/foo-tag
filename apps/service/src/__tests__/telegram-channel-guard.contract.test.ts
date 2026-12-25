@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createLogger } from '@learnn/shared'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig, withChannels } from '@learnn/shared/test-utils'
 import { SqliteInputStore, openSqliteStorage } from '@learnn/storage-sqlite'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { handleMention } from '@learnn/session'
@@ -37,7 +37,7 @@ function wire(allowed: boolean) {
     process: (message, ack) =>
       handleMention(
         {
-          config,
+          ...withChannels(config),
           allowlist: { isAllowed: () => allowed },
           inputs,
           anthropic,

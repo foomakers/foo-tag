@@ -1,7 +1,7 @@
 ---
 title: 'Vincular un repositorio'
 description: 'Vincula un canal a un repositorio con mínimo privilegio y verifica.'
-sourceRevision: 41051f86c2b5
+sourceRevision: 29d116dab6ac
 ---
 
 Vincular es configuración: nada en el código nombra un repositorio ni un canal. ¿Primera instalación? Haz antes [Configuración desde cero](/docs/getting-started/setup). Claves: [referencia de configuración](/docs/operations/configuration).
@@ -30,9 +30,43 @@ Añade al mismo array una entrada sin `repo`. Mantén un administrador y la list
 {"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"]}
 ```
 
-Los miembros autorizados pueden [probar un hilo de conversación](/docs/getting-started/slack). Para el backlog, añade un repositorio autorizado y sigue las reglas de su gestor de incidencias. Elimina la entrada para desactivar el canal.
+Los miembros autorizados pueden [probar un hilo de conversación](/docs/getting-started/slack). Para el backlog, añade un repositorio autorizado y sigue las reglas de su gestor de incidencias. Quitar la entrada quita su repositorio, pero el canal sigue vinculado: para silenciarlo, elimina a todos los usuarios permitidos y administradores.
 
 ![Salida local de agent init y agent doctor con C_CHAT_ONLY como «(no repository)» y comprobaciones de conexión simuladas](/images/chat-only/onboarding.png)
+
+### Vincula un canal desde la consola
+
+En el stack serverless, un administrador de la organización vincula un canal de Slack o un grupo de Telegram sin tocar la configuración. El vínculo no tiene repositorio y empieza sin usuarios permitidos.
+
+1. En Slack, la app necesita los scopes de bot `channels:read` y `groups:read`: añádelos y reinstala la app. Telegram no necesita nada más.
+2. Añade el bot al canal (`/invite @FooTag`) o al grupo.
+3. Abre **Canali** y pulsa **+ Collega canale**. Elige el cliente, escribe el ID del canal (`<channel id>` en Slack, un número negativo en un grupo de Telegram) y pulsa **Verifica nome**.
+4. Comprueba el nombre y pulsa **Conferma collegamento**. El bot actúa allí en 60 segundos como máximo, sin reinicios.
+
+![Diálogo “Collega canale”: cliente Slack, el ID del canal, el nombre encontrado, #contenuti, y el botón “Conferma collegamento”](/images/console/channel-link.png)
+
+![El mismo diálogo para un grupo de Telegram: un ID negativo y el nombre encontrado, Release](/images/console/channel-link-telegram.png)
+
+El canal nuevo se abre con la lista vacía en **Accessi**. Los administradores de la organización y los de ese canal añaden y quitan personas por su ID de usuario del chat; cada cambio vale desde el siguiente mensaje. Los administradores conservan el acceso aunque no estén en la lista y su rol se asigna en **Utenti e ruoli**.
+
+![El canal recién vinculado: sin administradores, lista de usuarios permitidos vacía y el campo para añadir uno](/images/console/channel-linked.png)
+
+Cualquier otra persona con sesión iniciada ve la misma página en solo lectura:
+
+![Un canal vinculado abierto por un miembro: “Sola lettura”, administradores y usuarios permitidos listados, sin botones para cambiarlos](/images/console/channel-read.png)
+
+Si el vínculo se rechaza, el diálogo dice por qué:
+
+| Mensaje | Qué hacer |
+| --- | --- |
+| ID non valido per questo client | Copia el ID de los detalles del canal, no su nombre |
+| Canale non trovato | Revisa el ID. Slack oculta un canal privado hasta que se invita al bot |
+| Il bot non è nel canale | Invita al bot y reintenta |
+| All’app del bot manca un permesso | Añade el scope indicado y reinstala la app de Slack |
+| Il client non risponde | Reintenta en breve y luego revisa el token del bot |
+| Questo canale è già collegato | Ábrelo desde la lista |
+
+Un reinicio o un nuevo `FOO_TAG_CHANNELS` nunca deshace un vínculo ni un cambio de acceso, y los vínculos siguen funcionando si se retira la página. Un canal no se puede desvincular: quita a sus personas.
 
 ## 2. Declara el gestor de incidencias en el repositorio
 

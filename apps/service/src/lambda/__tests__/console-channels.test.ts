@@ -42,7 +42,8 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     store: consoleIdentity,
     orgRoles,
     allowlist,
-    channels: ['C1', '-1001'],
+    bindings: config,
+    lookups: {},
     channelDefaults: config,
     environments: environmentDeps(makeTestConfig(), config),
     offered: async () => ({
@@ -92,6 +93,8 @@ describe('channels API (AC1, AC3)', () => {
             allowed,
             editable: false,
             staleModel: false,
+            admins: [{ id: 'U2', name: 'Bob' }],
+            allowlist: [],
           },
           {
             channelId: '-1001',
@@ -100,8 +103,11 @@ describe('channels API (AC1, AC3)', () => {
             allowed: { ...allowed, connectors: [] },
             editable: false,
             staleModel: false,
+            admins: [],
+            allowlist: [],
           },
         ],
+        linkable: [],
       },
     ])
   })

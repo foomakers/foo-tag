@@ -178,7 +178,7 @@ FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>
 
 Mention the bot from an allowed account and ask a general question. It answers in the thread without a sandbox, repository memory or skills. Budget limits still apply. For a backlog question, the bot asks which repository to use. It waits for an authorized repository and uses that repository’s tracker rules when you repeat the question. If one is unavailable, an admin can add `repo` to the entry and apply the updated service environment. Mixed requests get an answer to the general part plus the repository question or setup guidance.
 
-Remove the entry to disable the channel. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
+Removing the entry drops its repository but the channel stays linked: to silence it, remove every allowed user and admin. The legacy single-channel variables still require `FOO_TAG_REPO`. See the [onboarding guide](docs/runbook-onboarding.md#1-binding-config).
 
 ## Connectors
 
@@ -256,7 +256,11 @@ The [web console](docs/runbook-deploy.md) of the serverless stack adds roles on 
 
 ![Console page "Utenti e ruoli": three synthetic users with chat accounts, role and a control to change it](apps/website/public/images/console/users.png)
 
-The page **Canali** sets the default model, effort, Connectors and environment of a channel: its admins and org admins change them, everyone signed in reads them. Each answer uses the thread choice, then the channel default, then the org default. `Default org` clears a field, an empty Connector list means none, and a default never adds a Connector. See [channel defaults](https://tag.foomakers.com/docs/operations/configuration#channel-defaults).
+On the page **Canali** an org admin links a channel by its ID, with no repository and nobody allowed, and the bot acts there within 60 seconds. Org admins and the channel's admins then change its allowlist by chat user ID, from the next message, without the CLI. Slack needs the bot scopes `channels:read` and `groups:read`. Step by step: [link a channel from the console](docs/runbook-onboarding.md#link-a-channel-from-the-console).
+
+![Channel just linked from the console: no admins and an empty list of allowed users](apps/website/public/images/console/channel-linked.png)
+
+The page **Canali** also sets the default model, effort, Connectors and environment of a channel: its admins and org admins change them, everyone signed in reads them. Each answer uses the thread choice, then the channel default, then the org default. `Default org` clears a field, an empty Connector list means none, and a default never adds a Connector. See [channel defaults](https://tag.foomakers.com/docs/operations/configuration#channel-defaults).
 
 The page **Ambienti** holds the environments: agent, AI provider, model, effort, setup script and non-secret variables. Org admins edit them and pick the org default, a channel admin picks one on **Canali**, an allowed member one per thread in Tune. Thread wins over channel, channel over org. At the first start they are created once from `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`; later changes to those variables leave them alone. Runs do not use environments yet: they still read the variables ([#163](https://github.com/foomakers/foo-tag/issues/163)). See [environments](https://tag.foomakers.com/docs/operations/configuration#environments).
 

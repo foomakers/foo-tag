@@ -14,6 +14,17 @@ This document defines the **validated user experience and interface design decis
 - The web console (`apps/console`) is for settings, never a second chat ([ADR-015](./adr/adr-015-web-console-and-identity.md)). Company members sign in with Google. Italian copy, no i18n, desktop layout.
 - The console uses only `packages/brand` tokens and components; a missing primitive is added there. Navigation follows the approved frames (`docs/mockups`) and shows only delivered pages.
 
+## Channels
+
+The console page **Canali**. The table keeps the columns of the approved frame; dialog and access section are states of it.
+
+- **+ Collega canale**, org admins only: a dialog with client and channel ID. **Verifica nome** shows the name found, then **Conferma collegamento** links. Changing client or ID asks for the name again. A refusal states its reason in the dialog.
+- A new link opens its panel with an empty list.
+- **Accessi**, in the panel of a channel: **Amministratori** (read-only, changed on Utenti e ruoli) and **Utenti ammessi**, added by chat user ID and removed. The name shows next to the ID when the user linked an account.
+- Without the role the same content is read-only, with no controls. The server refuses any change on its own.
+
+![A channel just linked: no admins, an empty list of allowed users and the field to add one](../../../apps/website/public/images/console/channel-linked.png)
+
 ## Dashboard
 
 The console home (`/`). Read-only: no control changes anything. It loads once; reload the page to refresh.
