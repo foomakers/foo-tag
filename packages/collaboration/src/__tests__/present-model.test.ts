@@ -16,3 +16,9 @@ it('sends a refused channel default to a thread choice or a channel admin, not t
   expect(text).toContain('channel admin')
   expect(text).not.toContain('model default')
 })
+
+it('asks for a provider when none was ever configured (#174)', () => {
+  expect(presentModelRefused('', [], 'default')).toBe(
+    'No AI provider is configured. Ask an org admin to add one in the console.',
+  )
+})

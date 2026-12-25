@@ -14,6 +14,10 @@ export const keyHintSchema = z.string().length(4)
 
 export const isSecretRef = (ref: string): boolean => secretRefSchema.safeParse(ref).success
 
+/** The Slack secrets have their own shape: a Connector must never name one. */
+export const isSlackSecretRef = (ref: string): boolean =>
+  /^slack\/(bot-token|signing-secret):[1-9]\d*$/.test(ref)
+
 export const isGitHubAppRef = (ref: string): boolean => githubAppRefSchema.safeParse(ref).success
 
 /** Console-managed keys, outside the store (ADR-018). */

@@ -262,6 +262,13 @@ export {
   type SignInResult,
 } from './console/sign-in.js'
 export {
+  connectChat,
+  type ConnectChatDeps,
+  type ConnectChatOutcome,
+  type ChatTokenVerdict,
+} from './console/connect-slack.js'
+export { readSetupState, type SetupDeps, type SetupState } from './console/setup-state.js'
+export {
   issueLink,
   parseAccountCommand,
   type AccountCommand,

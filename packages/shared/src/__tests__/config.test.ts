@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { DEFAULT_MIN_DISK_BYTES, DEFAULT_MIN_MEMORY_BYTES, loadConfig } from '../config.js'
+import {
+  DEFAULT_MIN_DISK_BYTES,
+  DEFAULT_MIN_MEMORY_BYTES,
+  hostConfig,
+  loadConfig,
+} from '../config.js'
 
 const validEnv = {
   SLACK_BOT_TOKEN: 'xoxb-1',
@@ -129,7 +134,7 @@ describe('loadConfig', () => {
   })
 
   it('rejects an empty string value', () => {
-    expect(() => loadConfig({ ...validEnv, ANTHROPIC_API_KEY: '' })).toThrowError(/apiKey/)
+    expect(() => loadConfig({ ...validEnv, SLACK_BOT_TOKEN: '' })).toThrowError(/botToken/)
   })
 
   it('defaults the admission thresholds and accepts overrides', () => {
@@ -258,8 +263,16 @@ describe('loadConfig client matrix', () => {
     expect(cfg.channel.botName).toBe('foo-tag')
   })
 
-  it('rejects no client at all', () => {
-    expect(() => loadConfig(withoutSlack)).toThrow(/slack|telegram/i)
+  it('accepts no client at all: the console connects one later (#174)', () => {
+    const cfg = loadConfig(withoutSlack)
+    expect([cfg.slack, cfg.telegram]).toEqual([undefined, undefined])
+    expect(cfg.channel).toEqual({ botUserId: '', botName: '' })
+  })
+
+  it('a host still needs a client: it has no console (#174)', () => {
+    expect(() => hostConfig(loadConfig(withoutSlack))).toThrow(/SLACK_.*TELEGRAM_/)
+    expect(hostConfig(loadConfig({ ...withoutSlack, ...telegram })).telegram).toBeDefined()
+    expect(hostConfig(loadConfig(validEnv))).toEqual(loadConfig(validEnv))
   })
 
   it('rejects a half-configured Telegram with the field path', () => {
@@ -279,6 +292,34 @@ describe('loadConfig client matrix', () => {
     expect(() => loadConfig({ ...validEnv, ...telegram, FOO_TAG_CHANNELS: bad })).toThrow(
       /allowlist/,
     )
+  })
+})
+
+describe('loadConfig without a provider key (#174)', () => {
+  const withoutProvider: NodeJS.ProcessEnv = {
+    ...validEnv,
+    ANTHROPIC_API_KEY: undefined,
+    ANTHROPIC_MODEL: undefined,
+  }
+
+  it('accepts neither key nor model: the console adds the first provider', () => {
+    const cfg = loadConfig(withoutProvider)
+    expect([cfg.anthropic, cfg.openai, cfg.openrouter]).toEqual([undefined, undefined, undefined])
+    expect(cfg.providers).toBeUndefined()
+  })
+
+  it.each([undefined, '', '  '])('keeps the model listed when the key is %j', key => {
+    const cfg = loadConfig({ ...validEnv, ANTHROPIC_API_KEY: key })
+    expect(cfg.anthropic).toBeUndefined()
+    expect(cfg.providers?.defaultModel).toBe('claude-x')
+  })
+
+  it('rejects a key without its model', () => {
+    expect(() => loadConfig({ ...withoutProvider, ANTHROPIC_API_KEY: 'sk-1' })).toThrow(/model/)
+  })
+
+  it('a host still needs the Anthropic key', () => {
+    expect(() => hostConfig(loadConfig(withoutProvider))).toThrow(/ANTHROPIC_API_KEY/)
   })
 })
 

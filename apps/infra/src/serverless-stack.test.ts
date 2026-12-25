@@ -258,7 +258,7 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('lets the console read and delete the GitHub App key only (#177)', () => {
+  it('lets the console read the GitHub App key and the Slack bot token only (#177, #174)', () => {
     const statements: { Action: string | string[]; Resource: unknown }[] = policyOf(
       template,
       /^ConsoleApi/,
@@ -269,6 +269,7 @@ describe('web console (ADR-015)', () => {
     expect(onSsm).toEqual([
       ['ssm:GetParameter', '/foo-tag/serverless/env'],
       [['ssm:GetParameter', 'ssm:DeleteParameter'], '/foo-tag/serverless/keys/github-app/*'],
+      ['ssm:GetParameter', '/foo-tag/serverless/keys/slack/bot-token'],
     ])
   })
 
@@ -289,6 +290,34 @@ describe('web console (ADR-015)', () => {
       .filter(([id]) => /^(ConsoleApi|Worker)/.test(id))
       .map(([, f]) => f.Properties.Environment.Variables.KEYS_PATH)
     expect(paths).toEqual(['/foo-tag/serverless/keys', '/foo-tag/serverless/keys'])
+  })
+
+  it('lets the ingress and the runner read one Slack secret each (#174)', () => {
+    const reads = (id: RegExp) =>
+      (
+        policyOf(template, id)?.Properties.PolicyDocument.Statement as {
+          Action: string
+          Resource: unknown
+        }[]
+      )
+        .filter(s => flat(s.Resource).includes('serverless/keys'))
+        .map(s => [s.Action, flat(s.Resource).match(/serverless\/keys\/([a-z/*-]+)/g)])
+    expect(reads(/^Ingress/)).toEqual([
+      ['ssm:GetParameter', ['serverless/keys/slack/signing-secret']],
+    ])
+    expect(reads(/^RunnerRole/)).toEqual([
+      ['ssm:GetParameter', ['serverless/keys/github-app/*', 'serverless/keys/provider/*']],
+      ['ssm:GetParameter', ['serverless/keys/slack/bot-token']],
+    ])
+    const [, ingress] = handlers(template).find(([id]) => /^Ingress/.test(id)) ?? []
+    expect(ingress?.Properties.Environment.Variables.KEYS_PATH).toBe('/foo-tag/serverless/keys')
+    const [runner] = Object.values(template.findResources('AWS::EC2::Instance'))
+    expect(flat(runner?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
+  })
+
+  it('tells the console the ingress address for the Slack manifest (#174)', () => {
+    const [, api] = handlers(template).find(([id]) => /^ConsoleApi/.test(id)) ?? []
+    expect(flat(api?.Properties.Environment.Variables.INGRESS_URL)).toMatch(/Ingress.*FunctionUrl/)
   })
 
   it('gives the console API time for one key check (#157)', () => {

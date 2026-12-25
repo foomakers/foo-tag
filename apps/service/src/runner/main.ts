@@ -6,8 +6,8 @@ import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, telegramChat } from '../chat.js'
 import { compose } from '../compose.js'
 import { consoleGitHub } from '../github-source.js'
+import { currentSlack, withSlack } from '../slack-access.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
-import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
 import { repositoriesReader } from '../repositories.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
@@ -15,12 +15,31 @@ import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
 import { sqsRunQueue } from '../lambda/runner-aws.js'
+import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
 import { dynamoStopStoreFromEnv } from './stop.js'
 
 const RUNNER_STATE_DIR = '/var/lib/foo-tag'
 
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
 const powerOff = () => execFile('/usr/bin/systemctl', ['poweroff'], () => {})
+
+/** The config and the chat with the Slack connection in force, read once at start. */
+async function connect(env: NodeJS.ProcessEnv, logger: Logger) {
+  const boot = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
+  const { ports, env: settings } = boot
+  const keysPath = env[KEYS_PATH_ENV]
+  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
+  const source = { store: ports.config, config: boot.config, secrets, secret: 'botToken' as const }
+  const access = await currentSlack(source)()
+  if (!access) throw new Error('Slack config is required')
+  const config = withSlack(boot.config, access)
+  const telegram = telegramChat(config, ports, logger)
+  const chat = routeChat({
+    slack: createSlackWebClients(access.value, logger),
+    ...(telegram && { telegram }),
+  })
+  return { config, ports, settings, secrets, chat }
+}
 
 async function runnerShutdown(env: NodeJS.ProcessEnv, logger: Logger) {
   const drain = dynamoDrainMarkerFromEnv(env)
@@ -43,21 +62,12 @@ function abortOnExit(): AbortSignal {
  * worker queued. Secrets come from SSM at start; nothing listens for inbound traffic.
  */
 export async function main(env: Record<string, string | undefined> = process.env): Promise<void> {
-  const { RUNNER_QUEUE_URL: queueUrl, [KEYS_PATH_ENV]: keysPath } = env
+  const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
-  const boot = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
-  const { config, ports, env: settings } = boot
+  const { config, ports, settings, secrets, chat } = await connect(env, logger)
   // The isolation self-test proves that a container cannot reach this file: storage is DynamoDB.
   if (settings['DB_PATH']) await writeFile(settings['DB_PATH'], '', { flag: 'a' })
-  const slack = config.slack
-  if (!slack) throw new Error('Slack config is required')
-  const telegram = telegramChat(config, ports, logger)
-  const chat = routeChat({
-    slack: createSlackWebClients(slack.botToken, logger),
-    ...(telegram && { telegram }),
-  })
-  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
   const core = await compose(config, logger, chat, {
     storage: () => ({ ports, dataDir: RUNNER_STATE_DIR }),
     settlementDir: join(RUNNER_STATE_DIR, 'model-settlements'),

@@ -5,10 +5,12 @@ import { keyHint, type KeyView } from './keys'
 interface SettingsFormProps {
   sending: boolean
   submit: () => Promise<void>
+  /** Instead of the "Salva" button. */
+  actions?: ReactNode
   children: ReactNode
 }
 
-export function SettingsForm({ sending, submit, children }: SettingsFormProps) {
+export function SettingsForm({ sending, submit, actions, children }: SettingsFormProps) {
   return (
     <form
       className='flex flex-col gap-4'
@@ -17,9 +19,11 @@ export function SettingsForm({ sending, submit, children }: SettingsFormProps) {
         void submit()
       }}>
       {children}
-      <Button type='submit' disabled={sending}>
-        Salva
-      </Button>
+      {actions ?? (
+        <Button type='submit' disabled={sending}>
+          Salva
+        </Button>
+      )}
     </form>
   )
 }

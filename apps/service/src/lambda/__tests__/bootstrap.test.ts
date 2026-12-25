@@ -26,7 +26,7 @@ function fixture(value: string | null = JSON.stringify(secrets), seed?: boolean)
   const reads: string[] = []
   const puts: string[] = []
   const config = {
-    putWorkspace: async (w: { client: string }) => void puts.push(`ws:${w.client}`),
+    seedWorkspace: async (w: { client: string }) => void puts.push(`ws:${w.client}`),
     addBinding: async (b: { channelId: string }) => puts.push(`ch:${b.channelId}`) > 0,
     seedProviderSettings: async () => {},
   } as unknown as ConfigStore
@@ -116,7 +116,7 @@ describe('lambda bootstrap', () => {
 it('seeds the provider settings from the environment', async () => {
   const stored: unknown[] = []
   const config = {
-    putWorkspace: async () => {},
+    seedWorkspace: async () => {},
     addBinding: async () => true,
     seedProviderSettings: async (s: unknown) => void stored.push(s),
   } as unknown as ConfigStore
