@@ -159,6 +159,99 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+const githubApp = {
+  source: 'console',
+  appId: '81042',
+  environmentAppId: '81016',
+  name: 'Atlante Demo',
+  installUrl: 'https://github.com/apps/atlante-demo/installations/new',
+  repositories: [
+    { repo: 'officina-demo/catalogo', status: 'verified' },
+    { repo: 'officina-demo/pagamenti', status: 'blocked', cause: 'not-installed' },
+    { repo: 'officina-demo/ricerca', status: 'unknown' },
+  ],
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`GitHub App passes axe through access, refusal and removal in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const accessible = async () => {
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    }
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/github-app', route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 422, json: { error: 'key_refused' } })
+        : route.fulfill({ json: githubApp }),
+    )
+    const app = await mount(<ConsoleApp path='/connectors/github-app' theme={theme} />)
+    await expect(page.locator('html')).toHaveClass(theme)
+    await expect(app.getByRole('main')).toContainText('1 su 3 con accesso verificato')
+    await accessible()
+
+    const replace = app.getByRole('button', { name: 'Sostituisci credenziali' })
+    await replace.press('Enter')
+    await expect(app.getByLabel('App ID')).toBeFocused()
+    const pem = '-----BEGIN KEY-----\nabc\n-----END KEY-----'
+    await app.getByLabel('Nuova chiave privata').fill(pem)
+    const request = page.waitForRequest(r => r.method() === 'POST')
+    await app.getByRole('button', { name: 'Salva e verifica' }).press('Enter')
+    const { appId, privateKey } = (await request).postDataJSON()
+    expect(appId).toBe('81042')
+    // A single-line field turns the line breaks into spaces: the server ignores both.
+    expect(privateKey.replace(/\s/g, '')).toBe(pem.replace(/\s/g, ''))
+    await expect(app.getByRole('alert')).toContainText('non corrispondono')
+    await accessible()
+    await app.getByRole('button', { name: 'Annulla' }).press('Enter')
+    await expect(replace).toBeFocused()
+
+    const remove = app.getByRole('button', { name: 'Rimuovi' })
+    await remove.press('Enter')
+    await expect(app.getByRole('heading', { name: /Rimuovere le credenziali/ })).toBeFocused()
+    await accessible()
+    await app.getByRole('button', { name: 'Annulla' }).press('Enter')
+    await expect(remove).toBeFocused()
+  })
+
+  test(`GitHub App not configured passes axe in ${theme}`, async ({ mount, page }) => {
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/github-app', route =>
+      route.fulfill({ json: { source: null, repositories: [] } }),
+    )
+    const app = await mount(<ConsoleApp path='/connectors/github-app' theme={theme} />)
+    await expect(app.getByRole('main')).toContainText('Non configurata')
+    await expect(page.locator('html')).toHaveClass(theme)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  })
+}
+
+test('GitHub App fits a 390 px screen, source and access before the guide', async ({
+  mount,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+  await page.route('**/api/github-app', route => route.fulfill({ json: githubApp }))
+  const app = await mount(<ConsoleApp path='/connectors/github-app' theme='light' />)
+  const top = async (name: string) => {
+    const box = await app.getByRole('region', { name }).boundingBox()
+    expect(box?.width).toBeGreaterThan(300)
+    return box?.y ?? 0
+  }
+  const source = await top('Configurazione attiva')
+  const access = await top('Repository collegati')
+  const guide = await top('Installazione su GitHub')
+  expect(source).toBeLessThan(access)
+  expect(access).toBeLessThan(guide)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  )
+})
+
 const ok = (value: unknown) => ({ available: true, value })
 const missing = { available: false }
 const thread = {

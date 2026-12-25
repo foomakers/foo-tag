@@ -124,6 +124,8 @@ Without it, smoke step 4 asks the tracker in thread instead of writing to Linear
    `learnn-com/learnn`. Add other repositories as you bind them. [Installing your own GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app)
 3. Copy the numeric App ID and generate a private key. Set the two App variables in the service
    `.env` or the AWS SSM env parameter and restart. Keep the PEM in the service secret configuration.
+   On the serverless stack an org admin can enter them [in the console](#github-app-from-the-console)
+   instead, with no restart.
 
 The service mints one-repository grants for reads, issue writes and mounts. The Managed Agents
 mount grant carries Contents read. Issue writes use a separate grant. The service refreshes grants
@@ -133,6 +135,57 @@ For legacy mode, unset **both** App variables, restore `GITHUB_TOKEN`, `GITHUB_I
 and `ANTHROPIC_GITHUB_READ_TOKEN` as applicable, and restart. The App configuration takes precedence
 over all three legacy tokens. The runner bootstrap `clone-token` keeps its existing purpose.
 
+### GitHub App from the console
+
+Serverless stack only, org admins only ([ADR-020](../.pair/adoption/tech/adr/adr-020-console-managed-github-app.md)). **Unverified**: real AWS and a live GitHub App; exercised with a simulated GitHub that checks the App's signature.
+
+Active credentials: console, else environment, else the legacy tokens. This page is about repositories; company tools stay in the GitHub Connector.
+
+![GitHub App page with synthetic data: App “Atlante Demo”, source Console, one repository verified, one blocked and one unknown, and the installation guide](../apps/website/public/images/console/github-app.png)
+
+**Configure**
+
+1. Register the App as in steps 1–2 above and generate a private key.
+2. `ConsoleUrl/connectors` → **Gestisci GitHub App** → **Configura in console**.
+3. Enter the numeric App ID and paste the whole `.pem` file. **Salva e verifica**. GitHub confirms the pair before anything is stored; no repository access is needed to save.
+4. Read the result of each bound repository. Within 60 seconds new work uses only these credentials. Work already running can finish with the previous ones.
+
+**Fix access**
+
+| Result | Meaning | Action |
+| --- | --- | --- |
+| Verificato | GitHub gave both grants: Contents and Issues read, Issues write | none |
+| Bloccato, "Aggiungi il repository…" | The App is not installed there | **Installa su GitHub**, pick the organization and only the repositories to bind |
+| Bloccato, "…sospesa" | The installation is suspended | Reactivate it in the organization's GitHub settings |
+| Bloccato, "Mancano permessi…" | A permission is missing, or its request was not accepted | Set Contents read and Issues read/write on the App, then accept the request on the installation |
+| Sconosciuto | GitHub did not answer | Wait, then **Riprova** |
+
+An organization owner can install the App; a repository admin can if the organization's policy allows it. Otherwise GitHub sends the owner a request ([installation rights](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party)). Back on the page, **Riprova**: access counts only once it says **Verificato**.
+
+**When a save is refused**, the previous credentials stay in use:
+
+![Form after a refused replacement: App ID and key do not match, and the active configuration is unchanged](../apps/website/public/images/console/github-app-refused.png)
+
+| Message | Action |
+| --- | --- |
+| App ID e chiave non corrispondono | Use a key generated for that App ID and not deleted on GitHub |
+| GitHub non ha risposto | Retry; check [GitHub status](https://www.githubstatus.com/) |
+| Salvataggio non riuscito | Retry, then read the console log ([deploy runbook §7.9](runbook-deploy.md#79-github-app-from-the-console-adr-020)) |
+| Incolla l’intera chiave privata RSA… | Paste the file from `-----BEGIN` to `-----END`, both included |
+
+**Rotate**
+
+1. On GitHub generate a second private key. Keep the first.
+2. **Sostituisci credenziali**: same App ID, new key. The page says "Chiave sostituita. App ID invariato."
+3. Check the repositories, wait 60 seconds and for running jobs, then delete the first key on GitHub.
+
+**Roll back**
+
+1. **Rimuovi** → **Conferma rimozione**. The environment App answers again, or the legacy tokens if there is none. The environment and the installation on GitHub do not change.
+2. Check source and repositories on the page. Then delete the removed key on GitHub.
+
+**"Credenziali da sostituire"**: the active key cannot be read, or GitHub no longer accepts it. New repository work is refused, with no fallback, until you replace or remove the credentials.
+
 ## 3. Verify
 
 ```bash
@@ -140,7 +193,7 @@ agent init     # config, slack, binding, connectors, storage, sandbox → exit 0
 agent doctor   # config, database, migrations, binding, slack, connectors, storage → exit 0
 ```
 
-In App mode, both commands report one connector result per bound repository. Each installed repo
+In App mode, both commands report one connector result per bound repository. They read the environment only: for an App saved in the console use its page. Each installed repo
 should pass, and an inaccessible repo should report the cause and installation link. Fix any
 reported failure and re-run.
 

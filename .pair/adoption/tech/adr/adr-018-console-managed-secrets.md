@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (decision taken in story #157; human approval at PR review, risk:red). Amends [ADR-010](./adr-010-dynamodb-storage-adapter.md) (the store keeps a key hint), [ADR-016](./adr-016-connector-gateway.md) and [ADR-017](./adr-017-multi-provider-model-access.md) (keys and settings change without a restart).
+Accepted (decision taken in story #157; human approval at PR review, risk:red). Amends [ADR-010](./adr-010-dynamodb-storage-adapter.md) (the store keeps a key hint), [ADR-016](./adr-016-connector-gateway.md) and [ADR-017](./adr-017-multi-provider-model-access.md) (keys and settings change without a restart). Amended by [ADR-020](./adr-020-console-managed-github-app.md): the console also reads and deletes the GitHub App key, and only that one.
 
 ## Date
 

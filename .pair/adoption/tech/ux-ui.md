@@ -25,6 +25,16 @@ The console page **Canali**. The table keeps the columns of the approved frame; 
 
 ![A channel just linked: no admins, an empty list of allowed users and the field to add one](../../../apps/website/public/images/console/channel-linked.png)
 
+## GitHub App
+
+The page **Connectors → GitHub App** (`/connectors/github-app`), org admins only, follows the [approved frame](https://github.com/foomakers/foo-tag/blob/7d40063adc173d629cbeb81c7d55201d4e7fbc46/docs/design/github-app-177/README.md). It is about repositories; company tools stay in the GitHub Connector.
+
+- **Connectors** opens with a summary of it: status, active source, App ID, verified repositories.
+- Source and App first, then one result per repository, then how to install. **Verificato** appears only after GitHub gave both grants; no answer is **Sconosciuto**, never an error of the repository.
+- Replacing and removing are states of the page, not dialogs. A refusal says what stays in use. The key field is always empty: nothing of a saved key is shown.
+
+![GitHub App page with synthetic data: one repository verified, one blocked and one unknown, beside the installation guide](../../../apps/website/public/images/console/github-app.png)
+
 ## Dashboard
 
 The console home (`/`). Read-only: no control changes anything. It loads once; reload the page to refresh.

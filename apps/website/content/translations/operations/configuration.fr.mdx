@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 0a736c54e365
+sourceRevision: 5edd1dfb3107
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -94,6 +94,18 @@ Slack est un adaptateur de canal et démarre dès que ses clés sont définies. 
 | `GITHUB_CREATOR_LOGIN` | non | Auteur privilégié pour le rapprochement des issues. Si le marqueur est introuvable, la recherche vérifie tous les auteurs, y compris après la migration vers l’App ou son annulation. |
 
 Renseignez les deux variables App ensemble. En mode App, le service ignore les trois anciens tokens GitHub et renouvelle chaque autorisation à l’usage lorsqu’il reste cinq minutes ou moins. Pour revenir en arrière, retirez les deux variables App, rétablissez les anciens tokens et redémarrez.
+
+### GitHub App dans la console
+
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) configure, renouvelle et retire l’App sur la page **Connectors → GitHub App** de la console, sans déploiement ni redémarrage.
+
+![Page GitHub App de la console avec des données fictives : un dépôt vérifié, un bloqué et un inconnu, à côté du guide d’installation](/images/console/github-app.png)
+
+- GitHub confirme l’App ID et la clé privée avant l’enregistrement. S’il les refuse ou ne répond pas, les identifiants précédents restent utilisés.
+- L’App de la console prime sur les deux variables ci-dessus. Une fois retirée, l’App de l’environnement revient ou, sans elle, l’ancien mode sans App.
+- Les nouveaux travaux suivent le changement en 60 secondes. Si la clé enregistrée est illisible, le travail sur les dépôts est refusé, sans solution de repli.
+- Chaque dépôt lié est **Verificato** (vérifié), **Bloccato** (bloqué, avec la cause et le lien d’installation) ou **Sconosciuto** (GitHub n’a pas répondu). **Riprova** relance la vérification.
+- `agent doctor` et un hôte du service hors de la pile continuent de lire l’environnement.
 
 ## Linear et gestionnaire de tickets
 

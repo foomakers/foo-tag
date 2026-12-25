@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: 9fbc4fbd9166
+sourceRevision: 34b5db899361
 ---
 
 | ADR     | Decisione                                                                                                                                                                         |
@@ -24,5 +24,6 @@ sourceRevision: 9fbc4fbd9166
 | ADR-016 | **Gateway dei Connector**: un Connector è un server MCP con una chiave di servizio condivisa; il coordinator chiama gli strumenti di lettura concessi tramite un unico gateway, che controlla il permesso prima della chiave e registra ogni chiamata senza il suo contenuto. |
 | ADR-017 | **Più provider di IA per le risposte in chat**: SDK Anthropic più un solo adattatore per OpenAI e OpenRouter, modello ed effort per thread, nessun ripiego; le esecuzioni in sandbox restano su Anthropic (modifica ADR-005). |
 | ADR-018 | **Chiavi gestite dalla console**: un parametro SSM per chiave, scritto dalla console e letto solo dal worker; lo store conserva un riferimento con versione e gli ultimi 4 caratteri; le impostazioni valgono senza riavvio (modifica ADR-010, ADR-016 e ADR-017). |
+| ADR-020 | **Credenziali della GitHub App dalla console**: salvate dopo che GitHub conferma App ID e chiave, prevalgono sull’ambiente; un parametro SSM per salvataggio, eliminato quando è sostituito; i worker si adeguano entro 60 secondi e non ripiegano mai se la chiave è illeggibile (modifica ADR-014 e ADR-018). |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

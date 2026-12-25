@@ -3,6 +3,7 @@ import { ChannelsPage } from './ChannelsPage'
 import { DashboardPage } from './DashboardPage'
 import { LinkPage } from './LinkPage'
 import { ConnectorsPage } from './pages/connectors/ConnectorsPage'
+import { GitHubAppPage } from './pages/github-app/GitHubAppPage'
 import { ProvidersPage } from './pages/providers/ProvidersPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
@@ -44,6 +45,7 @@ export function App({ path, fetch, navigate }: AppProps) {
     '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
     '/provider-ai': <ProvidersPage {...props} />,
     '/connectors': <ConnectorsPage {...props} />,
+    '/connectors/github-app': <GitHubAppPage {...props} />,
     '/canali': <ChannelsPage {...props} />,
     '/tune': <TunePage token={url.hash.slice(1)} {...props} />,
     '/utenti': <UsersPage {...props} />,
