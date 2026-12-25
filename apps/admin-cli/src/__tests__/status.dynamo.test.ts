@@ -10,6 +10,16 @@ import { run } from '../index.js'
 import type { Deps } from '../probes.js'
 
 const now = new Date('2026-01-01T01:00:00Z')
+const keyRef = 'connector/crm:1'
+const definition = {
+  id: 'crm',
+  url: 'https://crm.example.com/mcp',
+  readTools: ['get_account'],
+  writeTools: [{ name: 'set_plan', idempotent: true }],
+  enabledWrites: ['set_plan'],
+  keyRef,
+  keyHint: 'test',
+}
 const fetch = async () => ({ status: 200, json: async () => ({}) })
 const status = (env: NodeJS.ProcessEnv, replica?: Deps['replica']) =>
   run(['status'], { env, fetch, now, replica })
@@ -89,6 +99,12 @@ describe.skipIf(!testEndpoint())('agent status on DynamoDB', () => {
 
   it('lists the operation id and commands as on SQLite', async () => {
     const dynamo = await setupDynamo()
+    await dynamo.config.putConnector({
+      ...definition,
+      writeTools: [
+        { ...definition.writeTools[0]!, lookup: { tool: 'get_account', args: { id: '{ref}' } } },
+      ],
+    })
     const sqlite = setupSqlite()
     const id = await seedUncertain(dynamo.integrity)
     expect(await seedUncertain(sqlite.integrity)).toBe(id)
@@ -100,26 +116,33 @@ describe.skipIf(!testEndpoint())('agent status on DynamoDB', () => {
       `• #${id} \`crm.set_plan\` — \`agent op ${id} retry\` or \`agent op ${id} link <external-ref>\``,
     )
 
-    const result = await status(dynamo.env)
+    const result = await status({ ...dynamo.env, [keyRef]: 'test-key' })
     expect(result).toMatchObject({ code: 0, output: expect.stringContaining(lines.join('\n')) })
     expect(uncertainLines(result.output)).toEqual(lines)
   })
+
+  it.each(['definition', 'key'] as const)(
+    'omits both commands without the stored Connector %s',
+    async missing => {
+      const { env, config, integrity } = await setupDynamo()
+      const id = await seedUncertain(integrity)
+      if (missing === 'key') await config.putConnector(definition)
+
+      const result = await status({ ...env, [keyRef]: missing === 'definition' ? 'test-key' : ' ' })
+      expect(result.code).toBe(0)
+      expect(uncertainLines(result.output)).toContain(
+        `• #${id} \`crm.set_plan\` — Connector unavailable`,
+      )
+    },
+  )
 
   it('omits the link command when the stored Connector has no lookup', async () => {
     const dynamo = await setupDynamo()
     const sqlite = setupSqlite()
     const id = await seedUncertain(dynamo.integrity)
     await seedUncertain(sqlite.integrity)
-    await dynamo.config.putConnector({
-      id: 'crm',
-      url: 'https://crm.example.com/mcp',
-      readTools: ['get_account'],
-      writeTools: [{ name: 'set_plan', idempotent: true }],
-      enabledWrites: ['set_plan'],
-      keyRef: 'connector/crm:1',
-      keyHint: 'test',
-    })
-    const result = await status({ ...sqlite.env, ...dynamo.env })
+    await dynamo.config.putConnector(definition)
+    const result = await status({ ...sqlite.env, ...dynamo.env, [keyRef]: 'test-key' })
     expect(result).toMatchObject({
       code: 0,
       output: expect.stringContaining(
@@ -127,6 +150,18 @@ describe.skipIf(!testEndpoint())('agent status on DynamoDB', () => {
       ),
     })
     expect(result.output).not.toContain(`agent op ${id} link`)
+  })
+
+  it('omits retry when a previously keyed write is no longer enabled', async () => {
+    const { env, config, integrity } = await setupDynamo()
+    const id = await seedUncertain(integrity)
+    await config.putConnector({ ...definition, enabledWrites: [] })
+
+    const result = await status({ ...env, [keyRef]: 'test-key' })
+    expect(result.code).toBe(0)
+    expect(uncertainLines(result.output)).toContain(
+      `• #${id} \`crm.set_plan\` — no lookup: check by hand`,
+    )
   })
 
   it('reports backup age as unavailable with inherited SQLite replica settings', async () => {
