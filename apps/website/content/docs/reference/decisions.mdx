@@ -21,8 +21,9 @@ description: Summary of the accepted ADRs behind FooTag.
 | ADR-014 | **GitHub App installation grants** scoped to one repository and purpose. The service refreshes reads, issue writes and Contents-only mount grants separately. |
 | ADR-015 | **Web console and identity**: static site and API Lambda on one CloudFront origin; Google sign-in with PKCE, company domain checked server-side; revocable 8-hour sessions stored as hashes. |
 | ADR-016 | **Connector gateway**: a Connector is an MCP server with a shared service key; the coordinator calls granted read tools through one gateway that checks the grant before the key and audits each call without its content. |
-| ADR-017 | **Several AI providers for chat answers**: Anthropic SDK plus one adapter for OpenAI and OpenRouter, model and effort per thread, no fallback; sandbox runs stay on Anthropic (amends ADR-005). |
+| ADR-017 | **Several AI providers for chat answers**: Anthropic SDK plus one adapter for OpenAI and OpenRouter, model and effort per thread, no fallback; sandbox runs follow ADR-020 (amends ADR-005). |
 | ADR-018 | **Keys managed from the console**: one SSM parameter per key, written by the console and read only by the worker; the store keeps a versioned reference and the last 4 characters; settings apply without a restart (amends ADR-010, ADR-016 and ADR-017). |
-| ADR-019 | **Environments**: named, non-secret sandbox setups chosen per org, channel or thread, with no fallback from an invalid one; seeded once from the configuration; runs use them from #163 (amends ADR-004). |
+| ADR-019 | **Environments**: named, non-secret sandbox setups chosen per org, channel or thread, with no fallback from an invalid one; seeded once from the configuration (amends ADR-004). |
+| ADR-020 | **A sandbox starts from its thread's environment**: the agent selects the sandbox, a snapshot travels with the job, and what the agent fixes is locked on the thread; pi reaches Anthropic, OpenAI or OpenRouter through the service proxy (amends ADR-004, ADR-005, ADR-012 and ADR-018). |
 
 The website itself is a static export on Cloudflare Pages, recorded as a decision-log entry.

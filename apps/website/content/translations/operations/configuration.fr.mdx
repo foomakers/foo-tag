@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: d5ca4a86c80c
+sourceRevision: 3c1aecaa3782
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -268,7 +268,7 @@ Chaque job est admis selon les ressources : au plus 4 runs de skill simultanés,
 
 Un environnement est ce dont part une sandbox : agent, fournisseur d’IA, modèle, effort, script de préparation et variables non secrètes. Ils se gèrent sur la page **Ambienti** de la console, sur la pile serverless.
 
-**Les runs n’utilisent pas encore les environnements.** Ils lisent toujours `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` et `ANTHROPIC_MODEL`, jusqu’à [#163](https://github.com/foomakers/foo-tag/issues/163). Vous pouvez déjà préparer environnements et valeurs par défaut.
+**Chaque sandbox démarre depuis l’environnement de son fil**, avec le modèle et l’effort du fil s’il en a. Une fois le sandbox créé, le fil garde l’environnement : voir [Docker](/docs/operations/sandbox-docker) et [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` et `SANDBOX_CHANNEL_PROVIDERS` ne décident que tant qu’aucun environnement n’est enregistré.
 
 Le premier démarrage avec un `SANDBOX_PROVIDER` valide et aucun environnement enregistré en crée un par agent utilisé :
 

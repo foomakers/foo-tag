@@ -12,6 +12,8 @@
 
 Owns the agent's work: triage (answer directly with read-only tools, or open a job with a sandbox), jobs, generations, runs, resume after crash, budget limits, and the model and effort that answer each thread. Decides state; never runs agent code.
 
+Also plans every sandbox start from the thread's environment, or refuses it with the valid values, and locks the thread once the sandbox exists ([ADR-020](../adr/adr-020-sandbox-start-from-environment.md)).
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Agent Session** — triage, job and run lifecycle, resume
@@ -54,6 +56,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Job | Unit of work on the thread's repository, with its workspace |
 | Generation | Progressive number of a job in the same conversation |
 | Run | One agent execution on a job; one active per job |
+| Start plan | Sandbox provider and snapshot of the thread's environment for one start, or why it is refused |
 | Block | manual_stop, budget, policy, question, uncertain_operation |
 
 ## Quality Attributes

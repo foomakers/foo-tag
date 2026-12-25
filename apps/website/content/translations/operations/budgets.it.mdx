@@ -1,10 +1,19 @@
 ---
 title: 'Budget del modello'
 description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
-sourceRevision: 64eba69076dd
+sourceRevision: 65fbfe2bd637
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
+
+Che cosa fa un limite a una sandbox:
+
+| Agent | Con un limite per esecuzione, job o giorno, o un tetto sul suo provider |
+| --- | --- |
+| Managed Agents | Non parte mai, né per le richieste né per le skill. Il thread riceve il blocco di budget. |
+| pi | Parte. Ogni richiesta al modello è controllata prima; quella che potrebbe superare un limite è rifiutata e l’esecuzione fallisce. |
+
+Per pi su OpenAI o OpenRouter ogni richiesta è controllata sull’intero `inputLimit` del modello più l’output richiesto, quindi un’esecuzione può fermarsi prima di raggiungere il limite. Il costo registrato è l’uso dichiarato dal provider. Una risposta interrotta prima di dichiararlo è addebitata per quanto inviato e per l’output richiesto. Nessun altro provider o modello subentra.
 
 Imposta una tariffa per ogni modello prima di usarlo: senza prezzi la generazione è bloccata. Gli importi sono micro-dollari interi (un dollaro è 1.000.000).
 

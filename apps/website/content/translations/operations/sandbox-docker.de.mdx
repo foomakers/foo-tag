@@ -1,17 +1,17 @@
 ---
 title: 'Sandbox Docker'
 description: 'Führe jeden Job in einem abgesicherten Docker-Container mit pi aus, auf deinem eigenen Host.'
-sourceRevision: cea77c37ec51
+sourceRevision: babfb32bb499
 ---
 
-Mit `SANDBOX_PROVIDER=docker-pi` führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
+Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#environments) ihres Threads den Agenten **pi** hat. Dabei führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
 
 ## Voraussetzungen
 
 - Docker Engine (oder OrbStack, Docker Desktop), das auf demselben Host wie der Dienst läuft, und `git` für den Repository-Klon.
 - Ein Container-Image mit `pi@1.4.0` im PATH (siehe unten).
 - Ein Unix-Socket auf dem Host für den Credential Proxy, angegeben über `PI_CREDENTIAL_PROXY_SOCKET` und eingebunden unter `/run/credential-proxy.sock`. Für Docker gibt es noch keinen Credential Proxy (pi erhält keine Firmen-Tools): Jeder Unix-Socket, auch einer, der nichts beantwortet, erfüllt das Isolationsprofil.
-- `ANTHROPIC_API_KEY` und `ANTHROPIC_MODEL`: Der Schlüssel bleibt im Dienst; der Container sieht ihn nie.
+- Der Schlüssel des KI-Anbieters der Umgebung: Anthropic, OpenAI oder OpenRouter. Er bleibt im Dienst; der Container sieht ihn nie.
 
 ## Schritte
 
@@ -27,7 +27,7 @@ DOCKERFILE
 docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.0 pi --version
 ```
 
-**2. Die `.env` des Hosts konfigurieren.**
+**2. Die `.env` des Hosts konfigurieren.** `SANDBOX_PROVIDER` legt einmalig die erste Umgebung an; ohne jede Umgebung wählt es die Sandbox selbst.
 
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
@@ -35,7 +35,7 @@ PI_IMAGE=learnn-pi:1.4.0
 PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` muss eine Image-Referenz ohne Leerzeichen sein; `PI_CREDENTIAL_PROXY_SOCKET` ein absoluter Pfad zu einem **vorhandenen** Socket, nicht `docker.sock`. Der Dienst validiert beides beim Start und verweigert andernfalls die Docker-Route. Pro Kanal nutze `SANDBOX_CHANNEL_PROVIDERS`.
+`PI_IMAGE` muss eine Image-Referenz ohne Leerzeichen sein; `PI_CREDENTIAL_PROXY_SOCKET` ein absoluter Pfad zu einem **vorhandenen** Socket, nicht `docker.sock`. Der Dienst validiert beides beim Start und verweigert andernfalls die Docker-Route. Für einen Kanal oder Thread wähle eine andere Umgebung.
 
 **3. Den Credential-Socket anlegen, dann den Dienst starten.**
 
@@ -44,7 +44,22 @@ python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/crede
 pnpm --filter @learnn/service start
 ```
 
-Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, wendet die Modell-Allowlist und die [Budgets](/docs/operations/budgets) an und ruft dann Anthropic auf.
+Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, akzeptiert nur Anbieter, Modell und Effort des Laufs, wendet die [Budgets](/docs/operations/budgets) an und ruft dann diesen Anbieter auf. Einen anderen versucht er nie.
+
+## Wann eine Sandbox startet
+
+1. Die Anfrage eines Mitglieds braucht Code, oder es sendet `run <skill>`. Eine Chat-Antwort startet nichts, ebenso wenig eine Anfrage, bei der der Bot unsicher ist.
+2. Der Thread hat ein Repository: genannt, bestätigt oder der Standard des Kanals. Sonst fragt der Bot, welches er nutzen soll.
+3. Der Bot liest die Umgebung des Threads. `model` und `effort` des Threads haben Vorrang vor denen der Umgebung.
+4. Der Container startet auf diesem Host. Im Serverless-Stack startet er auf dem EC2-Runner, nie in Lambda.
+
+Zuerst läuft das Setup-Skript der Umgebung mit ihren Variablen. Der Container hat kein Netzwerk: Ein Skript, das Pakete herunterlädt, scheitert, und der Lauf mit ihm.
+
+Von da an behält der Thread sein Repository und seine Umgebung. Modell und Effort lassen sich weiter ändern, für den nächsten Lauf:
+
+![Tune eines Threads mit einer pi-Sandbox: Das Feld „Sandbox creata“ mit dem Etikett „Bloccato“ (gesperrt) zeigt Repo example-org/api und Ambiente Web app deaktiviert; Modello gpt-example und Effort high lassen sich noch ändern](/images/console/tune-pi.png)
+
+Probiere es aus: Bitte um eine Codeänderung, sende `tune`, wähle einen anderen Effort und drücke **Salva**. Die nächste Anfrage nutzt ihn. Scheitert der Start, meldet der Thread, dass die Sandbox nicht verfügbar ist, und nichts wird gesperrt.
 
 ## Was der Container bekommt
 
@@ -73,6 +88,7 @@ Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-D
 | Job mit einer Ressourcenmeldung abgelehnt | Freier Speicherplatz oder Arbeitsspeicher liegt unter `ADMISSION_MIN_DISK_BYTES` oder `ADMISSION_MIN_MEMORY_BYTES`, oder 4 Läufe sind aktiv (der Job wird eingereiht). |
 | `unsafe-spec` oder Isolationsablehnung | Die Container-Spezifikation hat das Isolationsprofil nicht bestanden (Image, Socket-Pfade). Prüfe beide Schlüssel erneut. Sind beide gültig, behandle es als Bug und melde ihn. |
 | `checkpoint_failed` | `S3_*` fehlt oder der Bucket existiert nicht. Siehe [Konfiguration](/docs/operations/configuration). |
+| `The provider … is not available in environment …`, oder dasselbe für `model` oder `agent` | Nichts wurde gestartet. Die Antwort nennt die gültigen Werte. Wähle einen mit `tune` oder bitte einen Org-Admin, die Umgebung zu korrigieren. |
 | Generierung blockiert | Fehlender Tarif oder Budgetlimit erreicht: `agent budget show`. |
 | Ablehnung vor dem Deployment | Docker läuft nicht: `pnpm deploy` prüft es. |
 

@@ -1,10 +1,19 @@
 ---
 title: 'Budgets du modèle'
 description: 'Plafonnez la dépense en modèle par run, job, jour et mois du fournisseur.'
-sourceRevision: 64eba69076dd
+sourceRevision: 65fbfe2bd637
 ---
 
 Le service mesure les requêtes du coordinateur et celles de Docker pi qui passent par son proxy de modèle. Un événement Slack est un run du coordinateur ; son fil est le job. Managed Agents exécute sa propre boucle de modèle hors du proxy : le service refuse donc de le démarrer dès qu’une limite est configurée.
+
+Ce qu’une limite fait à un sandbox :
+
+| Agent | Avec une limite de run, de job ou de jour, ou un plafond sur son fournisseur |
+| --- | --- |
+| Managed Agents | Ne démarre jamais, ni pour les demandes ni pour les skills. Le fil reçoit le blocage de budget. |
+| pi | Démarre. Chaque requête au modèle est vérifiée avant ; celle qui pourrait dépasser une limite est refusée et le run échoue. |
+
+Pour pi sur OpenAI ou OpenRouter, chaque requête est vérifiée avec l’`inputLimit` complet du modèle plus la sortie demandée : un run peut donc s’arrêter avant d’atteindre la limite. Le coût enregistré est l’usage déclaré par le fournisseur. Une réponse coupée avant cette déclaration est facturée pour ce qui a été envoyé et la sortie demandée. Aucun autre fournisseur ni modèle ne prend le relais.
 
 Définissez un tarif pour chaque modèle avant de l’utiliser : sans prix, la génération est bloquée. Les montants sont en micro-dollars entiers (un dollar vaut 1 000 000).
 

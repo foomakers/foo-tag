@@ -23,7 +23,7 @@ Provider and Connector keys lived in one SSM parameter read once per container, 
 - **Port** `SecretStore` (`put`, `get`) in `packages/shared/src/storage/secrets.ts`; SSM adapter in `apps/service/src/lambda/ssm-secrets.ts`, in-memory adapter for tests.
 - **Location**: `/foo-tag/serverless/keys/provider/<id>` and `/foo-tag/serverless/keys/connector/<id>`.
 - **Reference**: `put` returns `<name>:<parameter version>`. The settings item stores that reference and the last 4 characters. A new version is not used until its reference is saved, so a failed save keeps the previous key, and a write-only role needs no read to restore it.
-- **Roles**: console `ssm:PutParameter` only, worker `ssm:GetParameter` only, on that path. The console checks a key while it holds it: one authenticated model list for a provider, the enabling check for a Connector. A refused key is not stored.
+- **Roles**: console `ssm:PutParameter` only, worker and EC2 runner ([ADR-020](./adr-020-sandbox-start-from-environment.md)) `ssm:GetParameter` only, on that path. The console checks a key while it holds it: one authenticated model list for a provider, the enabling check for a Connector. A refused key is not stored.
 - **Reads**: the worker resolves the key per call, cached for at most 60 seconds. Settings are read from the store on each request.
 - **One write per save**: a provider's settings and cap, and a Connector's definition and availability, are each one all-or-nothing `ConfigStore` method.
 - **Environment seed**: the environment still seeds settings at start, and never overwrites an item saved in the console (`access` on provider settings, `channels` on a Connector).
