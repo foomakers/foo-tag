@@ -4,6 +4,7 @@ import { jobKey, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
 import type { RunRequest } from '../request.js'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { repositoriesReader } from '../../repositories.js'
 
 const request: RunRequest = {
   id: 'r1',
@@ -22,7 +23,7 @@ const target = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
 function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']) {
   const publisher = new FakeConversationPublisher()
   const stop = vi.fn(async () => {})
-  const { session } = openSqliteStorage().ports
+  const { config, session } = openSqliteStorage().ports
   const jobs = { get: (key: string) => (key === jobKey(target) ? { jobId: 'job-1' } : null) }
   const deps = {
     runtimeFor: publishSkill ?? (() => ({ skills: { runnable: [], errors: [] }, executor })),
@@ -31,11 +32,44 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
     publisher,
     botName: 'bot',
     runs: session,
+    repositories: repositoriesReader({ channels: [{ channelId: 'C1', repo: 'o/r' }] }, config),
   } as unknown as ExecuteDeps
-  return { deps, publisher, stop, session }
+  return { config, deps, publisher, stop, session }
 }
 
 describe('executeRequest', () => {
+  it.each(['skill', 'conversation'])(
+    'checks the originating channel before running a queued %s',
+    async kind => {
+      const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+      const converse = vi.fn(async () => {})
+      const { config, deps, publisher } = setup({ run })
+      await config.putChannelDefaults({ channelId: 'C2', repos: ['o/r'] })
+      await config.putChannelDefaults({ channelId: 'C1', repos: [] })
+      const queued =
+        kind === 'skill'
+          ? request
+          : {
+              id: 'r2',
+              teamId: 'T1',
+              threadTs: '1.1',
+              conversation: { channelId: 'C1', repo: 'o/r', prompt: 'go' },
+            }
+
+      await executeRequest({ ...deps, converse }, queued)
+
+      expect(run).not.toHaveBeenCalled()
+      expect(converse).not.toHaveBeenCalled()
+      expect(publisher.replies).toEqual([
+        expect.objectContaining({
+          channelId: 'C1',
+          threadTs: '1.1',
+          text: expect.stringContaining('nothing was started'),
+        }),
+      ])
+    },
+  )
+
   it('runs the invocation in the thread scope and posts the answer', async () => {
     const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
     const { deps, publisher } = setup({ run })
