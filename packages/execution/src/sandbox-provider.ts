@@ -17,6 +17,21 @@
 import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
 
+/** Keeps the thread's sandbox after the run, so that the thread's next run can continue it. */
+export interface KeepSandbox {
+  /** The thread; it has at most one kept sandbox. */
+  readonly key: string
+  /** pi: how long the sandbox waits for that run; 0 ends it with this one. */
+  readonly minutes: number
+  /** The sandbox to continue: the id of the job that created it. Absent ⇒ a new one. */
+  readonly resume?: { readonly sandboxId: string; readonly cursor?: string }
+}
+
+/** Where a run of a kept sandbox works. */
+export type Restored =
+  | { readonly state: 'same-sandbox' | 'same-session' }
+  | { readonly state: 'new-sandbox'; readonly commit: string }
+
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
   /** Thread-bound callback executed by the host. */
@@ -35,12 +50,15 @@ export interface StartJobRequest {
   readonly prompt: string
   /** A provider that can start a single turn with input acknowledges it on the handle. */
   readonly initialInput?: string
+  readonly keep?: KeepSandbox
 }
 
 /** Handle to a started job. */
 export interface SandboxJob {
   readonly jobId: string
   readonly initialInputSent?: boolean
+  /** Set when the request had `keep`. */
+  readonly restored?: Restored
 }
 
 /** Terminal outcome of a job. */
@@ -61,6 +79,8 @@ export interface SandboxResult {
   readonly output: string
   /** The stream ended without confirming that the remote session ended. */
   readonly disconnected?: boolean
+  /** The sandbox waits for the thread's next run, which continues it from `cursor`. */
+  readonly kept?: { readonly cursor?: string }
 }
 
 /**

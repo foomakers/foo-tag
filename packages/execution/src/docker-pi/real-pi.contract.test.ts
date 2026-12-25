@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,7 @@ import { modelCommand } from '../model-proxy/command.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { NodeDockerRuntime } from './node-docker-runtime.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
+import { DockerPiSandboxProvider } from './provider.js'
 
 // PI_REAL_CONTRACT=1 PI_IMAGE=<image with pi@1.4.0> PI_WORKSPACE=<dir> pnpm test
 // PI_SOCKET_ROOT must be on a filesystem Docker can bind-mount as a Unix socket.
@@ -157,3 +158,67 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
     120_000,
   )
 })
+
+it.skipIf(!enabled)(
+  'a kept sandbox gives its files to the next runs, without running its setup again',
+  async () => {
+    const root = await mkdtemp(join(process.env['PI_SOCKET_ROOT'] ?? tmpdir(), 'pi-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const db = new Database(join(root, 'service.sqlite'))
+    onTestFinished(() => void db.close())
+    const credentialPath = join(root, 'credential.sock')
+    const credential = createServer(socket => socket.destroy())
+    await once(credential.listen(credentialPath), 'listening')
+    onTestFinished(() => new Promise<void>(done => credential.close(() => done())))
+    const provider = new DockerPiSandboxProvider({
+      lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, db.name)),
+      resolveMount: async () => ({ commit: 'c0ffee', skills: [] }),
+      prepareWorkspace: async () => {
+        const dir = await mkdtemp(join(root, 'work-'))
+        await chmod(dir, 0o777)
+        return dir
+      },
+      image: process.env['PI_IMAGE'] ?? '',
+      modelProxy: createModelProxy({
+        ...{ audit: new ProxyAuditStore(db), socketRoot: root, ttlMs: 120_000 },
+        ...{ apiKey: marker, model, provider: 'anthropic' },
+        routes: async () => ({ apiKey: marker, inputLimit: 100_000, effort: false }),
+        budget: {
+          ...{ requiresInputBound: () => false, record: () => 0 },
+          check: () => ({ allowed: true }),
+        },
+        transport: async url =>
+          new URL(String(url)).pathname === '/v1/messages/count_tokens'
+            ? Response.json({ input_tokens: 1 })
+            : anthropicTurn(model, { text: 'socket reply' }),
+      }),
+      sockets: [{ hostPath: credentialPath, containerPath: '/run/credential-proxy.sock' }],
+    })
+    onTestFinished(() => provider.stopKept())
+    // This script fails when it runs twice.
+    const setupScript = 'mkdir /workspace/once'
+    const snapshot = { ...base, provider: 'anthropic', model, setupScript } as const
+    const run = async (sandboxId?: string) => {
+      const { jobId, restored } = await provider.startJob({
+        ...{ channelId: 'C1', repo: 'o/r', prompt: 'Reply once.' },
+        snapshot,
+        keep: { key: 't', minutes: 5, ...(sandboxId && { resume: { sandboxId } }) },
+      })
+      for await (const _ of provider.events(jobId)) void _
+      return { jobId, restored, result: await provider.result(jobId) }
+    }
+    const inside = (id: string, script: string) =>
+      execFileSync('docker', ['exec', id, 'sh', '-c', script], { encoding: 'utf8' }).trim()
+
+    const first = await run()
+    expect(first.result).toMatchObject({ status: 'completed', output: 'socket reply', kept: {} })
+    // Only the container's first process is left, besides this probe.
+    expect(inside(first.jobId, 'cat /proc/[0-9]*/comm')).not.toContain('pi')
+    inside(first.jobId, 'echo uncommitted > /workspace/edit')
+    const second = await run(first.jobId)
+    expect(second.restored).toEqual({ state: 'same-sandbox' })
+    expect(second.result).toMatchObject({ status: 'completed', output: 'socket reply' })
+    expect(inside(first.jobId, 'cat /workspace/edit')).toBe('uncommitted')
+  },
+  120_000,
+)

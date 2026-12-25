@@ -35,6 +35,8 @@ export {
   type SandboxJob,
   type SandboxJobStatus,
   type SandboxEvent,
+  type KeepSandbox,
+  type Restored,
   type SandboxResult,
   type StartJobRequest,
 } from './sandbox-provider.js'

@@ -69,13 +69,17 @@ export function createModelProxy({
   }
   const { countTokens, inputBound } = forward
   const byDefault = gateFor({ model, provider, forward, countTokens, inputBound })
+  const channelFor = modelChannels(socketRoot)
   return {
-    /** `requested` is the environment's route; without one the run uses the configured model. */
-    async open(requested?: ModelRoute) {
-      if (!requested) return openModelLease(socketRoot, { model, pi: piModel() }, byDefault)
+    /**
+     * `requested` is the environment's route; without one the run uses the configured model.
+     * `socket` is the one of an earlier lease closed with `keepSocket`: a container's mounts are fixed.
+     */
+    async open(requested?: ModelRoute, socket?: ModelSocket) {
+      if (!requested) return leaseOn(await channelFor(socket), { model, pi: piModel() }, byDefault)
       const { route, inputLimit, api, upstream } = await openRoute(requested, routes, transport)
-      return openModelLease(
-        socketRoot,
+      return leaseOn(
+        await channelFor(socket),
         { model: route.model, pi: piModel(route, inputLimit) },
         gateFor({ ...route, api, upstream }),
       )
@@ -83,19 +87,41 @@ export function createModelProxy({
   }
 }
 
-async function openModelLease(
+type Gate = ReturnType<typeof modelGate>
+export interface ModelSocket {
+  readonly hostPath: string
+  readonly containerPath: string
+}
+interface ModelChannel {
+  readonly socket: ModelSocket
+  serve(gate: Gate | undefined): void
+  close(): Promise<void>
+}
+
+/** A new channel, or the open one of a socket. */
+function modelChannels(socketRoot: string) {
+  const channels = new Map<string, ModelChannel>()
+  return async (socket?: ModelSocket): Promise<ModelChannel> => {
+    if (!socket) return openChannel(socketRoot, channels)
+    const channel = channels.get(socket.hostPath)
+    if (!channel) throw new Error('model proxy socket is closed')
+    return channel
+  }
+}
+
+/** One socket, serving the gate of one lease at a time. */
+async function openChannel(
   socketRoot: string,
-  target: { model: string; pi: PiModel },
-  activate: (job: string, run: RunGeneration, token: string) => ReturnType<typeof modelGate>,
-) {
+  channels: Map<string, ModelChannel>,
+): Promise<ModelChannel> {
   const dir = await mkdtemp(join(socketRoot, 'model-'))
   const hostPath = join(dir, 's')
-  const token = randomBytes(32).toString('hex')
-  let gate: ReturnType<typeof modelGate> | undefined
+  let gate: Gate | undefined
   let closing: Promise<void> | undefined
   let stop: (() => Promise<void>) | undefined
   const close = () => {
     gate = undefined
+    channels.delete(hostPath)
     return (closing ??= (async () => {
       try {
         await stop?.()
@@ -114,14 +140,37 @@ async function openModelLease(
     await close()
     throw error
   }
+  const channel: ModelChannel = {
+    socket: { hostPath, containerPath: modelSocketPath },
+    serve: next => void (gate = next),
+    close,
+  }
+  channels.set(hostPath, channel)
+  return channel
+}
+
+/** The right of one run to use the socket. */
+function leaseOn(
+  { socket, serve, close }: ModelChannel,
+  target: { model: string; pi: PiModel },
+  gateOf: (job: string, run: RunGeneration, token: string) => Gate,
+) {
+  const token = randomBytes(32).toString('hex')
+  let used = false
   return {
     ...target,
     token,
-    socket: { hostPath, containerPath: modelSocketPath },
-    close,
+    socket,
+    /** Ends the capability, and the socket too unless the container stays for another run. */
+    close: async (keepSocket = false) => {
+      used = true
+      if (keepSocket) serve(undefined)
+      else await close()
+    },
     activate(job: string, run: RunGeneration = { id: randomUUID(), generation: 1 }) {
-      if (closing || gate) throw new Error('model proxy lease already activated or closed')
-      gate = activate(job, run, token)
+      if (used) throw new Error('model proxy lease already activated or closed')
+      used = true
+      serve(gateOf(job, run, token))
     },
   }
 }

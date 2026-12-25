@@ -71,3 +71,42 @@ export function runSandboxProviderContract(
     guardCases(makeProvider)
   })
 }
+
+/** The part of the contract for providers that keep a thread's sandbox between its runs (#165). */
+export function runKeptSandboxContract(
+  name: string,
+  makeProvider: () => SandboxProvider,
+  complete: Complete,
+): void {
+  const request = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
+  const keep = { key: 'thread', minutes: 30 }
+
+  describe(`kept sandbox contract: ${name}`, () => {
+    it('keeps the sandbox of a completed run and continues it as another job', async () => {
+      const provider = makeProvider()
+      const first = await provider.startJob({ ...request, keep })
+      expect(first.restored).toEqual({ state: 'new-sandbox', commit: 'c0ffee' })
+      await complete(provider, first.jobId)
+      await drain(provider, first.jobId)
+      const { kept } = await provider.result(first.jobId)
+      expect(kept).toBeDefined()
+
+      const resume = { sandboxId: first.jobId, ...kept }
+      const next = await provider.startJob({ ...request, keep: { ...keep, resume } })
+      expect(['same-sandbox', 'same-session']).toContain(next.restored?.state)
+      expect(next.jobId).not.toBe(first.jobId)
+      await provider.stop(next.jobId)
+      expect((await provider.result(next.jobId)).kept).toBeUndefined()
+      expect((await provider.result(first.jobId)).status).toBe('completed')
+    })
+
+    it('keeps nothing it was not asked to keep', async () => {
+      const provider = makeProvider()
+      const { jobId, restored } = await provider.startJob(request)
+      expect(restored).toBeUndefined()
+      await complete(provider, jobId)
+      await drain(provider, jobId)
+      expect((await provider.result(jobId)).kept).toBeUndefined()
+    })
+  })
+}
