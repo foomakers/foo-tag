@@ -37,7 +37,14 @@ export {
   type SandboxEvent,
   type SandboxResult,
   type StartJobRequest,
+  type RunRequester,
 } from './sandbox-provider.js'
+export {
+  sandboxConnectors,
+  type SandboxConnectors,
+  type SandboxConnectorsDeps,
+  type ConnectorsFor,
+} from './sandbox-connectors/bridge.js'
 export { RunTracker, type RunKind, type RunCounts as ActiveRunCounts } from './run-tracker.js'
 export {
   createProviderResolver,
