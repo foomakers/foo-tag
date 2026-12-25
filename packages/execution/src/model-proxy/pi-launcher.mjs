@@ -5,7 +5,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 
-const [socketPath, capability, model, options, ...args] = process.argv.slice(1)
+const [socketPath, auth, model, options, ...args] = process.argv.slice(1)
 const {
   command,
   provider,
@@ -63,7 +63,7 @@ async function launchPi(url) {
   const baseUrl = url + basePath
   await writeFile(
     join(dir, 'models.json'),
-    JSON.stringify({ providers: { [provider]: { ...config, baseUrl, apiKey: capability } } }),
+    JSON.stringify({ providers: { [provider]: { ...config, baseUrl, apiKey: auth } } }),
     { mode: 0o600 },
   )
   const flags = await connectorFlags(dir)
@@ -79,12 +79,11 @@ async function launchClaude(url) {
   const { HOME, PATH } = process.env
   return spawn(command, [...args, '--model', model], {
     env: {
+      ...JSON.parse(auth),
       HOME,
       PATH,
       CLAUDE_CONFIG_DIR: await mkdtemp(join(HOME, 'claude-')),
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       ANTHROPIC_BASE_URL: url,
-      ANTHROPIC_API_KEY: capability,
     },
     stdio: 'inherit',
   })

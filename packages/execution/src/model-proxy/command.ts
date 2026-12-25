@@ -15,6 +15,13 @@ export function modelCommand(
   connectors?: Pick<ConnectorLease, 'token' | 'socket'>,
 ): string[] {
   const { setupScript, variables, agent } = settings
+  const auth =
+    agent === 'claude-code'
+      ? JSON.stringify({
+          ANTHROPIC_API_KEY: lease.token,
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        })
+      : lease.token
   const launch = [
     'node',
     '--input-type=module',
@@ -22,7 +29,7 @@ export function modelCommand(
     script('./pi-launcher.mjs'),
     '--',
     lease.socket.containerPath,
-    lease.token,
+    auth,
     lease.model,
   ]
   if (agent === 'claude-code') {
