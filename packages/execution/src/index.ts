@@ -29,6 +29,7 @@ export {
 } from './repository-workspace/ground-local-copy.js'
 export {
   PromptDeliveryUnknownError,
+  SessionUnavailableError,
   UnknownJobError,
   InputDeliveryUnknownError,
   type SandboxProvider,

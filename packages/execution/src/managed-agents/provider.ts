@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import type {
+  KeepSandbox,
   SandboxEvent,
   SandboxJob,
   SandboxJobStatus,
@@ -11,6 +13,7 @@ import { memoryTool, type ProposeMemory } from '../propose-memory.js'
 import {
   InputDeliveryUnknownError,
   PromptDeliveryUnknownError,
+  SessionUnavailableError,
   UnknownJobError,
 } from '../sandbox-provider.js'
 import { ManagedAgentsSessionError } from './sdk.js'
@@ -85,6 +88,9 @@ export interface Continuation {
   /** Persist where the run stands: on each answered tool call and when it yields. */
   save(state: {
     sessionId: string
+    /** Set for a later run of the session: its own id, and the event before its first. */
+    jobId?: string
+    from?: string
     cursor?: string
     answeredToolIds: readonly string[]
     /** Output relayed so far, kept for the next invocation's progress message. */
@@ -116,6 +122,8 @@ export interface ResumeRequest {
   readonly sessionId: string
   /** Id of the last history event already consumed; absent on a first read. */
   readonly cursor?: string
+  /** The event before the run's first, when the session had earlier runs. */
+  readonly from?: string
   /** `custom_tool_use_id`s already answered; never answered again. */
   readonly answeredToolIds: readonly string[]
   readonly proposeMemory?: ProposeMemory
@@ -135,7 +143,7 @@ export interface ResumeRequest {
 export interface ResumeOutcome {
   /** `yielded`: the session still runs; continue from `cursor`. */
   readonly status: SandboxJobStatus | 'yielded'
-  /** Every output of the session so far, not only what this invocation relayed. */
+  /** Every output of the run so far, not only what this invocation relayed. */
   readonly output: string
   readonly cursor?: string
   readonly answeredToolIds: readonly string[]
@@ -156,7 +164,28 @@ interface JobState {
   revoked: boolean
   /** Continuation mode: the events are produced from history on first read. */
   history?: { propose: ProposeMemory | undefined; started: boolean }
+  /** The thread may continue the session after this run. */
+  readonly keep: boolean
+  /** The last event of the session's earlier runs. */
+  readonly from?: string | undefined
+  cursor?: string | undefined
+  yielded?: boolean
 }
+
+type NewJob = Pick<JobState, 'sessionId'> & Partial<JobState>
+
+const newJob = (job: NewJob): JobState => ({
+  ...{ stream: new AbortController(), events: new AsyncQueue<SandboxEvent>(), outputs: [] },
+  ...{ proxy: undefined, status: undefined, close: undefined, keep: false },
+  ...{ terminal: false, stopping: false, revoked: false },
+  ...job,
+})
+
+/**
+ * What the API answers for a session it no longer runs (archived, terminated, deleted). It does not
+ * document which status goes with which; a request that is itself invalid fails again on the new one.
+ */
+const SESSION_REFUSED: readonly unknown[] = [400, 404, 409, 410]
 
 /**
  * The `managed-agents` sandbox provider (ADR-004): one Managed Agents session
@@ -174,87 +203,119 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   constructor(private readonly deps: ManagedAgentsProviderDeps) {}
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
-    if (this.deps.continuation) return this.startHistoryJob(request)
+    const { keep } = request
+    if (keep?.resume) return this.continueSession(request, keep.resume)
     const mount = await this.deps.resolveMount(request.repo)
+    const job = this.deps.continuation
+      ? await this.startHistoryJob(request, mount)
+      : await this.startStreamJob(request, mount)
+    return keep ? { ...job, restored: { state: 'new-sandbox', commit: mount.commit } } : job
+  }
+
+  private async startStreamJob(request: StartJobRequest, mount: SessionMount): Promise<SandboxJob> {
     const proxy = await this.deps.provisionProxy?.()
     const definition: SessionDefinition = {
       agent: agentOf(request, mount),
       environment: { repo: request.repo, commit: mount.commit },
       ...(proxy === undefined ? {} : { mcp: proxy.mcp }),
     }
-    const session = await this.openSession(definition, proxy)
-    const stream = new AbortController()
-    const { sdk } = this.deps
-    const events = await this.beginTurn(session.sessionId, request, stream, proxy)
-    const state: JobState = {
-      stream,
-      sessionId: session.sessionId,
-      events: new AsyncQueue<SandboxEvent>(),
-      outputs: [],
-      proxy,
-      status: undefined,
-      close: undefined,
-      terminal: false,
-      stopping: false,
-      revoked: false,
-    }
-    this.jobs.set(session.sessionId, state)
+    const { sessionId } = await this.openSession(definition, proxy)
+    // The proxy token of the session ends with this run.
+    const state = newJob({ sessionId, proxy, keep: !!request.keep && !proxy })
+    await this.stream(sessionId, state, request, firstPrompt(request))
     proxy?.onDrop?.(() => this.onDrop(state))
-    void this.pump(session.sessionId, state, events, request.proposeMemory)
     return {
-      jobId: session.sessionId,
-      ...(sdk.startTurn && request.initialInput && { initialInputSent: true }),
+      jobId: sessionId,
+      ...(this.deps.sdk.startTurn && request.initialInput && { initialInputSent: true }),
     }
   }
 
+  /** Sends the prompt and follows the turn it starts. */
+  private async stream(
+    jobId: string,
+    state: JobState,
+    { proposeMemory }: StartJobRequest,
+    prompt: string,
+  ): Promise<void> {
+    const events = await this.beginTurn(state, prompt)
+    this.jobs.set(jobId, state)
+    void this.pump(jobId, state, events, proposeMemory)
+  }
+
   /** Opens the session and delivers the prompt; the run itself is read later, from history. */
-  private async startHistoryJob(request: StartJobRequest): Promise<SandboxJob> {
-    const { sdk } = this.deps
-    const mount = await this.deps.resolveMount(request.repo)
-    const session = await this.openSession(
+  private async startHistoryJob(
+    request: StartJobRequest,
+    mount: SessionMount,
+  ): Promise<SandboxJob> {
+    const { sessionId } = await this.openSession(
       {
         agent: agentOf(request, mount),
         environment: { repo: request.repo, commit: mount.commit },
       },
       undefined,
     )
-    const prompt = firstPrompt(request)
+    await this.sendPrompt(sessionId, firstPrompt(request))
+    const history = { propose: request.proposeMemory, started: false }
+    this.jobs.set(sessionId, newJob({ sessionId, history, keep: !!request.keep }))
+    return { jobId: sessionId, ...(request.initialInput && { initialInputSent: true }) }
+  }
+
+  private async sendPrompt(sessionId: string, prompt: string): Promise<void> {
+    const { sdk } = this.deps
     try {
-      await sdk.sendEvent(session.sessionId, prompt)
+      await sdk.sendEvent(sessionId, prompt)
     } catch (error) {
+      if (error instanceof ManagedAgentsSessionError) throw error
       // An interrupt request cannot confirm the turn stopped, even if accepted.
-      await sdk.closeSession(session.sessionId).catch(() => {})
-      throw error instanceof ManagedAgentsSessionError
-        ? error
-        : new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
+      await sdk.closeSession(sessionId).catch(() => {})
+      throw new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
     }
-    this.jobs.set(session.sessionId, {
-      stream: new AbortController(),
-      sessionId: session.sessionId,
-      events: new AsyncQueue<SandboxEvent>(),
-      outputs: [],
-      proxy: undefined,
-      status: undefined,
-      close: undefined,
-      terminal: false,
-      stopping: false,
-      revoked: false,
-      history: { propose: request.proposeMemory, started: false },
-    })
-    return { jobId: session.sessionId, ...(request.initialInput && { initialInputSent: true }) }
+  }
+
+  /** Another run of a session that is idle: its files, history and setup are already there. */
+  private async continueSession(
+    request: StartJobRequest,
+    { sandboxId: sessionId, cursor: from }: NonNullable<KeepSandbox['resume']>,
+  ): Promise<SandboxJob> {
+    const jobId = `${sessionId}-${randomUUID().slice(0, 8)}`
+    const prompt = [request.prompt, request.initialInput].filter(Boolean).join('\n\n')
+    const state = newJob({ sessionId, from, cursor: from, keep: true })
+    try {
+      if (this.deps.continuation) {
+        // The history starts with earlier runs: without their end this one cannot be told apart.
+        if (from === undefined) throw new SessionUnavailableError()
+        await this.sendPrompt(sessionId, prompt)
+        state.history = { propose: request.proposeMemory, started: false }
+        this.jobs.set(jobId, state)
+      } else {
+        if (!this.deps.sdk.startTurn) await this.sendPrompt(sessionId, prompt)
+        await this.stream(jobId, state, request, prompt)
+      }
+    } catch (error) {
+      const refused =
+        error instanceof ManagedAgentsSessionError && SESSION_REFUSED.includes(error.reason)
+      throw refused ? new SessionUnavailableError({ cause: error }) : error
+    }
+    return {
+      jobId,
+      restored: { state: 'same-session' },
+      ...(request.initialInput && { initialInputSent: true }),
+    }
   }
 
   /** Reads the run from history on behalf of `events`, translating the outcome. */
   private async driveHistory(jobId: string, state: JobState): Promise<void> {
     const c = this.deps.continuation
     if (!c || !state.history) return
+    const run = runOf(jobId, state)
     try {
       const outcome = await this.resumeJob({
         sessionId: state.sessionId,
+        ...(state.from !== undefined && { from: state.from, cursor: state.from }),
         answeredToolIds: c.answered?.(state.sessionId) ?? [],
         ...(state.history.propose && { proposeMemory: state.history.propose }),
         onOutput: async text => void state.events.push({ type: 'output', jobId, text }),
-        onCheckpoint: s => c.save({ sessionId: state.sessionId, ...s, yielded: false }),
+        onCheckpoint: s => c.save({ ...run, ...s, yielded: false }),
         shouldYield: () => c.shouldYield(),
         ...(c.pollMs !== undefined && { pollMs: c.pollMs }),
         ...(c.sleep && { sleep: c.sleep }),
@@ -274,14 +335,16 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     outcome: ResumeOutcome,
   ): Promise<void> {
     const { status } = outcome
+    state.cursor = outcome.cursor
     if (status === 'yielded') {
       await this.deps.continuation?.save({
-        sessionId: state.sessionId,
+        ...runOf(jobId, state),
         answeredToolIds: outcome.answeredToolIds,
         yielded: true,
         progressText: outcome.output,
         ...(outcome.cursor !== undefined && { cursor: outcome.cursor }),
       })
+      state.yielded = true
       this.markTerminal(state, 'stopped')
     } else {
       this.translate(
@@ -302,13 +365,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   private async beginTurn(
-    sessionId: string,
-    request: StartJobRequest,
-    stream: AbortController,
-    proxy: ProxyAccess | undefined,
+    { sessionId, stream, proxy }: JobState,
+    prompt: string,
   ): Promise<AsyncIterable<ManagedAgentsEvent>> {
     const { sdk } = this.deps
-    const prompt = firstPrompt(request)
     try {
       return sdk.startTurn
         ? await sdk.startTurn(sessionId, prompt, stream.signal)
@@ -410,10 +470,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     entries: readonly HistoryEntry[],
     answered: Set<string>,
   ): Promise<ResumeOutcome | (Omit<ResumeOutcome, 'status'> & { status: 'running' })> {
-    const { cursor } = request
-    const seen = cursor === undefined ? -1 : entries.findIndex(entry => entry.id === cursor)
-    if (cursor !== undefined && seen < 0) throw new Error('Resume cursor not found in history')
-    const outputs = entries.flatMap(({ event }) => (event?.type === 'output' ? [event.text] : []))
+    const { cursor, from } = request
+    const seen = positionOf(entries, cursor)
+    const outputs = entries
+      .slice(positionOf(entries, from) + 1)
+      .flatMap(({ event }) => (event?.type === 'output' ? [event.text] : []))
     let last = cursor
     for (const { id, event } of entries.slice(seen + 1)) {
       last = id
@@ -469,6 +530,8 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       status: state.status ?? 'failed',
       output: state.outputs.join(''),
       ...(state.status === undefined && { disconnected: true }),
+      ...(state.yielded && { yielded: true as const }),
+      ...(state.keep && state.status === 'completed' && { kept: keptAt(state.cursor) }),
     }
   }
 
@@ -479,6 +542,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     events: AsyncIterable<ManagedAgentsEvent>,
     propose?: ProposeMemory,
   ): Promise<void> {
+    const { sessionId } = state
     try {
       for await (const event of events) {
         if (state.terminal) break
@@ -488,10 +552,15 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
           try {
             receipt = await propose(event.input)
           } catch (error) {
-            await this.deps.sdk.sendToolResult(jobId, event.id, 'Channel publication failed.', true)
+            await this.deps.sdk.sendToolResult(
+              sessionId,
+              event.id,
+              'Channel publication failed.',
+              true,
+            )
             throw error
           }
-          await this.deps.sdk.sendToolResult(jobId, event.id, receipt)
+          await this.deps.sdk.sendToolResult(sessionId, event.id, receipt)
         } else {
           this.translate(jobId, state, event)
         }
@@ -552,6 +621,21 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
   }
+}
+
+const keptAt = (cursor: string | undefined) => (cursor === undefined ? {} : { cursor })
+
+/** The run as its checkpoint names it: a session's first run goes by the session. */
+const runOf = (jobId: string, { sessionId, from }: JobState) => ({
+  sessionId,
+  ...(from !== undefined && { jobId, from }),
+})
+
+/** -1 without a cursor. */
+function positionOf(entries: readonly HistoryEntry[], cursor: string | undefined): number {
+  const at = entries.findIndex(entry => entry.id === cursor)
+  if (cursor !== undefined && at < 0) throw new Error('Resume cursor not found in history')
+  return at
 }
 
 function terminalStatus(event: ManagedAgentsEvent): SandboxJobStatus | undefined {

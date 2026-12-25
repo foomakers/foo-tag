@@ -81,6 +81,8 @@ export interface SandboxResult {
   readonly disconnected?: boolean
   /** The sandbox waits for the thread's next run, which continues it from `cursor`. */
   readonly kept?: { readonly cursor?: string }
+  /** The run goes on in a later invocation: this is not its end. */
+  readonly yielded?: true
 }
 
 /**
@@ -102,6 +104,14 @@ export interface SandboxProvider {
 
 /** The initial prompt may have reached the sandbox despite a failed start. */
 export class PromptDeliveryUnknownError extends Error {}
+
+/** The session to continue no longer takes requests: the thread needs a new sandbox. */
+export class SessionUnavailableError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super('the session is no longer available', options)
+    this.name = 'SessionUnavailableError'
+  }
+}
 
 /** Raised when a job is referenced that the provider does not know. */
 export class UnknownJobError extends Error {

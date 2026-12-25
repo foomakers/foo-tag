@@ -198,3 +198,31 @@ describe('stopCheckpointed', () => {
     expect(t.checkpoints.items.size).toBe(0)
   })
 })
+
+describe('a run that continued an earlier session (#165)', () => {
+  const later = () => checkpoint({ runId: 'run-s-2', from: 'e0' })
+  const next = { ...q(1), runId: 'run-s-2' }
+
+  it('is checkpointed under its own id, so its hand-overs are not duplicates', async () => {
+    const t = setup(done)
+    t.deps.control.begin({ message, deadlineAt: 0 })
+    const state = { sessionId: 's', jobId: 's-2', from: 'e0', cursor: 'e1', answeredToolIds: [] }
+    await t.deps.control.save({ ...state, yielded: true })
+    expect(await t.checkpoints.get(group, 'run-s-2')).toMatchObject({
+      ...{ sessionId: 's', from: 'e0', continuation: 1 },
+    })
+  })
+
+  it('keeps its id and where it began across invocations', async () => {
+    const yielded: ResumeOutcome = {
+      ...{ status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] },
+    }
+    const t = setup(yielded, 1000, later())
+    await continueRun(t.deps, next, 5000)
+    expect(t.requests[0]).toMatchObject({ sessionId: 's', from: 'e0', cursor: 'e1' })
+    expect([...t.checkpoints.items.values()]).toMatchObject([
+      { runId: 'run-s-2', from: 'e0', cursor: 'e2', continuation: 2 },
+    ])
+    expect(t.sent[0]?.deduplicationId).toBe('continue:run-s-2:2')
+  })
+})

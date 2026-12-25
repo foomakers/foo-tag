@@ -55,6 +55,8 @@ export interface RunCheckpoint {
   readonly conversation: string
   readonly runId: string
   readonly sessionId: string
+  /** The event before the run's first, when it continued a session that had earlier runs. */
+  readonly from?: string
   /** History cursor of the last event consumed; absent before the first event. */
   readonly cursor?: string
   /** Timestamp of the progress message updated in place across invocations. */

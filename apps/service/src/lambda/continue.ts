@@ -94,6 +94,7 @@ function resumeRequest(
   return {
     sessionId: cp.sessionId,
     ...(cp.cursor !== undefined && { cursor: cp.cursor }),
+    ...(cp.from !== undefined && { from: cp.from }),
     answeredToolIds: cp.answeredToolIds,
     ...(proposeMemory && { proposeMemory }),
     onOutput: async text => {

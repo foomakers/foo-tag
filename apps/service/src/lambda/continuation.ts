@@ -18,6 +18,15 @@ export interface Invocation {
   resumed?: RunCheckpoint
 }
 
+type SavedRun = Parameters<Continuation['save']>[0]
+
+/** A run keeps its id, and where it began in its session, across invocations. */
+function identityOf(run: SavedRun | RunCheckpoint): Pick<RunCheckpoint, 'runId' | 'from'> {
+  const { from } = run
+  const runId = 'runId' in run ? run.runId : `run-${run.jobId ?? run.sessionId}`
+  return { runId, ...(from !== undefined && { from }) }
+}
+
 /**
  * The provider's view of one invocation (batch 1, one at a time per container): when to hand the
  * run over, which tools are already answered, and where the checkpoint goes. A yield is recorded in
@@ -59,19 +68,13 @@ export class RunControl implements Continuation {
     return this.current?.resumed?.answeredToolIds ?? []
   }
 
-  async save(state: {
-    sessionId: string
-    cursor?: string
-    answeredToolIds: readonly string[]
-    progressText?: string
-    yielded: boolean
-  }): Promise<void> {
+  async save(state: SavedRun): Promise<void> {
     const { current } = this
     if (!current) return
     const previous = current.resumed
     const checkpoint: RunCheckpoint = {
       conversation: conversationGroup(current.message),
-      runId: `run-${state.sessionId}`,
+      ...identityOf(previous ?? state),
       sessionId: state.sessionId,
       ...(state.cursor !== undefined && { cursor: state.cursor }),
       ...(this.progressTs !== undefined && { progressTs: this.progressTs }),
