@@ -25,7 +25,7 @@ A sandbox starts from env vars: one provider, overridable per channel, and one m
 - Three levels, each holding an environment id: thread settings, channel defaults, org default. The first level with a choice wins: thread, channel, org.
 - Constraints: Managed Agents runs Anthropic only, pi any provider that is on, and the model must be allowed for that provider. Providers and models are the ones in force at each request ([ADR-018](./adr-018-console-managed-secrets.md)). An environment that stops fitting is flagged invalid. It cannot be chosen, and no lower level replaces it.
 - Nothing secret is stored. A save is refused, naming the variable, when a name segment is `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `CREDENTIAL`, or when a value, the script or the name matches the sandbox-exit patterns. A refusal or a log never carries the value.
-- Seed once: at a start with no environment stored, one is created per agent in use by `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS`, with `ANTHROPIC_MODEL`. The first becomes the org default and overridden channels get theirs. Later starts write nothing.
+- Seed once: at a start with no environment stored, one is created per agent in use by `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS`, with `ANTHROPIC_MODEL`. The first becomes the org default and overridden channels get theirs. Later starts write nothing. The EC2 runner never seeds: its `SANDBOX_PROVIDER` is always `docker-pi`.
 - Org admins edit environments and the org default, channel admins their channel's, allowed members their thread's in Tune. Everyone signed in reads them.
 - On DynamoDB, environments, name locks and the org default live in their own `ENVIRONMENTS` partition, which the configuration seed never writes.
 

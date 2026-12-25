@@ -779,10 +779,14 @@ function sandboxConfig() {
 }
 
 /** What a start writes from the environment, one at a time; what the console saved stays (ADR-018). */
-function* seeds({ providers, connectors, anthropic }: AppConfig, store: StoragePorts['config']) {
+function* seeds(
+  { providers, connectors, anthropic }: AppConfig,
+  store: StoragePorts['config'],
+  environments = true,
+) {
   if (providers) yield store.seedProviderSettings(providers)
   for (const definition of connectors ?? []) yield store.seedConnector(definition)
-  const sandbox = sandboxConfig()
+  const sandbox = environments && sandboxConfig()
   if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
 }
 
@@ -791,11 +795,12 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets'>,
+  o: CheckoutOptions &
+    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets' | 'seedEnvironments'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
-  for (const write of seeds(config, ports.config)) await write
+  for (const write of seeds(config, ports.config, o.seedEnvironments)) await write
   const modelSettings = modelSettingsFor(ports, config)
   const key = providerKey.bind(undefined, config, o.secrets)
   const coordinator = coordinatorFor(ports, { logger, key }, modelSettings)
@@ -873,6 +878,8 @@ export interface ComposeOptions {
   storage: () => Selected | Promise<Selected>
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
+  /** Default true. The runner passes false: its `SANDBOX_PROVIDER` is not the stack's (ADR-019). */
+  seedEnvironments?: boolean
   /** The bound repository's revision and skills; default: the local git checkout (the host). */
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
   /** Shared with the platform-specific checkout when it needs repository grants. */
