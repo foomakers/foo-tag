@@ -158,9 +158,9 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
   readonly logger: Logger
   /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
   readonly budget?: () => BudgetView | Promise<BudgetView>
-  /** Uncertain external writes shown by `status`; absent ⇒ not listed. */
   /** The state of the thread's sandbox, by job key. */
   readonly sandboxState?: (conversation: string) => Promise<ThreadSandbox['state'] | 'none'>
+  /** Uncertain external writes shown by `status`; absent ⇒ not listed. */
   readonly uncertainOperations?: () =>
     | readonly UncertainOperationView[]
     | Promise<readonly UncertainOperationView[]>

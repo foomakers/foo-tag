@@ -47,7 +47,6 @@ export interface SkillRuntime {
 
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
-/** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 const recordStopped =
   ({ execution }: StoragePorts, logger: Logger) =>
   (conversation: string, sandboxId: string) =>
@@ -55,6 +54,7 @@ const recordStopped =
       logger.error({ event: 'sandbox.stop.unrecorded', sandboxId, err }, 'stop not recorded'),
     )
 
+/** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
   {
