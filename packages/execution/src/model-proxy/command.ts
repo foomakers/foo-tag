@@ -4,11 +4,8 @@ import type { ConnectorLease } from '../sandbox-connectors/socket.js'
 import { piModel } from './pi-model.js'
 import type { ModelLease } from './run.js'
 
-const launcher = readFileSync(new URL('./pi-launcher.mjs', import.meta.url), 'utf8')
-const extension = readFileSync(
-  new URL('../sandbox-connectors/pi-connectors.mjs', import.meta.url),
-  'utf8',
-)
+// Read per container: the Lambda bundles hold this module but not the scripts.
+const script = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 export function modelCommand(
   lease: Pick<ModelLease, 'model' | 'token' | 'socket'> & Partial<Pick<ModelLease, 'pi'>>,
@@ -17,10 +14,11 @@ export function modelCommand(
   connectors?: Pick<ConnectorLease, 'token' | 'socket'>,
 ): string[] {
   const { effort, ...pi } = lease.pi ?? piModel()
+  const launcher = script('./pi-launcher.mjs')
   const tools = connectors && {
     socketPath: connectors.socket.containerPath,
     token: connectors.token,
-    extension,
+    extension: script('../sandbox-connectors/pi-connectors.mjs'),
   }
   return [
     'node',

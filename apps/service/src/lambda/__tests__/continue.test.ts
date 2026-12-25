@@ -75,6 +75,13 @@ function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = ch
 const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
 
 describe('continueRun', () => {
+  it('keeps calling Connectors for the thread and the member who asked', async () => {
+    const t = setup(done)
+    await continueRun(t.deps, q(1), 5000)
+    const { teamId, channelId, userId } = message
+    expect(t.requests[0]?.requester).toEqual({ teamId, channelId, threadTs: '1.1', userId })
+  })
+
   it('replies once with the result in the progress message and clears the checkpoint (AC2)', async () => {
     const t = setup(done, 1000, checkpoint({ progressTs: 'p1' }))
     await continueRun(t.deps, q(1), 5000)

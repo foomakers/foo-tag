@@ -96,13 +96,13 @@ describe('executeRequest', () => {
     const { deps, publisher, session } = setup({ run: vi.fn() })
     let during: unknown
     const converse = vi.fn(async () => void (during = await session.threadRuns()))
-    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it' }
+    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it', userId: 'U1' }
     await executeRequest(
       { ...deps, converse },
       { ...{ id: 'r2', teamId: 'T1', threadTs: '1.1' }, conversation },
     )
     expect(converse).toHaveBeenCalledExactlyOnceWith({
-      ...{ thread: target, repo: 'o/r', prompt: 'fix it', snapshot: undefined },
+      ...{ thread: target, repo: 'o/r', prompt: 'fix it', userId: 'U1', snapshot: undefined },
     })
     expect(during).toMatchObject({ value: [{ ...target, id: 'r2', state: 'running' }] })
     expect(await session.threadRuns()).toEqual({ available: true, value: [] })

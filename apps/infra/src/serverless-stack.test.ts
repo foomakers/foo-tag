@@ -452,12 +452,13 @@ describe('docker-pi runner (ADR-012)', () => {
       expect(data).not.toContain(word)
   })
 
-  it('limits runner access to console keys to the GitHub App and model providers (#177, #163)', () => {
+  it('limits runner access to console keys to the GitHub App, model providers and Connectors (#177, #163, #164)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     const role = flat(policyOf(template, /RunnerRole/))
     expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
     expect(role).toContain('parameter/foo-tag/serverless/keys/provider/*')
+    expect(role).toContain('parameter/foo-tag/serverless/keys/connector/*')
     expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
     expect(role).not.toMatch(/ssm:(Put|Delete)/)
   })

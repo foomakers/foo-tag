@@ -30,7 +30,7 @@ vi.mock('@learnn/slack', async original => ({
   }),
 }))
 vi.mock('../../lambda/bootstrap.js', () => ({
-  createBootstrap: () => async () => ({ config, ports, env: {} }),
+  createBootstrap: () => async () => ({ config, ports, env: { CRM_KEY: 'from-ssm' } }),
   ssmSecrets: () => ({}),
 }))
 vi.mock('../../lambda/ssm-secrets.js', () => ({
@@ -76,6 +76,14 @@ it('clones with the App saved in the console while the runner is up (AC4)', asyn
     privateKey: key.privateKey,
   })
   expect(await clone('officina-demo/catalogo')).toContain('x-access-token:ghs_81042_key_')
+})
+
+it('reads Connector keys from the settings of the stack, not from its own environment', async () => {
+  const db = openTestDb()
+  onTestFinished(() => void db.close())
+  ports = sqlitePorts(db)
+  await main({ RUNNER_QUEUE_URL: 'https://sqs.example/runner' })
+  expect(composed.connectorKey?.('CRM_KEY')).toBe('from-ssm')
 })
 
 it('posts EC2 progress and refusals to the originating Telegram thread', async () => {

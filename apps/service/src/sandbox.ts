@@ -5,6 +5,7 @@ import {
   type AnthropicManagedAgentsOptions,
   createProviderResolver,
   type Continuation,
+  type ConnectorsFor,
   ManagedAgentsSandboxProvider,
   ManagedAgentsSessionError,
   type SandboxProvider,
@@ -48,6 +49,8 @@ interface ProviderOptions {
   env?: NodeJS.ProcessEnv | undefined
   /** Builds docker-pi where containers run; absent in Lambda. */
   docker?: (() => JobOwner) | undefined
+  /** Connector tools of the Managed Agents runs; docker-pi gets them from `docker`. */
+  connectors?: ConnectorsFor | undefined
 }
 
 /**
@@ -65,7 +68,8 @@ export function configuredProvider(
   ) => Promise<{ commit: string; skills: readonly string[] } | null> | null,
   options: ProviderOptions = {},
 ) {
-  const { continuation, tokens = githubTokensFor(config), env = process.env, docker } = options
+  const { continuation, tokens = githubTokensFor(config), env = process.env } = options
+  const { docker, connectors } = options
   const resolveMount = async (repo: string) => {
     const mount = checkedOut?.(repo)
     const checkout = mount && (await mount.catch(() => undefined))
@@ -85,6 +89,7 @@ export function configuredProvider(
     (managed ??= new ManagedAgentsSandboxProvider({
       sdk: managedAgentsSdk(config, undefined, tokens, env),
       ...(continuation && { continuation }),
+      ...(connectors && { connectors }),
       resolveMount,
     }))
   const factories = {

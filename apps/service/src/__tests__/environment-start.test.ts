@@ -119,6 +119,7 @@ describe('an environment on pi', () => {
       thread,
       repo: 'org/web',
       prompt: 'fix the login',
+      userId: 'U_HUMAN',
       snapshot: run.snapshot,
     })
     await run.say('run refine: #7')

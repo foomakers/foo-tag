@@ -731,7 +731,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
     )
     const tracked: { jobId?: string; stopFailed: boolean } = { stopFailed: false }
     const provider = this.track(tracked)
-    const job = await startSandboxRun(provider, this.request(invocation), context, {
+    const job = await startSandboxRun(provider, this.request(invocation, context), context, {
       grants,
       input: invocation.input,
       consumeInput: invocation.consumeInput,
@@ -750,10 +750,12 @@ export class SandboxSkillExecutor implements SkillExecutor {
     return { jobId: job.jobId, status: result.status, output: result.output }
   }
 
-  private request(invocation: SkillRunInvocation): StartJobRequest {
-    const { channelId, repo, start, proposeMemory } = invocation
+  private request(invocation: SkillRunInvocation, ctx: RunContext): StartJobRequest {
+    const { channelId, repo, userId, start, proposeMemory } = invocation
+    const { teamId = '', threadTs } = ctx
     return {
       channelId,
+      ...(userId && { requester: { teamId, channelId, threadTs, userId } }),
       repo,
       prompt: this.buildPrompt(invocation),
       ...(start?.snapshot && { snapshot: start.snapshot }),

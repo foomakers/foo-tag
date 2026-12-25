@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os'
 import { presentBudgetBlock, presentStartRefused } from '@learnn/collaboration'
 import {
   gitWorkspace,
+  type ConnectorsFor,
   ManagedAgentsSandboxProvider,
   resolveProviderName,
   type Continuation,
@@ -50,6 +51,8 @@ export interface SandboxOptions {
   settlementDir?: string
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
+  /** Connector tools of a run that has a requester; absent ⇒ none. */
+  connectors?: ConnectorsFor
 }
 
 /** What starts a sandbox, for conversations and skills alike. */
@@ -128,7 +131,8 @@ function dockerPi(
     env = process.env,
     secrets,
     settlementDir,
-  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir'>,
+    connectors,
+  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir' | 'connectors'>,
 ) {
   const resolveMount = async (repo: string) => {
     if (!(await isAllowed(repo))) throw new Error('Unbound repository')
@@ -137,13 +141,15 @@ function dockerPi(
     return { commit, skills: skills.runnable.map(s => s.path) }
   }
   return () =>
-    dockerFactory(config, { ports, logger, secrets, env, settlementDir }, loadDockerPiConfig(env), {
-      resolveMount,
-      workspace: gitWorkspace({ root: tmpdir(), cloneUrl }),
-    })()
+    dockerFactory(
+      config,
+      { ports, logger, secrets, env, settlementDir, connectors },
+      loadDockerPiConfig(env),
+      { resolveMount, workspace: gitWorkspace({ root: tmpdir(), cloneUrl }) },
+    )()
 }
 
-/** The agents this deployment can run: pi on a runner or on a host with its image and socket. */
+/** The agents this deployment can run: pi on a runner or on a host with its image. */
 function availableAgents({ env = process.env, handoff }: Pick<SandboxOptions, 'env' | 'handoff'>) {
   const hasDocker = () => {
     try {
@@ -176,14 +182,15 @@ export function sandboxStarts(
   source: RepositorySource,
   o: SandboxOptions & { githubTokens: GitHubSource },
 ): SandboxStarts {
-  const { env, continuation, handoff, githubTokens: tokens } = o
+  const { env, continuation, handoff, connectors, githubTokens: tokens } = o
   const docker = handoff ? undefined : dockerPi({ config, logger }, ports, source, o)
   const mount = async (repo: string) => {
     if (!(await source.isAllowed(repo))) return null
     const { commit, skills } = await source.checkout(repo)
     return { commit, skills: skills.runnable.map(s => s.name) }
   }
-  const provider = configuredProvider(config, mount, { continuation, tokens, env, docker })
+  const options = { continuation, tokens, env, docker, connectors }
+  const provider = configuredProvider(config, mount, options)
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue
     try {

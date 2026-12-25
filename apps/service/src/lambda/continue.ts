@@ -82,6 +82,13 @@ const withCursor = (o: ResumeOutcome) => ({
   answeredToolIds: o.answeredToolIds,
 })
 
+/** Connector tools stay bound to the thread and the member who asked. */
+function requesterOf(message: ChannelMessage): Pick<ResumeRequest, 'requester'> {
+  const { teamId, channelId, userId } = message
+  if (!userId) return {}
+  return { requester: { teamId, channelId, threadTs: replyThreadTs(message), userId } }
+}
+
 function resumeRequest(
   d: ContinueDeps,
   message: ChannelMessage,
@@ -93,6 +100,7 @@ function resumeRequest(
   let live = cp.progressTs !== undefined
   return {
     sessionId: cp.sessionId,
+    ...requesterOf(message),
     ...(cp.cursor !== undefined && { cursor: cp.cursor }),
     answeredToolIds: cp.answeredToolIds,
     ...(proposeMemory && { proposeMemory }),
