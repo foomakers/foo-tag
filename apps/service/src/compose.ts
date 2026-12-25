@@ -407,7 +407,7 @@ function questionBroker(
     publish,
     endSandbox: async q => {
       const stop = (sandboxId: string) => provider.stop(sandboxId, q.channelId)
-      await stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, jobKey(q))
+      return stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, jobKey(q))
     },
     onError: err => logger.error({ err }, 'close click failed'),
   })

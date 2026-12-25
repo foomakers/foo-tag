@@ -62,7 +62,7 @@ describe('close confirmation button', () => {
       ),
       onError: e => void logged.push(e),
       publish: async (_q: Question, text) => void said.push(text),
-      endSandbox: async q => void ended.push(jobKey(q)),
+      endSandbox: async q => ended.push(jobKey(q)) > 0,
     })
     broker = new QuestionBroker({
       questions: new SqliteQuestions(db, () => now),

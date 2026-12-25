@@ -12,6 +12,7 @@ import {
   presentAlreadyClosed,
   presentCloseNeedsStop,
   presentClosed,
+  presentIdleSandboxStopped,
   presentNoJob,
   presentSaveFailed,
 } from '@learnn/collaboration'
@@ -139,8 +140,8 @@ export async function archiveThread(
   deps: SaveDeps & {
     jobs: ArchiveStore
     publish(text: string): Promise<void>
-    /** Ends the sandbox that waits for the thread's next run. */
-    endSandbox?(): Promise<void>
+    /** Ends the sandbox that waits for the thread's next run; false when none waits. */
+    endSandbox?(): Promise<boolean>
   },
   key: string,
 ): Promise<void> {
@@ -149,8 +150,12 @@ export async function archiveThread(
     if (archived.outcome === 'archived') deps.jobs.set(key, archived.job)
     return archived
   })
-  if (result.outcome === 'archived') await deps.endSandbox?.()
-  await deps.publish(archiveReply(result))
+  // Without a job here, another worker held it: its idle sandbox is left to end.
+  const ends = result.outcome === 'archived' || result.outcome === 'no_job'
+  const ended = ends && (await deps.endSandbox?.())
+  await deps.publish(
+    ended && result.outcome === 'no_job' ? presentIdleSandboxStopped() : archiveReply(result),
+  )
 }
 
 /** The seams `redo`/`close`/`reopen` need beyond the job store: a verified save and the close button. */

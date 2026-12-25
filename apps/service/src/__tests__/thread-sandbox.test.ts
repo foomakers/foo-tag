@@ -109,22 +109,23 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     progress: slack.progress,
   }
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints, pollMs: 1 })
-  const worker = () => compose(config, createLogger('silent'), routeChat({ slack: client }), {
-    env: {
-      SANDBOX_PROVIDER: 'managed-agents',
-      ANTHROPIC_AGENT_ID: 'agent',
-      ANTHROPIC_ENVIRONMENT_ID: 'env',
-    },
-    continuation: control,
-    sandboxBusy: thread => control.isBusy(thread, 60_000),
-    githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
-    storage: () => ({ ports, dataDir: '/tmp' }),
-    checkout: async () => ({
-      ...{ commit: 'a'.repeat(40), githubTracker: false, adoption: '' },
-      skills: { runnable: [], errors: [] },
-    }),
-    recovery: false,
-  })
+  const worker = () =>
+    compose(config, createLogger('silent'), routeChat({ slack: client }), {
+      env: {
+        SANDBOX_PROVIDER: 'managed-agents',
+        ANTHROPIC_AGENT_ID: 'agent',
+        ANTHROPIC_ENVIRONMENT_ID: 'env',
+      },
+      continuation: control,
+      sandboxBusy: thread => control.isBusy(thread, 60_000),
+      githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
+      storage: () => ({ ports, dataDir: '/tmp' }),
+      checkout: async () => ({
+        ...{ commit: 'a'.repeat(40), githubTracker: false, adoption: '' },
+        skills: { runnable: [], errors: [] },
+      }),
+      recovery: false,
+    })
   const core = await worker()
   let n = 0
   const say = async (text: string, deadlineAt = Number.POSITIVE_INFINITY) => {
@@ -143,7 +144,10 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
       container: { message_ts: 'q-1' },
       actions: [
         {
-          ...{ action_id: `question:${client.publisher.posts[0]!.questionId}:0`, value: 'Close job' },
+          ...{
+            action_id: `question:${client.publisher.posts[0]!.questionId}:0`,
+            value: 'Close job',
+          },
           action_ts: '9.1',
         },
       ],
