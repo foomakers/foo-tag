@@ -1,4 +1,4 @@
-import { App } from 'aws-cdk-lib'
+import { withTestAssembly } from './__tests__/test-assembly.js'
 import { Match, Template } from 'aws-cdk-lib/assertions'
 import { describe, expect, it } from 'vitest'
 import { readConfig } from './config.js'
@@ -7,8 +7,9 @@ import { TagStack } from './stack.js'
 
 /** Bundling is skipped: these assertions are about the template, the bundle test builds for real. */
 const synth = (context: Record<string, unknown> = {}) => {
-  const app = new App({ context: { 'aws:cdk:bundling-stacks': [], ...context } })
-  return Template.fromStack(new ServerlessStack(app, 'Serverless'))
+  return withTestAssembly({ context: { 'aws:cdk:bundling-stacks': [], ...context } }, app =>
+    Template.fromStack(new ServerlessStack(app, 'Serverless')),
+  )
 }
 
 const statements = (template: Template) =>
@@ -509,9 +510,8 @@ describe('docker-pi runner (ADR-012)', () => {
 
 describe('EC2 stacks stay as they are', () => {
   it('synthesizes TagStack without any serverless resource', () => {
-    const app = new App()
-    const t = Template.fromStack(
-      new TagStack(app, 'Host', { config: readConfig(app.node, 'docker-pi') }),
+    const t = withTestAssembly({}, app =>
+      Template.fromStack(new TagStack(app, 'Host', { config: readConfig(app.node, 'docker-pi') })),
     )
     t.resourceCountIs('AWS::Lambda::Function', 0)
     t.resourceCountIs('AWS::DynamoDB::Table', 0)
