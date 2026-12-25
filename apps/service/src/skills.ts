@@ -67,9 +67,9 @@ export function dockerFactory(
   mount: {
     resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
     workspace: ReturnType<typeof gitWorkspace>
-  },
+  } & Pick<Parameters<typeof createDockerPiFactory>[0], 'copyPlugins' | 'onLeftOut'>,
 ) {
-  const { resolveMount, workspace } = mount
+  const { resolveMount, workspace, ...plugins } = mount
   const { model, apiKey } = sandboxAnthropic(config)
   return createDockerPiFactory({
     lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
@@ -86,6 +86,7 @@ export function dockerFactory(
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     resolveMount,
+    ...plugins,
     prepareWorkspace: (repo, sha) =>
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')

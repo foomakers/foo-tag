@@ -1,4 +1,4 @@
-import type { SandboxSnapshot } from '@learnn/execution'
+import type { PluginSkill, SandboxSnapshot } from '@learnn/execution'
 import type { SkillRunInvocation } from '@learnn/session'
 
 /**
@@ -21,7 +21,13 @@ export interface SkillRequest extends RequestBase {
 }
 
 export interface ConversationRequest extends RequestBase {
-  readonly conversation: { channelId: string; repo: string; prompt: string }
+  readonly conversation: {
+    channelId: string
+    repo: string
+    prompt: string
+    /** The channel's plugin skills; those of a skill request are in its invocation. */
+    plugins?: readonly PluginSkill[] | undefined
+  }
   readonly invocation?: never
 }
 

@@ -7,6 +7,7 @@ const launcher = readFileSync(new URL('./pi-launcher.mjs', import.meta.url), 'ut
 
 export function modelCommand(
   lease: Pick<ModelLease, 'model' | 'token' | 'socket'> & Partial<Pick<ModelLease, 'pi'>>,
+  /** Container paths of the manifests. */
   skills: readonly string[],
   { setupScript, variables }: Partial<Pick<SandboxSnapshot, 'setupScript' | 'variables'>> = {},
 ): string[] {
@@ -26,6 +27,6 @@ export function modelCommand(
     '--no-session',
     '--no-skills',
     ...(effort ? ['--thinking', effort] : []),
-    ...skills.flatMap(skill => ['--skill', '/workspace/' + skill]),
+    ...skills.flatMap(skill => ['--skill', skill]),
   ]
 }

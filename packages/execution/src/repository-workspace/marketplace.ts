@@ -250,6 +250,7 @@ export interface SkillFile {
   /** Relative to the skill's directory. */
   path: string
   content: Uint8Array
+  executable?: boolean
 }
 
 /** Reads skill directories at a pinned commit. Links are left out. */
@@ -259,10 +260,14 @@ export async function skillFilesAt(source: GitHubSkillSource, commit: string) {
   return async (dir: string): Promise<SkillFile[]> => {
     const files = filesIn(tree, dir)
     if (!files.length) throw new Error(FAILURE)
-    return inBatches(files, async ({ path, sha }) => {
+    return inBatches(files, async ({ path, sha, mode }) => {
       const content = field(await json(get, `/git/blobs/${sha}`, 'unreadable'), 'content')
       if (typeof content !== 'string') throw new Error(FAILURE)
-      return { path: path.slice(dir.length + 1), content: Buffer.from(content, 'base64') }
+      return {
+        path: path.slice(dir.length + 1),
+        content: Buffer.from(content, 'base64'),
+        executable: mode === '100755',
+      }
     })
   }
 }

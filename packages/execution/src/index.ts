@@ -188,6 +188,7 @@ export {
   type DockerPiProviderDeps,
   type PrepareWorkspace,
 } from './docker-pi/provider.js'
+export { pluginCopy, type CopyPlugins } from './docker-pi/plugin-copy.js'
 export { createDockerPiFactory } from './docker-pi/factory.js'
 export { gitWorkspace, type GitWorkspaceOptions } from './docker-pi/workspace.js'
 export {

@@ -29,6 +29,11 @@ const skill = (name: string, version?: string) => ({
   ...{ name, description: name, dir: `p/skills/${name}`, tree: commit, connectors: [], levels: [] },
   ...(version && { managed: { skillId: `id-${name}`, version } }),
 })
+const resolved = (name: string, version?: string) => ({
+  ...{ repo, commit, plugin: 'flow', name, dir: `p/skills/${name}` },
+  ...(version && { managed: { skillId: `id-${name}`, version } }),
+})
+
 /** `flow` is on in the channel, with one skill ready, one not registered and one the repository has. */
 async function wire(agent: AgentId) {
   for (const name of ['SANDBOX_PROVIDER', 'ANTHROPIC_AGENT_ID', 'ANTHROPIC_ENVIRONMENT_ID'])
@@ -130,5 +135,19 @@ describe('plugin skills on Managed Agents (AC3)', () => {
     await say('fix the login')
     expect(opened[0]?.agent).not.toHaveProperty('pluginSkills')
     expect(said()).not.toContain('flow')
+  })
+})
+
+describe('plugin skills handed to the runner (AC3)', () => {
+  const plugins = [resolved('notes', 'skver_1'), resolved('flagged')]
+
+  it('travel with a request that needs code and with a skill', async () => {
+    const { say, said, runner, conversation } = await wire('pi')
+    await say('fix the login')
+    expect(conversation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ plugins }))
+    await say('run flagged: go')
+    expect(runner.invocations).toMatchObject([{ skill: 'flagged', plugin: 'flow', plugins }])
+    // Only Managed Agents needs a registered version.
+    expect(said()).not.toContain(LEFT_OUT)
   })
 })

@@ -78,6 +78,8 @@ export interface SkillRunInvocation {
   readonly grants: SkillGrants
   /** What its sandbox starts with, when already planned; read when the run starts, never queued. */
   readonly start?: Extract<StartPlan, { ok: true }>
+  /** The channel's plugin skills, when another process resolved them; never queued. */
+  readonly plugins?: StartJobRequest['plugins']
 }
 
 /** Run scope plus the pilot KPI producers; every field is optional for a bare executor call. */
@@ -107,7 +109,10 @@ export interface SkillExecutor {
 }
 
 /** What the admission queue persists: a run bound to its thread, minus live callbacks. */
-export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput' | 'start'> & {
+export type SkillJob = Omit<
+  SkillRunInvocation,
+  'proposeMemory' | 'consumeInput' | 'start' | 'plugins'
+> & {
   readonly teamId?: string
   readonly threadTs: string
 }
@@ -760,12 +765,13 @@ export class SandboxSkillExecutor implements SkillExecutor {
   }
 
   private request(invocation: SkillRunInvocation): StartJobRequest {
-    const { channelId, repo, skill, plugin, start, proposeMemory } = invocation
+    const { channelId, repo, skill, plugin, plugins, start, proposeMemory } = invocation
     return {
       channelId,
       repo,
       prompt: this.buildPrompt(invocation),
       ...(plugin && { pluginSkill: skill }),
+      ...(plugins && { plugins }),
       ...(start?.snapshot && { snapshot: start.snapshot }),
       ...(proposeMemory && { proposeMemory }),
     }

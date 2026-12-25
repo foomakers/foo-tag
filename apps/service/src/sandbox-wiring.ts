@@ -7,6 +7,7 @@ import {
 import {
   gitWorkspace,
   ManagedAgentsSandboxProvider,
+  pluginCopy,
   resolveProviderName,
   type Continuation,
   type ReportLeftOut,
@@ -38,6 +39,7 @@ import {
 } from '@learnn/shared'
 import { channelSkills } from './channel-skills.js'
 import type { cloneUrlFor, GitHubSource } from './github-access.js'
+import { pluginFiles } from './plugin-sync.js'
 import { currentProviders } from './provider-access.js'
 import { configuredProvider, hasManagedAgents, type ConfiguredProvider } from './sandbox.js'
 import { dockerFactory, repositorySnapshot } from './skills.js'
@@ -149,6 +151,31 @@ const pluginsAt =
     return { plugins: runnable.flatMap(s => s.plugin ?? []) }
   }
 
+/** Another host runs pi: the plugin skills are resolved here, where the run was accepted. */
+function withPluginSkills(
+  { skill, conversation }: RunnerHandoff,
+  ports: StoragePorts,
+  checkout: RepositorySource['checkout'],
+): RunnerHandoff {
+  const pluginsFor = async (channelId: string, repo: string) => {
+    // A checkout that fails here is read again by the runner, plugins included.
+    const own = await checkout(repo).catch(() => undefined)
+    const found = own && (await channelSkills(ports.config)(channelId, own.skills))
+    const plugins = found?.runnable.flatMap(s => s.plugin ?? []) ?? []
+    return plugins.length ? { plugins } : {}
+  }
+  return {
+    skill: {
+      run: async (invocation, ...rest) => {
+        const plugins = await pluginsFor(invocation.channelId, invocation.repo)
+        return skill.run({ ...invocation, ...plugins }, ...rest)
+      },
+    },
+    conversation: async run =>
+      conversation({ ...run, ...(await pluginsFor(run.thread.channelId, run.repo)) }),
+  }
+}
+
 /** docker-pi on this host. Built when first used. */
 function dockerPi(
   { config, logger }: { config: AppConfig; logger: Logger },
@@ -158,18 +185,26 @@ function dockerPi(
     env = process.env,
     secrets,
     settlementDir,
-  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir'>,
+    tell,
+    githubTokens,
+  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir' | 'tell'> & {
+    githubTokens: GitHubSource
+  },
 ) {
-  const resolveMount = async (repo: string) => {
+  const pluginsOf = pluginsAt(ports)
+  const resolveMount = async (repo: string, request?: StartJobRequest) => {
     if (!(await isAllowed(repo))) throw new Error('Unbound repository')
     // The local checkout is of one repository only: any other is read from its clone.
     const { commit, skills } = await checkout(repo).catch(() => repositorySnapshot(cloneUrl, repo))
-    return { commit, skills: skills.runnable.map(s => s.path) }
+    const own = { commit, skills: skills.runnable.map(s => s.path) }
+    return { ...own, ...(await pluginsOf(skills, request)) }
   }
   return () =>
     dockerFactory(config, { ports, logger, secrets, env, settlementDir }, loadDockerPiConfig(env), {
       resolveMount,
       workspace: gitWorkspace({ root: tmpdir(), cloneUrl }),
+      copyPlugins: pluginCopy({ root: tmpdir(), filesAt: pluginFiles(config, githubTokens) }),
+      onLeftOut: reportLeftOut(tell, 'pi'),
     })()
 }
 
@@ -227,7 +262,8 @@ export function sandboxStarts(
       logger.error({ event: 'sandbox.unavailable', channelId }, 'Configured sandbox unavailable')
     }
   }
-  return { provider, planner: plannerFor(config, ports, o), handoff }
+  const handed = handoff && withPluginSkills(handoff, ports, source.checkout)
+  return { provider, planner: plannerFor(config, ports, o), handoff: handed }
 }
 
 /** How thread commands and the pipeline reach the sandboxes. */

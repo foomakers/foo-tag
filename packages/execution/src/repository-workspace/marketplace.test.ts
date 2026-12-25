@@ -251,6 +251,7 @@ describe('skillFilesAt', () => {
     })
     const read = await skillFilesAt({ repo, fetch }, A)
     const found = await read(dir)
+    expect(found.map(f => f.executable)).toEqual([false, false])
     expect(found.map(f => [f.path, Buffer.from(f.content).toString()])).toEqual([
       ['SKILL.md', files[`${dir}/SKILL.md`]],
       ['scripts/run.sh', 'echo hi'],

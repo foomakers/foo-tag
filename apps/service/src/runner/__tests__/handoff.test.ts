@@ -208,3 +208,22 @@ describe('ec2Starter', () => {
     expect(calls).toBe(1)
   })
 })
+
+it('the plugin skills of a run cross the queue, for a skill and for a conversation', async () => {
+  const { queue, executor, deps } = setup()
+  const plugins = [
+    {
+      ...{ repo: 'acme/skills', commit: 'a'.repeat(40), plugin: 'flow' },
+      ...{ name: 'notes', dir: 'p/skills/notes' },
+    },
+  ]
+  await executor.run({ ...invocation, plugin: 'flow', plugins }, { threadTs: '1.1' })
+  const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
+  await handoffConversation(deps)({ thread, repo: 'o/r', prompt: 'fix it', plugins })
+  const queued = await queue.receive(10, 0)
+  const crossed = queued.map(q => decodeRequest(encodeRequest(q.request)))
+  expect(crossed.map(r => r.invocation?.plugins ?? r.conversation?.plugins)).toEqual([
+    plugins,
+    plugins,
+  ])
+})
