@@ -1,18 +1,20 @@
+import { randomUUID } from 'node:crypto'
 import type { ProxyCallMetadata } from '@learnn/shared'
-import { trackUsage } from './anthropic-forwarder.js'
+import { trackUsage, type RetrySettlement } from './anthropic-forwarder.js'
 import { anthropicApi } from './anthropic-api.js'
 import type { ModelApi, Upstream } from './api.js'
 import type { Generation, issueCapability } from './capability.js'
 import type { ModelRequest } from './server.js'
 
 type Call = { jobId: string; runId: string; model: string; provider: string | undefined }
+type Settlement = { settlementId: string; inputTokens: number; outputTokens: number }
 
 export interface BudgetContract {
   requiresInputBound(model: string, provider: string | undefined): boolean | Promise<boolean>
   check(
     request: Call & { promptTokens: number | null; maxOutputTokens: number },
   ): { allowed: boolean } | Promise<{ allowed: boolean }>
-  record(usage: Call & { inputTokens: number; outputTokens: number }): unknown
+  record(usage: Call & Settlement): unknown
 }
 
 type GateOptions = GateContext &
@@ -34,8 +36,9 @@ interface GateContext {
 type Unreported = { inputTokens: number; outputTokens: number } | undefined
 
 /** A lease stays busy until the response is accounted for, even after headers arrive. */
-function serializeGenerations(record: Parameters<typeof trackUsage>[1], api: ModelApi) {
+function serializeGenerations(record: (usage: Settlement) => unknown, api: ModelApi) {
   let ready = Promise.resolve()
+  let unsettled: RetrySettlement | undefined
   return async (send: () => Promise<{ response: Response; unreported?: Unreported }>) => {
     const previous = ready
     let release!: () => void
@@ -44,8 +47,27 @@ function serializeGenerations(record: Parameters<typeof trackUsage>[1], api: Mod
     })
     await previous
     try {
+      if (
+        unsettled &&
+        !(await unsettled().then(
+          () => true,
+          () => false,
+        ))
+      ) {
+        release()
+        return
+      }
+      unsettled = undefined
       const { response, unreported } = await send()
-      return trackUsage(response, record, release, { read: api.readUsage, unreported })
+      const settlementId = randomUUID()
+      const settled = (retry?: RetrySettlement) => {
+        unsettled = retry
+        release()
+      }
+      return trackUsage(response, usage => record({ ...usage, settlementId }), settled, {
+        read: api.readUsage,
+        unreported,
+      })
     } catch (error) {
       release()
       throw error
@@ -105,9 +127,8 @@ export function modelGate(options: GateOptions) {
     if (!decision.allowed) return { response: await refuse('refused-budget', 403) }
     await refuse.audit('forward')
     // A token is at least one byte of the request.
-    const inputTokens = Math.min(promptTokens ?? bytes, bytes)
     const unreported = api.chargesUnreported
-      ? { inputTokens, outputTokens: maxOutputTokens }
+      ? { inputTokens: Math.min(promptTokens ?? bytes, bytes), outputTokens: maxOutputTokens }
       : undefined
     try {
       return { response: await upstream.forward(body, beta, signal), unreported }
@@ -123,7 +144,7 @@ export function modelGate(options: GateOptions) {
     if (!known || request.method !== 'POST') return refuse('invalid-request', 400)
     const parsed = api.validate(request)
     if (parsed.error !== undefined) return refuse(parsed.error, parsed.status)
-    return serialize(async () => {
+    const response = await serialize(async () => {
       signal.throwIfAborted()
       if (!cap.validate(request.token, context, options.now()))
         return { response: await refuse('rejected-capability', 403) }
@@ -134,5 +155,6 @@ export function modelGate(options: GateOptions) {
       if (estimate === undefined) return { response: await refuse('refused-budget', 502) }
       return generate({ request, parsed, upstream, estimate, refuse, signal })
     })
+    return response ?? refuse('refused-budget', 503)
   }
 }

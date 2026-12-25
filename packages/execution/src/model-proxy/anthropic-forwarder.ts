@@ -99,6 +99,7 @@ function readLine(line: string, usage: Usage, read: ModelApi['readUsage']): bool
 }
 
 type Counts = { inputTokens: number; outputTokens: number }
+export type RetrySettlement = () => Promise<void>
 
 interface Tracking {
   read?: ModelApi['readUsage']
@@ -146,7 +147,7 @@ function usageRelay(
 export function trackUsage(
   response: Response,
   record: (usage: Counts) => unknown,
-  settled: () => void = () => {},
+  settled: (retry?: RetrySettlement) => void = () => {},
   { read = readAnthropicUsage, unreported }: Tracking = {},
 ): Response {
   const type = response.headers.get('content-type')
@@ -155,26 +156,36 @@ export function trackUsage(
     settled()
     return response
   }
-  let recorded = false
-  const recordOnce = async (counts: Counts) => {
-    if (recorded) return
-    await record(counts)
-    recorded = true
-    settled()
-  }
+  const { recordOnce, finish } = usageSettlement(record, settled, unreported)
   const relay = usageRelay(streaming, read, recordOnce)
-  // Cancellation and upstream errors bypass flush. Neither may strand the next request.
-  const finish = async () => {
-    if (recorded) return
-    try {
-      if (unreported) await record(unreported)
-    } finally {
-      settled()
-    }
-  }
   void response.body
     .pipeTo(relay.writable)
     .then(finish, finish)
     .catch(() => {})
   return new Response(relay.readable, response)
+}
+
+/** A failed write keeps its original counts and can be retried by the next waiter. */
+function usageSettlement(
+  record: (usage: Counts) => unknown,
+  settled: (retry?: RetrySettlement) => void,
+  unreported: Counts | undefined,
+) {
+  let charge: { retry: RetrySettlement; written: Promise<void> } | undefined
+  const recordOnce = (counts: Counts) => {
+    if (!charge) {
+      const retry = async () => {
+        await record(counts)
+      }
+      charge = { retry, written: retry().then(() => settled()) }
+    }
+    return charge.written
+  }
+  const finish = async () => {
+    // Cancellation and upstream errors can bypass flush before providing counts.
+    const written = charge?.written ?? (unreported && recordOnce(unreported))
+    if (written) await written.catch(() => settled(charge?.retry))
+    else settled()
+  }
+  return { recordOnce, finish }
 }

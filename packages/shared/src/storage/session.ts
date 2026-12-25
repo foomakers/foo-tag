@@ -6,7 +6,10 @@ import type { LimitScope, Limits, Tariff, Totals } from './budget-arithmetic.js'
 export type LedgerKeys = Readonly<Record<LimitScope, string>>
 
 /** `LedgerKeys` plus the provider month (`providerMonthKey`) the request is billed to. */
-export type SpendKeys = LedgerKeys & { readonly month: string }
+export type SpendKeys = LedgerKeys & {
+  readonly month: string
+  readonly settlementId?: string | undefined
+}
 
 /** Spend of one provider in a month; `cap` only when one is set. */
 export interface ProviderMonth {
@@ -117,8 +120,8 @@ export interface BudgetStore {
    */
   managedBlock(runId: string, provider: string, at: Date): Promise<PlacedBlock | undefined>
   /**
-   * All-or-nothing write (4 items): add `costMicro` to the run, job, day and provider
-   * month ledger rows together; a failure leaves every row unchanged.
+   * All-or-nothing write: add `costMicro` to the run, job, day and provider month.
+   * A supplied settlement ID is claimed in the same write. Replays of that ID do nothing.
    */
   addSpend(keys: SpendKeys, costMicro: number): Promise<void>
   /** Providers capped or billed in `month` (YYYY-MM), sorted by provider; `[]` without the tables. */

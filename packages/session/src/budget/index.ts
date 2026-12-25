@@ -21,6 +21,7 @@ export interface BudgetUsage {
   readonly provider: string | undefined
   readonly inputTokens: number
   readonly outputTokens: number
+  readonly settlementId?: string | undefined
 }
 
 export interface BudgetBlock {
@@ -117,7 +118,11 @@ export function createBudget(deps: BudgetDeps): Budget {
       )
       if (cost === undefined) throw new Error(`cannot price usage for model ${usage.model}`)
       await store.addSpend(
-        { ...keysFor(usage.runId, usage.jobId, at), month: providerMonthKey(provider, at) },
+        {
+          ...keysFor(usage.runId, usage.jobId, at),
+          month: providerMonthKey(provider, at),
+          settlementId: usage.settlementId,
+        },
         cost,
       )
       await alertCap(deps, provider, at)
