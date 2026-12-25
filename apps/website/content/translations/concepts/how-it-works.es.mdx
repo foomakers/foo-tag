@@ -1,7 +1,7 @@
 ---
 title: 'Cómo funciona'
 description: 'Adaptadores de canal, triaje, un sandbox por job, skills del repositorio, almacenamiento intercambiable.'
-sourceRevision: 635040332469
+sourceRevision: 32a2ac20358e
 ---
 
 ## Visión general del sistema
@@ -100,7 +100,7 @@ Las skills compartidas también pueden venir de un **marketplace**: un repositor
 
 - **Mismo nombre.** Prevalece la skill del repositorio. Si dos plugins comparten el nombre de una skill, ninguno la aporta. `skills` indica qué queda fuera y por qué.
 - **Plugins eliminados.** La comparación los muestra primero. Se apagan con la actualización y siguen apagados si vuelven.
-- **Mismos límites.** Solo se toma `skills/`: ni hooks, ni comandos, ni servidores MCP. Un plugin no concede nada, así que el canal conserva sus Connectors. Una skill de un plugin nunca actualiza por sí sola un gestor de issues.
+- **Mismos límites.** Solo se toma `skills/`: ni hooks, ni comandos, ni servidores MCP. Un plugin no concede nada, así que el canal conserva sus Connectors. Una skill de un plugin puede usar esos Connectors, incluidas las escrituras habilitadas. Solo la actualización automática del refinamiento está reservada a las skills del repositorio.
 - **No compatible.** Un plugin con origen en otro repositorio aparece en la lista, pero no se puede activar: el commit fijado no lo cubre.
 
 La forma en que las skills llegan al sandbox depende de su agente:

@@ -99,7 +99,7 @@ Shared skills can come from a **marketplace** too: a GitHub repository with a `.
 
 - **Same name.** The repository's skill wins. If two plugins share a skill name, neither gives it. `skills` names what is left out and why.
 - **Dropped plugins.** The comparison shows them first. They go off with the update, and stay off if they come back.
-- **Same limits.** Only `skills/` is taken: no hooks, commands or MCP servers. A plugin grants nothing, so a channel keeps its own Connectors. A plugin skill never updates an issue tracker by itself.
+- **Same limits.** Only `skills/` is taken: no hooks, commands or MCP servers. A plugin grants nothing, so a channel keeps its own Connectors. A plugin skill can use those Connectors, enabled writes included. Only the automatic refinement update is reserved to the repository's skills.
 - **Not supported.** A plugin whose source is another repository is listed, but cannot be switched on: the pinned commit does not cover it.
 
 How the skills reach the sandbox depends on its agent:

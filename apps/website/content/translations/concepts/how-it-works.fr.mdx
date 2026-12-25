@@ -1,7 +1,7 @@
 ---
 title: 'Fonctionnement'
 description: 'Adaptateurs de canal, triage, un sandbox par job, skills du dépôt, stockage interchangeable.'
-sourceRevision: 635040332469
+sourceRevision: 32a2ac20358e
 ---
 
 ## Vue d’ensemble du système
@@ -100,7 +100,7 @@ Les skills partagées peuvent aussi venir d’une **marketplace** : un dépôt G
 
 - **Même nom.** La skill du dépôt l’emporte. Si deux plugins ont une skill du même nom, aucun ne la fournit. `skills` indique ce qui est écarté et pourquoi.
 - **Plugins retirés.** La comparaison les montre en premier. Ils s’éteignent avec la mise à jour et le restent s’ils reviennent.
-- **Mêmes limites.** Seul `skills/` est repris : ni hooks, ni commandes, ni serveurs MCP. Un plugin n’accorde rien, le canal garde donc ses Connectors. Une skill de plugin ne met jamais à jour d’elle-même un outil de suivi.
+- **Mêmes limites.** Seul `skills/` est repris : ni hooks, ni commandes, ni serveurs MCP. Un plugin n’accorde rien, le canal garde donc ses Connectors. Une skill de plugin peut utiliser ces Connectors, écritures activées comprises. Seule la mise à jour automatique de l’affinage est réservée aux skills du dépôt.
 - **Non pris en charge.** Un plugin dont la source est un autre dépôt est listé, mais ne peut pas être activé : le commit fixé ne le couvre pas.
 
 La façon dont les skills arrivent dans le sandbox dépend de son agent :

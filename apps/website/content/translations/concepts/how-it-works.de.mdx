@@ -1,7 +1,7 @@
 ---
 title: 'So funktioniert es'
 description: 'Kanal-Adapter, Triage, eine Sandbox pro Job, Repository-Skills, austauschbarer Storage.'
-sourceRevision: 635040332469
+sourceRevision: 32a2ac20358e
 ---
 
 ## Systemüberblick
@@ -100,7 +100,7 @@ Gemeinsame Skills können auch aus einem **Marketplace** kommen: einem GitHub-Re
 
 - **Gleicher Name.** Die Skill des Repositorys gewinnt. Haben zwei Plugins eine Skill mit demselben Namen, liefert sie keines von beiden. `skills` nennt, was fehlt und warum.
 - **Entfallene Plugins.** Der Vergleich zeigt sie zuerst. Sie werden mit der Aktualisierung ausgeschaltet und bleiben aus, wenn sie zurückkommen.
-- **Gleiche Grenzen.** Nur `skills/` wird übernommen: keine Hooks, Befehle oder MCP-Server. Ein Plugin gewährt nichts, der Kanal behält also seine Connectors. Eine Plugin-Skill aktualisiert nie von sich aus einen Issue-Tracker.
+- **Gleiche Grenzen.** Nur `skills/` wird übernommen: keine Hooks, Befehle oder MCP-Server. Ein Plugin gewährt nichts, der Kanal behält also seine Connectors. Eine Plugin-Skill kann diese Connectors nutzen, aktivierte Schreibzugriffe eingeschlossen. Nur die automatische Aktualisierung der Verfeinerung ist den Skills des Repositorys vorbehalten.
 - **Nicht unterstützt.** Ein Plugin, dessen Quelle in einem anderen Repository liegt, wird aufgeführt, lässt sich aber nicht einschalten: Der fixierte Commit deckt es nicht ab.
 
 Wie die Skills in die Sandbox gelangen, hängt von ihrem Agent ab:
