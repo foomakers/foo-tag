@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import { connect } from 'node:net'
 import { join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { destination, send, temporaryRoot, tunnel } from './__tests__/client.js'
 import { listenEgressSocket, type EgressHandlers } from './server.js'
 
@@ -166,18 +166,17 @@ describe('lifetime', () => {
         return new Promise(() => {})
       },
     })
-    const leave = async () => {
-      const client = connect(path)
-      client.on('error', () => {}).resume()
-      client.write(`${line} HTTP/1.1\r\nHost: example.com\r\n\r\n`)
-      // Not `once(events)`: a refused or dropped client is fine here.
-      await new Promise<void>(done => {
-        client.once('close', () => done())
-        setTimeout(done, 50)
+    let refused = 0
+    for (const settled of [100, 200, 300]) {
+      const clients = Array.from({ length: 100 }, () => {
+        const client = connect(path)
+        client.on('error', () => {}).resume()
+        client.write(`${line} HTTP/1.1\r\nHost: example.com\r\n\r\n`)
+        return client.once('close', () => refused++)
       })
-      client.destroy()
+      await vi.waitFor(() => expect(deciding + refused).toBe(settled), 10_000)
+      for (const client of clients) client.removeAllListeners('close').destroy()
     }
-    for (let wave = 0; wave < 3; wave++) await Promise.all(Array.from({ length: 100 }, leave))
     expect(deciding).toBe(256)
   })
 })
