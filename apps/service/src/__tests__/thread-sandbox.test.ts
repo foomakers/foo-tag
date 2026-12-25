@@ -137,7 +137,7 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     control.begin({ message, deadlineAt })
     await core.dispatch(message)
   }
-  /** Confirms the thread's `close` on another worker, whose memory holds no job. */
+  /** Confirms the thread's `close` on another worker, frozen by Lambda as soon as it returns. */
   const confirmClose = async () => {
     const action = normalizeBlockAction({
       ...{ team: { id: teamId }, user: { id: 'U_HUMAN' }, channel: { id: channelId } },
@@ -154,8 +154,7 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     })!
     const replies = publisher.replies.length
     await receiveBlockAction((await worker()).hooks.questionActions, action, async () => {})
-    await vi.waitFor(() => expect(publisher.replies.length).toBeGreaterThan(replies))
-    return publisher.replies.at(-1)!.text
+    return publisher.replies[replies]?.text
   }
   const said = () => plainText(JSON.stringify([publisher.replies, slack.posts, slack.updates]))
   return { api, say, said, confirmClose, sandbox: () => ports.execution.threadSandboxes.get(key) }
@@ -193,12 +192,19 @@ it('a request while a run is handed over starts nothing', async () => {
   expect(said()).toContain("isn't ready")
 })
 
-it('a close confirmed on another worker ends the idle session (#165)', async () => {
-  const { api, say, confirmClose, sandbox } = await wire()
+it('a close confirmed on another worker ends the idle session before it returns (#165)', async () => {
+  const { api, say, confirmClose, sandbox } = await wire(({ execution: { threadSandboxes } }) => {
+    const get = threadSandboxes.get.bind(threadSandboxes)
+    vi.spyOn(threadSandboxes, 'get').mockImplementation(async thread => {
+      await new Promise(done => setTimeout(done, 20))
+      return get(thread)
+    })
+  })
   await say('fix the login')
   await say('close')
-  expect(await confirmClose()).toMatch(/idle sandbox/i)
+  const reply = await confirmClose()
   expect(await sandbox()).toMatchObject({ state: 'stopped' })
+  expect(reply).toMatch(/idle sandbox/i)
   await say('now add a test')
   expect(api.asked()).toHaveLength(2)
 })
