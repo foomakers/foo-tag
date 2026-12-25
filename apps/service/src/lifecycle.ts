@@ -74,6 +74,8 @@ export function closeClick(o: {
   save: LifecycleDeps['save']
   commandAllowlist: readonly string[]
   publish: (q: Question, text: string) => Promise<void>
+  /** Ends the sandbox that waits for the thread's next run. */
+  endSandbox?: (q: Question) => Promise<void>
   onError: (error: unknown) => void
 }) {
   return {
@@ -87,6 +89,7 @@ export function closeClick(o: {
               jobs: o.jobs,
               save: job => o.save(job, q.channelId),
               publish: text => o.publish(q, text),
+              endSandbox: async () => o.endSandbox?.(q),
             },
             jobKey(q),
           )

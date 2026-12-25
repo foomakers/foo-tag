@@ -21,7 +21,13 @@ export interface SkillRequest extends RequestBase {
 }
 
 export interface ConversationRequest extends RequestBase {
-  readonly conversation: { channelId: string; repo: string; prompt: string }
+  readonly conversation: {
+    channelId: string
+    repo: string
+    prompt: string
+    /** What a new sandbox is told of the thread. */
+    context?: string
+  }
   readonly invocation?: never
 }
 
@@ -36,7 +42,7 @@ export function decodeRequest(body: string): RunRequest {
   const { invocation: skill, conversation: talk } = value ?? {}
   const work = skill
     ? areText(skill.channelId, skill.repo, skill.skill, skill.input)
-    : talk && areText(talk.channelId, talk.repo, talk.prompt)
+    : talk && areText(talk.channelId, talk.repo, talk.prompt, talk.context ?? '')
   if (!work || !areText(value?.id, value?.threadTs)) throw new Error('Invalid run request')
   return value as RunRequest
 }

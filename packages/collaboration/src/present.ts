@@ -337,6 +337,11 @@ export function presentStopConfirmed(): string {
   return `Stopped. I've revoked the run and blocked this job — your queued inputs are kept. Send \`resume\` to continue.`
 }
 
+/** `stop` between runs: only the idle sandbox ended, and nothing is blocked. */
+export function presentIdleSandboxStopped(): string {
+  return `Stopped the idle sandbox. Its unsaved changes are gone. The next request that needs code starts a new one.`
+}
+
 /** `stop` on an already-stopped job: idempotent confirmation (AC3). */
 export function presentAlreadyStopped(): string {
   return `This job is already stopped. Send \`resume\` to continue.`

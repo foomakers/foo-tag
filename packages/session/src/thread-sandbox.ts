@@ -1,7 +1,33 @@
-import { autoStopMinutesOf, type ThreadSandbox, type ThreadSandboxRepository } from '@learnn/shared'
+import {
+  PromptDeliveryUnknownError,
+  SessionUnavailableError,
+  type SandboxJob,
+  type SandboxProvider,
+  type SandboxResult,
+  type StartJobRequest,
+} from '@learnn/execution'
+import {
+  autoStopMinutesOf,
+  type Logger,
+  type SandboxSnapshot,
+  type ThreadKey,
+  type ThreadSandbox,
+  type ThreadSandboxRepository,
+} from '@learnn/shared'
 
 /** Anthropic keeps a session's files for 30 days from its start, whatever its activity. */
 const SESSION_FILES_MS = 30 * 24 * 60 * 60_000
+
+/** Characters of one result, and how many of a thread's results, a new sandbox is told. */
+const RESULT_CAP = 4_000
+const RESULTS_KEPT = 5
+
+export interface ThreadSandboxes {
+  store: ThreadSandboxRepository
+  /** Whether a run of the thread goes on in another invocation. */
+  busy?: (thread: ThreadKey) => Promise<boolean>
+  now?: () => number
+}
 
 export type ResumePlan = 'same-sandbox' | 'same-session' | 'new-sandbox'
 
@@ -36,8 +62,134 @@ export async function endCrashedSandboxes(
   remove: (sandboxId: string) => Promise<void>,
 ): Promise<void> {
   for (const { agent, conversation, sandboxId, state } of await store.list()) {
-    if (agent !== 'pi' || state === 'stopped') continue
+    if (agent === 'managed-agents' || state === 'stopped') continue
     await remove(sandboxId).catch(() => undefined)
     await endSandbox(store, conversation)
+  }
+}
+
+/** A run of the thread's sandbox ended: idle when it is kept, with the result a later one is told. */
+export async function recordRunEnd(
+  { store, now = Date.now }: ThreadSandboxes,
+  conversation: string,
+  sandboxId: string,
+  { kept, output = '' }: Partial<Pick<SandboxResult, 'kept' | 'output'>> = {},
+): Promise<void> {
+  const sandbox = await store.get(conversation)
+  // Another run may have replaced it meanwhile.
+  if (sandbox?.sandboxId !== sandboxId) return
+  const at = now()
+  const text = output.trim().slice(0, RESULT_CAP)
+  const results = text ? [...sandbox.results, { at, text }].slice(-RESULTS_KEPT) : sandbox.results
+  const state = kept && sandbox.snapshot ? 'idle' : 'stopped'
+  await store.put({ ...sandbox, ...kept, state, lastRunEndedAt: at, results })
+}
+
+/** Ends a sandbox that waits for the thread's next run; false when there is none. */
+export async function stopIdleSandbox(
+  {
+    sandboxes: { store, now = Date.now },
+    stop,
+  }: { sandboxes: ThreadSandboxes; stop: (sandboxId: string) => Promise<void> },
+  conversation: string,
+): Promise<boolean> {
+  const sandbox = await store.get(conversation)
+  if (!sandbox || sandboxState(sandbox, now()) !== 'idle') return false
+  // Only a container is stopped, and it may be gone already; an idle session costs nothing.
+  if (sandbox.agent === 'pi') await stop(sandbox.sandboxId).catch(() => undefined)
+  await endSandbox(store, conversation)
+  return true
+}
+
+type Start = SandboxProvider['startJob']
+/** Opens the sandbox of one run through its provider's `startJob`. */
+export type OpenSandbox = (request: StartJobRequest, provider: Start) => Promise<SandboxJob>
+
+interface ThreadRun {
+  conversation: string
+  snapshot?: SandboxSnapshot | undefined
+  /** What a sandbox without memory of the thread is told. */
+  context?: string | undefined
+  logger: Logger
+}
+
+/** The request that continues the thread's sandbox, if one waits, and the one for a new sandbox. */
+function requestsFor(
+  request: StartJobRequest,
+  { conversation, snapshot, context }: ThreadRun,
+  previous: ThreadSandbox | undefined,
+  now: number,
+) {
+  const keep = { key: conversation, minutes: autoStopMinutesOf(snapshot) }
+  const told = context ? `${context}\n\n${request.prompt}` : request.prompt
+  const fresh: StartJobRequest = { ...request, prompt: told, keep }
+  const plan = previous?.agent === snapshot?.agent ? planResume(previous, now) : 'new-sandbox'
+  if (!previous || plan === 'new-sandbox') return { fresh }
+  const { sandboxId, cursor } = previous
+  const resume = { sandboxId, ...(cursor !== undefined && { cursor }) }
+  // pi restarts without memory; a session has its own.
+  const prompt = plan === 'same-session' ? request.prompt : told
+  return { fresh, continued: { ...request, prompt, keep: { ...keep, resume } } }
+}
+
+function startedRecord(
+  { jobId, restored }: SandboxJob,
+  { conversation, snapshot }: ThreadRun,
+  previous: ThreadSandbox | undefined,
+  now: number,
+): ThreadSandbox {
+  if (previous && restored && restored.state !== 'new-sandbox')
+    return { ...previous, state: 'active' }
+  return {
+    ...{ conversation, sandboxId: jobId, state: 'active', startedAt: now },
+    ...(snapshot && { agent: snapshot.agent, snapshot }),
+    ...(restored?.state === 'new-sandbox' && { commit: restored.commit }),
+    results: previous?.results ?? [],
+  }
+}
+
+/**
+ * One run of a thread, in the sandbox that waits for it or else in a new one. Its record says
+ * `active` from the start until `end`, so a run that never ends leaves nothing to continue. A record
+ * that cannot be written never abandons the run.
+ */
+export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
+  const { store, now = Date.now } = sandboxes
+  const { conversation, logger } = run
+  let sandboxId: string | undefined
+  const quietly = (write: Promise<void>) =>
+    write.catch((err: unknown) =>
+      logger.error({ event: 'sandbox.record.failed', err }, 'thread sandbox not recorded'),
+    )
+  const start = async (
+    previous: ThreadSandbox | undefined,
+    request: StartJobRequest,
+    provider: Start,
+  ) => {
+    const { fresh, continued } = requestsFor(request, run, previous, now())
+    if (!continued) return provider(fresh)
+    try {
+      return await provider(continued)
+    } catch (error) {
+      if (error instanceof SessionUnavailableError) return provider(fresh)
+      // The session may hold the request: its cursor no longer says where the next run begins.
+      if (error instanceof PromptDeliveryUnknownError) await endSandbox(store, conversation)
+      throw error
+    }
+  }
+  const open: OpenSandbox = async (request, provider) => {
+    const previous = await store.get(conversation)
+    const job = await start(previous, request, provider)
+    const record = startedRecord(job, run, previous, now())
+    sandboxId = record.sandboxId
+    await quietly(store.put(record))
+    return job
+  }
+  return {
+    open,
+    async end(result?: SandboxResult) {
+      if (sandboxId === undefined || result?.yielded) return
+      await quietly(recordRunEnd(sandboxes, conversation, sandboxId, result))
+    },
   }
 }

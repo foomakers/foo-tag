@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SandboxSnapshot, ThreadSandbox } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
-import { endCrashedSandboxes, planResume, sandboxState } from './thread-sandbox.js'
+import { endCrashedSandboxes, planResume, sandboxState } from '../thread-sandbox.js'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE

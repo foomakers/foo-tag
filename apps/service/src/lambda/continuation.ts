@@ -1,4 +1,9 @@
-import type { ChannelMessage, RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
+import type {
+  ChannelMessage,
+  RunCheckpoint,
+  RunCheckpointRepository,
+  ThreadKey,
+} from '@learnn/shared'
 import type { Continuation } from '@learnn/execution'
 import { conversationGroup, type Queue } from './queue.js'
 
@@ -62,6 +67,14 @@ export class RunControl implements Continuation {
 
   shouldYield(): boolean {
     return this.current !== undefined && this.now() >= this.current.deadlineAt
+  }
+
+  /** Whether a run of the thread, handed over by an earlier invocation, has not ended yet. */
+  async isBusy({ threadTs, ...thread }: ThreadKey, maxRunMs: number): Promise<boolean> {
+    const group = conversationGroup({ ...thread, threadTs, ts: threadTs })
+    return (await this.checkpoints.forConversation(group)).some(
+      run => run.continuation > 0 && !run.posted && this.now() - run.startedAt <= maxRunMs,
+    )
   }
 
   answered(): readonly string[] {

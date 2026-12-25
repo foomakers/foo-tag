@@ -2,6 +2,7 @@ import { resolveEffectiveEnvironment } from '@learnn/collaboration'
 import {
   planSandboxStart,
   type ProposeMemory,
+  type SandboxResult,
   type SandboxSnapshot,
   type StartPlan,
 } from '@learnn/execution'
@@ -15,7 +16,9 @@ import {
   type ThreadSettingsStore,
 } from '@learnn/shared'
 import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
+import { jobKey } from './job-key.js'
 import type { ModelSettingsDeps } from './settings-command.js'
+import { threadSandboxRun, type ThreadSandboxes } from './thread-sandbox.js'
 
 export interface SandboxPlannerDeps extends ModelSettingsDeps {
   environments: Pick<EnvironmentStore, 'listEnvironments' | 'getOrgDefaultEnvironment'>
@@ -82,6 +85,8 @@ export interface ConversationRun {
   repo: string
   prompt: string
   snapshot?: SandboxSnapshot | undefined
+  /** What the thread said and got before, for a sandbox without memory of it. */
+  context?: string | undefined
 }
 
 type ThreadLocks = Pick<ThreadSettingsStore, 'lockRepository' | 'lockSandbox'>
@@ -89,24 +94,24 @@ type ThreadLocks = Pick<ThreadSettingsStore, 'lockRepository' | 'lockSandbox'>
 /** The sandbox exists: its thread keeps the repository and what the agent fixes. */
 export async function lockThread(
   threads: ThreadLocks,
-  { thread, repo, snapshot }: Omit<ConversationRun, 'prompt'>,
+  { thread, repo, snapshot }: Pick<ConversationRun, 'thread' | 'repo' | 'snapshot'>,
 ): Promise<void> {
   await threads.lockRepository(thread, repo)
   if (snapshot) await threads.lockSandbox(thread, snapshot)
 }
 
-/** Opens the sandbox, locks the thread once it started, and waits for its end. */
+export interface ConversationDeps {
+  sandbox: SandboxConversationDeps
+  threads?: ThreadLocks | undefined
+  /** Where the sandbox of each thread is recorded; absent ⇒ none is kept. */
+  sandboxes?: ThreadSandboxes | undefined
+  logger: Logger
+}
+
+/** Opens or continues the thread's sandbox, locks the thread once it started, and waits for its end. */
 export async function runConversation(
-  {
-    sandbox,
-    threads,
-    logger,
-  }: {
-    sandbox: SandboxConversationDeps
-    threads?: ThreadLocks | undefined
-    logger: Logger
-  },
-  { thread, repo, prompt, snapshot }: ConversationRun,
+  { sandbox, threads, sandboxes, logger }: ConversationDeps,
+  { thread, repo, prompt, snapshot, context }: ConversationRun,
   {
     reaction,
     proposeMemory,
@@ -115,8 +120,10 @@ export async function runConversation(
     proposeMemory?: ProposeMemory | undefined
   } = {},
 ): Promise<void> {
+  const conversation = jobKey(thread)
+  const kept = sandboxes && threadSandboxRun(sandboxes, { conversation, snapshot, context, logger })
   const opened = await openSandboxConversation(
-    sandbox,
+    { ...sandbox, ...(kept && { open: kept.open }) },
     {
       channelId: thread.channelId,
       repo,
@@ -127,11 +134,16 @@ export async function runConversation(
     thread,
     reaction,
   )
-  if (!opened.ok) return
+  if (!opened.ok) return kept?.end()
   // A lock that cannot be written must not abandon the run.
   if (threads)
     await lockThread(threads, { thread, repo, snapshot }).catch((err: unknown) =>
       logger.error({ event: 'thread.lock.failed', err }, 'thread settings not locked'),
     )
-  await opened.conversation.done
+  let result: SandboxResult | undefined
+  try {
+    result = await opened.conversation.ended
+  } finally {
+    await kept?.end(result)
+  }
 }

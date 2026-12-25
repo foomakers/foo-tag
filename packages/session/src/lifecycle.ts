@@ -136,7 +136,12 @@ export function archiveReply(outcome: ArchiveOutcome): string {
  * save, else keep the job and workspace untouched and report why.
  */
 export async function archiveThread(
-  deps: SaveDeps & { jobs: ArchiveStore; publish(text: string): Promise<void> },
+  deps: SaveDeps & {
+    jobs: ArchiveStore
+    publish(text: string): Promise<void>
+    /** Ends the sandbox that waits for the thread's next run. */
+    endSandbox?(): Promise<void>
+  },
   key: string,
 ): Promise<void> {
   const result = await serializeCommand(deps.jobs, key, async () => {
@@ -144,6 +149,7 @@ export async function archiveThread(
     if (archived.outcome === 'archived') deps.jobs.set(key, archived.job)
     return archived
   })
+  if (result.outcome === 'archived') await deps.endSandbox?.()
   await deps.publish(archiveReply(result))
 }
 

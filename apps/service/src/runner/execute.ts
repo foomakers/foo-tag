@@ -80,8 +80,8 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
     else {
-      const { prompt } = conversation
-      await deps.converse({ thread, repo, prompt, snapshot })
+      const { prompt, context } = conversation
+      await deps.converse({ thread, repo, prompt, snapshot, ...(context && { context }) })
     }
   } finally {
     await records.end(id)

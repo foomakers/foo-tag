@@ -40,7 +40,13 @@ export {
   type ProviderView,
 } from './provider-admin.js'
 export { SandboxQueue } from './sandbox-queue.js'
-export { endCrashedSandboxes, endSandbox } from './thread-sandbox.js'
+export {
+  endCrashedSandboxes,
+  endSandbox,
+  recordRunEnd,
+  stopIdleSandbox,
+  type ThreadSandboxes,
+} from './thread-sandbox.js'
 export {
   handleMention,
   handleMessageChange,

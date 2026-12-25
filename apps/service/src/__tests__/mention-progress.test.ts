@@ -125,7 +125,7 @@ beforeEach(() => {
   stops.length = 0
   db.exec('DELETE FROM raw_events; DELETE FROM inputs')
   db.exec('DELETE FROM connector_state; DELETE FROM connector_queue')
-  for (const table of ['manifests', 'published_results']) {
+  for (const table of ['manifests', 'published_results', 'thread_sandboxes']) {
     if (db.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table))
       db.exec('DELETE FROM ' + table)
   }

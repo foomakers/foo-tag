@@ -92,7 +92,8 @@ export interface RunCheckpointRepository {
 export interface ThreadSandbox {
   /** The thread's job key. */
   readonly conversation: string
-  readonly agent: AgentId
+  /** Absent without an environment. */
+  readonly agent?: AgentId
   /** pi: the container; Managed Agents: the session. */
   readonly sandboxId: string
   /** Managed Agents: the last history event its runs consumed. */

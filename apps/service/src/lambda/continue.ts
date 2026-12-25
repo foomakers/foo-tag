@@ -1,6 +1,7 @@
 import { presentAnswer } from '@learnn/collaboration'
 import type { ProposeMemory, ResumeOutcome, ResumeRequest } from '@learnn/execution'
 import { replyThreadTs, type ChannelMessage, type RunCheckpoint } from '@learnn/shared'
+import { jobKey, recordRunEnd, type ThreadSandboxes } from '@learnn/session'
 import type { Chat } from '../chat.js'
 import { DEADLINE_MARGIN_MS } from './deadline.js'
 import { scheduleContinuation, type RunControl } from './continuation.js'
@@ -22,6 +23,8 @@ export interface ContinueDeps {
   queue: Queue
   resume: ResumeCore
   chat: Pick<Chat, 'publisher' | 'progress'>
+  /** Where the sandbox of each thread is recorded. */
+  sandboxes?: ThreadSandboxes | undefined
   /** Wall-clock cap on a whole run, across invocations. */
   maxRunMs: number
   marginMs?: number
@@ -41,14 +44,31 @@ async function reply(d: ContinueDeps, m: ChannelMessage, cp: RunCheckpoint, text
   await d.chat.publisher.publishInThread({ ...target, text })
 }
 
+/** The thread's next request continues the session of a completed run only. */
+async function recordEnd(
+  { sandboxes }: Pick<ContinueDeps, 'sandboxes'>,
+  message: ChannelMessage,
+  { sessionId }: RunCheckpoint,
+  outcome?: ResumeOutcome,
+): Promise<void> {
+  if (!sandboxes) return
+  const conversation = jobKey({ ...message, threadTs: replyThreadTs(message) })
+  const { cursor, output } = outcome ?? {}
+  const ended = outcome?.status === 'completed' && {
+    ...{ kept: cursor === undefined ? {} : { cursor }, output: output ?? '' },
+  }
+  await recordRunEnd(sandboxes, conversation, sessionId, ended || {})
+}
+
 /** A thread `stop` ends the run: its session is interrupted and the checkpoint goes. */
 export async function stopCheckpointed(
-  d: Pick<ContinueDeps, 'control' | 'resume'>,
+  d: Pick<ContinueDeps, 'control' | 'resume' | 'sandboxes'>,
   message: ChannelMessage,
 ): Promise<void> {
   const conversation = conversationGroup(message)
   for (const cp of await d.control.checkpoints.forConversation(conversation)) {
     await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
+    await recordEnd(d, message, cp)
     await d.control.checkpoints.delete(conversation, cp.runId)
   }
 }
@@ -74,6 +94,7 @@ async function settle(
     await reply(d, m, cp, presentAnswer(outcome.output))
     await checkpoints.put({ ...cp, posted: true })
   } else if (outcome.status === 'failed') await reply(d, m, cp, RUN_FAILED_TEXT)
+  await recordEnd(d, m, cp, outcome)
   await checkpoints.delete(cp.conversation, cp.runId)
 }
 
@@ -128,6 +149,7 @@ export async function continueRun(
   if (now - cp.startedAt > d.maxRunMs) {
     await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
     await reply(d, message, cp, RUN_CAP_TEXT)
+    await recordEnd(d, message, cp)
     return d.control.checkpoints.delete(cp.conversation, cp.runId)
   }
   d.control.begin({

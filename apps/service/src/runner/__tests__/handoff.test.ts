@@ -108,6 +108,17 @@ describe('the environment of a handed run', () => {
     expect(await session.threadRuns()).toMatchObject({ value: [{ ...thread, state: 'queued' }] })
   })
 
+  it('carries the thread context a new sandbox is told (#165)', async () => {
+    const { deps, queue } = setup()
+    await handoffConversation(deps)({ ...conversation, context: 'earlier' })
+    const [got] = await queue.receive(10, 0)
+    expect(decodeRequest(encodeRequest(got!.request)).conversation).toMatchObject({
+      ...{ prompt: 'fix it', context: 'earlier' },
+    })
+    const odd = { ...got!.request, conversation: { ...got!.request.conversation, context: 7 } }
+    expect(() => decodeRequest(JSON.stringify(odd))).toThrow('Invalid run request')
+  })
+
   it('a runner that cannot start leaves nothing queued', async () => {
     const { deps, queue, session } = setup(async () => {
       throw new Error('boom')

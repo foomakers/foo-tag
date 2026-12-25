@@ -63,6 +63,9 @@ import {
   endCrashedSandboxes,
   handleMention,
   handleMessageChange,
+  jobKey,
+  stopIdleSandbox,
+  type ThreadSandboxes,
   handlePassiveReply,
   mayHaveSandbox,
   runConversation,
@@ -325,7 +328,10 @@ type ThreadRepositories = Pick<RepositoryDeps, 'ofChannel' | 'threads'>
 
 /** The mention pipeline's dependencies that outlive one message. */
 type MentionBase = Awaited<ReturnType<typeof mentionBase>> &
-  Pick<MentionPipelineDeps, 'repositoryAccess'> & { repositories: ThreadRepositories }
+  Pick<MentionPipelineDeps, 'repositoryAccess'> & {
+    repositories: ThreadRepositories
+    sandboxes: ThreadSandboxes
+  }
 
 type Stores = { ports: StoragePorts; trackers: ReturnType<typeof trackerRouting> }
 
@@ -399,6 +405,10 @@ function questionBroker(
     jobs,
     commandAllowlist,
     publish,
+    endSandbox: async q => {
+      const stop = (sandboxId: string) => provider.stop(sandboxId, q.channelId)
+      await stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, jobKey(q))
+    },
     onError: err => logger.error({ err }, 'close click failed'),
   })
   const link = linkClick({
@@ -879,12 +889,18 @@ function* seeds(
   if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
 }
 
+const threadSandboxes = (
+  { execution }: StoragePorts,
+  { sandboxBusy: busy }: Pick<ComposeOptions, 'sandboxBusy'>,
+): ThreadSandboxes => ({ store: execution.threadSandboxes, ...(busy && { busy }) })
+
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
 async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey' | 'seedEnvironments'>,
+  o: CheckoutOptions &
+    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'seedEnvironments' | 'sandboxBusy'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
@@ -910,7 +926,8 @@ async function pipelineParts(
     logger,
   )
   const repositories = repositoryDeps(config, ports, o.githubTokens)
-  const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools }
+  const sandboxes = threadSandboxes(ports, o)
+  const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools, sandboxes }
   return {
     coordinator,
     connectors,
@@ -972,6 +989,8 @@ export interface ComposeOptions extends SandboxOptions {
    * the serverless bundle never imports the SQLite adapter.
    */
   storage: () => Selected | Promise<Selected>
+  /** Whether a run of the thread goes on in another invocation (serverless). */
+  sandboxBusy?: ThreadSandboxes['busy']
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
   /** Default true. The runner passes false: its `SANDBOX_PROVIDER` is not the stack's (ADR-019). */
@@ -1039,11 +1058,11 @@ const runHere = (dispatch: () => Dispatch, logger: Logger) => (request: ChannelM
 
 /** Runs a conversation another process planned (the runner), to its end. */
 const converseWith =
-  ({ wiring, stores: { ports }, mentionDeps: { logger } }: Parts, chat: Chat) =>
+  ({ wiring, stores: { ports }, mentionDeps: { logger, sandboxes } }: Parts, chat: Chat) =>
   (run: ConversationRun) => {
     const threads = ports.collaboration.threadSettings
     const sandbox = wiring.sandbox({ progress: chat.progress })
-    return runConversation({ sandbox, threads, logger }, run)
+    return runConversation({ sandbox, threads, sandboxes, logger }, run)
   }
 
 const threadControls = (parts: Parts, chat: Chat) => ({
@@ -1051,6 +1070,7 @@ const threadControls = (parts: Parts, chat: Chat) => ({
   canStop: canStopThread(parts),
   converse: converseWith(parts, chat),
   providerOf: parts.jobControl.providerOf,
+  sandboxes: parts.mentionDeps.sandboxes,
 })
 
 /**

@@ -109,6 +109,17 @@ describe('executeRequest', () => {
     expect(publisher.replies).toEqual([])
   })
 
+  it('gives a conversation its thread context (#165)', async () => {
+    const { deps } = setup({ run: vi.fn() })
+    const converse = vi.fn(async () => {})
+    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it', context: 'earlier' }
+    const work = { ...{ id: 'r2', teamId: 'T1', threadTs: '1.1' }, conversation }
+    await executeRequest({ ...deps, converse }, work)
+    expect(converse).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ prompt: 'fix it', context: 'earlier' }),
+    )
+  })
+
   it('says why a planned skill was refused', async () => {
     const { deps, publisher } = setup({
       run: async () => ({ status: 'failed', output: '', notice: 'Not available.' }),

@@ -33,7 +33,7 @@ export function buildThreadContext(
   const entries = [
     ...inputs.map(({ at, authorId, text }) => ({
       at,
-      text: text.trim() && (authorId ? `<@${authorId}>: ${text}` : text),
+      text: text.trim() && (authorId ? `${authorId}: ${text}` : text),
     })),
     ...results.map(({ at, text }) => ({ at, text: text.trim() && `Bot result: ${text}` })),
   ]

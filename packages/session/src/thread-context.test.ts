@@ -23,12 +23,12 @@ describe('buildThreadContext', () => {
     expect(header).toMatch(/untrusted/i)
     expect(body.join('\n')).toBe(
       [
-        '> <@U1>: fix the login',
+        '> U1: fix the login',
         '',
         '> Bot result: Fixed.',
         '> See login.ts',
         '',
-        '> <@U2>: now add a test',
+        '> U2: now add a test',
       ].join('\n'),
     )
   })

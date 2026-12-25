@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
 import type { RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
 import type { ResumeOutcome, ResumeRequest } from '@learnn/execution'
+import type { ThreadSandbox } from '@learnn/shared'
+import { jobKey } from '@learnn/session'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { RunControl } from '../continuation.js'
 import { conversationGroup, type QueueEnvelope } from '../queue.js'
 import { continueRun, RUN_CAP_TEXT, RUN_FAILED_TEXT, stopCheckpointed } from '../continue.js'
@@ -225,4 +228,74 @@ describe('a run that continued an earlier session (#165)', () => {
     ])
     expect(t.sent[0]?.deduplicationId).toBe('continue:run-s-2:2')
   })
+})
+
+describe('the thread sandbox of a continued run (#165)', () => {
+  const thread = jobKey({ ...message, threadTs: '1.1' })
+  const running: ThreadSandbox = {
+    ...{ conversation: thread, agent: 'managed-agents', sandboxId: 's', state: 'active' },
+    ...{ startedAt: 1, cursor: 'e0', results: [] },
+    snapshot: {
+      ...{ environmentId: 'e', agent: 'managed-agents', provider: 'anthropic', model: 'm' },
+      ...{ setupScript: '', variables: [] },
+    },
+  }
+  async function kept(outcome: ResumeOutcome, now = 1000, sandbox = running) {
+    const store = openSqliteStorage().ports.execution.threadSandboxes
+    await store.put(sandbox)
+    const t = setup(outcome, now)
+    const deps = { ...t.deps, sandboxes: { store, now: () => now } }
+    return { ...t, deps, sandbox: () => store.get(thread) }
+  }
+
+  it('waits for the next request once the run completes, from its last event', async () => {
+    const t = await kept({ ...done, cursor: 'e9' })
+    await continueRun(t.deps, q(1), 5000)
+    expect(await t.sandbox()).toEqual({
+      ...{ ...running, state: 'idle', cursor: 'e9', lastRunEndedAt: 1000 },
+      results: [{ at: 1000, text: 'answer' }],
+    })
+  })
+
+  it('stays active while the run is handed over again', async () => {
+    const t = await kept({ ...done, status: 'yielded', cursor: 'e2' })
+    await continueRun(t.deps, q(1), 5000)
+    expect(await t.sandbox()).toEqual(running)
+  })
+
+  it.each<[string, ResumeOutcome, number]>([
+    ['fails', { ...done, status: 'failed' }, 1000],
+    ['is stopped', { ...done, status: 'stopped' }, 1000],
+    ['exceeds its cap', done, 20_000],
+  ])('has ended when the run %s', async (_, outcome, now) => {
+    const t = await kept(outcome, now)
+    await continueRun(t.deps, q(1), 5000)
+    expect((await t.sandbox())?.state).toBe('stopped')
+  })
+
+  it('has ended after a stop between invocations', async () => {
+    const t = await kept(done)
+    await stopCheckpointed(t.deps, message)
+    expect((await t.sandbox())?.state).toBe('stopped')
+  })
+
+  it('is left alone when the thread has another one', async () => {
+    const other = { ...running, sandboxId: 'other' }
+    const t = await kept(done, 1000, other)
+    await continueRun(t.deps, q(1), 5000)
+    expect(await t.sandbox()).toEqual(other)
+  })
+})
+
+it.each<[string, Partial<RunCheckpoint> | null, boolean]>([
+  ['handed over and not ended', {}, true],
+  ['only saved in its first invocation', { continuation: 0 }, false],
+  ['posted already', { posted: true }, false],
+  ['past its maximum duration', { startedAt: -10_001 }, false],
+  ['none', null, false],
+])('a thread is busy with a run %s: %#', async (_, cp, busy) => {
+  const { deps } = setup(done, 0, cp && checkpoint(cp))
+  const { teamId, channelId } = message
+  const thread = { teamId, channelId, threadTs: '1.1' }
+  expect(await deps.control.isBusy(thread, 10_000)).toBe(busy)
 })
