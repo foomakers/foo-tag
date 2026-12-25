@@ -3,7 +3,7 @@ import type { Marketplace, PluginScope } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import type { SkillFile } from '../repository-workspace/marketplace.js'
 import { ManagedAgentsSessionError, SkillRefusedError, type SkillsApi } from './sdk.js'
-import { syncPluginSkills } from './skill-sync.js'
+import { syncPluginSkills, type SkillSyncDeps } from './skill-sync.js'
 
 const repo = 'acme/skills'
 const [A, B] = ['a'.repeat(40), 'b'.repeat(40)] as [string, string]
@@ -47,12 +47,15 @@ async function setup(plugins: Record<string, [PluginScope, ReturnType<typeof ski
     reads.push(`${from}@${commit}:${dir}`)
     return [{ path: 'SKILL.md', content: Buffer.from(dir) }]
   }
-  const sync = () => syncPluginSkills({ store, api, filesAt }, repo)
+  const waits: number[] = []
+  const retry = { sleep: async (ms: number) => void waits.push(ms), random: () => 0, now: () => 0 }
+  const sync = (over: Partial<SkillSyncDeps> = {}) =>
+    syncPluginSkills({ store, api, filesAt, retry, ...over }, repo)
   const stored = async () =>
     (await store.getMarketplace(repo))!.plugins.flatMap(p =>
       p.skills.map(({ name, managed, refused }) => ({ name, managed, refused })),
     )
-  return { store, api, reads, sync, stored, marketplace }
+  return { store, api, reads, waits, filesAt, sync, stored, marketplace }
 }
 
 it('registers the skills of the plugins that are on, one version for the pin, once', async () => {
@@ -104,6 +107,43 @@ it('fails on an outage to be tried again, keeping what it registered', async () 
   await sync()
   expect(api.calls.filter(c => c.startsWith('create first'))).toHaveLength(1)
   expect((await stored()).every(s => s.managed?.version)).toBe(true)
+})
+
+/** Fails the first `times` calls. */
+function flaky<A extends unknown[], R>(times: number, error: Error, fn: (...args: A) => R) {
+  return async (...args: A) => {
+    if (times-- > 0) throw error
+    return fn(...args)
+  }
+}
+
+it.each([429, 503, 529])('rides out a %i of the Skills API in the same run', async status => {
+  const { api, waits, sync, stored } = await setup({ on: ['all', [skill('a'), skill('b')]] })
+  const down = new ManagedAgentsSessionError('down', status)
+  api.createSkill = flaky(2, down, api.createSkill.bind(api))
+  await sync()
+  expect((await stored()).map(s => s.managed?.version)).toEqual(['v1', 'v2'])
+  expect(waits).toHaveLength(2)
+})
+
+it('rides out failed GitHub reads in the same run', async () => {
+  const { filesAt, waits, sync, stored } = await setup({ on: ['all', [skill('a')]] })
+  const down = new Error('Cannot read the marketplace')
+  const read = async (from: string, commit: string) =>
+    flaky(1, down, await filesAt(from, commit))
+  await sync({ filesAt: flaky(1, down, read) })
+  expect((await stored())[0]?.managed?.version).toBe('v1')
+  expect(waits).toHaveLength(2)
+})
+
+it('waits over a minute-long rate limit before giving up, and never on a refused key', async () => {
+  const { api, waits, sync } = await setup({ on: ['all', [skill('a')]] })
+  api.failures.set('a', new ManagedAgentsSessionError('unauthorized', 401))
+  await expect(sync()).rejects.toThrow('unauthorized')
+  expect(waits).toEqual([])
+  api.failures.set('a', new ManagedAgentsSessionError('limited', 429))
+  await expect(sync()).rejects.toThrow('limited')
+  expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThanOrEqual(60_000)
 })
 
 it('stops when the pin moves: its version never lands on the newer commit', async () => {
