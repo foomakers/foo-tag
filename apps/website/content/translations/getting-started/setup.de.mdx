@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: 59dfe23128d8
+sourceRevision: d74b633c661e
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -71,7 +71,7 @@ Das Repository legt fest, wohin die Ergebnisse gehen, in seiner Datei `.pair/ado
 - GitHub Issues is adopted for project management
 ```
 
-oder `- Linear is adopted for project management, team \`KEY\``. Ohne Festlegung fragt der Bot im Thread nach. Für Linear setze `LINEAR_API_TOKEN` und `LINEAR_TEAM_KEY` (und `LINEAR_ISSUES_WRITE_TOKEN`, um Issues zu schreiben). Siehe [Ein Repository anbinden](/docs/operations/onboarding).
+oder `- Linear is adopted for project management, team \`KEY\``. Ohne Festlegung fragt der Bot im Thread nach. Für Linear setze `LINEAR_API_TOKEN`und`LINEAR_TEAM_KEY`(und`LINEAR_ISSUES_WRITE_TOKEN`, um Issues zu schreiben). Siehe [Ein Repository anbinden](/docs/operations/onboarding).
 
 ## 5. Modellschlüssel
 
@@ -102,7 +102,7 @@ SANDBOX_PROVIDER=docker-pi   # oder managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Füge dann den Provider-Block hinzu: `PI_IMAGE` und `PI_CREDENTIAL_PROXY_SOCKET` für Docker, `ANTHROPIC_AGENT_ID` und `ANTHROPIC_ENVIRONMENT_ID` für Managed Agents.
+Füge dann den Provider-Block hinzu: `PI_IMAGE` für Docker, `ANTHROPIC_AGENT_ID` und `ANTHROPIC_ENVIRONMENT_ID` für Managed Agents.
 
 ## 7. Kanalzugriff initialisieren
 

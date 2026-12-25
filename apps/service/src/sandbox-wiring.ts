@@ -6,6 +6,7 @@ import {
 } from '@learnn/collaboration'
 import {
   gitWorkspace,
+  type ConnectorsFor,
   ManagedAgentsSandboxProvider,
   pluginCopy,
   resolveProviderName,
@@ -63,6 +64,8 @@ export interface SandboxOptions {
   continuation?: Continuation
   /** Posts what a starting sandbox misses in its thread. */
   tell?: (reply: ThreadReply) => Promise<void>
+  /** Connector tools of a run that has a requester; absent ⇒ none. */
+  connectors?: ConnectorsFor
 }
 
 /** What starts a sandbox, for conversations and skills alike. */
@@ -186,8 +189,9 @@ function dockerPi(
     secrets,
     settlementDir,
     tell,
+    connectors,
     githubTokens,
-  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir' | 'tell'> & {
+  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir' | 'tell' | 'connectors'> & {
     githubTokens: GitHubSource
   },
 ) {
@@ -200,15 +204,20 @@ function dockerPi(
     return { ...own, ...(await pluginsOf(skills, request)) }
   }
   return () =>
-    dockerFactory(config, { ports, logger, secrets, env, settlementDir }, loadDockerPiConfig(env), {
-      resolveMount,
-      workspace: gitWorkspace({ root: tmpdir(), cloneUrl }),
-      copyPlugins: pluginCopy({ root: tmpdir(), filesAt: pluginFiles(config, githubTokens) }),
-      onLeftOut: reportLeftOut(tell, 'pi'),
-    })()
+    dockerFactory(
+      config,
+      { ports, logger, secrets, env, settlementDir, connectors },
+      loadDockerPiConfig(env),
+      {
+        resolveMount,
+        workspace: gitWorkspace({ root: tmpdir(), cloneUrl }),
+        copyPlugins: pluginCopy({ root: tmpdir(), filesAt: pluginFiles(config, githubTokens) }),
+        onLeftOut: reportLeftOut(tell, 'pi'),
+      },
+    )()
 }
 
-/** The agents this deployment can run: pi on a runner or on a host with its image and socket. */
+/** The agents this deployment can run: pi on a runner or on a host with its image. */
 function availableAgents({ env = process.env, handoff }: Pick<SandboxOptions, 'env' | 'handoff'>) {
   const hasDocker = () => {
     try {
@@ -241,7 +250,7 @@ export function sandboxStarts(
   source: RepositorySource,
   o: SandboxOptions & { githubTokens: GitHubSource },
 ): SandboxStarts {
-  const { env, continuation, handoff, githubTokens: tokens } = o
+  const { env, continuation, handoff, connectors, githubTokens: tokens } = o
   const docker = handoff ? undefined : dockerPi({ config, logger }, ports, source, o)
   const pluginsOf = pluginsAt(ports)
   const mount = async (repo: string, request?: StartJobRequest) => {
@@ -251,7 +260,7 @@ export function sandboxStarts(
     return { ...own, ...(await pluginsOf(skills, request)) }
   }
   const onLeftOut = reportLeftOut(o.tell, 'managed-agents')
-  const options = { continuation, tokens, env, docker, onLeftOut }
+  const options = { continuation, tokens, env, docker, connectors, onLeftOut }
   const provider = configuredProvider(config, mount, options)
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue

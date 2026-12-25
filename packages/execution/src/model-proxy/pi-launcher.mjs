@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 
 const [socketPath, capability, model, options, ...args] = process.argv.slice(1)
-const { provider, basePath, config, setupScript, variables = [] } = JSON.parse(options)
+const { provider, basePath, config, setupScript, variables = [], connectors } = JSON.parse(options)
 const env = { ...process.env, ...Object.fromEntries(variables.map(v => [v.name, v.value])) }
 
 /** The environment's script, before pi. Its output stays off the RPC stream. */
@@ -15,6 +15,16 @@ async function setUp() {
   const script = spawn('sh', ['-c', setupScript], { env, stdio: ['ignore', 2, 2] })
   const [code] = await once(script, 'exit')
   if (code !== 0) throw new Error('setup script failed')
+}
+
+/** The Connector extension and its socket credentials, private to this job; returns pi's flags. */
+async function connectorFlags(dir) {
+  if (!connectors) return []
+  const { extension, ...job } = connectors
+  const file = join(dir, 'connectors.js')
+  await writeFile(join(dir, 'connectors.json'), JSON.stringify(job), { mode: 0o600 })
+  await writeFile(file, extension, { mode: 0o600 })
+  return ['--extension', file]
 }
 
 const relay = createServer((incoming, outgoing) => {
@@ -50,8 +60,9 @@ try {
     JSON.stringify({ providers: { [provider]: { ...config, baseUrl, apiKey: capability } } }),
     { mode: 0o600 },
   )
+  const flags = await connectorFlags(dir)
   await setUp()
-  const pi = spawn('pi', ['--provider', provider, '--model', model, ...args], {
+  const pi = spawn('pi', ['--provider', provider, '--model', model, ...args, ...flags], {
     env: { ...env, PI_CODING_AGENT_DIR: dir },
     stdio: 'inherit',
   })

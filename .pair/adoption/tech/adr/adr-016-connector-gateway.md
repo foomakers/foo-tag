@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (decision taken in story #152; human approval at PR review, risk:red)
+Accepted (decision taken in story #152; human approval at PR review, risk:red). Amended by [ADR-022](./adr-022-connectors-in-sandboxes.md): sandboxes call Connectors through the gateway too.
 
 ## Date
 
@@ -31,7 +31,7 @@ Members ask for company data that lives in Linear, GitHub, Notion, PostHog or St
 - **Availability**: HTTP 401 marks `mcp:<id>` `revoked` until enabling succeeds again at a service start. The prefix keeps it apart from the tracker connectors `linear` and `github`.
 - **Enabling**: `FOO_TAG_CONNECTORS` + `connectors` on a channel binding. At start each enabled Connector is checked with its key; a failure is logged with its reason and does not stop the service.
 
-Amends the tech-stack rule "connector clients only inside the credential proxy": it still holds for sandboxes; the coordinator reads through the gateway. Tracker connectors are unchanged.
+Amends the tech-stack rule "connector clients only inside the credential proxy": the coordinator and, since [ADR-022](./adr-022-connectors-in-sandboxes.md), sandboxes call Connectors through the gateway. Tracker connectors are unchanged.
 
 ## Consequences
 

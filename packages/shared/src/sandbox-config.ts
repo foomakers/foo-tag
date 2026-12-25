@@ -1,5 +1,3 @@
-import { lstatSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
 /**
@@ -30,23 +28,11 @@ const dockerPiEnv = z.object({
     .string()
     .trim()
     .regex(/^[a-zA-Z0-9][^\s]*$/, 'expected a Docker image reference'),
-  PI_CREDENTIAL_PROXY_SOCKET: z
-    .string()
-    .trim()
-    .refine(
-      path =>
-        isAbsolute(path) &&
-        !path.includes(':') &&
-        !path.includes('docker.sock') &&
-        lstatSync(path, { throwIfNoEntry: false })?.isSocket(),
-      'expected an absolute path to the credential proxy Unix socket',
-    ),
 })
 
 /** Only the channel's effective Docker provider needs these host settings. */
 export function loadDockerPiConfig(env: NodeJS.ProcessEnv = process.env) {
-  const { PI_IMAGE, PI_CREDENTIAL_PROXY_SOCKET } = dockerPiEnv.parse(env)
-  return { image: PI_IMAGE, credentialProxySocket: PI_CREDENTIAL_PROXY_SOCKET }
+  return { image: dockerPiEnv.parse(env).PI_IMAGE }
 }
 
 const ENV_KEYS = {

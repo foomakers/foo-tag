@@ -1,8 +1,10 @@
 import { boundRepo, type AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
+  createConnectorProxy,
   createDockerPiFactory,
   createModelProxy,
+  type ConnectorsFor,
   createProviderResolver,
   DockerLifecycle,
   gitWorkspace,
@@ -47,6 +49,13 @@ export interface SkillRuntime {
 
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
+const connectorProxy = (connectors: ConnectorsFor | undefined) =>
+  createConnectorProxy({
+    socketRoot: tmpdir(),
+    ttlMs: MODEL_LEASE_TTL_MS,
+    ...(connectors && { connectors }),
+  })
+
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
@@ -56,12 +65,14 @@ export function dockerFactory(
     secrets,
     settlementDir,
     env = process.env,
+    connectors,
   }: {
     ports: StoragePorts
     logger: Logger
     secrets?: Pick<SecretStore, 'get'> | undefined
     settlementDir?: string | undefined
     env?: NodeJS.ProcessEnv | undefined
+    connectors?: ConnectorsFor | undefined
   },
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: {
@@ -92,9 +103,7 @@ export function dockerFactory(
         throw new Error('Cannot prepare the skill workspace')
       }),
     // The model socket is the per-job lease above; this fills the credential role.
-    sockets: [
-      { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
-    ],
+    connectorProxy: connectorProxy(connectors),
     settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
   })
 }

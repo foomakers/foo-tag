@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { once } from 'node:events'
+import { chmod, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 
 export interface ModelRequest {
@@ -72,4 +74,33 @@ export async function listenModelSocket(
       server.close(err => (err ? reject(err) : resolve()))
       server.closeAllConnections()
     })
+}
+
+/** A socket in its own private directory; `close` removes both and keeps its first outcome. */
+export async function openSocketLease(
+  socketRoot: string,
+  prefix: string,
+  dispatch: Parameters<typeof listenModelSocket>[1],
+) {
+  const dir = await mkdtemp(join(socketRoot, prefix))
+  const hostPath = join(dir, 's')
+  let closing: Promise<void> | undefined
+  let stop: (() => Promise<void>) | undefined
+  const close = () =>
+    (closing ??= (async () => {
+      try {
+        await stop?.()
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    })())
+  try {
+    stop = await listenModelSocket(hostPath, dispatch)
+    // A private host directory encloses the inode mounted for container uid 10001.
+    await chmod(hostPath, 0o666)
+  } catch (error) {
+    await close()
+    throw error
+  }
+  return { hostPath, close }
 }

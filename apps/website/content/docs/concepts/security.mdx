@@ -14,14 +14,15 @@ The sandbox is treated as untrusted: tool content can carry hostile instructions
 
 ## Credential proxy
 
-Company tools are reached only through the credential proxy, over a Unix socket mounted read-only into the container. The proxy holds the keys, applies the per-skill and per-user grants and forwards only allowed calls. Only the connector of the repository's resolved tracker is granted for issue writes.
+Company tools are reached only through the service, which holds the keys and forwards only allowed calls. Only the connector of the repository's resolved tracker is granted for issue writes.
 
-Outside the sandbox, the coordinator reads [Connectors](/docs/operations/configuration#connectors) through a gateway:
+The chat and both sandboxes call [Connectors](/docs/operations/configuration#connectors) through one gateway. pi reaches it over a Unix socket opened for its job and mounted read-only: the capability of another job, or of a run that ended, is refused. On Managed Agents the tools are custom tools of the session, answered by the service, with no tunnel and no public endpoint.
 
+- **The channel is the grant**: the channel's configuration decides the tools, enabled writes included. A skill's declaration or the content of a repository never changes them. A sandbox lists them when it starts and is checked again at every call, so a tool disabled during the run is refused.
 - **Shared access**: every member allowed in the channel reads what the shared service key can read.
 - **Grant before key**: a tool outside the channel's read list is refused before the key is looked up. The model never sees the key, and a result containing it is dropped.
 - **Audit without bodies**: each call records channel, thread, user, Connector, tool and outcome; never arguments or results.
-- **Limits**: 10 seconds per call, 16 KB per result, five tool rounds per answer. Budgets apply to every round.
+- **Limits**: 10 seconds per call, 16 KB per result. In chat, five tool rounds per answer, and budgets apply to every round. A sandbox run has no cap on its number of calls.
 - **Revocation**: HTTP 401 from the tool marks the Connector revoked and stops its calls until a new key is accepted, at start or on the console page **Connectors**. It is not a denial, which concerns one channel's grant.
 - **Disable**: remove the Connector id from the channel entry, or switch it off [in the console](/docs/operations/configuration#connectors-in-the-console).
 
@@ -40,7 +41,7 @@ Connector writes follow the same rule:
 - **Off by default**: an admin enables single create or update tools with [`enabledWrites`](/docs/operations/configuration#connectors) or [in the console](/docs/operations/configuration#connectors-in-the-console). A tool left off is [denied](/docs/getting-started/walkthrough#3-see-a-write-denied) and nothing is sent. The catalog lists no deletion.
 - **No confirmation**: an enabled write runs for every member allowed in a channel that has the Connector. Hostile text can ask for one, so enable only what you accept unattended.
 - **Outcome**: a refusal by the tool is `failed`. A timeout, a server error or a lost answer is `uncertain`: the reply and `agent status` say so.
-- **No second send**: while a call is `uncertain`, the same call is not sent again by the model, a redelivered message or a later request, unless the tool is idempotent. Only identical input counts as the same call.
+- **No second send**: while a call is `uncertain`, the same call is not sent again by the model, a redelivered message, a continued run or a later request, unless the tool is idempotent. Only identical input counts as the same call.
 - **Reconcile**: `agent op <id> link <ref>` settles the write if the tool's lookup returns the reference; a tool without a lookup is refused. `agent op <id> retry` is only for idempotent tools.
 
 ![Synthetic replay: the reply and agent status list operation 1 as uncertain; link is refused while the lookup does not confirm the reference, then settles it; retry is refused for a tool that is not idempotent](/images/connectors/uncertain-write.png)

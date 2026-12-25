@@ -133,7 +133,7 @@ The tracker actually used comes from the repository's declaration; see [Onboard 
 | `FOO_TAG_CONNECTORS` | no | JSON array of Connector definitions `{id, preset, keyRef, allowTools?, enabledWrites?}`, or `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` for another MCP server. Unknown fields are rejected. |
 | the variable named by `keyRef` | per Connector | Service key of the tool. Stays in the service. |
 
-A Connector lets the coordinator read one company tool. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. A channel enables Connectors by id; an unknown id stops the start.
+A Connector lets the chat and the [sandboxes](/docs/concepts/security#credential-proxy) use one company tool. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. A channel enables Connectors by id; an unknown id stops the start.
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -141,7 +141,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` narrows the read list; it never enables a write. Connector tools work only when an Anthropic model answers the thread; other models answer without them. At start each enabled Connector is checked with its key and the log gives the reason when that fails.
+`allowTools` narrows the read list; it never enables a write. In chat, Connector tools work only when an Anthropic model answers the thread; other models answer without them. In a sandbox they work with every model. At start each enabled Connector is checked with its key and the log gives the reason when that fails.
 
 Result per preset of the check against its real server, as of 2026-12-24 (tracked in [#180](https://github.com/foomakers/foo-tag/issues/180)):
 
@@ -173,7 +173,7 @@ On the serverless stack, an [org admin](/docs/getting-started/setup#organization
 
 1. Choose **Attiva** on a catalog Connector, or **+ Server MCP** for another HTTPS server, and paste the service key. If the server refuses the key or does not answer, nothing is saved.
 2. Tick the tools and the channels, then choose **Salva**.
-3. From the next turn, the chosen channels are offered exactly those tools, and the other channels none.
+3. From the next turn, the chosen channels are offered exactly those tools, and the other channels none. A running sandbox is refused a removed tool at its next call.
 
 ![Console panel of the synthetic Connector crm: key shown by its last 4 characters, get_account marked read and enabled, two write tools off, channel C1 chosen](/images/console/connector.png)
 
@@ -362,7 +362,8 @@ The first level with a choice wins: thread, then channel, then org.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `PI_IMAGE` | yes | Docker image reference with `pi@1.4.0` on its PATH. Checked at start. |
-| `PI_CREDENTIAL_PROXY_SOCKET` | yes | Absolute path of an existing Unix socket on the host (not `docker.sock`, no `:`). Mounted read-only at `/run/credential-proxy.sock`. Checked at start. The model socket is per job, created by the service. |
+
+Earlier versions also required `PI_CREDENTIAL_PROXY_SOCKET`. It is ignored now: remove it. The service opens the sockets of each job itself.
 
 Only validated for channels whose effective provider is `docker-pi`. Guide: [Sandbox Docker](/docs/operations/sandbox-docker).
 

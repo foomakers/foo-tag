@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -54,7 +52,6 @@ beforeEach(() => {
   vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', undefined)
   vi.stubEnv('PI_IMAGE', 'learnn/pi:1.4.0')
-  vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', undefined)
 })
 
 afterEach(() => {
@@ -83,30 +80,10 @@ it.each([undefined, ' ', '--bad'])('r2-7 rejects PI_IMAGE %s for Docker', async 
   await expect(start()).rejects.toThrow('PI_IMAGE')
 })
 
-it.each([undefined, ' ', 'relative.sock', '/'])(
-  'r2-7 rejects PI_CREDENTIAL_PROXY_SOCKET %s for a Docker override',
-  async value => {
-    vi.stubEnv('SANDBOX_PROVIDER', 'managed-agents')
-    vi.stubEnv(
-      'SANDBOX_CHANNEL_PROVIDERS',
-      JSON.stringify({ [boundChannel(config).channelId]: 'docker-pi' }),
-    )
-    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', value)
-    await expect(start()).rejects.toThrow('PI_CREDENTIAL_PROXY_SOCKET')
-  },
-)
-
-it('r2-7 accepts a host Unix socket and image', async () => {
-  const socket = join(dir, 'model.sock')
-  const server = createServer().listen(socket)
-  try {
-    await once(server, 'listening')
-    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', socket)
-    await expect(start()).resolves.toBe(true)
-  } finally {
-    server.close()
-    await once(server, 'close')
-  }
+it('r2-7 needs only the image: the service opens both sockets of a job itself', async () => {
+  // Left over from an earlier release.
+  vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', '/nowhere.sock')
+  await expect(start()).resolves.toBe(true)
 })
 
 it('r2-7 requires no Docker settings for a managed channel', async () => {
@@ -120,29 +97,24 @@ it('r2-7 requires no Docker settings for a managed channel', async () => {
   await expect(start()).resolves.toBe(true)
 })
 
-it('builds a Docker spec with one credential and one leased model socket', async () => {
-  const socket = join(dir, 'proxy.sock')
-  const server = createServer().listen(socket)
+it('builds a Docker spec with one leased credential and one leased model socket', async () => {
+  dockerDeps.length = 0
+  proxyProviders.length = 0
+  await expect(start()).resolves.toBe(true)
+  expect(proxyProviders).toEqual(['anthropic'])
+  const deps = dockerDeps.at(-1)!
+  const [connectors, model] = [await deps.connectorProxy.open(), await deps.modelProxy.open()]
   try {
-    await once(server, 'listening')
-    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', socket)
-    dockerDeps.length = 0
-    proxyProviders.length = 0
-    await expect(start()).resolves.toBe(true)
-    expect(proxyProviders).toEqual(['anthropic'])
-    const deps = dockerDeps.at(-1)!
-    const lease = { hostPath: join(dir, 'lease.sock'), containerPath: '/run/model-proxy.sock' }
     // Same composition as DockerPiSandboxProvider.startJob.
     const spec = {
       image: deps.image,
       workspaceDir: dir,
-      sockets: [...deps.sockets, lease],
+      sockets: [connectors.socket, model.socket],
       command: ['pi'],
     }
     expect(() => buildCreateArgs(spec)).not.toThrow()
   } finally {
-    server.close()
-    await once(server, 'close')
+    await Promise.all([connectors.close(), model.close()])
   }
 })
 
@@ -151,41 +123,32 @@ const app = makeTestConfig({ github: { app: { id: '123', privateKey: 'fixture' }
 it('uses a current App read grant for the skill snapshot and every host checkout', async () => {
   const { repo } = boundChannel(app)
   const calls: Parameters<InstallationTokenProvider['token']>[] = []
-  const socket = join(dir, 'app-proxy.sock')
-  const server = createServer().listen(socket)
-  try {
-    await once(server, 'listening')
-    vi.stubEnv('PI_CREDENTIAL_PROXY_SOCKET', socket)
-    await expect(
-      start(app, {
-        token: async (...args) => {
-          calls.push(args)
-          return { ok: true, value: 'app-' + calls.length }
-        },
-      }),
-    ).resolves.toBe(true)
-    const workspace = dockerDeps.at(-1)!.prepareWorkspace
-    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim()
-    for (const index of [1, 2]) {
-      const checkout = await workspace(repo, sha)
-      try {
-        expect(
-          execFileSync('git', ['config', '--get', 'remote.origin.url'], {
-            cwd: checkout,
-            encoding: 'utf8',
-          }).trim(),
-        ).toBe(`https://github.com/${repo}.git`)
-      } finally {
-        await rm(checkout, { recursive: true, force: true })
-      }
-      expect(calls).toHaveLength(index + 1)
+  await expect(
+    start(app, {
+      token: async (...args) => {
+        calls.push(args)
+        return { ok: true, value: 'app-' + calls.length }
+      },
+    }),
+  ).resolves.toBe(true)
+  const workspace = dockerDeps.at(-1)!.prepareWorkspace
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim()
+  for (const index of [1, 2]) {
+    const checkout = await workspace(repo, sha)
+    try {
+      expect(
+        execFileSync('git', ['config', '--get', 'remote.origin.url'], {
+          cwd: checkout,
+          encoding: 'utf8',
+        }).trim(),
+      ).toBe(`https://github.com/${repo}.git`)
+    } finally {
+      await rm(checkout, { recursive: true, force: true })
     }
-    const [owner, name] = repo.split('/')
-    expect(calls).toEqual(Array.from({ length: 3 }, () => [{ owner, name }, 'read']))
-  } finally {
-    server.close()
-    await once(server, 'close')
+    expect(calls).toHaveLength(index + 1)
   }
+  const [owner, name] = repo.split('/')
+  expect(calls).toEqual(Array.from({ length: 3 }, () => [{ owner, name }, 'read']))
 })
 
 it('keeps App clone URLs out of failures when Git reports the authenticated URL', async () => {

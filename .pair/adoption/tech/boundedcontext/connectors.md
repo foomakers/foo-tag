@@ -31,7 +31,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 - The GitHub App provider mints separate repository-scoped read, issue-write and Contents-only mount grants. It keeps grants in memory and refreshes on use when at most five minutes remain. [ADR-014](../adr/adr-014-github-app-installation-tokens.md)
 - GitHub App admin (`github/app-admin.ts`, used by the console API): the pair is authenticated with GitHub, the key stored through the secrets port, then its reference published. Every view checks both grants on each bound repository. [ADR-020](../adr/adr-020-console-managed-github-app.md)
 - Connector admin (`admin.ts`, used by the console API): a new key is checked with its server, stored through the secrets port, then saved with tools and channels in one write. The gateway reads definitions on every turn.
-- Connector gateway: channel grant → availability → key → call → audit. MCP results are untrusted, capped and never widen a grant. A write adds the ledger between key and call: `planned` → `in_flight` → call → `succeeded`, `failed` or `uncertain`. The same call is never sent again while `uncertain`, unless the tool is idempotent. [ADR-016](../adr/adr-016-connector-gateway.md)
+- Connector gateway, for the coordinator and both sandbox agents ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): channel grant → availability → key → call → audit. MCP results are untrusted, capped and never widen a grant. A write adds the ledger between key and call: `planned` → `in_flight` → call → `succeeded`, `failed` or `uncertain`. The same call is never sent again while `uncertain`, unless the tool is idempotent. [ADR-016](../adr/adr-016-connector-gateway.md)
 
 ## Data Ownership
 

@@ -4,6 +4,7 @@ import {
   presentRepositoryLocked,
   presentRepositoryNotAllowed,
   presentSandboxLocked,
+  presentUncertainOperations,
 } from '@learnn/collaboration'
 import {
   jobKey,
@@ -80,8 +81,9 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
     else {
-      const { prompt, plugins } = conversation
-      await deps.converse({ thread, repo, prompt, snapshot, ...(plugins && { plugins }) })
+      const { prompt, userId, plugins } = conversation
+      const extra = { ...(userId && { userId }), ...(plugins && { plugins }) }
+      await deps.converse({ thread, repo, prompt, ...extra, snapshot })
     }
   } finally {
     await records.end(id)
@@ -104,6 +106,15 @@ async function runSkill(deps: ExecuteDeps, request: SkillRequest): Promise<void>
     ...(teamId ? { teamId } : {}),
     ...deps.scope,
   } as SkillCommandContext
+  const postResult = async (result: SkillRunResult) => {
+    if (result.status === 'stopped') return
+    if (result.status === 'failed') return post(failure(result, deps.botName))
+    if (runtime.publishSkill && result.jobId)
+      return runtime.publishSkill(ctx, invocation, result.jobId, result.output)
+    await post(
+      result.output.trim() === '' ? presentError(deps.botName) : presentAnswer(result.output),
+    )
+  }
   let result
   try {
     result = await runtime.executor.run(invocation, ctx)
@@ -111,13 +122,11 @@ async function runSkill(deps: ExecuteDeps, request: SkillRequest): Promise<void>
     deps.logger?.error({ err: error, requestId: request.id }, 'runner run failed')
     return post(presentError(deps.botName))
   }
-  if (result.status === 'stopped') return
-  if (result.status === 'failed') return post(failure(result, deps.botName))
-  if (runtime.publishSkill && result.jobId)
-    return runtime.publishSkill(ctx, invocation, result.jobId, result.output)
-  await post(
-    result.output.trim() === '' ? presentError(deps.botName) : presentAnswer(result.output),
-  )
+  try {
+    await postResult(result)
+  } finally {
+    if (result.uncertain) await post(presentUncertainOperations(result.uncertain))
+  }
 }
 
 const failure = ({ notice, reason }: SkillRunResult, botName: string): string => {

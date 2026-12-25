@@ -1,7 +1,7 @@
 ---
 title: 'Configuración desde cero'
 description: 'Checklist de extremo a extremo para ejecutar FooTag en un host, con Docker o Claude Managed Agents.'
-sourceRevision: 59dfe23128d8
+sourceRevision: d74b633c661e
 ---
 
 Esta página configura el **modo host** con Slack. Para Telegram, DynamoDB o el stack serverless en AWS Lambda, consulta [Infraestructura](/docs/operations/infrastructure) y la [referencia de configuración](/docs/operations/configuration). El servicio es un proceso Node que se ejecuta **en tu host**. No hay Dockerfile ni imagen del servicio. Docker solo lo usa el proveedor `docker-pi`, para los contenedores sandbox de cada job. Todas las claves están en la [referencia de configuración](/docs/operations/configuration).
@@ -71,7 +71,7 @@ El repositorio declara adónde van los resultados, en su `.pair/adoption/tech/wa
 - GitHub Issues is adopted for project management
 ```
 
-o `- Linear is adopted for project management, team \`KEY\``. Sin declaración, el bot pregunta en el hilo. Para Linear define `LINEAR_API_TOKEN` y `LINEAR_TEAM_KEY` (y `LINEAR_ISSUES_WRITE_TOKEN` para escribir incidencias). Consulta [Vincular un repositorio](/docs/operations/onboarding).
+o `- Linear is adopted for project management, team \`KEY\``. Sin declaración, el bot pregunta en el hilo. Para Linear define `LINEAR_API_TOKEN`y`LINEAR_TEAM_KEY`(y`LINEAR_ISSUES_WRITE_TOKEN` para escribir incidencias). Consulta [Vincular un repositorio](/docs/operations/onboarding).
 
 ## 5. Clave del modelo
 
@@ -102,7 +102,7 @@ SANDBOX_PROVIDER=docker-pi   # o managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Después añade el bloque del proveedor: `PI_IMAGE` y `PI_CREDENTIAL_PROXY_SOCKET` para Docker, `ANTHROPIC_AGENT_ID` y `ANTHROPIC_ENVIRONMENT_ID` para Managed Agents.
+Después añade el bloque del proveedor: `PI_IMAGE` para Docker, `ANTHROPIC_AGENT_ID` y `ANTHROPIC_ENVIRONMENT_ID` para Managed Agents.
 
 ## 7. Inicializa los accesos al canal
 

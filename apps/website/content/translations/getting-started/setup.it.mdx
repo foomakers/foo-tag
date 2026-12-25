@@ -1,7 +1,7 @@
 ---
 title: 'Setup da zero'
 description: 'Checklist end to end per far girare FooTag su un host, con Docker o Claude Managed Agents.'
-sourceRevision: 59dfe23128d8
+sourceRevision: d74b633c661e
 ---
 
 Questa pagina configura la **modalità host** con Slack. Per Telegram, DynamoDB o lo stack serverless su AWS Lambda vedi [Infrastruttura](/docs/operations/infrastructure) e il [riferimento configurazione](/docs/operations/configuration). Il servizio è un processo Node che gira **sul tuo host**. Non esiste un Dockerfile né un'immagine del servizio. Docker serve solo al provider `docker-pi`, per i container sandbox dei singoli job. Tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -71,7 +71,7 @@ Il repository dichiara dove vanno i risultati, in `.pair/adoption/tech/way-of-wo
 - GitHub Issues is adopted for project management
 ```
 
-oppure `- Linear is adopted for project management, team \`KEY\``. Senza dichiarazione il bot chiede nel thread. Per Linear imposta `LINEAR_API_TOKEN` e `LINEAR_TEAM_KEY` (e `LINEAR_ISSUES_WRITE_TOKEN` per scrivere le issue). Vedi [Collegare un repository](/docs/operations/onboarding).
+oppure `- Linear is adopted for project management, team \`KEY\``. Senza dichiarazione il bot chiede nel thread. Per Linear imposta `LINEAR_API_TOKEN`e`LINEAR_TEAM_KEY`(e`LINEAR_ISSUES_WRITE_TOKEN` per scrivere le issue). Vedi [Collegare un repository](/docs/operations/onboarding).
 
 ## 5. Chiave del modello
 
@@ -102,7 +102,7 @@ SANDBOX_PROVIDER=docker-pi   # o managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Poi aggiungi il blocco del provider: `PI_IMAGE` e `PI_CREDENTIAL_PROXY_SOCKET` per Docker, `ANTHROPIC_AGENT_ID` e `ANTHROPIC_ENVIRONMENT_ID` per Managed Agents.
+Poi aggiungi il blocco del provider: `PI_IMAGE` per Docker, `ANTHROPIC_AGENT_ID` e `ANTHROPIC_ENVIRONMENT_ID` per Managed Agents.
 
 ## 7. Inizializza gli accessi al canale
 

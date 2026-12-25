@@ -230,6 +230,7 @@ export {
   type ActiveRun,
   type RunCheckpoint,
   type RunCheckpointRepository,
+  type UncertainWrite,
   type UnavailableReason,
   connectorCallRecordSchema,
   type ConnectorAuditLog,

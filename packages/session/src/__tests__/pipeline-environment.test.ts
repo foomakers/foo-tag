@@ -177,6 +177,7 @@ describe('a pi run on the serverless stack', () => {
       thread,
       repo: 'org/web',
       prompt: 'fix the login',
+      userId: 'U_HUMAN',
       snapshot: piPlan.snapshot,
     })
     expect(run.requests).toEqual([])

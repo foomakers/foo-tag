@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Führe jeden Job in einem abgesicherten Docker-Container mit pi aus, auf deinem eigenen Host.'
-sourceRevision: babfb32bb499
+sourceRevision: 014efc2e1b06
 ---
 
 Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umgebungen) ihres Threads den Agenten **pi** hat. Dabei führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
@@ -10,7 +10,6 @@ Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umg
 
 - Docker Engine (oder OrbStack, Docker Desktop), das auf demselben Host wie der Dienst läuft, und `git` für den Repository-Klon.
 - Ein Container-Image mit `pi@1.4.0` im PATH (siehe unten).
-- Ein Unix-Socket auf dem Host für den Credential Proxy, angegeben über `PI_CREDENTIAL_PROXY_SOCKET` und eingebunden unter `/run/credential-proxy.sock`. Für Docker gibt es noch keinen Credential Proxy (pi erhält keine Firmen-Tools): Jeder Unix-Socket, auch einer, der nichts beantwortet, erfüllt das Isolationsprofil.
 - Der Schlüssel des KI-Anbieters der Umgebung: Anthropic, OpenAI oder OpenRouter. Er bleibt im Dienst; der Container sieht ihn nie.
 
 ## Schritte
@@ -32,19 +31,17 @@ docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
 PI_IMAGE=learnn-pi:1.4.0
-PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` muss eine Image-Referenz ohne Leerzeichen sein; `PI_CREDENTIAL_PROXY_SOCKET` ein absoluter Pfad zu einem **vorhandenen** Socket, nicht `docker.sock`. Der Dienst validiert beides beim Start und verweigert andernfalls die Docker-Route. Für einen Kanal oder Thread wähle eine andere Umgebung.
+`PI_IMAGE` muss eine Image-Referenz ohne Leerzeichen sein. Der Dienst validiert sie beim Start und verweigert andernfalls die Docker-Route. Für einen Kanal oder Thread wähle eine andere Umgebung.
 
-**3. Den Credential-Socket anlegen, dann den Dienst starten.**
+**3. Den Dienst starten.**
 
 ```bash
-python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
 pnpm --filter @learnn/service start
 ```
 
-Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, akzeptiert nur Anbieter, Modell und Effort des Laufs, wendet die [Budgets](/docs/operations/budgets) an und ruft dann diesen Anbieter auf. Einen anderen versucht er nie.
+Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, akzeptiert nur Anbieter, Modell und Effort des Laufs, wendet die [Budgets](/docs/operations/budgets) an und ruft dann diesen Anbieter auf. Einen anderen versucht er nie. Er öffnet pro Job einen zweiten privaten Socket, `/run/credential-proxy.sock`, für [Firmen-Tools](#firmen-tools). Ein Socket muss nicht angelegt werden.
 
 ## Wann eine Sandbox startet
 
@@ -61,9 +58,28 @@ Von da an behält der Thread sein Repository und seine Umgebung. Modell und Effo
 
 Probiere es aus: Bitte um eine Codeänderung, sende `tune`, wähle einen anderen Effort und drücke **Salva**. Die nächste Anfrage nutzt ihn. Scheitert der Start, meldet der Thread, dass die Sandbox nicht verfügbar ist, und nichts wird gesperrt.
 
+## Firmen-Tools
+
+pi kann die [Connectors](/docs/operations/configuration#connectors) des Kanals seines Threads aufrufen, nach den Regeln des Chats: dieselben Tools, dieselben aktivierten Schreibzugriffe, dasselbe Audit. Auf dem Host ist nichts einzurichten.
+
+1. Ein Admin gibt dem Kanal ein Tool frei, hier `get_account` des Connectors `crm` für Kanal C1.
+2. Beim Start der Sandbox registriert pi die freigegebenen Tools. Es ruft sie über einen Socket auf, den der Dienst nur für diesen Job geöffnet hat.
+3. Bei jedem Aufruf prüft der Dienst die Freigabe erneut, ergänzt den Schlüssel und gibt das Ergebnis zurück. Der Schlüssel gelangt nie in den Container.
+
+![Konsolenbereich des synthetischen Connectors crm: Schlüssel mit den letzten 4 Zeichen angezeigt, get_account als Lesezugriff markiert und aktiviert, zwei Schreib-Tools aus, Kanal C1 gewählt](/images/console/connector.png)
+
+Nimmt der Admin C1 während des Laufs aus `crm` heraus, wird der nächste Aufruf abgelehnt und der Lauf geht weiter:
+
+| Aufruf | Ergebnis | Audit |
+| --- | --- | --- |
+| `crm__get_account` mit `{"id":"acme"}` | `Acme, active` | `ok` |
+| derselbe, nach der Änderung | Fehler: `tool crm__get_account is not available` | `rejected-grant`, Schlüssel nicht gelesen |
+
+Diese Ergebnisse stammen aus einer automatischen Wiedergabe mit einem synthetischen Connector, nicht aus einem echten Tool. Ein während des Laufs hinzugefügtes Tool steht ab dem nächsten Start einer Sandbox bereit. Um alle Firmen-Tools zu stoppen, nimm den Kanal aus seinen Connectors heraus. Dateien eines Repositorys können feindliche Anweisungen enthalten, und aktivierte Schreibzugriffe laufen ohne Bestätigung: siehe [Sicherheit](/docs/concepts/security#credential-proxy).
+
 ## Was der Container bekommt
 
-Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-Dateisystem, alle Capabilities entfernt, `no-new-privileges`, 1 GiB Arbeitsspeicher, 256 Prozesse, den Repository-Klon und die Proxy-Sockets. Keinen API-Schlüssel, keine `.env`, keinen Docker-Socket. Das Profil wird beim Erstellen des Containers geprüft: Ein abweichender Container wird abgelehnt.
+Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-Dateisystem, alle Capabilities entfernt, `no-new-privileges`, 1 GiB Arbeitsspeicher, 256 Prozesse, den Repository-Klon und zwei eigene Sockets, für das Modell und für Firmen-Tools. Keinen API-Schlüssel, keine `.env`, keinen Docker-Socket. Das Profil wird beim Erstellen des Containers geprüft: Ein abweichender Container wird abgelehnt.
 
 ## Prüfen, ob es funktioniert
 
@@ -84,9 +100,10 @@ Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-D
 | Symptom | Ursache und Lösung |
 | --- | --- |
 | Der Dienst scheitert beim Start und nennt `PI_IMAGE` | Leer, mit Leerzeichen oder beginnt mit `-`. Nutze eine einfache Image-Referenz. |
-| Der Start scheitert und nennt `PI_CREDENTIAL_PROXY_SOCKET` | Nicht absolut, fehlt, ist kein Socket, enthält `:` oder zeigt auf `docker.sock`. Lege zuerst den Socket an. |
+| Der Agent hat keine Firmen-Tools | Der Kanal hat keinen Connector, oder die Auswahl des Threads lässt ihn weg: Prüfe die Kanäle des Connectors und `tune`. Die Tools werden beim Start der Sandbox gelesen. |
+| Ein Tool antwortet `connector request refused`, oder im temporären Verzeichnis bleibt ein Ordner `conn-*` zurück | Der Socket gehört zu einem beendeten Lauf, oder seine 24-Stunden-Capability ist abgelaufen: Starte einen neuen Lauf. Nach einem Absturz des Dienstes kann der Ordner zurückbleiben: Lösche ihn, wenn kein Lauf aktiv ist. |
 | Job mit einer Ressourcenmeldung abgelehnt | Freier Speicherplatz oder Arbeitsspeicher liegt unter `ADMISSION_MIN_DISK_BYTES` oder `ADMISSION_MIN_MEMORY_BYTES`, oder 4 Läufe sind aktiv (der Job wird eingereiht). |
-| `unsafe-spec` oder Isolationsablehnung | Die Container-Spezifikation hat das Isolationsprofil nicht bestanden (Image, Socket-Pfade). Prüfe beide Schlüssel erneut. Sind beide gültig, behandle es als Bug und melde ihn. |
+| `unsafe-spec` oder Isolationsablehnung | Die Container-Spezifikation hat das Isolationsprofil nicht bestanden (Image, Sockets). Prüfe `PI_IMAGE` erneut. Ist es gültig, behandle es als Bug und melde ihn. |
 | `checkpoint_failed` | `S3_*` fehlt oder der Bucket existiert nicht. Siehe [Konfiguration](/docs/operations/configuration). |
 | `The provider … is not available in environment …`, oder dasselbe für `model` oder `agent` | Nichts wurde gestartet. Die Antwort nennt die gültigen Werte. Wähle einen mit `tune` oder bitte einen Org-Admin, die Umgebung zu korrigieren. |
 | Generierung blockiert | Fehlender Tarif oder Budgetlimit erreicht: `agent budget show`. |

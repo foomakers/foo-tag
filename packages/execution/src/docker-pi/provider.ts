@@ -15,8 +15,9 @@ import type {
   SandboxResult,
   StartJobRequest,
 } from '../sandbox-provider.js'
+import type { ConnectorLease, RunConnectorProxy } from '../sandbox-connectors/socket.js'
 import { UnknownJobError } from '../sandbox-provider.js'
-import { ISOLATION_PROFILE, type DockerLifecycle, type SocketMount } from './docker-lifecycle.js'
+import { ISOLATION_PROFILE, type ContainerSpec, type DockerLifecycle } from './docker-lifecycle.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
 import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
@@ -39,8 +40,8 @@ export interface DockerPiProviderDeps {
   readonly image: string
   readonly modelProxy: RunModelProxy
   readonly logger?: LeaseLogger
-  /** Additional credential proxy socket mounts. */
-  readonly sockets: readonly SocketMount[]
+  /** Fills the credential role with the job's Connector socket. */
+  readonly connectorProxy: RunConnectorProxy
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
   readonly stopTimeoutMs?: number
   /** Saves the job output; the workspace is removed only after a verified save (`settleWorkspace`). */
@@ -48,6 +49,7 @@ export interface DockerPiProviderDeps {
 }
 
 interface JobState {
+  readonly uncertain: ConnectorLease['uncertain']
   readonly closeLease: () => Promise<void>
   readonly containerId: string
   readonly dispose: () => Promise<void>
@@ -80,29 +82,14 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const workspaceDir = await this.prepare(request, mount, plugins.dispose)
     const dispose = () => disposeWorkspace(workspaceDir)
     const own = mount.skills.map(skill => `${ISOLATION_PROFILE.workspaceMount}/${skill}`)
-    let lease: ReturnType<typeof bindLease> | undefined
-    let container: Awaited<ReturnType<DockerLifecycle['start']>>
-    try {
-      const modelLease = await this.deps.modelProxy.open(request.snapshot)
-      lease = bindLease(modelLease, this.logger, request)
-      container = await this.deps.lifecycle.start(
-        {
-          image: this.deps.image,
-          workspaceDir,
-          pluginsDir: plugins.dir,
-          sockets: [...this.deps.sockets, modelLease.socket],
-          command: modelCommand(modelLease, [...own, ...plugins.skills], request.snapshot),
-        },
-        lease.activate,
-      )
-    } catch (e) {
-      await lease?.close()
+    const spec = { workspaceDir, pluginsDir: plugins.dir, skills: [...own, ...plugins.skills] }
+    const { container, ...leases } = await this.launch(request, spec).catch(async e => {
       await Promise.all([dispose(), plugins.dispose()])
       throw e
-    }
+    })
     const jobId = container.id
     const state: JobState = {
-      closeLease: lease.close,
+      ...leases,
       containerId: container.id,
       dispose,
       disposePlugins: plugins.dispose,
@@ -123,6 +110,32 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     this.jobs.set(jobId, state)
     state.done = this.pump(jobId, state)
     return { jobId }
+  }
+
+  /** The container with its leases; a failed start leaves none open. */
+  private async launch(
+    { snapshot, requester, ...request }: StartJobRequest,
+    { skills, ...dirs }: Pick<ContainerSpec, 'workspaceDir' | 'pluginsDir'> & { skills: string[] },
+  ) {
+    let lease: ReturnType<typeof bindLease> | undefined
+    try {
+      const modelLease = await this.deps.modelProxy.open(snapshot)
+      lease = bindLease(modelLease, this.logger, request)
+      const connectorLease = await this.deps.connectorProxy.open(requester)
+      lease = withConnectors(lease, connectorLease, this.logger)
+      const container = await this.deps.lifecycle.start(
+        {
+          ...{ image: this.deps.image, ...dirs },
+          sockets: [connectorLease.socket, modelLease.socket],
+          command: modelCommand(modelLease, skills, snapshot, connectorLease),
+        },
+        lease.activate,
+      )
+      return { container, uncertain: connectorLease.uncertain, closeLease: lease.close }
+    } catch (e) {
+      await lease?.close()
+      throw e
+    }
   }
 
   private async prepare(
@@ -196,7 +209,8 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   async result(jobId: string): Promise<SandboxResult> {
     const state = this.require(jobId)
     if (!state.result) throw new Error(`job ${jobId} has no result yet`)
-    return state.result
+    const [result, uncertain] = [await state.result, await state.uncertain()]
+    return uncertain.length ? { ...result, uncertain } : result
   }
 
   /** Single consumer of pi's stream: translation and ordering happen here. */
@@ -256,6 +270,24 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 }
 
+/** A close that never rejects, runs once and reports only a known errno code. */
+function reportedClose(
+  lease: { close(): Promise<void> },
+  report: (errorCode: string) => void,
+): () => Promise<void> {
+  let closing: Promise<void> | undefined
+  async function close() {
+    try {
+      await lease.close()
+    } catch (error) {
+      // Messages, paths and custom error fields may contain credentials.
+      const code = error instanceof Error && 'code' in error ? error.code : undefined
+      report(typeof code === 'string' && Object.hasOwn(constants.errno, code) ? code : 'UNKNOWN')
+    }
+  }
+  return () => (closing ??= close())
+}
+
 function bindLease(
   lease: ModelLease,
   logger: LeaseLogger,
@@ -264,15 +296,12 @@ function bindLease(
   const inThread = (id: string) => (thread ? `${thread}/${id}` : id)
   const run: RunGeneration = { ...assigned, id: inThread(assigned.id) }
   let jobId: string | undefined
-  let closing: Promise<void> | undefined
-  async function close() {
-    try {
-      await lease.close()
-    } catch (error) {
-      // Messages, paths and custom error fields may contain credentials.
-      const code = error instanceof Error && 'code' in error ? error.code : undefined
-      const errorCode =
-        typeof code === 'string' && Object.hasOwn(constants.errno, code) ? code : 'UNKNOWN'
+  return {
+    activate(id: string) {
+      jobId = id
+      lease.activate(inThread(id), run)
+    },
+    close: reportedClose(lease, errorCode =>
       logger.error(
         {
           event: 'sandbox.model_lease.close.failed',
@@ -282,15 +311,31 @@ function bindLease(
           errorCode,
         },
         'model lease cleanup failed',
-      )
-    }
+      ),
+    ),
   }
+}
+
+/** Both leases of a job activate and close together. */
+function withConnectors(
+  model: ReturnType<typeof bindLease>,
+  lease: ConnectorLease,
+  logger: LeaseLogger,
+): ReturnType<typeof bindLease> {
+  let jobId: string | undefined
+  const close = reportedClose(lease, errorCode =>
+    logger.error(
+      { event: 'sandbox.connector_lease.close.failed', jobId, errorCode },
+      'connector lease cleanup failed',
+    ),
+  )
   return {
     activate(id: string) {
       jobId = id
-      lease.activate(inThread(id), run)
+      model.activate(id)
+      lease.activate(id)
     },
-    close: () => (closing ??= close()),
+    close: async () => void (await Promise.all([model.close(), close()])),
   }
 }
 

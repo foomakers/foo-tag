@@ -21,7 +21,13 @@ import { Admission, hostResources, type Resources } from '../admission.js'
 import { refinementTarget } from './refinement.js'
 import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
-import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
+import {
+  canStartRun,
+  startSandboxRun,
+  uncertainWrites,
+  watchSandboxRun,
+  type RunContext,
+} from '../sandbox-run.js'
 import { legacyThreadQueue, previousQueueId, queueKey } from '../next-run-input.js'
 import { beginStart, commandPending, endStart, waitForCommands } from '../stop-resume.js'
 import { jobKey } from '../job-key.js'
@@ -40,6 +46,7 @@ import {
   presentError,
   presentSkillList,
   presentStatus,
+  presentUncertainOperations,
   type UncertainOperationView,
   type BudgetView,
   type InputStore,
@@ -53,7 +60,7 @@ import {
   type AllowlistStore,
   type ChannelRepositories,
 } from '@learnn/collaboration'
-import { type ConversationPublisher, type ThreadReply } from '@learnn/shared'
+import { type ConversationPublisher, type ThreadReply, type UncertainWrite } from '@learnn/shared'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
 export interface SkillGrants {
@@ -93,6 +100,8 @@ export interface SkillRunResult {
   readonly reason?: 'open_failed'
   /** Why nothing was started, as the thread is told. */
   readonly notice?: string
+  /** Writes whose outcome is unknown, stated in the thread whatever the status. */
+  readonly uncertain?: readonly UncertainWrite[]
 }
 
 /**
@@ -541,8 +550,21 @@ export async function runSkillJob(
     deps.logger?.warn({ err: notice.reason, threadTs }, 'queued start notice failed')
   }
   if (result.status === 'rejected') return post(out, ctx, presentError(deps.botName))
-  await postResult(out, ctx, invocation, result.value)
+  try {
+    await postResult(out, ctx, invocation, result.value)
+  } finally {
+    await postUncertain(out, ctx, result.value)
+  }
 }
+
+async function postUncertain(
+  deps: SkillRunner,
+  ctx: SkillCommandContext,
+  { uncertain }: SkillRunResult,
+): Promise<void> {
+  if (uncertain) await post(deps, ctx, presentUncertainOperations(uncertain))
+}
+
 async function postResult(
   deps: SkillRunner,
   ctx: SkillCommandContext,
@@ -721,6 +743,11 @@ function runContext(invocation: SkillRunInvocation, ctx?: SkillRunContext): RunC
   }
 }
 
+interface Tracked {
+  jobId?: string
+  stopFailed: boolean
+}
+
 /**
  * A `SkillExecutor` over the five-operation `SandboxProvider` (ADR-004): start a
  * job, feed the initial input (skipped when empty — the empty-input edge runs
@@ -738,14 +765,25 @@ export class SandboxSkillExecutor implements SkillExecutor {
     ctx?: SkillRunContext,
     started?: () => Promise<void>,
   ): Promise<SkillRunResult> {
+    const tracked: Tracked = { stopFailed: false }
+    const result = await this.runJob(tracked, invocation, ctx, started)
+    const uncertain = tracked.jobId && (await uncertainWrites(this.provider, tracked.jobId))
+    return uncertain ? { ...result, uncertain } : result
+  }
+
+  private async runJob(
+    tracked: Tracked,
+    invocation: SkillRunInvocation,
+    ctx?: SkillRunContext,
+    started?: () => Promise<void>,
+  ): Promise<SkillRunResult> {
     const context = runContext(invocation, ctx)
     if (!canStartRun(context)) return { status: 'failed', output: '' }
     const grants = invocation.grants.connectors.flatMap(connector =>
       invocation.grants.levels.map(level => `${connector}:${level}`),
     )
-    const tracked: { jobId?: string; stopFailed: boolean } = { stopFailed: false }
     const provider = this.track(tracked)
-    const job = await startSandboxRun(provider, this.request(invocation), context, {
+    const job = await startSandboxRun(provider, this.request(invocation, context), context, {
       grants,
       input: invocation.input,
       consumeInput: invocation.consumeInput,
@@ -764,10 +802,12 @@ export class SandboxSkillExecutor implements SkillExecutor {
     return { jobId: job.jobId, status: result.status, output: result.output }
   }
 
-  private request(invocation: SkillRunInvocation): StartJobRequest {
-    const { channelId, repo, skill, plugin, plugins, start, proposeMemory } = invocation
+  private request(invocation: SkillRunInvocation, ctx: RunContext): StartJobRequest {
+    const { channelId, repo, userId, skill, plugin, plugins, start, proposeMemory } = invocation
+    const { teamId = '', threadTs } = ctx
     return {
       channelId,
+      ...(userId && { requester: { teamId, channelId, threadTs, userId } }),
       repo,
       prompt: this.buildPrompt(invocation),
       ...(plugin && { pluginSkill: skill }),
@@ -778,7 +818,7 @@ export class SandboxSkillExecutor implements SkillExecutor {
   }
 
   /** The provider, recording the opened job and whether its last stop failed. */
-  private track(state: { jobId?: string; stopFailed: boolean }): SandboxProvider {
+  private track(state: Tracked): SandboxProvider {
     const { provider } = this
     return {
       startJob: async request => {

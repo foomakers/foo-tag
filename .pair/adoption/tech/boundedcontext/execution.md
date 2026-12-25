@@ -16,6 +16,8 @@ Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments
 
 Also reads marketplaces and gives a channel its skills ([ADR-023](../adr/adr-023-plugins-second-skill-source.md)): the repository's, then those of its plugins. Who may pin or switch on a plugin is `collaboration`'s role check, applied by the console API.
 
+Brings the channel's Connectors to the sandbox ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): `sandboxConnectors` binds the gateway to the thread and member of a run. Managed Agents custom tools are answered by the provider, pi reaches a per-job JSON-RPC socket. The channel configuration is the only grant.
+
 The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
 ## Relationships Between Bounded Context and Sub Domains
@@ -27,11 +29,11 @@ The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRo
 
 One team and one process: socio-technical distance is low everywhere, and every relationship goes through the other package's public API (`contract`). Each context owns its own SQLite tables; no context reads another's tables.
 
-| Related Context | Integration Strength | Socio-Technical Distance | Volatility | Outcome | Pattern | Notes |
-| --- | --- | --- | --- | --- | --- | --- |
-| session | contract | low | High | balanced | contract | contract tests expected |
-| connectors | contract | low | Low (implementation Medium) | balanced | contract (allowed operations, clients) | contract tests expected |
-| integrity | contract | low | Medium | balanced | contract (operations rows before writes) | contract tests expected |
+| Related Context | Integration Strength | Socio-Technical Distance | Volatility                  | Outcome  | Pattern                                                          | Notes                   |
+| --------------- | -------------------- | ------------------------ | --------------------------- | -------- | ---------------------------------------------------------------- | ----------------------- |
+| session         | contract             | low                      | High                        | balanced | contract                                                         | contract tests expected |
+| connectors      | contract             | low                      | Low (implementation Medium) | balanced | contract (allowed operations, clients, `ConnectorGateway` calls) | contract tests expected |
+| integrity       | contract             | low                      | Medium                      | balanced | contract (operations rows before writes)                         | contract tests expected |
 
 ## Integration Patterns
 
@@ -50,19 +52,20 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Ubiquitous Language
 
-| Term | Definition |
-| ---- | ---------- |
-| Workspace | Per-job directory with the repository clone, mounted in the container |
-| Grant | Connectors and levels assigned to a run |
-| Capability | Local token bound to job, run, generation and expiry |
-| Agent | What runs in the sandbox: `pi` (docker-pi) or `managed-agents` |
-| Environment | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables |
-| Snapshot | The environment as read at one start, with the thread's model and effort; nothing secret |
-| Invalid environment | One whose provider is off or whose model is no longer allowed: not selectable, never replaced |
-| Marketplace | GitHub repository, readable by the GitHub App, with a `.claude-plugin/marketplace.json` manifest |
-| Plugin | One manifest entry inside the marketplace repository; only its `skills/` are used. Off, on for all channels, or for chosen ones |
-| Pin | The one commit a marketplace is read at; only an org admin moves it |
-| Executor | `pi --mode rpc` process of one run |
+| Term                | Definition                                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace           | Per-job directory with the repository clone, mounted in the container                                                           |
+| Grant               | Connectors and levels a skill declares. Sandbox Connector tools ignore it: the channel's operation list decides                 |
+| Requester           | Team, channel, thread and member a run serves; without it a run has no Connector tools                                          |
+| Capability          | Local token bound to job, run, generation and expiry; one per job for the model socket, one for the Connector socket            |
+| Agent               | What runs in the sandbox: `pi` (docker-pi) or `managed-agents`                                                                  |
+| Environment         | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables                       |
+| Snapshot            | The environment as read at one start, with the thread's model and effort; nothing secret                                        |
+| Invalid environment | One whose provider is off or whose model is no longer allowed: not selectable, never replaced                                   |
+| Marketplace         | GitHub repository, readable by the GitHub App, with a `.claude-plugin/marketplace.json` manifest                                |
+| Plugin              | One manifest entry inside the marketplace repository; only its `skills/` are used. Off, on for all channels, or for chosen ones |
+| Pin                 | The one commit a marketplace is read at; only an org admin moves it                                                             |
+| Executor            | `pi --mode rpc` process of one run                                                                                              |
 
 ## Quality Attributes
 

@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Exécutez chaque job dans un conteneur Docker verrouillé avec pi, sur votre propre hôte.'
-sourceRevision: babfb32bb499
+sourceRevision: 014efc2e1b06
 ---
 
 Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **pi**. Chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
@@ -10,7 +10,6 @@ Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#e
 
 - Docker Engine (ou OrbStack, Docker Desktop) en fonctionnement sur le même hôte que le service, et `git` pour le clone du dépôt.
 - Une image de conteneur avec `pi@1.4.0` dans son PATH (ci-dessous).
-- Un socket Unix sur l’hôte pour le proxy d’identifiants, référencé par `PI_CREDENTIAL_PROXY_SOCKET` et monté sur `/run/credential-proxy.sock`. Aucun proxy d’identifiants Docker n’est encore fourni (pi n’a aucun outil d’entreprise) : n’importe quel socket Unix, même un qui ne répond à rien, satisfait le profil d’isolation.
 - La clé du fournisseur d’IA de l’environnement : Anthropic, OpenAI ou OpenRouter. Elle reste dans le service ; le conteneur ne la voit jamais.
 
 ## Étapes
@@ -32,19 +31,17 @@ docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
 PI_IMAGE=learnn-pi:1.4.0
-PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` doit être une référence d’image sans espaces ; `PI_CREDENTIAL_PROXY_SOCKET` un chemin absolu vers un socket **existant**, pas `docker.sock`. Le service valide les deux au démarrage et refuse sinon de démarrer la route Docker. Pour un canal ou un fil, choisissez un autre environnement.
+`PI_IMAGE` doit être une référence d’image sans espaces. Le service la valide au démarrage et refuse sinon de démarrer la route Docker. Pour un canal ou un fil, choisissez un autre environnement.
 
-**3. Créer le socket d’identifiants, puis démarrer le service.**
+**3. Démarrer le service.**
 
 ```bash
-python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
 pnpm --filter @learnn/service start
 ```
 
-Le service est le proxy de modèle : chaque job reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, n’accepte que le fournisseur, le modèle et l’effort du run, applique les [budgets](/docs/operations/budgets), puis appelle ce fournisseur. Il n’en essaie jamais un autre.
+Le service est le proxy de modèle : chaque job reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, n’accepte que le fournisseur, le modèle et l’effort du run, applique les [budgets](/docs/operations/budgets), puis appelle ce fournisseur. Il n’en essaie jamais un autre. Il ouvre aussi un second socket privé par job, `/run/credential-proxy.sock`, pour les [outils de l’entreprise](#outils-de-lentreprise). Il n’y a aucun socket à créer.
 
 ## Quand un sandbox démarre
 
@@ -61,9 +58,28 @@ Dès lors, le fil garde son dépôt et son environnement. Le modèle et l’effo
 
 Essayez : demandez une modification de code, envoyez `tune`, choisissez un autre effort et appuyez sur **Salva**. La demande suivante l’utilise. Si le démarrage échoue, le fil indique que le sandbox n’est pas disponible et rien n’est verrouillé.
 
+## Outils de l’entreprise
+
+pi peut appeler les [Connectors](/docs/operations/configuration#connectors) du canal du fil, avec les règles du chat : mêmes outils, mêmes écritures activées, même audit. Il n’y a rien à configurer sur l’hôte.
+
+1. Un admin accorde un outil au canal, ici `get_account` du Connector `crm` au canal C1.
+2. Au démarrage du sandbox, pi enregistre les outils accordés. Il les appelle par un socket que le service a ouvert pour ce job uniquement.
+3. À chaque appel, le service revérifie l’autorisation, ajoute la clé et renvoie le résultat. La clé n’entre jamais dans le conteneur.
+
+![Panneau de la console pour le Connector synthétique crm : clé affichée par ses 4 derniers caractères, get_account marqué en lecture et activé, deux outils d’écriture désactivés, canal C1 choisi](/images/console/connector.png)
+
+Si l’admin retire C1 de `crm` pendant le run, l’appel suivant est refusé et le run continue :
+
+| Appel | Résultat | Audit |
+| --- | --- | --- |
+| `crm__get_account` avec `{"id":"acme"}` | `Acme, active` | `ok` |
+| le même, après la modification | erreur : `tool crm__get_account is not available` | `rejected-grant`, clé non lue |
+
+Ces résultats proviennent d’une relecture automatique avec un Connector synthétique, pas d’un outil réel. Un outil ajouté pendant le run est proposé au prochain démarrage d’un sandbox. Pour arrêter tous les outils de l’entreprise, retirez le canal de ses Connectors. Les fichiers d’un dépôt peuvent contenir des instructions hostiles et les écritures activées s’exécutent sans confirmation : voir [Sécurité](/docs/concepts/security#proxy-didentifiants).
+
 ## Ce que reçoit le conteneur
 
-Pas de réseau, un utilisateur non root (10001), un système de fichiers racine en lecture seule, toutes les capabilities retirées, `no-new-privileges`, 1 GiB de mémoire, 256 processus, le clone du dépôt et les sockets de proxy. Pas de clé API, pas de `.env`, pas de socket Docker. Le profil est vérifié à la création du conteneur : un conteneur qui dérive est refusé.
+Pas de réseau, un utilisateur non root (10001), un système de fichiers racine en lecture seule, toutes les capabilities retirées, `no-new-privileges`, 1 GiB de mémoire, 256 processus, le clone du dépôt et deux sockets propres, pour le modèle et pour les outils de l’entreprise. Pas de clé API, pas de `.env`, pas de socket Docker. Le profil est vérifié à la création du conteneur : un conteneur qui dérive est refusé.
 
 ## Vérifier que ça marche
 
@@ -84,9 +100,10 @@ Pas de réseau, un utilisateur non root (10001), un système de fichiers racine 
 | Symptôme | Cause et correction |
 | --- | --- |
 | Le service échoue au démarrage en nommant `PI_IMAGE` | Vide, avec des espaces ou commençant par `-`. Utilisez une référence d’image simple. |
-| Le démarrage échoue en nommant `PI_CREDENTIAL_PROXY_SOCKET` | Non absolu, absent, pas un socket, contient `:` ou pointe vers `docker.sock`. Créez d’abord le socket. |
+| L’agent n’a aucun outil de l’entreprise | Le canal n’a aucun Connector, ou la sélection du fil l’exclut : vérifiez les canaux du Connector et `tune`. Les outils sont lus au démarrage du sandbox. |
+| Un outil répond `connector request refused`, ou un dossier `conn-*` reste dans le répertoire temporaire | Le socket est celui d’un run terminé, ou sa capability de 24 heures a expiré : lancez un nouveau run. Un plantage du service peut laisser le dossier : supprimez-le quand aucun run n’est actif. |
 | Job refusé avec un message de ressources | Le disque ou la mémoire libre est sous `ADMISSION_MIN_DISK_BYTES` ou `ADMISSION_MIN_MEMORY_BYTES`, ou 4 runs sont actifs (il est mis en file). |
-| `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, chemins de sockets). Revérifiez les deux clés. Si les deux sont valides, considérez-le comme un bug et signalez-le. |
+| `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, sockets). Revérifiez `PI_IMAGE`. Si elle est valide, considérez-le comme un bug et signalez-le. |
 | `checkpoint_failed` | `S3_*` manquantes ou le bucket n’existe pas. Voir la [configuration](/docs/operations/configuration). |
 | `The provider … is not available in environment …`, ou la même chose pour `model` ou `agent` | Rien n’a démarré. La réponse liste les valeurs valides. Choisissez-en une avec `tune`, ou demandez à un admin de l’organisation de corriger l’environnement. |
 | Génération bloquée | Tarif manquant ou limite de budget atteinte : `agent budget show`. |

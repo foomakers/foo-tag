@@ -12,6 +12,7 @@ import {
   presentSessionNotReady,
   presentSessionOpenFailed,
   presentStreamInterrupted,
+  presentUncertainOperations,
   type PendingInputs,
   type ProgressSink,
   type ProgressTarget,
@@ -27,6 +28,7 @@ import {
   startSandboxRun,
   watchSandboxRun,
   sendRunInput,
+  uncertainWrites,
   type RunIssuer,
 } from './sandbox-run.js'
 export type { RunIssuer } from './sandbox-run.js'
@@ -153,6 +155,18 @@ interface Opening {
   target: JobConversation
 }
 
+/** Posted on its own: the progress message may be gone, or hold the agent's text. */
+async function stateUncertain({ deps, target }: Opening, jobId: string): Promise<void> {
+  const uncertain = await uncertainWrites(deps.provider, jobId)
+  if (!uncertain) return
+  const { channelId, threadTs } = target
+  try {
+    await deps.progress.open({ channelId, threadTs }, presentUncertainOperations(uncertain))
+  } catch (err) {
+    deps.logger.error({ jobId, uncertain, err }, 'uncertain writes not stated in the thread')
+  }
+}
+
 /** One provider run for the thread: its session, its progress stream and whether startup failed. */
 async function startStream(opening: Opening, feedback?: Promise<unknown>) {
   const { deps, request, progress, target } = opening
@@ -176,7 +190,9 @@ async function startStream(opening: Opening, feedback?: Promise<unknown>) {
     await stopAfterProgressFailure(deps, target, jobId, anchor)
     throw error
   }
-  const done = streamToProgress(deps, jobId, progress, target).catch(stopAfterFailure)
+  const done = streamToProgress(deps, jobId, progress, target)
+    .catch(stopAfterFailure)
+    .finally(() => stateUncertain(opening, jobId))
   return { jobId, done, failed: run.value.status === 'failed' }
 }
 

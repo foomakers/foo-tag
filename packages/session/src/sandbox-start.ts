@@ -82,6 +82,8 @@ export interface ConversationRun {
   thread: ThreadKey
   repo: string
   prompt: string
+  /** The member who asked; absent ⇒ no Connector tools. */
+  userId?: string
   snapshot?: SandboxSnapshot | undefined
   /** The channel's plugin skills, when another process resolved them. */
   plugins?: StartJobRequest['plugins']
@@ -109,7 +111,7 @@ export async function runConversation(
     threads?: ThreadLocks | undefined
     logger: Logger
   },
-  { thread, repo, prompt, snapshot, plugins }: ConversationRun,
+  { thread, repo, prompt, userId, snapshot, plugins }: ConversationRun,
   {
     reaction,
     proposeMemory,
@@ -124,6 +126,7 @@ export async function runConversation(
       channelId: thread.channelId,
       repo,
       prompt,
+      ...(userId && { requester: { ...thread, userId } }),
       ...(snapshot && { snapshot }),
       ...(plugins && { plugins }),
       ...(proposeMemory && { proposeMemory }),

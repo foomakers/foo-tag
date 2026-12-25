@@ -25,6 +25,7 @@ export interface ConversationRequest extends RequestBase {
     channelId: string
     repo: string
     prompt: string
+    userId?: string
     /** The channel's plugin skills; those of a skill request are in its invocation. */
     plugins?: readonly PluginSkill[] | undefined
   }
