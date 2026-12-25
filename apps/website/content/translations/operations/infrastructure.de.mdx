@@ -11,20 +11,20 @@ sourceRevision: ad785c4e62f1
 
 <Mermaid
   chart={`flowchart LR
-  subgraph hostmode[Host mode]
-    slackA[Slack] -- Socket Mode --> ec2[EC2 host<br/>foo-tag.service]
+  subgraph hostmode[Host-Modus]
+    slackA[Slack] -- Socket Mode --> ec2[EC2-Host<br/>foo-tag.service]
     ec2 --> sqlite[(SQLite + Litestream)]
-    ec2 --> s3a[(S3-compatible storage)]
+    ec2 --> s3a[(S3-kompatibler Speicher)]
   end
-  subgraph serverless[Serverless mode]
+  subgraph serverless[Serverless-Modus]
     slackB[Slack] -- HTTPS --> ingress[Ingress Lambda<br/>Function URL]
-    ingress --> fifo[SQS FIFO<br/>group = conversation]
+    ingress --> fifo[SQS FIFO<br/>Gruppe = Unterhaltung]
     fifo --> worker[Worker Lambda]
-    fifo -. after 3 receives .-> dlq[Dead-letter queue]
+    fifo -. nach 3 Empfängen .-> dlq[Dead-Letter-Queue]
     worker --> ddb[(DynamoDB)]
     worker --> ssm[SSM SecureString]
-    worker -- docker-pi jobs --> runq[Runner queue]
-    worker -- StartInstances --> runner[On-demand EC2 runner]
+    worker -- docker-pi-Jobs --> runq[Runner-Queue]
+    worker -- StartInstances --> runner[EC2-Runner bei Bedarf]
     runq --> runner
     runner --> ddb
   end`}

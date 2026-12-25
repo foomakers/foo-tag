@@ -4,7 +4,7 @@ description: 'Exécutez chaque job dans un conteneur Docker verrouillé avec pi,
 sourceRevision: babfb32bb499
 ---
 
-Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environments) de son fil a l’agent **pi**. Chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
+Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **pi**. Chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
 
 ## Prérequis
 

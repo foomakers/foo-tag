@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: 8c1fdfcb091b
+sourceRevision: 2d00e2facd1a
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -98,7 +98,7 @@ ANTHROPIC_MODEL=replace-with-a-model-id
 DB_PATH=./data/foo-tag.db
 GITHUB_APP_ID=<app-id>
 GITHUB_APP_PRIVATE_KEY='<PEM>'
-SANDBOX_PROVIDER=docker-pi   # or managed-agents
+SANDBOX_PROVIDER=docker-pi   # oder managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
@@ -114,7 +114,7 @@ Der Zugriff wird einmalig beim ersten Start aus der Anbindung initialisiert. Ein
 pnpm install
 pnpm build
 alias agent='node --env-file=.env apps/admin-cli/dist/bin.js'
-agent init      # config, slack, binding, connectors, storage, sandbox
+agent init      # Konfiguration, Slack, Binding, Connectors, Storage, Sandbox
 ```
 
 Jede Zeile lautet `PASS name: detail` oder `FAIL name: detail`; der Exit-Code ist nur dann 0, wenn alles besteht. Die Zeile `storage` prüft `STORAGE_ENDPOINT` (eine MinIO-Health-URL), einen Schlüssel, der von `S3_ENDPOINT` getrennt ist. Die Zeile `sandbox` validiert nur `SANDBOX_PROVIDER`.
@@ -130,8 +130,8 @@ Erwartet wird die Logzeile `foo-tag service started`. Der Dienst öffnet die SQL
 Sobald er läuft:
 
 ```bash
-agent doctor    # adds database and migrations checks
-agent status    # queue, runs, budget, backup age, connectors
+agent doctor    # ergänzt Prüfungen für Datenbank und Migrationen
+agent status    # Queue, Läufe, Budget, Alter des Backups, Connectors
 ```
 
 ## 10. Erste Testnachricht
@@ -144,7 +144,7 @@ Im angebundenen Kanal, als Admin:
 
 ## 11. Webkonsole und Google-Anmeldung (nur Serverless-Stack)
 
-Die Webkonsole gehört zum [Serverless-Stack](/docs/operations/infrastructure); im Host-Modus gibt es sie nicht. Mitglieder des Unternehmens melden sich mit Google an. Sie bietet die Anmeldung, [Kanalstandards](/docs/operations/configuration#kanalstandards), Benutzer und Rollen sowie ein leeres Dashboard. Echtes AWS und eine echte Google-Anmeldung sind **nicht verifiziert**.
+Die Webkonsole gehört zum [Serverless-Stack](/docs/operations/infrastructure); im Host-Modus gibt es sie nicht. Mitglieder des Unternehmens melden sich mit Google an. Sie bietet das [geführte Setup](#geführtes-setup), KI-Anbieter und Obergrenzen, Umgebungen, Connectors, Kanäle mit ihren [Standards](/docs/operations/configuration#kanalstandards), Benutzer und Rollen sowie ein [Dashboard](/docs/operations/budgets#dashboard). Echtes AWS und eine echte Google-Anmeldung sind **nicht verifiziert**.
 
 1. Stelle `FooTag-serverless` bereit und lies die Ausgabe `ConsoleUrl`.
 2. Setze in Google Cloud den OAuth-Zustimmungsbildschirm auf **Intern** und erstelle eine OAuth-Client-ID vom Typ **Webanwendung**.
@@ -190,7 +190,7 @@ Solange ein Schritt fehlt, öffnet sich die Konsole für Org-Admins auf **Setup*
 
 1. **Slack, die App.** Wähle **Crea l’app su Slack**. Slack öffnet sich mit bereits ausgefüllten Berechtigungen (`app_mentions:read`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `chat:write`, `reactions:write`, `files:write`), Events (`app_mention`, `message.channels`, `message.groups`) und Request URL. Wähle den Workspace, erstelle die App und installiere sie.
 2. **Slack, die Tokens.** Füge das **Bot User OAuth Token** und das **Signing Secret** ein und wähle **Verifica e salva**. Ein App-Level-Token ist nicht nötig.
-3. **Request URL.** Slack kann sie erst prüfen, wenn die Tokens gespeichert sind. Gilt sie als nicht verifiziert, öffne in Slack **Event Subscriptions** und wähle **Retry**.
+3. **Request URL.** Slack kann sie erst prüfen, wenn die gespeicherten Tokens aktiv sind, was bis zu 60 Sekunden dauert. Gilt sie als nicht verifiziert, öffne in Slack **Event Subscriptions** und wähle **Retry**.
 4. **Provider.** Füge den Schlüssel des ersten Providers ein, liste seine Modelle auf, setze bei Bedarf eine monatliche Obergrenze und wähle **Verifica e salva**. Ein neues Modell antwortet, sobald der Operator seinen [Tarif](/docs/operations/budgets#serverless-stack) gesetzt hat.
 5. Die Übersicht zeigt, was verbunden ist. Danach [verbindest du einen Kanal](/docs/operations/onboarding#einen-kanal-in-der-konsole-verbinden).
 
@@ -206,9 +206,10 @@ Solange ein Schritt fehlt, öffnet sich die Konsole für Org-Admins auf **Setup*
 ![Der Slack-Schritt nach einem Token ohne zwei Berechtigungen: Die Meldung nennt sie und sagt, dass nichts gespeichert wurde](/images/console/setup-slack-refused.png)
 
 - **Nur Telegram**: Der Chat-Schritt ist bereits abgeschlossen; Telegram bleibt in der [Umgebung](/docs/operations/configuration#telegram).
+- **Sandboxes** brauchen weiterhin `ANTHROPIC_API_KEY` und `ANTHROPIC_MODEL` in der Umgebung, egal was du in der Konsole speicherst.
 - **Bereits über die Umgebung konfiguriert**: Das Setup öffnet sich als abgeschlossen. Was du in der Konsole speicherst, hat Vorrang.
 - Tokens und Schlüssel lassen sich ersetzen, nie wieder auslesen. Wer kein Org-Admin ist, wird abgewiesen:
 
 ![Setup, von einem Mitglied geöffnet: „Serve un admin org“ (ein Org-Admin ist nötig), mit einem Link zum Dashboard](/images/console/setup-denied.png)
 
-Weiter: [Konfigurationsreferenz](/docs/operations/configuration), [Modellbudgets](/docs/operations/budgets), [Deployment und Wiederherstellung](/docs/operations/deploy).
+Weiter: [Erster Rundgang](/docs/getting-started/walkthrough), [Konfigurationsreferenz](/docs/operations/configuration), [Modellbudgets](/docs/operations/budgets), [Deployment und Wiederherstellung](/docs/operations/deploy).

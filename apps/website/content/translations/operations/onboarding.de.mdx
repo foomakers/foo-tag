@@ -24,7 +24,7 @@ Setze `LINEAR_API_TOKEN` und `LINEAR_TEAM_KEY`, wenn eine Anbindung Linear nutzt
 
 ### Die Repositorys wählen
 
-`repo` ist das erste Repository des Kanals: erlaubt und zugleich Standard. Im Serverless-Stack pflegt danach ein Kanal-Admin oder ein Org-Admin die Liste auf der Seite **Canali** der [Konsole](/docs/operations/configuration#web-console). Alle anderen angemeldeten Personen lesen sie.
+`repo` ist das erste Repository des Kanals: erlaubt und zugleich Standard. Im Serverless-Stack pflegt danach ein Kanal-Admin oder ein Org-Admin die Liste auf der Seite **Canali** der [Konsole](/docs/operations/configuration#webkonsole). Alle anderen angemeldeten Personen lesen sie.
 
 1. Öffne den Kanal mit **Modifica** und trage die **Repo ammessi** ein, ein `owner/name` pro Zeile.
 2. Wähle ein **Repo di default** oder lass **Nessuno** stehen: Der Standard ist optional.
@@ -105,8 +105,8 @@ Erzeuge einen privaten Schlüssel und setze `GITHUB_APP_ID` und `GITHUB_APP_PRIV
 ## 4. Prüfen
 
 ```bash
-agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, binding, slack, connectors, storage
+agent init     # Konfiguration, Slack, Binding, Connectors, Storage, Sandbox
+agent doctor   # Konfiguration, Datenbank, Migrationen, Binding, Slack, Connectors, Storage
 ```
 
 Beide enden mit Exit 0, wenn jede Zeile OK ist, und nennen sonst die fehlerhafte Stelle. Beide sind idempotent.

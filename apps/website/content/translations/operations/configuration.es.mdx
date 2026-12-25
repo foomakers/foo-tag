@@ -85,7 +85,7 @@ Slack es un adaptador de canal y arranca cuando sus claves están definidas. `SL
 
 ### Slack en la consola
 
-En el stack serverless, un [admin de la organización](/docs/getting-started/setup#organization-administrators) conecta Slack en la [configuración guiada](/docs/getting-started/setup#configuración-guiada) y más adelante sustituye allí sus tokens. Las cinco claves obligatorias de arriba se pueden omitir entonces.
+En el stack serverless, un [admin de la organización](/docs/getting-started/setup#administradores-de-la-organización) conecta Slack en la [configuración guiada](/docs/getting-started/setup#configuración-guiada) y más adelante sustituye allí sus tokens. Las cinco claves obligatorias de arriba se pueden omitir entonces.
 
 - El token del bot se comprueba con Slack, permisos incluidos; el ID y el nombre del bot vienen de Slack. El signing secret se comprueba por formato y después con la primera petición firmada.
 - Si Slack rechaza el token, no responde o falta un permiso, no se guarda nada y la conexión anterior sigue en uso.
@@ -107,7 +107,7 @@ Configura las dos variables de la App juntas. En el modo App, el servicio ignora
 
 ### GitHub App en la consola
 
-En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#organization-administrators) configura, rota y elimina la App en la página **Connectors → GitHub App** de la consola, sin despliegue ni reinicio.
+En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#administradores-de-la-organización) configura, rota y elimina la App en la página **Connectors → GitHub App** de la consola, sin despliegue ni reinicio.
 
 ![Página GitHub App de la consola con datos ficticios: un repositorio verificado, uno bloqueado y uno desconocido, junto a la guía de instalación](/images/console/github-app.png)
 
@@ -170,7 +170,7 @@ Una denegación (`rejected-grant`) significa que esa herramienta nunca se conced
 
 ### Connectors desde la consola
 
-En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#organization-administrators) gestiona los Connectors en la página **Connectors** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
+En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#administradores-de-la-organización) gestiona los Connectors en la página **Connectors** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
 
 1. Elige **Attiva** en un Connector del catálogo, o **+ Server MCP** para otro servidor HTTPS, y pega la clave de servicio. Si el servidor rechaza la clave o no responde, no se guarda nada.
 2. Marca las herramientas y los canales, y elige **Salva**.
@@ -223,7 +223,7 @@ Las tarifas y los límites no son claves de entorno: se definen con `agent budge
 
 ### Proveedores desde la consola
 
-En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#organization-administrators) cambia los proveedores en la página **Provider AI** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
+En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#administradores-de-la-organización) cambia los proveedores en la página **Provider AI** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
 
 1. Elige **Modifica**, o **+ Aggiungi provider** para un proveedor sin clave.
 2. Pega la clave, enumera los modelos permitidos y fija el tope mensual en dólares estadounidenses. Un tope vacío significa sin tope.

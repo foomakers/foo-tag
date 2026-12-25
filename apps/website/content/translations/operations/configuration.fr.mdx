@@ -85,7 +85,7 @@ Slack est un adaptateur de canal et démarre dès que ses clés sont définies. 
 
 ### Slack dans la console
 
-Sur la pile serverless, un [admin de l’organisation](/docs/getting-started/setup#organization-administrators) connecte Slack dans la [configuration guidée](/docs/getting-started/setup#configuration-guidée), et y remplace ensuite ses tokens. Les cinq clés requises ci-dessus peuvent alors être omises.
+Sur la pile serverless, un [admin de l’organisation](/docs/getting-started/setup#administrateurs-de-lorganisation) connecte Slack dans la [configuration guidée](/docs/getting-started/setup#configuration-guidée), et y remplace ensuite ses tokens. Les cinq clés requises ci-dessus peuvent alors être omises.
 
 - Le token du bot est vérifié auprès de Slack, permissions comprises ; l’ID et le nom du bot viennent de Slack. Le signing secret est vérifié par son format, puis par la première requête signée.
 - Si Slack refuse le token, ne répond pas ou s’il manque une permission, rien n’est enregistré et la connexion précédente reste utilisée.
@@ -107,7 +107,7 @@ Renseignez les deux variables App ensemble. En mode App, le service ignore les t
 
 ### GitHub App dans la console
 
-Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) configure, renouvelle et retire l’App sur la page **Connectors → GitHub App** de la console, sans déploiement ni redémarrage.
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#administrateurs-de-lorganisation) configure, renouvelle et retire l’App sur la page **Connectors → GitHub App** de la console, sans déploiement ni redémarrage.
 
 ![Page GitHub App de la console avec des données fictives : un dépôt vérifié, un bloqué et un inconnu, à côté du guide d’installation](/images/console/github-app.png)
 
@@ -170,7 +170,7 @@ Un refus (`rejected-grant`) signifie que cet outil n’a jamais été accordé a
 
 ### Connectors dans la console
 
-Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) gère les Connectors dans la page **Connectors** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#administrateurs-de-lorganisation) gère les Connectors dans la page **Connectors** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
 
 1. Choisissez **Attiva** sur un Connector du catalogue, ou **+ Server MCP** pour un autre serveur HTTPS, puis collez la clé de service. Si le serveur refuse la clé ou ne répond pas, rien n’est enregistré.
 2. Cochez les outils et les canaux, puis choisissez **Salva**.
@@ -223,7 +223,7 @@ Tarifs et limites ne sont pas des clés d’environnement : définissez-les avec
 
 ### Fournisseurs dans la console
 
-Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#organization-administrators) modifie les fournisseurs dans la page **Provider AI** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
+Sur la pile serverless, un [administrateur de l’organisation](/docs/getting-started/setup#administrateurs-de-lorganisation) modifie les fournisseurs dans la page **Provider AI** de la console, sans déploiement ni redémarrage. L’accès est refusé à toute autre personne.
 
 1. Choisissez **Modifica**, ou **+ Aggiungi provider** pour un fournisseur sans clé.
 2. Collez la clé, listez les modèles autorisés et fixez le plafond mensuel en dollars américains. Un plafond vide signifie aucun plafond.

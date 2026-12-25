@@ -1,0 +1,63 @@
+---
+title: 'Erster Rundgang'
+description: 'Von der Google-Anmeldung zu einer erlaubten Antwort, einem verweigerten Schreibzugriff, einer Tune-Änderung und einer Budgetwarnung.'
+sourceRevision: c714306c4a8e
+---
+
+Ein durchgehender Weg durch den [Serverless-Stack](/docs/operations/infrastructure), für einen Org-Admin oder eine prüfende Person. Nutze einen Testkanal und ein Testprojekt. Automatische Tests decken die einzelnen Schritte mit synthetischen Daten ab; der gesamte Weg mit echtem AWS, Google, Slack und Linear ist **nicht verifiziert**.
+
+## 1. Anmelden und einrichten
+
+1. Trage dich als Org-Admin ein und [melde dich mit Google an](/docs/getting-started/setup#11-webkonsole-und-google-anmeldung-nur-serverless-stack).
+2. Verbinde im [Setup](/docs/getting-started/setup#geführtes-setup) Slack und ein Anthropic-Modell: Connectors funktionieren nur, wenn ein Anthropic-Modell antwortet. Lass den Betreiber den [Tarif](/docs/operations/budgets#serverless-stack) festlegen.
+
+**Erwartet**: Die Übersicht zeigt Slack und den Anbieter als verbunden, vom Schlüssel nur die letzten 4 Zeichen.
+
+## 2. Eine reine Chat-Antwort erhalten
+
+1. [Verbinde den Testkanal](/docs/operations/onboarding#einen-kanal-in-der-konsole-verbinden) und füge deinen Chat-Benutzer unter **Accessi** hinzu.
+2. Erwähne den Bot: „Wie können wir unseren Teamworkshop beginnen?“
+
+**Erwartet**: eine Antwort im Thread, ohne Repository und ohne Sandbox. Die Erwähnung einer Person, die nicht auf der Liste steht, wird abgelehnt.
+
+## 3. Einen verweigerten Schreibzugriff prüfen
+
+1. Wähle unter **Connectors** bei Linear **Attiva** und füge den Dienstschlüssel ein. Hake `ListIssues` und den Testkanal an, lass jedes Tool vom Typ **scrittura** (Schreibzugriff) ohne Haken und wähle **Salva**.
+2. Frage im Thread: „Welche Issues sind offen?“ Die Antwort nutzt `ListIssues`.
+3. Bitte: „Lege ein Issue mit dem Titel Rundgang-Test an“.
+
+**Erwartet**: Es wird kein Issue angelegt.
+
+| Wo | Was du siehst |
+| --- | --- |
+| Thread | Der Assistent antwortet, ohne das Issue anzulegen. Den Text schreibt das Modell, er variiert also |
+| Linear | Kein neues Issue |
+| Dashboard | Weder „Scrittura da controllare“ (Schreibzugriff zu prüfen) noch „Scrittura non riuscita“ (Schreibzugriff fehlgeschlagen): Es wurde nichts gesendet, also gibt es keinen protokollierten Schreibzugriff |
+
+Dem Modell werden nur die angehakten Tools angeboten. Fordert es trotzdem ein anderes an, lehnt der Dienst ab, bevor er den Schlüssel liest, und speichert einen [Audit-Eintrag](/docs/concepts/security#credential-proxy) mit dem Ergebnis `rejected-grant`: Kanal, Thread, Benutzer, Connector und Tool, nie den Text der Anfrage. Weder Tune noch ein Kanalstandard kann den Schreibzugriff einschalten.
+
+Für den umgekehrten Fall hake `CreateIssue` an, speichere und wiederhole die Bitte: Der Schreibzugriff läuft [ohne Bestätigung](/docs/concepts/security#protokollierte-schreibzugriffe). Entferne den Haken danach wieder.
+
+## 4. Den Thread mit Tune ändern
+
+1. Schreibe im Thread `tune` und öffne den Link. Beim ersten Mal sollst du [dein Google-Konto verknüpfen](/docs/getting-started/slack#dein-google-konto-verknüpfen).
+2. Setze **Effort** auf `high` und wähle **Salva**.
+
+**Erwartet**: ein Hinweis im Thread, zum Beispiel „Effort: `medium` (default) → `high`“. Nur dieser Thread ändert sich: Für die [Kanalstandards](/docs/operations/configuration#kanalstandards) braucht es einen Kanal- oder Org-Admin.
+
+## 5. Eine Budgetwarnung prüfen
+
+1. Lies unter **Dashboard** die Monatsausgaben des Anbieters bei **Spesa per provider** ab.
+2. Notiere unter **Provider AI** die aktuelle Obergrenze und setze **Tetto mensile (USD)** knapp über diese Ausgaben, sodass sie mehr als 80 % der Obergrenze betragen.
+3. Stelle eine weitere Frage im Thread und lade das Dashboard neu.
+
+**Erwartet**: **Avvisi** nennt den Anbieter mit „soglia dell'80%“ (80-%-Schwelle). Passte die Anfrage nicht unter die Obergrenze, erhält der Thread eine Ablehnung und die Warnung lautet „tetto raggiunto“ (Obergrenze erreicht).
+
+Stelle die vorherige Obergrenze wieder her. Die Warnung bleibt bis zum Monatsende, und eine Obergrenze für `anthropic` [stoppt auch Managed Agents](/docs/operations/budgets#monatsobergrenze-pro-anbieter).
+
+## Freigegebene Entwürfe
+
+Die Entwürfe sind eine Referenz mit Beispieldaten: Die ausgelieferten Seiten können abweichen.
+
+- Konsolenseiten: [Entwürfe](https://github.com/foomakers/foo-tag/blob/410c464338e1056f0d87683d6a2229fd9c708007/docs/mockups/index.html), vom Owner am 2026-12-22 in [#148](https://github.com/foomakers/foo-tag/issues/148) freigegeben.
+- Setup: [Entwürfe](https://github.com/foomakers/foo-tag/blob/3073fb15fbee2af522ab3acf193fa89f2a5e3418/docs/mockups/setup.html), vom Owner am 2026-12-25 in [#174](https://github.com/foomakers/foo-tag/issues/174) separat freigegeben.

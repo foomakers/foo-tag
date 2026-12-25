@@ -423,7 +423,7 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
    - replace it with a wrong key: the form says that it was refused and that the previous one stays in use;
    - set the price of each new model in the stack's table: `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tariff <model id> <input> <output>`, with AWS credentials that can read and write the table. Without `STORAGE=dynamodb` the command writes SQLite, which the worker never reads;
    - set a cap on the page, then ask something in a thread.
-3. Owner check on `ConsoleUrl/connectors`: enable Linear with one read tool for one channel. A thread there uses it; a thread in another channel does not.
+3. Owner check on `ConsoleUrl/connectors`: enable Linear with one read tool for one channel. A thread there uses it; a thread in another channel does not. Leave its write tools unticked and ask the thread to create an issue: none is created ([walkthrough](https://tag.foomakers.com/docs/getting-started/walkthrough#3-see-a-write-denied)).
 
 ![Form after a refused key replacement: the previous key, shown by its last 4 characters, stays in use](../apps/website/public/images/console/provider-refused.png)
 ![Panel of a synthetic Connector: one read tool enabled for one channel](../apps/website/public/images/console/connector.png)
