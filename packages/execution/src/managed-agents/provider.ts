@@ -1,4 +1,5 @@
 import type {
+  RunRequester,
   SandboxEvent,
   SandboxJob,
   SandboxJobStatus,
@@ -8,6 +9,7 @@ import type {
 } from '../sandbox-provider.js'
 import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
+import type { ConnectorsFor } from '../sandbox-connectors/bridge.js'
 import {
   InputDeliveryUnknownError,
   PromptDeliveryUnknownError,
@@ -17,10 +19,12 @@ import { ManagedAgentsSessionError } from './sdk.js'
 import { AsyncQueue } from './async-queue.js'
 import type {
   AgentDefinition,
+  CustomTool,
   HistoryEntry,
   ManagedAgentsEvent,
   ManagedAgentsSdk,
   SessionDefinition,
+  ToolCall,
 } from './sdk.js'
 
 const builtinToolset = { type: 'agent_toolset_20260401' } as const
@@ -47,17 +51,22 @@ const firstPrompt = (request: StartJobRequest) =>
     ...(request.initialInput ? [request.initialInput] : []),
   ].join('\n\n')
 
-const agentOf = (
+function agentOf(
   { prompt, proposeMemory, snapshot }: StartJobRequest,
   { skills }: SessionMount,
-): AgentDefinition => ({
-  prompt,
-  skills,
-  ...(snapshot && {
-    model: { id: snapshot.model, ...(snapshot.effort && { effort: snapshot.effort }) },
-  }),
-  ...(proposeMemory && { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }),
-})
+  connectorTools: readonly CustomTool[],
+): AgentDefinition {
+  const memory = proposeMemory ? [{ type: 'custom' as const, ...memoryTool }] : []
+  const custom = [...memory, ...connectorTools]
+  return {
+    prompt,
+    skills,
+    ...(snapshot && {
+      model: { id: snapshot.model, ...(snapshot.effort && { effort: snapshot.effort }) },
+    }),
+    ...(custom.length > 0 && { tools: [builtinToolset, ...custom] }),
+  }
+}
 
 /** The mount spec for a repository: the recorded commit and the skills to load (AC-1). */
 export interface SessionMount {
@@ -109,7 +118,12 @@ export interface ManagedAgentsProviderDeps {
   readonly continuation?: Continuation
   /** Per-job credential-proxy access (#55): endpoint + capability token only. */
   readonly provisionProxy?: () => ProxyAccess | Promise<ProxyAccess>
+  /** The Connectors a run may call; its calls are answered here, never through the proxy. */
+  readonly connectors?: ConnectorsFor
 }
+
+/** What a run's tool calls are answered with. */
+type RunTools = Pick<StartJobRequest, 'proposeMemory' | 'requester'>
 
 /** A run continued in a new invocation: where it stands and how to hand control back. */
 export interface ResumeRequest {
@@ -119,6 +133,8 @@ export interface ResumeRequest {
   /** `custom_tool_use_id`s already answered; never answered again. */
   readonly answeredToolIds: readonly string[]
   readonly proposeMemory?: ProposeMemory
+  /** Whose Connectors the run may call; absent ⇒ every Connector call is refused. */
+  readonly requester?: RunRequester
   /** Output after the cursor, in order. */
   readonly onOutput?: (text: string) => Promise<void>
   /** After each answered tool call, so a crash resumes without repeating it. */
@@ -135,7 +151,7 @@ export interface ResumeRequest {
 export interface ResumeOutcome {
   /** `yielded`: the session still runs; continue from `cursor`. */
   readonly status: SandboxJobStatus | 'yielded'
-  /** Every output of the session so far, not only what this invocation relayed. */
+  /** Every output of the session so far (`yielded`: up to `cursor`), not only what was relayed. */
   readonly output: string
   readonly cursor?: string
   readonly answeredToolIds: readonly string[]
@@ -155,7 +171,7 @@ interface JobState {
   stopping: boolean
   revoked: boolean
   /** Continuation mode: the events are produced from history on first read. */
-  history?: { propose: ProposeMemory | undefined; started: boolean }
+  history?: { tools: RunTools; started: boolean }
 }
 
 /**
@@ -165,8 +181,8 @@ interface JobState {
  *
  * Job state, budget and triage stay in our service — this provider only runs the
  * agent: it derives status and coalesced output from the session's own event
- * stream and never asks the provider for either (AC-4). Writes remain the
- * credential proxy's job (#55), separate from the repository read grant.
+ * stream and never asks the provider for either (AC-4). Connector calls are
+ * answered here through the gateway, separate from the repository read grant.
  */
 export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
@@ -175,14 +191,12 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     if (this.deps.continuation) return this.startHistoryJob(request)
-    const mount = await this.deps.resolveMount(request.repo)
+    const definition = await this.define(request)
     const proxy = await this.deps.provisionProxy?.()
-    const definition: SessionDefinition = {
-      agent: agentOf(request, mount),
-      environment: { repo: request.repo, commit: mount.commit },
-      ...(proxy === undefined ? {} : { mcp: proxy.mcp }),
-    }
-    const session = await this.openSession(definition, proxy)
+    const session = await this.openSession(
+      { ...definition, ...(proxy === undefined ? {} : { mcp: proxy.mcp }) },
+      proxy,
+    )
     const stream = new AbortController()
     const { sdk } = this.deps
     const events = await this.beginTurn(session.sessionId, request, stream, proxy)
@@ -200,7 +214,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     }
     this.jobs.set(session.sessionId, state)
     proxy?.onDrop?.(() => this.onDrop(state))
-    void this.pump(session.sessionId, state, events, request.proposeMemory)
+    void this.pump(session.sessionId, state, events, request)
     return {
       jobId: session.sessionId,
       ...(sdk.startTurn && request.initialInput && { initialInputSent: true }),
@@ -210,14 +224,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   /** Opens the session and delivers the prompt; the run itself is read later, from history. */
   private async startHistoryJob(request: StartJobRequest): Promise<SandboxJob> {
     const { sdk } = this.deps
-    const mount = await this.deps.resolveMount(request.repo)
-    const session = await this.openSession(
-      {
-        agent: agentOf(request, mount),
-        environment: { repo: request.repo, commit: mount.commit },
-      },
-      undefined,
-    )
+    const session = await this.openSession(await this.define(request), undefined)
     const prompt = firstPrompt(request)
     try {
       await sdk.sendEvent(session.sessionId, prompt)
@@ -239,20 +246,45 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       terminal: false,
       stopping: false,
       revoked: false,
-      history: { propose: request.proposeMemory, started: false },
+      history: { tools: request, started: false },
     })
     return { jobId: session.sessionId, ...(request.initialInput && { initialInputSent: true }) }
+  }
+
+  private async define(request: StartJobRequest): Promise<SessionDefinition> {
+    const mount = await this.deps.resolveMount(request.repo)
+    return {
+      agent: agentOf(request, mount, await this.connectorTools(request.requester)),
+      environment: { repo: request.repo, commit: mount.commit },
+    }
+  }
+
+  private async connectorTools(requester: RunRequester | undefined): Promise<CustomTool[]> {
+    const tools = await this.connectorsOf(requester)?.tools()
+    return (tools ?? []).map(({ name, description, inputSchema }) => ({
+      type: 'custom',
+      name,
+      // The API refuses an empty description.
+      description: description || name,
+      input_schema: inputSchema,
+    }))
+  }
+
+  private connectorsOf(requester: RunRequester | undefined) {
+    return requester && this.deps.connectors?.(requester)
   }
 
   /** Reads the run from history on behalf of `events`, translating the outcome. */
   private async driveHistory(jobId: string, state: JobState): Promise<void> {
     const c = this.deps.continuation
     if (!c || !state.history) return
+    const { proposeMemory, requester } = state.history.tools
     try {
       const outcome = await this.resumeJob({
         sessionId: state.sessionId,
         answeredToolIds: c.answered?.(state.sessionId) ?? [],
-        ...(state.history.propose && { proposeMemory: state.history.propose }),
+        ...(proposeMemory && { proposeMemory }),
+        ...(requester && { requester }),
         onOutput: async text => void state.events.push({ type: 'output', jobId, text }),
         onCheckpoint: s => c.save({ sessionId: state.sessionId, ...s, yielded: false }),
         shouldYield: () => c.shouldYield(),
@@ -410,55 +442,78 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     entries: readonly HistoryEntry[],
     answered: Set<string>,
   ): Promise<ResumeOutcome | (Omit<ResumeOutcome, 'status'> & { status: 'running' })> {
-    const { cursor } = request
-    const seen = cursor === undefined ? -1 : entries.findIndex(entry => entry.id === cursor)
-    if (cursor !== undefined && seen < 0) throw new Error('Resume cursor not found in history')
-    const outputs = entries.flatMap(({ event }) => (event?.type === 'output' ? [event.text] : []))
-    let last = cursor
-    for (const { id, event } of entries.slice(seen + 1)) {
+    const start = indexAfter(entries, request.cursor)
+    let last = request.cursor
+    for (const [offset, { id, event }] of entries.slice(start).entries()) {
+      if (event?.type === 'connector-call' && !answered.has(event.id) && request.shouldYield()) {
+        // The next invocation makes this call and relays what follows it.
+        return this.outcome('yielded', entries.slice(0, start + offset), last, answered)
+      }
       last = id
       if (event === null) continue
-      if (event.type === 'output') await request.onOutput?.(event.text)
-      if (event.type === 'memory-proposal') await this.answerTool(request, event, answered, id)
+      await this.handleEntry(request, event, answered, id)
       const status = terminalStatus(event)
-      if (status) return this.outcome(status, outputs, last, answered)
+      if (status) return this.outcome(status, entries, last, answered)
     }
-    return this.outcome('running', outputs, last, answered)
+    return this.outcome('running', entries, last, answered)
   }
 
-  private outcome(
-    status: SandboxJobStatus | 'running',
-    outputs: readonly string[],
+  private outcome<S extends ResumeOutcome['status'] | 'running'>(
+    status: S,
+    entries: readonly HistoryEntry[],
     cursor: string | undefined,
     answered: ReadonlySet<string>,
   ) {
     return {
       status,
-      output: outputs.join(''),
+      output: entries.map(({ event }) => (event?.type === 'output' ? event.text : '')).join(''),
       ...(cursor !== undefined && { cursor }),
       answeredToolIds: [...answered],
     }
   }
 
-  private async answerTool(
+  private async handleEntry(
     request: ResumeRequest,
-    call: Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>,
+    event: ManagedAgentsEvent,
     answered: Set<string>,
     entryId: string,
   ): Promise<void> {
-    if (answered.has(call.id)) return
+    if (event.type === 'output') await request.onOutput?.(event.text)
+    if (!('id' in event) || answered.has(event.id)) return
+    await this.answer(request.sessionId, event, request)
+    answered.add(event.id)
+    await request.onCheckpoint?.({ cursor: entryId, answeredToolIds: [...answered] })
+  }
+
+  /** Answers one tool call, of a live or a resumed run. */
+  private async answer(sessionId: string, call: ToolCall, tools: RunTools): Promise<void> {
+    if (call.type === 'memory-proposal') {
+      return this.answerMemory(sessionId, call, tools.proposeMemory)
+    }
+    // A failed call is an error result: the agent reads it and the run goes on.
+    const { ok, content } = (await this.connectorsOf(tools.requester)?.call(
+      `run-${sessionId}`,
+      call.name,
+      call.input,
+    )) ?? { ok: false, content: `tool ${call.name} is not available` }
+    await this.deps.sdk.sendToolResult(sessionId, call.id, content, !ok)
+  }
+
+  private async answerMemory(
+    sessionId: string,
+    call: ToolCall,
+    propose: ProposeMemory | undefined,
+  ): Promise<void> {
     const { sdk } = this.deps
-    if (!request.proposeMemory) throw new Error('Memory tool is unavailable for this job')
+    if (!propose) throw new Error('Memory tool is unavailable for this job')
     let receipt
     try {
-      receipt = await request.proposeMemory(call.input)
+      receipt = await propose(call.input)
     } catch (error) {
-      await sdk.sendToolResult(request.sessionId, call.id, 'Channel publication failed.', true)
+      await sdk.sendToolResult(sessionId, call.id, 'Channel publication failed.', true)
       throw error
     }
-    await sdk.sendToolResult(request.sessionId, call.id, receipt)
-    answered.add(call.id)
-    await request.onCheckpoint?.({ cursor: entryId, answeredToolIds: [...answered] })
+    await sdk.sendToolResult(sessionId, call.id, receipt)
   }
 
   async result(jobId: string): Promise<SandboxResult> {
@@ -477,24 +532,13 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     jobId: string,
     state: JobState,
     events: AsyncIterable<ManagedAgentsEvent>,
-    propose?: ProposeMemory,
+    tools: RunTools,
   ): Promise<void> {
     try {
       for await (const event of events) {
         if (state.terminal) break
-        if (event.type === 'memory-proposal') {
-          if (!propose) throw new Error('Memory tool is unavailable for this job')
-          let receipt
-          try {
-            receipt = await propose(event.input)
-          } catch (error) {
-            await this.deps.sdk.sendToolResult(jobId, event.id, 'Channel publication failed.', true)
-            throw error
-          }
-          await this.deps.sdk.sendToolResult(jobId, event.id, receipt)
-        } else {
-          this.translate(jobId, state, event)
-        }
+        if ('id' in event) await this.answer(jobId, event, tools)
+        else this.translate(jobId, state, event)
         if (state.terminal) break
       }
     } catch {
@@ -519,7 +563,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private translate(
     jobId: string,
     state: JobState,
-    event: Exclude<ManagedAgentsEvent, { type: 'memory-proposal' }>,
+    event: Exclude<ManagedAgentsEvent, ToolCall>,
   ): void {
     switch (event.type) {
       case 'started':
@@ -552,6 +596,13 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
   }
+}
+
+function indexAfter(entries: readonly HistoryEntry[], cursor: string | undefined): number {
+  if (cursor === undefined) return 0
+  const seen = entries.findIndex(entry => entry.id === cursor)
+  if (seen < 0) throw new Error('Resume cursor not found in history')
+  return seen + 1
 }
 
 function terminalStatus(event: ManagedAgentsEvent): SandboxJobStatus | undefined {
