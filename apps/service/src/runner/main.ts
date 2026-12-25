@@ -87,6 +87,7 @@ export async function main(env: Record<string, string | undefined> = process.env
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {
+    agents: ports.config,
     buildAgent: attemptId => finishAgentBuild(ports.config, attemptId, new NodeDockerRuntime()),
     repositories: repositoriesReader(config, ports.config),
     threads: ports.collaboration.threadSettings,

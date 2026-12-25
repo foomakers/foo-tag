@@ -15,6 +15,7 @@ export const dockerAgents = {
     version: claudeVersion,
     command: 'claude',
     protocol: 'stream-json',
+    tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep'],
     providers: ['anthropic'],
     image: `foo-claude-code:${claudeVersion}`,
     // Keep the Node toolchain without inheriting its image environment (ADR-003).

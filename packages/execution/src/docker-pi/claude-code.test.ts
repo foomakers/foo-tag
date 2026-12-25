@@ -1,0 +1,120 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, onTestFinished } from 'vitest'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { dockerAgents } from '../agents/catalogue.js'
+import { disableAgent } from '../agents/install.js'
+import type { SandboxSnapshot } from '../environment/start-plan.js'
+import { requester } from '../sandbox-connectors/__tests__/harness.js'
+import { FakeDockerRuntime, fakeProviderProxies } from '../test-utils/index.js'
+import { DockerLifecycle } from './docker-lifecycle.js'
+import { DockerPiSandboxProvider } from './provider.js'
+
+const agent = 'claude-code'
+const image = dockerAgents[agent].image
+const active = { id: agent, state: 'active', default: false, image } as const
+const snapshot: SandboxSnapshot = {
+  agent,
+  environmentId: 'e',
+  model: 'claude-sonnet-4-6',
+  provider: 'anthropic',
+  effort: 'low',
+  setupScript: '',
+  variables: [],
+}
+const job = { channelId: 'C1', repo: 'o/r', prompt: 'go', snapshot, requester }
+const success = { type: 'result', subtype: 'success', is_error: false, result: 'socket reply' }
+
+async function setup() {
+  const runtime = new FakeDockerRuntime()
+  const { modelProxy, connectorProxy } = fakeProviderProxies()
+  const storage = openSqliteStorage()
+  onTestFinished(() => storage.close())
+  const agents = storage.ports.config
+  await agents.putAgent(active, undefined)
+  const root = await mkdtemp(join(tmpdir(), 'cc-'))
+  const grants: unknown[] = []
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const provider = new DockerPiSandboxProvider({
+    lifecycle: new DockerLifecycle(runtime),
+    agents,
+    image: 'pi:1.4.0',
+    resolveMount: async () => ({ commit: 'c', skills: ['.pi/skills/run'] }),
+    prepareWorkspace: async () => join(root, 'workspace'),
+    modelProxy,
+    connectorProxy: {
+      open(who) {
+        if (who) grants.push(who)
+        return connectorProxy.open()
+      },
+    },
+    stopTimeoutMs: 5,
+  })
+  return { runtime, provider, agents, grants }
+}
+
+it('selects the pinned image, gives no Connector access and translates only the terminal reply', async () => {
+  const { provider, runtime, agents, grants } = await setup()
+  const { jobId } = await provider.startJob(job)
+  const io = runtime.pis.get(jobId)!
+  await provider.sendInput(jobId, 'more')
+  await disableAgent(agents, agent)
+  io.emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'intermediate' }] } })
+  io.emit(success)
+  io.crash()
+  const events = await Array.fromAsync(provider.events(jobId))
+  expect(runtime.created[0]!.args).toContain(image)
+  expect(grants).toEqual([])
+  expect(runtime.commands.get(jobId)?.join(' ')).not.toMatch(
+    /fake-connector-capability|\.pi\/skills/,
+  )
+  expect(io.commands).toEqual(
+    ['go', 'more'].map(content => ({ type: 'user', message: { role: 'user', content } })),
+  )
+  expect(events.filter(e => e.type === 'output')).toEqual([
+    { type: 'output', jobId, text: 'socket reply' },
+  ])
+  expect(events.at(-1)).toEqual({ type: 'completed', jobId })
+  expect(await provider.result(jobId)).toEqual({
+    jobId,
+    status: 'completed',
+    output: 'socket reply',
+  })
+  expect(runtime.running).toEqual([])
+})
+
+it.each([
+  { ...success, subtype: 'error_during_execution', result: 'private diagnostics' },
+  { ...success, is_error: true, result: 'private diagnostics' },
+  { ...success, result: { reason: 'private diagnostics' } },
+  { type: 'assistant', message: { content: 'private diagnostics' } },
+])('fails closed on a malformed, failed or incomplete turn %#', async record => {
+  const { provider, runtime } = await setup()
+  const { jobId } = await provider.startJob(job)
+  const io = runtime.pis.get(jobId)!
+  io.emit(record)
+  io.crash()
+  const events = await Array.fromAsync(provider.events(jobId))
+  expect(events.map(e => e.type)).toEqual(['started', 'input-received'])
+  expect(await provider.result(jobId)).toEqual({ jobId, status: 'failed', output: '' })
+  expect(runtime.running).toEqual([])
+})
+
+it('refuses a disabled or stale installation before starting Docker', async () => {
+  const { provider, runtime, agents } = await setup()
+  await disableAgent(agents, agent)
+  await expect(provider.startJob(job)).rejects.toThrow()
+  const off = await agents.getAgent(agent)
+  expect(await agents.putAgent({ ...active, image: 'untrusted' }, off)).toBe(true)
+  await expect(provider.startJob(job)).rejects.toThrow()
+  expect(runtime.created).toEqual([])
+})
+
+it('stops a running Claude Code job and removes the container', async () => {
+  const { provider, runtime } = await setup()
+  const { jobId } = await provider.startJob(job)
+  await provider.stop(jobId)
+  expect(await provider.result(jobId)).toEqual({ jobId, status: 'stopped', output: '' })
+  expect(runtime.running).toEqual([])
+})

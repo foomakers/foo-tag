@@ -9,6 +9,12 @@ const agent = { id, image, default: false } as const
 type Installing = Extract<AgentItem, { state: 'installing' }>
 type BuildTarget = { runtime: DockerBuildRuntime } | { dispatch: (id: string) => Promise<void> }
 
+/** An active record from an older release cannot authorize a different image. */
+export async function isClaudeCodeActive(store: Pick<AgentStore, 'getAgent'>) {
+  const current = await store.getAgent(id)
+  return current?.id === id && current.state === 'active' && current.image === image
+}
+
 /** Only the winner of the conditional write may start a build. */
 export async function installAgent(store: AgentStore, name: AgentItem['id'], target: BuildTarget) {
   if (name !== id) return

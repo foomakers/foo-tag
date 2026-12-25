@@ -83,6 +83,7 @@ export function dockerFactory(
   const { model, apiKey } = sandboxAnthropic(config)
   return createDockerPiFactory({
     lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
+    agents: ports.config,
     image: docker.image,
     modelProxy: createModelProxy({
       audit: ports.execution.modelAudit,

@@ -113,7 +113,12 @@ export {
 } from './repository-workspace/skill-validator.js'
 export { checkOutFiles, containsSecret } from './out/out-checks.js'
 export { checkEnvironmentSecrets } from './environment/secret-check.js'
-export { disableAgent, finishAgentBuild, installAgent } from './agents/install.js'
+export {
+  disableAgent,
+  finishAgentBuild,
+  installAgent,
+  isClaudeCodeActive,
+} from './agents/install.js'
 export { agentChoices, checkAgentConstraints } from './environment/agent-constraints.js'
 export {
   planSandboxStart,

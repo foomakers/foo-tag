@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { dockerAgents } from '../agents/catalogue.js'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import type { ConnectorLease } from '../sandbox-connectors/socket.js'
 import { piModel } from './pi-model.js'
@@ -10,25 +11,36 @@ const script = (path: string) => readFileSync(new URL(path, import.meta.url), 'u
 export function modelCommand(
   lease: Pick<ModelLease, 'model' | 'token' | 'socket'> & Partial<Pick<ModelLease, 'pi'>>,
   skills: readonly string[],
-  { setupScript, variables }: Partial<Pick<SandboxSnapshot, 'setupScript' | 'variables'>> = {},
+  settings: Partial<Pick<SandboxSnapshot, 'agent' | 'setupScript' | 'variables' | 'effort'>> = {},
   connectors?: Pick<ConnectorLease, 'token' | 'socket'>,
 ): string[] {
+  const { setupScript, variables, agent } = settings
+  const launch = [
+    'node',
+    '--input-type=module',
+    '-e',
+    script('./pi-launcher.mjs'),
+    '--',
+    lease.socket.containerPath,
+    lease.token,
+    lease.model,
+  ]
+  if (agent === 'claude-code') {
+    const { command } = dockerAgents[agent]
+    return [
+      ...launch,
+      JSON.stringify({ command, setupScript, variables }),
+      ...claudeArgs(settings.effort),
+    ]
+  }
   const { effort, ...pi } = lease.pi ?? piModel()
-  const launcher = script('./pi-launcher.mjs')
   const tools = connectors && {
     socketPath: connectors.socket.containerPath,
     token: connectors.token,
     extension: script('../sandbox-connectors/pi-connectors.mjs'),
   }
   return [
-    'node',
-    '--input-type=module',
-    '-e',
-    launcher,
-    '--',
-    lease.socket.containerPath,
-    lease.token,
-    lease.model,
+    ...launch,
     JSON.stringify({ ...pi, setupScript, variables, connectors: tools }),
     '--mode',
     'rpc',
@@ -36,5 +48,27 @@ export function modelCommand(
     '--no-skills',
     ...(effort ? ['--thinking', effort] : []),
     ...skills.flatMap(skill => ['--skill', '/workspace/' + skill]),
+  ]
+}
+
+function claudeArgs(effort: SandboxSnapshot['effort']) {
+  return [
+    '-p',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--bare',
+    '--setting-sources',
+    '',
+    '--strict-mcp-config',
+    '--disable-slash-commands',
+    '--tools',
+    dockerAgents['claude-code'].tools.join(','),
+    '--permission-mode',
+    'acceptEdits',
+    '--no-session-persistence',
+    ...(effort ? ['--effort', effort] : []),
   ]
 }

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { chmod, readdir, rm } from 'node:fs/promises'
 import { constants } from 'node:os'
 import { join } from 'node:path'
-import { createLogger, type Logger } from '@learnn/shared'
+import { createLogger, type AgentStore, type Logger } from '@learnn/shared'
+import { dockerAgents } from '../agents/catalogue.js'
+import { isClaudeCodeActive } from '../agents/install.js'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
 import type { MountResolver } from '../managed-agents/provider.js'
 import { modelCommand } from '../model-proxy/command.js'
@@ -19,6 +21,7 @@ import type { ConnectorLease, RunConnectorProxy } from '../sandbox-connectors/so
 import { UnknownJobError } from '../sandbox-provider.js'
 import type { DockerLifecycle } from './docker-lifecycle.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
+import { ClaudeCodeAdapter } from './claude-code.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
 
 /** Checks the repository out at the service-recorded commit; returns a per-job host dir the provider removes when the job ends. */
@@ -32,6 +35,7 @@ export interface DockerPiProviderDeps {
   readonly resolveMount: MountResolver
   readonly prepareWorkspace: PrepareWorkspace
   readonly image: string
+  readonly agents?: Pick<AgentStore, 'getAgent'>
   readonly modelProxy: RunModelProxy
   readonly logger?: LeaseLogger
   /** Fills the credential role with the job's Connector socket. */
@@ -47,7 +51,7 @@ interface JobState {
   readonly closeLease: () => Promise<void>
   readonly containerId: string
   readonly dispose: () => Promise<void>
-  readonly adapter: PiRpcAdapter
+  readonly adapter: PiRpcAdapter | ClaudeCodeAdapter
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
   result?: Promise<SandboxResult>
@@ -55,12 +59,21 @@ interface JobState {
   done: Promise<void>
 }
 
-/**
- * The `docker-pi` sandbox provider (ADR-003/004): one container per job under
- * the isolation profile, running `pi --mode rpc` over a clone at the recorded
- * commit. Status and output derive from pi's RPC stream only; job state, budget
- * and triage stay in our service.
- */
+async function launchFor(
+  { agents, image }: DockerPiProviderDeps,
+  { snapshot, requester }: StartJobRequest,
+) {
+  if (!snapshot || snapshot.agent === 'pi') return { image, Adapter: PiRpcAdapter, requester }
+  if (snapshot.agent !== 'claude-code' || !agents || !(await isClaudeCodeActive(agents)))
+    throw new Error('Docker agent unavailable')
+  return {
+    image: dockerAgents[snapshot.agent].image,
+    Adapter: ClaudeCodeAdapter,
+    requester: undefined,
+  }
+}
+
+/** One container per job, with the same isolation and accounting for both agents (ADR-023). */
 export class DockerPiSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
   private readonly logger: LeaseLogger
@@ -71,6 +84,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const mount = await this.deps.resolveMount(request.repo)
+    const { image, Adapter, requester } = await launchFor(this.deps, request)
     const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
     const dispose = () => disposeWorkspace(workspaceDir)
     let lease: ReturnType<typeof bindLease> | undefined
@@ -79,12 +93,12 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     try {
       const modelLease = await this.deps.modelProxy.open(request.snapshot)
       lease = bindLease(modelLease, this.logger, request)
-      const connectorLease = await this.deps.connectorProxy.open(request.requester)
+      const connectorLease = await this.deps.connectorProxy.open(requester)
       uncertain = connectorLease.uncertain
       lease = withConnectors(lease, connectorLease, this.logger)
       container = await this.deps.lifecycle.start(
         {
-          image: this.deps.image,
+          image,
           workspaceDir,
           sockets: [connectorLease.socket, modelLease.socket],
           command: modelCommand(modelLease, mount.skills, request.snapshot, connectorLease),
@@ -98,10 +112,9 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
     const jobId = container.id
     const state: JobState = {
-      ...{ uncertain, closeLease: lease.close },
+      ...{ uncertain, closeLease: lease.close, dispose },
       containerId: container.id,
-      dispose,
-      adapter: new PiRpcAdapter(container.stdio),
+      adapter: new Adapter(container.stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       stopping: false,

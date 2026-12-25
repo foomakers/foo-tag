@@ -4,8 +4,10 @@ import {
   presentRepositoryLocked,
   presentRepositoryNotAllowed,
   presentSandboxLocked,
+  presentStartRefused,
   presentUncertainOperations,
 } from '@learnn/collaboration'
+import { isClaudeCodeActive } from '@learnn/execution'
 import {
   jobKey,
   threadRunRecorder,
@@ -14,7 +16,14 @@ import {
   type SkillRunResult,
   type ThreadRunWrites,
 } from '@learnn/session'
-import type { ConversationPublisher, Logger, ThreadKey, ThreadSettingsStore } from '@learnn/shared'
+import {
+  sandboxProviderOf,
+  type AgentStore,
+  type ConversationPublisher,
+  type Logger,
+  type ThreadKey,
+  type ThreadSettingsStore,
+} from '@learnn/shared'
 import type { ChannelRepositoriesReader } from '../repositories.js'
 import type { SkillRuntime } from '../skills.js'
 import type { RunRequest, SkillRequest } from './request.js'
@@ -23,6 +32,7 @@ import type { StopTarget } from './stop.js'
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
 
 export interface ExecuteDeps {
+  agents: Pick<AgentStore, 'getAgent'>
   buildAgent: (attemptId: string) => Promise<void>
   repositories: ChannelRepositoriesReader
   threads: Pick<ThreadSettingsStore, 'getThreadSettings'>
@@ -56,12 +66,23 @@ async function sandboxLockRefusal(
   if (repoLocked && lockedRepo !== repo) return presentRepositoryLocked(lockedRepo ?? '')
   if (!lockedAgent) return
   if (
-    lockedAgent !== 'pi' ||
+    sandboxProviderOf[lockedAgent] !== 'docker-pi' ||
     snapshot?.agent !== lockedAgent ||
     snapshot.environmentId !== environmentId
   )
     return presentSandboxLocked(environmentId ? { environment: environmentId } : {})
   return undefined
+}
+
+async function agentRefusal(agents: ExecuteDeps['agents'], snapshot: SkillRequest['snapshot']) {
+  if (!snapshot || snapshot.agent === 'pi') return
+  if (snapshot.agent === 'claude-code' && (await isClaudeCodeActive(agents))) return
+  return presentStartRefused({
+    environment: snapshot.environmentId,
+    field: 'agent',
+    value: snapshot.agent,
+    allowed: [],
+  })
 }
 
 /**
@@ -79,7 +100,9 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
   try {
     const { allowed } = await deps.repositories(channelId)
     if (!allowed.includes(repo)) return await post(presentRepositoryNotAllowed(repo, allowed))
-    const refusal = await sandboxLockRefusal(deps.threads, thread, repo, snapshot)
+    const refusal =
+      (await sandboxLockRefusal(deps.threads, thread, repo, snapshot)) ??
+      (await agentRefusal(deps.agents, snapshot))
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
     else {

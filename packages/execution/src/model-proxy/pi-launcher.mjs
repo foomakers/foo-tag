@@ -1,4 +1,4 @@
-// Runs inside the network-isolated container. Pi accepts an HTTP base URL.
+// Both Docker agents reach the model socket through this loopback relay.
 import { createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { mkdtemp, writeFile } from 'node:fs/promises'
@@ -6,13 +6,21 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 
 const [socketPath, capability, model, options, ...args] = process.argv.slice(1)
-const { provider, basePath, config, setupScript, variables = [], connectors } = JSON.parse(options)
+const {
+  command,
+  provider,
+  basePath,
+  config,
+  setupScript,
+  variables = [],
+  connectors,
+} = JSON.parse(options)
 const env = { ...process.env, ...Object.fromEntries(variables.map(v => [v.name, v.value])) }
 
-/** The environment's script, before pi. Its output stays off the RPC stream. */
+/** Setup receives the environment variables. Its output stays off the agent stream. */
 async function setUp() {
   if (!setupScript?.trim()) return
-  const script = spawn('sh', ['-c', setupScript], { env, stdio: ['ignore', 2, 2] })
+  const script = spawn('/bin/sh', ['-c', setupScript], { env, stdio: 'ignore' })
   const [code] = await once(script, 'exit')
   if (code !== 0) throw new Error('setup script failed')
 }
@@ -50,11 +58,9 @@ const relay = createServer((incoming, outgoing) => {
     .on('data', chunk => body.push(chunk))
     .on('end', () => upstream.end(Buffer.concat(body)))
 })
-relay.listen(0, '127.0.0.1')
-await once(relay, 'listening')
-try {
+async function launchPi(url) {
   const dir = await mkdtemp(join(process.env.HOME, 'pi-agent-'))
-  const baseUrl = 'http://127.0.0.1:' + relay.address().port + basePath
+  const baseUrl = url + basePath
   await writeFile(
     join(dir, 'models.json'),
     JSON.stringify({ providers: { [provider]: { ...config, baseUrl, apiKey: capability } } }),
@@ -62,11 +68,34 @@ try {
   )
   const flags = await connectorFlags(dir)
   await setUp()
-  const pi = spawn('pi', ['--provider', provider, '--model', model, ...args, ...flags], {
+  return spawn('pi', ['--provider', provider, '--model', model, ...args, ...flags], {
     env: { ...env, PI_CODING_AGENT_DIR: dir },
     stdio: 'inherit',
   })
-  const [code] = await once(pi, 'exit')
+}
+
+async function launchClaude(url) {
+  await setUp()
+  const { HOME, PATH } = process.env
+  return spawn(command, [...args, '--model', model], {
+    env: {
+      HOME,
+      PATH,
+      CLAUDE_CONFIG_DIR: await mkdtemp(join(HOME, 'claude-')),
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      ANTHROPIC_BASE_URL: url,
+      ANTHROPIC_API_KEY: capability,
+    },
+    stdio: 'inherit',
+  })
+}
+
+relay.listen(0, '127.0.0.1')
+await once(relay, 'listening')
+try {
+  const url = 'http://127.0.0.1:' + relay.address().port
+  const agent = command === 'claude' ? await launchClaude(url) : await launchPi(url)
+  const [code] = await once(agent, 'exit')
   process.exitCode = code ?? 1
 } finally {
   relay.close()

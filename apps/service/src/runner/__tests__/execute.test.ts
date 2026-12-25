@@ -34,6 +34,7 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
     publisher,
     botName: 'bot',
     runs: session,
+    agents: config,
     threads: collaboration.threadSettings,
     repositories: repositoriesReader({ channels: [{ channelId: 'C1', repo: 'o/r' }] }, config),
   } as unknown as ExecuteDeps
@@ -194,6 +195,60 @@ describe('sandbox lock at dequeue', () => {
   }
   const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
   const queued = { id: 'r2', teamId: 'T1', threadTs: '1.1', conversation }
+
+  const claude = {
+    ...snapshot,
+    agent: 'claude-code',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-6',
+  } as const
+  const active = {
+    id: 'claude-code',
+    image: 'foo-claude-code:2.1.358',
+    state: 'active',
+    default: false,
+  } as const
+
+  it.each([queued, request])(
+    'honors the Claude Code environment lock for queued $id',
+    async work => {
+      const starts: unknown[] = []
+      const { config, deps, threads } = setup({
+        run: async invocation => {
+          starts.push(invocation.start?.snapshot)
+          return { status: 'completed', output: 'done' }
+        },
+      })
+      await config.putAgent(active, undefined)
+      await threads.lockSandbox(target, claude)
+      await executeRequest(
+        { ...deps, converse: async run => void starts.push(run.snapshot) },
+        { ...work, snapshot: claude },
+      )
+      expect(starts).toEqual([claude])
+    },
+  )
+
+  it.each([queued, request])(
+    'refuses queued $id if Claude Code was disabled in the meantime',
+    async work => {
+      const starts: string[] = []
+      const { config, deps, publisher } = setup({
+        run: async () => {
+          starts.push('skill')
+          return { status: 'completed', output: 'done' }
+        },
+      })
+      await config.putAgent(active, undefined)
+      await config.putAgent({ ...active, state: 'off' }, active)
+      await executeRequest(
+        { ...deps, converse: async () => void starts.push('conversation') },
+        { ...work, snapshot: claude },
+      )
+      expect(starts).toEqual([])
+      expect(publisher.replies).toHaveLength(1)
+    },
+  )
 
   it.each<RunRequest>([
     { ...queued, snapshot },
