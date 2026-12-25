@@ -89,6 +89,28 @@ it('rechecks provider access after a queued generation acquires the lease', asyn
   expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'refused-provider' }))
 })
 
+it('rechecks provider access after waiting for an outstanding settlement', async () => {
+  let enabled = true
+  const { gate, request, audit, forward, check, record } = setup(() => enabled)
+  const started = Promise.withResolvers<void>()
+  const settled = Promise.withResolvers<void>()
+  record.mockRejectedValueOnce(new Error('ledger unavailable')).mockImplementationOnce(() => {
+    started.resolve()
+    return settled.promise
+  })
+  await expect((await gate(request, signal)).text()).rejects.toThrow('ledger unavailable')
+
+  const queued = gate(request, signal)
+  await started.promise
+  enabled = false
+  settled.resolve()
+
+  expect((await queued).status).toBe(403)
+  expect(check).toHaveBeenCalledOnce()
+  expect(forward).toHaveBeenCalledOnce()
+  expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'refused-provider' }))
+})
+
 it.each(['reported', 'fallback'])(
   'requires %s usage to settle before the next check',
   async kind => {
