@@ -494,7 +494,7 @@ Needs the console of §7.2. No new key. The deploy lets the console role reach t
 3. Pick another one for a channel on **Canali** and a third in Tune. Clear them in order: Tune shows the thread's, then the channel's, then the org's.
 
 - "Non valido": its provider is off or its model is no longer allowed on **Provider AI**. Pick another model. Nothing replaces it meanwhile.
-- Sandboxes start from these environments ([ADR-020](../.pair/adoption/tech/adr/adr-020-sandbox-start-from-environment.md)). `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` decide only while none is stored.
+- Sandboxes start from these environments ([ADR-021](../.pair/adoption/tech/adr/adr-021-sandbox-start-from-environment.md)). `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` decide only while none is stored.
 - Owner check of a start, one thread per agent: ask for a code change, then send `tune`. Managed Agents shows repository, environment, model and effort locked. pi shows repository and environment; change the effort and ask again: the next run uses it.
 - Nothing starts and the thread lists the valid values: the environment is gone, its agent is not set up here, its provider is off or the model is not allowed. A start that fails says that the sandbox is unavailable and locks nothing.
 - Back to the variables: clear the environment of every channel, then delete the items of the `ENVIRONMENTS` partition. The variables decide at once; the next start seeds environments from the same variables. A thread that already has a sandbox keeps its environment: continue in a new one.
