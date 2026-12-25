@@ -82,9 +82,9 @@ async function acknowledge(core: WorkerCore, m: ChannelMessage): Promise<void> {
 async function stopExternalRun(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
   if (parseThreadCommand(message.text) !== 'stop' || !(await core.canStop?.(message))) return false
   if (await recordRunnerStop(core, message)) return true
-  const { continuation, resume } = core
+  const { continuation, resume, chat } = core
   if (continuation && resume)
-    await stopCheckpointed({ control: continuation.control, resume: resume.resume }, message)
+    await stopCheckpointed({ control: continuation.control, resume: resume.resume, chat }, message)
   return false
 }
 

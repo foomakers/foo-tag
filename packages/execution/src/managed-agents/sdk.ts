@@ -9,14 +9,18 @@
  */
 
 import type { Effort } from '@learnn/shared'
-import type { memoryTool } from '../propose-memory.js'
+
+/** A tool the session only describes: the service runs it and sends the result back. */
+export interface CustomTool {
+  readonly type: 'custom'
+  readonly name: string
+  readonly description: string
+  readonly input_schema: Record<string, unknown> & { type: 'object' }
+}
 
 /** The agent definition for a session: the instruction and the repository skills loaded. */
 export interface AgentDefinition {
-  readonly tools?: readonly (
-    | { readonly type: 'agent_toolset_20260401' }
-    | (typeof memoryTool & { type: 'custom' })
-  )[]
+  readonly tools?: readonly ({ readonly type: 'agent_toolset_20260401' } | CustomTool)[]
   /** Replaces the configured agent's model; without effort the model's own default applies. */
   readonly model?: { readonly id: string; readonly effort?: Effort }
   /** The instruction the agent runs. */
@@ -36,8 +40,8 @@ export interface CloudEnvironmentDefinition {
 /**
  * The full session-open definition. It carries NO credentials: no company-tool
  * API key and no Managed Agents vault env-var credential is ever placed here
- * (ADR-004 invariant). Writes go through the credential proxy (#55), out of
- * scope for this story.
+ * (ADR-004 invariant). Connectors are `custom` tools in `agent.tools`, answered
+ * by the service: they never use `mcp`.
  */
 export interface SessionDefinition {
   readonly agent: AgentDefinition
@@ -62,12 +66,21 @@ export interface ManagedAgentsSession {
  */
 export type ManagedAgentsEvent =
   | { readonly type: 'memory-proposal'; readonly id: string; readonly input: unknown }
+  | {
+      readonly type: 'connector-call'
+      readonly id: string
+      readonly name: string
+      readonly input: unknown
+    }
   | { readonly type: 'started' }
   | { readonly type: 'input-received'; readonly text: string }
   | { readonly type: 'output'; readonly text: string }
   | { readonly type: 'stopped' }
   | { readonly type: 'completed' }
   | { readonly type: 'failed'; readonly reason: string }
+
+/** The events that wait for a tool result. */
+export type ToolCall = Extract<ManagedAgentsEvent, { id: string }>
 
 /** One event of a session's recorded history: a stable id (the resume cursor) and its mapping. */
 export interface HistoryEntry {

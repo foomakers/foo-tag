@@ -14,8 +14,17 @@
  *    the agent.
  */
 
+import type { UncertainWrite } from '@learnn/shared'
 import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
+
+/** The thread a run serves and the member who asked for it. */
+export interface RunRequester {
+  readonly teamId: string
+  readonly channelId: string
+  readonly threadTs: string
+  readonly userId: string
+}
 
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
@@ -25,6 +34,8 @@ export interface StartJobRequest {
   readonly run?: { readonly id: string; readonly generation: number }
   /** `<team>/<channel>/<thread>` the job serves: prefixes the ids its model spend is billed to. */
   readonly thread?: string
+  /** Whose Connectors the run may call; absent ⇒ no Connector tools. */
+  readonly requester?: RunRequester
   /** Channel the job originates from; drives per-channel provider choice. */
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
@@ -61,6 +72,8 @@ export interface SandboxResult {
   readonly output: string
   /** The stream ended without confirming that the remote session ended. */
   readonly disconnected?: boolean
+  /** Writes whose outcome is unknown; absent without any, or when a later invocation reports them. */
+  readonly uncertain?: readonly UncertainWrite[]
 }
 
 /**

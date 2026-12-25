@@ -1,4 +1,4 @@
-import { presentAnswer } from '@learnn/collaboration'
+import { presentAnswer, presentUncertainOperations } from '@learnn/collaboration'
 import type { ProposeMemory, ResumeOutcome, ResumeRequest } from '@learnn/execution'
 import { replyThreadTs, type ChannelMessage, type RunCheckpoint } from '@learnn/shared'
 import type { Chat } from '../chat.js'
@@ -41,14 +41,30 @@ async function reply(d: ContinueDeps, m: ChannelMessage, cp: RunCheckpoint, text
   await d.chat.publisher.publishInThread({ ...target, text })
 }
 
+/** Writes left uncertain are stated by code, after the run's own reply. */
+async function stateUncertain(
+  d: Pick<ContinueDeps, 'chat'>,
+  m: ChannelMessage,
+  { uncertain }: Pick<RunCheckpoint, 'uncertain'>,
+): Promise<void> {
+  if (!uncertain?.length) return
+  await d.chat.publisher.publishInThread({
+    channelId: m.channelId,
+    threadTs: replyThreadTs(m),
+    text: presentUncertainOperations(uncertain),
+  })
+}
+
 /** A thread `stop` ends the run: its session is interrupted and the checkpoint goes. */
 export async function stopCheckpointed(
-  d: Pick<ContinueDeps, 'control' | 'resume'>,
+  d: Pick<ContinueDeps, 'control' | 'resume' | 'chat'>,
   message: ChannelMessage,
 ): Promise<void> {
   const conversation = conversationGroup(message)
   for (const cp of await d.control.checkpoints.forConversation(conversation)) {
     await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
+    // A run that never handed over states its own when it ends.
+    if (cp.continuation) await stateUncertain(d, message, cp)
     await d.control.checkpoints.delete(conversation, cp.runId)
   }
 }
@@ -72,15 +88,24 @@ async function settle(
   }
   if (outcome.status === 'completed') {
     await reply(d, m, cp, presentAnswer(outcome.output))
-    await checkpoints.put({ ...cp, posted: true })
+    await checkpoints.put({ ...cp, uncertain: outcome.uncertain ?? [], posted: true })
   } else if (outcome.status === 'failed') await reply(d, m, cp, RUN_FAILED_TEXT)
+  await stateUncertain(d, m, outcome)
   await checkpoints.delete(cp.conversation, cp.runId)
 }
 
 const withCursor = (o: ResumeOutcome) => ({
   ...(o.cursor !== undefined && { cursor: o.cursor }),
   answeredToolIds: o.answeredToolIds,
+  ...(o.uncertain && { uncertain: o.uncertain }),
 })
+
+/** Connector tools stay bound to the thread and the member who asked. */
+function requesterOf(message: ChannelMessage): Pick<ResumeRequest, 'requester'> {
+  const { teamId, channelId, userId } = message
+  if (!userId) return {}
+  return { requester: { teamId, channelId, threadTs: replyThreadTs(message), userId } }
+}
 
 function resumeRequest(
   d: ContinueDeps,
@@ -93,8 +118,10 @@ function resumeRequest(
   let live = cp.progressTs !== undefined
   return {
     sessionId: cp.sessionId,
+    ...requesterOf(message),
     ...(cp.cursor !== undefined && { cursor: cp.cursor }),
     answeredToolIds: cp.answeredToolIds,
+    ...(cp.uncertain && { uncertain: cp.uncertain }),
     ...(proposeMemory && { proposeMemory }),
     onOutput: async text => {
       stream.text += text
@@ -122,11 +149,15 @@ export async function continueRun(
   const { message } = q
   const cp = await d.control.checkpoints.get(conversationGroup(message), q.runId)
   if (!cp || cp.continuation !== q.n) return
-  if (cp.posted) return d.control.checkpoints.delete(cp.conversation, cp.runId)
+  if (cp.posted) {
+    await stateUncertain(d, message, cp)
+    return d.control.checkpoints.delete(cp.conversation, cp.runId)
+  }
   const now = (d.now ?? Date.now)()
   if (now - cp.startedAt > d.maxRunMs) {
     await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
     await reply(d, message, cp, RUN_CAP_TEXT)
+    await stateUncertain(d, message, cp)
     return d.control.checkpoints.delete(cp.conversation, cp.runId)
   }
   d.control.begin({

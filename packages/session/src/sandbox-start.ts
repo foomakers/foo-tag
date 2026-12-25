@@ -81,6 +81,8 @@ export interface ConversationRun {
   thread: ThreadKey
   repo: string
   prompt: string
+  /** The member who asked; absent ⇒ no Connector tools. */
+  userId?: string
   snapshot?: SandboxSnapshot | undefined
 }
 
@@ -106,7 +108,7 @@ export async function runConversation(
     threads?: ThreadLocks | undefined
     logger: Logger
   },
-  { thread, repo, prompt, snapshot }: ConversationRun,
+  { thread, repo, prompt, userId, snapshot }: ConversationRun,
   {
     reaction,
     proposeMemory,
@@ -121,6 +123,7 @@ export async function runConversation(
       channelId: thread.channelId,
       repo,
       prompt,
+      ...(userId && { requester: { ...thread, userId } }),
       ...(snapshot && { snapshot }),
       ...(proposeMemory && { proposeMemory }),
     },

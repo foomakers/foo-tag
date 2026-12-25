@@ -33,17 +33,17 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    to the service process for skill runs (ADR-004). The deploy tool defaults to `managed-agents`.
    The service can omit the provider only for coordinator-only use with no waiting jobs.
    A channel entry in `SANDBOX_CHANNEL_PROVIDERS` overrides the global choice.
-   - For `managed-agents`, start the credential-proxy tunnel (#55) and point
-     `CREDENTIAL_PROXY_SOCKET` at its socket.
+   - For `managed-agents`, `pnpm deploy` still checks that the file at `CREDENTIAL_PROXY_SOCKET`
+     exists. Connectors do not use that tunnel: the service answers their tool calls itself.
    - Set up both agents if environments use both. An agent without its settings starts nothing: the
      thread gets the agents that are available.
    - For `managed-agents`, set `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`.
    - For `docker-pi`, set `PI_IMAGE` to an image available to Docker with `pi@1.4.0`
      on its PATH. The service runs `pi --mode rpc` inside that image.
-   - Set `PI_CREDENTIAL_PROXY_SOCKET` to the absolute path of an existing Unix socket on
-     the host. Docker mounts it at `/run/credential-proxy.sock`; no Docker credential
-     proxy ships yet, so any socket works. The service itself is the model proxy and
-     mounts a per-job socket at `/run/model-proxy.sock`. Both settings are checked at startup.
+     The setting is checked at startup.
+   - The service opens two sockets per job and mounts them read-only: `/run/model-proxy.sock` for
+     the model, `/run/credential-proxy.sock` for the channel's Connectors. Remove
+     `PI_CREDENTIAL_PROXY_SOCKET` from older settings: it is ignored.
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /
    `LEARNN_BUILD_CMD` only to use another host process manager (e.g. `launchctl`). Defaults run the
    `@learnn/service` `start`/`stop` scripts (pidfile and log in `var/`; also `status`).
@@ -264,13 +264,14 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 
 Only CDK synth and the emulator were exercised; every AWS step below is **unverified**.
 
-1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY`, `PI_IMAGE` and `PI_CREDENTIAL_PROXY_SOCKET`; for Managed Agents `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
+1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY`, `PI_IMAGE` and the Connector keys named by `keyRef`; for Managed Agents `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
 2. Optional CDK context: `idleStopMinutes` (default 5), `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
 3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
-5. On the instance, build the image named by `PI_IMAGE` and create the socket named by `PI_CREDENTIAL_PROXY_SOCKET` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without them every pi run answers that the sandbox is unavailable (unverified).
-6. A thread whose environment uses pi hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider keys saved in the console (`KEYS_PATH`); no key is in the request. Deploy worker and runner together: an older runner refuses a conversation request.
-7. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
+5. On the instance, build the image named by `PI_IMAGE` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without it every pi run answers that the sandbox is unavailable (unverified).
+6. A thread whose environment uses pi hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider and Connector keys saved in the console (`KEYS_PATH`); its role may read `keys/provider/*`, `keys/connector/*` and `keys/github-app/*`. No key is in the request, only the id of the member who asked. Deploy worker and runner together: an older runner refuses a conversation request, and a request from an older worker runs without Connector tools.
+7. Connectors in sandboxes ([ADR-022](../.pair/adoption/tech/adr/adr-022-connectors-in-sandboxes.md)): to check them, ask for a code change that needs a granted read, then look at the call audit. To stop them, take the channel off its Connectors: a running sandbox is refused at its next call. A crash can leave stale `conn-*` and `model-*` folders in the temporary directory: delete them when no run is active. Real servers and AWS are unverified.
+8. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 
 #### Changing the runner stop protocol
 

@@ -1,6 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { chmod, mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { ModelProxyAudit } from '@learnn/shared'
 import { anthropicForwarder } from './anthropic-forwarder.js'
 import type { ModelApi, ModelRoute, Upstream } from './api.js'
@@ -8,7 +6,7 @@ import { issueCapability } from './capability.js'
 import { piModel, type PiModel } from './pi-model.js'
 import { openRoute, type Routes } from './routes.js'
 import { modelGate, type BudgetContract } from './gate.js'
-import { listenModelSocket } from './server.js'
+import { openSocketLease } from './server.js'
 import { createUsageSettlements } from './settlements.js'
 
 export const modelSocketPath = '/run/model-proxy.sock'
@@ -88,39 +86,23 @@ async function openModelLease(
   target: { model: string; pi: PiModel },
   activate: (job: string, run: RunGeneration, token: string) => ReturnType<typeof modelGate>,
 ) {
-  const dir = await mkdtemp(join(socketRoot, 'model-'))
-  const hostPath = join(dir, 's')
   const token = randomBytes(32).toString('hex')
   let gate: ReturnType<typeof modelGate> | undefined
-  let closing: Promise<void> | undefined
-  let stop: (() => Promise<void>) | undefined
-  const close = () => {
-    gate = undefined
-    return (closing ??= (async () => {
-      try {
-        await stop?.()
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
-    })())
-  }
-  try {
-    stop = await listenModelSocket(hostPath, (req, signal) =>
-      gate ? gate(req, signal) : Promise.resolve(new Response(null, { status: 403 })),
-    )
-    // A private host directory encloses the inode mounted for container uid 10001.
-    await chmod(hostPath, 0o666)
-  } catch (error) {
-    await close()
-    throw error
-  }
+  let closed = false
+  const socket = await openSocketLease(socketRoot, 'model-', (req, signal) =>
+    gate ? gate(req, signal) : Promise.resolve(new Response(null, { status: 403 })),
+  )
   return {
     ...target,
     token,
-    socket: { hostPath, containerPath: modelSocketPath },
-    close,
+    socket: { hostPath: socket.hostPath, containerPath: modelSocketPath },
+    close() {
+      closed = true
+      gate = undefined
+      return socket.close()
+    },
     activate(job: string, run: RunGeneration = { id: randomUUID(), generation: 1 }) {
-      if (closing || gate) throw new Error('model proxy lease already activated or closed')
+      if (closed || gate) throw new Error('model proxy lease already activated or closed')
       gate = activate(job, run, token)
     },
   }

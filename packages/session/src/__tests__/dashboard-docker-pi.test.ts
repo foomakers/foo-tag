@@ -74,7 +74,7 @@ it.each(['run', 'job'] as const)(
       resolveMount: async () => ({ commit: 'abc', skills: [] }),
       prepareWorkspace: async () => '/nonexistent/workspace',
       image: 'learnn/pi:1.4.0',
-      sockets: fakeProviderProxies().sockets,
+      connectorProxy: fakeProviderProxies().connectorProxy,
       modelProxy: {
         open: async () => {
           const lease = await proxy.open()

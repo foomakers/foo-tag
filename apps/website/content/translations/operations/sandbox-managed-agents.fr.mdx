@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Exécutez chaque job dans une session cloud gérée par Anthropic, sans infrastructure de sandbox de votre côté.'
-sourceRevision: 6e6a143c7934
+sourceRevision: 2f8a59aab22a
 ---
 
 Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **Managed Agents**. Chaque job est une session Claude Managed Agents (bêta, header `managed-agents-2026-04-01`) dans un environnement cloud Anthropic, avec le dépôt monté à un commit fixe. Le **service lui-même tourne toujours sur votre hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui, et vous n’avez pas besoin de Docker.
@@ -52,6 +52,25 @@ Dès lors, le fil garde dépôt, environnement, modèle et effort. `model`, `eff
 
 Essayez : demandez une modification de code, envoyez `tune` et regardez le panneau verrouillé. Envoyez ensuite `effort low` : la réponse indique les valeurs fixes et rien ne change. Si le démarrage échoue, le fil indique que le sandbox n’est pas disponible et rien n’est verrouillé.
 
+## Outils de l’entreprise
+
+L’agent peut appeler les [Connectors](/docs/operations/configuration#connectors) du canal du fil, avec les règles du chat : mêmes outils, mêmes écritures activées, même audit. Il n’y a rien à ajouter à l’agent que vous avez créé.
+
+1. Un admin accorde un outil au canal, ici `get_account` du Connector `crm` au canal C1.
+2. La session s’ouvre avec les outils accordés comme custom tools. Il n’y a ni tunnel ni endpoint public.
+3. Le service répond à chaque appel : il revérifie l’autorisation, ajoute la clé et renvoie le résultat. La clé n’entre jamais dans la session. Un run poursuivi dans une invocation ultérieure répond une seule fois à chaque appel, et une écriture `uncertain` n’est pas renvoyée.
+
+![Panneau de la console pour le Connector synthétique crm : clé affichée par ses 4 derniers caractères, get_account marqué en lecture et activé, deux outils d’écriture désactivés, canal C1 choisi](/images/console/connector.png)
+
+Si l’admin retire C1 de `crm` pendant le run, l’appel suivant est refusé et le run continue :
+
+| Appel | Résultat | Audit |
+| --- | --- | --- |
+| `crm__get_account` avec `{"id":"acme"}` | `Acme, active` | `ok` |
+| le même, après la modification | erreur : `tool crm__get_account is not available` | `rejected-grant`, clé non lue |
+
+Ces résultats proviennent d’une relecture automatique avec un Connector synthétique, pas d’un outil réel. Un outil ajouté pendant le run est proposé au prochain démarrage d’un sandbox. Pour arrêter tous les outils de l’entreprise, retirez le canal de ses Connectors. Les fichiers d’un dépôt peuvent contenir des instructions hostiles et les écritures activées s’exécutent sans confirmation : voir [Sécurité](/docs/concepts/security#proxy-didentifiants).
+
 ## Vérifier que ça marche
 
 1. `agent init` : la ligne `sandbox` indique `provider managed-agents` (configuration uniquement).
@@ -65,6 +84,8 @@ Essayez : demandez une modification de code, envoyez `tune` et regardez le panne
 | `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` ou `ANTHROPIC_ENVIRONMENT_ID` est vide. |
 | `The provider … is not available in environment …`, ou la même chose pour `model` ou `agent` | Rien n’a démarré. La réponse liste les valeurs valides. Choisissez-en une avec `tune`, ou demandez à un admin de l’organisation de corriger l’environnement. |
 | Run bloqué : `Managed Agents cannot enforce the <scope> budget limit` | Une limite de run, de job ou de jour est configurée (`<scope>`). Supprimez-la, voir Limites. |
+| L’agent n’a aucun outil de l’entreprise | Le canal n’a aucun Connector, ou la sélection du fil l’exclut : vérifiez les canaux du Connector et `tune`. Les outils sont lus au démarrage du sandbox. |
+| Aucune session ne démarre dans un canal avec un Connector nommé `mcp` ou `ant` | Managed Agents réserve les noms d’outil qui commencent par `mcp__` ou `ant__`. Donnez un autre id au Connector. |
 | Dépôt indisponible dans la session | Vérifiez l’installation de l’App avec `agent doctor`. En mode historique, vérifiez le token distinct `ANTHROPIC_GITHUB_READ_TOKEN` du dépôt privé. |
 | Fournisseur signalé indisponible dans le fil | Clé ou IDs manquants ou erronés, ou pas d’accès à la bêta. Le service reste actif ; les réponses en lecture seule fonctionnent toujours. |
 | `checkpoint_failed` | `S3_*` manquantes : le résultat est archivé et vérifié avant d’être signalé comme terminé. |

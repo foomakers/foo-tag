@@ -21,7 +21,7 @@ export interface SkillRequest extends RequestBase {
 }
 
 export interface ConversationRequest extends RequestBase {
-  readonly conversation: { channelId: string; repo: string; prompt: string }
+  readonly conversation: { channelId: string; repo: string; prompt: string; userId?: string }
   readonly invocation?: never
 }
 

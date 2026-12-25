@@ -1,4 +1,9 @@
-import type { ChannelMessage, RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
+import type {
+  ChannelMessage,
+  RunCheckpoint,
+  RunCheckpointRepository,
+  UncertainWrite,
+} from '@learnn/shared'
 import type { Continuation } from '@learnn/execution'
 import { conversationGroup, type Queue } from './queue.js'
 
@@ -63,6 +68,7 @@ export class RunControl implements Continuation {
     sessionId: string
     cursor?: string
     answeredToolIds: readonly string[]
+    uncertain?: readonly UncertainWrite[]
     progressText?: string
     yielded: boolean
   }): Promise<void> {
@@ -79,6 +85,7 @@ export class RunControl implements Continuation {
       startedAt: this.startedAt,
       continuation: (previous?.continuation ?? 0) + (state.yielded ? 1 : 0),
       answeredToolIds: state.answeredToolIds,
+      ...(state.uncertain && { uncertain: state.uncertain }),
       posted: false,
     }
     await this.deps.checkpoints.put(checkpoint)

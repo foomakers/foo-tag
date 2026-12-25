@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SandboxSnapshot } from '@learnn/execution'
+import { plainText } from '@learnn/shared'
 import { FakeConversationPublisher } from '@learnn/shared/test-utils'
 import { jobKey, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
@@ -96,13 +97,13 @@ describe('executeRequest', () => {
     const { deps, publisher, session } = setup({ run: vi.fn() })
     let during: unknown
     const converse = vi.fn(async () => void (during = await session.threadRuns()))
-    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it' }
+    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it', userId: 'U1' }
     await executeRequest(
       { ...deps, converse },
       { ...{ id: 'r2', teamId: 'T1', threadTs: '1.1' }, conversation },
     )
     expect(converse).toHaveBeenCalledExactlyOnceWith({
-      ...{ thread: target, repo: 'o/r', prompt: 'fix it', snapshot: undefined },
+      ...{ thread: target, repo: 'o/r', prompt: 'fix it', userId: 'U1', snapshot: undefined },
     })
     expect(during).toMatchObject({ value: [{ ...target, id: 'r2', state: 'running' }] })
     expect(await session.threadRuns()).toEqual({ available: true, value: [] })
@@ -130,6 +131,16 @@ describe('executeRequest', () => {
     await executeRequest(deps, request)
     expect(publisher.replies).toHaveLength(0)
   })
+
+  it.each(['completed', 'stopped', 'failed'] as const)(
+    'states the writes a %s skill left uncertain',
+    async status => {
+      const uncertain = [{ id: 7, type: 'crm.create', keyed: false }]
+      const { deps, publisher } = setup({ run: async () => ({ status, output: 'ok', uncertain }) })
+      await executeRequest(deps, request)
+      expect(plainText(publisher.replies.at(-1)?.text ?? '')).toContain('#7 `crm.create`')
+    },
+  )
 
   it('stopRun stops the thread container; no run is a no-op', async () => {
     const { deps, stop } = setup({ run: async () => ({ status: 'stopped', output: '' }) })

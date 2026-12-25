@@ -1795,7 +1795,7 @@ async function runSandbox(
   const thread = { teamId, channelId, threadTs: replyThreadTs(event) }
   try {
     await inSandboxSlot(deps, event, async () => {
-      const text = await startWork(deps, thread, work, reaction)
+      const text = await startWork(deps, { ...thread, userId: event.userId }, work, reaction)
       if (text) await deps.publisher.publishInThread({ ...reply(thread), text })
     })
   } catch (error) {
@@ -1811,7 +1811,7 @@ const reply = ({ channelId, threadTs }: ThreadKey) => ({ channelId, threadTs })
 /** Runs the thread's work to its end, or answers why nothing was started. */
 async function startWork(
   deps: SandboxDeps,
-  thread: ThreadKey,
+  { userId, ...thread }: ThreadKey & { userId: string },
   { prompt, proposeMemory }: SandboxWork,
   reaction: Promise<void>,
 ): Promise<string | undefined> {
@@ -1822,7 +1822,7 @@ async function startWork(
   if (typeof plan === 'string') return plan
   const { repo, notice } = work
   if (notice) await deps.publisher.publishInThread({ ...reply(thread), text: notice })
-  const run = { thread, repo, prompt, snapshot: plan?.snapshot }
+  const run = { thread, repo, prompt, userId, snapshot: plan?.snapshot }
   if (plan?.provider === 'docker-pi' && deps.handOff)
     return (await deps.handOff(run)) ? undefined : presentSessionOpenFailed(UNAVAILABLE)
   await runConversation(

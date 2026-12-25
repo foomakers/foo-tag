@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
-import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -38,10 +36,6 @@ it('mounts a repository other than the local checkout from its own clone, unless
     }).trim()
   git('init', '-b', 'trunk')
   git('commit', '--allow-empty', '-m', 'init')
-  const socket = join(dir, 'cred.sock')
-  const server = createServer().listen(socket)
-  await once(server, 'listening')
-  onTestFinished(() => void server.close())
   vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file')
 
   const { ports } = openSqliteStorage()
@@ -57,7 +51,7 @@ it('mounts a repository other than the local checkout from its own clone, unless
       cloneUrl: async () => pathToFileURL(dir).href,
     },
     {
-      env: { PI_IMAGE: 'learnn/pi:1.4.0', PI_CREDENTIAL_PROXY_SOCKET: socket },
+      env: { PI_IMAGE: 'learnn/pi:1.4.0' },
       githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
     },
   )

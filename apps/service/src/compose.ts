@@ -886,19 +886,20 @@ async function pipelineParts(
   const refs: Refs = {}
   const trackers = threadTrackers(ports, chat)
   const stores = { ports, trackers, dataDir }
-  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, o)
-  const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
-  const strictApi = strictBacklog(config, o.githubTokens)
-  const apiFor = trackerApis(config, o.githubTokens)
-  const backlogDeps = { strictApi, apiFor, connectors, refs, trackerOf: trackerFor(config) }
-  const pilot = await pilotState(ports, config, logger)
-  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const connectorTools = connectorToolsFor(
     config,
     ports,
     connectorKeys(o.secrets, o.connectorKey ?? (ref => process.env[ref])),
     logger,
   )
+  const sandboxes = { ...o, connectors: connectorTools.sandbox }
+  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, sandboxes)
+  const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
+  const strictApi = strictBacklog(config, o.githubTokens)
+  const apiFor = trackerApis(config, o.githubTokens)
+  const backlogDeps = { strictApi, apiFor, connectors, refs, trackerOf: trackerFor(config) }
+  const pilot = await pilotState(ports, config, logger)
+  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const repositories = repositoryDeps(config, ports, o.githubTokens)
   const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools }
   return {

@@ -101,6 +101,11 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
     this.emit(this.require(sessionId), { type: 'memory-proposal', id, input })
   }
 
+  /** A Connector tool call awaiting a result. */
+  emitConnectorCall(sessionId: string, id: string, name: string, input: unknown): void {
+    this.emit(this.require(sessionId), { type: 'connector-call', id, name, input })
+  }
+
   async readHistory(sessionId: string): Promise<readonly HistoryEntry[]> {
     return [...this.require(sessionId).log]
   }

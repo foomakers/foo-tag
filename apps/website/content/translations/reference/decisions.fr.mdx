@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière FooTag.'
-sourceRevision: e95c9d064985
+sourceRevision: a8c505fabf5b
 ---
 
 | ADR     | Décision                                                                                                                                                                              |
@@ -27,5 +27,6 @@ sourceRevision: e95c9d064985
 | ADR-019 | **Environnements** : configurations de sandbox nommées et sans secret, choisies par organisation, canal ou fil, sans repli depuis une configuration invalide ; créées une fois depuis la configuration (modifie ADR-004). |
 | ADR-020 | **Identifiants de la GitHub App depuis la console** : enregistrés après confirmation de l’App ID et de la clé par GitHub, ils priment sur l’environnement ; un paramètre SSM par enregistrement, supprimé une fois remplacé ; les workers suivent en 60 secondes et ne se rabattent jamais si la clé est illisible (modifie ADR-014 et ADR-018). |
 | ADR-021 | **Un sandbox démarre depuis l’environnement de son fil** : l’agent choisit le sandbox, un instantané voyage avec le job et ce que l’agent fixe est verrouillé sur le fil ; pi atteint Anthropic, OpenAI ou OpenRouter via le proxy du service (modifie ADR-004, ADR-005, ADR-012 et ADR-018). |
+| ADR-022 | **Connectors dans les sandboxes** : les deux agents appellent les Connectors du canal par le gateway du chat, comme custom tools sur Managed Agents et par un socket propre à chaque job avec pi ; l’autorisation est la configuration du canal, vérifiée à chaque appel (modifie ADR-012 et ADR-018). |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.

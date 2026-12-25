@@ -65,4 +65,6 @@ Chat answers do not cross that boundary: the service calls Anthropic, OpenAI or 
 
 The execution proxy and coordinator check each model request against the [session budget](../decision-log/2026-11-02-budget-control.md) and report actual usage. Session owns the budget ledger (`SessionStore`) and block lifecycle. Execution receives the budget contract through dependency injection.
 
-Invariants for both: company-tool writes only through our credential proxy (no keys in any sandbox), an `operations` row before every external write, job state and budget in our service. Coordinator reads of company tools go through the connector gateway, which checks the channel grant before any key ([ADR-016](adr/adr-016-connector-gateway.md)).
+Both agents call the channel's Connectors through the gateway of the chat. Managed Agents gets them as custom tools answered by the service, pi over a per-job Unix socket in the credential role ([ADR-022](./adr/adr-022-connectors-in-sandboxes.md)).
+
+Invariants for both: company tools only through our service (no keys in any sandbox), an `operations` row before every external write, job state and budget in our service. The connector gateway checks the channel grant before any key, for the coordinator and the sandboxes alike ([ADR-016](adr/adr-016-connector-gateway.md)).

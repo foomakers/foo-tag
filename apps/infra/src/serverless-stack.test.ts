@@ -306,7 +306,14 @@ describe('web console (ADR-015)', () => {
       ['ssm:GetParameter', ['serverless/keys/slack/signing-secret']],
     ])
     expect(reads(/^RunnerRole/)).toEqual([
-      ['ssm:GetParameter', ['serverless/keys/github-app/*', 'serverless/keys/provider/*']],
+      [
+        'ssm:GetParameter',
+        [
+          'serverless/keys/github-app/*',
+          'serverless/keys/provider/*',
+          'serverless/keys/connector/*',
+        ],
+      ],
       ['ssm:GetParameter', ['serverless/keys/slack/bot-token']],
     ])
     const [, ingress] = handlers(template).find(([id]) => /^Ingress/.test(id)) ?? []
@@ -481,12 +488,13 @@ describe('docker-pi runner (ADR-012)', () => {
       expect(data).not.toContain(word)
   })
 
-  it('limits runner access to console keys to the GitHub App and model providers (#177, #163)', () => {
+  it('limits runner access to console keys to the GitHub App, model providers and Connectors (#177, #163, #164)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     const role = flat(policyOf(template, /RunnerRole/))
     expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
     expect(role).toContain('parameter/foo-tag/serverless/keys/provider/*')
+    expect(role).toContain('parameter/foo-tag/serverless/keys/connector/*')
     expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
     expect(role).not.toMatch(/ssm:(Put|Delete)/)
   })
