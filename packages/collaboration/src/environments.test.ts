@@ -78,7 +78,23 @@ describe('save environment (AC1)', () => {
     expect(await config.listEnvironments()).toEqual([next])
   })
 
+  it.each([0, 45, 240])('saves an auto-stop of %d minutes for pi (#165)', async minutes => {
+    const { config, save } = await setup()
+    expect(await save({ ...web, autoStopMinutes: minutes })).toMatchObject({ status: 'saved' })
+    expect((await config.getEnvironment(web.id))?.autoStopMinutes).toBe(minutes)
+  })
+
   it.each<[string, unknown, object]>([
+    ...[-1, 241, 1.5, 'x', ''].map((autoStopMinutes): [string, unknown, object] => [
+      `an auto-stop of ${JSON.stringify(autoStopMinutes)}`,
+      { ...web, autoStopMinutes },
+      { status: 'invalid', field: 'autoStopMinutes' },
+    ]),
+    [
+      'an auto-stop on Managed Agents',
+      { ...web, agent: 'managed-agents', autoStopMinutes: 30 },
+      { status: 'invalid', field: 'autoStopMinutes' },
+    ],
     ['an unknown id', { ...web, id: 'nope' }, { status: 'unknown' }],
     ['a taken name', { ...fields, name: ' WEB ' }, { status: 'name-taken' }],
     ['no name', { ...fields, name: ' ' }, { status: 'invalid', field: 'name' }],

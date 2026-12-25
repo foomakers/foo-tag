@@ -66,7 +66,12 @@ export function planSandboxStart({
     environment,
     access.settings.models.find(m => m.id === model),
   )
-  const chosen = { agent, provider, model, ...(effort && { effort }) }
+  const { autoStopMinutes } = environment
+  const chosen = {
+    ...{ agent, provider, model },
+    ...(effort && { effort }),
+    ...(agent === 'pi' && autoStopMinutes !== undefined && { autoStopMinutes }),
+  }
   return {
     ok: true,
     provider: sandboxProviderOf[agent],
