@@ -127,8 +127,11 @@ describe('resolveRepository', () => {
       expect(resolve(text)).toEqual({ kind: 'none' })
     })
 
-    it('is settled by the full name of an allowed repository', () => {
-      expect(resolve('work on feature/login in org/api', {}, 'org/web')).toEqual({
+    it.each([
+      'work on feature/login in org/api',
+      'work on feature/login for https://github.com/org/api/issues/3',
+    ])('is settled by the full name of an allowed repository: %s', text => {
+      expect(resolve(text, {}, 'org/web')).toEqual({
         kind: 'use',
         repo: 'org/api',
         source: 'named',

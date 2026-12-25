@@ -65,6 +65,11 @@ export function presentRepositoryPrompt(repo: string): string {
   return `Use \`${repo}\` for this thread?`
 }
 
+/** `name` may be a branch or a module, not a repository. */
+export function presentRepositoryUnsure(name: string, repo: string): string {
+  return `\`${name}\` is not an allowed repository of this channel. ${presentRepositoryPrompt(repo)} If \`${name}\` is something else, send your request again with \`${repo}\` in it.`
+}
+
 export function presentRepositoryDeclined(): string {
   return 'Nothing was set. Name the repository to use, as `owner/name`.'
 }

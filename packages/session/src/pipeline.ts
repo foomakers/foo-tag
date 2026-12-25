@@ -1214,8 +1214,17 @@ async function registerMention(
   }
   void deps.activity?.mention(event.eventId)
   const route = async (d: MentionPipelineDeps) => {
-    const { refusal, selected, changed } = await selectRepository(d, event, accessNotice(d, event))
+    const { refusal, selected, changed, question } = await selectRepository(
+      d,
+      event,
+      accessNotice(d, event),
+    )
     if (refusal) return refuseRepositoryAccess(d, event, refusal)
+    if (question) {
+      await d.reaction
+      await d.repositories?.ask(question)
+      return completeMention(d.inputs, event)
+    }
     if (selected && (await confirmRepository(d, event, selected, changed))) return
     return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   }

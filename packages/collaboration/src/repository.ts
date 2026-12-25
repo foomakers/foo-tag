@@ -36,6 +36,8 @@ export type RepositoryResolution =
   | { kind: 'not-allowed'; repo: string }
   /** Another repository was named, but the thread's sandbox is on `repo`. */
   | { kind: 'locked'; repo: string }
+  /** `name` may be a repository that is not allowed, a branch or a module: `repo` needs a yes. */
+  | { kind: 'unsure'; name: string; repo: string }
   | { kind: 'none' }
 
 const OWNER_NAME = String.raw`([a-z\d][a-z\d-]*\/[\w.-]*[\w-])`
@@ -51,12 +53,14 @@ const GITHUB_PAGE =
   /^(?:about|apps|codespaces|collections|contact|customer-stories|enterprise|events|explore|features|issues|login|marketplace|new|notifications|organizations|orgs|pricing|pulls|readme|resources|search|security|settings|site|solutions|sponsors|stars|topics|trending|users)\//i
 /** What makes a following `owner/name` a repository, when its owner is not a known one. */
 const INTRODUCED = /\b(?:repo|repository)[\s:`]+$/i
-/** All the words of a message that only chooses a repository. */
-const ONLY_CHOICE = /^(?:use|using|usa|(?:(?:work|lavora) )?(?:on|su))?$/i
-/** What comes before and after a repository chosen within a longer request. */
-const CHOICE = /(?:^|\b(?:please|per favore) )(?:use|using|usa|(?:(?:work|lavora) )?(?:on|su))$/i
-const CHOICE_END =
-  /^[\s`*_"')]*(?:$|[,.;:!?](?:\s|$)|(?:please|per favore|for this|per questo|and|e)\b)/i
+/** All the words before and after the name in a message that only chooses a repository. */
+const ONLY_CHOICE =
+  /^(?:(?:please|per favore) ?)?(?:use|using|usa|(?:(?:work|lavora) )?(?:on|su))?$/i
+const ONLY_CHOICE_END = /^(?:please|per favore|for this|per questo)?$/i
+/** What makes a following unknown `x/y` possibly a repository: the requester is asked. */
+const MAYBE = /(?:^|[^\p{L}\d])(?:use|using|usa|on|su|in)\s+(?:(?:the|il)\s+)?[`*_"'(]*$/iu
+/** An allowed repository after these is not the one to use. */
+const REJECTED = /\b(?:not|non|instead of|invece di)[\s`]+$/i
 /** Paths in the code and slashed words: `src/x`, `x/y.ts`, `and/or`, `CI/CD`, `12/24`. */
 const NOT_REPOSITORY = [
   /^(?:src|lib|libs|app|apps|packages|docs|tests?|scripts|tools|public|dist)\//i,
@@ -84,28 +88,40 @@ interface Mentions {
   full: string[]
   /** What is left once they are removed. */
   rest: string
+  /** An unknown `x/y` that may be a repository, unless the text settles which one to use. */
+  unsure?: string | undefined
 }
 
 function mentionsOf(text: string, allowed: readonly string[]): Mentions {
   const full: string[] = []
+  let unsure: string | undefined
+  let settled = false
   const owners = allowed.map(repo => repo.slice(0, repo.indexOf('/')))
   const isRepository = (repo: string, before: string, after: string) =>
     owners.some(owner => same(owner, repo.slice(0, repo.indexOf('/')))) ||
     ((INTRODUCED.test(before) ||
-      (ONLY_CHOICE.test(wordsOf(before)) && !wordsOf(after)) ||
-      (CHOICE.test(wordsOf(before)) && CHOICE_END.test(after))) &&
+      (ONLY_CHOICE.test(wordsOf(before)) && ONLY_CHOICE_END.test(wordsOf(after)))) &&
       !NOT_REPOSITORY.some(other => other.test(repo)))
   const rest = text
     .replace(GITHUB_URL, (_, repo: string) => {
-      if (!GITHUB_PAGE.test(repo)) full.push(repo.replace(/\.git$/i, ''))
+      if (!GITHUB_PAGE.test(repo)) {
+        full.push(repo.replace(/\.git$/i, ''))
+        settled = true
+      }
       return ' '
     })
     .replace(ANY_URL, ' ')
     .replace(FULL_NAME, (repo: string, _: string, at: number, whole: string) => {
-      if (isRepository(repo, whole.slice(0, at), whole.slice(at + repo.length))) full.push(repo)
+      const before = whole.slice(0, at)
+      if (isRepository(repo, before, whole.slice(at + repo.length))) {
+        full.push(repo)
+        settled ||= !REJECTED.test(before)
+      } else if (MAYBE.test(before) && !NOT_REPOSITORY.some(other => other.test(repo))) {
+        unsure ??= repo
+      }
       return ' '
     })
-  return { full, rest }
+  return { full, rest, unsure: settled ? undefined : unsure }
 }
 
 /** The repositories a text names: full names first, then bare ones. */
@@ -126,7 +142,11 @@ export function resolveRepository(
   const mentions = mentionsOf(text, allowed)
   if (thread.repo && thread.repoLocked) return resolveLocked(allowed, thread.repo, mentions.full)
   if (!allowed.length) return { kind: 'none' }
-  return resolveNamed(allowed, thread.repo, mentions) ?? resolveChosen(repositories, thread.repo)
+  const found =
+    resolveNamed(allowed, thread.repo, mentions) ?? resolveChosen(repositories, thread.repo)
+  return found.kind === 'use' && mentions.unsure
+    ? { kind: 'unsure', name: mentions.unsure, repo: found.repo }
+    : found
 }
 
 function resolveNamed(

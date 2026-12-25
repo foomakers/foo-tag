@@ -5,6 +5,7 @@ import {
   presentRepositoryNotAllowed,
   presentRepositoryPrompt,
   presentRepositorySelected,
+  presentRepositoryUnsure,
 } from './present.js'
 import type { ChannelRepositories } from './repository.js'
 
@@ -12,17 +13,21 @@ export const REPOSITORY_ACTION = 'select-repository'
 export const REPOSITORY_CONFIRM = 'Use it'
 export const REPOSITORY_CANCEL = 'No'
 
-/** Asks the requester (or a channel admin) to confirm `repo`, which `jobId` carries. */
+/**
+ * Asks the requester (or a channel admin) to confirm `repo`, which `jobId` carries. `unsure`: the
+ * name in the request that may be another repository.
+ */
 export function repositoryQuestion(
   { userId, ...thread }: ThreadKey & { userId: string },
   repo: string,
+  unsure?: string,
 ): Omit<RaiseQuestion, 'expiresAt'> {
   return {
     ...thread,
     jobId: repo,
     requesterId: userId,
     action: REPOSITORY_ACTION,
-    prompt: presentRepositoryPrompt(repo),
+    prompt: unsure ? presentRepositoryUnsure(unsure, repo) : presentRepositoryPrompt(repo),
     options: [REPOSITORY_CONFIRM, REPOSITORY_CANCEL],
   }
 }

@@ -8,6 +8,7 @@ import {
   presentRepositoryLocked,
   presentRepositoryNotAllowed,
   presentRepositorySetup,
+  repositoryQuestion,
   resolveRepository,
   type ChannelRepositories,
 } from '@learnn/collaboration'
@@ -51,6 +52,13 @@ interface Deps {
   repositories?: Pick<RepositoryDeps, 'ofChannel' | 'threads'>
 }
 
+interface Selection {
+  refusal?: string | undefined
+  selected?: string
+  changed?: boolean
+  question?: ReturnType<typeof repositoryQuestion>
+}
+
 export async function repositoriesOf({ config, repositories }: Deps, channelId: string) {
   return repositories
     ? repositories.ofChannel(channelId)
@@ -84,13 +92,14 @@ function namingText({ text, addressed }: ChannelMessage): string {
 
 /**
  * Sets the repository a message names on its thread. A refusal says how to fix it and sets nothing;
- * `selected` is the repository named, `changed` whether the thread was not on it already.
+ * `selected` is the repository named, `changed` whether the thread was not on it already;
+ * `question` asks which one is meant before anything starts.
  */
 export async function selectRepository(
   deps: Deps,
   event: ChannelMessage & { threadTs: string },
   access: (repo: string) => Promise<string | undefined>,
-): Promise<{ refusal?: string | undefined; selected?: string; changed?: boolean }> {
+): Promise<Selection> {
   const { allowed, saved, found } = await resolveThread(deps, event, namingText(event))
   switch (found.kind) {
     case 'none':
@@ -102,14 +111,35 @@ export async function selectRepository(
     case 'not-allowed':
       // Removed from the channel after its sandbox was created: only new work is refused.
       return saved.repoLocked ? {} : { refusal: presentRepositoryNotAllowed(found.repo, allowed) }
+    case 'unsure':
+      return askUnsure(deps, event, found, allowed)
     case 'use': {
       const { repo, source } = found
       const refusal = await access(repo)
-      if (refusal || source !== 'named') return { refusal }
-      const changed = repo !== saved.repo
-      return (await setRepository(deps, event, repo, saved.repo)) ?? { selected: repo, changed }
+      return refusal || source !== 'named' ? { refusal } : select(deps, event, repo, saved.repo)
     }
   }
+}
+
+async function select(
+  deps: Deps,
+  thread: ThreadKey,
+  repo: string,
+  current: string | undefined,
+): Promise<Selection> {
+  const refused = await setRepository(deps, thread, repo, current)
+  return refused ?? { selected: repo, changed: repo !== current }
+}
+
+/** Refused when nobody can be asked. */
+function askUnsure(
+  { repositories }: Deps,
+  { teamId, channelId, threadTs, userId }: ChannelMessage & { threadTs: string },
+  { name, repo }: { name: string; repo: string },
+  allowed: readonly string[],
+): Selection {
+  if (!repositories || !userId) return { refusal: presentRepositoryNotAllowed(name, allowed) }
+  return { question: repositoryQuestion({ teamId, channelId, threadTs, userId }, repo, name) }
 }
 
 /** A refusal when the sandbox was created meanwhile. */
