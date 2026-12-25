@@ -475,5 +475,5 @@ The bot now acts in the channels **stored in the table**, not in those of `FOO_T
 
 - **The bot ignores every channel**: `channel gate closed` in the ingress or worker log means that the bindings could not be read. Check the role and the table. It recovers at the next message.
 - **Changes** are logged as `channel linked` and `channel access changed` with actor, channel, action and target id.
-- **Disconnect a channel**: no page does it. Remove its users and admins, or delete its item as above (from the variable too, or the next start writes it back) and wait 60 seconds.
+- **Disconnect a channel**: no page does it. Remove its users and admins, or delete its item as above and wait 60 seconds. If `FOO_TAG_CHANNELS` declares it, first remove it there, then restart the service or, on Lambda, replace the warm Ingress environments (update the function's configuration and wait for `LastUpdateStatus` `Successful`); only then delete the item. A warm Ingress keeps the old variable and writes a missing declared channel back.
 - **Rollback**: without the routes the links keep working. A version older than #176 acts only in the channels of the variable; the links wait in the table.
