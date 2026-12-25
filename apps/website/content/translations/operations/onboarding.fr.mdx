@@ -1,7 +1,7 @@
 ---
 title: 'Lier un dépôt'
 description: 'Liez un canal à un dépôt avec le moindre privilège, puis vérifiez.'
-sourceRevision: 29d116dab6ac
+sourceRevision: 97a9757dfb0b
 ---
 
 La liaison est de la configuration : rien dans le code ne nomme un dépôt ou un canal. Première installation ? Faites d’abord [Installation de zéro](/docs/getting-started/setup). Clés : [référence de configuration](/docs/operations/configuration).
@@ -21,6 +21,22 @@ Ajoutez une entrée au tableau JSON `FOO_TAG_CHANNELS` dans le `.env` du service
 ```
 
 Définissez `LINEAR_API_TOKEN` et `LINEAR_TEAM_KEY` dès qu’une liaison utilise Linear. Le premier seed non vide initialise un canal une seule fois ; les modifications ultérieures passent par `agent allowlist` et `agent admin`.
+
+### Choisir les dépôts
+
+`repo` est le premier dépôt du canal : autorisé, et par défaut. Sur la pile serverless, un admin du canal ou de l’organisation tient ensuite la liste sur la page **Canali** de la [console](/docs/operations/configuration#web-console). Toute autre personne connectée la lit.
+
+1. Ouvrez le canal avec **Modifica** et écrivez les **Repo ammessi**, un `owner/name` par ligne.
+2. Choisissez un **Repo di default**, ou laissez **Nessuno** : le dépôt par défaut est facultatif.
+3. Appuyez sur **Salva**. La liste s’applique dès le message suivant, sans redémarrage.
+
+![Page « Canali » de la console : le canal #eng autorise example-org/web, marqué par défaut, et example-org/api ; son panneau montre la liste, un par ligne, et le dépôt par défaut](/images/console/channel-edit.png)
+
+La liste enregistrée remplace `repo`. Une liste vide réserve le canal à la discussion. Un dépôt que la GitHub App n’atteint pas est refusé, rien n’est enregistré et la page renvoie vers l’installation :
+
+![La même page après l’ajout de example-org/docs : « La GitHub App non è installata su example-org/docs » (l’App n’y est pas installée), avec un lien vers les installations de l’App](/images/console/channel-refused.png)
+
+Sans la console, le canal a le seul dépôt de son entrée. Les membres [en choisissent ensuite un par fil](/docs/getting-started/slack#choisir-le-dépôt).
 
 ### Configurer la discussion sans dépôt
 
@@ -76,7 +92,9 @@ Les écritures d’affinage suivent l’adoption propre au dépôt cible, pas la
 - Linear is adopted for project management, team `KEY`
 ```
 
-Sans cela, l’agent pose la question dans le fil au lieu de deviner.
+Sans cela, l’agent pose la question dans le fil au lieu de deviner, et ne touche pas au backlog tant que personne n’a répondu.
+
+Chaque dépôt vaut pour lui-même, même quand deux partagent un canal. Si `example-org/web` déclare GitHub et que `example-org/api` ne déclare rien, une question sur le backlog du premier lit GitHub Issues et une question sur le second demande d’abord. La réponse n’est retenue que pour `example-org/api`.
 
 ## 3. Installer la GitHub App avec le moindre privilège
 

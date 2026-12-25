@@ -1,3 +1,4 @@
+import type { EnvironmentItem } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it } from 'vitest'
 import {
@@ -11,9 +12,23 @@ const bob = { id: 'g-2', email: 'bob@example.com', name: 'Bob' }
 const eve = { id: 'g-3', email: 'eve@example.com', name: 'Eve' }
 const efforts = ['low', 'medium', 'high']
 const models = ['claude-a', 'gpt-b']
-const allowed = { models, efforts, connectors: ['linear', 'crm'] }
+const allowed = { models, efforts, connectors: ['linear', 'crm'], environments: [] }
 const defaults = { model: 'gpt-b', effort: 'low' as const, connectors: ['crm'] }
 const full = { channelId: 'C1', ...defaults }
+const environment = (id: string, name: string, model = 'm-1'): EnvironmentItem => ({
+  id,
+  name,
+  agent: 'pi',
+  provider: 'anthropic',
+  model,
+  setupScript: '',
+  variables: [],
+})
+/** `gone` is a model no longer allowed. */
+const rules = async () => ({
+  check: (e: EnvironmentItem) =>
+    e.model === 'gone' ? { field: 'model' as const, allowed: ['m-1'] } : undefined,
+})
 
 /** Ada is org admin; Bob is admin of C1 on Slack; Eve is a member. */
 async function setup(over: Partial<ChannelDefaultsDeps> = {}) {
@@ -33,6 +48,7 @@ async function setup(over: Partial<ChannelDefaultsDeps> = {}) {
     defaults: config,
     channels: [{ channelId: 'C1', connectors: ['linear', 'crm'] }, { channelId: '-1001' }],
     models,
+    environments: { store: config, rules },
     logger: { info: (...entry: unknown[]) => void logs.push(entry) },
     ...over,
   }
@@ -154,6 +170,135 @@ describe('list channel defaults', () => {
     expect((await list(eve))[0]).toMatchObject({
       defaults: { model: 'gone', connectors: ['crm'] },
       staleModel: true,
+    })
+  })
+})
+
+describe('repositories of a channel (AC4, AC5)', () => {
+  const installUrl = 'https://github.com/apps/x/installations/new'
+  const missing = { problem: 'app-missing', cause: 'not-installed', installUrl } as const
+  const repos = ['org/web', 'org/api']
+  const channels = [{ channelId: 'C1', repo: 'org/old' }, { channelId: 'C2' }]
+  const save = { channelId: 'C1', repos, defaultRepo: 'org/api' }
+
+  it('reads a legacy binding as one allowed repository that is also the default', async () => {
+    const { list } = await setup({ channels })
+    expect((await list(eve)).map(r => r.defaults)).toEqual([
+      { repos: ['org/old'], defaultRepo: 'org/old' },
+      {},
+    ])
+  })
+
+  it('a channel admin saves the list and an optional default; everyone reads them', async () => {
+    const { save: put, list, logs } = await setup({ channels })
+    expect(await put(bob, save)).toEqual({ status: 'saved' })
+    expect((await list(eve))[0]).toMatchObject({
+      defaults: { repos, defaultRepo: 'org/api' },
+      editable: false,
+    })
+    expect(logs[0]?.[0]).toMatchObject({ fields: ['repos', 'defaultRepo'] })
+    expect(JSON.stringify(logs)).not.toContain('org/api')
+    await put(bob, { channelId: 'C1', repos: [] })
+    expect((await list(eve))[0]?.defaults).toEqual({ repos: [] })
+  })
+
+  it('a member cannot', async () => {
+    const { save: put, config } = await setup({ channels })
+    expect(await put(eve, save)).toEqual({ status: 'admin-required' })
+    expect(await config.listChannelDefaults()).toEqual([])
+  })
+
+  it('a save that does not name repositories keeps them', async () => {
+    const { save: put, config } = await setup({ channels })
+    await put(ada, save)
+    await put(ada, { channelId: 'C1', model: 'gpt-b' })
+    expect(await config.getChannelDefaults('C1')).toEqual({ ...save, model: 'gpt-b' })
+  })
+
+  it('keeps one spelling of a repository named twice', async () => {
+    const { save: put, config } = await setup({ channels })
+    await put(ada, { channelId: 'C1', repos: ['org/web', 'Org/Web'] })
+    expect((await config.getChannelDefaults('C1'))?.repos).toEqual(['org/web'])
+  })
+
+  it.each([
+    ['a malformed name', { repos: ['web'] }, { status: 'invalid-repository', repo: 'web' }],
+    [
+      'a default outside the list',
+      { repos, defaultRepo: 'org/old' },
+      { status: 'invalid-repository', repo: 'org/old' },
+    ],
+  ])('refuses %s, changing nothing', async (_, values, outcome) => {
+    const { save: put, config } = await setup({ channels })
+    expect(await put(ada, { channelId: 'C1', ...values })).toEqual(outcome)
+    expect(await config.listChannelDefaults()).toEqual([])
+  })
+
+  it.each([missing, { problem: 'unavailable' } as const])(
+    'refuses a new repository the service cannot reach: %j',
+    async problem => {
+      const checked: string[] = []
+      const access = async (repo: string) => {
+        checked.push(repo)
+        return repo === 'org/api' ? problem : undefined
+      }
+      const { save: put, config } = await setup({ channels, access })
+      expect(await put(ada, { channelId: 'C1', repos: ['org/old', ...repos] })).toEqual({
+        ...{ status: 'repository-refused', repo: 'org/api' },
+        ...problem,
+      })
+      expect(checked).toEqual(repos)
+      expect(await config.listChannelDefaults()).toEqual([])
+    },
+  )
+})
+
+describe('channel default environment (#162)', () => {
+  async function withEnvironments() {
+    const started = await setup()
+    await started.config.putEnvironment(environment('e-a', 'Alpha'))
+    await started.config.putEnvironment(environment('e-b', 'Beta'))
+    await started.config.putEnvironment(environment('e-old', 'Old', 'gone'))
+    await started.config.setOrgDefaultEnvironment('e-a')
+    return started
+  }
+  const environments = [
+    { id: 'e-a', name: 'Alpha' },
+    { id: 'e-b', name: 'Beta' },
+  ]
+
+  it('is saved by the channel admin and shown over the org one', async () => {
+    const { list, logs, save } = await withEnvironments()
+    expect((await list(eve)).map(r => r.environment)).toEqual([
+      { level: 'org', id: 'e-a', name: 'Alpha', valid: true },
+      { level: 'org', id: 'e-a', name: 'Alpha', valid: true },
+    ])
+    expect(await save(bob, { channelId: 'C1', environmentId: 'e-b' })).toEqual({ status: 'saved' })
+    expect((await list(eve))[0]).toMatchObject({
+      defaults: { environmentId: 'e-b' },
+      allowed: { environments },
+      environment: { level: 'channel', id: 'e-b', name: 'Beta', valid: true },
+    })
+    expect(logs.map(([entry]) => entry)).toEqual([
+      { actor: bob.id, channel: 'C1', fields: ['environmentId'] },
+    ])
+  })
+
+  it.each(['e-old', 'nope'])('refuses %s, with the ones allowed', async environmentId => {
+    const { config, save } = await withEnvironments()
+    expect(await save(ada, { channelId: 'C1', environmentId })).toMatchObject({
+      status: 'not-allowed',
+      allowed: { environments },
+    })
+    expect(await config.listChannelDefaults()).toEqual([])
+  })
+
+  it('stays the effective one once invalid, flagged, with no fallback', async () => {
+    const { config, list } = await withEnvironments()
+    await config.putChannelDefaults({ channelId: 'C1', environmentId: 'e-old' })
+    expect((await list(eve))[0]).toMatchObject({
+      defaults: { environmentId: 'e-old' },
+      environment: { level: 'channel', id: 'e-old', name: 'Old', valid: false },
     })
   })
 })

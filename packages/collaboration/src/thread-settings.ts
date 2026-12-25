@@ -5,6 +5,7 @@ import {
   type ThreadSettings,
   type TuneValues,
 } from '@learnn/shared'
+import type { EnvironmentOption } from './effective-environment.js'
 
 export type SettingLevel = 'thread' | 'channel' | 'org'
 
@@ -36,6 +37,7 @@ export interface TuneAllowedValues {
   efforts: readonly Effort[]
   connectors: readonly string[]
   withoutEffort: readonly string[]
+  environments: readonly EnvironmentOption[]
 }
 
 /** The enabled Connectors a selection keeps; no selection keeps all. */
@@ -66,29 +68,31 @@ export function resolveThreadSettings(
   }
 }
 
-export const allowedValues = ({
-  models,
-  connectors,
-  withoutEffort,
-}: TuneScope): TuneAllowedValues => ({
+export const allowedValues = (
+  { models, connectors, withoutEffort }: TuneScope,
+  environments: readonly EnvironmentOption[],
+): TuneAllowedValues => ({
   models,
   efforts,
   connectors,
   withoutEffort,
+  environments,
 })
 
 /** The values when every one is allowed in `scope`, else what is. */
 export function validateTuneValues(
   input: unknown,
   scope: TuneScope,
+  environments: readonly EnvironmentOption[],
 ): { ok: true; values: TuneValues } | { ok: false; allowed: TuneAllowedValues } {
   const { data } = tuneValuesSchema.safeParse(input)
   if (
     !data ||
     (data.model !== null && !scope.models.includes(data.model)) ||
-    data.connectors?.some(id => !scope.connectors.includes(id))
+    data.connectors?.some(id => !scope.connectors.includes(id)) ||
+    (data.environmentId !== null && !environments.some(e => e.id === data.environmentId))
   )
-    return { ok: false, allowed: allowedValues(scope) }
+    return { ok: false, allowed: allowedValues(scope, environments) }
   const connectors = data.connectors && selectConnectors(scope.connectors, data.connectors)
   return { ok: true, values: { ...data, connectors } }
 }

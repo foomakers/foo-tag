@@ -27,7 +27,7 @@ The App ID and private key lived only in the environment, read once per containe
 - **Order**: put the key, publish the reference, delete the key it replaced. A failed publish deletes the new key only if the store answers that it is not the one in use.
 - **Workers and runner** read the item on each use and the key through the 60-second cache. Installation tokens are cached per reference, so a rotation with the same App ID never reuses them. Work already running keeps the tokens it has.
 - **Removal** clears the reference and deletes the key. It changes neither the environment nor the installation on GitHub.
-- **Checks** run on every view: both grants a repository needs, read and issue write, are requested. Verified, blocked with its cause, or unknown; never inferred.
+- **Checks** run on every view, for each repository a channel is bound to or may use: both grants it needs, read and issue write, are requested. Verified, blocked with its cause, or unknown; never inferred. The access checks of **Canali** and Tune use the same App in force.
 - **Roles**: console `ssm:GetParameter` and `ssm:DeleteParameter` on `keys/github-app/*` only, beside its write access; runner `ssm:GetParameter` on the same path.
 
 ## Consequences

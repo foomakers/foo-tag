@@ -1,6 +1,7 @@
 import {
   EnvInstallationTokenProvider,
   GitHubAppCloneSource,
+  GitHubAppRepositoryAccess,
   GitHubAppTokenProvider,
   parseRepoName,
   RestGitHubReadApi,
@@ -8,8 +9,13 @@ import {
   type InstallationTokenProvider,
   type InstallationTokenUse,
   type RepoRef,
+  type RepositoryAccess,
 } from '@learnn/connectors'
-import { presentGitHubAppMissing, presentGitHubUnreachable } from '@learnn/collaboration'
+import {
+  presentGitHubAppMissing,
+  presentGitHubUnreachable,
+  type RepositoryCheck,
+} from '@learnn/collaboration'
 import type { AppConfig } from '@learnn/shared'
 
 /** The repository credentials in force. */
@@ -18,12 +24,17 @@ export type GitHubNow = { github: AppConfig['github']; tokens: InstallationToken
 /** The environment's own provider, or a read of what is in force: asked again on each use. */
 export type GitHubSource = InstallationTokenProvider | (() => Promise<GitHubNow>)
 
-export async function githubNow({ github }: AppConfig, source: GitHubSource): Promise<GitHubNow> {
+type GitHubConfig = Pick<AppConfig, 'github'>
+
+export async function githubNow(
+  { github }: GitHubConfig,
+  source: GitHubSource,
+): Promise<GitHubNow> {
   return typeof source === 'function' ? source() : { github, tokens: source }
 }
 
 /** The grants of the App in force; `undefined` without an App. */
-export async function appTokensFor(config: AppConfig, source: GitHubSource) {
+export async function appTokensFor(config: GitHubConfig, source: GitHubSource) {
   const { github, tokens } = await githubNow(config, source)
   return github.app && tokens
 }
@@ -40,33 +51,38 @@ export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
   })
 }
 
-/** The check before new work, only while an App is in force. */
-export async function repositoryAccessFor(config: AppConfig, source: GitHubSource) {
-  if (!(await appTokensFor(config, source))) return {}
-  return {
-    repositoryAccess: async (repo: RepoRef, use: InstallationTokenUse) => {
-      const tokens = await appTokensFor(config, source)
-      return tokens && githubAccessNotice(tokens, repo, use)
-    },
-  }
+/** Only a GitHub App can be checked; with the legacy tokens GitHub answers at use. */
+async function repositoryAccessFor(
+  config: GitHubConfig,
+  source: GitHubSource,
+): Promise<RepositoryAccess | undefined> {
+  const tokens = await appTokensFor(config, source)
+  return tokens && new GitHubAppRepositoryAccess(tokens)
 }
 
-async function githubAccessNotice(
-  tokens: InstallationTokenProvider,
-  repo: RepoRef,
-  use: InstallationTokenUse,
-) {
-  const grant = await tokens.token(repo, use, { recheckInstallation: true }).catch(() => undefined)
-  if (grant?.ok && grant.value) return
-  if (
-    grant?.ok === false &&
-    grant.reason === 'app-missing' &&
-    /^https:\/\/github\.com\/apps\/[a-z0-9-]+\/installations\/new$/.test(grant.installUrl)
-  ) {
-    return presentGitHubAppMissing(grant.cause, grant.installUrl)
+/** The same check, for the console: it words the problem itself. */
+export const repositoryCheckFor =
+  (config: GitHubConfig, source: GitHubSource): RepositoryCheck =>
+  async repo => {
+    const access = await repositoryAccessFor(config, source)
+    const result = await access?.check(parseRepoName(repo))
+    if (!result || result.status === 'accessible') return undefined
+    if (result.status === 'unavailable') return { problem: 'unavailable' }
+    const { cause, installUrl } = result
+    return { problem: 'app-missing', cause, installUrl }
   }
-  return presentGitHubUnreachable()
-}
+
+/** The refusal with its fix, or undefined when the repository is accessible or there is no App. */
+export const githubAccessNotice =
+  (config: GitHubConfig, source: GitHubSource) =>
+  async (repo: RepoRef, use: InstallationTokenUse): Promise<string | undefined> => {
+    const access = await repositoryAccessFor(config, source)
+    const result = await access?.check(repo, use)
+    if (!result || result.status === 'accessible') return undefined
+    return result.status === 'app-missing'
+      ? presentGitHubAppMissing(result.cause, result.installUrl)
+      : presentGitHubUnreachable()
+  }
 
 function legacyIssueWriteToken(config: AppConfig) {
   return (

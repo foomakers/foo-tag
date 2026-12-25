@@ -101,6 +101,16 @@ describe('repository access (AC1, AC3)', () => {
     expect(github.calls.filter(c => /catalogo\/installation$/i.test(c))).toHaveLength(2)
   })
 
+  it('checks the repositories a channel may use, whether bound or allowed in its defaults', async () => {
+    const { github, view, config } = await setup([catalogo, undefined])
+    github.repositories[pagamenti] = 'installed'
+    await config.putChannelDefaults({ channelId: 'C1', repos: [pagamenti, catalogo] })
+    expect((await view()).repositories).toEqual([
+      { repo: catalogo, status: 'blocked', cause: 'not-installed' },
+      { repo: pagamenti, status: 'verified' },
+    ])
+  })
+
   it('verifies a repository after its installation, with no new save', async () => {
     const { github, view } = await setup([catalogo])
     expect((await view()).repositories).toMatchObject([{ status: 'blocked' }])

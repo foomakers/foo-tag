@@ -246,7 +246,7 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 4. Rollback: `cdk destroy FooTag-serverless` (table is retained), then point Slack back to Socket Mode on the host (unverified).
 5. Long runs ([ADR-013](../.pair/adoption/tech/adr/adr-013-managed-agents-runs-across-invocations.md)): a run past one invocation checkpoints in DynamoDB and continues through the queue. Cap: `maxRunMinutes` (default 60), set with `-c maxRunMinutes=<n>` at deploy (env `MAX_RUN_MINUTES`); over it the run is interrupted and the thread gets "run too long".
 6. Lambda reads skills through the GitHub Contents API with the repository's read grant. To roll
-   back, first remove the App saved in the console, if any ([§7.9](#79-github-app-from-the-console-adr-020)), then remove both App fields from the SecureString and restore `GITHUB_TOKEN` for reads,
+   back, first remove the App saved in the console, if any ([§7.10](#710-github-app-from-the-console-adr-020)), then remove both App fields from the SecureString and restore `GITHUB_TOKEN` for reads,
    `ANTHROPIC_GITHUB_READ_TOKEN` for private mounts and `GITHUB_ISSUES_WRITE_TOKEN` for refinement
    writes. Replace warm worker environments so bootstrap reloads the SecureString. Verify a read,
    a private mount and an issue update. If a run is stuck, check its checkpoint before redelivery
@@ -478,7 +478,19 @@ The bot now acts in the channels **stored in the table**, not in those of `FOO_T
 - **Disconnect a channel**: no page does it. Remove its users and admins, or delete its item as above and wait 60 seconds. If `FOO_TAG_CHANNELS` declares it, first remove it there, then restart the service or, on Lambda, replace the warm Ingress environments (update the function's configuration and wait for `LastUpdateStatus` `Successful`); only then delete the item. A warm Ingress keeps the old variable and writes a missing declared channel back.
 - **Rollback**: without the routes the links keep working. A version older than #176 acts only in the channels of the variable; the links wait in the table.
 
-### 7.9 GitHub App from the console ([ADR-020](../.pair/adoption/tech/adr/adr-020-console-managed-github-app.md))
+### 7.9 Environments ([ADR-019](../.pair/adoption/tech/adr/adr-019-environments.md))
+
+Needs the console of §7.2. No new key. The deploy lets the console role reach the `ENVIRONMENTS` partition. **Unverified**: real AWS.
+
+1. The worker seeds the environments at its first start with `SANDBOX_PROVIDER` set, and never again. Until then `ConsoleUrl/ambienti` is empty.
+2. Owner check, as an org admin on **Ambienti**: create an environment and make it the org default. Then try a variable `API_TOKEN=x`, and Managed Agents with an OpenAI model sent by a script: both are refused and nothing changes.
+3. Pick another one for a channel on **Canali** and a third in Tune. Clear them in order: Tune shows the thread's, then the channel's, then the org's.
+
+- "Non valido": its provider is off or its model is no longer allowed on **Provider AI**. Pick another model. Nothing replaces it meanwhile.
+- Runs ignore environments until #163: `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` still decide.
+- Rollback: first set **Ambiente** to `Default org` for every channel on **Canali**, the seeded ones included. An older version cannot read channel defaults that hold an environment, and answers in that channel fail. Stored environments and thread choices are ignored.
+
+### 7.10 GitHub App from the console ([ADR-020](../.pair/adoption/tech/adr/adr-020-console-managed-github-app.md))
 
 Needs the console of §7.2 and an org admin (§7.4). Steps for admins: [GitHub App from the console](runbook-onboarding.md#github-app-from-the-console). Exercised: the drill of step 3 on emulated SSM, DynamoDB Local and a simulated GitHub, without running jobs; API handler, both stores, worker and runner wiring in tests; CDK synth; the page in a browser with synthetic data. **Unverified**: real AWS, a live GitHub App.
 

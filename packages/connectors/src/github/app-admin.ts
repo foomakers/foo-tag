@@ -10,7 +10,10 @@ import { GitHubAppTokenProvider } from './app-token-provider.js'
 import type { GitHubAppMissingCause } from './clone-source.js'
 
 export interface GitHubAppAdminDeps {
-  config: Pick<ConfigStore, 'getGitHubApp' | 'replaceGitHubApp' | 'listBindings'>
+  config: Pick<
+    ConfigStore,
+    'getGitHubApp' | 'replaceGitHubApp' | 'listBindings' | 'listChannelDefaults'
+  >
   secrets: Pick<SecretStore, 'get' | 'put' | 'delete'>
   /** The App of the environment, in use when the console has none. */
   environment?: { id: string; privateKey: string } | undefined
@@ -59,9 +62,14 @@ async function access(
   return { repo, status: 'unknown' }
 }
 
+/** Every repository a channel is bound to, or may use by its defaults. */
 async function boundRepositories({ config }: GitHubAppAdminDeps): Promise<string[]> {
+  const [bindings, defaults] = await Promise.all([
+    config.listBindings(),
+    config.listChannelDefaults(),
+  ])
   const repos = new Map<string, string>()
-  for (const { repo } of await config.listBindings()) {
+  for (const repo of [...bindings.map(b => b.repo), ...defaults.flatMap(d => d.repos ?? [])]) {
     if (repo && !repos.has(repo.toLowerCase())) repos.set(repo.toLowerCase(), repo)
   }
   return [...repos.values()].sort((a, b) => a.localeCompare(b))

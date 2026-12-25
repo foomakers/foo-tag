@@ -104,6 +104,8 @@ export {
   type SkillSet,
 } from './repository-workspace/skill-validator.js'
 export { checkOutFiles, containsSecret } from './out/out-checks.js'
+export { checkEnvironmentSecrets } from './environment/secret-check.js'
+export { agentChoices, checkAgentConstraints } from './environment/agent-constraints.js'
 export { collectOutFiles } from './out/out-collector.js'
 export {
   type OutFile,

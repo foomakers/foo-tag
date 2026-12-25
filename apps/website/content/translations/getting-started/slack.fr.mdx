@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 2cbebee7bc93
+sourceRevision: 6ab6a2317e64
 ---
 
 ## D’abord la mention, puis le fil
@@ -29,6 +29,33 @@ Dans un canal de discussion sans dépôt, le bot traite les réponses ordinaires
 
 ![Relecture synthétique d’un fil Slack montrant une réponse sur un atelier et une question sur le dépôt du backlog](/images/chat-only/slack-thread.png)
 
+### Choisir le dépôt
+
+Un canal peut [autoriser plusieurs dépôts](/docs/operations/onboarding#choisir-les-dépôts). Chaque fil travaille sur l’un d’eux :
+
+- **Nommez-le** dans un message au bot, sous la forme `owner/name`, ou par son nom court si aucun autre dépôt autorisé ne le porte. Le bot confirme. Le dernier nommé avant le démarrage du sandbox l’emporte.
+- **N’en nommez aucun** et le fil utilise le dépôt par défaut du canal. Le bot le dit quand le travail sur le code commence.
+- **Nom ambigu** : tout autre `x/y`, comme `auth/login`, peut être une branche ou un dépôt non autorisé. Tant que le sandbox n’existe pas, le bot ne démarre rien et demande s’il faut utiliser le dépôt autorisé. Les chemins de code comme `src/index.ts` ne sont pas des noms.
+- **Sans dépôt par défaut** : si la conversation désigne un dépôt autorisé, le bot le propose et attend. La personne qui a fait la demande ou un admin du canal appuie sur **Use it**. Sinon, il demande lequel utiliser, avec la liste des dépôts autorisés.
+
+**Use it** lance aussi la demande en attente : inutile de la renvoyer.
+
+```text
+Ada     fix the login redirect
+FooTag  Use `example-org/web` for this thread?
+        [Use it] [No]               Ada: Use it
+FooTag  This thread uses `example-org/web`.
+
+Ada     use example-org/secret
+FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
+```
+
+Après **No**, ou si la question expire, rien n’est défini. Un dépôt sans la GitHub App est refusé avec le lien d’installation. [Tune](#régler-un-fil-avec-tune) change aussi le dépôt : **nessuno** laisse le fil sans dépôt, même par défaut, jusqu’à ce que quelqu’un en nomme un.
+
+Une fois le sandbox créé, le fil garde son dépôt. Pour un autre, ouvrez un nouveau fil.
+
+![Page Tune d’un fil avec un sandbox : le menu Repo est désactivé sur example-org/api, avec l’étiquette « Bloccato » (verrouillé) et une note invitant à ouvrir un nouveau fil pour un autre dépôt](/images/console/tune-locked.png)
+
 ## Commandes
 
 Tapez-les dans le fil (ou après une mention) :
@@ -43,7 +70,7 @@ Tapez-les dans le fil (ou après une mention) :
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
 | `model` / `effort`       | Affiche ou change ce qui répond dans le fil|
-| `tune`                   | Change modèle, effort et Connectors sur une page |
+| `tune`                   | Change modèle, effort, Connectors, dépôt et environnement sur une page |
 | `link` / `unlink`        | Lie votre compte Google, ou le délie     |
 
 `run`, `stop`, `resume`, `redo`, `close` et `reopen` exigent une autorisation donnée par un opérateur. Dans un canal de discussion sans dépôt, ces commandes et `skills` expliquent comment configurer un dépôt.
@@ -99,13 +126,13 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Régler un fil avec Tune
 
-`tune` ouvre une page de la [console](/docs/operations/configuration#web-console) avec le modèle, l’effort et les Connectors d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
+`tune` ouvre une page de la [console](/docs/operations/configuration#web-console) avec le modèle, l’effort, les Connectors, le [dépôt](#choisir-le-dépôt) et l’[environnement](/docs/operations/configuration#environnements) d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
 
 1. Écrivez `tune` dans le fil (mentionnez le bot si besoin). La réponse contient un lien personnel pour ce fil. Il est valable 10 minutes par défaut, autant de fois que nécessaire.
 2. Ouvrez-le et connectez-vous avec Google. Si votre utilisateur de chat n’est pas encore lié, la page vous conduit d’abord à la [liaison du compte](#lier-votre-compte-google) ; rouvrez ensuite le lien Tune.
 3. Choisissez les valeurs et appuyez sur **Salva**. La modification s’applique dès la réponse suivante.
 
-![Page Tune : modèle sur la valeur par défaut de l’organisation, effort high et Connector linear définis pour ce fil, et le bouton Salva](/images/console/tune.png)
+![Page Tune : modèle sur la valeur par défaut de l’organisation, effort high, dépôt example-org/api, Connector linear et environnement Managed Agents définis pour ce fil, et le bouton Salva](/images/console/tune.png)
 
 L’étiquette à côté de chaque champ indique d’où vient sa valeur : **Thread** est le choix de ce fil, **Canale** la valeur par défaut du canal, **Org** celle de l’organisation, dans cet ordre de priorité. Les Connectors n’ont pas de valeur par défaut d’organisation : sans choix dans le fil ni [valeur par défaut du canal](/docs/operations/configuration#valeurs-par-défaut-du-canal), le fil utilise tous ceux activés pour le canal. Seuls les modèles autorisés et les Connectors activés peuvent être choisis.
 
@@ -117,7 +144,7 @@ Les enregistrements attendent leur tour dans le fil, et le dernier l’emporte. 
 
 ```text
 Ada     tune
-FooTag  Open Tune to change the model, effort and Connectors of this thread. The link is yours only and works for 10 minutes.
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
         (Ada choisit l’effort high, ne garde que linear, puis enregistre)
 FooTag  @Ada changed the settings of this thread:
         Effort: `medium` (default) → `high`
@@ -136,7 +163,18 @@ Si vous avez enregistré et qu’aucune note n’apparaît, une vérification a 
 
 ## Où vont les résultats
 
-Le gestionnaire de tickets est celui que déclare le dépôt (Linear ou GitHub Issues). Un affinage met à jour le ticket et ajoute le lien du fil Slack. Si le dépôt n’en déclare aucun, l’agent pose la question dans le fil et retient la réponse pour ce canal.
+Le gestionnaire de tickets est celui que déclare le dépôt du fil (Linear ou GitHub Issues). Un affinage met à jour le ticket et ajoute le lien du fil Slack. Si le dépôt n’en déclare aucun, l’agent pose la question dans le fil avant de lire ou d’écrire le backlog, et retient la réponse pour ce dépôt. Pour un autre dépôt du même canal, il pose la question à part.
+
+```text
+Ada     list open issues in example-org/api
+FooTag  This thread uses `example-org/api`.
+FooTag  Which issue tracker does `example-org/api` use?
+        [github] [linear]           Ada: github
+FooTag  Found 1 open issue:
+        • #12 — Rate limit on login (open)
+```
+
+Sur la pile serverless, la question peut durer plus longtemps que la demande. Le bot indique alors que le gestionnaire est enregistré et demande de renvoyer la demande.
 
 ## Accès
 

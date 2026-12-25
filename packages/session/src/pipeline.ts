@@ -13,8 +13,8 @@ import {
   ingestThreadMessage,
   authorize,
   isAdmin,
-  isBoundChannel,
-  boundRepo,
+  isOnlyRepositoryName,
+  repositoryQuestion,
   trackerOf,
   isModelInput,
   isThreadControl,
@@ -25,6 +25,7 @@ import {
   presentSandboxNeeded,
   presentMixed,
   presentModelRefused,
+  presentRepositorySelected,
   presentRepositorySetup,
   presentBacklogRepositoryQuestion,
   presentClarification,
@@ -112,6 +113,16 @@ import {
 } from './stop-resume.js'
 import { runLifecycleCommand, type JobCommand, type LifecycleDeps } from './lifecycle.js'
 import { jobKey } from './job-key.js'
+import { suggestRepository } from './repository-proposal.js'
+import {
+  hasRepository,
+  mayHaveSandbox,
+  selectRepository,
+  workRepository,
+  type BacklogTracker,
+  type RepositoryDeps,
+  type WorkRepository,
+} from './thread-repository.js'
 import type { ModelChoice } from './model-settings.js'
 import {
   isNote,
@@ -130,6 +141,7 @@ import {
 } from '@learnn/shared'
 
 export type { LifecycleDeps }
+export type { BacklogTracker, RepositoryDeps }
 
 const UNLINK_TTL_MS = 10 * 60_000
 
@@ -182,7 +194,9 @@ export interface MentionPipelineDeps {
   ) => Pick<MentionPipelineDeps, 'anthropic' | 'answerModel' | 'budget' | 'sandbox'>
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   /** Read-only PM-tool connector used to ground backlog answers. */
-  backlog: BacklogApi | ((query: BacklogQuery) => BacklogApi)
+  backlog: BacklogApi | ((query: BacklogQuery, tracker?: BacklogTracker) => BacklogApi)
+  /** Allowed repositories per channel and the choice of each thread; absent ⇒ the bindings' own. */
+  repositories?: RepositoryDeps
   /** Fresh repository access check. Resolves to a safe refusal reply when access is denied. */
   repositoryAccess?: (repo: RepoRef, use: InstallationTokenUse) => Promise<string | undefined>
   sandbox?: SandboxConversationDeps
@@ -316,7 +330,7 @@ async function startRedoRun(
     await runSandbox(
       { ...deps, sandbox },
       event,
-      { prompt, proposeMemory: memoryFor(deps, event, threadTs) },
+      { prompt, proposeMemory: await memoryFor(deps, event, threadTs) },
       deps.reaction ?? Promise.resolve(),
     )
   } finally {
@@ -433,13 +447,13 @@ const teamKeyOf = (deps: MentionPipelineDeps, channelId: string) =>
 async function backlogReply(
   deps: MentionPipelineDeps,
   channelId: string,
-  repo: string,
+  { repo, tracker }: { repo: string; tracker: BacklogTracker | undefined },
   prompt: string,
 ) {
-  const query = parseBacklogQuery(prompt, teamKeyOf(deps, channelId))
+  const query = parseBacklogQuery(prompt, tracker ? tracker.teamKey : teamKeyOf(deps, channelId))
   return readBacklogAnswer(
     {
-      backlog: typeof deps.backlog === 'function' ? deps.backlog(query) : deps.backlog,
+      backlog: typeof deps.backlog === 'function' ? deps.backlog(query, tracker) : deps.backlog,
       repo: parseRepo(repo),
       botName: deps.config.channel.botName,
       logger: deps.logger,
@@ -698,11 +712,9 @@ function repositoryGuidance(backlog?: true): string {
   return backlog ? presentBacklogRepositoryQuestion() : presentRepositorySetup()
 }
 
-function skillContext(deps: MentionPipelineDeps, channelId: string, threadTs: string) {
+function skillContext(deps: MentionPipelineDeps, work: WorkRepository) {
   return {
-    channelId,
-    threadTs,
-    repo: boundRepo(deps.config, channelId) ?? '(no repository)',
+    repo: work.kind === 'ready' ? work.repo : '(no repository)',
     registered: true,
     ...(deps.pending && { pending: deps.pending }),
     ...(deps.jobs && { jobs: deps.jobs }),
@@ -802,7 +814,7 @@ async function dispatchControl(
   if (control.kind === 'close-refusal') {
     return closeRefusals(deps, event, control.declaration, threadTs)
   }
-  if (!isBoundChannel(deps.config, event.channelId)) {
+  if (!(await mayHaveSandbox(deps, { ...event, threadTs }))) {
     return deps.publisher.publishInThread({
       channelId: event.channelId,
       threadTs,
@@ -810,16 +822,23 @@ async function dispatchControl(
     })
   }
   if (isStopResume(control)) return dispatchThreadCommand(deps, event, control.kind, threadTs)
-  if (control.kind === 'redo' && deps.repositoryAccess && event.addressed !== false) {
-    if (await deliverRepositoryNotice(deps, event)) return
-    const text = await repositoryAccessNotice(deps, event)
-    if (text) {
-      const input = { ...event, threadTs }
-      await registerInput(deps, input)
-      return refuseRepositoryAccess(deps, input, text)
-    }
-  }
+  if (control.kind === 'redo' && (await refusedRedo(deps, { ...event, threadTs }))) return
   return dispatchLifecycle(deps, event, control, threadTs)
+}
+
+/** A redo opens a new sandbox: its repository is checked first, and a refusal kept like a mention's. */
+async function refusedRedo(
+  deps: MentionPipelineDeps,
+  input: ChannelMessage & { threadTs: string },
+): Promise<boolean> {
+  if (!deps.repositoryAccess || input.addressed === false) return false
+  if (await deliverRepositoryNotice(deps, input)) return true
+  const work = await workRepository(deps, input)
+  const text = work.kind === 'ready' ? await accessNotice(deps, input)(work.repo) : work.text
+  if (!text) return false
+  await registerInput(deps, input)
+  await refuseRepositoryAccess(deps, input, text)
+  return true
 }
 
 /** Commands whose rest happens in the console. */
@@ -948,23 +967,21 @@ function inputRoute(
 }
 
 function activeSandboxJob(
-  deps: Pick<MentionPipelineDeps, 'config' | 'jobs'>,
+  { jobs }: Pick<MentionPipelineDeps, 'jobs'>,
   event: ChannelMessage,
   threadTs: string,
 ): boolean {
-  const { jobs } = deps
   const key = jobKey({ ...event, threadTs })
-  return (
-    isBoundChannel(deps.config, event.channelId) &&
-    !!jobs &&
-    (jobs.get(key)?.status === 'open' || !!startingRun(jobs, key))
-  )
+  return !!jobs && (jobs.get(key)?.status === 'open' || !!startingRun(jobs, key))
 }
 
 type FollowRoutingDeps = Pick<
   MentionPipelineDeps,
   'config' | 'channels' | 'allowlist' | 'inputs' | 'runs' | 'jobs' | 'logger'
-> & { followHours: number | 'off' }
+> & {
+  followHours: number | 'off'
+  repositories?: Pick<RepositoryDeps, 'ofChannel' | 'threads'>
+}
 
 const ignore = { kind: 'ignore' } as const
 const normal = { kind: 'normal', authorized: true } as const
@@ -976,13 +993,9 @@ function sentAtMillis(ts: string): number {
 
 async function renewFollow(deps: FollowRoutingDeps, thread: ThreadKey, ts: string) {
   const sentAtMs = sentAtMillis(ts)
-  if (
-    deps.followHours === 'off' ||
-    !isBoundChannel(deps.config, thread.channelId) ||
-    !Number.isFinite(sentAtMs)
-  )
-    return
+  if (deps.followHours === 'off' || !Number.isFinite(sentAtMs)) return
   try {
+    if (!(await hasRepository(deps, thread.channelId))) return
     await deps.inputs.recordMention(thread, sentAtMs)
   } catch {
     deps.logger.warn({ event: 'thread.follow.unavailable' }, 'thread follow window unavailable')
@@ -997,10 +1010,10 @@ async function routePlainReply(
   const { runs } = deps
   const { teamId, channelId, threadTs } = thread
   if (threadTs === event.ts || !event.text.trim()) return ignore
-  const bound = isBoundChannel(deps.config, channelId)
-  if (bound && runs?.activeJobId(channelId, threadTs, teamId) !== undefined) return normal
 
   try {
+    const bound = await mayHaveSandbox(deps, thread)
+    if (bound && runs?.activeJobId(channelId, threadTs, teamId) !== undefined) return normal
     return await routeStoredReply(deps, event, thread, bound ? deps.followHours : 'off')
   } catch {
     deps.logger.warn({ event: 'thread.follow.unavailable' }, 'thread follow window unavailable')
@@ -1094,14 +1107,28 @@ interface Registration {
   onRegistered?: (() => Promise<void> | void) | undefined
 }
 
-async function repositoryAccessNotice(
+/** The refusal of a repository the service cannot reach; only a message to the bot is told. */
+const accessNotice =
+  ({ repositoryAccess }: MentionPipelineDeps, { addressed }: ChannelMessage) =>
+  async (repo: string): Promise<string | undefined> =>
+    addressed === false ? undefined : repositoryAccess?.(parseRepo(repo), 'read')
+
+/** Confirms a new choice, or one a message only names; true when the message asked nothing else. */
+async function confirmRepository(
   deps: MentionPipelineDeps,
-  event: ChannelMessage,
-): Promise<string | undefined> {
-  if (!deps.repositoryAccess || event.addressed === false) return
-  const bound = boundRepo(deps.config, event.channelId)
-  if (!bound) return
-  return deps.repositoryAccess(parseRepo(bound), 'read')
+  event: ChannelMessage & { threadTs: string },
+  repo: string,
+  changed: boolean | undefined,
+): Promise<boolean> {
+  const { channelId, threadTs, text } = event
+  const only = isOnlyRepositoryName(text, repo)
+  if (changed || only) {
+    const reply = { channelId, threadTs, text: presentRepositorySelected(repo) }
+    await deps.publisher.publishInThread(reply)
+  }
+  if (!only) return false
+  await completeMention(deps.inputs, event)
+  return true
 }
 
 async function refuseRepositoryAccess(
@@ -1184,11 +1211,22 @@ async function registerMention(
   }
   void deps.activity?.mention(event.eventId)
   const route = async (d: MentionPipelineDeps) => {
-    const text = await repositoryAccessNotice(d, event)
-    if (text) return refuseRepositoryAccess(d, event, text)
+    const { refusal, selected, changed, question } = await selectRepository(
+      d,
+      event,
+      accessNotice(d, event),
+    )
+    if (refusal) return refuseRepositoryAccess(d, event, refusal)
+    if (question) {
+      await d.reaction
+      await d.repositories?.ask(question)
+      return completeMention(d.inputs, event)
+    }
+    if (selected && (await confirmRepository(d, event, selected, changed))) return
     return queue ? queueMention(d, event, prompt, queue) : routeInput(d, event, registered.inputId)
   }
-  if (!onRegistered) return route(deps)
+  // A held request was acknowledged when it was first sent.
+  if (!onRegistered || event.repositoryConfirmed) return route(deps)
   const reaction = Promise.resolve(onRegistered()).then(() =>
     deps.timings?.capture(event.eventId, 'reaction', Math.round(Number(event.ts) * 1000)),
   )
@@ -1325,8 +1363,8 @@ function skillArgument(prompt: string, skill: string): string | false {
 
 type Command = NonNullable<ReturnType<typeof parseSkillCommand>>
 
-function memoryFor(deps: MentionPipelineDeps, event: ChannelMessage, threadTs: string) {
-  if (!event.userId || !isBoundChannel(deps.config, event.channelId)) return undefined
+async function memoryFor(deps: MentionPipelineDeps, event: ChannelMessage, threadTs: string) {
+  if (!event.userId || !(await hasRepository(deps, event.channelId))) return undefined
   const source = { channelId: event.channelId, threadTs, authorId: event.userId }
   return deps.memory?.propose.bind(deps.memory, source)
 }
@@ -1367,21 +1405,27 @@ async function answerPrompt(
   return false
 }
 
-function commandContext(
+async function commandContext(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  command: Command,
-  claim: Claim,
+  { command, claim, work }: { command: Command; claim: Claim; work: WorkRepository },
 ) {
   const threadTs = replyThreadTs(event)
-  const proposeMemory = memoryFor(deps, event, threadTs)
+  const proposeMemory = await memoryFor(deps, event, threadTs)
   let reroute = false
   const ctx: SkillCommandContext = {
-    ...skillContext(deps, event.channelId, threadTs),
+    ...skillContext(deps, work),
+    channelId: event.channelId,
+    threadTs,
     teamId: event.teamId,
     userId: event.userId,
     eventId: event.eventId,
     refuseRun: repositoryRunRefusal(deps, event),
+    announce: async () => {
+      const text = work.kind === 'ready' && work.notice
+      const { channelId } = event
+      if (text) await deps.publisher.publishInThread({ channelId, threadTs, text })
+    },
     ...(deps.timings && { requestedMs: deps.timings.now() }),
     ...(proposeMemory && { proposeMemory }),
     consumeInput: async () => {
@@ -1434,8 +1478,9 @@ async function deliver(
       live = await latest()
       continue
     }
-    const { ctx, rerouted } = commandContext(deps, event, command, claim)
-    await runCommand(deps, event, { ctx, command, prompt, claim })
+    const work = await workRepository(deps, key)
+    const { ctx, rerouted } = await commandContext(deps, event, { command, claim, work })
+    await runCommand(deps, event, { ctx, command, prompt, claim, work })
     if (!rerouted()) break
     // The old sandbox has stopped. Resolve the latest intent with fresh grants.
     live = await latest()
@@ -1453,16 +1498,19 @@ async function runCommand(
     command,
     prompt,
     claim,
-  }: { ctx: SkillCommandContext; command: Command; prompt: string; claim: Claim },
+    work,
+  }: {
+    ctx: SkillCommandContext
+    command: Command
+    prompt: string
+    claim: Claim
+    work: WorkRepository
+  },
 ): Promise<void> {
-  if (command.kind !== 'status' && !isBoundChannel(deps.config, event.channelId)) {
-    if (await claim()) {
-      await deps.publisher.publishInThread({
-        channelId: event.channelId,
-        threadTs: ctx.threadTs,
-        text: presentRepositorySetup(),
-      })
-    }
+  if (command.kind !== 'status' && work.kind !== 'ready') {
+    const { channelId, threadTs } = ctx
+    if (await claim())
+      await deps.publisher.publishInThread({ channelId, threadTs, text: work.text })
     return
   }
   await routeCommand(deps, ctx, prompt, claim)
@@ -1517,17 +1565,75 @@ function standalone({
 }: ChannelMessage & { threadTs: string }) {
   return { ...(teamId && { teamId }), channelId, threadTs, userId, messageTs: ts }
 }
+/** Whether the text may be about the backlog; a repository's own tracker decides which keys count. */
+async function mayBeBacklog(deps: MentionPipelineDeps, channelId: string, prompt: string) {
+  const teamKey = deps.repositories?.trackerOf
+    ? deps.config.linear?.teamKey
+    : teamKeyOf(deps, channelId)
+  if (isDeterministicCommand(prompt) || !isBacklogQuestion(prompt, teamKey)) return false
+  return hasRepository(deps, channelId)
+}
+
+/** Answers a backlog question once its repository and tracker are known; false when it is not one. */
+async function handleBacklog(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  threadTs: string,
+  prompt: string,
+): Promise<boolean> {
+  const { teamId, channelId, eventId: jobId, userId } = event
+  if (!(await mayBeBacklog(deps, channelId, prompt))) return false
+  const thread = { teamId, channelId, threadTs }
+  const work = await workRepository(deps, thread)
+  if (work.kind !== 'ready') {
+    await inCoordinatorSlot(deps, () => askRepository(deps, event, prompt, work))
+    return true
+  }
+  const { repo } = work
+  const read = (tracker?: BacklogTracker) => answerBacklog(deps, event, { repo, tracker }, prompt)
+  const { repositories } = deps
+  if (!repositories?.trackerOf) return read().then(() => true)
+  const tracker = await repositories.trackerOf({ ...thread, repo, jobId, userId }, read)
+  // Undefined: held until the thread says which tracker it is.
+  if (!tracker) return true
+  if (!isBacklogQuestion(prompt, tracker.teamKey)) return false
+  return read(tracker).then(() => true)
+}
+
+/** No repository yet: proposes the one the thread suggests, else asks which. */
+async function askRepository(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  prompt: string,
+  work: Exclude<WorkRepository, { kind: 'ready' }>,
+): Promise<void> {
+  const { teamId, channelId, eventId, userId } = event
+  const thread = { teamId, channelId, threadTs: replyThreadTs(event) }
+  const { repositories } = deps
+  if (work.kind === 'choose' && repositories && userId) {
+    const conv = { ...thread, eventId, authorId: userId, eventTs: event.ts }
+    const history = await conversationHistory(deps, conv)
+    const client = (await answerClient(deps)) ?? deps.anthropic
+    const repo = await suggestRepository(client, { allowed: work.allowed, history, prompt })
+    if (repo) return repositories.ask(repositoryQuestion({ ...thread, userId, ts: event.ts }, repo))
+  }
+  await deps.publisher.publishInThread({ ...thread, text: work.text })
+}
+
+const inCoordinatorSlot = <T>({ tracker }: MentionPipelineDeps, run: () => Promise<T>) =>
+  tracker ? tracker.runCoordinator(run) : run()
+
 async function answerBacklog(
   deps: MentionPipelineDeps,
   event: ChannelMessage,
-  repo: string,
+  source: { repo: string; tracker: BacklogTracker | undefined },
   prompt: string,
 ): Promise<void> {
   deps.logger.info(
     { event: 'triage.decision', outcome: 'backlog', eventId: event.eventId },
     'triage decision',
   )
-  const { text, answered } = await backlogReply(deps, event.channelId, repo, prompt)
+  const { text, answered } = await backlogReply(deps, event.channelId, source, prompt)
   await deps.publisher.publishInThread({
     channelId: event.channelId,
     threadTs: replyThreadTs(event),
@@ -1542,14 +1648,8 @@ async function processMention(
   threadTs: string,
   prompt: string,
 ): Promise<void> {
-  const repo = boundRepo(deps.config, event.channelId)
-  const proposeMemory = memoryFor(deps, event, threadTs)
-  if (
-    repo !== undefined &&
-    !isDeterministicCommand(prompt) &&
-    isBacklogQuestion(prompt, teamKeyOf(deps, event.channelId))
-  )
-    return answerBacklog(deps, event, repo, prompt)
+  if (await handleBacklog(deps, event, threadTs, prompt)) return
+  const proposeMemory = await memoryFor(deps, event, threadTs)
   const result = await coordinateMention(deps, event, threadTs, { prompt, proposeMemory })
   if (result === SANDBOX && deps.sandbox)
     return runSandbox(
@@ -1584,7 +1684,7 @@ async function coordinateMention(
   threadTs: string,
   { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
 ): Promise<string | null | typeof SANDBOX> {
-  const chatOnly = !isBoundChannel(deps.config, event.channelId)
+  const chatOnly = !(await hasRepository(deps, event.channelId))
   const sandbox = chatOnly ? undefined : deps.sandbox
   const coordinate = async () => {
     const answerDeps = await withAnswerModel(deps, prompt)
@@ -1611,15 +1711,26 @@ async function coordinateMention(
       prompt,
       { eventId: event.eventId },
     )
-    if (outcome.kind === 'sandbox-needed' && !outcome.deferOnly && sandbox && event.userId)
-      return SANDBOX
+    if (sandbox && event.userId && startsWork(outcome))
+      return sandboxOrAsk(answerDeps, event, prompt)
     if (outcome.kind === 'answer') {
       await postAnswer(answerDeps, conv, prompt, history)
       return null
     }
     return replyFor(answerDeps, outcome, conv, { prompt, chatOnly, history })
   }
-  return deps.tracker ? deps.tracker.runCoordinator(coordinate) : coordinate()
+  return inCoordinatorSlot(deps, coordinate)
+}
+
+const startsWork = (outcome: TriageOutcome) =>
+  outcome.kind === 'sandbox-needed' && !outcome.deferOnly
+
+/** Work starts once its repository is known; until then the thread is asked. */
+async function sandboxOrAsk(deps: MentionPipelineDeps, event: ChannelMessage, prompt: string) {
+  const work = await workRepository(deps, { ...event, threadTs: replyThreadTs(event) })
+  if (work.kind === 'ready') return SANDBOX
+  await askRepository(deps, event, prompt, work)
+  return null
 }
 
 /**
@@ -1670,15 +1781,14 @@ async function runSandbox(
   const threadTs = replyThreadTs(event)
   try {
     await inSandboxSlot(deps, event, async () => {
-      const repo = boundRepo(deps.config, event.channelId)
-      if (repo === undefined) {
-        await deps.publisher.publishInThread({
-          channelId: event.channelId,
-          threadTs,
-          text: presentRepositorySetup(),
-        })
-        return
-      }
+      const { teamId, channelId } = event
+      const thread = { teamId, channelId, threadTs }
+      // Read again: the list may have changed while the run waited for its slot.
+      const work = await workRepository(deps, thread)
+      const text = work.kind === 'ready' ? work.notice : work.text
+      if (text) await deps.publisher.publishInThread({ channelId, threadTs, text })
+      if (work.kind !== 'ready') return
+      const { repo } = work
       const opened = await openSandboxConversation(
         {
           ...sandbox,
@@ -1687,21 +1797,32 @@ async function runSandbox(
           ...(activity && { activity }),
         },
         {
-          channelId: event.channelId,
+          channelId,
           repo,
           prompt,
           ...(proposeMemory ? { proposeMemory } : {}),
         },
-        { teamId: event.teamId, channelId: event.channelId, threadTs },
+        thread,
         reaction,
       )
-      if (opened.ok) await opened.conversation.done
+      if (!opened.ok) return
+      await lockRepository(deps, thread, repo)
+      await opened.conversation.done
     })
   } catch (error) {
     // The sandbox has already handled this input. Recovery must not start another run.
     await inputs.consume(event)
     await inputs.complete(event)
     throw error
+  }
+}
+
+/** The sandbox exists: its thread keeps the repository. A failure must not abandon the run. */
+async function lockRepository(deps: MentionPipelineDeps, thread: ThreadKey, repo: string) {
+  try {
+    await deps.repositories?.threads.lockRepository(thread, repo)
+  } catch (err) {
+    deps.logger.error({ event: 'repository.lock.failed', err }, 'thread repository not locked')
   }
 }
 

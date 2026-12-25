@@ -97,9 +97,9 @@ async function setup(open: () => Promise<Store> = sqlite, env: object = environm
   const as = async (user?: { id: string }, origin = URL_) => {
     const session =
       user && (await openSession(consoleIdentity, user.id, { now: Date.now(), sessionHours: 8 }))
-    return async (method: 'GET' | 'POST' | 'DELETE', body?: unknown) => {
+    return async (method: 'GET' | 'POST' | 'DELETE' | 'PUT', body?: unknown, rawPath = ROUTE) => {
       const res = await handler({
-        rawPath: ROUTE,
+        rawPath,
         rawQueryString: '',
         headers: { origin },
         ...(session && { cookies: [`__Host-footag_session=${session.token}`] }),
@@ -176,6 +176,20 @@ describe('configuration (AC1, AC2, AC5)', () => {
       'verified',
       'verified',
     ])
+  })
+
+  it('allows a channel only the repositories the saved App reaches', async () => {
+    const { as, github } = await setup()
+    const api = await as(ada)
+    github.repositories['officina-demo/ricerca'] = 'installed'
+    await api('POST', pair)
+    github.calls.length = 0
+    const allow = (repo: string) =>
+      api('PUT', { channelId: 'C1', repos: ['officina-demo/catalogo', repo] }, '/api/channels')
+    const refused = await allow('officina-demo/altro')
+    expect(refused[0]).toBe(422)
+    expect(JSON.stringify(refused[1])).toContain('/apps/atlante-demo/installations/new')
+    expect((await allow('officina-demo/ricerca'))[0]).toBe(200)
   })
 
   it('shows no source when neither has an App', async () => {

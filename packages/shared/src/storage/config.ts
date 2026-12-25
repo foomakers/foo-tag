@@ -3,6 +3,7 @@ import type { AppConfig } from '../config.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 import { githubAppRefSchema } from './secrets.js'
+import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
@@ -34,13 +35,27 @@ export interface ProviderCapChange {
   capMicro: number | undefined
 }
 
-/** Absent field = org default (connectors: every enabled one); empty `connectors` = none. */
-export const channelDefaultsSchema = z.strictObject({
-  channelId: z.string().min(1),
-  model: z.string().min(1).optional(),
-  effort: z.enum(efforts).optional(),
-  connectors: z.array(z.string().min(1)).optional(),
-})
+/** `owner/name` as GitHub spells it. */
+export const repositoryNameSchema = z.string().regex(/^[a-z\d][a-z\d-]*\/[\w.-]+$/i)
+
+/**
+ * Absent field = org default (connectors: every enabled one); empty `connectors` = none.
+ * Absent `repos` = the binding's own `repo`, allowed and default; empty `repos` = none.
+ */
+export const channelDefaultsSchema = z
+  .strictObject({
+    channelId: z.string().min(1),
+    model: z.string().min(1).optional(),
+    effort: z.enum(efforts).optional(),
+    connectors: z.array(z.string().min(1)).optional(),
+    repos: z.array(repositoryNameSchema).optional(),
+    defaultRepo: z.string().optional(),
+    environmentId: z.string().min(1).optional(),
+  })
+  .refine(d => d.defaultRepo === undefined || d.repos?.includes(d.defaultRepo), {
+    message: 'the default repository must be an allowed one',
+    path: ['defaultRepo'],
+  })
 export type ChannelDefaults = z.infer<typeof channelDefaultsSchema>
 
 /** The GitHub App saved in the console (#177): its key stays in the secrets service. */
@@ -59,8 +74,30 @@ export const githubAppChangeSchema = z.strictObject({
   privateKey: z.string(),
 })
 
-/** Workspace identity and channel bindings. Each is one JSON document. */
-export interface ConfigStore {
+/** Environments and the org default. There is no delete. */
+export interface EnvironmentStore {
+  /**
+   * Conditional write: creates or replaces by `id`; false (nothing written) when another
+   * environment has the same name. Rejects an item that fails the schema.
+   */
+  putEnvironment(environment: EnvironmentItem): Promise<boolean>
+  getEnvironment(id: string): Promise<EnvironmentItem | undefined>
+  /** In name order, ignoring case. */
+  listEnvironments(): Promise<EnvironmentItem[]>
+  /** Conditional write: false (nothing written) for an unknown id. */
+  setOrgDefaultEnvironment(id: string): Promise<boolean>
+  /** Its id. */
+  getOrgDefaultEnvironment(): Promise<string | undefined>
+  /**
+   * Idempotent claim: writes the whole seed only when no environment exists, else false (nothing
+   * written). A channel keeps its other defaults and an environment it already has. Rejects an
+   * environment that fails the schema.
+   */
+  applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
+}
+
+/** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */
+export interface ConfigStore extends EnvironmentStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   getWorkspace(client: WorkspaceIdentity['client']): Promise<WorkspaceIdentity | undefined>

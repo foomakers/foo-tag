@@ -36,10 +36,12 @@ export function managedAgentsSdk(
 export function configuredProvider(
   config: AppConfig,
   /**
-   * The bound checkout's commit and skills for a repository; failing falls back to the remote head,
-   * `null` refuses a repository no channel is bound to.
+   * The checkout's commit and skills for a repository; failing falls back to the remote head,
+   * `null` refuses a repository no channel may use.
    */
-  checkedOut?: (repo: string) => Promise<{ commit: string; skills: readonly string[] }> | null,
+  checkedOut?: (
+    repo: string,
+  ) => Promise<{ commit: string; skills: readonly string[] } | null> | null,
   /** Serverless: runs are read from history and continue across invocations. */
   continuation?: Continuation,
   source: GitHubSource = githubTokensFor(config),
@@ -53,10 +55,10 @@ export function configuredProvider(
           sdk: managedAgentsSdk(config, undefined, source),
           ...(continuation && { continuation }),
           resolveMount: async repo => {
-            const checkout = checkedOut?.(repo)
-            if (checkout === null) throw new Error('Unbound repository')
-            const mount = await checkout?.catch(() => undefined)
-            if (mount) return mount
+            const mount = checkedOut?.(repo)
+            const checkout = mount && (await mount.catch(() => undefined))
+            if (mount === null || checkout === null) throw new Error('Unbound repository')
+            if (checkout) return checkout
             const { github, tokens } = await githubNow(config, source)
             const token = readTokenFor({ github }, tokens)
             const api = new RestGitHubReadApi(token ? { token } : {})

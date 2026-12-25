@@ -35,6 +35,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
     githubTokens: consoleGitHub(config, ports.config, secrets),
+    seedEnvironments: false,
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {

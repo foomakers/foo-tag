@@ -7,6 +7,8 @@ import { recordingProgress } from '@learnn/slack/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { routeChat } from '../../chat.js'
 import { compose } from '../../compose.js'
+import { environmentDeps } from '../../environments.js'
+import { repositoriesReader } from '../../repositories.js'
 import { tuneScopes } from '../../tune-scope.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 import type { QueueEnvelope } from '../queue.js'
@@ -46,8 +48,9 @@ const allowed = {
   efforts: ['low', 'medium', 'high'],
   connectors: ['crm', 'linear'],
   withoutEffort: ['claude-b'],
+  environments: [],
 }
-const defaults = { model: null, effort: null, connectors: null }
+const defaults = { model: null, effort: null, connectors: null, environmentId: null }
 
 async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) {
   const { ports } = openSqliteStorage()
@@ -73,6 +76,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     },
     store: consoleIdentity,
     allowlist,
+    repositories: repositoriesReader(chat, ports.config),
     google: { exchangeCode: () => Promise.reject(new Error('unused')) },
     now,
     logger: { info: log, warn: log, error: log, debug: log } as unknown as Logger,
@@ -82,6 +86,7 @@ async function setup({ linked = true, over = {} as Partial<ConsoleDeps> } = {}) 
     threads: threadSettings,
     channelDefaults: ports.config,
     tuneScope: tuneScopes(chat, ports.config),
+    environments: environmentDeps(chat, ports.config),
     ...over,
   } as ConsoleDeps)
   const token =
@@ -132,7 +137,7 @@ describe('console API: Tune view (AC2)', () => {
 describe('console API: Tune save (AC3)', () => {
   it('queues an allowed save once, in the order of its thread, and changes nothing itself', async () => {
     const { post, sent, token, threadSettings } = await setup()
-    const values = { model: 'claude-b', effort: 'low', connectors: ['linear'] }
+    const values = { ...defaults, model: 'claude-b', effort: 'low', connectors: ['linear'] }
     expect(await post(SAVE, { token, values })).toEqual([200, { status: 'sent' }])
     expect(sent).toEqual([
       {
@@ -172,18 +177,32 @@ describe('console API: Tune save (AC3)', () => {
         executor: { run: async () => ({ status: 'failed', output: '', reason: 'open_failed' }) },
       }),
     })
-    await post(SAVE, { token, values: { ...defaults, model: 'claude-b' } })
+    await ports.config.putEnvironment({
+      id: 'e-1',
+      name: 'Web',
+      agent: 'pi',
+      provider: 'anthropic',
+      model: 'claude-a',
+      setupScript: '',
+      variables: [],
+    })
+    await post(SAVE, { token, values: { ...defaults, model: 'claude-b', environmentId: 'e-1' } })
     clock.now = START + link.ttlMs // The queue may be slower than the link.
     const worker = createWorker({ ...core, rawEvents: ports.slack.rawEvents, chat: client })
     const event = { Records: sent.map(s => ({ body: JSON.stringify(s.message) })) }
     await worker(event as SQSEvent, { getRemainingTimeInMillis: () => 600_000 })
     expect(publisher.replies.map(r => plainText(r.text))).toEqual([
-      expect.stringMatching(/^@U1 .*\n.*→ `claude-b`$/),
+      expect.stringMatching(/^@U1 .*\n.*→ `claude-b`\nEnvironment: .*→ `Web`$/),
     ])
     clock.now = START
     expect(await post(VIEW)).toMatchObject([
       200,
-      { settings: { model: { value: 'claude-b', level: 'thread' } } },
+      {
+        settings: {
+          model: { value: 'claude-b', level: 'thread' },
+          environment: { level: 'thread', id: 'e-1', name: 'Web', valid: true },
+        },
+      },
     ])
   })
 })
@@ -250,5 +269,34 @@ describe('console API: Tune access (AC4)', () => {
     expect((await post(VIEW, save(`${token}x`)))[0]).toBe(403)
     expect(logs).not.toEqual([])
     expect(JSON.stringify(logs)).not.toContain(token)
+  })
+})
+
+describe('console API: the repository of a thread (AC6)', () => {
+  const allow = async (s: Awaited<ReturnType<typeof setup>>) =>
+    s.ports.config.putChannelDefaults({
+      ...{ channelId: 'C1', repos: ['org/web', 'org/api'], defaultRepo: 'org/web' },
+    })
+
+  it('is shown with the allowed ones and the default', async () => {
+    const s = await setup()
+    await allow(s)
+    const [status, body] = await s.post(VIEW)
+    expect([status, body.repository]).toEqual([
+      200,
+      { value: null, defaultRepo: 'org/web', allowed: ['org/web', 'org/api'], locked: false },
+    ])
+  })
+
+  it('refuses a locked thread and an unreachable repository, sending nothing', async () => {
+    const s = await setup({ over: { repositoryCheck: async () => ({ problem: 'unavailable' }) } })
+    await allow(s)
+    const save = (repo: string) => s.post(SAVE, { token: s.token, values: { ...defaults, repo } })
+    expect(await save('org/api')).toEqual([
+      ...[422, { error: 'repository_refused', repo: 'org/api', problem: 'unavailable' }],
+    ])
+    await s.threadSettings.lockRepository(who, 'org/web')
+    expect(await save('org/api')).toEqual([422, { error: 'repository_locked', repo: 'org/web' }])
+    expect(s.sent).toEqual([])
   })
 })

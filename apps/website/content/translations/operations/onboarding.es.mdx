@@ -1,7 +1,7 @@
 ---
 title: 'Vincular un repositorio'
 description: 'Vincula un canal a un repositorio con mínimo privilegio y verifica.'
-sourceRevision: 29d116dab6ac
+sourceRevision: 97a9757dfb0b
 ---
 
 Vincular es configuración: nada en el código nombra un repositorio ni un canal. ¿Primera instalación? Haz antes [Configuración desde cero](/docs/getting-started/setup). Claves: [referencia de configuración](/docs/operations/configuration).
@@ -21,6 +21,22 @@ Añade una entrada al array JSON `FOO_TAG_CHANNELS` del `.env` del servicio, con
 ```
 
 Define `LINEAR_API_TOKEN` y `LINEAR_TEAM_KEY` cuando alguna vinculación use Linear. La primera semilla no vacía inicializa un canal una sola vez; los cambios posteriores pasan por `agent allowlist` y `agent admin`.
+
+### Elige los repositorios
+
+`repo` es el primer repositorio del canal: permitido y predeterminado. En el stack serverless, un administrador del canal o de la organización mantiene después la lista en la página **Canali** de la [consola](/docs/operations/configuration#web-console). Cualquier otra persona con sesión iniciada la lee.
+
+1. Abre el canal con **Modifica** y escribe los **Repo ammessi**, un `owner/name` por línea.
+2. Elige un **Repo di default** o deja **Nessuno**: el predeterminado es opcional.
+3. Pulsa **Salva**. La lista se aplica desde el siguiente mensaje, sin reiniciar.
+
+![Página “Canali” de la consola: el canal #eng permite example-org/web, marcado como predeterminado, y example-org/api; su panel muestra la lista, uno por línea, y el predeterminado](/images/console/channel-edit.png)
+
+La lista guardada sustituye a `repo`. Una lista vacía deja el canal en solo chat. Un repositorio al que la GitHub App no llega se rechaza, no se guarda nada y la página enlaza la instalación:
+
+![La misma página tras añadir example-org/docs: “La GitHub App non è installata su example-org/docs” (la App no está instalada), con un enlace a las instalaciones de la App](/images/console/channel-refused.png)
+
+Sin la consola, el canal tiene el único repositorio de su entrada. Después, los miembros [eligen uno por hilo](/docs/getting-started/slack#elige-el-repositorio).
 
 ### Configura un canal de solo chat
 
@@ -76,7 +92,9 @@ Las escrituras de refinamiento siguen la adopción del propio repositorio de des
 - Linear is adopted for project management, team `KEY`
 ```
 
-Sin ella, el agente pregunta en el hilo en lugar de adivinar.
+Sin ella, el agente pregunta en el hilo en lugar de adivinar, y no toca el backlog hasta que alguien responda.
+
+Cada repositorio habla por sí mismo, también cuando dos comparten un canal. Si `example-org/web` declara GitHub y `example-org/api` no declara nada, una pregunta sobre el backlog del primero lee GitHub Issues y una sobre el segundo pregunta antes. La respuesta se recuerda solo para `example-org/api`.
 
 ## 3. Instala la GitHub App con mínimo privilegio
 

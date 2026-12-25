@@ -8,6 +8,7 @@ import {
   saveChannelDefaults,
   type ChannelAccessOutcome,
   type ChannelDefaultsDeps,
+  type RepositoryProblem,
   type ChannelLinkOutcome,
   type ChannelLookUpOutcome,
   type ChannelRef,
@@ -24,8 +25,9 @@ import {
 import { slackChannelLookup } from '@learnn/slack'
 import { telegramChannelLookup } from '@learnn/telegram'
 import { currentProviders } from '../provider-access.js'
+import { linkedChannels } from '../repositories.js'
 
-/** The allowed models, and the linked channels with the Connectors enabled for each. */
+/** The allowed models, and the linked channels with their legacy repository and the Connectors enabled for each. */
 export interface Offered extends Pick<ChannelDefaultsDeps, 'models'> {
   channels: (ChannelDefaultsDeps['channels'][number] & { name?: string | undefined })[]
 }
@@ -34,16 +36,17 @@ export interface Offered extends Pick<ChannelDefaultsDeps, 'models'> {
 export function offeredNow(store: ConfigStore, config: AppConfig): () => Promise<Offered> {
   const access = currentProviders(store, config)
   return async () => {
-    const [{ settings, isOn }, connectors, bindings] = await Promise.all([
+    const [{ settings, isOn }, connectors, channels] = await Promise.all([
       access(),
       store.listConnectors(),
-      store.listBindings(),
+      linkedChannels(config, store),
     ])
     return {
       models: allowedModels(settings, isOn),
-      channels: bindings.map(({ channelId, name, connectors: bound }) => ({
+      channels: channels.map(({ channelId, name, repo, connectors: bound }) => ({
         channelId,
         name,
+        repo,
         connectors: enabledConnectors(connectors, { channelId, connectors: bound }).map(d => d.id),
       })),
     }
@@ -58,7 +61,9 @@ export const channelLookups = ({ slack, telegram }: AppConfig): LinkChannelDeps[
 
 export interface ChannelsDeps extends LinkChannelDeps {
   defaults: ChannelDefaultsDeps['defaults']
+  environments: ChannelDefaultsDeps['environments']
   offered: () => Promise<Offered>
+  access?: ChannelDefaultsDeps['access']
 }
 
 export const CHANNEL_ROUTES = [
@@ -75,12 +80,22 @@ export const isChannelRoute = (name: string): name is ChannelRoute =>
 
 type Answer = [status: number, body: unknown]
 
+/** The repository the service cannot reach, with what the page needs to word the fix. */
+export function repositoryRefused(refused: { repo: string } & RepositoryProblem): Answer {
+  const { repo, problem } = refused
+  const fix = refused.problem === 'app-missing' && {
+    cause: refused.cause,
+    installUrl: refused.installUrl,
+  }
+  return [422, { error: 'repository_refused', repo, problem, ...fix }]
+}
+
 /** `linkable`: the clients the actor may link a channel of. */
 async function listAnswer(deps: ChannelsDeps, actor: ConsoleUser): Promise<Answer> {
-  const { roles, defaults, logger, lookups } = deps
+  const { roles, defaults, environments, logger, lookups } = deps
   const offered = await deps.offered()
   const [rows, access, mayLink] = await Promise.all([
-    listChannelDefaults({ roles, defaults, logger, ...offered }, actor.id),
+    listChannelDefaults({ roles, defaults, environments, logger, ...offered }, actor.id),
     channelAccess(
       roles,
       offered.channels.map(c => c.channelId),
@@ -102,12 +117,12 @@ async function listAnswer(deps: ChannelsDeps, actor: ConsoleUser): Promise<Answe
 }
 
 async function saveAnswer(
-  { roles, defaults, logger, offered }: ChannelsDeps,
+  { roles, defaults, environments, logger, offered, access }: ChannelsDeps,
   actor: ConsoleUser,
   body: unknown,
 ): Promise<Answer> {
   const outcome = await saveChannelDefaults(
-    { roles, defaults, logger, ...(await offered()) },
+    { roles, defaults, environments, logger, access, ...(await offered()) },
     actor.id,
     body,
   )
@@ -118,6 +133,10 @@ async function saveAnswer(
       return [403, { error: 'channel_admin_required' }]
     case 'not-allowed':
       return [422, { error: 'not_allowed', allowed: outcome.allowed }]
+    case 'invalid-repository':
+      return [422, { error: 'invalid_repository', repo: outcome.repo }]
+    case 'repository-refused':
+      return repositoryRefused(outcome)
     case 'unknown':
       return [404, { error: 'unknown' }]
   }

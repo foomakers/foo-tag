@@ -1,7 +1,7 @@
 ---
 title: 'Ein Repository anbinden'
 description: 'Einen Kanal mit minimalen Rechten an ein Repository binden und dann prüfen.'
-sourceRevision: 29d116dab6ac
+sourceRevision: 97a9757dfb0b
 ---
 
 Die Anbindung ist Konfiguration: Nichts im Code nennt ein Repository oder einen Kanal. Erste Installation? Mach zuerst [Setup von Grund auf](/docs/getting-started/setup). Schlüssel: [Konfigurationsreferenz](/docs/operations/configuration).
@@ -21,6 +21,22 @@ Hänge einen Eintrag an das JSON-Array `FOO_TAG_CHANNELS` in der `.env` des Dien
 ```
 
 Setze `LINEAR_API_TOKEN` und `LINEAR_TEAM_KEY`, wenn eine Anbindung Linear nutzt. Der erste nicht leere Seed initialisiert einen Kanal einmalig; spätere Änderungen laufen über `agent allowlist` und `agent admin`.
+
+### Die Repositorys wählen
+
+`repo` ist das erste Repository des Kanals: erlaubt und zugleich Standard. Im Serverless-Stack pflegt danach ein Kanal-Admin oder ein Org-Admin die Liste auf der Seite **Canali** der [Konsole](/docs/operations/configuration#web-console). Alle anderen angemeldeten Personen lesen sie.
+
+1. Öffne den Kanal mit **Modifica** und trage die **Repo ammessi** ein, ein `owner/name` pro Zeile.
+2. Wähle ein **Repo di default** oder lass **Nessuno** stehen: Der Standard ist optional.
+3. Drücke **Salva**. Die Liste gilt ab der nächsten Nachricht, ohne Neustart.
+
+![Konsolenseite „Canali“: Kanal #eng erlaubt example-org/web, als Standard markiert, und example-org/api; das Feld darunter zeigt die Liste, eines pro Zeile, und den Standard](/images/console/channel-edit.png)
+
+Die gespeicherte Liste ersetzt `repo`. Mit einer leeren Liste ist der Kanal nur für Chat da. Ein Repository, das die GitHub App nicht erreicht, wird abgelehnt, nichts wird gespeichert, und die Seite verlinkt die Installation:
+
+![Dieselbe Seite nach dem Hinzufügen von example-org/docs: „La GitHub App non è installata su example-org/docs“ (die App ist dort nicht installiert), mit einem Link zu den Installationen der App](/images/console/channel-refused.png)
+
+Ohne Konsole hat der Kanal nur das eine Repository aus seinem Eintrag. Die Mitglieder [wählen dann eines pro Thread](/docs/getting-started/slack#das-repository-wählen).
 
 ### Reinen Chat konfigurieren
 
@@ -76,7 +92,9 @@ Schreibzugriffe bei Verfeinerungen folgen der eigenen Adoption des Ziel-Reposito
 - Linear is adopted for project management, team `KEY`
 ```
 
-Ohne diese Festlegung fragt der Agent im Thread nach, statt zu raten.
+Ohne diese Festlegung fragt der Agent im Thread nach, statt zu raten, und rührt den Backlog nicht an, bis jemand antwortet.
+
+Jedes Repository spricht für sich, auch wenn sich zwei einen Kanal teilen. Legt `example-org/web` GitHub fest und `example-org/api` nichts, liest eine Backlog-Frage zum ersten GitHub Issues, und eine zum zweiten führt erst zur Rückfrage. Die Antwort wird nur für `example-org/api` gemerkt.
 
 ## 3. Die GitHub App mit minimalen Rechten installieren
 

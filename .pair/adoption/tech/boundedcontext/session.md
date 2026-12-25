@@ -51,7 +51,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Term | Definition |
 | ---- | ---------- |
 | Triage | Decision to answer directly or open a job with a sandbox |
-| Job | Unit of work on the channel's repository, with its workspace |
+| Job | Unit of work on the thread's repository, with its workspace |
 | Generation | Progressive number of a job in the same conversation |
 | Run | One agent execution on a job; one active per job |
 | Block | manual_stop, budget, policy, question, uncertain_operation |

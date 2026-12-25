@@ -4,6 +4,7 @@ import { cachedSecrets, SECRET_TTL_MS, type AppConfig } from '@learnn/shared'
 import { InMemorySecrets, makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { githubAccessNotice, repositoryCheckFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
 
 const repo = { owner: 'officina-demo', name: 'catalogo' }
@@ -182,5 +183,36 @@ describe('unreadable credentials close access, with no fallback', () => {
     expect(await token()).toMatchObject({ ok: true })
     await save(first)
     expect(await token()).toMatchObject(closed)
+  })
+})
+
+describe('repository checks follow the App in force', () => {
+  const name = 'officina-demo/catalogo'
+
+  it('checks nothing without an App, and the console App once saved', async () => {
+    const { worker, save, remove, api } = setup({ token: 'legacy-read' })
+    const { source } = worker()
+    const config = makeTestConfig({ github: { token: 'legacy-read' } })
+    const notice = () => githubAccessNotice(config, source)(repo, 'read')
+    const check = () => repositoryCheckFor(config, source)(name)
+    api.repositories[name] = 'not-installed'
+    expect([await notice(), await check(), api.calls]).toEqual([undefined, undefined, []])
+    await save(first)
+    const installUrl = 'https://github.com/apps/atlante-demo/installations/new'
+    expect(await notice()).toContain(installUrl)
+    expect(await check()).toEqual({ problem: 'app-missing', cause: 'not-installed', installUrl })
+    await remove()
+    expect([await notice(), await check()]).toEqual([undefined, undefined])
+  })
+
+  it('is unavailable while the saved key cannot be read, never the environment’s answer', async () => {
+    const { worker, save, secrets, api } = setup()
+    await save(first)
+    secrets.failing = true
+    const { source } = worker()
+    expect(await repositoryCheckFor({ github: envApp }, source)(name)).toEqual({
+      problem: 'unavailable',
+    })
+    expect(api.calls).toEqual([])
   })
 })

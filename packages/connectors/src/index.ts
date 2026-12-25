@@ -26,6 +26,11 @@ export {
   type RepositoryCloneSource,
 } from './github/clone-source.js'
 export {
+  GitHubAppRepositoryAccess,
+  type RepositoryAccess,
+  type RepositoryAccessResult,
+} from './github/repository-access.js'
+export {
   GitHubAppTokenProvider,
   type GitHubAppAuthentication,
   type GitHubAppTokenProviderOptions,

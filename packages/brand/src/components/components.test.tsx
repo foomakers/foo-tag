@@ -14,8 +14,10 @@ import { Checkbox } from './Checkbox'
 import { FormControls } from './FormControls.story'
 import { Meter } from './Meter'
 import { Select } from './Select'
+import { TextArea } from './TextArea'
 import { Stat } from './Stat'
 import { Table } from './Table'
+import { TextField } from './TextField'
 
 const theme = vi.hoisted(() => ({ value: 'light', resolved: 'light', set: vi.fn() }))
 vi.mock('next-themes', () => ({
@@ -246,6 +248,17 @@ describe('Select', () => {
   })
 })
 
+describe('TextArea', () => {
+  it('has its label as accessible name and reports what is typed', () => {
+    const onChange = vi.fn()
+    render(<TextArea label='Repositories' value='a' onChange={onChange} />)
+    const field = screen.getByRole('textbox', { name: 'Repositories' }) as HTMLTextAreaElement
+    expect(field.value).toBe('a')
+    fireEvent.change(field, { target: { value: 'b' } })
+    expect(onChange).toHaveBeenCalledWith('b')
+  })
+})
+
 describe('Checkbox', () => {
   it('is a labelled native checkbox reporting its next state', () => {
     const onChange = vi.fn()
@@ -269,10 +282,40 @@ describe('Checkbox', () => {
   })
 })
 
+describe('TextField', () => {
+  it.each([false, true])('is a labelled text box reporting its text (multiline: %s)', multiline => {
+    const onChange = vi.fn()
+    render(<TextField label='Name' value='a' onChange={onChange} multiline={multiline} />)
+    const box = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' })
+    expect(box.tagName).toBe(multiline ? 'TEXTAREA' : 'INPUT')
+    expect(box.value).toBe('a')
+    fireEvent.change(box, { target: { value: 'b' } })
+    expect(onChange).toHaveBeenCalledWith('b')
+  })
+
+  it.each([false, true])(
+    'can be disabled or invalid, axe clean (multiline: %s)',
+    async multiline => {
+      const props = { value: '', onChange: () => {}, multiline }
+      const { container } = render(
+        <>
+          <TextField label='Locked' {...props} disabled />
+          <TextField label='Refused' {...props} invalid />
+        </>,
+      )
+      const box = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name })
+      expect(box('Locked').disabled).toBe(true)
+      expect(box('Refused').getAttribute('aria-invalid')).toBe('true')
+      expect((await axe(container)).violations).toEqual([])
+    },
+  )
+})
+
 describe('form control states', () => {
   it.each([
     ['combobox', 'Locked model', 'Refused model', 'Model'],
     ['checkbox', 'Locked', 'Refused', 'Linear'],
+    ['textbox', 'Locked list', 'Refused list', 'List'],
   ])('%s can be disabled or marked invalid', (role, locked, refused, plain) => {
     render(<FormControls />)
     const named = (name: string) => screen.getByRole(role, { name }) as HTMLInputElement

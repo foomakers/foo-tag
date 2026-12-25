@@ -8,7 +8,7 @@ Structure, component API and tests follow `@gilberto/brand` (itself ported from 
 
 ## Positioning
 
-A Slack-native agent that refines work **with** the team, in the thread. Each channel is bound to one repository; the agent runs that repository's skills in an isolated sandbox and writes results back to the issue tracker. For product and engineering teams who want collaborative refinement without a local setup, and operators who need isolation, audit and recovery.
+A Slack-native agent that refines work **with** the team, in the thread. Each thread works on one of the channel's repositories; the agent runs that repository's skills in an isolated sandbox and writes results back to the issue tracker. For product and engineering teams who want collaborative refinement without a local setup, and operators who need isolation, audit and recovery.
 
 Not a chatbot, not an autonomous coder: a teammate in the thread that follows the repository's rules.
 
@@ -53,7 +53,7 @@ Manrope (sans: headings and body, 800 for the wordmark) and IBM Plex Mono (mono:
 
 ## Components
 
-Button (primary, secondary, ghost, outline), Card (default, glass, glow), Callout (info, warning, tip), ThemeToggle (`inline` + `labels`: in the flow, visible translated label), NavLink (sidebar link: current page primary, others muted), Table (named, scrolls inside its own region), Badge (default, primary, secondary), Stat (labelled figure with a detail, inside a `<dl>`), Meter (value against a maximum, both shown as text), Select (labelled native select; disabled, invalid), TextField (label, hint, error), Checkbox (label, error, invalid) and Switch (label, error), Dialog (modal named by its title), GitHubIcon, Logo. They read `--tag-*` variables only: no hex colors, no `dark:` variants. Motion respects `prefers-reduced-motion`. ThemeToggle renders a neutral placeholder until hydrated.
+Button (primary, secondary, ghost, outline), Card (default, glass, glow), Callout (info, warning, tip), ThemeToggle (`inline` + `labels`: in the flow, visible translated label), NavLink (sidebar link: current page primary, others muted), Table (named, scrolls inside its own region), Badge (default, primary, secondary), Stat (labelled figure with a detail, inside a `<dl>`), Meter (value against a maximum, both shown as text), Select (labelled native select; disabled, invalid), TextField (label, hint, error, invalid; `multiline` for a text area), TextArea (label; disabled, invalid), Checkbox (label, error, invalid) and Switch (label, error), Dialog (modal named by its title), GitHubIcon, Logo. They read `--tag-*` variables only: no hex colors, no `dark:` variants. Motion respects `prefers-reduced-motion`. ThemeToggle renders a neutral placeholder until hydrated.
 
 ## Logo
 

@@ -6,7 +6,12 @@ const allowed = {
   models: ['claude-a', 'gpt-b'],
   efforts: ['low', 'medium', 'high'],
   connectors: ['linear', 'crm'],
+  environments: [
+    { id: 'e-1', name: 'Web' },
+    { id: 'e-2', name: 'Api' },
+  ],
 }
+const web = { level: 'org', id: 'e-1', name: 'Web', valid: true }
 const eng = {
   channelId: 'C1',
   platform: 'Slack',
@@ -152,12 +157,62 @@ describe('channels page', () => {
   })
 })
 
+describe('channel environment (#162)', () => {
+  const own = {
+    ...eng,
+    defaults: { environmentId: 'e-2' },
+    environment: { level: 'channel', id: 'e-2', name: 'Api', valid: true },
+  }
+
+  it('shows the effective one with its level', async () => {
+    open([listed({ ...eng, environment: web }, { ...own, channelId: 'C2' }, release)])
+    const head = await screen.findByRole('columnheader', { name: 'Ambiente' })
+    expect(head).toBeDefined()
+    expect((await row(/C1/)).textContent).toMatch(/Web.*Org/)
+    expect((await row(/C2/)).textContent).toMatch(/Api.*Canale/)
+    expect((await row(/-1001/)).textContent).not.toMatch(/Web|Api/)
+  })
+
+  it('offers the valid ones and saves the choice, or its absence', async () => {
+    const { sent } = open([listed({ ...eng, defaults: {}, environment: web }), listed(own)])
+    await panel(/C1/)
+    expect([...select('Ambiente').options].map(o => o.text)).toEqual(['Default org', 'Web', 'Api'])
+    expect(chosen('Ambiente')).toBe('Default org')
+    pick('Ambiente', 'Api')
+    saveIt()
+    await screen.findByRole('status')
+    expect(chosen('Ambiente')).toBe('Api')
+    pick('Ambiente', 'Default org')
+    saveIt()
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent).toEqual([{ channelId: 'C1', environmentId: 'e-2' }, { channelId: 'C1' }])
+  })
+
+  it('is kept by a save of another field', async () => {
+    const { sent } = open([listed(own)])
+    await panel(/C1/)
+    pick('Effort', 'high')
+    saveIt()
+    await screen.findByRole('status')
+    expect(sent).toEqual([{ channelId: 'C1', effort: 'high', environmentId: 'e-2' }])
+  })
+
+  it('flags a choice that is no longer valid', async () => {
+    const environment = { level: 'channel', id: 'e-old', name: 'Old', valid: false }
+    open([listed({ ...eng, defaults: { environmentId: 'e-old' }, environment })])
+    expect((await row(/C1/)).textContent).toMatch(/Old.*Ambiente non valido/)
+    await panel(/C1/)
+    expect(chosen('Ambiente')).toBe('Old (non più disponibile)')
+    expect(screen.getByRole('alert').textContent).toMatch(/ambiente.*un altro/i)
+  })
+})
+
 describe('refusals and failures', () => {
   it.each<[string, Answer, RegExp]>([
     [
       'a value not allowed',
       { status: 422, body: { error: 'not_allowed', allowed: { ...allowed, models: ['only-x'] } } },
-      /only-x.*low, medium, high.*linear, crm/,
+      /only-x.*low, medium, high.*linear, crm.*Web, Api/,
     ],
     ['a lost role', { status: 403, body: { error: 'channel_admin_required' } }, /admin/],
     ['an unknown channel', { status: 404, body: { error: 'unknown' } }, /non esiste più/],
@@ -192,5 +247,80 @@ describe('refusals and failures', () => {
   it('leads to sign-in when the session ended', async () => {
     const { visited } = open([{ status: 401 }])
     await waitFor(() => expect(visited).toEqual(['/sign-in?return=%2Fcanali']))
+  })
+})
+
+describe('repositories of a channel (AC5)', () => {
+  const repos = ['org/web', 'org/api']
+  const withRepos = { ...eng, defaults: { repos, defaultRepo: 'org/api' } }
+  const field = () => screen.getByRole('textbox', { name: 'Repo ammessi' }) as HTMLTextAreaElement
+  const type = (value: string) => fireEvent.change(field(), { target: { value } })
+
+  it('are listed, the default marked', async () => {
+    open([listed(withRepos, release)])
+    expect((await row(/C1/)).textContent).toMatch(/org\/web, org\/api\*/)
+    expect((await row(/-1001/)).textContent).toMatch(/—/)
+    await panel(/C1/)
+    expect(field().value).toBe('org/web\norg/api')
+    expect(chosen('Repo di default')).toBe('org/api')
+  })
+
+  it('are saved one per line, with a default among them', async () => {
+    const { sent } = open([listed({ ...eng, defaults: {} })])
+    await panel(/C1/)
+    type('org/web\n\n org/new \n')
+    pick('Repo di default', 'org/new')
+    saveIt()
+    await screen.findByRole('status')
+    expect(sent).toEqual([
+      { channelId: 'C1', repos: ['org/web', 'org/new'], defaultRepo: 'org/new' },
+    ])
+  })
+
+  it('a default taken off the list is no longer one', async () => {
+    const { sent } = open([listed(withRepos)])
+    await panel(/C1/)
+    type('org/web')
+    expect(chosen('Repo di default')).toBe('Nessuno')
+    saveIt()
+    await screen.findByRole('status')
+    expect(sent).toEqual([{ channelId: 'C1', repos: ['org/web'] }])
+  })
+
+  it('are read-only where the user is not admin', async () => {
+    open([listed({ ...withRepos, editable: false })])
+    await panel(/C1/)
+    expect(field().disabled).toBe(true)
+    expect(select('Repo di default').disabled).toBe(true)
+  })
+
+  const installUrl = 'https://github.com/apps/x/installations/new'
+  const refused = { error: 'repository_refused', repo: 'org/new' }
+  it.each<{ why: string; body: object; text: RegExp; href?: string }>([
+    {
+      why: 'without the App',
+      body: { ...refused, problem: 'app-missing', cause: 'not-installed', installUrl },
+      text: /non è installata su org\/new/,
+      href: installUrl,
+    },
+    {
+      why: 'unverified',
+      body: { ...refused, problem: 'unavailable' },
+      text: /verificare org\/new/,
+    },
+    {
+      why: 'malformed',
+      body: { error: 'invalid_repository', repo: 'web' },
+      text: /web.*owner\/name/,
+    },
+  ])('one $why is refused with the fix, the list kept as typed', async ({ body, text, href }) => {
+    open([listed(withRepos)], { status: 422, body })
+    await panel(/C1/)
+    type('org/web\norg/new')
+    saveIt()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(text)
+    expect(within(alert).queryByRole<HTMLAnchorElement>('link')?.href).toBe(href)
+    expect(field().value).toBe('org/web\norg/new')
   })
 })

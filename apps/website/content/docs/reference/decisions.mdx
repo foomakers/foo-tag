@@ -23,6 +23,7 @@ description: Summary of the accepted ADRs behind FooTag.
 | ADR-016 | **Connector gateway**: a Connector is an MCP server with a shared service key; the coordinator calls granted read tools through one gateway that checks the grant before the key and audits each call without its content. |
 | ADR-017 | **Several AI providers for chat answers**: Anthropic SDK plus one adapter for OpenAI and OpenRouter, model and effort per thread, no fallback; sandbox runs stay on Anthropic (amends ADR-005). |
 | ADR-018 | **Keys managed from the console**: one SSM parameter per key, written by the console and read only by the worker; the store keeps a versioned reference and the last 4 characters; settings apply without a restart (amends ADR-010, ADR-016 and ADR-017). |
+| ADR-019 | **Environments**: named, non-secret sandbox setups chosen per org, channel or thread, with no fallback from an invalid one; seeded once from the configuration; runs use them from #163 (amends ADR-004). |
 | ADR-020 | **GitHub App credentials from the console**: saved after GitHub confirms App ID and key, they win over the environment; one SSM parameter per save, deleted once replaced; workers follow within 60 seconds and never fall back from an unreadable key (amends ADR-014 and ADR-018). |
 
 The website itself is a static export on Cloudflare Pages, recorded as a decision-log entry.

@@ -76,6 +76,17 @@ const CONSOLE_ACCESS = [
     partitions: ['CHANNEL_DEFAULTS'],
   },
   {
+    // Environments and the org default; a write is a transaction with the lock on the name.
+    actions: [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:Query',
+    ],
+    partitions: ['ENVIRONMENTS'],
+  },
+  {
     // The dashboard: costs, alerts and running work.
     actions: ['dynamodb:Query'],
     partitions: [

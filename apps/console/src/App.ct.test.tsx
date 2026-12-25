@@ -313,21 +313,35 @@ const tuneView = {
     model: { value: 'claude-opus', level: 'thread' },
     effort: { value: 'medium', level: 'org' },
     connectors: { value: ['linear'], level: 'thread' },
+    environment: { level: 'thread', id: 'e-old', name: 'Old', valid: false },
   },
   defaults: {
     model: { value: 'claude-sonnet', level: 'org' },
     effort: { value: 'medium', level: 'org' },
     connectors: { value: ['linear', 'posthog'], level: 'channel' },
+    environment: { level: 'org', id: 'e-1', name: 'Web', valid: true },
   },
   allowed: {
     models: ['claude-sonnet', 'claude-opus'],
     efforts: ['low', 'medium', 'high'],
     connectors: ['linear', 'posthog'],
     withoutEffort: [],
+    environments: [{ id: 'e-1', name: 'Web' }],
   },
 }
 const narrowed = { ...tuneView.allowed, models: ['claude-sonnet'] }
 const linkUrl = 'https://console.example/link#t'
+const repository = {
+  value: 'learnn/website',
+  defaultRepo: 'learnn/learnn',
+  allowed: ['learnn/learnn', 'learnn/website'],
+  locked: false,
+}
+const installUrl = 'https://github.com/apps/footag/installations/new'
+const appMissing = {
+  ...{ error: 'repository_refused', repo: 'learnn/website', problem: 'app-missing' },
+  ...{ cause: 'not-installed', installUrl },
+}
 const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[] = [
   { name: 'saved', view: { json: tuneView }, save: { json: { status: 'sent' } }, shows: /inviato/ },
   {
@@ -335,6 +349,17 @@ const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[]
     view: { json: tuneView },
     save: { status: 422, json: { error: 'invalid_value', allowed: narrowed } },
     shows: /non più consentito/,
+  },
+  {
+    name: 'with a repository refused',
+    view: { json: { ...tuneView, repository } },
+    save: { status: 422, json: appMissing },
+    shows: /GitHub App non è installata su learnn\/website/,
+  },
+  {
+    name: 'with the repository locked',
+    view: { json: { ...tuneView, repository: { ...repository, locked: true } } },
+    shows: /apri un nuovo thread/,
   },
   { name: 'refused', view: { status: 403, json: { error: 'refused' } }, shows: /non valido/ },
   {
@@ -379,8 +404,17 @@ for (const theme of ['light', 'dark'] as const) {
 const channel = {
   channelId: 'C1',
   platform: 'Slack',
-  defaults: { model: 'gone', connectors: ['crm'] },
-  allowed: { models: ['claude-a'], efforts: ['low', 'high'], connectors: ['linear', 'crm'] },
+  defaults: {
+    ...{ model: 'gone', connectors: ['crm'] },
+    ...{ repos: ['learnn/learnn', 'learnn/website'], defaultRepo: 'learnn/learnn' },
+  },
+  allowed: {
+    models: ['claude-a'],
+    efforts: ['low', 'high'],
+    connectors: ['linear', 'crm'],
+    environments: [{ id: 'e-1', name: 'Web' }],
+  },
+  environment: { level: 'channel', id: 'e-old', name: 'Old', valid: false },
   editable: true,
   staleModel: true,
   admins: [{ id: 'U0001', name: 'Bob Neri' }],
@@ -413,6 +447,92 @@ for (const theme of ['light', 'dark'] as const) {
       expect(passes.map(p => p.id)).toContain('color-contrast')
     })
   }
+}
+
+const environment = {
+  id: 'e-1',
+  name: 'Web',
+  agent: 'pi',
+  provider: 'anthropic',
+  model: 'gone',
+  setupScript: 'pnpm install',
+  variables: [{ name: 'NODE_ENV', value: 'test' }],
+  orgDefault: true,
+  invalid: { field: 'model', allowed: ['claude-a'] },
+}
+const choices = [{ provider: 'anthropic', models: ['claude-a'] }]
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const editable of [true, false]) {
+    const name = editable ? 'edited and refused' : 'read-only'
+    test(`environments ${name} passes axe in ${theme}`, async ({ mount, page }) => {
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/environments', route =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 422,
+              json: { error: 'secret', field: 'variables', variable: 'API_TOKEN', rule: 'name' },
+            })
+          : route.fulfill({
+              json: {
+                environments: [environment, { ...environment, id: 'e-2', name: 'Api' }],
+                agents: { pi: choices, 'managed-agents': choices },
+                efforts: ['low', 'high'],
+                editable,
+              },
+            }),
+      )
+      const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
+      await app.getByRole('button', { name: editable ? 'Modifica Web' : 'Vedi Web' }).press('Enter')
+      if (editable) {
+        await app.getByRole('textbox', { name: /Variabili/ }).fill('API_TOKEN=x')
+        await app.getByRole('button', { name: 'Salva' }).press('Enter')
+        await expect(app.getByRole('alert').filter({ hasText: 'API_TOKEN' })).toBeVisible()
+      } else await expect(app.getByText('Sola lettura')).toBeVisible()
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`a repository is saved, then one without the App refused, in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const saves: { repos: string[]; defaultRepo?: string }[] = []
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/channels', route => {
+      if (route.request().method() !== 'PUT')
+        return route.fulfill({ json: { channels: [{ ...channel, staleModel: false }] } })
+      saves.push(route.request().postDataJSON())
+      return route.fulfill(
+        saves.length === 1
+          ? { json: { status: 'saved' } }
+          : { status: 422, json: { ...appMissing, repo: 'learnn/new' } },
+      )
+    })
+    const app = await mount(<ConsoleApp path='/canali' theme={theme} />)
+    await app.getByRole('button', { name: /Modifica/ }).press('Enter')
+    const list = app.getByRole('textbox', { name: 'Repo ammessi' })
+    await list.focus()
+    await list.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange(99, 99))
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('learnn/new')
+    await app.getByRole('combobox', { name: 'Repo di default' }).selectOption('learnn/new')
+    await app.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(app.getByRole('status')).toContainText('salvati')
+    const repos = ['learnn/learnn', 'learnn/website', 'learnn/new']
+    expect(saves[0]).toMatchObject({ repos, defaultRepo: 'learnn/new' })
+    await app.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(app.getByRole('alert').getByRole('link')).toHaveAttribute('href', installUrl)
+    await expect(page.locator('html')).toHaveClass(theme)
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
 }
 
 for (const theme of ['light', 'dark'] as const) {

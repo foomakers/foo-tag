@@ -55,6 +55,18 @@ The console home (`/`). Read-only: no control changes anything. It loads once; r
 ![Dashboard of an org admin: every active thread, month spend per provider and alerts](../../../apps/website/public/images/console/dashboard.png)
 ![The same moment seen by a member: only the thread they took part in, same costs](../../../apps/website/public/images/console/dashboard-member.png)
 
+## Repositories
+
+Rules: [ADL](../decision-log/2026-12-24-channel-repositories.md).
+
+- **Canali**: the table lists the allowed repositories, the default marked with `*`. The panel edits them as one `owner/name` per line (brand `TextArea`) plus a select for the optional default. A repository taken off the list stops being the default. Read-only for members.
+- **Tune**: the `Repo` select offers the channel default, `nessuno` and each allowed repository; hidden when the channel has none. Once the sandbox exists it is disabled, labelled **Bloccato**, and says to open a new thread.
+- A refused repository keeps what was typed, says that nothing changed and links the GitHub App installation when that is the fix.
+- **Thread**: naming a repository needs no command. The bot confirms it, announces a default, proposes with **Use it** / **No**, or asks with the allowed list. Every refusal lists what is allowed or how to fix it.
+
+![Canali: allowed repositories with the default marked, and the panel that edits them](../../../apps/website/public/images/console/channel-edit.png)
+![Tune of a thread with a sandbox: the repository is locked](../../../apps/website/public/images/console/tune-locked.png)
+
 ## Commands
 
 Commands are deterministic, handled by code (never by the model), and in **English**:
@@ -62,7 +74,7 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | Command | Effect |
 | ------- | ------ |
 | `run <skill>: <request>` | Start a job with that repository skill, skipping triage |
-| `skills` | List the skills available in the channel's repository and the connectors they use |
+| `skills` | List the skills available in the thread's repository and the connectors they use |
 | `status` | Phase, blocks, last save, writes made, cost |
 | `stop` | Revoke execution and grants, keep inputs, add `manual_stop` |
 | `resume` | Remove `manual_stop` (other blocks stay) |
@@ -72,7 +84,7 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | `model` / `effort` | Show the thread's current value and the allowed ones |
 | `model <id>` / `effort <level>` | Set it for the next chat answers in the thread. An unlisted value is refused and never echoed ([ADR-017](./adr/adr-017-multi-provider-model-access.md)) |
 | `model default` / `effort default` | Clear the thread's choice |
-| `tune` | Personal signed link to the console's Tune page: model, effort and Connectors of the thread; each change is noted there ([ADL](../decision-log/2026-12-24-tune-link-and-save.md)). Any allowed member, no repository needed |
+| `tune` | Personal signed link to the console's Tune page: model, effort, Connectors, repository and environment of the thread; each change is noted there ([ADL](../decision-log/2026-12-24-tune-link-and-save.md)). Any allowed member, no repository needed |
 | `link` | Link the requester's chat user to their Google account: signed console link, then confirmation in the thread ([ADL](../decision-log/2026-12-24-account-link-confirmation.md)). Any allowed member, no repository needed |
 | `unlink` | Remove that link after a confirmation in the thread; `link` then starts over |
 | `close refusal: <declaration>` | Channel admins only: close the thread's GitHub App refusals with unconfirmed delivery, audited, never resent ([ADL](../decision-log/2026-12-23-github-app-refusal-delivery.md)) |
