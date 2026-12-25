@@ -3,7 +3,10 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ModelProxyAudit } from '@learnn/shared'
 import { anthropicForwarder } from './anthropic-forwarder.js'
+import type { ModelApi, ModelRoute, Upstream } from './api.js'
 import { issueCapability } from './capability.js'
+import { piModel, type PiModel } from './pi-model.js'
+import { openRoute, type Routes } from './routes.js'
 import { modelGate, type BudgetContract } from './gate.js'
 import { listenModelSocket } from './server.js'
 
@@ -17,9 +20,11 @@ interface ModelProxyOptions {
   audit: ModelProxyAudit
   budget: BudgetContract
   socketRoot: string
+  /** The route of a run without an environment. */
   model: string
   provider: string | undefined
   apiKey: string
+  routes?: Routes
   ttlMs: number
   transport?: typeof fetch
 }
@@ -31,6 +36,7 @@ export function createModelProxy({
   model,
   provider,
   apiKey,
+  routes,
   ttlMs,
   transport,
 }: ModelProxyOptions) {
@@ -38,30 +44,45 @@ export function createModelProxy({
   if (!model.trim() || !Number.isSafeInteger(ttlMs) || ttlMs <= 0)
     throw new Error('invalid model proxy configuration')
   const forward = anthropicForwarder(apiKey, transport)
+  const gateFor =
+    (
+      call: { model: string; provider: string | undefined; api?: ModelApi },
+      upstream: Upstream | { upstream: () => Promise<Upstream | undefined> },
+    ) =>
+    (job: string, run: RunGeneration, token: string) => {
+      const context = { job, run: run.id, generation: run.generation }
+      const cap = issueCapability(context, Date.now() + ttlMs, token)
+      return modelGate({
+        ...call,
+        ...upstream,
+        context,
+        cap,
+        budget,
+        audit: row => audit.append(row),
+        now: Date.now,
+      })
+    }
+  const byDefault = gateFor(
+    { model, provider },
+    { forward, countTokens: forward.countTokens, inputBound: forward.inputBound },
+  )
   return {
-    open: () =>
-      openModelLease(socketRoot, model, (job, run, token) => {
-        const context = { job, run: run.id, generation: run.generation }
-        const cap = issueCapability(context, Date.now() + ttlMs, token)
-        return modelGate({
-          context,
-          cap,
-          model,
-          provider,
-          budget,
-          countTokens: forward.countTokens,
-          inputBound: forward.inputBound,
-          audit: row => audit.append(row),
-          forward,
-          now: Date.now,
-        })
-      }),
+    /** `requested` is the environment's route; without one the run uses the configured model. */
+    async open(requested?: ModelRoute) {
+      if (!requested) return openModelLease(socketRoot, { model, pi: piModel() }, byDefault)
+      const { route, inputLimit, api, upstream } = await openRoute(requested, routes, transport)
+      return openModelLease(
+        socketRoot,
+        { model: route.model, pi: piModel(route, inputLimit) },
+        gateFor({ ...route, api }, { upstream }),
+      )
+    },
   }
 }
 
 async function openModelLease(
   socketRoot: string,
-  model: string,
+  target: { model: string; pi: PiModel },
   activate: (job: string, run: RunGeneration, token: string) => ReturnType<typeof modelGate>,
 ) {
   const dir = await mkdtemp(join(socketRoot, 'model-'))
@@ -91,7 +112,7 @@ async function openModelLease(
     throw error
   }
   return {
-    model,
+    ...target,
     token,
     socket: { hostPath, containerPath: modelSocketPath },
     close,

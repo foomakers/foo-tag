@@ -1,5 +1,7 @@
 import type { ProxyCallMetadata } from '@learnn/shared'
 import { trackUsage } from './anthropic-forwarder.js'
+import { anthropicApi } from './anthropic-api.js'
+import type { ModelApi, Upstream } from './api.js'
 import type { Generation, issueCapability } from './capability.js'
 import type { ModelRequest } from './server.js'
 
@@ -13,23 +15,28 @@ export interface BudgetContract {
   record(usage: Call & { inputTokens: number; outputTokens: number }): unknown
 }
 
-interface GateOptions {
+type GateOptions = GateContext &
+  /** Asked on each generation: undefined once the provider is off or the model not allowed. */
+  (Upstream | { upstream: () => Promise<Upstream | undefined> })
+
+interface GateContext {
   context: Generation
   cap: ReturnType<typeof issueCapability>
   model: string
   provider: string | undefined
+  /** Default: Anthropic's. */
+  api?: ModelApi
   budget: BudgetContract
-  countTokens(body: object, beta: string | undefined, signal: AbortSignal): Promise<number>
-  inputBound(model: string, estimate: number, signal: AbortSignal): Promise<number | null>
   audit(row: ProxyCallMetadata): Promise<void>
-  forward(body: object, beta: string | undefined, signal: AbortSignal): Promise<Response>
   now(): number
 }
 
+type Unreported = { inputTokens: number; outputTokens: number } | undefined
+
 /** A lease stays busy until the response is accounted for, even after headers arrive. */
-function serializeGenerations(record: Parameters<typeof trackUsage>[1]) {
+function serializeGenerations(record: Parameters<typeof trackUsage>[1], api: ModelApi) {
   let ready = Promise.resolve()
-  return async (send: () => Promise<Response>) => {
+  return async (send: () => Promise<{ response: Response; unreported?: Unreported }>) => {
     const previous = ready
     let release!: () => void
     ready = new Promise(resolve => {
@@ -37,7 +44,8 @@ function serializeGenerations(record: Parameters<typeof trackUsage>[1]) {
     })
     await previous
     try {
-      return trackUsage(await send(), record, release)
+      const { response, unreported } = await send()
+      return trackUsage(response, record, release, { read: api.readUsage, unreported })
     } catch (error) {
       release()
       throw error
@@ -45,17 +53,12 @@ function serializeGenerations(record: Parameters<typeof trackUsage>[1]) {
   }
 }
 
-function refuser(
-  options: GateOptions,
-  request: ModelRequest,
-  messages: boolean,
-  timestamp: number,
-) {
+function refuser(options: GateContext, request: ModelRequest, path: string, timestamp: number) {
   const audit = (outcome: ProxyCallMetadata['outcome']) =>
     options.audit({
       ...options.context,
       method: request.method,
-      path: messages ? '/v1/messages' : '<unknown>',
+      path,
       bytes: request.bytes,
       timestamp,
       outcome,
@@ -67,101 +70,64 @@ function refuser(
   return Object.assign(refuse, { audit })
 }
 
+/** An unusable count refuses the request: undefined. */
+async function estimateOf(count: Promise<number>): Promise<number | undefined> {
+  const estimate = await count.catch(() => undefined)
+  return Number.isSafeInteger(estimate) && Number(estimate) >= 0 ? estimate : undefined
+}
+
+/** A valid request, waiting for its turn on the lease. */
+interface Admitted {
+  request: ModelRequest
+  parsed: Exclude<ReturnType<ModelApi['validate']>, { error: string }>
+  upstream: Upstream
+  estimate: number
+  refuse: ReturnType<typeof refuser>
+  signal: AbortSignal
+}
+
 export function modelGate(options: GateOptions) {
   const { model, provider, context, cap, budget } = options
+  const api = options.api ?? anthropicApi({ model })
   const call = { jobId: context.job, runId: context.run, model, provider }
-  const serialize = serializeGenerations(usage => budget.record({ ...call, ...usage }))
+  const serialize = serializeGenerations(usage => budget.record({ ...call, ...usage }), api)
+  const generate = async ({ request, parsed, upstream, estimate, refuse, signal }: Admitted) => {
+    const { body, beta, maxOutputTokens } = parsed
+    const { token, bytes } = request
+    signal.throwIfAborted()
+    const promptTokens = (await budget.requiresInputBound(model, provider))
+      ? await upstream.inputBound(model, estimate, signal)
+      : estimate
+    signal.throwIfAborted()
+    if (!cap.validate(token, context, options.now()))
+      return { response: await refuse('rejected-capability', 403) }
+    const decision = await budget.check({ ...call, promptTokens, maxOutputTokens })
+    if (!decision.allowed) return { response: await refuse('refused-budget', 403) }
+    await refuse.audit('forward')
+    // A token is at least one byte of the request.
+    const inputTokens = Math.min(promptTokens ?? bytes, bytes)
+    const unreported = api.chargesUnreported
+      ? { inputTokens, outputTokens: maxOutputTokens }
+      : undefined
+    try {
+      return { response: await upstream.forward(body, beta, signal), unreported }
+    } catch {
+      return { response: new Response(null, { status: 502 }) }
+    }
+  }
   return async (request: ModelRequest, signal: AbortSignal): Promise<Response> => {
     const timestamp = options.now()
-    const messages = request.path === '/v1/messages' || request.path === '/v1/messages?beta=true'
-    const refuse = refuser(options, request, messages, timestamp)
+    const known = api.paths.includes(request.path)
+    const refuse = refuser(options, request, known ? api.paths[0]! : '<unknown>', timestamp)
     if (!cap.validate(request.token, context, timestamp)) return refuse('rejected-capability', 403)
-    const parsed = validateRequest(request, model, messages)
-    if (parsed.error) return refuse(parsed.error, parsed.status)
-    const { body, beta } = parsed
-    let estimate: number
-    try {
-      estimate = await options.countTokens(body, beta, signal)
-    } catch {
-      return refuse('refused-budget', 502)
-    }
-    if (!Number.isSafeInteger(estimate) || estimate < 0) return refuse('refused-budget', 502)
-    return serialize(async () => {
-      signal.throwIfAborted()
-      const promptTokens = (await budget.requiresInputBound(model, provider))
-        ? await options.inputBound(model, estimate, signal)
-        : estimate
-      signal.throwIfAborted()
-      if (!cap.validate(request.token, context, options.now()))
-        return refuse('rejected-capability', 403)
-      const decision = await budget.check({
-        ...call,
-        promptTokens,
-        maxOutputTokens: body.max_tokens,
-      })
-      if (!decision.allowed) return refuse('refused-budget', 403)
-      await refuse.audit('forward')
-      try {
-        return await options.forward(body, beta, signal)
-      } catch {
-        return new Response(null, { status: 502 })
-      }
-    })
+    if (!known || request.method !== 'POST') return refuse('invalid-request', 400)
+    const parsed = api.validate(request)
+    if (parsed.error !== undefined) return refuse(parsed.error, parsed.status)
+    const upstream =
+      'upstream' in options ? await options.upstream().catch(() => undefined) : options
+    if (!upstream) return refuse('refused-provider', 403)
+    const estimate = await estimateOf(upstream.countTokens(parsed.body, parsed.beta, signal))
+    if (estimate === undefined) return refuse('refused-budget', 502)
+    return serialize(() => generate({ request, parsed, upstream, estimate, refuse, signal }))
   }
-}
-
-function validateRequest({ method, body, beta }: ModelRequest, model: string, messages: boolean) {
-  if (!messages || method !== 'POST' || !isRequestBody(body))
-    return { error: 'invalid-request', status: 400 } as const
-  if (!matchesModel(body, model) || !allowedBetas(beta))
-    return { error: 'refused-provider', status: 403 } as const
-  if (!hasOutputLimit(body)) return { error: 'invalid-request', status: 400 } as const
-  return { body, beta }
-}
-
-function hasOutputLimit(body: object): body is { max_tokens: number } {
-  return (
-    'max_tokens' in body &&
-    typeof body.max_tokens === 'number' &&
-    Number.isSafeInteger(body.max_tokens) &&
-    body.max_tokens > 0
-  )
-}
-
-function isRequestBody(value: unknown): value is object {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function matchesModel(body: object, model: string): boolean {
-  return (
-    'model' in body &&
-    body.model === model &&
-    !('fallbacks' in body) &&
-    !('mcp_servers' in body) &&
-    (!('tools' in body) || clientTools(body.tools)) &&
-    (!('provider' in body) || body.provider === 'anthropic')
-  )
-}
-
-function clientTools(tools: unknown): boolean {
-  return (
-    Array.isArray(tools) &&
-    tools.every(
-      tool =>
-        isRequestBody(tool) && (!('type' in tool) || tool.type === 'custom') && !('model' in tool),
-    )
-  )
-}
-const supportedBetas = new Set([
-  'fine-grained-tool-streaming-2025-05-14',
-  'interleaved-thinking-2025-05-14',
-  'mid-conversation-output-config-2026-07-01',
-  'thinking-binding-controls-2026-08-01',
-])
-function allowedBetas(beta: ModelRequest['beta']): beta is string | undefined {
-  return (
-    !beta ||
-    (typeof beta === 'string' &&
-      beta.split(',').every(feature => supportedBetas.has(feature.trim())))
-  )
 }

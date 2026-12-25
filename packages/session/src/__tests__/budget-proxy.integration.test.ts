@@ -2,7 +2,8 @@ import { request, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { text } from 'node:stream/consumers'
 import { createModelProxy } from '@learnn/execution'
-import { expect, it, onTestFinished } from 'vitest'
+import { responsesTurn } from '@learnn/execution/test-utils'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
 import { ProxyAuditStore, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
@@ -291,4 +292,86 @@ it('refuses a model without a provider and never forwards it', async () => {
   expect(db.prepare('SELECT outcome FROM model_proxy_audit').all()).toEqual([
     { outcome: 'refused-budget' },
   ])
+})
+
+const routed = { model: 'gpt-x', max_output_tokens: 5, input: [], stream: true }
+
+/** A run of an environment on `provider`, whose model takes prompts of at most 10 tokens. */
+async function setupRoute(provider: 'openai' | 'openrouter', isOn = () => true) {
+  const db = openTestDb()
+  const store = sessionStore(db)
+  const generations: string[] = []
+  const proxy = createModelProxy({
+    ...config,
+    audit: new ProxyAuditStore(db),
+    budget: createBudget({ store, now: () => context.now }),
+    routes: async () => (isOn() ? { apiKey: 'service-fixture', inputLimit: 10 } : undefined),
+    transport: async input => {
+      generations.push(String(input))
+      return responsesTurn('gpt-x', { text: 'hi' }) // Reports 10 in, 5 out.
+    },
+  })
+  const lease = await proxy.open({ provider, model: 'gpt-x' })
+  onTestFinished(async () => {
+    await lease.close()
+    db.close()
+  })
+  lease.activate(context.jobId, { id: context.runId, generation: 1 })
+  const post = async (payload: object = routed) => {
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      const headers = { authorization: `Bearer ${lease.token}` }
+      const target = { socketPath: lease.socket.hostPath, path: '/v1/responses', method: 'POST' }
+      request({ ...target, headers }, resolve)
+        .on('error', reject)
+        .end(JSON.stringify(payload))
+    })
+    await text(response)
+    return response.statusCode
+  }
+  const outcomes = () =>
+    db
+      .prepare('SELECT outcome FROM model_proxy_audit ORDER BY id')
+      .all()
+      .map(row => (row as { outcome: string }).outcome)
+  const price = () => setTariff(store, 'gpt-x', { inputMicroPerToken: 1, outputMicroPerToken: 2 })
+  return { store, post, generations, outcomes, price, status: () => budgetStatus(store, context) }
+}
+
+describe.each(['openai', 'openrouter'] as const)('a pi run on %s', provider => {
+  it('allows an exact fit, charges it once and refuses the next request', async () => {
+    const { store, post, generations, outcomes, price, status } = await setupRoute(provider)
+    await price()
+    await setLimit(store, 'run', 20) // 10 input + 5 × 2 output
+    expect(await post()).toBe(200)
+    expect((await status()).used).toEqual({ run: 20, job: 20, day: 20 })
+    expect(await store.providerMonths('2026-03')).toMatchObject([{ provider, used: 20 }])
+    expect(await post()).toBe(403)
+    expect(generations).toHaveLength(1)
+    expect(outcomes()).toEqual(['forward', 'refused-budget'])
+  })
+
+  it('refuses without a charge: over the limit, over the month, no tariff', async () => {
+    const { store, post, generations, price, status } = await setupRoute(provider)
+    expect(await post()).toBe(403) // No tariff.
+    await price()
+    await setLimit(store, 'day', 19)
+    expect(await post({ ...routed, input_tokens: 0 })).toBe(403) // Not a field pi sends.
+    expect(await post()).toBe(403)
+    await setLimit(store, 'day', 100)
+    await store.setProviderCap(provider, 19)
+    expect(await post()).toBe(403)
+    expect(generations).toEqual([])
+    expect((await status()).used).toEqual({ run: 0, job: 0, day: 0 })
+  })
+
+  it('refuses the next request once an admin switches the provider off', async () => {
+    let on = true
+    const { post, generations, outcomes, price } = await setupRoute(provider, () => on)
+    await price()
+    expect(await post()).toBe(200)
+    on = false
+    expect(await post()).toBe(403)
+    expect(generations).toHaveLength(1)
+    expect(outcomes()).toEqual(['forward', 'refused-provider'])
+  })
 })

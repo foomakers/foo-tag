@@ -207,6 +207,8 @@ export {
 } from './propose-memory.js'
 
 export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
+export type { RouteAccess } from './model-proxy/routes.js'
+export type { ModelRoute } from './model-proxy/api.js'
 export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'
 export { writeRefinedLinearIssue, type LinearTarget } from './refinement/write-linear-issue.js'
 export {

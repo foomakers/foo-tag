@@ -1,0 +1,101 @@
+import { expect, it, vi } from 'vitest'
+import { responsesTurn } from '../test-utils/index.js'
+import { issueCapability } from './capability.js'
+import { modelGate, type BudgetContract } from './gate.js'
+import { responsesApi } from './responses-api.js'
+
+const context = { job: 'j', run: 'r', generation: 1 }
+const call = { jobId: 'j', runId: 'r', model: 'gpt-x', provider: 'openai' }
+const signal = new AbortController().signal
+
+function setup(enabled: boolean | 'unknown' = true) {
+  const cap = issueCapability(context, 100)
+  const audit = vi.fn(async (_row: { outcome: string; path: string }) => {})
+  const forward = vi.fn(async () => responsesTurn('gpt-x', { text: 'hi' }))
+  const check = vi.fn<BudgetContract['check']>(() => ({ allowed: true }))
+  const record = vi.fn<BudgetContract['record']>()
+  const upstream = { countTokens: async () => 1000, inputBound: async () => 1000, forward }
+  const gate = modelGate({
+    context,
+    cap,
+    model: 'gpt-x',
+    provider: 'openai',
+    api: responsesApi({ provider: 'openai', model: 'gpt-x' }),
+    upstream: async () => {
+      if (enabled === 'unknown') throw new Error('settings unavailable')
+      return enabled ? upstream : undefined
+    },
+    budget: { check, record, requiresInputBound: () => true },
+    audit,
+    now: () => 0,
+  })
+  const request = {
+    method: 'POST',
+    path: '/v1/responses',
+    token: cap.token,
+    body: { model: 'gpt-x', input: [], max_output_tokens: 50, stream: true },
+    bytes: 200,
+    beta: undefined,
+  }
+  return { gate, request, audit, forward, check, record }
+}
+
+it('checks the full input ceiling first, then charges the reported usage once', async () => {
+  const { gate, request, audit, forward, check, record } = setup()
+  const response = await gate(request, signal)
+  expect(await response.text()).toContain('response.completed')
+  expect(check).toHaveBeenCalledExactlyOnceWith({
+    ...call,
+    promptTokens: 1000,
+    maxOutputTokens: 50,
+  })
+  expect(check).toHaveBeenCalledBefore(forward)
+  // Cached input is part of the provider's input count.
+  expect(record).toHaveBeenCalledExactlyOnceWith({ ...call, inputTokens: 10, outputTokens: 5 })
+  expect(audit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ outcome: 'forward', path: '/v1/responses' }),
+  )
+})
+
+it.each<[string, boolean | 'unknown', object]>([
+  ['a provider switched off', false, {}],
+  ['a route whose settings cannot be read', 'unknown', {}],
+  ['the endpoint of another provider', true, { path: '/v1/messages' }],
+  ['another model', true, { body: { model: 'gpt-y', max_output_tokens: 5 } }],
+])('refuses and audits %s, with no generation', async (_name, enabled, over) => {
+  const { gate, request, audit, forward, record } = setup(enabled)
+  expect((await gate({ ...request, ...over }, signal)).status).toBeGreaterThanOrEqual(400)
+  expect(audit).toHaveBeenCalledOnce()
+  expect(audit.mock.calls[0]?.[0].outcome).not.toBe('forward')
+  expect(forward).not.toHaveBeenCalled()
+  expect(record).not.toHaveBeenCalled()
+})
+
+it('charges the checked maximum when the stream breaks before any usage', async () => {
+  const { gate, request, forward, record } = setup()
+  const broken = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(Buffer.from('data: {"type":"response.created"}\n\n'))
+      controller.error(new Error('reset'))
+    },
+  })
+  forward.mockResolvedValueOnce(
+    new Response(broken, { headers: { 'content-type': 'text/event-stream' } }),
+  )
+  await expect((await gate(request, signal)).text()).rejects.toThrow()
+  // No text of 200 bytes holds more than 200 tokens.
+  await vi.waitFor(() =>
+    expect(record).toHaveBeenCalledExactlyOnceWith({ ...call, inputTokens: 200, outputTokens: 50 }),
+  )
+  expect((await gate(request, signal)).status).toBe(200)
+})
+
+it('does not charge a request the provider refused, and lets the next one go', async () => {
+  const { gate, request, forward, record } = setup()
+  forward.mockResolvedValueOnce(new Response(null, { status: 429 }))
+  expect((await gate(request, signal)).status).toBe(429)
+  expect(record).not.toHaveBeenCalled()
+  forward.mockRejectedValueOnce(new Error('timeout'))
+  expect((await gate(request, signal)).status).toBe(502)
+  expect((await gate(request, signal)).status).toBe(200)
+})

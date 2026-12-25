@@ -74,14 +74,14 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     let lease: ReturnType<typeof bindLease> | undefined
     let container: Awaited<ReturnType<DockerLifecycle['start']>>
     try {
-      const modelLease = await this.deps.modelProxy.open()
+      const modelLease = await this.deps.modelProxy.open(request.snapshot)
       lease = bindLease(modelLease, this.logger, request)
       container = await this.deps.lifecycle.start(
         {
           image: this.deps.image,
           workspaceDir,
           sockets: [...this.deps.sockets, modelLease.socket],
-          command: modelCommand(modelLease, mount.skills),
+          command: modelCommand(modelLease, mount.skills, request.snapshot),
         },
         lease.activate,
       )

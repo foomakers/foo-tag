@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import type { ModelApi, Usage } from './api.js'
 
 // Only prompt fields accepted by count_tokens. Never take token counts from pi.
 const promptFields = new Set([
@@ -68,17 +69,9 @@ export function anthropicForwarder(apiKey: string, transport?: typeof fetch) {
   return forward
 }
 
-type Usage = Partial<Anthropic.Usage>
-
-function readEvent(line: string, usage: Usage) {
-  if (!line.startsWith('data:')) return
-  let event: Anthropic.RawMessageStreamEvent
-  try {
-    event = JSON.parse(line.slice(5))
-  } catch {
-    return
-  }
-  const type = event?.type
+export function readAnthropicUsage(data: unknown, usage: Usage): boolean {
+  const event = data as Anthropic.RawMessageStreamEvent
+  const { type } = event
   if (type === 'message_start') Object.assign(usage, event.message.usage)
   // Delta counters are cumulative. Null input fields leave the starting counts intact.
   if (type === 'message_delta') {
@@ -96,53 +89,92 @@ function readEvent(line: string, usage: Usage) {
   return type === 'message_stop'
 }
 
-export function trackUsage(
-  response: Response,
-  record: (usage: { inputTokens: number; outputTokens: number }) => unknown,
-  settled: () => void = () => {},
-): Response {
-  const type = response.headers.get('content-type')
-  const streaming = type?.startsWith('text/event-stream')
-  if (!response.ok || !response.body || (!streaming && !type?.startsWith('application/json'))) {
-    settled()
-    return response
+function readLine(line: string, usage: Usage, read: ModelApi['readUsage']): boolean {
+  if (!line.startsWith('data:')) return false
+  try {
+    return read(JSON.parse(line.slice(5)), usage)
+  } catch {
+    return false
   }
+}
+
+type Counts = { inputTokens: number; outputTokens: number }
+
+interface Tracking {
+  read?: ModelApi['readUsage']
+  /** Charged when the response ends without its counts. */
+  unreported?: Counts | undefined
+}
+
+/** Passes the body on and hands its final counts to `found` as soon as they are known. */
+function usageRelay(
+  streaming: boolean,
+  read: ModelApi['readUsage'],
+  found: (counts: Counts) => Promise<void>,
+) {
   const decoder = new TextDecoder()
   const usage: Usage = {}
-  let recorded = false
-  const recordOnce = async () => {
-    if (recorded || usage.input_tokens == null || usage.output_tokens == null) return
+  const report = async () => {
+    if (usage.input_tokens == null || usage.output_tokens == null) return
     const inputTokens =
       usage.input_tokens +
       (usage.cache_creation_input_tokens ?? 0) +
       (usage.cache_read_input_tokens ?? 0)
-    await record({ inputTokens, outputTokens: usage.output_tokens })
-    recorded = true
-    settled()
+    await found({ inputTokens, outputTokens: usage.output_tokens })
   }
   let pending = ''
-  const relay = new TransformStream<Uint8Array, Uint8Array>({
+  return new TransformStream<Uint8Array, Uint8Array>({
     async transform(chunk, controller) {
       pending += decoder.decode(chunk, { stream: true })
       if (streaming) {
         const lines = pending.split('\n')
         pending = lines.pop()!
         // A disconnect after a terminal event can skip flush entirely.
-        for (const line of lines) if (readEvent(line, usage)) await recordOnce()
+        for (const line of lines) if (readLine(line, usage, read)) await report()
       }
       controller.enqueue(chunk)
     },
     async flush() {
       pending += decoder.decode()
-      if (streaming) readEvent(pending, usage)
+      if (streaming) readLine(pending, usage, read)
       else Object.assign(usage, JSON.parse(pending).usage)
-      await recordOnce()
+      await report()
     },
   })
-  // Cancellation and upstream errors bypass flush. Neither may strand the next request.
-  const finish = () => {
-    if (!recorded) settled()
+}
+
+export function trackUsage(
+  response: Response,
+  record: (usage: Counts) => unknown,
+  settled: () => void = () => {},
+  { read = readAnthropicUsage, unreported }: Tracking = {},
+): Response {
+  const type = response.headers.get('content-type')
+  const streaming = !!type?.startsWith('text/event-stream')
+  if (!response.ok || !response.body || (!streaming && !type?.startsWith('application/json'))) {
+    settled()
+    return response
   }
-  void response.body.pipeTo(relay.writable).then(finish, finish)
+  let recorded = false
+  const recordOnce = async (counts: Counts) => {
+    if (recorded) return
+    await record(counts)
+    recorded = true
+    settled()
+  }
+  const relay = usageRelay(streaming, read, recordOnce)
+  // Cancellation and upstream errors bypass flush. Neither may strand the next request.
+  const finish = async () => {
+    if (recorded) return
+    try {
+      if (unreported) await record(unreported)
+    } finally {
+      settled()
+    }
+  }
+  void response.body
+    .pipeTo(relay.writable)
+    .then(finish, finish)
+    .catch(() => {})
   return new Response(relay.readable, response)
 }
