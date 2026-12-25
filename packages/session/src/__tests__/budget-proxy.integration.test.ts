@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { text } from 'node:stream/consumers'
 import { createModelProxy } from '@learnn/execution'
 import { responsesTurn } from '@learnn/execution/test-utils'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { budgetStatus, createBudget, setLimit, setTariff } from '../budget/index.js'
 import { ProxyAuditStore, openTestDb, sessionStore } from '@learnn/storage-sqlite'
 
@@ -15,6 +15,14 @@ const config = {
   ttlMs: 10000,
 }
 const context = { runId: 'run1', jobId: 'job1', now: new Date('2026-03-10T10:00:00Z') }
+
+// The proxy stamps usage with the real clock: align it with the ledger's.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: context.now })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 const prompt = {
   model: config.model,
   system: 'Answer briefly.',
