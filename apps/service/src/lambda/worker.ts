@@ -24,7 +24,8 @@ import {
 import { createTelegramClient } from '@learnn/telegram'
 import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
-import { githubTokensFor, readTokenFor } from '../github-access.js'
+import { readTokenFor } from '../github-access.js'
+import { consoleGitHub } from '../github-source.js'
 import { routeChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
@@ -267,8 +268,8 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const telegram = telegramChat(config, ports, logger)
   const routed = routeChat({ slack: chat, ...(telegram && { telegram }) })
-  const githubTokens = githubTokensFor(config)
-  const token = readTokenFor(config, githubTokens)
+  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
+  const githubTokens = consoleGitHub(config, ports.config, secrets)
   const core = await compose(
     config,
     logger,
@@ -277,11 +278,13 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       storage: () => ({ ports, dataDir: '/tmp' }),
       recovery: false,
       connectorKey: ref => env[ref],
-      ...(keysPath && { secrets: cachedSecrets(ssmKeys(keysPath)) }),
+      ...(secrets && { secrets }),
       continuation: control,
       githubTokens,
       ...(handoff && { runtime: handoff }),
       checkout: async repo => {
+        const { github, tokens } = await githubTokens()
+        const token = readTokenFor({ github }, tokens)
         const { commit, skills, githubTracker, linearTeam, adoption } =
           await loadSkillSnapshotFromGitHub({ repo, ...(token && { token }) })
         return { commit, skills, githubTracker, linearTeam, adoption }

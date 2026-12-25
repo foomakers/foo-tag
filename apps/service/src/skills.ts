@@ -1,5 +1,4 @@
 import type { AllowlistStore } from '@learnn/collaboration'
-import type { InstallationTokenProvider } from '@learnn/connectors'
 import { tmpdir } from 'node:os'
 import {
   createDockerPiFactory,
@@ -33,7 +32,7 @@ import {
 } from '@learnn/shared'
 import { managedAgentsSdk } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
-import { cloneUrlFor, githubTokensFor } from './github-access.js'
+import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
 
 export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
@@ -83,7 +82,7 @@ async function repositoryRuntime(
   config: AppConfig,
   deps: { ports: StoragePorts; logger: Logger },
   { channelId, repo: boundRepoName }: { channelId: string; repo: string },
-  tokens: InstallationTokenProvider,
+  tokens: GitHubSource,
 ): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
   const docker =
@@ -148,7 +147,7 @@ async function bindingRuntimes(
   config: AppConfig,
   deps: { ports: StoragePorts; logger: Logger },
   runtime: SkillRuntime | ((channelId: string) => SkillRuntime) | undefined,
-  tokens: InstallationTokenProvider,
+  tokens: GitHubSource,
 ): Promise<Map<string, SkillRuntime>> {
   const runtimes = new Map<string, SkillRuntime>()
   for (const { channelId, repo } of config.channels) {
@@ -194,7 +193,7 @@ type StartCommandsDeps = {
   publisher: ConversationPublisher
   logger: Logger
   tracker?: RunTracker
-  githubTokens?: InstallationTokenProvider
+  githubTokens?: GitHubSource
   allowlist?: Pick<AllowlistStore, 'isAllowed'>
 } & Pick<SkillCommandDeps, 'timings' | 'activity'>
 

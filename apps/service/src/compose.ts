@@ -44,7 +44,6 @@ import {
   type RepoRef,
   type ConnectorNotice,
   type GitHubTokenSource,
-  type InstallationTokenProvider,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
 import {
@@ -95,11 +94,13 @@ import { trackerRouting } from './tracker-route.js'
 import { InMemoryJobStore, InMemoryRunCapabilityStore } from './stores.js'
 import { repositorySnapshot, startCommands, UNBOUND, type SkillRuntime } from './skills.js'
 import {
+  appTokensFor,
   cloneUrlFor,
-  githubAccessNotice,
   githubTokensFor,
   issueWriteTokenFor,
   remoteHeadFor,
+  repositoryAccessFor,
+  type GitHubSource,
 } from './github-access.js'
 import type { SlackTransportDeps } from '@learnn/slack'
 import type { Chat } from './chat.js'
@@ -554,7 +555,8 @@ const withTeam = (route: RefinementRoute, team?: string): RefinementRoute =>
 /** A completed refinement writes through the tracker resolved from the repo declaration, the channel's answer or a thread question. */
 function publishSkillVia(
   load: () => ReturnType<typeof checkoutSkills>,
-  publish: ReturnType<typeof skillPublication>,
+  /** Asked when the run publishes: the write carries the credentials in force then. */
+  publication: () => Promise<ReturnType<typeof skillPublication>>,
   publisher: () => ConversationPublisher,
   trackers: ReturnType<typeof trackerRouting>,
 ) {
@@ -573,12 +575,12 @@ function publishSkillVia(
       refinementProposal(invocation, output) || linearRefinementProposal(invocation, output)
         ? await trackers.route(t, checked?.adoption ?? '').catch(() => undefined)
         : undefined
-    const publishWith = () => publish(thread, publisher())
+    const publishWith = async () => (await publication())(thread, publisher())
     // Hold: publish and save the run now ("held"); only the write waits for the answer.
     if (route?.kind === 'hold') {
       trackers.hold(t, r =>
         publishWith()
-          .late(invocation, jobId, output, withTeam(r, linearTeam))
+          .then(p => p.late(invocation, jobId, output, withTeam(r, linearTeam)))
           .catch(e =>
             publisher().publishInThread({
               ...thread,
@@ -587,7 +589,8 @@ function publishSkillVia(
           ),
       )
     }
-    return publishWith().publish(invocation, jobId, output, route && withTeam(route, linearTeam))
+    const { publish } = await publishWith()
+    return publish(invocation, jobId, output, route && withTeam(route, linearTeam))
   }
 }
 
@@ -625,7 +628,7 @@ function bindingRuntime(
   checkout: Checkout,
   o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
-      githubWrite: GitHubTokenSource | undefined
+      githubWrite: () => Promise<GitHubTokenSource | undefined>
     },
 ): SkillRuntime {
   const { provider, logger, ports, trackers, publisher } = o
@@ -649,7 +652,7 @@ function bindingRuntime(
     },
     publishSkill: publishSkillVia(
       checkout,
-      skillPublication(ports, repo, o.githubWrite),
+      async () => skillPublication(ports, repo, await o.githubWrite()),
       publisher,
       trackers,
     ),
@@ -675,20 +678,20 @@ function wireJobControl(
 ) {
   const { githubTokens: tokens } = o
   const cloneUrl = cloneUrlFor(config, tokens)
-  const appTokens = config.github.app ? tokens : undefined
   const checkouts = checkoutsFor(
     config,
     o.checkout ??
-      (appTokens
-        ? repo => repositorySnapshot(cloneUrl, repo)
-        : repo => checkoutSkills(repo, nodeGitRunner)),
-    appTokens && remoteHeadFor(config, appTokens),
+      (async repo =>
+        (await appTokensFor(config, tokens))
+          ? repositorySnapshot(cloneUrl, repo)
+          : checkoutSkills(repo, nodeGitRunner)),
+    remoteHeadFor(config, tokens),
   )
   const provider = checkedProvider(config, logger, repo => checkouts.get(repo)?.() ?? null, o)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
-  const githubWrite = issueWriteTokenFor(config, tokens)
+  const githubWrite = () => issueWriteTokenFor(config, tokens)
   const deps = { provider, logger, ports, trackers, publisher, githubWrite }
   const runtimes = new Map<string, SkillRuntime>()
   for (const { channelId, repo } of config.channels) {
@@ -750,7 +753,7 @@ function recover(deps: {
 }
 
 /** The repo declaration (#43) picks the connector; a contradicting env fails fast at start. */
-const strictBacklog = (config: AppConfig, tokens: InstallationTokenProvider) =>
+const strictBacklog = (config: AppConfig, tokens: GitHubSource) =>
   strict(routedBacklogApi(config, undefined, tokens))
 
 /** Process start: a `running` queue item has no live owner, so it is requeued (in place). */
@@ -761,18 +764,19 @@ async function openConnectors({ state, queue }: StoragePorts['connectors']): Pro
 
 /** The channel gate reads the stored bindings; recovery of external writes runs before the skill commands start. */
 async function bootCommands(
-  commands: Parameters<typeof startCommands>[0],
+  commands: Parameters<typeof startCommands>[0] & { githubTokens: GitHubSource },
   runtime: Parameters<typeof startCommands>[1],
 ) {
-  await seedBindings(commands.ports.config, commands.config.channels)
+  const { config, githubTokens } = commands
+  await seedBindings(commands.ports.config, config.channels)
+  const connectors = async () =>
+    writeConnectorsFromEnv(process.env, fetch, await appTokensFor(config, githubTokens))
+  let connectorFor = await connectors()
   await bootOperations({
     integrity: commands.ports.integrity,
     notices: commands.ports.collaboration.reads,
-    connectorFor: writeConnectorsFromEnv(
-      process.env,
-      fetch,
-      commands.config.github.app ? commands.githubTokens : undefined,
-    ),
+    connectorFor: type => connectorFor(type),
+    refresh: async () => void (connectorFor = await connectors()),
     logger: commands.logger,
   })
   return startCommands(commands, runtime)
@@ -810,10 +814,7 @@ async function pipelineParts(
     connectorKeys(o.secrets, o.connectorKey ?? (ref => process.env[ref])),
     logger,
   )
-  const withAccess = config.github.app
-    ? { ...withSettings, repositoryAccess: githubAccessNotice.bind(undefined, o.githubTokens) }
-    : withSettings
-  const mentionDeps = { ...withAccess, connectorTools }
+  const mentionDeps = { ...withSettings, connectorTools }
   return {
     coordinator,
     connectors,
@@ -850,8 +851,15 @@ function canStopThread({ mentionDeps: { config, allowlist } }: Pick<Parts, 'ment
 }
 
 type Parts = Awaited<ReturnType<typeof pipelineParts>>
+
+/** Asked for each event: an install without an App has no access check at all. */
+const withAccess = async (deps: Parts['mentionDeps'], source: GitHubSource) => ({
+  ...deps,
+  ...(await repositoryAccessFor(deps.config, source)),
+})
+
 type CheckoutOptions = Pick<ComposeOptions, 'checkout' | 'continuation'> & {
-  githubTokens: InstallationTokenProvider
+  githubTokens: GitHubSource
 }
 
 export type Dispatch = SlackTransportDeps['process']
@@ -870,7 +878,7 @@ export interface ComposeOptions {
   /** The bound repository's revision and skills; default: the local git checkout (the host). */
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
   /** Shared with the platform-specific checkout when it needs repository grants. */
-  githubTokens?: InstallationTokenProvider
+  githubTokens?: GitHubSource
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
   /** Reads a Connector key by its env name; default `process.env`. */
@@ -931,7 +939,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
     const started = await ready
     return handleMention(
       {
-        ...mentionDeps,
+        ...(await withAccess(mentionDeps, githubTokens)),
         ...scope(event),
         scope,
         memory,

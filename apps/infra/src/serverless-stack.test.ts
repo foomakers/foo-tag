@@ -439,6 +439,15 @@ describe('docker-pi runner (ADR-012)', () => {
       expect(data).not.toContain(word)
   })
 
+  it('lets the runner read the GitHub App key saved in the console, no other key (#177)', () => {
+    const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
+    expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
+    const role = flat(policyOf(template, /RunnerRole/))
+    expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
+    expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
+    expect(role).not.toMatch(/ssm:(Put|Delete)/)
+  })
+
   it('reads idleStopMinutes from context', () => {
     const t = synth({ idleStopMinutes: 2 })
     expect(flat(Object.values(t.findResources('AWS::EC2::Instance'))[0])).toContain(

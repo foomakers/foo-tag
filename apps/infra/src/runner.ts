@@ -93,7 +93,13 @@ function createRunnerNetwork(scope: Construct) {
 
 function createRunnerRole(
   stack: Stack,
-  p: { scope: Construct; table: dynamodb.Table; tableActions: string[]; envParameterArn: string },
+  p: {
+    scope: Construct
+    table: dynamodb.Table
+    tableActions: string[]
+    envParameterArn: string
+    keysPath: string
+  },
   queue: sqs.Queue,
 ) {
   const role = new iam.Role(p.scope, 'RunnerRole', {
@@ -108,11 +114,10 @@ function createRunnerRole(
       actions: ['ssm:GetParameter'],
       resources: [
         p.envParameterArn,
-        stack.formatArn({
-          service: 'ssm',
-          resource: 'parameter',
-          resourceName: CLONE_TOKEN_PARAMETER,
-        }),
+        // Of the keys saved in the console, only the GitHub App's (#177).
+        ...[CLONE_TOKEN_PARAMETER, `${p.keysPath.slice(1)}/github-app/*`].map(resourceName =>
+          stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName }),
+        ),
       ],
     }),
   )
@@ -133,6 +138,7 @@ export function createRunner(
     tableActions: string[]
     envParameterArn: string
     envParameter: string
+    keysPath: string
   },
 ) {
   const { scope, config, table } = props
@@ -141,6 +147,7 @@ export function createRunner(
   const env = {
     DYNAMODB_TABLE: table.tableName,
     ENV_PARAMETER: props.envParameter,
+    KEYS_PATH: props.keysPath,
     RUNNER_QUEUE_URL: queue.queueUrl,
     IDLE_STOP_MINUTES: String(config.idleStopMinutes),
     SANDBOX_PROVIDER: 'docker-pi',

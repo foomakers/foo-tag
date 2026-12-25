@@ -290,6 +290,7 @@ export class ServerlessStack extends Stack {
       tableActions: WORKER_TABLE_ACTIONS,
       envParameterArn: parameter,
       envParameter: ENV_PARAMETER,
+      keysPath: KEYS_PATH,
     })
     const worker = createFunction(this, 'Worker', {
       entry: handlerEntry('worker'),

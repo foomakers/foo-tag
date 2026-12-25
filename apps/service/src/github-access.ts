@@ -12,6 +12,22 @@ import {
 import { presentGitHubAppMissing, presentGitHubUnreachable } from '@learnn/collaboration'
 import type { AppConfig } from '@learnn/shared'
 
+/** The repository credentials in force. */
+export type GitHubNow = { github: AppConfig['github']; tokens: InstallationTokenProvider }
+
+/** The environment's own provider, or a read of what is in force: asked again on each use. */
+export type GitHubSource = InstallationTokenProvider | (() => Promise<GitHubNow>)
+
+export async function githubNow({ github }: AppConfig, source: GitHubSource): Promise<GitHubNow> {
+  return typeof source === 'function' ? source() : { github, tokens: source }
+}
+
+/** The grants of the App in force; `undefined` without an App. */
+export async function appTokensFor(config: AppConfig, source: GitHubSource) {
+  const { github, tokens } = await githubNow(config, source)
+  return github.app && tokens
+}
+
 export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
   if (config.github.app) return new GitHubAppTokenProvider(config.github.app)
 
@@ -24,7 +40,18 @@ export function githubTokensFor(config: AppConfig): InstallationTokenProvider {
   })
 }
 
-export async function githubAccessNotice(
+/** The check before new work, only while an App is in force. */
+export async function repositoryAccessFor(config: AppConfig, source: GitHubSource) {
+  if (!(await appTokensFor(config, source))) return {}
+  return {
+    repositoryAccess: async (repo: RepoRef, use: InstallationTokenUse) => {
+      const tokens = await appTokensFor(config, source)
+      return tokens && githubAccessNotice(tokens, repo, use)
+    },
+  }
+}
+
+async function githubAccessNotice(
   tokens: InstallationTokenProvider,
   repo: RepoRef,
   use: InstallationTokenUse,
@@ -47,13 +74,12 @@ function legacyIssueWriteToken(config: AppConfig) {
   )
 }
 
-export function issueWriteTokenFor(
+export async function issueWriteTokenFor(
   config: AppConfig,
-  provider: InstallationTokenProvider,
-): GitHubTokenSource | undefined {
-  return config.github.app
-    ? repo => provider.token(repo, 'issue-write')
-    : legacyIssueWriteToken(config)
+  source: GitHubSource,
+): Promise<GitHubTokenSource | undefined> {
+  const tokens = await appTokensFor(config, source)
+  return tokens ? repo => tokens.token(repo, 'issue-write') : legacyIssueWriteToken(config)
 }
 
 /** Mount credentials must stay distinct from service credentials. */
@@ -80,23 +106,25 @@ export function readTokenFor(
   return repo => provider.token(repo, 'read')
 }
 
-export function remoteHeadFor(config: AppConfig, tokens: InstallationTokenProvider) {
-  const token = readTokenFor(config, tokens)
-  const github = new RestGitHubReadApi(token ? { token } : {})
+/** Without an App the head is not asked. */
+export function remoteHeadFor(config: AppConfig, source: GitHubSource) {
   return async (repo: string) => {
+    const tokens = await appTokensFor(config, source)
+    if (!tokens) return undefined
+    const github = new RestGitHubReadApi({ token: ref => tokens.token(ref, 'read') })
     const head = await github.getRemoteHead(parseRepoName(repo))
     return head.ok ? head.value : undefined
   }
 }
 
-export function cloneUrlFor(config: AppConfig, tokens: InstallationTokenProvider) {
-  const app = config.github.app && new GitHubAppCloneSource({ token: tokens })
+export function cloneUrlFor(config: AppConfig, source: GitHubSource) {
   return async (repo: string) => {
     const ref = parseRepoName(repo)
-    if (app) {
-      const source = await app.cloneUrl(ref)
-      if (!source.ok) throw new Error('Repository clone access unavailable')
-      return source.value
+    const { github, tokens } = await githubNow(config, source)
+    if (github.app) {
+      const clone = await new GitHubAppCloneSource({ token: tokens }).cloneUrl(ref)
+      if (!clone.ok) throw new Error('Repository clone access unavailable')
+      return clone.value
     }
     const url = new URL(
       `https://github.com/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}.git`,
