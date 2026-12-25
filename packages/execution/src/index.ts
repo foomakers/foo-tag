@@ -200,6 +200,15 @@ export {
   type GitHubSkillSource,
 } from './repository-workspace/skill-github.js'
 export {
+  diffMarketplace,
+  loadMarketplace,
+  skillFilesAt,
+  type LoadedMarketplace,
+  type MarketplaceDiff,
+  type MarketplaceFailure,
+  type SkillFile,
+} from './repository-workspace/marketplace.js'
+export {
   MemoryProposals,
   memoryTool,
   type ProposeMemory,
