@@ -62,14 +62,22 @@ const REJECTED = /\b(?:not|non|instead of|invece di)[\s`]+$/i
 /** Paths in the code and slashed words: `src/x`, `x/y.ts`, `and/or`, `CI/CD`, `12/24`. */
 const NOT_REPOSITORY = [
   /^(?:src|lib|libs|app|apps|packages|docs|tests?|scripts|tools|public|dist)\//i,
-  /\.(?:tsx?|jsx|json|md|css|html|ya?ml|sql)$/i,
+  // No `js`: `vercel/next.js` is a repository.
+  /\.(?:tsx?|jsx|json|md|s?css|html|ya?ml|toml|sql|py|go|rs|rb|java|kt|php)$/i,
+  // A file more than one folder deep, whatever its extension.
+  /^[^/]+\/[^/]+\/.*\.[a-z]\w*$/i,
   /^(?:and\/or|e\/o|async\/await|try\/catch|client\/server|read\/write|input\/output)$/i,
   /^[A-Z\d]+\/[A-Z\d]+$/,
 ]
 
+/** The path a text starts with, without the final punctuation. */
+const PATH = /^[\w./-]*[\w-]/
+
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const nameOf = (repo: string) => repo.slice(repo.indexOf('/') + 1)
 const wordsOf = (text: string) => text.replace(/[^\p{L}\d]+/gu, ' ').trim()
+const isPath = (name: string, text: string) =>
+  [name, PATH.exec(text)?.[0] ?? name].some(path => NOT_REPOSITORY.some(other => other.test(path)))
 const unique = (repos: string[]) => [...new Set(repos)]
 
 const candidatesOf = (allowed: readonly string[], name: string) =>
@@ -95,11 +103,11 @@ function mentionsOf(text: string, allowed: readonly string[]): Mentions {
   let unsure: string | undefined
   let settled = false
   const owners = allowed.map(repo => repo.slice(0, repo.indexOf('/')))
-  const isRepository = (repo: string, before: string, after: string) =>
+  const isRepository = (repo: string, before: string, after: string, path: boolean) =>
     owners.some(owner => same(owner, repo.slice(0, repo.indexOf('/')))) ||
     ((INTRODUCED.test(before) ||
       (ONLY_CHOICE.test(wordsOf(before)) && ONLY_CHOICE_END.test(wordsOf(after)))) &&
-      !NOT_REPOSITORY.some(other => other.test(repo)))
+      !path)
   const rest = text
     .replace(GITHUB_URL, (_, repo: string) => {
       if (!GITHUB_PAGE.test(repo)) {
@@ -111,10 +119,11 @@ function mentionsOf(text: string, allowed: readonly string[]): Mentions {
     .replace(ANY_URL, ' ')
     .replace(FULL_NAME, (repo: string, _: string, at: number, whole: string) => {
       const before = whole.slice(0, at)
-      if (isRepository(repo, before, whole.slice(at + repo.length))) {
+      const path = isPath(repo, whole.slice(at))
+      if (isRepository(repo, before, whole.slice(at + repo.length), path)) {
         full.push(repo)
         settled ||= !REJECTED.test(before)
-      } else if (!NOT_REPOSITORY.some(other => other.test(repo))) {
+      } else if (!path) {
         unsure ??= repo
       }
       return ' '
