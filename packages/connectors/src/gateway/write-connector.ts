@@ -51,14 +51,18 @@ function connectorFor(
 ): WriteConnector {
   const { name: tool, lookup } = write
   const enabled = def.enabledWrites?.includes(tool) ?? false
+  const readKey = () => key(def.keyRef)?.trim()
   const server = () => {
-    const k = key(def.keyRef)?.trim()
+    const k = readKey()
     return k ? { ...target(def).server, key: k } : undefined
   }
   return {
     operations: [`${def.id}.${tool}`],
     keyless: !(write.idempotent && enabled),
     unverifiable: !lookup,
+    get keyMissing() {
+      return !readKey()
+    },
     async execute(req: WriteRequest) {
       const s = server()
       if (!enabled || !s) throw invalidInput(`${def.id}.${tool} is not enabled or has no key`)

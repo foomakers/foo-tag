@@ -1,6 +1,5 @@
 import { renderPilotKpis, KPI_UNAVAILABLE } from '../kpi/render.js'
 import { presentUncertainOperations } from '@learnn/collaboration'
-import { gatewayWriteConnectors } from '@learnn/connectors'
 import { plainText } from '@learnn/shared'
 import {
   readLastBackupAgeMs,
@@ -26,6 +25,7 @@ import type { CommandResult } from '../check.js'
 import { renderChecks } from '../render.js'
 import type { Deps } from '../probes.js'
 import { openStore, storeKind, type ReadPorts, type Store } from '../ports.js'
+import { operationConnectors } from '../op/connectors.js'
 
 const NA = 'not available'
 const line = <T>(label: string, r: Readable<T>, fmt: (v: T) => string): string =>
@@ -55,15 +55,14 @@ async function budgetLines(store: ReadPorts['session'], now?: Date): Promise<str
 /** Integrity reads for `status`; the DB backup age is only read when no live replica reports one. */
 async function readIntegrity(
   store: Store,
-  now: Date | undefined,
   readBackupAge: boolean,
-  connectors: Deps['connectors'],
+  { env, now, connectors }: Pick<Deps, 'env' | 'now' | 'connectors'>,
 ) {
   const { integrity, listConnectorDefinitions } = store
   const list = await readUncertainOperationList(integrity)
   const connectorFor =
     list.available && list.value.length > 0 && listConnectorDefinitions
-      ? gatewayWriteConnectors(await listConnectorDefinitions(), () => undefined)
+      ? operationConnectors(env, globalThis.fetch, await listConnectorDefinitions())
       : connectors
   return {
     count: await readUncertainOperations(integrity),
@@ -72,10 +71,17 @@ async function readIntegrity(
         ? [
             plainText(
               presentUncertainOperations(
-                list.value.map(o => ({
-                  ...o,
-                  unverifiable: connectorFor?.(o.type)?.unverifiable === true,
-                })),
+                list.value.map(o => {
+                  const connector = connectorFor?.(o.type)
+                  return {
+                    ...o,
+                    keyed: o.keyed && (!listConnectorDefinitions || !connector?.keyless),
+                    unverifiable: connector?.unverifiable === true,
+                    connectorUnavailable: Boolean(
+                      listConnectorDefinitions && (!connector || connector.keyMissing),
+                    ),
+                  }
+                }),
               ),
             ),
           ]
@@ -99,10 +105,10 @@ function noticeLines(list: Readable<UncertainRepositoryNotice[]>): string[] {
 
 async function renderStatus(
   ports: Store,
-  { now, connectors }: Pick<Deps, 'now' | 'connectors'>,
+  deps: Pick<Deps, 'env' | 'now' | 'connectors'>,
   replicaAge: Readable<number | null> | undefined,
 ): Promise<string> {
-  const integrity = await readIntegrity(ports, now, !replicaAge, connectors)
+  const integrity = await readIntegrity(ports, !replicaAge, deps)
   const reads = ports.session
   const runs = await readRunCounts(reads)
   const active = await readActiveSkillRuns(reads)
@@ -124,7 +130,7 @@ async function renderStatus(
     line('uncertain operations', integrity.count, String),
     ...integrity.listLines,
     ...noticeLines(await ports.collaboration.uncertainRepositoryNotices()),
-    ...(await budgetLines(reads, now)),
+    ...(await budgetLines(reads, deps.now)),
     replicaAge
       ? replicaAge.available
         ? `last backup age: ${age(replicaAge.value)}`
