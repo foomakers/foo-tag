@@ -8,7 +8,8 @@ export type ModelCall = {
   provider: string | undefined
 }
 export type Settlement = { settlementId: string; inputTokens: number; outputTokens: number }
-type Usage = ModelCall & Settlement
+/** `at`: when the usage was reported (epoch ms). Every retry charges that budget period. */
+export type Usage = ModelCall & Settlement & { at: number }
 
 function usageJournal(directory: string) {
   const fileFor = (id: string) => join(directory, `${id}.json`)
@@ -64,7 +65,7 @@ export function createUsageSettlements(record: (usage: Usage) => unknown, direct
     for (const usage of (await journal?.read()) ?? []) enqueue(usage, true)
   }
   return {
-    record: (usage: Usage) => enqueue(usage)(),
+    record: (usage: ModelCall & Settlement) => enqueue({ ...usage, at: Date.now() })(),
     async reconcile() {
       try {
         await (restored ??= restore().catch(error => {

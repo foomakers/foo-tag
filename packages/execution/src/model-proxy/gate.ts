@@ -5,14 +5,19 @@ import { anthropicApi } from './anthropic-api.js'
 import type { ModelApi, Upstream } from './api.js'
 import type { Generation, issueCapability } from './capability.js'
 import type { ModelRequest } from './server.js'
-import { createUsageSettlements, type ModelCall, type Settlement } from './settlements.js'
+import {
+  createUsageSettlements,
+  type ModelCall,
+  type Settlement,
+  type Usage,
+} from './settlements.js'
 
 export interface BudgetContract {
   requiresInputBound(model: string, provider: string | undefined): boolean | Promise<boolean>
   check(
     request: ModelCall & { promptTokens: number | null; maxOutputTokens: number },
   ): { allowed: boolean } | Promise<{ allowed: boolean }>
-  record(usage: ModelCall & Settlement): unknown
+  record(usage: Usage): unknown
 }
 
 type GateOptions = GateContext &
