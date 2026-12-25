@@ -135,7 +135,6 @@ export function modelGate(options: GateOptions) {
     const promptTokens = (await budget.requiresInputBound(model, provider))
       ? await upstream.inputBound(model, estimate, signal)
       : estimate
-    if (!(await settlements.reconcile())) return { response: await refuse('refused-budget', 503) }
     signal.throwIfAborted()
     if (!cap.validate(token, context, options.now()))
       return { response: await refuse('rejected-capability', 403) }
@@ -161,6 +160,7 @@ export function modelGate(options: GateOptions) {
     const parsed = api.validate(request)
     if (parsed.error !== undefined) return refuse(parsed.error, parsed.status)
     return serialize(async () => {
+      if (!(await settlements.reconcile())) return { response: await refuse('refused-budget', 503) }
       signal.throwIfAborted()
       if (!cap.validate(request.token, context, options.now()))
         return { response: await refuse('rejected-capability', 403) }
