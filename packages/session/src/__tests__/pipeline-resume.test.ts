@@ -90,7 +90,12 @@ function setup(
   const publisher = new FakeConversationPublisher()
   const logger = createLogger('silent')
   const progress: string[] = []
-  const show = async (_: unknown, text: string) => (progress.push(text), 'progress')
+  const chat = { down: false }
+  const show = async (_: unknown, text: string) => {
+    if (chat.down) throw new Error('chat down')
+    progress.push(text)
+    return 'progress'
+  }
   const jobs = new Map<string, JobState>()
   const store = { get: (k: string) => jobs.get(k) ?? null, set: jobs.set.bind(jobs) }
   const clock = { now: 1_000_000 }
@@ -138,7 +143,10 @@ function setup(
   const said = () =>
     [...publisher.replies.map(r => r.text), ...progress].join('\n').replace(/[\u2062\u2063]/g, '')
   const record = () => ports.threadSandboxes.get(key)
-  return { ...{ say, said, provider, issued, clock, record, progress, jobs, snapshot }, ports }
+  return {
+    ...{ say, said, provider, issued, clock, record, progress, jobs, snapshot, chat },
+    ports,
+  }
 }
 
 describe('the next request that needs code', () => {
@@ -247,6 +255,14 @@ describe('the next request that needs code', () => {
     const run = setup('managed-agents')
     run.provider.end = 'stopped'
     await run.say('fix the login')
+    expect(await run.record()).toMatchObject({ state: 'stopped' })
+  })
+
+  it('a run whose first progress post fails is recorded as ended', async () => {
+    const run = setup('pi')
+    run.chat.down = true
+    await expect(run.say('fix the login')).rejects.toThrow('chat down')
+    expect(run.provider.stops).toEqual(['fake-job-1'])
     expect(await run.record()).toMatchObject({ state: 'stopped' })
   })
 
