@@ -84,7 +84,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
           image: this.deps.image,
           workspaceDir,
           sockets: [connectorLease.socket, modelLease.socket],
-          command: modelCommand(modelLease, mount.skills, request.snapshot),
+          command: modelCommand(modelLease, mount.skills, request.snapshot, connectorLease),
         },
         lease.activate,
       )

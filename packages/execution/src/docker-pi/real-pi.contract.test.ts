@@ -1,9 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
@@ -13,6 +11,8 @@ import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { createModelProxy } from '../model-proxy/run.js'
 import { anthropicTurn, responsesTurn } from '../test-utils/index.js'
 import { modelCommand } from '../model-proxy/command.js'
+import { requester, setup } from '../sandbox-connectors/__tests__/harness.js'
+import { createConnectorProxy } from '../sandbox-connectors/socket.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { NodeDockerRuntime } from './node-docker-runtime.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
@@ -70,7 +70,7 @@ const routes: [string, SandboxSnapshot | undefined, string, typeof responsesTurn
 
 describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
   it.each(routes)(
-    'settles one turn through the service socket under the isolation profile: %s',
+    'calls a Connector tool and settles through the job sockets under the isolation profile: %s',
     async (_name, snapshot, url, turn) => {
       const root = await mkdtemp(join(process.env['PI_SOCKET_ROOT'] ?? tmpdir(), 'pi-'))
       onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -79,10 +79,12 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
         db.close()
       })
       const lifecycle = new DockerLifecycle(new NodeDockerRuntime(undefined, db.name))
-      const credentialPath = join(root, 'credential.sock')
-      const credential = createServer(socket => socket.destroy())
-      await once(credential.listen(credentialPath), 'listening')
-      onTestFinished(() => new Promise<void>(done => credential.close(() => done())))
+      // The marker finds a leak of either key inside the container.
+      const { connectors, outcomes } = await setup({}, marker + '-' + randomUUID())
+      const connectorLease = await createConnectorProxy({
+        ...{ socketRoot: root, ttlMs: 120000, connectors },
+      }).open(requester)
+      onTestFinished(() => connectorLease.close())
       const apiKey = marker + '-' + randomUUID()
       const requests: { url: string; authorized: boolean }[] = []
       const proxy = createModelProxy({
@@ -105,7 +107,12 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
             url: String(url),
             authorized: new Headers(init?.headers).get('authorization') === 'Bearer ' + apiKey,
           })
-          return turn(snapshot?.model ?? model, { text: 'socket reply' })
+          return turn(
+            snapshot?.model ?? model,
+            requests.length === 1
+              ? { tool: 'crm__get', input: { id: 'acme' } }
+              : { text: 'socket reply' },
+          )
         },
       })
       const lease = await proxy.open(snapshot)
@@ -116,12 +123,18 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
             image: process.env['PI_IMAGE'] ?? '',
             workspaceDir: process.env['PI_WORKSPACE'] ?? '',
             sockets: [
-              { hostPath: credentialPath, containerPath: '/run/credential-proxy.sock' },
+              {
+                hostPath: connectorLease.socket.hostPath,
+                containerPath: '/run/credential-proxy.sock',
+              },
               lease.socket,
             ],
-            command: modelCommand(lease, [], snapshot),
+            command: modelCommand(lease, [], snapshot, connectorLease),
           },
-          container => lease.activate(container),
+          container => {
+            lease.activate(container)
+            connectorLease.activate(container)
+          },
         )
         id = started.id
         const adapter = new PiRpcAdapter(started.stdio)
@@ -138,10 +151,12 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
         expect(kinds.at(-1)).toBe('settled')
         expect(settled?.aborted).toBe(false)
         expect(output.join('')).toBe('socket reply')
-        expect(requests).toEqual([{ url, authorized: true }])
-        expect(db.prepare('SELECT job,outcome FROM model_proxy_audit').all()).toEqual([
-          { job: id, outcome: 'forward' },
-        ])
+        expect(requests).toEqual(Array(2).fill({ url, authorized: true }))
+        expect(db.prepare('SELECT job,outcome FROM model_proxy_audit').all()).toEqual(
+          Array(2).fill({ job: id, outcome: 'forward' }),
+        )
+        // The container has no network: the socket is the only way to the gateway.
+        expect(await outcomes()).toEqual([['get', 'ok']])
         expect(inspectSandbox(id)).toEqual({
           pi: true,
           leaks: [],
