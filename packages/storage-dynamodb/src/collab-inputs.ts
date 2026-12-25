@@ -45,6 +45,8 @@ export function dropHistory(row: Item): TxOp {
 const S = { '#s': 'state' }
 const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)'
 const LEASE_ATTEMPTS = 3
+const REGISTER_ATTEMPTS = 20
+const INPUT_SEQUENCE = { pk: 'SEQ', sk: 'inputs' }
 
 const isPendingInput = (row: Item): boolean =>
   row['state'] === 'pending' && row['revokedAt'] === undefined && row['consumedAt'] === undefined
@@ -89,6 +91,11 @@ export class DynamoInputStore implements InputStore {
   constructor(private readonly t: Table) {}
 
   private all = (): Promise<Item[]> => this.t.query(P.inputs)
+
+  private async registeredThrough(): Promise<number> {
+    const row = await this.t.get<Item & { n: number }>(INPUT_SEQUENCE.pk, INPUT_SEQUENCE.sk)
+    return row?.n ?? 0
+  }
 
   private async find(key: MessageKey): Promise<Item | undefined> {
     if (key.messageTs === '') return undefined
@@ -362,8 +369,9 @@ export class DynamoInputStore implements InputStore {
     })) !== undefined
 
   async leaseConversation(conv: ThreadKey): Promise<InputCandidate[]> {
+    const cutoff = await this.registeredThrough()
     let pending = (await this.all())
-      .filter(i => inThread(i, conv) && isPendingInput(i))
+      .filter(i => inThread(i, conv) && isPendingInput(i) && (i['id'] as number) <= cutoff)
       .sort(byEvent)
       .slice(0, ATOMIC_WRITE_LIMIT)
     if (pending.length === 0) return []
@@ -432,34 +440,51 @@ export class DynamoInputStore implements InputStore {
 
   async register(input: InputCandidate): Promise<RegisterResult> {
     const passive = input.passive === true
-    const id = await this.t.nextSeq('inputs')
     const sk = inputSk(input)
-    const ok = await this.t.transact([
-      {
-        put: {
-          pk: P.inputs,
-          sk,
-          id,
-          teamId: input.teamId,
-          channelId: input.channelId,
-          eventId: input.eventId,
-          threadTs: input.threadTs,
-          text: input.text,
-          authorId: input.authorId,
-          eventTs: input.eventTs ?? '',
-          messageTs: input.messageTs ?? input.eventTs,
-          attachmentNoticePending: input.attachmentNoticePending ?? false,
-          addressed: input.addressed,
-          state: passive ? 'completed' : 'pending',
-          handled: passive,
-          ...(passive && { passive }),
-        },
-        cond: 'attribute_not_exists(pk)',
-      },
-      { put: { pk: P.inputIndex, sk: pad(id), inputSk: sk } },
-      { put: historyPointer(input, id) },
-    ])
-    return ok ? { isNew: true, inputId: id } : { isNew: false }
+    for (let attempt = 0; attempt < REGISTER_ATTEMPTS; attempt++) {
+      const previous = await this.registeredThrough()
+      const id = previous + 1
+      const ok = await this.t
+        .transact([
+          {
+            update: INPUT_SEQUENCE,
+            expr: 'SET #n = :id',
+            cond: 'attribute_not_exists(pk) OR #n = :previous',
+            names: { '#n': 'n' },
+            values: { ':id': id, ':previous': previous },
+          },
+          {
+            put: {
+              pk: P.inputs,
+              sk,
+              id,
+              teamId: input.teamId,
+              channelId: input.channelId,
+              eventId: input.eventId,
+              threadTs: input.threadTs,
+              text: input.text,
+              authorId: input.authorId,
+              eventTs: input.eventTs ?? '',
+              messageTs: input.messageTs ?? input.eventTs,
+              attachmentNoticePending: input.attachmentNoticePending ?? false,
+              addressed: input.addressed,
+              state: passive ? 'completed' : 'pending',
+              handled: passive,
+              ...(passive && { passive }),
+            },
+            cond: 'attribute_not_exists(pk)',
+          },
+          { put: { pk: P.inputIndex, sk: pad(id), inputSk: sk } },
+          { put: historyPointer(input, id) },
+        ])
+        .catch((error: unknown) => {
+          if (error instanceof StorageError && error.transient) return false
+          throw error
+        })
+      if (ok) return { isNew: true, inputId: id }
+      if (await this.t.get(P.inputs, sk)) return { isNew: false }
+    }
+    throw new StorageError('input registration kept conflicting', { transient: true })
   }
 
   async takeAttachmentNotice(input: InputKey): Promise<boolean> {
