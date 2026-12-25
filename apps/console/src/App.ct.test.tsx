@@ -220,17 +220,20 @@ const tuneView = {
     model: { value: 'claude-opus', level: 'thread' },
     effort: { value: 'medium', level: 'org' },
     connectors: { value: ['linear'], level: 'thread' },
+    environment: { level: 'thread', id: 'e-old', name: 'Old', valid: false },
   },
   defaults: {
     model: { value: 'claude-sonnet', level: 'org' },
     effort: { value: 'medium', level: 'org' },
     connectors: { value: ['linear', 'posthog'], level: 'channel' },
+    environment: { level: 'org', id: 'e-1', name: 'Web', valid: true },
   },
   allowed: {
     models: ['claude-sonnet', 'claude-opus'],
     efforts: ['low', 'medium', 'high'],
     connectors: ['linear', 'posthog'],
     withoutEffort: [],
+    environments: [{ id: 'e-1', name: 'Web' }],
   },
 }
 const narrowed = { ...tuneView.allowed, models: ['claude-sonnet'] }
@@ -312,7 +315,13 @@ const channel = {
     ...{ model: 'gone', connectors: ['crm'] },
     ...{ repos: ['learnn/learnn', 'learnn/website'], defaultRepo: 'learnn/learnn' },
   },
-  allowed: { models: ['claude-a'], efforts: ['low', 'high'], connectors: ['linear', 'crm'] },
+  allowed: {
+    models: ['claude-a'],
+    efforts: ['low', 'high'],
+    connectors: ['linear', 'crm'],
+    environments: [{ id: 'e-1', name: 'Web' }],
+  },
+  environment: { level: 'channel', id: 'e-old', name: 'Old', valid: false },
   editable: true,
   staleModel: true,
   admins: [{ id: 'U0001', name: 'Bob Neri' }],
@@ -338,6 +347,54 @@ for (const theme of ['light', 'dark'] as const) {
         await app.getByRole('checkbox', { name: 'linear' }).press('Space')
         await app.getByRole('button', { name: 'Salva' }).press('Enter')
         await expect(app.getByRole('alert').filter({ hasText: 'claude-a' })).toBeVisible()
+      } else await expect(app.getByText('Sola lettura')).toBeVisible()
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
+}
+
+const environment = {
+  id: 'e-1',
+  name: 'Web',
+  agent: 'pi',
+  provider: 'anthropic',
+  model: 'gone',
+  setupScript: 'pnpm install',
+  variables: [{ name: 'NODE_ENV', value: 'test' }],
+  orgDefault: true,
+  invalid: { field: 'model', allowed: ['claude-a'] },
+}
+const choices = [{ provider: 'anthropic', models: ['claude-a'] }]
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const editable of [true, false]) {
+    const name = editable ? 'edited and refused' : 'read-only'
+    test(`environments ${name} passes axe in ${theme}`, async ({ mount, page }) => {
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/environments', route =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 422,
+              json: { error: 'secret', field: 'variables', variable: 'API_TOKEN', rule: 'name' },
+            })
+          : route.fulfill({
+              json: {
+                environments: [environment, { ...environment, id: 'e-2', name: 'Api' }],
+                agents: { pi: choices, 'managed-agents': choices },
+                efforts: ['low', 'high'],
+                editable,
+              },
+            }),
+      )
+      const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
+      await app.getByRole('button', { name: editable ? 'Modifica Web' : 'Vedi Web' }).press('Enter')
+      if (editable) {
+        await app.getByRole('textbox', { name: /Variabili/ }).fill('API_TOKEN=x')
+        await app.getByRole('button', { name: 'Salva' }).press('Enter')
+        await expect(app.getByRole('alert').filter({ hasText: 'API_TOKEN' })).toBeVisible()
       } else await expect(app.getByText('Sola lettura')).toBeVisible()
       await expect(page.locator('html')).toHaveClass(theme)
       const { violations, passes } = await new AxeBuilder({ page }).analyze()

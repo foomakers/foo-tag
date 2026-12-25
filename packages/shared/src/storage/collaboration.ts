@@ -408,6 +408,7 @@ export type ThreadSettings = {
   connectors?: string[]
   repo?: string
   repoLocked?: true
+  environmentId?: string
 }
 
 export interface ThreadSettingsStore {
@@ -424,6 +425,7 @@ export interface ThreadSettingsStore {
       effort?: Effort | undefined
       connectors?: string[] | undefined
       repo?: string | undefined
+      environmentId?: string | undefined
     },
   ): Promise<boolean>
   /** Idempotent claim: the thread's sandbox is on `repo`; the first lock stays. */

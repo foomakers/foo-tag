@@ -13,17 +13,33 @@ interface Defaults {
   connectors?: string[]
   repos?: string[]
   defaultRepo?: string
+  environmentId?: string
+}
+
+interface EnvironmentOption {
+  id: string
+  name: string
 }
 
 interface Allowed {
   models: string[]
   efforts: string[]
   connectors: string[]
+  environments: EnvironmentOption[]
+}
+
+/** The one in effect, from the channel or the org. */
+interface EnvironmentView {
+  level: 'channel' | 'org'
+  id: string
+  name: string
+  valid: boolean
 }
 
 interface Channel extends ChannelAccess {
   defaults: Defaults
   allowed: Allowed
+  environment?: EnvironmentView
   staleModel: boolean
 }
 
@@ -34,7 +50,7 @@ const list = (values: string[]) => values.join(', ') || 'nessuno'
 function refusal(channelId: string, body: { error?: string; allowed?: Allowed }): string {
   const { error, allowed } = body
   if (error === 'not_allowed' && allowed)
-    return `Valori non ammessi per ${channelId}. Modelli ammessi: ${list(allowed.models)}. Effort: ${list(allowed.efforts)}. Connectors: ${list(allowed.connectors)}.`
+    return `Valori non ammessi per ${channelId}. Modelli ammessi: ${list(allowed.models)}. Effort: ${list(allowed.efforts)}. Connectors: ${list(allowed.connectors)}. Ambienti: ${list(allowed.environments.map(e => e.name))}.`
   if (error === 'channel_admin_required')
     return `Solo un admin di ${channelId} o un admin org può cambiare questi default.`
   if (error === 'unknown') return `Il canale ${channelId} non esiste più.`
@@ -109,6 +125,19 @@ function connectorsLabel(channel: Channel) {
 /** The allowed repositories, the default marked with `*`. */
 const reposLabel = ({ defaults: { repos = [], defaultRepo } }: Channel) =>
   repos.map(repo => (repo === defaultRepo ? `${repo}*` : repo)).join(', ') || '—'
+const LEVELS = { channel: 'Canale', org: 'Org' }
+
+function EnvironmentCell({ environment }: Channel) {
+  if (!environment) return 'Nessuno'
+  const { name, level, valid } = environment
+  return (
+    <span className='flex flex-wrap items-center gap-2'>
+      {name}
+      <Badge>{LEVELS[level]}</Badge>
+      {!valid && <Badge>Ambiente non valido</Badge>}
+    </span>
+  )
+}
 
 interface FieldProps {
   label: string
@@ -225,6 +254,30 @@ function modelOptions({ allowed, defaults, staleModel }: Channel) {
   return [{ value: defaults.model, label: `${defaults.model} (non più disponibile)` }, ...options]
 }
 
+/** The channel's own choice, when it can no longer be used. */
+const staleEnvironment = ({ environment }: Channel) =>
+  environment?.level === 'channel' && !environment.valid ? environment : undefined
+
+function environmentOptions(channel: Channel) {
+  const options = channel.allowed.environments.map(e => ({ value: e.id, label: e.name }))
+  const stale = staleEnvironment(channel)
+  if (!stale) return options
+  return [{ value: stale.id, label: `${stale.name} (non più disponibile)` }, ...options]
+}
+
+type EnvironmentProps = Pick<FieldProps, 'value' | 'onChange' | 'disabled'> & { channel: Channel }
+
+function Environment({ channel, ...field }: EnvironmentProps) {
+  return (
+    <>
+      <Field label='Ambiente' options={environmentOptions(channel)} {...field} />
+      {staleEnvironment(channel) && (
+        <Alert>L’ambiente scelto per il canale non è più valido: scegline un altro.</Alert>
+      )}
+    </>
+  )
+}
+
 /** The draft restarts from the server's values when they change, in place to keep the focus. */
 function useDraft(channel: Channel) {
   const view = JSON.stringify(channel)
@@ -238,6 +291,13 @@ function useDraft(channel: Channel) {
   return { draft, change }
 }
 
+const StaleModel = () => (
+  <Alert>
+    Il modello scelto non è più disponibile: il canale non risponde finché non ne viene scelto un
+    altro.
+  </Alert>
+)
+
 function Panel({ channel, sending, save }: { channel: Channel; sending: boolean; save: Save }) {
   const { draft, change } = useDraft(channel)
   const { channelId, platform, allowed, editable, staleModel } = channel
@@ -249,12 +309,7 @@ function Panel({ channel, sending, save }: { channel: Channel; sending: boolean;
         {[...new Set([channelName(channel), channelId, platform])].join(' · ')}
       </p>
       {!editable && <Badge>Sola lettura</Badge>}
-      {staleModel && (
-        <Alert>
-          Il modello scelto non è più disponibile: il canale non risponde finché non ne viene scelto
-          un altro.
-        </Alert>
-      )}
+      {staleModel && <StaleModel />}
       <Field
         label='Modello'
         options={modelOptions(channel)}
@@ -267,6 +322,12 @@ function Panel({ channel, sending, save }: { channel: Channel; sending: boolean;
         options={allowed.efforts.map(same)}
         value={draft.effort}
         onChange={effort => change({ effort })}
+        disabled={disabled}
+      />
+      <Environment
+        channel={channel}
+        value={draft.environmentId}
+        onChange={environmentId => change({ environmentId })}
         disabled={disabled}
       />
       <Connectors
@@ -314,11 +375,12 @@ function ChannelTable({ channels, open }: { channels: Channel[]; open: (id: stri
       <h2 className='text-lg font-semibold'>Canali</h2>
       <Table
         label='Canali'
-        head={['Canale', 'Client', 'Repo ammessi (* default)', 'Connectors', 'Azioni']}
+        head={['Canale', 'Client', 'Repo ammessi (* default)', 'Ambiente', 'Connectors', 'Azioni']}
         rows={channels.map(c => [
           <ChannelName {...c} />,
           c.platform,
           reposLabel(c),
+          <EnvironmentCell {...c} />,
           connectorsLabel(c),
           action(c),
         ])}

@@ -47,26 +47,39 @@ describe('resolveThreadSettings (AC2)', () => {
 })
 
 describe('validateTuneValues (AC3, AC4)', () => {
+  const environments = [{ id: 'e-1', name: 'Alpha' }]
   const allowed = {
     models: scope.models,
     efforts: ['low', 'medium', 'high'],
     connectors: scope.connectors,
     withoutEffort: scope.withoutEffort,
+    environments,
   }
 
   it.each([
-    ['defaults', { model: null, effort: null, connectors: null }],
-    ['allowed values', { model: 'm-thread', effort: 'high', connectors: ['crm'] }],
-    ['no Connector at all', { model: null, effort: null, connectors: [] }],
+    ['defaults', { model: null, effort: null, connectors: null, environmentId: null }],
+    [
+      'allowed values',
+      { model: 'm-thread', effort: 'high', connectors: ['crm'], environmentId: 'e-1' },
+    ],
+    ['no Connector at all', { model: null, effort: null, connectors: [], environmentId: null }],
   ])('accepts %s', (_, values) => {
-    expect(validateTuneValues(values, scope)).toEqual({ ok: true, values })
+    expect(validateTuneValues(values, scope, environments)).toEqual({ ok: true, values })
   })
 
   it('puts Connectors in the channel order, once each', () => {
     const values = { model: null, effort: null, connectors: ['linear', 'crm', 'linear'] }
-    expect(validateTuneValues(values, scope)).toEqual({
+    expect(validateTuneValues(values, scope, environments)).toEqual({
       ok: true,
-      values: { ...values, connectors: ['crm', 'linear'] },
+      values: { ...values, connectors: ['crm', 'linear'], environmentId: null },
+    })
+  })
+
+  it('reads a save queued without an environment as the default', () => {
+    const values = { model: 'm-thread', effort: null, connectors: null }
+    expect(validateTuneValues(values, scope, environments)).toEqual({
+      ok: true,
+      values: { ...values, environmentId: null },
     })
   })
 
@@ -75,11 +88,12 @@ describe('validateTuneValues (AC3, AC4)', () => {
     ['a model not allowed', { ...ok, model: 'm-gone' }],
     ['an unknown effort', { ...ok, effort: 'turbo' }],
     ['a Connector not enabled for the channel', { ...ok, connectors: ['crm', 'posthog'] }],
+    ['an environment that is not selectable', { ...ok, environmentId: 'e-old' }],
     ['a missing field', { model: null, effort: null }],
     ['an unknown field', { ...ok, token: 'x' }],
     ['no object', 'm-org'],
     ['nothing', undefined],
   ])('refuses %s with the allowed values', (_, values) => {
-    expect(validateTuneValues(values, scope)).toEqual({ ok: false, allowed })
+    expect(validateTuneValues(values, scope, environments)).toEqual({ ok: false, allowed })
   })
 })

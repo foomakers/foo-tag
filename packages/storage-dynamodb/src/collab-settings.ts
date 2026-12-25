@@ -8,7 +8,7 @@ import {
 import type { Table } from './client.js'
 import { P } from './keys.js'
 
-const FIELDS = ['model', 'effort', 'connectors', 'repo'] as const
+const FIELDS = ['model', 'effort', 'connectors', 'repo', 'environmentId'] as const
 const sk = (t: ThreadKey): string => `${t.teamId}#${t.channelId}#${t.threadTs}`
 
 export class DynamoThreadSettings implements ThreadSettingsStore {
@@ -17,13 +17,14 @@ export class DynamoThreadSettings implements ThreadSettingsStore {
   async getThreadSettings(thread: ThreadKey): Promise<ThreadSettings> {
     const i = await this.t.get(P.threadSettings, sk(thread))
     if (!i) return {}
-    const { model, effort, connectors, repo, repoLocked } = i
+    const { model, effort, connectors, repo, repoLocked, environmentId } = i
     const out: ThreadSettings = {}
     if (typeof model === 'string') out.model = model
     if (typeof effort === 'string') out.effort = effort as Effort
     if (Array.isArray(connectors)) out.connectors = connectors as string[]
     if (typeof repo === 'string') out.repo = repo
     if (repoLocked) out.repoLocked = true
+    if (typeof environmentId === 'string') out.environmentId = environmentId
     return out
   }
 

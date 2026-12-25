@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: d8d4bee04985
+sourceRevision: d5ca4a86c80c
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -39,7 +39,7 @@ Los miembros autorizados reciben respuestas en el hilo sin sandbox. Para el back
 
 ### Valores predeterminados del canal
 
-En el stack serverless, la página **Canali** de la consola define los [repositorios permitidos](/docs/operations/onboarding#elige-los-repositorios) y el modelo, el effort y los Connectors predeterminados de cada canal configurado. Los cambia un administrador de ese canal o un administrador de la organización; el rol se comprueba de nuevo en cada guardado. Cualquier otra persona con sesión iniciada lee los mismos valores y no puede guardar.
+En el stack serverless, la página **Canali** de la consola define los [repositorios permitidos](/docs/operations/onboarding#elige-los-repositorios) y el modelo, el effort y los Connectors predeterminados de cada canal configurado. Los cambia un administrador de ese canal o un administrador de la organización; el rol se comprueba de nuevo en cada guardado. Cualquier otra persona con sesión iniciada lee los mismos valores y no puede guardar. La página define también el [entorno](#entornos) del canal.
 
 Cada campo se resuelve por separado, en cada respuesta: la elección del hilo (`model`, `effort`), luego el valor del canal y luego el de la organización. No se copia nada al empezar un hilo, así que un cambio llega a los hilos abiertos desde su próxima respuesta.
 
@@ -63,7 +63,7 @@ Ejemplo: la organización usa `claude-example` con effort `medium` y el canal ha
 - Si el modelo predeterminado sale de la lista permitida, o su proveedor está apagado o pierde la clave, las respuestas se rechazan con los modelos permitidos: no hay sustitución silenciosa. La página señala el canal hasta que un administrador elija otro modelo. Un hilo puede elegir el suyo igualmente.
 - Un reinicio o un nuevo `FOO_TAG_CHANNELS` deja como están los valores y la lista de repositorios guardada.
 
-![Página “Canali” de la consola, editada por un administrador del canal: modelo gpt-example, effort “Default org”, Connectors “Personalizza” sin nada marcado, así que no se usa ninguno; dos repositorios permitidos, example-org/web como predeterminado](/images/console/channel-edit.png)
+![Página “Canali” de la consola, editada por un administrador del canal: modelo gpt-example, effort “Default org”, Connectors “Personalizza” sin nada marcado, así que no se usa ninguno; dos repositorios permitidos, example-org/web como predeterminado, entorno “Web app”](/images/console/channel-edit.png)
 
 ![El mismo canal abierto por un miembro: “Sola lettura” (solo lectura), los controles están desactivados, incluidos los repositorios, y no hay botón para guardar](/images/console/channel-read.png)
 
@@ -263,6 +263,59 @@ Sin una `LINK_SIGNING_KEY` válida, `link` responde que la vinculación no está
 | `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` | ver Núcleo | | Elige el proveedor de forma global y lo sustituye por canal. |
 
 Cada job se admite según los recursos: como máximo 4 ejecuciones de skill simultáneas; el resto espera en una cola FIFO que sobrevive a los reinicios.
+
+### Entornos
+
+Un entorno es aquello con lo que arranca una sandbox: agent, proveedor de IA, modelo, effort, script de preparación y variables que no son secretas. Se gestionan en la página **Ambienti** de la consola, en el stack serverless.
+
+**Las ejecuciones aún no usan los entornos.** Siguen leyendo `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` y `ANTHROPIC_MODEL`, hasta [#163](https://github.com/foomakers/foo-tag/issues/163). Ya puedes preparar entornos y valores predeterminados.
+
+El primer arranque con un `SANDBOX_PROVIDER` válido y ningún entorno guardado crea uno por cada agent en uso:
+
+```dotenv
+SANDBOX_PROVIDER=managed-agents
+SANDBOX_CHANNEL_PROVIDERS='{"<channel id>":"docker-pi"}'
+ANTHROPIC_MODEL=claude-example
+```
+
+| Entorno | Contenido | Lo usa |
+| --- | --- | --- |
+| Managed Agents | `managed-agents`, Anthropic, `claude-example` | El valor de la organización |
+| pi | `pi`, Anthropic, `claude-example` | `<channel id>` |
+
+Ocurre una sola vez. Un segundo arranque, u otros valores en estas variables, no cambia ningún entorno ni valor predeterminado.
+
+#### Crea uno
+
+Un administrador de la organización abre **Ambienti**, elige **Nuovo ambiente**, rellena el formulario y pulsa **Salva**. Escribe una variable por línea, por ejemplo `NODE_ENV=test`. Cualquier otra persona con sesión iniciada puede leer los entornos, no cambiarlos. No se pueden eliminar. Un cambio se aplica a las sandboxes que arranquen después.
+
+![Página “Ambienti” de la consola: tres entornos, pi es el de la organización, y el formulario de “Web app” con agent, proveedor, modelo, effort, script de preparación y dos variables](/images/console/environments.png)
+
+- **Managed Agents solo usa modelos de Anthropic.** pi acepta cualquier proveedor activo. El formulario ofrece solo lo compatible y el servidor rechaza el resto indicando los valores permitidos.
+- **Sin secretos.** Una variable se rechaza por su nombre cuando una parte es `SECRET`, `TOKEN`, `PASSWORD`, `KEY` o `CREDENTIAL`: así, `API_TOKEN=x` y también `PUBLIC_KEY=x`. Se rechaza por su valor cuando parece una clave. El script de preparación también se comprueba. El mensaje nombra la variable y no se guarda nada.
+- Límites: nombre único, script de hasta 10.000 caracteres, 50 variables.
+
+![El mismo formulario tras guardar API_TOKEN=x: el campo de variables está marcado y el mensaje dice que el nombre API_TOKEN parece el de un secreto](/images/console/environment-refused.png)
+
+#### Elige el predeterminado
+
+| Nivel | Quién | Dónde |
+| --- | --- | --- |
+| Org | Administrador de la organización | **Ambienti**, **Imposta come default** |
+| Canal | Administrador de ese canal o de la organización | **Canali**, **Ambiente** |
+| Thread | Miembro permitido en el canal | [Tune](/docs/getting-started/slack#ajusta-un-hilo-con-tune), **Ambiente** |
+
+Gana el primer nivel con una elección: hilo, luego canal, luego organización.
+
+| Org | Canal | Thread | Entorno efectivo |
+| --- | --- | --- | --- |
+| pi | – | – | pi |
+| pi | Web app | – | Web app |
+| pi | Web app | Managed Agents | Managed Agents |
+
+- Para quitar una elección usa `Default org` en **Canali** o `Default` en Tune: se aplica el nivel siguiente.
+- Si se apaga su proveedor o su modelo deja de estar permitido, un entorno aparece como **Non valido**. No se puede elegir y, donde ya estaba elegido, se queda: ningún otro nivel lo sustituye. Elige otro o corrige el modelo.
+- Antes de volver a una versión sin entornos, pon todos los canales en `Default org`. Esa versión no puede leer un valor de canal que contiene un entorno.
 
 ## Admisión
 

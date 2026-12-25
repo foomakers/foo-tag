@@ -11,7 +11,7 @@ const eng = {
   name: 'eng',
   platform: 'Slack',
   defaults: {},
-  allowed: { models: [], efforts: [], connectors: [] },
+  allowed: { models: [], efforts: [], connectors: [], environments: [] },
   editable: true,
   staleModel: false,
   admins: [{ id: 'U2', name: 'Bob' }],

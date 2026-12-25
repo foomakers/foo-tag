@@ -5,6 +5,12 @@ import {
   type ChannelDefaults,
   type ConfigStore,
 } from '@learnn/shared'
+import {
+  readEnvironments,
+  type EnvironmentAccess,
+  type EnvironmentOption,
+  type EnvironmentView,
+} from './effective-environment.js'
 import { channelRepositories, type RepositoryCheck, type RepositoryProblem } from './repository.js'
 import { can } from './roles.js'
 
@@ -25,6 +31,7 @@ export interface ChannelDefaultsDeps {
   access?: RepositoryCheck | undefined
   /** The models the org allows. */
   models: string[]
+  environments: EnvironmentAccess
   logger: { info(entry: object, message: string): void }
 }
 
@@ -32,6 +39,7 @@ export interface AllowedValues {
   models: string[]
   efforts: string[]
   connectors: string[]
+  environments: EnvironmentOption[]
 }
 
 export interface ChannelDefaultsRow {
@@ -40,6 +48,8 @@ export interface ChannelDefaultsRow {
   allowed: AllowedValues
   editable: boolean
   staleModel: boolean
+  /** The effective one, the org's when the channel has none. */
+  environment?: EnvironmentView | undefined
 }
 
 export type SaveChannelDefaultsOutcome =
@@ -49,14 +59,20 @@ export type SaveChannelDefaultsOutcome =
   | { status: 'invalid-repository'; repo: string }
   | ({ status: 'repository-refused'; repo: string } & RepositoryProblem)
 
-const fields = ['model', 'effort', 'connectors', 'repos', 'defaultRepo'] as const
+const fields = ['model', 'effort', 'connectors', 'repos', 'defaultRepo', 'environmentId'] as const
 
-function allowedFor(deps: ChannelDefaultsDeps, connectors: string[] = []): AllowedValues {
-  return { models: deps.models, efforts: [...efforts], connectors }
+function allowedFor(
+  deps: ChannelDefaultsDeps,
+  environments: EnvironmentOption[],
+  connectors: string[] = [],
+): AllowedValues {
+  return { models: deps.models, efforts: [...efforts], connectors, environments }
 }
 
 const allows = (allowed: AllowedValues, item: ChannelDefaults) =>
   (item.model === undefined || allowed.models.includes(item.model)) &&
+  (item.environmentId === undefined ||
+    allowed.environments.some(e => e.id === item.environmentId)) &&
   (item.connectors ?? []).every(c => allowed.connectors.includes(c))
 
 type Change = Record<string, unknown>
@@ -112,7 +128,8 @@ export async function saveChannelDefaults(
     !(await can(deps.roles, actorId, { action: 'channel-defaults', channelId: channel.channelId }))
   )
     return { status: 'admin-required' }
-  const allowed = allowedFor(deps, channel.connectors)
+  const { options } = await readEnvironments(deps.environments)
+  const allowed = allowedFor(deps, options, channel.connectors)
   const wanted = withRepositories(input, previous)
   const current = channelRepositories(channel, previous).allowed
   const refused = await refusedRepository(deps, wanted, current)
@@ -131,11 +148,12 @@ export async function saveChannelDefaults(
 }
 
 function answersOf(saved: ChannelDefaults | undefined, enabled: readonly string[]) {
-  const { model, effort, connectors } = saved ?? {}
+  const { model, effort, connectors, environmentId } = saved ?? {}
   return {
     ...(model !== undefined && { model }),
     ...(effort !== undefined && { effort }),
     ...(connectors && { connectors: connectors.filter(c => enabled.includes(c)) }),
+    ...(environmentId !== undefined && { environmentId }),
   }
 }
 
@@ -155,17 +173,21 @@ export async function listChannelDefaults(
   deps: ChannelDefaultsDeps,
   actorId: string,
 ): Promise<ChannelDefaultsRow[]> {
-  const stored = await deps.defaults.listChannelDefaults()
+  const [stored, environments] = await Promise.all([
+    deps.defaults.listChannelDefaults(),
+    readEnvironments(deps.environments),
+  ])
   return Promise.all(
     deps.channels.map(async ({ channelId, connectors = [], repo }) => {
       const saved = stored.find(d => d.channelId === channelId)
       return {
         channelId,
         defaults: { ...answersOf(saved, connectors), ...repositoriesOf({ repo }, saved) },
-        allowed: allowedFor(deps, connectors),
+        allowed: allowedFor(deps, environments.options, connectors),
         editable: await can(deps.roles, actorId, { action: 'channel-defaults', channelId }),
         /** The stored model is no longer one the org allows. */
         staleModel: saved?.model !== undefined && !deps.models.includes(saved.model),
+        environment: environments.effective({}, { environmentId: saved?.environmentId }),
       }
     }),
   )

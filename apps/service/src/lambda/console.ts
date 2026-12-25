@@ -44,6 +44,11 @@ import {
 } from './console-channels.js'
 import { dashboardReader } from './console-dashboard.js'
 import {
+  defaultEnvironmentAnswer,
+  environmentsAnswer,
+  saveEnvironmentAnswer,
+} from './console-environments.js'
+import {
   isSettingsRoute,
   settingsAnswer,
   settingsDeps,
@@ -55,6 +60,7 @@ import { conversationGroup, sqsQueue, type Queue } from './queue.js'
 import { githubTokensFor, repositoryCheckFor } from '../github-access.js'
 import { repositoriesReader, type ChannelRepositoriesReader } from '../repositories.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
+import { environmentDeps, type EnvironmentConfig } from '../environments.js'
 import { tuneScopes } from '../tune-scope.js'
 
 /** The Function URL request (payload v2), reduced to what the console reads. */
@@ -94,6 +100,7 @@ export interface ConsoleDeps {
     ConfigStore,
     'getChannelDefaults' | 'putChannelDefaults' | 'listChannelDefaults'
   >
+  environments: EnvironmentConfig
   /** Asked on every use: the console changes models and Connectors at any time. */
   offered: () => Promise<Offered>
   google: GooglePort
@@ -125,6 +132,9 @@ const TUNE_VIEW = 'POST /api/tune/view'
 const TUNE_SAVE = 'POST /api/tune/save'
 const USERS = 'GET /api/users'
 const ROLES = 'POST /api/roles'
+const ENVIRONMENTS = 'GET /api/environments'
+const ENVIRONMENT_SAVE = 'PUT /api/environments'
+const ENVIRONMENT_DEFAULT = 'PUT /api/environments/default'
 const SESSION_COOKIE = '__Host-footag_session'
 const ATTEMPT_COOKIE = '__Host-footag_attempt'
 const ATTEMPT_SECONDS = 600
@@ -262,6 +272,7 @@ async function tune(
     ...{ links, allowlist, config, now, threads, channels: deps.channelDefaults, scopeOf },
     repositories: deps.repositories,
     access: deps.repositoryCheck,
+    environments: deps.environments,
   }
   const body = jsonBody(req)
   return json(
@@ -269,6 +280,19 @@ async function tune(
       ? await tuneViewAnswer(access, user, body)
       : await tuneSaveAnswer(access, queue, user, body)),
   )
+}
+
+async function environments(
+  deps: ConsoleDeps,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  const { orgRoles, allowlist, links: identityLinks, logger } = deps
+  const access = { ...deps.environments, roles: { orgRoles, allowlist, identityLinks }, logger }
+  const name = routeOf(req)
+  if (name === ENVIRONMENTS) return json(...(await environmentsAnswer(access, user)))
+  const answer = name === ENVIRONMENT_SAVE ? saveEnvironmentAnswer : defaultEnvironmentAnswer
+  return json(...(await answer(access, user, jsonBody(req))))
 }
 
 async function signedIn(
@@ -307,9 +331,10 @@ async function adminRoutes(
     return json(...(await settingsAnswer(stores, await deps.settings?.(), user, request)))
   }
   if (isChannelRoute(name)) {
-    const { bindings, lookups, channelDefaults: defaults, offered, logger } = deps
+    const { bindings, lookups, channelDefaults: defaults, environments, offered, logger } = deps
     const access = deps.repositoryCheck
-    const channels = { roles: stores, bindings, lookups, defaults, offered, access, logger }
+    const shown = { defaults, environments, offered, access }
+    const channels = { roles: stores, bindings, lookups, ...shown, logger }
     return json(...(await channelsAnswer(channels, user, { route: name, body: jsonBody(req) })))
   }
   if (name === USERS || name === ROLES) {
@@ -321,6 +346,8 @@ async function adminRoutes(
         : await rolesAnswer(roles, user, jsonBody(req))),
     )
   }
+  if ([ENVIRONMENTS, ENVIRONMENT_SAVE, ENVIRONMENT_DEFAULT].includes(name))
+    return environments(deps, req, user)
   return json(404, { error: 'not found' })
 }
 
@@ -397,6 +424,7 @@ export function createConsoleHandler(
       repositories: repositoriesReader(chat, ports.config),
       repositoryCheck: repositoryCheckFor(chat, githubTokensFor(chat)),
       channelDefaults: ports.config,
+      environments: environmentDeps(chat, ports.config),
       offered: offeredNow(ports.config, chat),
       google: googleOverFetch(config),
       now: Date.now,

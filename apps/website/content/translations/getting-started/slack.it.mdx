@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 89e97d70864e
+sourceRevision: 6ab6a2317e64
 ---
 
 ## Menzione, poi thread
@@ -70,7 +70,7 @@ Scrivili nel thread (o dopo una menzione):
 | `redo`                     | Ripete l'ultimo passo                          |
 | `close` / `reopen`         | Chiude il job del thread, o lo riapre          |
 | `model` / `effort`         | Mostra o cambia cosa risponde nel thread       |
-| `tune`                     | Cambia modello, effort, Connectors e repository da una pagina |
+| `tune`                     | Cambia modello, effort, Connectors, repository e ambiente da una pagina |
 | `link` / `unlink`          | Collega il tuo account Google, o lo scollega   |
 
 `run`, `stop`, `resume`, `redo`, `close` e `reopen` richiedono un permesso assegnato da un operatore. In un canale solo chat, questi comandi e `skills` spiegano come configurare un repository.
@@ -126,13 +126,13 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Regola un thread con Tune
 
-`tune` apre una pagina della [console](/docs/operations/configuration#web-console) con il modello, l'effort, i Connectors e il [repository](#scegli-il-repository) di un thread. Può usarlo chiunque sia nell'allowlist del canale.
+`tune` apre una pagina della [console](/docs/operations/configuration#web-console) con il modello, l'effort, i Connectors, il [repository](#scegli-il-repository) e l'[ambiente](/docs/operations/configuration#ambienti) di un thread. Può usarlo chiunque sia nell'allowlist del canale.
 
 1. Scrivi `tune` nel thread (menziona il bot se serve). La risposta contiene un link personale per quel thread. Vale 10 minuti per impostazione predefinita, tutte le volte che ti serve.
 2. Aprilo e accedi con Google. Se il tuo utente chat non è ancora collegato, la pagina ti porta prima al [collegamento dell'account](#collega-il-tuo-account-google); poi riapri il link di Tune.
 3. Scegli i valori e premi **Salva**. La modifica vale dalla risposta successiva.
 
-![Pagina Tune: modello sul default dell'org, effort high, repository example-org/api e Connector linear impostati per questo thread, e il pulsante Salva](/images/console/tune.png)
+![Pagina Tune: modello sul default dell'org, effort high, repository example-org/api, Connector linear e ambiente Managed Agents impostati per questo thread, e il pulsante Salva](/images/console/tune.png)
 
 L'etichetta accanto a ogni campo dice da dove arriva il valore: **Thread** è la scelta di questo thread, **Canale** il default del canale, **Org** il default dell'org, in quest'ordine di precedenza. I Connectors non hanno un default dell'org: senza una scelta nel thread né un [default del canale](/docs/operations/configuration#default-del-canale), il thread usa tutti quelli abilitati per il canale. Puoi scegliere solo modelli consentiti e Connectors abilitati.
 

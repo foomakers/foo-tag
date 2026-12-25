@@ -2,11 +2,23 @@ import type { Notice } from './page'
 
 export type Level = 'thread' | 'channel' | 'org'
 
+export interface EnvironmentOption {
+  id: string
+  name: string
+}
+
+export interface EnvironmentView extends EnvironmentOption {
+  level: Level
+  valid: boolean
+}
+
 interface Settings {
   model: { value: string; level: Level }
   /** No value: the provider's own default. */
   effort: { value?: string; level: Level }
   connectors: { value: string[]; level: Level }
+  /** Absent: no level chose one. */
+  environment?: EnvironmentView
 }
 
 /** `null` is the channel default, `''` none. */
@@ -28,6 +40,7 @@ export interface Allowed {
   withoutEffort: string[]
   /** Only when the repository is what was refused. */
   repos?: string[]
+  environments: EnvironmentOption[]
 }
 
 export interface TuneView {
@@ -46,6 +59,7 @@ export interface TuneValues {
   connectors: string[] | null
   /** Absent when there is none to choose. */
   repo?: RepositoryChoice
+  environmentId: string | null
 }
 
 export type SaveOutcome = 'sent' | 'failed' | { allowed: Allowed } | { notice: Notice }
@@ -57,10 +71,11 @@ export const withShownConnectors = (values: TuneValues, allowed: Allowed): TuneV
 })
 
 /** The thread's overrides, as the form edits them. */
-export function overridesOf({ model, effort, connectors }: Settings): TuneValues {
+export function overridesOf({ model, effort, connectors, environment }: Settings): TuneValues {
   return {
     model: model.level === 'thread' ? model.value : null,
     effort: (effort.level === 'thread' && effort.value) || null,
     connectors: connectors.level === 'thread' ? connectors.value : null,
+    environmentId: environment?.level === 'thread' ? environment.id : null,
   }
 }

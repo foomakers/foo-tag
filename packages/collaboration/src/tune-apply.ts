@@ -5,21 +5,19 @@ import type {
   ThreadSettingsStore,
   TuneValues,
 } from '@learnn/shared'
+import { readEnvironments } from './effective-environment.js'
 import { presentTuneNote } from './present.js'
-import {
-  resolveThreadSettings,
-  validateTuneValues,
-  type EffectiveSettings,
-  type TuneScope,
-} from './thread-settings.js'
+import { validateTuneValues, type TuneScope } from './thread-settings.js'
 import { checkTuneRepository, repositoryChange } from './tune-repository.js'
 import {
   authorizeTune,
+  resolveTune,
   tuneRepositories,
   type TuneAccess,
   type TuneAccessDeps,
   type TuneRepositoryDeps,
   type TuneSave,
+  type TuneSettings,
 } from './tune.js'
 
 export interface ApplyTuneDeps extends Omit<TuneAccessDeps, 'now'>, TuneRepositoryDeps {
@@ -30,25 +28,30 @@ export interface ApplyTuneDeps extends Omit<TuneAccessDeps, 'now'>, TuneReposito
 }
 
 /** Every field but the repository, so that an absent one is cleared. */
-const patchOf = ({ model, effort, connectors }: ThreadSettings | TuneValues) => ({
+const patchOf = ({ model, effort, connectors, environmentId }: ThreadSettings | TuneValues) => ({
   model: model ?? undefined,
   effort: effort ?? undefined,
   connectors: connectors ?? undefined,
+  environmentId: environmentId ?? undefined,
 })
 
-function changesOf(
-  before: ThreadSettings,
-  values: TuneValues,
-  channel: ThreadSettings,
-  scope: TuneScope,
-) {
-  const from = resolveThreadSettings(before, channel, scope)
-  const to = resolveThreadSettings(patchOf(values) as ThreadSettings, channel, scope)
-  const changes = (['model', 'effort', 'connectors'] as const satisfies (keyof EffectiveSettings)[])
+/** As the note shows them: the environment by name, none as an empty list. */
+const shown = ({ environment, ...answers }: TuneSettings) => ({
+  ...answers,
+  environment: {
+    value: environment ? [environment.name] : [],
+    level: environment?.level ?? ('org' as const),
+  },
+})
+
+function changesOf(before: TuneSettings, after: TuneSettings, scope: TuneScope) {
+  const from = shown(before)
+  const to = shown(after)
+  const changes = (['model', 'effort', 'connectors', 'environment'] as const)
     .filter(field => JSON.stringify(from[field]) !== JSON.stringify(to[field]))
     .map(field => ({ field, from: from[field], to: to[field] }))
   const effortNotSent =
-    changes.some(c => c.field !== 'connectors') &&
+    changes.some(c => c.field === 'model' || c.field === 'effort') &&
     to.effort.value !== undefined &&
     scope.withoutEffort.includes(to.model.value)
   return { changes, effortNotSent }
@@ -61,20 +64,27 @@ async function planTune(
   before: ThreadSettings,
   input: TuneValues,
 ) {
-  const checked = validateTuneValues(input, scope)
+  const environments = await readEnvironments(deps.environments)
+  const checked = validateTuneValues(input, scope, environments.options)
   if (!checked.ok) return 'refused'
   const { values } = checked
   const repositories = await tuneRepositories(deps, channelId)
   if (await checkTuneRepository(repositories, before, values.repo)) return 'refused'
   const channel = (await deps.channels.getChannelDefaults(channelId)) ?? {}
-  const { changes, effortNotSent } = changesOf(before, values, channel, scope)
+  const patch = patchOf(values)
+  const resolve = (thread: ThreadSettings) => resolveTune(thread, channel, scope, environments)
+  const { changes, effortNotSent } = changesOf(
+    resolve(before),
+    resolve(patch as ThreadSettings),
+    scope,
+  )
   const repo = repositoryChange(repositories, before, values.repo)
   const noted = [...changes, ...(repo ? [{ field: 'repo' as const, ...repo }] : [])]
   if (!noted.length) return 'unchanged'
   return {
     noted,
     effortNotSent,
-    patch: { ...patchOf(values), ...(repo && { repo: repo.repo }) },
+    patch: { ...patch, ...(repo && { repo: repo.repo }) },
     undo: { ...patchOf(before), ...(repo && { repo: before.repo }) },
   }
 }

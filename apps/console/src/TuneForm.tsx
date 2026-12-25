@@ -5,6 +5,7 @@ import {
   overridesOf,
   withShownConnectors,
   type Allowed,
+  type EnvironmentOption,
   type Level,
   type Repository,
   type SaveOutcome,
@@ -16,13 +17,15 @@ const LEVELS: Record<Level, string> = { thread: 'Thread', channel: 'Canale', org
 const NOT_SENT =
   'Il modello scelto non prevede l’effort: il valore resta salvato ma non viene inviato.'
 
-function Field({ name, level, children }: { name: string; level: Level; children: ReactNode }) {
+function Field({ name, level, children }: { name: string; level?: Level; children: ReactNode }) {
   return (
     <fieldset>
       <legend className='mb-2 text-sm font-medium'>{name}</legend>
       <div className='flex flex-wrap items-center gap-3'>
         {children}
-        <Badge variant={level === 'thread' ? 'primary' : 'default'}>{LEVELS[level]}</Badge>
+        {level && (
+          <Badge variant={level === 'thread' ? 'primary' : 'default'}>{LEVELS[level]}</Badge>
+        )}
       </div>
     </fieldset>
   )
@@ -32,30 +35,42 @@ interface ChoiceProps {
   name: string
   value: string | null
   /** What applies without a choice. */
-  fallback: { value?: string; level: Level }
+  fallback: { value?: string; level?: Level }
   allowed: string[]
+  /** What an option shows for a value. */
+  label?: (id: string) => string
+  /** Shown when there is no fallback value. */
+  unset?: string
   hint?: string | false
   onChange: (value: string | null) => void
 }
 
-function Choice({ name, value, fallback, allowed, hint, onChange }: ChoiceProps) {
-  const refused = value !== null && !allowed.includes(value)
-  const isStale = (id?: string) => id !== undefined && !allowed.includes(id)
+type OptionsProps = Pick<ChoiceProps, 'value' | 'fallback' | 'allowed' | 'label' | 'unset'>
+
+/** The default first; a value no longer allowed stays listed, marked. */
+function optionsOf(props: OptionsProps) {
+  const { value, fallback, allowed, label = (id: string) => id, unset = 'del provider' } = props
+  const marked = (id: string) =>
+    allowed.includes(id) ? label(id) : `${label(id)}, non più consentito`
+  const fallbackLabel = fallback.value === undefined ? unset : marked(fallback.value)
   const options = [
-    {
-      value: '',
-      label: `Default (${fallback.value ?? 'del provider'}${isStale(fallback.value) ? ', non più consentito' : ''})`,
-    },
-    ...allowed.map(id => ({ value: id, label: id })),
-    ...(refused ? [{ value, label: `${value} (non più consentito)` }] : []),
+    { value: '', label: `Default (${fallbackLabel})` },
+    ...allowed.map(id => ({ value: id, label: label(id) })),
   ]
+  if (value === null || allowed.includes(value)) return options
+  return [...options, { value, label: `${label(value)} (non più consentito)` }]
+}
+
+function Choice(props: ChoiceProps) {
+  const { name, value, fallback, allowed, hint, onChange } = props
+  const applied = value ?? fallback.value
   return (
     <Field name={name} level={value === null ? fallback.level : 'thread'}>
       <Select
         label={name}
-        options={options}
+        options={optionsOf(props)}
         value={value ?? ''}
-        invalid={isStale(value ?? fallback.value)}
+        invalid={applied !== undefined && !allowed.includes(applied)}
         onChange={v => onChange(v || null)}
       />
       {hint && <p className='order-last basis-full text-sm text-tag-muted'>{hint}</p>}
@@ -135,6 +150,31 @@ function RepositoryField({ repository, onChange }: RepositoryFieldProps) {
   )
 }
 
+interface EnvironmentProps {
+  value: string | null
+  fallback: TuneView['defaults']['environment']
+  allowed: EnvironmentOption[]
+  /** Names of values that may no longer be allowed. */
+  known: (EnvironmentOption | undefined)[]
+  onChange: (value: string | null) => void
+}
+
+function Environment({ value, fallback, allowed, known, onChange }: EnvironmentProps) {
+  const label = (id: string) => [...allowed, ...known].find(e => e?.id === id)?.name ?? id
+  return (
+    <Choice
+      name='Ambiente'
+      value={value}
+      fallback={{ value: fallback?.id, level: fallback?.level }}
+      allowed={allowed.map(e => e.id)}
+      label={label}
+      unset='nessuno'
+      hint='Gli ambienti non sono ancora usati dalle esecuzioni.'
+      onChange={onChange}
+    />
+  )
+}
+
 function Outcome({ outcome }: { outcome: SaveOutcome }) {
   if (outcome === 'sent')
     return (
@@ -160,12 +200,14 @@ function Outcome({ outcome }: { outcome: SaveOutcome }) {
         </Callout>
       </div>
     )
-  const { models, efforts, connectors, repos } = outcome.allowed
+  const { models, efforts, connectors, repos, environments } = outcome.allowed
   return (
     <div role='alert'>
       <Callout type='warning' title='Un valore non è più consentito: niente è cambiato'>
         Modelli: {models.join(', ')}. Effort: {efforts.join(', ')}. Connectors:{' '}
-        {connectors.join(', ') || 'nessuno'}.{repos && ` Repo: ${repos.join(', ') || 'nessuno'}.`}
+        {connectors.join(', ') || 'nessuno'}. Ambienti:{' '}
+        {environments.map(e => e.name).join(', ') || 'nessuno'}.
+        {repos && ` Repo: ${repos.join(', ') || 'nessuno'}.`}
       </Callout>
     </div>
   )
@@ -176,6 +218,7 @@ interface TuneFormProps {
   save: (values: TuneValues) => Promise<SaveOutcome>
 }
 
+/** What the form holds, and what saving it answered. */
 function useTuneForm({ view, save }: TuneFormProps) {
   const { settings, repository } = view
   const [values, setValues] = useState<TuneValues>(() => ({
@@ -201,8 +244,8 @@ function useTuneForm({ view, save }: TuneFormProps) {
 }
 
 export function TuneForm(props: TuneFormProps) {
-  const { defaults, repository } = props.view
   const { values, allowed, outcome, sending, edit, submit } = useTuneForm(props)
+  const { settings, defaults, repository, allowed: first } = props.view
 
   return (
     <Card className='mt-6 flex max-w-xl flex-col gap-6'>
@@ -232,6 +275,13 @@ export function TuneForm(props: TuneFormProps) {
         fallback={defaults.connectors}
         allowed={allowed.connectors}
         onChange={connectors => edit({ connectors })}
+      />
+      <Environment
+        value={values.environmentId}
+        fallback={defaults.environment}
+        allowed={allowed.environments}
+        known={[settings.environment, defaults.environment, ...first.environments]}
+        onChange={environmentId => edit({ environmentId })}
       />
       {outcome && <Outcome outcome={outcome} />}
       <div>

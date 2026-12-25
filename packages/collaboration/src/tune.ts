@@ -5,10 +5,17 @@ import type {
   IdentityLinkStore,
   LinkConfig,
   ThreadKey,
+  ThreadSettings,
   ThreadSettingsStore,
   TuneValues,
 } from '@learnn/shared'
 import { authorize } from './authorize.js'
+import {
+  readEnvironments,
+  type EnvironmentAccess,
+  type EnvironmentChoices,
+  type EnvironmentView,
+} from './effective-environment.js'
 import { signedUrl, type Requester } from './link-command.js'
 import { verifyLinkToken } from './link-token.js'
 import type { ChannelRepositories, RepositoryCheck } from './repository.js'
@@ -35,6 +42,7 @@ export interface TuneAccessDeps {
   now: () => number
   /** Undefined for a channel that is not configured. */
   scopeOf: (channelId: string) => TuneScope | undefined | Promise<TuneScope | undefined>
+  environments: EnvironmentAccess
 }
 
 /** The channel's repositories; absent ⇒ Tune offers none. */
@@ -83,11 +91,26 @@ export async function authorizeTune(
   return { status: 'ok', requester, scope }
 }
 
+export interface TuneSettings extends EffectiveSettings {
+  /** Absent when no level chose one. */
+  environment?: EnvironmentView | undefined
+}
+
+export const resolveTune = (
+  thread: ThreadSettings,
+  channel: ThreadSettings,
+  scope: TuneScope,
+  environments: EnvironmentChoices,
+): TuneSettings => ({
+  ...resolveThreadSettings(thread, channel, scope),
+  environment: environments.effective(thread, channel),
+})
+
 export interface TuneView {
   status: 'ok'
-  settings: EffectiveSettings
+  settings: TuneSettings
   /** What each field falls back to without the thread's override. */
-  defaults: EffectiveSettings
+  defaults: TuneSettings
   allowed: TuneAllowedValues
   repository?: TuneRepository
 }
@@ -106,17 +129,18 @@ export async function readTune(
   const access = await authorizeTune(deps, token, accountId)
   if (access.status !== 'ok') return access
   const { requester, scope } = access
-  const [thread, channel = {}, repositories] = await Promise.all([
+  const [thread, channel = {}, repositories, environments] = await Promise.all([
     deps.threads.getThreadSettings(requester),
     deps.channels.getChannelDefaults(requester.channelId),
     tuneRepositories(deps, requester.channelId),
+    readEnvironments(deps.environments),
   ])
   const repository = tuneRepository(repositories, thread)
   return {
     status: 'ok',
-    settings: resolveThreadSettings(thread, channel, scope),
-    defaults: resolveThreadSettings({}, channel, scope),
-    allowed: allowedValues(scope),
+    settings: resolveTune(thread, channel, scope, environments),
+    defaults: resolveTune({}, channel, scope, environments),
+    allowed: allowedValues(scope, environments.options),
     ...(repository && { repository }),
   }
 }
@@ -147,7 +171,8 @@ export async function requestTune(
   const acceptedAt = deps.now()
   const access = await authorizeTune({ ...deps, now: () => acceptedAt }, token, accountId)
   if (access.status !== 'ok') return access
-  const checked = validateTuneValues(input, access.scope)
+  const { options } = await readEnvironments(deps.environments)
+  const checked = validateTuneValues(input, access.scope, options)
   if (!checked.ok) return { status: 'invalid', allowed: checked.allowed }
   const [saved, repositories] = await Promise.all([
     deps.threads.getThreadSettings(access.requester),
@@ -157,7 +182,7 @@ export async function requestTune(
   if (refused?.status === 'repository-not-allowed')
     return {
       status: 'invalid',
-      allowed: { ...allowedValues(access.scope), repos: repositories.allowed },
+      allowed: { ...allowedValues(access.scope, options), repos: repositories.allowed },
     }
   if (refused) return refused
   const { teamId, channelId, threadTs } = access.requester

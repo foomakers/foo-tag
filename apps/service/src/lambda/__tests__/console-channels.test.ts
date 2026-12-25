@@ -1,7 +1,9 @@
 import { openSession } from '@learnn/collaboration'
 import type { Logger } from '@learnn/shared'
+import { makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it } from 'vitest'
+import { environmentDeps } from '../../environments.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 
 const URL_ = 'https://console.example'
@@ -11,7 +13,12 @@ const bob = { id: 'g-2', email: 'bob@example.com', name: 'Bob' }
 const eve = { id: 'g-3', email: 'eve@example.com', name: 'Eve' }
 const LIST = 'GET /api/channels'
 const SAVE = 'PUT /api/channels'
-const allowed = { models: ['claude-a'], efforts: ['low', 'medium', 'high'], connectors: ['crm'] }
+const allowed = {
+  models: ['claude-a'],
+  efforts: ['low', 'medium', 'high'],
+  connectors: ['crm'],
+  environments: [],
+}
 const defaults = { model: 'claude-a', effort: 'high', connectors: [] }
 const change = { channelId: 'C1', ...defaults }
 
@@ -38,6 +45,7 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     bindings: config,
     lookups: {},
     channelDefaults: config,
+    environments: environmentDeps(makeTestConfig(), config),
     offered: async () => ({
       models: ['claude-a'],
       channels: [{ channelId: 'C1', connectors: ['crm'] }, { channelId: '-1001' }],

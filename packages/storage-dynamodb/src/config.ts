@@ -5,9 +5,11 @@ import {
   connectorDefinitionSchema,
   workspaceIdentitySchema,
   type ConfigStore,
+  type EnvironmentStore,
 } from '@learnn/shared'
 import type { Table } from './client.js'
 import { availableOp } from './connectors.js'
+import { environmentStore } from './environments.js'
 import { P } from './keys.js'
 import { providerCapOp } from './session-budget.js'
 
@@ -71,7 +73,7 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
     (await t.query(P.channelDefaults)).map(i => channelDefaultsSchema.parse(i['doc'])),
 })
 
-const assistantConfig = (t: Table): Omit<ConfigStore, ChatConfig> => ({
+const assistantConfig = (t: Table): Omit<ConfigStore, ChatConfig | keyof EnvironmentStore> => ({
   putProviderSettings: async settings => {
     const doc = providerSettingsItemSchema.parse(settings)
     await t.put({ pk: P.config, sk: PROVIDERS, doc })
@@ -117,4 +119,8 @@ const assistantConfig = (t: Table): Omit<ConfigStore, ChatConfig> => ({
  * Each document is one item (`doc` holds the JSON); `ConsistentRead` throughout.
  * Strict schemas run on write and on read, so no secret-looking field is ever stored.
  */
-export const configStore = (t: Table): ConfigStore => ({ ...chatConfig(t), ...assistantConfig(t) })
+export const configStore = (t: Table): ConfigStore => ({
+  ...chatConfig(t),
+  ...assistantConfig(t),
+  ...environmentStore(t),
+})

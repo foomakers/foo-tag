@@ -477,3 +477,15 @@ The bot now acts in the channels **stored in the table**, not in those of `FOO_T
 - **Changes** are logged as `channel linked` and `channel access changed` with actor, channel, action and target id.
 - **Disconnect a channel**: no page does it. Remove its users and admins, or delete its item as above and wait 60 seconds. If `FOO_TAG_CHANNELS` declares it, first remove it there, then restart the service or, on Lambda, replace the warm Ingress environments (update the function's configuration and wait for `LastUpdateStatus` `Successful`); only then delete the item. A warm Ingress keeps the old variable and writes a missing declared channel back.
 - **Rollback**: without the routes the links keep working. A version older than #176 acts only in the channels of the variable; the links wait in the table.
+
+### 7.9 Environments ([ADR-019](../.pair/adoption/tech/adr/adr-019-environments.md))
+
+Needs the console of §7.2. No new key. The deploy lets the console role reach the `ENVIRONMENTS` partition. **Unverified**: real AWS.
+
+1. The worker seeds the environments at its first start with `SANDBOX_PROVIDER` set, and never again. Until then `ConsoleUrl/ambienti` is empty.
+2. Owner check, as an org admin on **Ambienti**: create an environment and make it the org default. Then try a variable `API_TOKEN=x`, and Managed Agents with an OpenAI model sent by a script: both are refused and nothing changes.
+3. Pick another one for a channel on **Canali** and a third in Tune. Clear them in order: Tune shows the thread's, then the channel's, then the org's.
+
+- "Non valido": its provider is off or its model is no longer allowed on **Provider AI**. Pick another model. Nothing replaces it meanwhile.
+- Runs ignore environments until #163: `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` still decide.
+- Rollback: first set **Ambiente** to `Default org` for every channel on **Canali**, the seeded ones included. An older version cannot read channel defaults that hold an environment, and answers in that channel fail. Stored environments and thread choices are ignored.
