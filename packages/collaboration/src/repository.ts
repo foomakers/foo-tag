@@ -57,8 +57,6 @@ const INTRODUCED = /\b(?:repo|repository)[\s:`]+$/i
 const ONLY_CHOICE =
   /^(?:(?:please|per favore) ?)?(?:use|using|usa|(?:(?:work|lavora) )?(?:on|su))?$/i
 const ONLY_CHOICE_END = /^(?:please|per favore|for this|per questo)?$/i
-/** What makes a following unknown `x/y` possibly a repository: the requester is asked. */
-const MAYBE = /(?:^|[^\p{L}\d])(?:use|using|usa|on|su|in)\s+(?:(?:the|il)\s+)?[`*_"'(]*$/iu
 /** An allowed repository after these is not the one to use. */
 const REJECTED = /\b(?:not|non|instead of|invece di)[\s`]+$/i
 /** Paths in the code and slashed words: `src/x`, `x/y.ts`, `and/or`, `CI/CD`, `12/24`. */
@@ -88,7 +86,7 @@ interface Mentions {
   full: string[]
   /** What is left once they are removed. */
   rest: string
-  /** An unknown `x/y` that may be a repository, unless the text settles which one to use. */
+  /** An unknown `x/y`, not a path or a slashed word, unless the text settles which one to use. */
   unsure?: string | undefined
 }
 
@@ -116,7 +114,7 @@ function mentionsOf(text: string, allowed: readonly string[]): Mentions {
       if (isRepository(repo, before, whole.slice(at + repo.length))) {
         full.push(repo)
         settled ||= !REJECTED.test(before)
-      } else if (MAYBE.test(before) && !NOT_REPOSITORY.some(other => other.test(repo))) {
+      } else if (!NOT_REPOSITORY.some(other => other.test(repo))) {
         unsure ??= repo
       }
       return ' '
