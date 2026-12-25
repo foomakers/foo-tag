@@ -547,6 +547,85 @@ function threadRepositoryTests(factory: StorageFactory): void {
   })
 }
 
+const managedLock = {
+  agent: 'managed-agents',
+  environmentId: 'e1',
+  model: 'm1',
+  effort: 'low',
+} as const
+const managedFixed = {
+  lockedAgent: 'managed-agents',
+  environmentId: 'e1',
+  model: 'm1',
+  effort: 'low',
+}
+
+function threadSandboxTests(factory: StorageFactory): void {
+  it('thread settings: a Managed Agents sandbox fixes environment, model and effort', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm0', connectors: ['crm'] })
+    expect(await s.lockSandbox(conv, managedLock)).toEqual({ ...managedFixed, connectors: ['crm'] })
+    for (const patch of [
+      { model: 'm2' },
+      { model: undefined, connectors: [] },
+      { effort: undefined },
+      { environmentId: 'e2' },
+    ])
+      expect(await s.setThreadSettings(conv, patch)).toBe(false)
+    expect(await s.getThreadSettings(conv)).toEqual({ ...managedFixed, connectors: ['crm'] })
+    expect(await s.setThreadSettings(conv, { connectors: undefined })).toBe(true)
+    expect(await s.getThreadSettings(conv)).toEqual(managedFixed)
+  })
+
+  it('thread settings: a locked model without effort clears the effort', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { effort: 'high' })
+    expect(await s.lockSandbox(conv, { ...managedLock, effort: undefined })).toEqual({
+      lockedAgent: 'managed-agents',
+      environmentId: 'e1',
+      model: 'm1',
+    })
+  })
+
+  it('thread settings: a pi sandbox fixes only the environment', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm0' })
+    const pi = { agent: 'pi', environmentId: 'e1', model: 'm1', effort: 'low' } as const
+    const locked = { lockedAgent: 'pi', environmentId: 'e1' }
+    expect(await s.lockSandbox(conv, pi)).toEqual({ ...locked, model: 'm0' })
+    expect(await s.setThreadSettings(conv, { environmentId: undefined })).toBe(false)
+    expect(await s.setThreadSettings(conv, { model: 'm2', effort: 'high' })).toBe(true)
+    await s.setThreadSettings(conv, { model: undefined, effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+  })
+}
+
+function threadLockRaceTests(factory: StorageFactory): void {
+  it('thread settings: concurrent locks leave the first one, answered to all', async () => {
+    const s = await settingsOf(factory)
+    const answers = await Promise.all(
+      ['e1', 'e2', 'e3'].map(environmentId =>
+        s.lockSandbox(conv, { ...managedLock, environmentId }),
+      ),
+    )
+    const stored = await s.getThreadSettings(conv)
+    expect(answers).toEqual([stored, stored, stored])
+    expect(await s.lockSandbox(conv, { ...managedLock, agent: 'pi' })).toEqual(stored)
+    expect(await s.setThreadSettings({ ...conv, threadTs: '102.0' }, { model: 'm2' })).toBe(true)
+  })
+
+  it('thread settings: the repository and sandbox locks do not touch each other', async () => {
+    const s = await settingsOf(factory)
+    await s.lockRepository(conv, 'org/web')
+    await s.lockSandbox(conv, managedLock)
+    expect(await s.getThreadSettings(conv)).toEqual({
+      ...managedFixed,
+      repo: 'org/web',
+      repoLocked: true,
+    })
+  })
+}
+
 function threadSettingsIsolationTests(factory: StorageFactory): void {
   it('thread settings: threads are isolated by team, channel and threadTs', async () => {
     const s = await settingsOf(factory)
@@ -750,6 +829,8 @@ export function describeCollaborationContract(factory: StorageFactory): void {
     threadSettingsTests(factory)
     threadConnectorTests(factory)
     threadRepositoryTests(factory)
+    threadSandboxTests(factory)
+    threadLockRaceTests(factory)
     threadEnvironmentTests(factory)
     threadSettingsIsolationTests(factory)
     consoleIdentityTests(factory)
