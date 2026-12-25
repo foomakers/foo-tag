@@ -2,13 +2,15 @@ import { presentAnswer, presentError } from '@learnn/collaboration'
 import {
   jobKey,
   threadRunRecorder,
+  type ConversationRun,
   type SkillCommandContext,
+  type SkillRunResult,
   type ThreadRunWrites,
 } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { ConversationPublisher } from '@learnn/shared'
 import type { SkillRuntime } from '../skills.js'
-import type { RunRequest } from './request.js'
+import type { RunRequest, SkillRequest } from './request.js'
 import type { StopTarget } from './stop.js'
 
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
@@ -19,6 +21,8 @@ export interface ExecuteDeps {
   scope: RunScope & {
     jobs: NonNullable<RunScope['jobs']>
   }
+  /** Runs a conversation to its end: its sandbox, its progress message and the locks of its thread. */
+  converse: (run: ConversationRun) => Promise<void>
   provider: { stop: (jobId: string, channelId: string) => Promise<void> }
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   botName: string
@@ -32,18 +36,27 @@ export interface ExecuteDeps {
  * result in the thread exactly as the single-process host publishes it.
  */
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
-  const { id, teamId = '', threadTs, invocation } = request
+  const { id, teamId = '', threadTs, invocation, conversation, snapshot } = request
+  const { channelId } = invocation ?? conversation
   const records = threadRunRecorder(deps.runs, deps.logger)
-  await records.put({ id, teamId, channelId: invocation.channelId, threadTs, state: 'running' })
+  await records.put({ id, teamId, channelId, threadTs, state: 'running' })
   try {
-    await runRequest(deps, request)
+    if (invocation) await runSkill(deps, request)
+    else {
+      const { repo, prompt } = conversation
+      await deps.converse({ thread: { teamId, channelId, threadTs }, repo, prompt, snapshot })
+    }
   } finally {
     await records.end(id)
   }
 }
 
-async function runRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
-  const { invocation, threadTs, teamId } = request
+async function runSkill(deps: ExecuteDeps, request: SkillRequest): Promise<void> {
+  const { threadTs, teamId, snapshot } = request
+  const invocation = {
+    ...request.invocation,
+    ...(snapshot && { start: { ok: true, provider: 'docker-pi', snapshot } as const }),
+  }
   const { channelId, repo } = invocation
   const runtime = deps.runtimeFor(channelId, repo)
   const post = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
@@ -62,17 +75,17 @@ async function runRequest(deps: ExecuteDeps, request: RunRequest): Promise<void>
     return post(presentError(deps.botName))
   }
   if (result.status === 'stopped') return
-  if (result.status === 'failed')
-    return post(
-      result.reason === 'open_failed'
-        ? "I couldn't start the skill session. Please try again."
-        : presentError(deps.botName),
-    )
+  if (result.status === 'failed') return post(failure(result, deps.botName))
   if (runtime.publishSkill && result.jobId)
     return runtime.publishSkill(ctx, invocation, result.jobId, result.output)
   await post(
     result.output.trim() === '' ? presentError(deps.botName) : presentAnswer(result.output),
   )
+}
+
+const failure = ({ notice, reason }: SkillRunResult, botName: string): string => {
+  const unopened = "I couldn't start the skill session. Please try again."
+  return notice ?? (reason === 'open_failed' ? unopened : presentError(botName))
 }
 
 /** Stops the container serving the thread; a thread with no run here is a no-op. */

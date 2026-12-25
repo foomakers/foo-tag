@@ -12,6 +12,8 @@ import {
   type ProposeMemory,
   type SandboxProvider,
   type SkillSet,
+  type StartJobRequest,
+  type StartPlan,
 } from '@learnn/execution'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -72,6 +74,8 @@ export interface SkillRunInvocation {
   /** Claim the current argument at handoff. False withdraws the invocation. */
   readonly consumeInput?: () => Promise<string | false>
   readonly grants: SkillGrants
+  /** What its sandbox starts with, when already planned; read when the run starts, never queued. */
+  readonly start?: Extract<StartPlan, { ok: true }>
 }
 
 /** Run scope plus the pilot KPI producers; every field is optional for a bare executor call. */
@@ -83,6 +87,8 @@ export interface SkillRunResult {
   readonly status: 'completed' | 'stopped' | 'failed'
   readonly output: string
   readonly reason?: 'open_failed'
+  /** Why nothing was started, as the thread is told. */
+  readonly notice?: string
 }
 
 /**
@@ -99,7 +105,7 @@ export interface SkillExecutor {
 }
 
 /** What the admission queue persists: a run bound to its thread, minus live callbacks. */
-export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput'> & {
+export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput' | 'start'> & {
   readonly teamId?: string
   readonly threadTs: string
 }
@@ -407,6 +413,7 @@ async function runSkill(
 function skillFailure(ctx: SkillCommandContext, result: SkillRunResult, botName: string): string {
   const job = ctx.jobs?.get(jobKey(ctx))
   if (job?.stopPending) return 'The session may still be running. Retry `stop` before resuming.'
+  if (result.notice) return result.notice
   if (result.reason !== 'open_failed') return presentError(botName)
   const retry = job?.blocks.includes('manual_stop')
     ? 'Send `resume` before you retry.'
@@ -724,17 +731,12 @@ export class SandboxSkillExecutor implements SkillExecutor {
     )
     const tracked: { jobId?: string; stopFailed: boolean } = { stopFailed: false }
     const provider = this.track(tracked)
-    const job = await startSandboxRun(
-      provider,
-      {
-        channelId: invocation.channelId,
-        repo: invocation.repo,
-        prompt: this.buildPrompt(invocation),
-        ...(invocation.proposeMemory ? { proposeMemory: invocation.proposeMemory } : {}),
-      },
-      context,
-      { grants, input: invocation.input, consumeInput: invocation.consumeInput, started },
-    ).catch(error => ({ error }))
+    const job = await startSandboxRun(provider, this.request(invocation), context, {
+      grants,
+      input: invocation.input,
+      consumeInput: invocation.consumeInput,
+      started,
+    }).catch(error => ({ error }))
     const openedJob = tracked.jobId
     if (openedJob !== undefined && ('error' in job || job.status === 'failed')) {
       // A failed handoff keeps the slot until the opened job reaches a terminal event.
@@ -746,6 +748,17 @@ export class SandboxSkillExecutor implements SkillExecutor {
     if (job.status !== 'started') return { status: job.status, output: '' }
     const result = await watchSandboxRun(this.provider, context, job.jobId)
     return { jobId: job.jobId, status: result.status, output: result.output }
+  }
+
+  private request(invocation: SkillRunInvocation): StartJobRequest {
+    const { channelId, repo, start, proposeMemory } = invocation
+    return {
+      channelId,
+      repo,
+      prompt: this.buildPrompt(invocation),
+      ...(start?.snapshot && { snapshot: start.snapshot }),
+      ...(proposeMemory && { proposeMemory }),
+    }
   }
 
   /** The provider, recording the opened job and whether its last stop failed. */

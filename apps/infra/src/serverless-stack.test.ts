@@ -414,6 +414,7 @@ describe('docker-pi runner (ADR-012)', () => {
       /RunnerRole/.test(id),
     )
     const text = flat(role?.[1])
+    expect(text).toContain('parameter/foo-tag/serverless/keys/*')
     for (const action of [
       'sqs:ReceiveMessage',
       'sqs:DeleteMessage',
@@ -429,6 +430,8 @@ describe('docker-pi runner (ADR-012)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     const data = flat(instance?.Properties.UserData)
     expect(data).toContain('IDLE_STOP_MINUTES=5')
+    // A pi run may use a provider whose key was saved in the console.
+    expect(data).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     expect(data).toContain('SANDBOX_PROVIDER=docker-pi')
     for (const word of ['xoxb-', 'sk-ant', 'ANTHROPIC_API_KEY', 'SLACK_BOT_TOKEN'])
       expect(data).not.toContain(word)

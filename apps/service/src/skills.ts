@@ -29,11 +29,13 @@ import {
   type AppConfig,
   type Logger,
   type ConversationPublisher,
+  type SecretStore,
   type StoragePorts,
 } from '@learnn/shared'
 import { managedAgentsSdk } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 import { cloneUrlFor, githubTokensFor } from './github-access.js'
+import { modelRoutes } from './provider-access.js'
 import { repositoriesReader } from './repositories.js'
 
 export interface SkillRuntime {
@@ -45,9 +47,20 @@ export interface SkillRuntime {
 
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
-function dockerFactory(
+/** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
+export function dockerFactory(
   config: AppConfig,
-  { ports, logger }: { ports: StoragePorts; logger: Logger },
+  {
+    ports,
+    logger,
+    secrets,
+    env = process.env,
+  }: {
+    ports: StoragePorts
+    logger: Logger
+    secrets?: Pick<SecretStore, 'get'> | undefined
+    env?: NodeJS.ProcessEnv | undefined
+  },
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: {
     resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
@@ -56,7 +69,7 @@ function dockerFactory(
 ) {
   const { resolveMount, workspace } = mount
   return createDockerPiFactory({
-    lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
+    lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
     image: docker.image,
     modelProxy: createModelProxy({
       audit: ports.execution.modelAudit,
@@ -65,6 +78,7 @@ function dockerFactory(
       model: config.anthropic.model,
       provider: 'anthropic',
       apiKey: config.anthropic.apiKey,
+      routes: modelRoutes(config, ports.config, secrets),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     resolveMount,
@@ -76,7 +90,7 @@ function dockerFactory(
     sockets: [
       { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
     ],
-    settle: archiveOutput(ports.integrity, objectStoreFromEnv()),
+    settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
   })
 }
 

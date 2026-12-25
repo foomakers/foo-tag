@@ -324,6 +324,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     }
   }
 
+  /** Whether this instance runs, or ran, the job. */
+  has(jobId: string): boolean {
+    return this.jobs.has(jobId)
+  }
+
   async sendInput(jobId: string, input: string): Promise<void> {
     const state = this.require(jobId)
     if (state.terminal) throw new Error(`job ${jobId} is not running`)

@@ -296,8 +296,8 @@ export class ServerlessStack extends Stack {
       config: readRunnerConfig(this.node),
       table,
       tableActions: WORKER_TABLE_ACTIONS,
-      envParameterArn: parameter,
-      envParameter: ENV_PARAMETER,
+      ...{ envParameterArn: parameter, envParameter: ENV_PARAMETER },
+      ...{ keysArn: keys, keysPath: KEYS_PATH },
     })
     const worker = createFunction(this, 'Worker', {
       entry: handlerEntry('worker'),

@@ -47,6 +47,40 @@ describe('executeRequest', () => {
     expect(publisher.replies).toHaveLength(1)
   })
 
+  it('runs a skill with the environment it was asked with', async () => {
+    const run = vi.fn(async () => ({ status: 'completed' as const, output: 'done' }))
+    const { deps } = setup({ run })
+    const snapshot = { environmentId: 'e1', agent: 'pi', model: 'gpt-x' } as never
+    await executeRequest(deps, { ...request, snapshot })
+    const start = { ok: true, provider: 'docker-pi', snapshot }
+    expect(run).toHaveBeenCalledWith({ ...request.invocation, start }, expect.anything())
+  })
+
+  it('runs a conversation, shown as running until it ends', async () => {
+    const { deps, publisher, session } = setup({ run: vi.fn() })
+    let during: unknown
+    const converse = vi.fn(async () => void (during = await session.threadRuns()))
+    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it' }
+    await executeRequest(
+      { ...deps, converse },
+      { ...{ id: 'r2', teamId: 'T1', threadTs: '1.1' }, conversation },
+    )
+    expect(converse).toHaveBeenCalledExactlyOnceWith({
+      ...{ thread: target, repo: 'o/r', prompt: 'fix it', snapshot: undefined },
+    })
+    expect(during).toMatchObject({ value: [{ ...target, id: 'r2', state: 'running' }] })
+    expect(await session.threadRuns()).toEqual({ available: true, value: [] })
+    expect(publisher.replies).toEqual([])
+  })
+
+  it('says why a planned skill was refused', async () => {
+    const { deps, publisher } = setup({
+      run: async () => ({ status: 'failed', output: '', notice: 'Not available.' }),
+    })
+    await executeRequest(deps, request)
+    expect(publisher.replies.map(r => r.text)).toEqual(['Not available.'])
+  })
+
   it('replies that the session could not start when the executor fails (self-test red)', async () => {
     const { deps, publisher } = setup({
       run: async () => ({ status: 'failed', output: '', reason: 'open_failed' }),

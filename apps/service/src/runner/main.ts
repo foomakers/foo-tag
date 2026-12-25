@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process'
-import { createLogger } from '@learnn/shared'
+import { writeFile } from 'node:fs/promises'
+import { cachedSecrets, createLogger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, type Chat } from '../chat.js'
 import { compose } from '../compose.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
+import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
@@ -15,6 +17,12 @@ import { dynamoStopStoreFromEnv } from './stop.js'
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
 const powerOff = () => execFile('/usr/bin/systemctl', ['poweroff'], () => {})
 
+function abortOnExit(): AbortSignal {
+  const abort = new AbortController()
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => abort.abort())
+  return abort.signal
+}
+
 /**
  * Runner entry (ADR-012): the single-process core over DynamoDB, serving docker-pi runs that the
  * worker queued. Secrets come from SSM at start; nothing listens for inbound traffic.
@@ -23,7 +31,11 @@ export async function main(env: Record<string, string | undefined> = process.env
   const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
-  const { config, ports } = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
+  const boot = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
+  const { config, ports, env: settings } = boot
+  const keysPath = env[KEYS_PATH_ENV]
+  // The isolation self-test proves that a container cannot reach this file: storage is DynamoDB.
+  if (settings['DB_PATH']) await writeFile(settings['DB_PATH'], '', { flag: 'a' })
   const slack = config.slack
   if (!slack) throw new Error('Slack config is required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
@@ -31,11 +43,15 @@ export async function main(env: Record<string, string | undefined> = process.env
     storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
     recovery: false,
     seedEnvironments: false,
+    // Whatever the shared settings say, this host runs docker-pi.
+    env: { ...settings, SANDBOX_PROVIDER: 'docker-pi', SANDBOX_CHANNEL_PROVIDERS: undefined },
+    ...(keysPath && { secrets: cachedSecrets(ssmKeys(keysPath)) }),
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {
     runtimeFor: core.runtimeFor,
     scope: { jobs: jobControl.jobs, pending: jobControl.pending, execution: jobControl.execution },
+    converse: core.converse,
     provider: jobControl.provider,
     publisher: chat.publisher,
     botName: config.channel.botName,
@@ -49,8 +65,6 @@ export async function main(env: Record<string, string | undefined> = process.env
     await drain.set().catch(error => logger.error({ err: error }, 'drain marker failed'))
     powerOff()
   }
-  const abort = new AbortController()
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => abort.abort())
   await runLoop({
     queue: sqsRunQueue(queueUrl),
     claim: request => claimRun(ports.integrity, request),
@@ -58,7 +72,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     stops: dynamoStopStoreFromEnv(env),
     stopRun: target => stopRun(deps, target),
     idle: new IdleStop(idleStopMs(env), shutdown),
-    signal: abort.signal,
+    signal: abortOnExit(),
     logger,
   })
 }

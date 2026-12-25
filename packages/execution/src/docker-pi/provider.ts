@@ -114,6 +114,11 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     return { jobId }
   }
 
+  /** Whether this instance runs, or ran, the job. */
+  has(jobId: string): boolean {
+    return this.jobs.has(jobId)
+  }
+
   async sendInput(jobId: string, input: string): Promise<void> {
     const state = this.require(jobId)
     if (state.result || state.stopping) throw new Error(`job ${jobId} is not running`)

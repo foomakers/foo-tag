@@ -1,5 +1,6 @@
-import { readDashboard } from '@learnn/collaboration'
+import { readDashboard, type DashboardDeps } from '@learnn/collaboration'
 import { resolveProviderName } from '@learnn/execution'
+import { sandboxPlanner } from '@learnn/session'
 import {
   clientProbes,
   loadSandboxConfig,
@@ -12,24 +13,28 @@ import { linkedChannels } from '../repositories.js'
 import type { Bootstrapped } from './bootstrap.js'
 
 /** The sandbox only names a column here: a config the runs would refuse leaves it out. */
-function sandboxNames(env: Bootstrapped['env']) {
-  try {
-    const sandbox = loadSandboxConfig(env)
-    return (channelId: string) => resolveProviderName(sandbox, channelId)
-  } catch {
-    return () => undefined
-  }
+function sandboxNames({ config, ports, env }: Bootstrapped): DashboardDeps['sandboxOf'] {
+  const { providerOf } = sandboxPlanner({
+    access: currentProviders(ports.config, config),
+    threads: ports.collaboration.threadSettings,
+    channels: ports.config,
+    environments: ports.config,
+    agents: () => [],
+    legacy: channelId => resolveProviderName(loadSandboxConfig(env), channelId),
+  })
+  return thread => providerOf(thread).catch(() => undefined)
 }
 
 export function dashboardReader(
-  { config, ports, env }: Bootstrapped,
+  boot: Bootstrapped,
   fetch: typeof globalThis.fetch,
   logger: Logger,
 ): (accountId: string) => Promise<Dashboard> {
+  const { config, ports } = boot
   const access = currentProviders(ports.config, config)
   const deps = {
     ports,
-    sandboxOf: sandboxNames(env),
+    sandboxOf: sandboxNames(boot),
     probes: clientProbes(config, fetch),
     now: Date.now,
     logger,
