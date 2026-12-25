@@ -1,19 +1,34 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
+import { newKeySchema } from './secrets.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 
+/** References to the secrets the console saved, never the values (ADR-018). */
+const slackAccessSchema = z.strictObject({
+  botTokenRef: z.string().regex(/^slack\/bot-token:[1-9]\d*$/),
+  signingSecretRef: z.string().regex(/^slack\/signing-secret:[1-9]\d*$/),
+})
+
+/** What an admin pastes to connect Slack (#174). */
+export const slackTokensSchema = z.strictObject({
+  botToken: newKeySchema,
+  signingSecret: z.string().trim(),
+})
+
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
  * bindings. `strict` schemas reject any extra field, so a `token`, `secret` or `key` can
- * never be stored. Secrets stay in the environment.
+ * never be stored. Secrets stay in the environment or in the `SecretStore`.
  */
 export const workspaceIdentitySchema = z.strictObject({
   client: z.enum(['slack', 'telegram']),
   botUserId: z.string().min(1),
   botName: z.string().min(1),
+  /** Set once the console saved the connection; the environment seed then leaves the item alone. */
+  access: slackAccessSchema.optional(),
 })
 export type WorkspaceIdentity = z.infer<typeof workspaceIdentitySchema>
 
@@ -100,6 +115,8 @@ export interface EnvironmentStore {
 export interface ConfigStore extends EnvironmentStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
+  /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */
+  seedWorkspace(identity: WorkspaceIdentity): Promise<void>
   getWorkspace(client: WorkspaceIdentity['client']): Promise<WorkspaceIdentity | undefined>
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putBinding(binding: ChannelBindingItem): Promise<void>
@@ -167,7 +184,7 @@ export async function seedBindings(
 export async function seedFromConfig(store: ConfigStore, config: AppConfig): Promise<void> {
   for (const client of ['slack', 'telegram'] as const) {
     const c = config[client]
-    if (c) await store.putWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
+    if (c) await store.seedWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
   }
   if (config.providers) await store.seedProviderSettings(config.providers)
   await seedBindings(store, config.channels)

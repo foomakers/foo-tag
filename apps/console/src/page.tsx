@@ -28,10 +28,12 @@ export type Notice = {
   link?: { href: string; label: string }
 }
 
-export function Alert({ children }: { children: ReactNode }) {
+export function Alert({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <div role='alert' className='mt-6'>
-      <Callout type='warning'>{children}</Callout>
+      <Callout type='warning' title={title}>
+        {children}
+      </Callout>
     </div>
   )
 }

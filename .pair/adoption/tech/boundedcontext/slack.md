@@ -30,6 +30,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Data Ownership
 
 - Persisted through `SlackStore` (`packages/shared/src/storage/slack.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
+- Tokens come from the environment or from the console, which stores them as secrets ([ADL](../../decision-log/2026-12-24-guided-setup-state.md)). This package owns the app manifest (scopes, events, Request URL) and the token check; the connection rules are in `packages/collaboration`.
 - The raw event log preserves [edits and deletions](../../decision-log/2026-12-12-slack-input-delivery.md) before handler acknowledgement and tracks completion separately for retries.
 
 ## Team Alignment
@@ -41,7 +42,8 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Term | Definition |
 | ---- | ---------- |
 | Event | Raw Slack event registered before ack |
-| Bot identity | Configured name and mention handle |
+| Bot identity | Name and mention handle, configured or read from Slack with `auth.test` |
+| Manifest | Prefilled definition of the Slack app: scopes, events, Request URL |
 
 ## Quality Attributes
 

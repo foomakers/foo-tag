@@ -280,6 +280,18 @@ The **Dashboard** shows service status, running threads, the month spend per pro
 
 A change, revocation included, applies from that person's next request. Channel admin needs a chat user linked on that channel's client. The last org admin cannot be removed, so hand the role over first. Channel admins changed from the console are ordinary grants: they stay valid for chat and CLI if the page is removed.
 
+### Guided setup from the console
+
+Org admins only, on the serverless stack. While Slack or the first AI provider is missing the console opens on **Setup**, at the first missing step: a link creates the Slack app already filled in, then the page checks and stores the tokens and the provider key.
+
+![Setup, Slack step with synthetic data: link that creates the app, token fields and what to do when the Request URL is not verified](apps/website/public/images/console/setup-slack.png)
+
+- A refused token, a missing permission or a failed save changes nothing. Tokens can be replaced, never read back.
+- What the console saved wins over the environment. An installation configured by environment, or with Telegram only, has that step complete.
+- The service starts without a chat client and refuses Slack requests until it is connected. Sandboxes still need `ANTHROPIC_API_KEY` in the environment.
+
+Details: [guided setup](https://tag.foomakers.com/docs/getting-started/setup#guided-setup), [runbook](docs/runbook-deploy.md#712-guided-setup-from-the-console-adl).
+
 ### Providers and Connectors from the console
 
 Org admins only, on the serverless stack. **Provider AI** sets keys, allowed models, the monthly cap in US dollars (empty: no cap) and on/off. **Connectors** sets the service key, tools and channels of each Connector and adds other MCP servers over HTTPS. Changes apply from the next request, with no deploy or restart.

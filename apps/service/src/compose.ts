@@ -885,7 +885,8 @@ function* seeds(
 ) {
   if (providers) yield store.seedProviderSettings(providers)
   for (const definition of connectors ?? []) yield store.seedConnector(definition)
-  const sandbox = seedEnvironments && sandboxConfig(env)
+  // Without the environment's provider there is no model to name.
+  const sandbox = seedEnvironments && anthropic && sandboxConfig(env)
   if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
 }
 

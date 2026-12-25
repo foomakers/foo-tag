@@ -65,10 +65,13 @@ export const configSchema = z
         botName: z.string().min(1),
       })
       .optional(),
-    anthropic: z.object({
-      apiKey: z.string().min(1),
-      model: z.string().min(1),
-    }),
+    /** Optional like the others: without a key the console adds the first provider. */
+    anthropic: z
+      .object({
+        apiKey: z.string().min(1),
+        model: z.string().min(1),
+      })
+      .optional(),
     /** Optional providers: a key turns the provider on. */
     openai: z.object({ apiKey: z.string().min(1) }).optional(),
     openrouter: z.object({ apiKey: z.string().min(1) }).optional(),
@@ -146,10 +149,6 @@ export const configSchema = z
         teamKey: z.string().min(1).optional(),
       })
       .optional(),
-  })
-  .refine(config => config.slack !== undefined || config.telegram !== undefined, {
-    message: 'configure a chat client: slack (SLACK_*) or telegram (TELEGRAM_*)',
-    path: ['slack'],
   })
   .superRefine((config, ctx) => {
     config.providers?.models.forEach(({ provider }, index) => {
@@ -306,6 +305,11 @@ function keySection(value: string | undefined) {
   return apiKey ? { apiKey } : undefined
 }
 
+function anthropicSection(env: NodeJS.ProcessEnv) {
+  const apiKey = env[ENV_KEYS.anthropicApiKey]
+  return apiKey?.trim() ? { apiKey, model: env[ENV_KEYS.anthropicModel] } : undefined
+}
+
 /** `FOO_TAG_PROVIDERS` (JSON); unset derives one Anthropic model. Bad JSON: fixed message. */
 function loadProviders(env: NodeJS.ProcessEnv): unknown {
   const raw = env[ENV_KEYS.providers]?.trim()
@@ -335,10 +339,7 @@ export function loadConfig(
   const parsed = configSchema.parse({
     slack: slackSection(env),
     telegram: telegramSection(env),
-    anthropic: {
-      apiKey: env[ENV_KEYS.anthropicApiKey],
-      model: env[ENV_KEYS.anthropicModel],
-    },
+    anthropic: anthropicSection(env),
     openai: keySection(env[ENV_KEYS.openaiApiKey]),
     openrouter: keySection(env[ENV_KEYS.openrouterApiKey]),
     providers: loadProviders(env),
@@ -356,13 +357,20 @@ export function loadConfig(
     commandAllowlist: parseList(env[ENV_KEYS.commandAllowlist]),
   })
   const identity = parsed.slack ?? parsed.telegram
-  if (!identity) throw new Error('unreachable: a chat client is required by the schema')
   const link = loadLinkConfig(env)
   return {
     ...parsed,
-    channel: { botUserId: identity.botUserId, botName: identity.botName },
+    channel: { botUserId: identity?.botUserId ?? '', botName: identity?.botName ?? '' },
     ...(link && { link }),
   }
+}
+
+/** A host (Socket Mode, long polling) has no console: its client and key come from the environment. */
+export function hostConfig(config: AppConfig): AppConfig {
+  if (!config.slack && !config.telegram)
+    throw new Error('configure a chat client: slack (SLACK_*) or telegram (TELEGRAM_*)')
+  if (!config.anthropic) throw new Error(`${ENV_KEYS.anthropicApiKey} is required`)
+  return config
 }
 
 /** Connector definitions of `FOO_TAG_CONNECTORS`, validated; empty when unset. */

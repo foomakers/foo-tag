@@ -12,6 +12,7 @@ export function presentModelRefused(
   allowed: readonly string[],
   origin: SettingView['origin'],
 ): string {
+  if (!requested) return 'No AI provider is configured. Ask an org admin to add one in the console.'
   const list = `Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one`
   return origin === 'channel'
     ? `The channel default model \`${requested}\` is not available. ${list} for this thread, or ask a channel admin to change it.`

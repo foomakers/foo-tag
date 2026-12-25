@@ -35,6 +35,7 @@ const githubAppOf = (item: Item | undefined) =>
 
 type ChatConfig =
   | 'putWorkspace'
+  | 'seedWorkspace'
   | 'getWorkspace'
   | 'putBinding'
   | 'addBinding'
@@ -48,6 +49,10 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
     await t.put({ pk: P.config, sk: WS + doc.client, doc })
+  },
+  seedWorkspace: async identity => {
+    const doc = workspaceIdentitySchema.parse(identity)
+    await seed(t, WS + doc.client, doc, 'access')
   },
   getWorkspace: async client => {
     const item = await t.get(P.config, WS + client)

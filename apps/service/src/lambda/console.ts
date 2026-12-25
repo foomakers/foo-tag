@@ -54,6 +54,7 @@ import {
   settingsDeps,
   type SettingsDeps,
 } from './console-settings.js'
+import { isSetupRoute, setupAnswer, setupDeps, type GuidedSetupDeps } from './console-setup.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
 import { conversationGroup, sqsQueue, type Queue } from './queue.js'
@@ -92,7 +93,7 @@ export interface ConsoleDeps {
   /** The linked channels: the console adds to them. */
   bindings: Pick<ConfigStore, 'listBindings' | 'getBinding' | 'addBinding'>
   /** Finds a channel on each client the service runs. */
-  lookups: LinkChannelDeps['lookups']
+  lookups: () => Promise<LinkChannelDeps['lookups']>
   /** The allowed repositories of a channel and its default. */
   repositories: ChannelRepositoriesReader
   /** Whether the service reaches a repository; missing without a GitHub App. */
@@ -115,6 +116,8 @@ export interface ConsoleDeps {
   queue?: Queue | undefined
   /** Missing ⇒ the stack has no path for keys: both settings pages are unavailable. */
   settings?: (() => Promise<SettingsDeps>) | undefined
+  /** Missing ⇒ no path for keys or no ingress address: guided setup is unavailable. */
+  setup?: GuidedSetupDeps | undefined
   /** The dashboard as the account may see it. */
   dashboard: (accountId: string) => Promise<Dashboard>
   /** Read only: the worker writes them. */
@@ -331,6 +334,10 @@ async function adminRoutes(
     const request = { route: name, body: jsonBody(req) }
     return json(...(await settingsAnswer(stores, await deps.settings?.(), user, request)))
   }
+  if (isSetupRoute(name)) {
+    const request = { route: name, body: jsonBody(req) }
+    return json(...(await setupAnswer(stores, deps.setup, user, request)))
+  }
   if (isChannelRoute(name)) {
     const { bindings, lookups, channelDefaults: defaults, environments, offered, logger } = deps
     const access = deps.repositoryCheck
@@ -421,7 +428,7 @@ export function createConsoleHandler(
       orgRoles,
       allowlist,
       bindings: ports.config,
-      lookups: lookups ?? channelLookups(chat),
+      lookups: lookups ? async () => lookups : channelLookups(chat, ports.config, keys),
       repositories: repositoriesReader(chat, ports.config),
       repositoryCheck: repositoryCheckFor(chat, consoleGitHub(chat, ports.config, keys)),
       channelDefaults: ports.config,
@@ -434,7 +441,8 @@ export function createConsoleHandler(
       link: loadLinkConfig(env),
       queue: queueUrl ? sqsQueue(queueUrl) : undefined,
       settings: keys && (() => settingsDeps(boot, keys, logger)),
-      dashboard: dashboardReader(boot, fetch, logger),
+      setup: keys && setupDeps(boot, keys, { logger, fetch }),
+      dashboard: dashboardReader(boot, keys, { fetch, logger }),
       threads: threadSettings,
       tuneScope: tuneScopes(chat, ports.config),
     })

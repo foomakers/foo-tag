@@ -25,6 +25,17 @@ The console page **Canali**. The table keeps the columns of the approved frame; 
 
 ![A channel just linked: no admins, an empty list of allowed users and the field to add one](../../../apps/website/public/images/console/channel-linked.png)
 
+## Setup
+
+The page **Setup** (`/setup`), org admins only, follows the [approved frames](https://github.com/foomakers/foo-tag/blob/3073fb15fbee2af522ab3acf193fa89f2a5e3418/docs/mockups/setup.html). It is their home while a step is missing; every other page stays reachable.
+
+- Two steps, chat then provider. It opens at the first missing one, in any browser; nothing records progress.
+- A refusal is said at its field, with what stays in use. Tokens and keys are never shown again.
+- When both are done it becomes a summary, where the tokens can be replaced.
+- Any other role reads who can complete it.
+
+![Setup, Slack step with synthetic data](../../../apps/website/public/images/console/setup-slack.png)
+
 ## GitHub App
 
 The page **Connectors → GitHub App** (`/connectors/github-app`), org admins only, follows the [approved frame](https://github.com/foomakers/foo-tag/blob/7d40063adc173d629cbeb81c7d55201d4e7fbc46/docs/design/github-app-177/README.md). It is about repositories; company tools stay in the GitHub Connector.
@@ -37,7 +48,7 @@ The page **Connectors → GitHub App** (`/connectors/github-app`), org admins on
 
 ## Dashboard
 
-The console home (`/`). Read-only: no control changes anything. It loads once; reload the page to refresh.
+The console home (`/`, and `/dashboard` while [setup](#setup) takes its place). Read-only: no control changes anything. It loads once; reload the page to refresh.
 
 | Card                   | Shows                                                                          | Who sees it                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |

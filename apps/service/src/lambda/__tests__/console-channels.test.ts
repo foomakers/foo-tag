@@ -1,9 +1,10 @@
 import { openSession } from '@learnn/collaboration'
 import type { Logger } from '@learnn/shared'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import { InMemorySecrets, makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it } from 'vitest'
 import { environmentDeps } from '../../environments.js'
+import { channelLookups } from '../console-channels.js'
 import { createConsoleApi, type ConsoleDeps } from '../console.js'
 
 const URL_ = 'https://console.example'
@@ -43,7 +44,7 @@ async function setup(over: Partial<ConsoleDeps> = {}) {
     orgRoles,
     allowlist,
     bindings: config,
-    lookups: {},
+    lookups: async () => ({}),
     channelDefaults: config,
     environments: environmentDeps(makeTestConfig(), config),
     offered: async () => ({
@@ -189,5 +190,66 @@ describe('channels API: repositories (AC4, AC5)', () => {
     const [status, body] = await (await as(ada))(SAVE, { channelId: 'C1', repos: named })
     expect([status, body]).toEqual([422, expect.objectContaining(answer)])
     expect(await config.listChannelDefaults()).toEqual([])
+  })
+})
+
+describe('channel lookups with the Slack bot in force (#174)', () => {
+  const config = { ...makeTestConfig(), slack: undefined }
+  const environment = {
+    ...config,
+    slack: {
+      botToken: 'xoxb-env',
+      appToken: 'xapp-env',
+      signingSecret: 'sign',
+      botUserId: 'UENV',
+      botName: 'env',
+    },
+  }
+
+  function lookups(from: typeof config | typeof environment) {
+    const { ports } = openSqliteStorage()
+    const secrets = new InMemorySecrets()
+    const used: string[] = []
+    const read = channelLookups(from, ports.config, secrets, token => async () => {
+      used.push(token)
+      return { status: 'found', name: 'new' }
+    })
+    const save = async () =>
+      ports.config.putWorkspace({
+        client: 'slack',
+        botUserId: 'UNEW',
+        botName: 'new',
+        access: {
+          botTokenRef: await secrets.put('slack/bot-token', 'xoxb-new'),
+          signingSecretRef: await secrets.put('slack/signing-secret', 'new-signing'),
+        },
+      })
+    return { read, save, secrets, used }
+  }
+
+  it('has none on a new installation, then the bot the console saved', async () => {
+    const { read, save, used } = lookups(config)
+    expect(await read()).toEqual({})
+    await save()
+    expect(await (await read()).slack?.('C2')).toEqual({ status: 'found', name: 'new' })
+    expect(used).toEqual(['xoxb-new'])
+  })
+
+  it('uses the environment bot until the console saves another', async () => {
+    const { read, save, used } = lookups(environment)
+    await (await read()).slack?.('C2')
+    await save()
+    await (await read()).slack?.('C2')
+    expect(used).toEqual(['xoxb-env', 'xoxb-new'])
+  })
+
+  it('is unreachable, never the environment bot, while the saved token cannot be read', async () => {
+    const { read, save, secrets, used } = lookups(environment)
+    await save()
+    await secrets.delete('slack/bot-token:1')
+    expect(await (await read()).slack?.('C2')).toEqual({ status: 'unreachable' })
+    secrets.failing = true
+    expect(await (await read()).slack?.('C2')).toEqual({ status: 'unreachable' })
+    expect(used).toEqual([])
   })
 })

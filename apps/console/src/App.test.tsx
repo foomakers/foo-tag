@@ -40,7 +40,8 @@ describe('shell', () => {
     open('/', { 'GET /api/session': ada })
     await screen.findByText('Ada Rossi')
     expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual([
-      '/',
+      '/setup',
+      '/dashboard',
       '/provider-ai',
       '/ambienti',
       '/connectors',

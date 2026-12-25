@@ -2,10 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ChannelsPage } from './ChannelsPage'
 import { DashboardPage } from './DashboardPage'
 import { EnvironmentsPage } from './EnvironmentsPage'
+import { HomePage } from './HomePage'
 import { LinkPage } from './LinkPage'
 import { ConnectorsPage } from './pages/connectors/ConnectorsPage'
 import { GitHubAppPage } from './pages/github-app/GitHubAppPage'
 import { ProvidersPage } from './pages/providers/ProvidersPage'
+import { SetupPage } from './pages/setup/SetupPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
 import { Shell, type User } from './Shell'
 import { TunePage } from './TunePage'
@@ -42,7 +44,9 @@ export function App({ path, fetch, navigate }: AppProps) {
   if (session === 'unavailable') return <Unavailable />
   const props = { path, fetch, navigate }
   const pages: Record<string, ReactNode> = {
-    '/': <DashboardPage {...props} />,
+    '/': <HomePage {...props} />,
+    '/setup': <SetupPage {...props} />,
+    '/dashboard': <DashboardPage {...props} />,
     '/link': <LinkPage email={session.email} token={url.hash.slice(1)} {...props} />,
     '/provider-ai': <ProvidersPage {...props} />,
     '/ambienti': <EnvironmentsPage {...props} />,

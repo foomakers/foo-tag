@@ -1,7 +1,7 @@
 ---
 title: 'Configuración desde cero'
 description: 'Checklist de extremo a extremo para ejecutar FooTag en un host, con Docker o Claude Managed Agents.'
-sourceRevision: 0c59d06c4e01
+sourceRevision: 8c1fdfcb091b
 ---
 
 Esta página configura el **modo host** con Slack. Para Telegram, DynamoDB o el stack serverless en AWS Lambda, consulta [Infraestructura](/docs/operations/infrastructure) y la [referencia de configuración](/docs/operations/configuration). El servicio es un proceso Node que se ejecuta **en tu host**. No hay Dockerfile ni imagen del servicio. Docker solo lo usa el proveedor `docker-pi`, para los contenedores sandbox de cada job. Todas las claves están en la [referencia de configuración](/docs/operations/configuration).
@@ -19,7 +19,7 @@ Elige ya el sandbox ([Docker](/docs/operations/sandbox-docker) o [Managed Agents
 
 ## 2. Crea la app de Slack
 
-El repositorio no incluye manifiesto. Este se ha derivado de las llamadas a Slack que hace el código. Crea la app a partir de él (api.slack.com/apps, **From a manifest**):
+En el stack serverless la consola hace este paso por ti: [configuración guiada](#configuración-guiada). En un host, crea la app a partir de este manifiesto (api.slack.com/apps, **From a manifest**):
 
 ```yaml
 display_information:
@@ -75,7 +75,7 @@ o `- Linear is adopted for project management, team \`KEY\``. Sin declaración, 
 
 ## 5. Clave del modelo
 
-Define `ANTHROPIC_API_KEY` y `ANTHROPIC_MODEL` (un ID de modelo fijo). Ambas son obligatorias, incluso con `managed-agents`: las usa el coordinador.
+Define `ANTHROPIC_API_KEY` y `ANTHROPIC_MODEL` (un ID de modelo fijo). En un host ambas son obligatorias, incluso con `managed-agents`: las usa el coordinador. En el stack serverless el primer proveedor puede venir de la [configuración guiada](#configuración-guiada).
 
 ## 6. Escribe el `.env`
 
@@ -160,7 +160,7 @@ Solo entran las cuentas verificadas del dominio de la empresa. Cualquier otra cu
 
 Tras iniciar sesión, la consola muestra la navegación, el nombre de la persona, el cambio de tema y **Esci** (cerrar sesión):
 
-![Estructura de la consola con las entradas Dashboard, Provider AI, Connectors, Canali y Utenti e ruoli en la barra lateral, el usuario ficticio Ada Rossi y el botón “Esci”](/images/console/shell.png)
+![Estructura de la consola con las entradas Setup, Dashboard, Provider AI, Ambienti, Connectors, Canali y Utenti e ruoli en la barra lateral, el usuario ficticio Ada Rossi y el botón “Esci”](/images/console/shell.png)
 
 **Esci** cierra la sesión en este dispositivo, no la de Google. Si no, una sesión dura 8 horas. Sin una sesión válida, una página abre el inicio de sesión y luego vuelve al enlace solicitado, mientras que la API responde 401. Si un inicio de sesión falla, reintentar es seguro. Quitar la consola del stack no afecta al chat.
 
@@ -181,5 +181,34 @@ La primera lista se guarda una sola vez. Reiniciar, o cambiar la variable despu�
 Un administrador de canal necesita una cuenta de chat [vinculada](/docs/getting-started/slack#vincula-tu-cuenta-de-google) en el cliente de ese canal; sin ella, el cambio se rechaza. No se puede quitar al último administrador de la organización: antes nombra a otra persona.
 
 ![La misma página tras intentar quitar al único administrador de la organización, con el aviso “Deve restare almeno un admin org.” (debe quedar al menos uno)](/images/console/last-org-admin.png)
+
+### Configuración guiada
+
+Un admin de la organización conecta Slack y el primer proveedor de IA desde la consola, sin editar archivos. Necesitas la consola con su primer admin de la organización (arriba) y un workspace de Slack donde puedas instalar apps. Un workspace real de Slack **no está verificado**.
+
+Mientras falte un paso, la consola se abre en **Setup** para los admins de la organización; las demás páginas siguen accesibles.
+
+1. **Slack, la app.** Elige **Crea l’app su Slack**. Slack se abre con los permisos (`app_mentions:read`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `chat:write`, `reactions:write`, `files:write`), los eventos (`app_mention`, `message.channels`, `message.groups`) y la Request URL ya rellenados. Elige el workspace, crea la app e instálala.
+2. **Slack, los tokens.** Pega el **Bot User OAuth Token** y el **Signing Secret** y elige **Verifica e salva**. No hace falta un token de nivel de app.
+3. **Request URL.** Slack solo puede verificarla cuando los tokens están guardados. Si aparece como no verificada, abre **Event Subscriptions** en Slack y pulsa **Retry**.
+4. **Proveedor.** Pega la clave del primer proveedor, indica sus modelos, define un límite mensual si quieres y elige **Verifica e salva**. Un modelo nuevo responde cuando el operador ha definido su [tarifa](/docs/operations/budgets#stack-serverless).
+5. El resumen muestra qué está conectado. Después, [vincula un canal](/docs/operations/onboarding#vincula-un-canal-desde-la-consola).
+
+![Setup, paso de Slack con datos ficticios: enlace que crea la app ya rellenada, los dos campos de tokens y qué hacer si la Request URL no está verificada](/images/console/setup-slack.png)
+
+![Setup, paso del proveedor: Slack aparece como completado y el formulario pide el primer proveedor de IA, su clave, los modelos y el límite](/images/console/setup-provider.png)
+
+![Setup, resumen: Slack y el proveedor están conectados, de la clave solo se ven los últimos 4 caracteres](/images/console/setup-summary.png)
+
+- **¿Interrumpido?** Vuelve cuando quieras, desde cualquier navegador: la configuración se abre en el primer paso pendiente.
+- **Token rechazado o permiso ausente**: la página dice cuál, y no se guarda nada. Al sustituir un token, el anterior sigue en uso.
+
+![El paso de Slack tras un token sin dos permisos: el mensaje los nombra y dice que no se ha guardado nada](/images/console/setup-slack-refused.png)
+
+- **Solo Telegram**: el paso del chat ya está completo; Telegram sigue en el [entorno](/docs/operations/configuration#telegram).
+- **Ya configurado por el entorno**: la configuración se abre como completa. Lo que guardes en la consola prevalece.
+- Los tokens y las claves se sustituyen, nunca se vuelven a leer. Quien no es admin de la organización es rechazado:
+
+![Setup abierto por un miembro: “Serve un admin org” (hace falta un admin de la organización), con un enlace al panel](/images/console/setup-denied.png)
 
 Siguiente: [Referencia de configuración](/docs/operations/configuration), [Presupuestos del modelo](/docs/operations/budgets), [Despliegue y recuperación](/docs/operations/deploy).

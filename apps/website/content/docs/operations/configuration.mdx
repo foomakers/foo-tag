@@ -82,6 +82,16 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 | `SLACK_THREAD_FOLLOW_HOURS` | no | Passive follow window in repository-bound channels, measured from the latest authorized mention. Default: 24 hours. Set `off` to restore author-specific routing. |
 | `SLACK_USER_TOKEN` | operator only | User token of a channel admin, used by `agent allowlist` and `agent admin` to verify who you are. Keep it out of the service environment. |
 
+### Slack in the console
+
+On the serverless stack, an [org admin](/docs/getting-started/setup#organization-administrators) connects Slack in the [guided setup](/docs/getting-started/setup#guided-setup), and replaces its tokens there later. The five required keys above can then be left out.
+
+- The bot token is checked with Slack, permissions included; the bot’s ID and name come from Slack. The signing secret is checked by format, then by the first signed request.
+- If Slack refuses the token, does not answer or a permission is missing, nothing is saved and the previous connection stays in use.
+- Both are stored as secrets, never shown again. The service uses a change within 60 seconds. Then revoke the old token in Slack.
+- What the console saved wins over the variables above. If a saved token cannot be read, Slack is off: the variables do not come back by themselves.
+- Until Slack is connected, the service refuses every Slack request. A host has no console: it still needs a chat client and `ANTHROPIC_API_KEY` in its environment.
+
 ## GitHub
 
 | Key | Required | Meaning |
@@ -179,7 +189,7 @@ On the serverless stack, an [org admin](/docs/getting-started/setup#organization
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | yes | Model key. Stays in the service; never enters a sandbox. |
+| `ANTHROPIC_API_KEY` | on a host; on the serverless stack, for sandboxes | Model key. Stays in the service; never enters a sandbox. |
 | `ANTHROPIC_MODEL` | yes | Model ID for Docker pi, and the only chat model when `FOO_TAG_PROVIDERS` is unset. Use a fixed ID when budgets are set. |
 | `OPENAI_API_KEY` | no | Turns OpenAI on for chat answers. Same custody as the Anthropic key. |
 | `OPENROUTER_API_KEY` | no | Turns OpenRouter on for chat answers. Same custody. |

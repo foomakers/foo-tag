@@ -42,7 +42,11 @@ const adapters: [string, boolean, () => Promise<StoragePorts>][] = [
 ]
 
 /** Ada is org admin; Bob is U2 on Slack; Eve is not linked. Bob's thread runs, U9's waits. */
-async function setup(ports: StoragePorts, over: Record<string, string | undefined> = {}) {
+async function setup(
+  ports: StoragePorts,
+  over: Record<string, string | undefined> = {},
+  keys?: InMemorySecrets,
+) {
   const { consoleIdentity, orgRoles, identityLinks, inputs } = ports.collaboration
   for (const user of [ada, bob, eve]) await consoleIdentity.recordUser(user)
   await orgRoles.seedOrgAdmins([ada.email])
@@ -56,6 +60,7 @@ async function setup(ports: StoragePorts, over: Record<string, string | undefine
   await inputs.consume(mine)
   await inputs.register({ ...input, threadTs: '2.0', eventId: 'E2', authorId: 'U9' })
   const probed: string[] = []
+  const tokens: (string | null)[] = []
   const api = createConsoleHandler(
     {
       env: { ENV_PARAMETER: '/p/env' },
@@ -63,8 +68,10 @@ async function setup(ports: StoragePorts, over: Record<string, string | undefine
       openPorts: async () => ports,
     },
     {
-      fetch: async url => {
+      keys,
+      fetch: async (url, init) => {
         probed.push(String(url))
+        tokens.push(new Headers(init?.headers).get('authorization'))
         return Response.json({ ok: true })
       },
     },
@@ -86,7 +93,7 @@ async function setup(ports: StoragePorts, over: Record<string, string | undefine
     const { body } = await get(user, query)
     return body.work.threads.value.map((t: { threadTs: string }) => t.threadTs).sort()
   }
-  return { get, threads, probed }
+  return { get, threads, probed, tokens }
 }
 
 describe.each(adapters)('dashboard API on %s (AC1, AC2)', (_, skip, open) => {
@@ -183,5 +190,40 @@ describe('dashboard API', () => {
       },
     })
     expect(await listed()).toEqual(['openai'])
+  })
+
+  it('checks the Slack the console saved, never the environment token (#174)', async () => {
+    const { ports } = openSqliteStorage()
+    const keys = new InMemorySecrets()
+    const { get, tokens } = await setup(ports, {}, keys)
+    await ports.config.putWorkspace({
+      client: 'slack',
+      botUserId: 'UNEW',
+      botName: 'new',
+      access: {
+        botTokenRef: await keys.put('slack/bot-token', 'xoxb-new'),
+        signingSecretRef: await keys.put('slack/signing-secret', 'new-signing'),
+      },
+    })
+    const operational = { state: 'operational', clients: ['Slack'], down: [] }
+    expect((await get(bob)).body.status).toEqual(operational)
+    expect(tokens).toEqual(['Bearer xoxb-new'])
+  })
+
+  it('shows a saved Slack whose token cannot be read as down (#174)', async () => {
+    const { ports } = openSqliteStorage()
+    const keys = new InMemorySecrets()
+    const { get, probed } = await setup(ports, {}, keys)
+    await ports.config.putWorkspace({
+      client: 'slack',
+      botUserId: 'UNEW',
+      botName: 'new',
+      access: { botTokenRef: 'slack/bot-token:9', signingSecretRef: 'slack/signing-secret:9' },
+    })
+    const down = { state: 'degraded', clients: ['Slack'], down: ['Slack'] }
+    expect((await get(bob)).body.status).toEqual(down)
+    keys.failing = true
+    expect((await get(bob)).body.status).toEqual(down)
+    expect(probed).toEqual([])
   })
 })
