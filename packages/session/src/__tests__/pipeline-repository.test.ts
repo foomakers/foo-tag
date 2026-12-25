@@ -134,6 +134,22 @@ describe('a repository named in the thread (AC1)', () => {
     expect(run.texts().join()).not.toContain('This thread uses')
   })
 
+  it('named again: worked on without another confirmation', async () => {
+    const run = await setup()
+    await run.say('list open issues in org/api')
+    await run.say('list the closed issues of the api')
+    await run.say('list the closed issues of org/api')
+    expect(run.held).toHaveLength(3)
+    expect(run.texts()).toEqual(['This thread uses `org/api`.'])
+  })
+
+  it('only named again: still answered, without a model call', async () => {
+    const run = await setup({ saved: { repo: 'org/api' } })
+    await run.say('use org/api')
+    expect(run.texts()).toEqual(['This thread uses `org/api`.'])
+    expect(run.model.prompts).toEqual([])
+  })
+
   it('a reply not addressed to the bot selects nothing', async () => {
     const run = await setup({ defaultRepo: 'org/web' })
     await run.say('fix org/api', { addressed: false })
