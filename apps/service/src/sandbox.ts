@@ -1,4 +1,4 @@
-import { loadSandboxConfig, type AppConfig } from '@learnn/shared'
+import { loadSandboxConfig, type AppConfig, type SandboxProviderName } from '@learnn/shared'
 import { RestGitHubReadApi } from '@learnn/connectors'
 import {
   AnthropicManagedAgentsSdk,
@@ -7,6 +7,7 @@ import {
   type Continuation,
   ManagedAgentsSandboxProvider,
   ManagedAgentsSessionError,
+  type SandboxProvider,
 } from '@learnn/execution'
 import { parseRepo } from '@learnn/session'
 import { githubNow, githubTokensFor, readTokenFor, type GitHubSource } from './github-access.js'
@@ -16,6 +17,7 @@ export function managedAgentsSdk(
   config: AppConfig,
   fetch?: AnthropicManagedAgentsOptions['fetch'],
   source: GitHubSource = githubTokensFor(config),
+  env: NodeJS.ProcessEnv = process.env,
 ) {
   return new AnthropicManagedAgentsSdk({
     apiKey: config.anthropic.apiKey,
@@ -26,13 +28,32 @@ export function managedAgentsSdk(
       if (github.app) throw new ManagedAgentsSessionError('Repository mount unavailable')
       return undefined
     },
-    agentId: process.env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
-    environmentId: process.env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
+    agentId: env['ANTHROPIC_AGENT_ID']?.trim() ?? '',
+    environmentId: env['ANTHROPIC_ENVIRONMENT_ID']?.trim() ?? '',
     ...(fetch && { fetch }),
   })
 }
 
-/** Resolve only for a sandbox route, so provider availability cannot disable read-only replies. */
+/** Whether Managed Agents is set up on this deployment. */
+export const hasManagedAgents = (env: NodeJS.ProcessEnv): boolean =>
+  !!env['ANTHROPIC_AGENT_ID']?.trim() && !!env['ANTHROPIC_ENVIRONMENT_ID']?.trim()
+
+type JobOwner = SandboxProvider & { has(jobId: string): boolean }
+
+interface ProviderOptions {
+  /** Serverless: runs are read from history and continue across invocations. */
+  continuation?: Continuation | undefined
+  tokens?: GitHubSource | undefined
+  /** The sandbox settings; default `process.env`. */
+  env?: NodeJS.ProcessEnv | undefined
+  /** Builds docker-pi where containers run; absent in Lambda. */
+  docker?: (() => JobOwner) | undefined
+}
+
+/**
+ * The provider an environment names, else the channel's configured one. Resolved only for a sandbox
+ * route, so its availability cannot disable read-only replies.
+ */
 export function configuredProvider(
   config: AppConfig,
   /**
@@ -42,30 +63,43 @@ export function configuredProvider(
   checkedOut?: (
     repo: string,
   ) => Promise<{ commit: string; skills: readonly string[] } | null> | null,
-  /** Serverless: runs are read from history and continue across invocations. */
-  continuation?: Continuation,
-  source: GitHubSource = githubTokensFor(config),
+  options: ProviderOptions = {},
 ) {
-  // One instance keeps its sessions, so a later `stop` reaches a run an earlier mention started.
+  const { continuation, tokens = githubTokensFor(config), env = process.env, docker } = options
+  const resolveMount = async (repo: string) => {
+    const mount = checkedOut?.(repo)
+    const checkout = mount && (await mount.catch(() => undefined))
+    if (mount === null || checkout === null) throw new Error('Unbound repository')
+    if (checkout) return checkout
+    const current = await githubNow(config, tokens)
+    const token = readTokenFor(current, current.tokens)
+    const api = new RestGitHubReadApi(token ? { token } : {})
+    const head = await api.getRemoteHead(parseRepo(repo))
+    if (!head.ok) throw new Error('Repository revision unavailable')
+    return { commit: head.value, skills: [] }
+  }
+  // One instance each keeps its jobs, so a later `stop` reaches a run an earlier mention started.
   let managed: ManagedAgentsSandboxProvider | undefined
-  return (channelId: string) =>
-    createProviderResolver(loadSandboxConfig(), {
-      'managed-agents': () =>
-        (managed ??= new ManagedAgentsSandboxProvider({
-          sdk: managedAgentsSdk(config, undefined, source),
-          ...(continuation && { continuation }),
-          resolveMount: async repo => {
-            const mount = checkedOut?.(repo)
-            const checkout = mount && (await mount.catch(() => undefined))
-            if (mount === null || checkout === null) throw new Error('Unbound repository')
-            if (checkout) return checkout
-            const { github, tokens } = await githubNow(config, source)
-            const token = readTokenFor({ github }, tokens)
-            const api = new RestGitHubReadApi(token ? { token } : {})
-            const head = await api.getRemoteHead(parseRepo(repo))
-            if (!head.ok) throw new Error('Repository revision unavailable')
-            return { commit: head.value, skills: [] }
-          },
-        })),
-    }).resolve(channelId)
+  let pi: JobOwner | undefined
+  const openManaged = () =>
+    (managed ??= new ManagedAgentsSandboxProvider({
+      sdk: managedAgentsSdk(config, undefined, tokens, env),
+      ...(continuation && { continuation }),
+      resolveMount,
+    }))
+  const factories = {
+    'managed-agents': openManaged,
+    ...(docker && { 'docker-pi': () => (pi ??= docker()) }),
+  }
+  const resolve = (channelId: string, name?: SandboxProviderName): SandboxProvider => {
+    const chosen = name ? { provider: name, channelOverrides: {} } : loadSandboxConfig(env)
+    return createProviderResolver(chosen, factories).resolve(channelId)
+  }
+  return Object.assign(resolve, {
+    ownerOf: (jobId: string): SandboxProvider | undefined =>
+      [managed, pi].find(provider => provider?.has(jobId)),
+    managed: openManaged,
+  })
 }
+
+export type ConfiguredProvider = ReturnType<typeof configuredProvider>

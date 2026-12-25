@@ -20,6 +20,7 @@ export const BUDGET_MIGRATIONS: readonly string[] = [
      spent_micro INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (scope, key)
    )`,
+  `CREATE TABLE IF NOT EXISTS budget_settlements (id TEXT PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS blocks (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      type TEXT NOT NULL,

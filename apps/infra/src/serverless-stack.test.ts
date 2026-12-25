@@ -429,6 +429,7 @@ describe('docker-pi runner (ADR-012)', () => {
       /RunnerRole/.test(id),
     )
     const text = flat(role?.[1])
+    expect(text).toContain('parameter/foo-tag/serverless/keys/provider/*')
     for (const action of [
       'sqs:ReceiveMessage',
       'sqs:DeleteMessage',
@@ -444,16 +445,19 @@ describe('docker-pi runner (ADR-012)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     const data = flat(instance?.Properties.UserData)
     expect(data).toContain('IDLE_STOP_MINUTES=5')
+    // A pi run may use a provider whose key was saved in the console.
+    expect(data).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     expect(data).toContain('SANDBOX_PROVIDER=docker-pi')
     for (const word of ['xoxb-', 'sk-ant', 'ANTHROPIC_API_KEY', 'SLACK_BOT_TOKEN'])
       expect(data).not.toContain(word)
   })
 
-  it('lets the runner read the GitHub App key saved in the console, no other key (#177)', () => {
+  it('limits runner access to console keys to the GitHub App and model providers (#177, #163)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     const role = flat(policyOf(template, /RunnerRole/))
     expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
+    expect(role).toContain('parameter/foo-tag/serverless/keys/provider/*')
     expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
     expect(role).not.toMatch(/ssm:(Put|Delete)/)
   })

@@ -5,6 +5,15 @@ description: Cap model spend per run, job, day and provider month.
 
 The service meters coordinator requests and Docker pi requests that pass through its model proxy. A Slack event is one coordinator run; its thread is the job. Managed Agents runs its own model loop outside the proxy, so the service refuses to start it whenever a limit is configured.
 
+What a limit does to a sandbox:
+
+| Agent | With a run, job or day limit, or a cap on its provider |
+| --- | --- |
+| Managed Agents | Never starts, for requests and skills. The thread gets the budget block. |
+| pi | Starts. Every model request is checked first; one that could exceed a limit is refused and the run fails. |
+
+For pi on OpenAI or OpenRouter each request is checked at the model's full `inputLimit` plus the output it asks for, so a run can stop before the limit is reached. The recorded cost is the usage the provider reports. A response cut off before it reports any is charged for what was sent and the output asked for. No other provider or model takes over.
+
 Set a tariff for each model before using it: missing prices block generation. Amounts are whole micro-dollars (one dollar is 1,000,000).
 
 ```sh

@@ -43,6 +43,14 @@ export interface Allowed {
   environments: EnvironmentOption[]
 }
 
+/** What the thread's sandbox fixed. With `model`, its effort too: `null` is the provider's own. */
+export interface SandboxLock {
+  agent: 'pi' | 'managed-agents'
+  environment: string
+  model?: string
+  effort?: string | null
+}
+
 export interface TuneView {
   settings: Settings
   /** What each field falls back to without the thread's override. */
@@ -50,6 +58,8 @@ export interface TuneView {
   allowed: Allowed
   /** Absent when the thread has none to choose. */
   repository?: Repository
+  /** Once a sandbox exists. */
+  locked?: SandboxLock
 }
 
 /** What a save asks for; `null` is the default. */
@@ -62,7 +72,12 @@ export interface TuneValues {
   environmentId: string | null
 }
 
-export type SaveOutcome = 'sent' | 'failed' | { allowed: Allowed } | { notice: Notice }
+export type SaveOutcome =
+  | 'sent'
+  | 'failed'
+  | { allowed: Allowed }
+  | { notice: Notice }
+  | { locked: SandboxLock }
 
 /** A refused save narrows what is allowed: a Connector no longer shown is not sent again. */
 export const withShownConnectors = (values: TuneValues, allowed: Allowed): TuneValues => ({

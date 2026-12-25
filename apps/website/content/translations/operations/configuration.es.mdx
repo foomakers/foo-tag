@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 0080db446e8d
+sourceRevision: 55958b3c2d3d
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -280,7 +280,7 @@ Cada job se admite según los recursos: como máximo 4 ejecuciones de skill simu
 
 Un entorno es aquello con lo que arranca una sandbox: agent, proveedor de IA, modelo, effort, script de preparación y variables que no son secretas. Se gestionan en la página **Ambienti** de la consola, en el stack serverless.
 
-**Las ejecuciones aún no usan los entornos.** Siguen leyendo `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` y `ANTHROPIC_MODEL`, hasta [#163](https://github.com/foomakers/foo-tag/issues/163). Ya puedes preparar entornos y valores predeterminados.
+**Cada sandbox arranca desde el entorno de su hilo**, con el modelo y el effort del hilo si los tiene. Cuando el sandbox existe, el hilo conserva el entorno: consulta [Docker](/docs/operations/sandbox-docker) y [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` y `SANDBOX_CHANNEL_PROVIDERS` solo deciden mientras no haya ningún entorno.
 
 El primer arranque con un `SANDBOX_PROVIDER` válido y ningún entorno guardado crea uno por cada agent en uso:
 

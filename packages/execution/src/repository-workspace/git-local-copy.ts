@@ -21,8 +21,8 @@ export interface GitLocalCopyOptions {
   dir: string
   /** Authenticated read-only clone URL (from a `RepositoryCloneSource`). */
   cloneUrl: string
-  /** Branch the copy tracks. */
-  branch: string
+  /** Branch the copy tracks; default: the repository's own. */
+  branch?: string | undefined
   /** Shallow clone depth (default 1 — keep refresh within the job-start budget). */
   depth?: number
   /** Injected git runner (default real git). */
@@ -39,7 +39,7 @@ export interface GitLocalCopyOptions {
 export class GitLocalCopy implements LocalCopy {
   private readonly dir: string
   private readonly cloneUrl: string
-  private readonly branch: string
+  private readonly branch: string | undefined
   private readonly depth: number
   private readonly runner: GitRunner
   private commit: string | null
@@ -82,15 +82,18 @@ export class GitLocalCopy implements LocalCopy {
         'clone',
         '--depth',
         depth,
-        '--branch',
-        this.branch,
+        ...(this.branch ? ['--branch', this.branch] : []),
         '--single-branch',
         transport.url,
         this.dir,
       ])
     } else {
       await git(this.runner, ['remote', 'set-url', 'origin', transport.url], this.dir)
-      await git(transport.run, ['fetch', '--depth', depth, 'origin', this.branch], this.dir)
+      await git(
+        transport.run,
+        ['fetch', '--depth', depth, 'origin', this.branch ?? 'HEAD'],
+        this.dir,
+      )
     }
     // The branch can advance past the pinned skill snapshot before the shallow clone.
     const pinned = await this.runner(['cat-file', '-e', `${remoteHead}^{commit}`], this.dir)

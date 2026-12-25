@@ -2,10 +2,9 @@ import type { Context, SQSEvent } from 'aws-lambda'
 import {
   cachedSecrets,
   createLogger,
-  loadSandboxConfig,
-  type AppConfig,
   type StoragePorts,
   replyThreadTs,
+  type ThreadKey,
   type ChannelMessage,
   type Logger,
   type MessageRoute,
@@ -21,12 +20,10 @@ import {
   type ProgressSink,
   type TuneSave,
 } from '@learnn/collaboration'
-import { createTelegramClient } from '@learnn/telegram'
-import { resolveProviderName } from '@learnn/execution'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { readTokenFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
-import { routeChat, type Chat } from '../chat.js'
+import { routeChat, telegramChat, type Chat } from '../chat.js'
 import { createBootstrap, ssmSecrets } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
@@ -39,9 +36,8 @@ import {
   type ContinueDeps,
 } from './continue.js'
 import { dynamoDrainMarkerFromEnv } from '../runner/drain.js'
-import { handoffExecutor } from '../runner/handoff.js'
+import { handoffConversation, handoffExecutor } from '../runner/handoff.js'
 import { ec2Starter, sqsRunQueue } from './runner-aws.js'
-import { handoffRuntime } from '../runner/runtime.js'
 import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
 
 export interface WorkerCore {
@@ -66,7 +62,7 @@ export interface WorkerCore {
   /** The continuation handler's dependencies; set with `continuation`. */
   resume?: Omit<ContinueDeps, 'control' | 'queue' | 'chat'>
   /** docker-pi runs live on the runner: a thread `stop` is recorded for it to poll. */
-  runner?: { stops: StopStore; isDockerPi: (channelId: string) => boolean }
+  runner?: { stops: StopStore; isDockerPi: (thread: ThreadKey) => boolean | Promise<boolean> }
 }
 
 type WorkerContext = Pick<Context, 'getRemainingTimeInMillis'>
@@ -93,11 +89,13 @@ async function stopExternalRun(core: WorkerCore, message: ChannelMessage): Promi
 /** A docker-pi `stop` is only recorded: the run lives on the runner, which polls for it. */
 async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
   const { runner } = core
-  if (!runner?.isDockerPi(message.channelId)) return false
+  const { teamId, channelId } = message
   const threadTs = replyThreadTs(message)
-  await runner.stops.request({ teamId: message.teamId, channelId: message.channelId, threadTs })
+  const thread = { teamId, channelId, threadTs }
+  if (!runner || !(await runner.isDockerPi(thread))) return false
+  await runner.stops.request(thread)
   await core.chat.publisher.publishInThread({
-    channelId: message.channelId,
+    channelId,
     threadTs,
     text: presentStopConfirmed(),
   })
@@ -222,25 +220,20 @@ export function createWorker(core: WorkerCore) {
 
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
-/** docker-pi channels hand runs to the on-demand runner, when the stack provides one (#141). */
+/** pi runs go to the on-demand runner, when the stack provides one (#141). */
 function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
   const queueUrl = process.env['RUNNER_QUEUE_URL']
   const instanceId = process.env['RUNNER_INSTANCE_ID']
   if (!queueUrl || !instanceId) return {}
-  const sandbox = loadSandboxConfig()
-  const isDockerPi = (channelId: string) => resolveProviderName(sandbox, channelId) === 'docker-pi'
-  const executor = handoffExecutor({
+  const deps = {
     queue: sqsRunQueue(queueUrl),
     starter: ec2Starter(instanceId, undefined, undefined, dynamoDrainMarkerFromEnv(process.env)),
     runs,
     logger,
-  })
+  }
   return {
-    handoff: handoffRuntime(isDockerPi, executor),
-    runner: {
-      stops: dynamoStopStoreFromEnv(process.env),
-      isDockerPi,
-    },
+    handoff: { skill: handoffExecutor(deps), conversation: handoffConversation(deps) },
+    stops: dynamoStopStoreFromEnv(process.env),
   }
 }
 
@@ -251,14 +244,6 @@ export const requeue = (queue: Queue) => (message: ChannelMessage) =>
     groupId: conversationGroup(message),
     deduplicationId: message.eventId,
   })
-
-/** Only to post (link confirmations): never started, the host's polling answers the click. */
-function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logger) {
-  return (
-    telegram &&
-    createTelegramClient({ config: telegram, ...ports.telegram, logger, process: async () => {} })
-  )
-}
 
 /** Skills from the GitHub API, with the credentials in force at each checkout. */
 const snapshotWith = (source: ReturnType<typeof consoleGitHub>) => async (repo: string) => {
@@ -278,11 +263,10 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     secrets: ssmSecrets(),
   })()
   const slack = config.slack
-  const queueUrl = process.env['QUEUE_URL']
-  const keysPath = process.env[KEYS_PATH_ENV]
+  const { QUEUE_URL: queueUrl, [KEYS_PATH_ENV]: keysPath } = process.env
   if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
   const chat: Chat = createSlackWebClients(slack.botToken, logger)
-  const { handoff, runner } = runnerWiring(ports.session, logger)
+  const { handoff, stops } = runnerWiring(ports.session, logger)
   const queue = sqsQueue(queueUrl)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const telegram = telegramChat(config, ports, logger)
@@ -301,7 +285,8 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       ...(secrets && { secrets }),
       continuation: control,
       githubTokens,
-      ...(handoff && { runtime: handoff }),
+      env,
+      ...(handoff && { handoff }),
       checkout: snapshotWith(githubTokens),
     },
   )
@@ -313,7 +298,12 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
     logger,
     continuation: { control, queue },
     resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
-    ...(runner && { runner }),
+    ...(stops && {
+      runner: {
+        stops,
+        isDockerPi: async thread => (await core.providerOf(thread)) === 'docker-pi',
+      },
+    }),
   })
 }
 

@@ -8,6 +8,7 @@ import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
 import { routeChat } from '../chat.js'
 import { compose } from '../compose.js'
+import { repositoriesReader } from '../repositories.js'
 import { claimRun } from '../runner/claim.js'
 import { executeRequest, stopRun, type ExecuteDeps } from '../runner/execute.js'
 import { runLoop } from '../runner/loop.js'
@@ -65,7 +66,10 @@ describe.skipIf(!testEndpoint())('runner on DynamoDB Local', () => {
     })
     const { jobControl } = core
     deps = {
+      repositories: repositoriesReader(config, ports.config),
+      threads: ports.collaboration.threadSettings,
       runtimeFor: () => runtime,
+      converse: core.converse,
       scope: {
         jobs: jobControl.jobs,
         pending: jobControl.pending,

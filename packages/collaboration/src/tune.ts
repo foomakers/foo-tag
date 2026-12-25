@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import type {
-  AllowlistStore,
-  ConfigStore,
-  IdentityLinkStore,
-  LinkConfig,
-  ThreadKey,
-  ThreadSettings,
-  ThreadSettingsStore,
-  TuneValues,
+import {
+  lockedFields,
+  type AllowlistStore,
+  type ConfigStore,
+  type IdentityLinkStore,
+  type LinkConfig,
+  type ThreadKey,
+  type ThreadSettings,
+  type ThreadSettingsStore,
+  type TuneValues,
 } from '@learnn/shared'
 import { authorize } from './authorize.js'
 import {
@@ -17,6 +18,13 @@ import {
   type EnvironmentView,
 } from './effective-environment.js'
 import { signedUrl, type Requester } from './link-command.js'
+import {
+  changesLocked,
+  freeValues,
+  lockedValues,
+  sandboxLock,
+  type SandboxLockView,
+} from './tune-lock.js'
 import { verifyLinkToken } from './link-token.js'
 import type { ChannelRepositories, RepositoryCheck } from './repository.js'
 import {
@@ -103,6 +111,10 @@ export const resolveTune = (
   environments: EnvironmentChoices,
 ): TuneSettings => ({
   ...resolveThreadSettings(thread, channel, scope),
+  // Locked without an effort: the channel's does not apply.
+  ...(lockedFields(thread.lockedAgent).includes('effort') && {
+    effort: { value: thread.effort, level: 'thread' as const },
+  }),
   environment: environments.effective(thread, channel),
 })
 
@@ -113,6 +125,8 @@ export interface TuneView {
   defaults: TuneSettings
   allowed: TuneAllowedValues
   repository?: TuneRepository
+  /** Once a sandbox exists: what it fixed. */
+  locked?: SandboxLockView
 }
 
 export const tuneRepositories = async (
@@ -136,12 +150,14 @@ export async function readTune(
     readEnvironments(deps.environments),
   ])
   const repository = tuneRepository(repositories, thread)
+  const locked = sandboxLock(thread, environments.all)
   return {
     status: 'ok',
     settings: resolveTune(thread, channel, scope, environments),
     defaults: resolveTune({}, channel, scope, environments),
     allowed: allowedValues(scope, environments.options),
     ...(repository && { repository }),
+    ...(locked && { locked }),
   }
 }
 
@@ -159,6 +175,7 @@ export type TuneRequested =
   | { status: 'sent' }
   | { status: 'invalid'; allowed: TuneAllowedValues & { repos?: readonly string[] } }
   | Exclude<TuneRepositoryRefusal, { status: 'repository-not-allowed' }>
+  | { status: 'sandbox-locked'; locked: SandboxLockView }
   | TuneDenied
 
 /** Checks a save and hands it off; nothing is changed here. */
@@ -171,13 +188,15 @@ export async function requestTune(
   const acceptedAt = deps.now()
   const access = await authorizeTune({ ...deps, now: () => acceptedAt }, token, accountId)
   if (access.status !== 'ok') return access
-  const { options } = await readEnvironments(deps.environments)
-  const checked = validateTuneValues(input, access.scope, options)
-  if (!checked.ok) return { status: 'invalid', allowed: checked.allowed }
-  const [saved, repositories] = await Promise.all([
+  const [{ options, all }, saved, repositories] = await Promise.all([
+    readEnvironments(deps.environments),
     deps.threads.getThreadSettings(access.requester),
     tuneRepositories(deps, access.requester.channelId),
   ])
+  const locked = changesLocked(saved, input) && sandboxLock(saved, all)
+  if (locked) return { status: 'sandbox-locked', locked }
+  const checked = validateTuneValues(freeValues(saved, input), access.scope, options)
+  if (!checked.ok) return { status: 'invalid', allowed: checked.allowed }
   const refused = await checkTuneRepository(repositories, saved, checked.values.repo, deps.access)
   if (refused?.status === 'repository-not-allowed')
     return {
@@ -187,7 +206,10 @@ export async function requestTune(
   if (refused) return refused
   const { teamId, channelId, threadTs } = access.requester
   await deps.handOff(
-    { id: randomUUID(), token, accountId, acceptedAt, values: checked.values },
+    {
+      ...{ id: randomUUID(), token, accountId, acceptedAt },
+      values: { ...checked.values, ...lockedValues(saved) },
+    },
     { teamId, channelId, threadTs },
   )
   return { status: 'sent' }

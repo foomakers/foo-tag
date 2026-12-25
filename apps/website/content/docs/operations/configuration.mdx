@@ -279,7 +279,7 @@ Every job is admitted against resources: at most 4 concurrent skill runs, the re
 
 An environment is what a sandbox starts from: agent, AI provider, model, effort, setup script and variables that are not secret. The console page **Ambienti** holds them, on the serverless stack.
 
-**Runs do not use environments yet.** They still read `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`, until [#163](https://github.com/foomakers/foo-tag/issues/163). You can prepare environments and defaults now.
+**Every sandbox starts from its thread's environment**, with the thread's own model and effort if it has them. Once the sandbox exists the thread keeps the environment: see [Docker](/docs/operations/sandbox-docker#when-a-sandbox-starts) and [Managed Agents](/docs/operations/sandbox-managed-agents#when-a-sandbox-starts). `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` decide only while no environment is stored.
 
 The first start with a valid `SANDBOX_PROVIDER` and no environment stored creates one per agent in use:
 

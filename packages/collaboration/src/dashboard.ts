@@ -29,7 +29,10 @@ export interface DashboardDeps {
   ports: StoragePorts
   /** The linked channels. */
   channels: { channelId: string; repo?: string | undefined }[]
-  sandboxOf: (channelId: string) => SandboxProviderName | undefined
+  /** Where the thread's sandbox runs. */
+  sandboxOf: (
+    thread: ThreadKey,
+  ) => SandboxProviderName | undefined | Promise<SandboxProviderName | undefined>
   /** Providers listed even without spend. */
   providers: string[]
   probes: Pick<ClientProbe, 'client' | 'check'>[]
@@ -198,7 +201,7 @@ async function threadRows(
     rows.map(async ({ thread, state, last }) => {
       const { channelId, threadTs } = thread
       const repo = await repositoryOf(deps, thread)
-      const sandbox = repo && deps.sandboxOf(channelId)
+      const sandbox = repo && (await deps.sandboxOf(thread))
       return {
         channelId,
         threadTs,

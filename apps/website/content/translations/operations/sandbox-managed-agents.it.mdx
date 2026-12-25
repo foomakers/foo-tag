@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Esegui ogni job in una sessione cloud gestita da Anthropic, senza infrastruttura sandbox da gestire.'
-sourceRevision: 159900e3a8be
+sourceRevision: 6e6a143c7934
 ---
 
-Con `SANDBOX_PROVIDER=managed-agents` ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
+Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#environments) del suo thread ha l’agent **Managed Agents**. Ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
 
 ## Requisiti
 
@@ -17,7 +17,7 @@ Con `SANDBOX_PROVIDER=managed-agents` ogni job è una sessione Claude Managed Ag
 
 **1. Crea agent ed environment** nel tuo account Anthropic (console o API) e annota gli ID.
 
-**2. Configura il `.env` dell'host.**
+**2. Configura il `.env` dell'host.** `SANDBOX_PROVIDER` crea il primo ambiente, una volta sola; senza alcun ambiente sceglie direttamente la sandbox.
 
 ```dotenv
 SANDBOX_PROVIDER=managed-agents
@@ -39,6 +39,19 @@ pnpm --filter @learnn/service start
 
 Per `pnpm deploy`, il preflight si aspetta anche che esista il file indicato da `CREDENTIAL_PROXY_SOCKET` (il servizio non lo legge).
 
+## Quando parte una sandbox
+
+1. La richiesta di un membro ha bisogno del codice, oppure il membro invia `run <skill>`. Una risposta in chat non avvia nulla, e nemmeno una richiesta su cui il bot non è sicuro.
+2. Il thread ha un repository: nominato, confermato o quello di default del canale. Altrimenti il bot chiede quale usare.
+3. La sessione si apre con modello ed effort dell’ambiente, o con quelli del thread se li ha. Sostituiscono quelli dell’agent che hai creato, solo per quella sessione.
+4. Come primo passo l’agent esegue lo script di setup dell’ambiente, con le sue variabili.
+
+Da quel momento il thread mantiene repository, ambiente, modello ed effort. `model`, `effort` e Tune rifiutano una modifica e mostrano i valori fissi. Per usarne altri, apri un nuovo thread.
+
+![Tune di un thread con una sandbox Managed Agents: il pannello “Sandbox creata”, con l’etichetta “Bloccato”, mostra Repo, Ambiente, Modello claude-example ed Effort high disabilitati; si possono cambiare solo i Connectors](/images/console/tune-managed.png)
+
+Prova: chiedi una modifica al codice, invia `tune` e guarda il pannello bloccato. Poi invia `effort low`: la risposta indica i valori fissi e non cambia nulla. Se l’avvio fallisce, il thread dice che la sandbox non è disponibile e non viene bloccato nulla.
+
 ## Verifica che funzioni
 
 1. `agent init`: la riga `sandbox` dice `provider managed-agents` (solo configurazione).
@@ -50,6 +63,7 @@ Per `pnpm deploy`, il preflight si aspetta anche che esista il file indicato da 
 | Sintomo | Causa e rimedio |
 | --- | --- |
 | `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` o `ANTHROPIC_ENVIRONMENT_ID` è vuoto. |
+| `The provider … is not available in environment …`, o lo stesso per `model` o `agent` | Non è partito nulla. La risposta elenca i valori validi. Scegline uno con `tune`, o chiedi a un admin org di correggere l’ambiente. |
 | Esecuzione bloccata: `Managed Agents cannot enforce the <scope> budget limit` | C'è un limite per esecuzione, job o giorno (`<scope>`). Rimuovilo, vedi Limiti. |
 | Repository non disponibile nella sessione | Controlla l’installazione dell’App con `agent doctor`. In modalità legacy verifica il token separato `ANTHROPIC_GITHUB_READ_TOKEN` del repository privato. |
 | Provider segnalato non disponibile nel thread | Chiave o ID mancanti o errati, oppure niente accesso alla beta. Il servizio resta attivo; le risposte in sola lettura funzionano. |
@@ -58,7 +72,7 @@ Per `pnpm deploy`, il preflight si aspetta anche che esista il file indicato da 
 
 ## Limiti
 
-- **Nessun controllo della spesa.** Il ciclo del modello gira fuori dal servizio, quindi i [budget](/docs/operations/budgets) non possono misurarlo. Qualsiasi limite per esecuzione, job o giorno, o un tetto mensile su `anthropic`, blocca ogni esecuzione Managed Agents. Senza limiti la spesa remota non è misurata.
+- **Nessun controllo della spesa.** Il ciclo del modello gira fuori dal servizio, quindi i [budget](/docs/operations/budgets) non possono misurarlo. Qualsiasi limite per esecuzione, job o giorno, o un tetto mensile su `anthropic`, blocca ogni esecuzione Managed Agents, richieste e skill. Senza limiti la spesa remota non è misurata.
 - Solo Claude: niente multi-modello.
 - La sandbox e le sue regole di rete sono di Anthropic, non tue; il servizio non invia alcuna chiave API nella sessione.
 - API beta: l'header è fissato, aspettati cambiamenti.
@@ -69,8 +83,9 @@ Per `pnpm deploy`, il preflight si aspetta anche che esista il file indicato da 
 | --- | --- | --- |
 | Infrastruttura | Docker sul tuo host, immagine, socket del modello | Nulla oltre agli ID |
 | Budget | Applicati per esecuzione, job, giorno | Non supportati |
-| Modelli | Quelli ammessi dal servizio | Claude |
+| Modelli | Quelli ammessi di Anthropic, OpenAI o OpenRouter | Claude |
+| Modello ed effort in un thread | Modificabili, dall’esecuzione successiva | Fissi quando la sandbox esiste |
 | Rete | Nessuna nel container | Ambiente Anthropic |
 | Dove stanno i dati | Il tuo host | Cloud Anthropic |
 
-Scegli Docker se ti servono tetti di spesa, un isolamento che controlli tu o dati sul tuo host. Scegli Managed Agents per partire in fretta senza infrastruttura sandbox. Puoi combinarli per canale con `SANDBOX_CHANNEL_PROVIDERS`. Vedi [Sandbox Docker](/docs/operations/sandbox-docker).
+Scegli Docker se ti servono tetti di spesa, un isolamento che controlli tu o dati sul tuo host. Scegli Managed Agents per partire in fretta senza infrastruttura sandbox. Puoi combinarli: scegli un ambiente per canale o per thread. Vedi [Sandbox Docker](/docs/operations/sandbox-docker).

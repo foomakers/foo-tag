@@ -16,6 +16,7 @@ import {
 import { ManagedAgentsSessionError } from './sdk.js'
 import { AsyncQueue } from './async-queue.js'
 import type {
+  AgentDefinition,
   HistoryEntry,
   ManagedAgentsEvent,
   ManagedAgentsSdk,
@@ -23,6 +24,40 @@ import type {
 } from './sdk.js'
 
 const builtinToolset = { type: 'agent_toolset_20260401' } as const
+
+const quoted = (value: string) => `'${value.replaceAll("'", String.raw`'\''`)}'`
+
+/** The session has no setup hook: the agent runs the environment's script as its first step. */
+function setupStep({ snapshot }: StartJobRequest): string[] {
+  const { setupScript = '', variables = [] } = snapshot ?? {}
+  const script = [
+    ...variables.map(v => `export ${v.name}=${quoted(v.value)}`),
+    ...(setupScript.trim() ? [setupScript] : []),
+  ]
+  if (!script.length) return []
+  return [
+    `First run this in the repository, and keep its variables set for every later command:\n\n${script.join('\n')}`,
+  ]
+}
+
+const firstPrompt = (request: StartJobRequest) =>
+  [
+    ...setupStep(request),
+    request.prompt,
+    ...(request.initialInput ? [request.initialInput] : []),
+  ].join('\n\n')
+
+const agentOf = (
+  { prompt, proposeMemory, snapshot }: StartJobRequest,
+  { skills }: SessionMount,
+): AgentDefinition => ({
+  prompt,
+  skills,
+  ...(snapshot && {
+    model: { id: snapshot.model, ...(snapshot.effort && { effort: snapshot.effort }) },
+  }),
+  ...(proposeMemory && { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }),
+})
 
 /** The mount spec for a repository: the recorded commit and the skills to load (AC-1). */
 export interface SessionMount {
@@ -143,13 +178,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const mount = await this.deps.resolveMount(request.repo)
     const proxy = await this.deps.provisionProxy?.()
     const definition: SessionDefinition = {
-      agent: {
-        prompt: request.prompt,
-        skills: mount.skills,
-        ...(request.proposeMemory
-          ? { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }
-          : {}),
-      },
+      agent: agentOf(request, mount),
       environment: { repo: request.repo, commit: mount.commit },
       ...(proxy === undefined ? {} : { mcp: proxy.mcp }),
     }
@@ -184,20 +213,12 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const mount = await this.deps.resolveMount(request.repo)
     const session = await this.openSession(
       {
-        agent: {
-          prompt: request.prompt,
-          skills: mount.skills,
-          ...(request.proposeMemory
-            ? { tools: [builtinToolset, { type: 'custom', ...memoryTool }] }
-            : {}),
-        },
+        agent: agentOf(request, mount),
         environment: { repo: request.repo, commit: mount.commit },
       },
       undefined,
     )
-    const prompt = request.initialInput
-      ? [request.prompt, request.initialInput].join('\n\n')
-      : request.prompt
+    const prompt = firstPrompt(request)
     try {
       await sdk.sendEvent(session.sessionId, prompt)
     } catch (error) {
@@ -287,9 +308,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     proxy: ProxyAccess | undefined,
   ): Promise<AsyncIterable<ManagedAgentsEvent>> {
     const { sdk } = this.deps
-    const prompt = request.initialInput
-      ? [request.prompt, request.initialInput].join('\n\n')
-      : request.prompt
+    const prompt = firstPrompt(request)
     try {
       return sdk.startTurn
         ? await sdk.startTurn(sessionId, prompt, stream.signal)
@@ -303,6 +322,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       }
       throw error
     }
+  }
+
+  /** Whether this instance runs, or ran, the job. */
+  has(jobId: string): boolean {
+    return this.jobs.has(jobId)
   }
 
   async sendInput(jobId: string, input: string): Promise<void> {

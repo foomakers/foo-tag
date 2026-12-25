@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 6ab6a2317e64
+sourceRevision: 8029d7e4723b
 ---
 
 ## Menzione, poi thread
@@ -52,9 +52,9 @@ FooTag  `example-org/secret` is not an allowed repository of this channel, so no
 
 Dopo **No**, o se la domanda scade, non viene impostato nulla. Un repository senza la GitHub App è rifiutato con il link di installazione. Anche [Tune](#regola-un-thread-con-tune) cambia il repository: **nessuno** lascia il thread senza, default compreso, finché qualcuno non ne nomina uno.
 
-Quando la sandbox esiste il thread mantiene il suo repository. Per un altro, apri un nuovo thread.
+Quando la sandbox esiste il thread mantiene il suo repository e il suo ambiente. Per usarne altri, apri un nuovo thread.
 
-![Pagina Tune di un thread con una sandbox: il menu Repo è disabilitato su example-org/api, con l’etichetta “Bloccato” e l’invito ad aprire un nuovo thread per un altro repository](/images/console/tune-locked.png)
+![Tune di un thread con una sandbox pi: il pannello “Sandbox creata”, con l’etichetta “Bloccato”, mostra Repo example-org/api e Ambiente Web app disabilitati, con l’invito ad aprire un nuovo thread per usarne altri](/images/console/tune-pi.png)
 
 ## Comandi
 
@@ -92,7 +92,7 @@ Chiunque sia nella allowlist del canale può scegliere il modello e l'effort del
 - Se il modello del thread viene rimosso dalla configurazione, il bot rifiuta la domanda successiva ed elenca i modelli ammessi. Nessun altro modello risponde al suo posto. Scegline uno o invia `model default`.
 - Se il modello predefinito del canale non è più ammesso, i thread senza una scelta propria vengono rifiutati allo stesso modo. In quel caso `model default` non serve: scegli un modello per il thread o chiedi a un admin del canale di cambiare il default.
 
-Questi comandi cambiano solo le risposte in chat. I [job in sandbox](https://github.com/foomakers/foo-tag/issues/163) mantengono il modello impostato dall'operatore e gli [abbonamenti](https://github.com/foomakers/foo-tag/issues/170) non fanno parte di questa scelta.
+Questi comandi impostano anche modello ed effort della sandbox del thread. Senza, la sandbox usa quelli del suo [ambiente](/docs/operations/configuration#environments). Con [Managed Agents](/docs/operations/sandbox-managed-agents) restano fissi quando la sandbox esiste; con pi una modifica vale dall’esecuzione successiva. Gli [abbonamenti](https://github.com/foomakers/foo-tag/issues/170) non fanno parte di questa scelta.
 
 ## Collega il tuo account Google
 

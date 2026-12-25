@@ -5,7 +5,18 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 
-const [socketPath, capability, model, ...args] = process.argv.slice(1)
+const [socketPath, capability, model, options, ...args] = process.argv.slice(1)
+const { provider, basePath, config, setupScript, variables = [] } = JSON.parse(options)
+const env = { ...process.env, ...Object.fromEntries(variables.map(v => [v.name, v.value])) }
+
+/** The environment's script, before pi. Its output stays off the RPC stream. */
+async function setUp() {
+  if (!setupScript?.trim()) return
+  const script = spawn('sh', ['-c', setupScript], { env, stdio: ['ignore', 2, 2] })
+  const [code] = await once(script, 'exit')
+  if (code !== 0) throw new Error('setup script failed')
+}
+
 const relay = createServer((incoming, outgoing) => {
   const upstream = request(
     { socketPath, path: incoming.url, method: incoming.method, headers: incoming.headers },
@@ -22,26 +33,26 @@ const relay = createServer((incoming, outgoing) => {
       outgoing.end()
     }
   })
-  incoming.on('error', () => upstream.destroy()).pipe(upstream)
+  // One write: the service may answer and close as soon as it has the body, so a later one fails.
+  const body = []
+  incoming
+    .on('error', () => upstream.destroy())
+    .on('data', chunk => body.push(chunk))
+    .on('end', () => upstream.end(Buffer.concat(body)))
 })
 relay.listen(0, '127.0.0.1')
 await once(relay, 'listening')
 try {
   const dir = await mkdtemp(join(process.env.HOME, 'pi-agent-'))
-  const provider = {
-    baseUrl: 'http://127.0.0.1:' + relay.address().port,
-    apiKey: capability,
-    modelOverrides: {
-      [model]: { compat: { allowedFallbackModels: [], supportsMidConvoToolChanges: false } },
-    },
-  }
+  const baseUrl = 'http://127.0.0.1:' + relay.address().port + basePath
   await writeFile(
     join(dir, 'models.json'),
-    JSON.stringify({ providers: { anthropic: provider } }),
+    JSON.stringify({ providers: { [provider]: { ...config, baseUrl, apiKey: capability } } }),
     { mode: 0o600 },
   )
-  const pi = spawn('pi', ['--provider', 'anthropic', '--model', model, ...args], {
-    env: { ...process.env, PI_CODING_AGENT_DIR: dir },
+  await setUp()
+  const pi = spawn('pi', ['--provider', provider, '--model', model, ...args], {
+    env: { ...env, PI_CODING_AGENT_DIR: dir },
     stdio: 'inherit',
   })
   const [code] = await once(pi, 'exit')

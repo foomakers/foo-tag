@@ -143,6 +143,20 @@ describe('dashboard API', () => {
     expect((await get(ada, '', 'POST')).status).toBe(404)
   })
 
+  it('names the sandbox of the environment of each thread, not of the channel', async () => {
+    const { ports } = openSqliteStorage()
+    const { get } = await setup(ports)
+    const sandbox = async () => (await get(bob)).body.work.threads.value[0].sandbox
+    expect(await sandbox()).toBe('docker-pi') // As configured: no environment yet.
+    const item = { name: 'Claude', provider: 'anthropic', model: 'claude-x' } as const
+    await ports.config.putEnvironment({
+      ...{ ...item, id: 'e1', agent: 'managed-agents', setupScript: '', variables: [] },
+    })
+    const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.0' }
+    await ports.collaboration.threadSettings.setThreadSettings(thread, { environmentId: 'e1' })
+    expect(await sandbox()).toBe('managed-agents')
+  })
+
   it('works without a sandbox configured', async () => {
     const { get } = await setup(openSqliteStorage().ports, { SANDBOX_PROVIDER: undefined })
     const { status, body } = await get(bob)

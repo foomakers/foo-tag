@@ -16,7 +16,7 @@ const sqs = (text: string, userId = 'U_HUMAN') => ({
 })
 const context = { getRemainingTimeInMillis: () => 600_000 }
 
-function setup(isDockerPi = true) {
+function setup(isDockerPi: boolean | (() => Promise<boolean>) = true) {
   const stops = new InMemoryStopStore()
   const publisher = new FakeConversationPublisher()
   const dispatch = vi.fn(async () => {})
@@ -24,7 +24,10 @@ function setup(isDockerPi = true) {
     dispatch,
     chat: { publisher } as never,
     canStop: async (message: { userId: string }) => message.userId === 'U_HUMAN',
-    runner: { stops, isDockerPi: () => isDockerPi },
+    runner: {
+      stops,
+      isDockerPi: typeof isDockerPi === 'function' ? isDockerPi : () => isDockerPi,
+    },
   } as unknown as WorkerCore)
   return { stops, dispatch, worker, publisher }
 }
@@ -35,6 +38,15 @@ describe('worker stop for docker-pi runs', () => {
     await worker(sqs('stop'), context)
     expect(await stops.pending()).toHaveLength(1)
     expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('asks where the sandbox of that thread runs', async () => {
+    const isDockerPi = vi.fn(async () => true)
+    const { stops, worker } = setup(isDockerPi)
+    await worker(sqs('stop'), context)
+    const { teamId, channelId } = makeChannelMessage()
+    expect(isDockerPi).toHaveBeenCalledWith({ teamId, channelId, threadTs: '1.1' })
+    expect(await stops.pending()).toHaveLength(1)
   })
 
   it('ignores an unauthorized stop and other providers', async () => {

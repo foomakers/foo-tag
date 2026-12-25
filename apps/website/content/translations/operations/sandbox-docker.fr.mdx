@@ -1,17 +1,17 @@
 ---
 title: 'Sandbox Docker'
 description: 'Exécutez chaque job dans un conteneur Docker verrouillé avec pi, sur votre propre hôte.'
-sourceRevision: cea77c37ec51
+sourceRevision: babfb32bb499
 ---
 
-Avec `SANDBOX_PROVIDER=docker-pi`, chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
+Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environments) de son fil a l’agent **pi**. Chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
 
 ## Prérequis
 
 - Docker Engine (ou OrbStack, Docker Desktop) en fonctionnement sur le même hôte que le service, et `git` pour le clone du dépôt.
 - Une image de conteneur avec `pi@1.4.0` dans son PATH (ci-dessous).
 - Un socket Unix sur l’hôte pour le proxy d’identifiants, référencé par `PI_CREDENTIAL_PROXY_SOCKET` et monté sur `/run/credential-proxy.sock`. Aucun proxy d’identifiants Docker n’est encore fourni (pi n’a aucun outil d’entreprise) : n’importe quel socket Unix, même un qui ne répond à rien, satisfait le profil d’isolation.
-- `ANTHROPIC_API_KEY` et `ANTHROPIC_MODEL` : la clé reste dans le service ; le conteneur ne la voit jamais.
+- La clé du fournisseur d’IA de l’environnement : Anthropic, OpenAI ou OpenRouter. Elle reste dans le service ; le conteneur ne la voit jamais.
 
 ## Étapes
 
@@ -27,7 +27,7 @@ DOCKERFILE
 docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.0 pi --version
 ```
 
-**2. Configurer le `.env` de l’hôte.**
+**2. Configurer le `.env` de l’hôte.** `SANDBOX_PROVIDER` crée le premier environnement, une seule fois ; sans aucun environnement, il choisit directement le sandbox.
 
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
@@ -35,7 +35,7 @@ PI_IMAGE=learnn-pi:1.4.0
 PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` doit être une référence d’image sans espaces ; `PI_CREDENTIAL_PROXY_SOCKET` un chemin absolu vers un socket **existant**, pas `docker.sock`. Le service valide les deux au démarrage et refuse sinon de démarrer la route Docker. Par canal, utilisez `SANDBOX_CHANNEL_PROVIDERS`.
+`PI_IMAGE` doit être une référence d’image sans espaces ; `PI_CREDENTIAL_PROXY_SOCKET` un chemin absolu vers un socket **existant**, pas `docker.sock`. Le service valide les deux au démarrage et refuse sinon de démarrer la route Docker. Pour un canal ou un fil, choisissez un autre environnement.
 
 **3. Créer le socket d’identifiants, puis démarrer le service.**
 
@@ -44,7 +44,22 @@ python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/crede
 pnpm --filter @learnn/service start
 ```
 
-Le service est le proxy de modèle : chaque job reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, applique la liste d’autorisation des modèles et les [budgets](/docs/operations/budgets), puis appelle Anthropic.
+Le service est le proxy de modèle : chaque job reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, n’accepte que le fournisseur, le modèle et l’effort du run, applique les [budgets](/docs/operations/budgets), puis appelle ce fournisseur. Il n’en essaie jamais un autre.
+
+## Quand un sandbox démarre
+
+1. La demande d’un membre a besoin de code, ou il envoie `run <skill>`. Une réponse de chat ne démarre rien, pas plus qu’une demande dont le bot n’est pas sûr.
+2. Le fil a un dépôt : nommé, confirmé ou celui par défaut du canal. Sinon, le bot demande lequel utiliser.
+3. Le bot lit l’environnement du fil. Le `model` et l’`effort` du fil l’emportent sur ceux de l’environnement.
+4. Le conteneur démarre sur cet hôte. Dans la stack serverless, il démarre sur le runner EC2, jamais dans Lambda.
+
+Le script de configuration de l’environnement s’exécute d’abord, avec ses variables. Le conteneur n’a pas de réseau : un script qui télécharge des paquets échoue, et le run avec lui.
+
+Dès lors, le fil garde son dépôt et son environnement. Le modèle et l’effort peuvent encore changer, pour le run suivant :
+
+![Tune d’un fil avec un sandbox pi : le panneau « Sandbox creata », avec l’étiquette « Bloccato » (verrouillé), montre Repo example-org/api et Ambiente Web app désactivés ; Modello gpt-example et Effort high peuvent encore changer](/images/console/tune-pi.png)
+
+Essayez : demandez une modification de code, envoyez `tune`, choisissez un autre effort et appuyez sur **Salva**. La demande suivante l’utilise. Si le démarrage échoue, le fil indique que le sandbox n’est pas disponible et rien n’est verrouillé.
 
 ## Ce que reçoit le conteneur
 
@@ -73,6 +88,7 @@ Pas de réseau, un utilisateur non root (10001), un système de fichiers racine 
 | Job refusé avec un message de ressources | Le disque ou la mémoire libre est sous `ADMISSION_MIN_DISK_BYTES` ou `ADMISSION_MIN_MEMORY_BYTES`, ou 4 runs sont actifs (il est mis en file). |
 | `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, chemins de sockets). Revérifiez les deux clés. Si les deux sont valides, considérez-le comme un bug et signalez-le. |
 | `checkpoint_failed` | `S3_*` manquantes ou le bucket n’existe pas. Voir la [configuration](/docs/operations/configuration). |
+| `The provider … is not available in environment …`, ou la même chose pour `model` ou `agent` | Rien n’a démarré. La réponse liste les valeurs valides. Choisissez-en une avec `tune`, ou demandez à un admin de l’organisation de corriger l’environnement. |
 | Génération bloquée | Tarif manquant ou limite de budget atteinte : `agent budget show`. |
 | Refus avant déploiement | Docker ne tourne pas : `pnpm deploy` le vérifie. |
 

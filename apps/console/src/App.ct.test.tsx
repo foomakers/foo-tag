@@ -361,6 +361,26 @@ const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[]
     view: { json: { ...tuneView, repository: { ...repository, locked: true } } },
     shows: /apri un nuovo thread/,
   },
+  {
+    name: 'with a Managed Agents sandbox',
+    view: {
+      json: {
+        ...{ ...tuneView, repository: { ...repository, locked: true } },
+        locked: { agent: 'managed-agents', environment: 'Web', model: 'claude-opus', effort: null },
+      },
+    },
+    shows: /Sandbox creata.*restano fissi/s,
+  },
+  {
+    name: 'with a pi sandbox',
+    view: {
+      json: {
+        ...{ ...tuneView, repository: { ...repository, locked: true } },
+        locked: { agent: 'pi', environment: 'Web' },
+      },
+    },
+    shows: /Sandbox creata.*prossima esecuzione/s,
+  },
   { name: 'refused', view: { status: 403, json: { error: 'refused' } }, shows: /non valido/ },
   {
     name: 'before the account link',

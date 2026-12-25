@@ -51,9 +51,9 @@ FooTag  `example-org/secret` is not an allowed repository of this channel, so no
 
 After **No**, or when the question expires, nothing is set. A repository without the GitHub App is refused with the installation link. [Tune](#tune-a-thread) changes the repository too: **nessuno** leaves the thread without one, default included, until someone names one.
 
-Once the sandbox exists the thread keeps its repository. For another one, start a new thread.
+Once the sandbox exists the thread keeps its repository and its environment. For others, start a new thread.
 
-![Tune page of a thread with a sandbox: the Repo menu is disabled on example-org/api, with the label “Bloccato” and a note to open a new thread for another repository](/images/console/tune-locked.png)
+![Tune of a thread with a pi sandbox: the panel “Sandbox creata”, labelled “Bloccato”, shows Repo example-org/api and Ambiente Web app disabled, with a note to open a new thread for others](/images/console/tune-pi.png)
 
 ## Commands
 
@@ -91,7 +91,7 @@ Anyone on the channel allowlist can choose the model and the effort for the next
 - If the thread's model is removed from the configuration, the bot refuses the next question and lists the allowed models. No other model answers in its place. Pick one, or send `model default`.
 - If the channel default is no longer allowed, threads without their own choice are refused in the same way. `model default` does not help there: pick a model for the thread, or ask a channel admin to change the default.
 
-These commands change chat answers only. [Sandbox jobs](https://github.com/foomakers/foo-tag/issues/163) keep the model set by the operator, and [subscriptions](https://github.com/foomakers/foo-tag/issues/170) are not part of this choice.
+These commands also set the model and effort of the thread's sandbox. Without them it uses those of its [environment](/docs/operations/configuration#environments). With [Managed Agents](/docs/operations/sandbox-managed-agents) they are fixed once the sandbox exists; with pi a change applies from the next run. [Subscriptions](https://github.com/foomakers/foo-tag/issues/170) are not part of this choice.
 
 ## Link your Google account
 

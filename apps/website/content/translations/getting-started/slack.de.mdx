@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 6ab6a2317e64
+sourceRevision: 8029d7e4723b
 ---
 
 ## Erst erwähnen, dann Thread
@@ -52,9 +52,9 @@ FooTag  `example-org/secret` is not an allowed repository of this channel, so no
 
 Nach **No** oder wenn die Frage abläuft, wird nichts gesetzt. Ein Repository ohne die GitHub App wird mit dem Installationslink abgelehnt. Auch [Tune](#einen-thread-mit-tune-einstellen) ändert das Repository: **nessuno** lässt den Thread ohne eines, auch ohne den Standard, bis jemand eines nennt.
 
-Sobald die Sandbox existiert, behält der Thread sein Repository. Für ein anderes öffne einen neuen Thread.
+Sobald die Sandbox existiert, behält der Thread sein Repository und seine Umgebung. Für andere öffne einen neuen Thread.
 
-![Tune-Seite eines Threads mit Sandbox: Das Menü Repo ist auf example-org/api deaktiviert, mit dem Etikett „Bloccato“ (gesperrt) und dem Hinweis, für ein anderes Repository einen neuen Thread zu öffnen](/images/console/tune-locked.png)
+![Tune eines Threads mit einer pi-Sandbox: Das Feld „Sandbox creata“ mit dem Etikett „Bloccato“ (gesperrt) zeigt Repo example-org/api und Ambiente Web app deaktiviert, mit dem Hinweis, für andere einen neuen Thread zu öffnen](/images/console/tune-pi.png)
 
 ## Befehle
 
@@ -92,7 +92,7 @@ Wer auf der Allowlist des Kanals steht, kann Modell und Effort für die nächste
 - Wird das Modell des Threads aus der Konfiguration entfernt, lehnt der Bot die nächste Frage ab und nennt die erlaubten Modelle. Kein anderes Modell antwortet an seiner Stelle. Wähle eines oder sende `model default`.
 - Ist der Kanalstandard nicht mehr erlaubt, werden Threads ohne eigene Wahl genauso abgelehnt. `model default` hilft dann nicht: Wähle ein Modell für den Thread oder bitte einen Kanal-Admin, den Standard zu ändern.
 
-Diese Befehle ändern nur Chat-Antworten. [Sandbox-Jobs](https://github.com/foomakers/foo-tag/issues/163) behalten das vom Operator gesetzte Modell, und [Abonnements](https://github.com/foomakers/foo-tag/issues/170) gehören nicht zu dieser Wahl.
+Diese Befehle legen auch Modell und Effort der Sandbox des Threads fest. Ohne sie nutzt die Sandbox die Werte ihrer [Umgebung](/docs/operations/configuration#environments). Mit [Managed Agents](/docs/operations/sandbox-managed-agents) stehen sie fest, sobald die Sandbox existiert; mit pi gilt eine Änderung ab dem nächsten Lauf. [Abonnements](https://github.com/foomakers/foo-tag/issues/170) gehören nicht zu dieser Wahl.
 
 ## Dein Google-Konto verknüpfen
 

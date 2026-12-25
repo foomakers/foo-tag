@@ -1,10 +1,19 @@
 ---
 title: 'Modellbudgets'
 description: 'Begrenze die Modellausgaben pro Lauf, Job, Tag und Anbietermonat.'
-sourceRevision: 64eba69076dd
+sourceRevision: 65fbfe2bd637
 ---
 
 Der Dienst misst Anfragen des Koordinators und Anfragen von Docker-pi, die über seinen Modell-Proxy laufen. Ein Slack-Ereignis ist ein Lauf des Koordinators; sein Thread ist der Job. Managed Agents führt seine eigene Modellschleife außerhalb des Proxys aus, deshalb weigert sich der Dienst, es zu starten, sobald ein Limit konfiguriert ist.
+
+Was ein Limit mit einer Sandbox macht:
+
+| Agent | Mit einem Lauf-, Job- oder Tageslimit oder einer Obergrenze für seinen Anbieter |
+| --- | --- |
+| Managed Agents | Startet nie, weder für Anfragen noch für Skills. Der Thread erhält die Budgetsperre. |
+| pi | Startet. Jede Modellanfrage wird vorher geprüft; eine, die ein Limit überschreiten könnte, wird abgelehnt und der Lauf scheitert. |
+
+Für pi mit OpenAI oder OpenRouter wird jede Anfrage mit dem vollen `inputLimit` des Modells plus der angeforderten Ausgabe geprüft. Ein Lauf kann daher enden, bevor das Limit erreicht ist. Erfasst werden die Kosten der vom Anbieter gemeldeten Nutzung. Bricht eine Antwort vor dieser Meldung ab, werden das Gesendete und die angeforderte Ausgabe berechnet. Kein anderer Anbieter und kein anderes Modell springt ein.
 
 Lege für jedes Modell einen Tarif fest, bevor du es nutzt: Fehlende Preise blockieren die Generierung. Beträge sind ganze Mikro-Dollar (ein Dollar sind 1.000.000).
 

@@ -1,3 +1,4 @@
+import { jobKey } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { IdleStop } from './idle.js'
 import type { RunQueue } from './queue.js'
@@ -32,22 +33,30 @@ async function safePollStops({ stops, stopRun, logger }: LoopDeps): Promise<void
 function track(
   deps: LoopDeps,
   running: Set<Promise<void>>,
+  byThread: Map<string, Promise<void>>,
   { request, receipt }: { request: RunRequest; receipt: string },
 ): void {
+  const { teamId = '', threadTs } = request
+  const { channelId } = request.invocation ?? request.conversation
+  const thread = jobKey({ teamId, channelId, threadTs })
+  const previous = byThread.get(thread)
   deps.idle.begin()
   const settled = { done: undefined as Promise<void> | undefined }
   const task = (async () => {
     try {
+      await previous
       if (await deps.claim(request)) await deps.execute(request)
       await deps.queue.delete(receipt)
     } catch (error) {
       deps.logger?.error({ err: error, requestId: request.id }, 'runner request failed')
     } finally {
       deps.idle.end()
+      if (byThread.get(thread) === settled.done) byThread.delete(thread)
       if (settled.done) running.delete(settled.done)
     }
   })()
   settled.done = task
+  byThread.set(thread, task)
   running.add(task)
 }
 
@@ -65,6 +74,7 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
     ...definedOnly(deps),
   }
   const running = new Set<Promise<void>>()
+  const byThread = new Map<string, Promise<void>>()
   let lastStopPoll = Number.NEGATIVE_INFINITY
   while (!deps.signal?.aborted && !deps.idle.hasFired) {
     if (o.now() - lastStopPoll >= o.stopPollMs) {
@@ -82,7 +92,7 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
       await o.sleep(5_000)
       return []
     })
-    for (const received of batch) track(deps, running, received)
+    for (const received of batch) track(deps, running, byThread, received)
     deps.idle.tick(batch.length > 0)
   }
   await Promise.allSettled(running)

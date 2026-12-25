@@ -25,6 +25,7 @@ export const P = {
   tariffs: 'BUDGET_TARIFFS',
   providerCaps: 'BUDGET_PROVIDER_CAPS',
   capAlerts: 'BUDGET_CAP_ALERTS',
+  budgetSettlements: 'BUDGET_SETTLEMENTS',
   ledger: (scope: string): string => `LEDGER#${scope}`,
   blocks: 'BLOCKS',
   blockActive: 'BLOCK_ACTIVE',

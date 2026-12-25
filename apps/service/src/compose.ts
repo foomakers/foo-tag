@@ -16,7 +16,6 @@ import {
   loadSandboxConfig,
   type ProviderId,
   type ProviderSettings,
-  type SecretStore,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
@@ -53,24 +52,19 @@ import {
   type GitHubTokenSource,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
-import {
-  checkoutSkills,
-  type Continuation,
-  ManagedAgentsSandboxProvider,
-  nodeGitRunner,
-  type SandboxProvider,
-} from '@learnn/execution'
+import { checkoutSkills, nodeGitRunner, type SandboxProvider } from '@learnn/execution'
 import {
   createBudget,
   handleMention,
   handleMessageChange,
   handlePassiveReply,
   mayHaveSandbox,
+  runConversation,
+  type ConversationRun,
   resolveModel,
   routeFollowingMessage,
   type BacklogTracker,
   type MentionPipelineDeps,
-  managedBudgetBlock,
   type SkillCommandContext,
   type SkillRunInvocation,
   parseRepo,
@@ -78,7 +72,6 @@ import {
   QuestionBroker,
   readBacklogAnswer,
   SandboxQueue,
-  SandboxSkillExecutor,
   SessionTimings,
   ThreadRuns,
   threadBudgetStatus,
@@ -92,8 +85,17 @@ import {
   type ModelSettingsDeps,
 } from '@learnn/session'
 import { modelClientFor } from './model-client.js'
-import { connectorKeys, currentProviders, providerKey } from './provider-access.js'
-import { configuredProvider } from './sandbox.js'
+import { connectorKeys, providerKey } from './provider-access.js'
+import {
+  budgetJob,
+  managedBlock,
+  modelSettingsFor,
+  plannedExecutor,
+  sandboxControls,
+  sandboxStarts,
+  type SandboxOptions,
+  type SandboxStarts,
+} from './sandbox-wiring.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { linkClick } from './account-links.js'
@@ -435,15 +437,6 @@ function jobWiring(
   return { sandbox: sandboxFor(stores.ports, logger, shared), jobControl }
 }
 
-/** The allowed models, which providers are on, and the thread store: one view for answers and commands. */
-function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettingsDeps {
-  return {
-    access: currentProviders(ports.config, config),
-    threads: ports.collaboration.threadSettings,
-    channels: ports.config,
-  }
-}
-
 /** Applies a Tune save queued by the console and notes it in the thread. */
 function tuneApplier(config: AppConfig, ports: StoragePorts, publisher: ConversationPublisher) {
   const { identityLinks, allowlist, threadSettings, publishLedger } = ports.collaboration
@@ -470,7 +463,7 @@ function coordinatorFor(
   const store = ports.session
   const budget = createBudget({ store, logger })
   return (event: ChannelMessage, threadTs: string) => {
-    const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
+    const jobId = budgetJob({ ...event, threadTs })
     const runId = `${jobId}/${event.eventId}`
     const run = { runId, jobId }
     const resolve = async () => {
@@ -505,10 +498,7 @@ function coordinatorFor(
         const byDefault = { id, provider: models.find(m => m.id === id)?.provider }
         return threadBudgetStatus(store, jobId, chosen.ok ? chosen.model : byDefault)
       },
-      checkBudget: (provider: SandboxProvider) =>
-        provider instanceof ManagedAgentsSandboxProvider
-          ? managedBudgetBlock(store, runId, 'anthropic')
-          : undefined,
+      checkBudget: (provider: SandboxProvider) => managedBlock(ports, provider, runId),
     }
   }
 }
@@ -597,39 +587,6 @@ function backlogFor(
 const memoryProposals = (ports: StoragePorts, publisher: ConversationPublisher) =>
   new MemoryProposals(publisher, renderMemoryProposal, ports.collaboration.publishLedger)
 
-function checkedProvider(
-  config: AppConfig,
-  logger: Logger,
-  /** The checkout of a repository; `null` for one no channel may use. */
-  load: (repo: string) => Promise<Snapshot | null>,
-  { continuation, githubTokens }: Pick<CheckoutOptions, 'continuation' | 'githubTokens'>,
-) {
-  const provider = configuredProvider(
-    config,
-    async repo => {
-      const checkout = await load(repo)
-      return (
-        checkout && {
-          commit: checkout.commit,
-          skills: checkout.skills.runnable.map(s => s.name),
-        }
-      )
-    },
-    continuation,
-    githubTokens,
-  )
-  for (const { channelId, repo } of config.channels) {
-    if (repo === undefined) continue
-    try {
-      provider(channelId)
-    } catch {
-      // Later routes retry; read-only replies never depend on the sandbox.
-      logger.error({ event: 'sandbox.unavailable', channelId }, 'Configured sandbox unavailable')
-    }
-  }
-  return provider
-}
-
 const withTeam = (route: RefinementRoute, team?: string): RefinementRoute =>
   route.kind === 'write' && team ? { ...route, team } : route
 
@@ -710,13 +667,13 @@ function checkoutsFor(
 function bindingRuntime(
   { channelId, repo }: { channelId: string; repo: string },
   checkout: Checkout,
-  o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
+  o: SandboxStarts & { logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
       githubWrite: () => Promise<GitHubTokenSource | undefined>
       config: AppConfig
     },
 ): SkillRuntime {
-  const { config, provider, logger, ports, trackers, publisher } = o
+  const { config, logger, ports, trackers, publisher } = o
   return {
     skills: async () => {
       try {
@@ -726,21 +683,7 @@ function bindingRuntime(
         return { runnable: [], errors: [], unavailable: true }
       }
     },
-    executor: {
-      run: async (...[invocation, ctx, started]: Parameters<SandboxSkillExecutor['run']>) => {
-        const opened = async () => {
-          const thread = { teamId: ctx?.teamId ?? '', channelId, threadTs: ctx?.threadTs ?? '' }
-          // The sandbox exists: its thread keeps the repository.
-          await ports.collaboration.threadSettings.lockRepository(thread, repo)
-          await started?.()
-        }
-        try {
-          return await new SandboxSkillExecutor(provider(channelId)).run(invocation, ctx, opened)
-        } catch {
-          return { status: 'failed' as const, output: '', reason: 'open_failed' as const }
-        }
-      },
-    },
+    executor: plannedExecutor({ channelId, repo }, o),
     publishSkill: publishSkillVia(
       { checkout, configured: configuredTracker(config, repo) },
       async () => skillPublication(ports, repo, await o.githubWrite()),
@@ -765,12 +708,6 @@ function runtimesFor(
   }
 }
 
-function managedOnly(p: unknown): ManagedAgentsSandboxProvider {
-  if (!(p instanceof ManagedAgentsSandboxProvider))
-    throw new Error('Continuation needs the managed-agents sandbox')
-  return p
-}
-
 /**
  * Thread `stop`/`resume` and skills share the channel's provider, so a stop reaches the session a
  * later mention started. Each repository has its own checkout, catalogue and publication.
@@ -792,32 +729,30 @@ function wireJobControl(
           : checkoutSkills(repo, nodeGitRunner)),
     remoteHeadFor(config, tokens),
   )
-  const load = async (repo: string) =>
-    (await isAllowedAnywhere(config, ports.config, repo)) ? checkoutOf(repo)() : null
-  const provider = checkedProvider(config, logger, load, o)
+  const source = {
+    isAllowed: (repo: string) => isAllowedAnywhere(config, ports.config, repo),
+    checkout: (repo: string) => checkoutOf(repo)(),
+    cloneUrl,
+  }
+  const starts = sandboxStarts({ config, logger }, ports, source, o)
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
   const githubWrite = () => issueWriteTokenFor(config, tokens)
   const runtimeFor = runtimesFor(
-    { config, provider, logger, ports, trackers, publisher, githubWrite },
+    { ...starts, config, logger, ports, trackers, publisher, githubWrite },
     checkoutOf,
   )
   return {
     /** What the sandbox conversation shares with the thread controls. */
-    sandbox: { provider, execution, jobs, pending },
+    sandbox: { provider: starts.provider, execution, jobs, pending },
     execution,
     jobs,
     pending,
     commandAllowlist: config.commandAllowlist,
-    // The stop goes to the provider of the channel that owns the job; one instance keeps all sessions.
-    provider: {
-      stop: (jobId: string, channelId: string) => provider(channelId).stop(jobId),
-      result: (jobId: string, channelId: string) => provider(channelId).result(jobId),
-    },
+    ...sandboxControls(starts),
     runtimeFor,
     declaration: (repo: string) => checkoutOf(repo)(),
-    managed: (channelId: string) => managedOnly(provider(channelId)),
   }
 }
 
@@ -913,9 +848,9 @@ const threadTrackers = (ports: StoragePorts, chat: Chat) =>
     },
   )
 /** A sandbox configuration the runs would refuse seeds nothing. */
-function sandboxConfig() {
+function sandboxConfig(env?: NodeJS.ProcessEnv) {
   try {
-    return loadSandboxConfig()
+    return loadSandboxConfig(env)
   } catch {
     return undefined
   }
@@ -925,11 +860,11 @@ function sandboxConfig() {
 function* seeds(
   { providers, connectors, anthropic }: AppConfig,
   store: StoragePorts['config'],
-  environments = true,
+  { seedEnvironments = true, env }: Pick<ComposeOptions, 'seedEnvironments' | 'env'>,
 ) {
   if (providers) yield store.seedProviderSettings(providers)
   for (const definition of connectors ?? []) yield store.seedConnector(definition)
-  const sandbox = environments && sandboxConfig()
+  const sandbox = seedEnvironments && sandboxConfig(env)
   if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
 }
 
@@ -938,12 +873,11 @@ async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions &
-    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets' | 'seedEnvironments'>,
+  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey' | 'seedEnvironments'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
-  for (const write of seeds(config, ports.config, o.seedEnvironments)) await write
+  for (const write of seeds(config, ports.config, o)) await write
   const modelSettings = modelSettingsFor(ports, config)
   const key = providerKey.bind(undefined, config, o.secrets)
   const coordinator = coordinatorFor(ports, { logger, key }, modelSettings)
@@ -1011,14 +945,15 @@ async function checkedDeps(deps: Parts['mentionDeps'], source: GitHubSource) {
   return (await appTokensFor(deps.config, source)) ? { ...unchecked, repositoryAccess } : unchecked
 }
 
-type CheckoutOptions = Pick<ComposeOptions, 'checkout' | 'continuation'> & {
-  githubTokens: GitHubSource
-}
+type CheckoutOptions = SandboxOptions &
+  Pick<ComposeOptions, 'checkout'> & {
+    githubTokens: GitHubSource
+  }
 
 export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
 
-export interface ComposeOptions {
+export interface ComposeOptions extends SandboxOptions {
   /** A runtime override, as for {@link startCommands}; a function also gets the default runtime. */
   runtime?: SkillRuntime | ((channelId: string, base: SkillRuntime) => SkillRuntime)
   /**
@@ -1034,26 +969,22 @@ export interface ComposeOptions {
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
   /** Shared with the platform-specific checkout when it needs repository grants. */
   githubTokens?: GitHubSource
-  /** Serverless: runs are read from history and may continue in a later invocation. */
-  continuation?: Continuation
   /** Reads a Connector key by its env name; default `process.env`. */
   connectorKey?: (ref: string) => string | undefined
-  /** Reads the keys saved in the console; absent on the host, which has no console. */
-  secrets?: Pick<SecretStore, 'get'>
   /** Queues a held request for its own invocation (serverless); default: it runs in this process. */
   rerun?: (request: ChannelMessage) => Promise<void>
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
 }
 
-/** Thread `resume` and continuation go to the managed provider of the job's channel. */
+/** Thread `resume` and continuation: only Managed Agents runs outlive an invocation. */
 function resumeCore(
   { managed }: Pick<Parts['jobControl'], 'managed'>,
   memory: ReturnType<typeof memoryProposals>,
 ): ResumeCore {
   return {
-    resume: (channelId, request) => managed(channelId).resumeJob(request),
-    interrupt: (channelId, sessionId) => managed(channelId).interruptSession(sessionId),
+    resume: (_channelId, request) => managed().resumeJob(request),
+    interrupt: (_channelId, sessionId) => managed().interruptSession(sessionId),
     proposeMemory: m => {
       const source = { channelId: m.channelId, threadTs: replyThreadTs(m), authorId: m.userId }
       return m.userId ? memory.propose.bind(memory, source) : undefined
@@ -1094,6 +1025,22 @@ const runHere = (dispatch: () => Dispatch, logger: Logger) => (request: ChannelM
   void dispatch()(request, async () => {}).catch((err: unknown) =>
     logger.error({ err, eventId: request.eventId }, 'held request failed'),
   )
+
+/** Runs a conversation another process planned (the runner), to its end. */
+const converseWith =
+  ({ wiring, stores: { ports }, mentionDeps: { logger } }: Parts, chat: Chat) =>
+  (run: ConversationRun) => {
+    const threads = ports.collaboration.threadSettings
+    const sandbox = wiring.sandbox({ progress: chat.progress })
+    return runConversation({ sandbox, threads, logger }, run)
+  }
+
+const threadControls = (parts: Parts, chat: Chat) => ({
+  stop: stopThread(parts),
+  canStop: canStopThread(parts),
+  converse: converseWith(parts, chat),
+  providerOf: parts.jobControl.providerOf,
+})
 
 /**
  * The shared wiring of host and worker: the pipeline over whichever chat clients `chat` routes to,
@@ -1141,8 +1088,8 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   refs.publisher = chat.publisher
   await connectorTools.enableAll()
   if (o.recovery !== false) recover(parts)
-  const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }
   const resume = resumeCore(jobControl, memory)
   const tune = tuneApplier(config, ports, chat.publisher)
-  return { ports, dispatch, hooks, ...controls, runtimeFor, jobControl, resume, tune }
+  const core = { ports, dispatch, hooks, runtimeFor, jobControl, resume, tune }
+  return { ...core, ...threadControls(parts, chat) }
 }

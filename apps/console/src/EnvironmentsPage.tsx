@@ -405,7 +405,8 @@ function Header({ editable = false, create }: { editable?: boolean; create: () =
         <h1 className='text-2xl font-bold'>Ambienti</h1>
         <p className='mt-1 text-tag-muted'>Coding agent, provider e impostazioni della sandbox</p>
         <p className='mt-1 text-sm text-tag-muted'>
-          Gli ambienti non sono ancora usati dalle esecuzioni.
+          Ogni sandbox parte dall’ambiente del suo thread. Una modifica vale per le sandbox create
+          dopo.
         </p>
       </div>
       {editable && <Button onClick={create}>Nuovo ambiente</Button>}

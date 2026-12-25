@@ -272,7 +272,7 @@ describe('Tune environment (#162)', () => {
     expect([...field.options].map(o => o.text)).toEqual(['Default (Web)', 'Web', 'Api'])
     expect(field.value).toBe('')
     expect(group('Ambiente').getByText('Org')).toBeTruthy()
-    expect(group('Ambiente').getByText(/non sono ancora usati/)).toBeTruthy()
+    expect(group('Ambiente').getByText(/modello ed effort dell’ambiente/)).toBeTruthy()
   })
 
   it('sends the choice, and clears it with the default', async () => {
@@ -328,6 +328,69 @@ describe('Tune environment (#162)', () => {
     const field = await select('Ambiente')
     expect(field.selectedOptions[0]?.text).toBe('Api (non più consentito)')
     expect(field.getAttribute('aria-invalid')).toBe('true')
+  })
+})
+
+describe('Tune once a sandbox exists (#163)', () => {
+  const repository = {
+    ...{ value: 'org/web', defaultRepo: 'org/web', allowed: ['org/web'], locked: true },
+  }
+  const environment = { level: 'thread', id: 'e-1', name: 'Web', valid: true }
+  const sent = { status: 200, body: { status: 'sent' } }
+  const panel = async () => within(await screen.findByRole('region', { name: /Sandbox creata/ }))
+  const fixed = async (name: string) => {
+    const field = (await panel()).getByRole<HTMLSelectElement>('combobox', { name })
+    return [field.disabled, field.selectedOptions[0]?.text]
+  }
+
+  it('on Managed Agents fixes repository, environment, model and effort', async () => {
+    const settings = {
+      ...{ ...view.settings, environment },
+      model: { value: 'claude-gone', level: 'thread' },
+      effort: { level: 'thread' },
+    }
+    const locked = { agent: 'managed-agents', environment: 'Web', model: 'claude-gone' }
+    const body = { ...view, settings, repository, locked: { ...locked, effort: null } }
+    const { bodies } = open({ [VIEW]: { status: 200, body }, [SAVE]: sent })
+    expect(await fixed('Repo')).toEqual([true, 'org/web'])
+    expect(await fixed('Ambiente')).toEqual([true, 'Web'])
+    expect(await fixed('Modello')).toEqual([true, 'claude-gone'])
+    expect(await fixed('Effort')).toEqual([true, 'default del provider'])
+    expect((await panel()).getByText('Bloccato')).toBeTruthy()
+    expect((await panel()).getByText(/nuovo thread/)).toBeTruthy()
+    // Only the Connectors are left to change, and saving them repeats the fixed values.
+    expect(screen.getAllByRole('combobox')).toHaveLength(4)
+    fireEvent.click(box(/default/i))
+    save()
+    await screen.findByRole('status')
+    expect(bodies.at(-1)?.[1]).toMatchObject({
+      values: { model: 'claude-gone', effort: null, environmentId: 'e-1' },
+    })
+  })
+
+  it('on pi fixes repository and environment: model and effort can change', async () => {
+    const locked = { agent: 'pi', environment: 'Web' }
+    const settings = { ...view.settings, environment }
+    const body = { ...view, settings, repository, locked }
+    const { bodies } = open({ [VIEW]: { status: 200, body }, [SAVE]: sent })
+    expect(await fixed('Ambiente')).toEqual([true, 'Web'])
+    expect((await panel()).queryByRole('combobox', { name: 'Modello' })).toBeNull()
+    expect((await panel()).getByText(/prossima esecuzione/)).toBeTruthy()
+    await change('Effort', 'high')
+    save()
+    await screen.findByRole('status')
+    expect(bodies.at(-1)?.[1]).toMatchObject({ values: { effort: 'high', environmentId: 'e-1' } })
+  })
+
+  it('says what is fixed when the sandbox started after the page was opened', async () => {
+    const locked = {
+      ...{ agent: 'managed-agents', environment: 'Web', model: 'claude-a', effort: 'high' },
+    }
+    open({ ...filled, [SAVE]: { status: 422, body: { error: 'sandbox_locked', locked } } })
+    await select('Modello')
+    save()
+    const alert = (await screen.findByRole('alert')).textContent
+    expect(alert).toMatch(/ambiente Web, modello claude-a, effort high.*nuovo thread/)
   })
 })
 
