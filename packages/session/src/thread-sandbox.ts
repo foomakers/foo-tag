@@ -90,16 +90,12 @@ export async function recordRunEnd(
   { store, now = Date.now }: ThreadSandboxes,
   conversation: string,
   sandboxId: string,
-  {
-    kept,
-    output = '',
-    pendingPatch,
-  }: Partial<Pick<SandboxResult, 'kept' | 'output'>> & Pick<ThreadSandbox, 'pendingPatch'> = {},
+  { kept, output = '', status }: Partial<Pick<SandboxResult, 'kept' | 'output' | 'status'>> = {},
 ): Promise<void> {
   const running = await store.get(conversation)
   // Another run may have replaced it meanwhile.
   if (running?.sandboxId !== sandboxId) return
-  const sandbox = withoutNotice(running)
+  const { pendingPatch, ...sandbox } = withoutNotice(running)
   const at = now()
   const text = output.trim().slice(0, RESULT_CAP)
   const results = text ? [...sandbox.results, { at, text }].slice(-RESULTS_KEPT) : sandbox.results
@@ -110,7 +106,7 @@ export async function recordRunEnd(
     state,
     lastRunEndedAt: at,
     results,
-    ...(pendingPatch && { pendingPatch }),
+    ...completedRestore(status, pendingPatch),
   })
 }
 
@@ -241,7 +237,6 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
   const { store, now = Date.now } = sandboxes
   const { conversation, logger } = run
   let record: ThreadSandbox | undefined
-  let pendingPatch: ThreadSandbox['pendingPatch']
   const quietly = (write: Promise<void>) =>
     write.catch((err: unknown) =>
       logger.error({ event: 'sandbox.record.failed', err }, 'thread sandbox not recorded'),
@@ -271,7 +266,10 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
       const notice = presentRestore(job.restored, patch.name)
       if (notice) record = { ...record, notice }
     }
-    if (autoStopMinutesOf(run.snapshot) === 0) pendingPatch = request.patch
+    // Persist the explicit restore with the active run so its completing worker can
+    // carry it once. A work request that consumes the reference never writes it back.
+    if (request.patch && autoStopMinutesOf(run.snapshot) === 0)
+      record = { ...record, pendingPatch: request.patch }
     await quietly(store.put(record))
     return job
   }
@@ -281,9 +279,7 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
     notice: () => record?.notice,
     async end(result?: SandboxResult) {
       if (!record || result?.yielded) return
-      const pending = result?.status === 'completed' && pendingPatch
-      const outcome = pending ? { ...result, pendingPatch: pending } : result
-      await quietly(recordRunEnd(sandboxes, conversation, record.sandboxId, outcome))
+      await quietly(recordRunEnd(sandboxes, conversation, record.sandboxId, result))
     },
   }
 }

@@ -468,7 +468,13 @@ describe('the thread sandbox of a continued run (#165)', () => {
       const ask = (restore?: typeof patch) =>
         runConversation(
           { sandbox: { provider, logger, progress: deps.chat.progress }, sandboxes, logger },
-          { thread: key, userId: message.userId, repo, prompt: 'work', ...(restore && { patch: restore }) },
+          {
+            thread: key,
+            userId: message.userId,
+            repo,
+            prompt: 'work',
+            ...(restore && { patch: restore }),
+          },
         )
       await ask(patch)
       const active = await store.get(thread)

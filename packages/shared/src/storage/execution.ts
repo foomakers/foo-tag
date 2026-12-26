@@ -141,7 +141,7 @@ export interface ThreadSandbox {
   readonly lastRunEndedAt?: number
   /** The commit it started from. */
   readonly commit?: string
-  /** Pi with zero idle time reopens this restore for the first work request. */
+  /** A zero-idle explicit restore carries this reference through completion and one work request. */
   readonly pendingPatch?: Pick<PatchRecord, 'name' | 'baseCommit'>
   /** What it started with; absent without an environment. */
   readonly snapshot?: SandboxSnapshot

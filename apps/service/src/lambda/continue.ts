@@ -65,7 +65,11 @@ async function recordEnd(
   const conversation = threadOf(message)
   const { cursor, output } = outcome ?? {}
   const ended = outcome?.status === 'completed' && {
-    ...{ kept: cursor === undefined ? {} : { cursor }, output: output ?? '' },
+    ...{
+      kept: cursor === undefined ? {} : { cursor },
+      output: output ?? '',
+      status: 'completed' as const,
+    },
   }
   await recordRunEnd(sandboxes, conversation, sessionId, ended || {})
 }
