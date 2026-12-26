@@ -1,4 +1,4 @@
-import { presentAnswer, presentUncertainOperations } from '@learnn/collaboration'
+import { presentAnswer, presentPatch, presentUncertainOperations } from '@learnn/collaboration'
 import type { ProposeMemory, ResumeOutcome, ResumeRequest } from '@learnn/execution'
 import { replyThreadTs, type ChannelMessage, type RunCheckpoint } from '@learnn/shared'
 import { jobKey, recordRunEnd, type ThreadSandboxes } from '@learnn/session'
@@ -111,11 +111,21 @@ async function capture(
 }
 
 async function interrupt(
-  d: Pick<ContinueDeps, 'resume' | 'sandboxes'>,
+  d: Pick<ContinueDeps, 'resume' | 'sandboxes' | 'chat'>,
   message: ChannelMessage,
   cp: RunCheckpoint,
 ) {
-  await d.resume.interrupt(message.channelId, cp.sessionId)
+  try {
+    await d.resume.interrupt(message.channelId, cp.sessionId)
+  } catch {
+    await d.chat.publisher.publishInThread({
+      channelId: message.channelId,
+      threadTs: replyThreadTs(message),
+      text: `Sandbox stop unconfirmed. ${presentPatch({ status: 'failed' })}`,
+    })
+    // Leave the checkpoint and active sandbox intact for FIFO redelivery.
+    throw new Error('Managed Agents interrupt unconfirmed')
+  }
   await capture(d, message, cp)
 }
 
@@ -129,7 +139,7 @@ export async function stopCheckpointed(
   for (const cp of await d.control.checkpoints.forConversation(conversation)) {
     if (!interrupted.has(cp.sessionId) && (await needsInterrupt(d.sandboxes, message, cp))) {
       interrupted.add(cp.sessionId)
-      await interrupt(d, message, cp).catch(() => {})
+      await interrupt(d, message, cp)
       await recordEnd(d, message, cp)
     }
     // A run that never handed over states its own when it ends.
@@ -245,7 +255,7 @@ export async function continueRun(
   if (cp.posted) return finishPosted(d, message, cp)
   const now = (d.now ?? Date.now)()
   if (now - cp.startedAt > d.maxRunMs) {
-    await interrupt(d, message, cp).catch(() => {})
+    await interrupt(d, message, cp)
     await reply(d, message, cp, RUN_CAP_TEXT)
     await recordEnd(d, message, cp)
     await stateUncertain(d, message, cp)

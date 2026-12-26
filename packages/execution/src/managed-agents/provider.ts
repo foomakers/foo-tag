@@ -830,7 +830,12 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   private async finishSession({ sessionId, status, workspace }: JobState) {
-    if (status !== 'completed' || !workspace) await this.interruptSession(sessionId)
+    try {
+      if (status !== 'completed' || !workspace) await this.interruptSession(sessionId)
+    } catch (error) {
+      if (workspace) await this.deps.patches?.report(workspace.thread, { status: 'failed' })
+      throw error
+    }
     if (workspace) await this.captureChanges(sessionId, workspace)
   }
 
