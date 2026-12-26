@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { FAILED, keyError } from '../keys'
 import { KeyField, SettingsForm } from '../SettingsForm'
 import type { Refusal, SaveResult } from '../useSettings'
-import { providerName, type Subscription } from './provider'
+import { providerName, subscriptionRefusal, type Subscription } from './provider'
 
 interface SubscriptionFormProps {
   subscription: Subscription
@@ -12,20 +12,13 @@ interface SubscriptionFormProps {
   close: () => void
 }
 
-function credentialError(refusal: Refusal, key: Subscription['key']) {
-  if (refusal.error === 'claude_subscription') return 'Gli abbonamenti Claude non sono ammessi.'
-  if (refusal.error === 'chatgpt_subscription') return 'Gli abbonamenti ChatGPT non sono ammessi.'
-  if (refusal.error === 'not_on_shared_use_list')
-    return 'Questo abbonamento non è ammesso per l’uso condiviso.'
-  return keyError(refusal, key)
-}
-
 export function SubscriptionForm({ subscription, sending, save, close }: SubscriptionFormProps) {
   const [on, setOn] = useState(subscription.on)
   const [key, setKey] = useState('')
   const [ids, setIds] = useState(subscription.models.join(', '))
   const [refusal, setRefusal] = useState<Refusal>()
-  const wrongKey = refusal && credentialError(refusal, subscription.key)
+  const wrongKey =
+    refusal && (subscriptionRefusal(refusal.error) ?? keyError(refusal, subscription.key))
   const wrongModels =
     refusal?.field === 'models'
       ? 'Inserisci almeno un ID, senza ripetizioni o valori vuoti.'

@@ -22,6 +22,13 @@ export interface Subscription {
   models: string[]
 }
 
+export function subscriptionRefusal(error?: string) {
+  if (error === 'claude_subscription') return 'Gli abbonamenti Claude non sono ammessi.'
+  if (error === 'chatgpt_subscription') return 'Gli abbonamenti ChatGPT non sono ammessi.'
+  if (error === 'not_on_shared_use_list')
+    return 'Questo abbonamento non è ammesso per l’uso condiviso.'
+}
+
 const NAMES: Record<string, string> = {
   anthropic: 'Anthropic',
   openai: 'OpenAI',
