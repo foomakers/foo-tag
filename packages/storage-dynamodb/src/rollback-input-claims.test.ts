@@ -109,6 +109,19 @@ describe.skipIf(!testEndpoint())('coordinated input claim rollback', () => {
     const malformed = ordered(await fixture.scan())
     await expect(rollbackInputClaims(fixture.table, confirmed)).rejects.toThrow(/malformed/i)
     expect(ordered(await fixture.scan())).toEqual(malformed)
+    await fixture.table.delete(P.inputs, 'Lnot-a-claim')
+    await fixture.table.delete(P.inputIndex, pad(2))
+    const missingIndex = ordered(await fixture.scan())
+    await expect(rollbackInputClaims(fixture.table, confirmed)).rejects.toThrow(/index/i)
+    expect(ordered(await fixture.scan())).toEqual(missingIndex)
+    await fixture.table.put({ pk: P.inputIndex, sk: pad(2), inputSk: inputSk(input(2)) })
+    await fixture.table.update(P.inputs, inputSk(input(2)), {
+      expr: 'SET handled = :yes',
+      values: { ':yes': true },
+    })
+    const impossible = ordered(await fixture.scan())
+    await expect(rollbackInputClaims(fixture.table, confirmed)).rejects.toThrow(/delivery state/i)
+    expect(ordered(await fixture.scan())).toEqual(impossible)
   })
 
   it('refuses a changed marker at write time and can resume after an interrupted cleanup', async () => {
