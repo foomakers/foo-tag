@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   ATOMIC_WRITE_LIMIT,
   StorageError,
@@ -144,7 +145,13 @@ export class DynamoPendingInputs implements PendingInputs {
     for (const p of await this.t.query(P.pending)) {
       const { input } = await join(this.t, p)
       if (!input || !inConversation(input, conversation)) continue
-      return (await leaseOne(this.t, input)) ? toCandidate(input) : undefined
+      const token = randomUUID()
+      if (!(await leaseOne(this.t, input, token))) return undefined
+      // An edit can commit after the join. Return the current text only while we own the lease.
+      const current = await getInput(this.t, input.sk)
+      return current?.claim?.['leaseToken'] === token && live(current)
+        ? toCandidate(current)
+        : undefined
     }
     return undefined
   }

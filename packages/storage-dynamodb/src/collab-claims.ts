@@ -60,9 +60,13 @@ export function claimLease(row: InputRow, leaseToken: string) {
   }
 }
 
-export async function leaseOne(t: Table, row: InputRow | undefined): Promise<boolean> {
+export async function leaseOne(
+  t: Table,
+  row: InputRow | undefined,
+  token = randomUUID(),
+): Promise<boolean> {
   if (!row || !isPendingInput(row)) return false
-  const op = claimLease(row, randomUUID())
+  const op = claimLease(row, token)
   return t.put(op.put, op.cond, undefined, op.values)
 }
 
