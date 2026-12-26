@@ -3,22 +3,26 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { InMemoryObjectStore } from '@learnn/integrity'
-import {
-  executionStore,
-  integrityStore,
-  openTestDb,
-  runIntegrityMigrations,
-} from '@learnn/storage-sqlite'
-import { afterEach, expect, it } from 'vitest'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import { dockerAgents } from '../agents/catalogue.js'
 import { FakeDockerRuntime, fakeProviderProxies } from '../test-utils/index.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { DockerPiSandboxProvider } from './provider.js'
 
 const thread = { teamId: 'T', channelId: 'C', threadTs: '1.1' }
 let workspace: string
-afterEach(() => rmSync(workspace, { recursive: true, force: true }))
+afterEach(() => {
+  vi.useRealTimers()
+  rmSync(workspace, { recursive: true, force: true })
+})
 
-async function start(maxBytes = 4096, outputVerified = true) {
+async function start({
+  maxBytes = 4096,
+  outputVerified = true,
+  claude = false,
+  userId = 'U',
+} = {}) {
   workspace = mkdtempSync(join(tmpdir(), 'patch-stop-'))
   const git = (...args: string[]) =>
     execFileSync('git', args, {
@@ -39,20 +43,28 @@ async function start(maxBytes = 4096, outputVerified = true) {
   )
   const commit = git('rev-parse', 'HEAD')
   const runtime = new FakeDockerRuntime()
-  const db = openTestDb()
-  runIntegrityMigrations(db)
-  const { patches } = executionStore(db)
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(close)
+  const { patches } = ports.execution
+  const agent = 'claude-code'
+  if (claude)
+    await ports.config.putAgent(
+      { id: agent, state: 'active', default: false, image: dockerAgents[agent].image },
+      undefined,
+    )
   const store = new InMemoryObjectStore()
   const reports: unknown[] = []
   const provider = new DockerPiSandboxProvider({
     ...fakeProviderProxies(),
+    agents: ports.config,
+    maxSandboxes: 1,
     lifecycle: new DockerLifecycle(runtime),
     resolveMount: async () => ({ commit, skills: [] }),
     prepareWorkspace: async () => workspace,
     image: 'learnn/pi:1.4.0',
     settle: async () => ({ verified: outputVerified }),
     patches: {
-      integrity: integrityStore(db),
+      integrity: ports.integrity,
       patches,
       store,
       retentionDays: 7,
@@ -64,20 +76,70 @@ async function start(maxBytes = 4096, outputVerified = true) {
     channelId: thread.channelId,
     repo: 'org/app',
     prompt: 'go',
-    requester: { ...thread, userId: 'U' },
+    ...(userId && { requester: { ...thread, userId } }),
+    snapshot: claude
+      ? {
+          agent,
+          environmentId: 'e',
+          provider: 'anthropic',
+          model: 'm',
+          setupScript: '',
+          variables: [],
+        }
+      : undefined,
     thread: 'T/C/1.1',
     keep: { key: 'thread', minutes: 10 },
   })
-  const finish = async () => {
+  const wait = async () => {
     runtime.pis.get(jobId)!.settle()
     for await (const _ of provider.events(jobId)) void _
     expect(provider.kept).toBe(1)
     expect(reports).toEqual([])
     expect(store.objects.size).toBe(0)
+  }
+  const finish = async () => {
+    await wait()
     await provider.stop(jobId)
   }
-  return { commit, runtime, finish, patches, store, reports }
+  return { commit, runtime, finish, wait, patches, store, reports, provider, jobId }
 }
+
+it.each(['pi', 'pi without connectors', 'claude-code'])(
+  'saves once on active stop in the original thread for %s',
+  async agent => {
+    const { provider, jobId, reports, store } = await start({
+      claude: agent === 'claude-code',
+      userId: agent === 'pi without connectors' ? '' : 'U',
+    })
+    writeFileSync(join(workspace, 'edit'), 'work')
+    await provider.stop(jobId)
+    await Array.fromAsync(provider.events(jobId))
+    expect(store.objects.size).toBe(1)
+    expect(reports).toMatchObject([{ target: thread, outcome: { status: 'saved' } }])
+  },
+)
+
+it.each(['idle timer', 'runner stop', 'sandbox cap'])(
+  'saves a waiting workspace exactly once on %s',
+  async reason => {
+    const { provider, wait, reports, store } = await start()
+    writeFileSync(join(workspace, 'edit'), 'work')
+    if (reason === 'idle timer') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await wait()
+    if (reason === 'idle timer') {
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      vi.useRealTimers()
+      await vi.waitFor(() => expect(existsSync(workspace)).toBe(false))
+    } else if (reason === 'sandbox cap') {
+      const next = await provider.startJob({ channelId: 'other', repo: 'org/app', prompt: 'go' })
+      await provider.stop(next.jobId)
+    } else await provider.stopWaiting('thread')
+    expect(provider.kept).toBe(0)
+    await provider.stopWaiting('thread')
+    expect(store.objects.size).toBe(1)
+    expect(reports).toMatchObject([{ target: thread, outcome: { status: 'saved' } }])
+  },
+)
 
 it('saves once on removal using the pre-mount base even if the sandbox overwrote git objects', async () => {
   const { commit, runtime, finish, patches, store, reports } = await start()
@@ -113,7 +175,7 @@ it('removes a clean workspace without a message or upload', async () => {
 it.each(['oversize', 'failed upload'])(
   'keeps changes despite verified job output on %s',
   async fault => {
-    const { finish, reports, store } = await start(fault === 'oversize' ? 1 : 4096)
+    const { finish, reports, store } = await start({ maxBytes: fault === 'oversize' ? 1 : 4096 })
     if (fault === 'failed upload')
       store.put = async () => {
         throw new Error('unavailable')
@@ -129,7 +191,7 @@ it.each(['oversize', 'failed upload'])(
 )
 
 it('still saves a patch when unsaved job output requires keeping the workspace', async () => {
-  const { finish, reports } = await start(4096, false)
+  const { finish, reports } = await start({ outputVerified: false })
   writeFileSync(join(workspace, 'edited'), 'work')
   await finish()
   expect(existsSync(workspace)).toBe(true)

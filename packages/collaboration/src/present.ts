@@ -391,7 +391,15 @@ export function presentStopConfirmed(): string {
 
 /** `stop` between runs: only the idle sandbox ended, and nothing is blocked. */
 export function presentIdleSandboxStopped(): string {
-  return `Stopped the idle sandbox. Its unsaved changes are gone. The next request that needs code starts a new one.`
+  return `Stopped the idle sandbox. The next request that needs code starts a new one.`
+}
+
+export function presentPatch(
+  outcome: { status: 'saved'; name: string; expiresAt: number } | { status: 'failed' },
+): string {
+  if (outcome.status === 'failed') return 'Sandbox changes were not saved as a patch.'
+  const expiry = new Date(outcome.expiresAt).toISOString().slice(0, 16).replace('T', ' ')
+  return `Saved sandbox changes as a patch. Send \`restore ${untrusted(outcome.name)}\` in this channel before it expires on ${expiry} UTC.`
 }
 
 /** `stop` on an already-stopped job: idempotent confirmation (AC3). */

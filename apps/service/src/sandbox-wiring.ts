@@ -66,7 +66,7 @@ export interface SandboxOptions {
   settlementDir?: string
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
-  /** Posts what a starting sandbox misses in its thread. */
+  /** Posts missing skills and patch outcomes in the sandbox's thread. */
   tell?: (reply: ThreadReply) => Promise<void>
   /** Connector tools of a run that has a requester; absent ⇒ none. */
   connectors?: ConnectorsFor
@@ -213,6 +213,7 @@ function dockerPi(
   },
 ) {
   const pluginsOf = pluginsAt(ports)
+  const publisher = tell && { publishInThread: tell }
   const resolveMount = async (repo: string, request?: StartJobRequest) => {
     if (!(await isAllowed(repo))) throw new Error('Unbound repository')
     // The local checkout is of one repository only: any other is read from its clone.
@@ -230,7 +231,7 @@ function dockerPi(
   return () =>
     dockerFactory(
       config,
-      { ports, logger, secrets, env, settlementDir, connectors },
+      { ports, logger, secrets, env, settlementDir, connectors, publisher },
       loadDockerPiConfig(env),
       {
         resolveMount,

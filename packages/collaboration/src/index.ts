@@ -158,6 +158,7 @@ export {
   presentStopConfirmed,
   presentRestore,
   presentIdleSandboxStopped,
+  presentPatch,
   presentAlreadyStopped,
   presentResumeConfirmed,
   presentResumeStillBlocked,
