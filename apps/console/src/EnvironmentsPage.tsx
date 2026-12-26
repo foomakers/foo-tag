@@ -3,11 +3,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { providerName } from './dashboard/format'
 import { Alert, Outcome, requestOf, type Notice, type PageProps } from './page'
 
-type AgentId = 'pi' | 'managed-agents'
+type AgentId = 'pi' | 'managed-agents' | 'claude-code'
 
 /** The field that does not fit, and what it may be. */
 interface Constraint {
-  field: 'provider' | 'model'
+  field: 'agent' | 'provider' | 'model'
   allowed: string[]
 }
 
@@ -26,7 +26,7 @@ interface Environment {
   invalid?: Constraint
 }
 
-type Agents = Record<AgentId, { provider: string; models: string[] }[]>
+type Agents = Partial<Record<AgentId, { provider: string; models: string[] }[]>>
 
 interface List {
   environments: Environment[]
@@ -63,7 +63,12 @@ interface Reply {
 
 type Send = (url: string, body: object) => Promise<Reply | undefined>
 
-const AGENTS: Record<AgentId, string> = { pi: 'pi', 'managed-agents': 'Managed Agents' }
+const AGENTS: Record<AgentId, string> = {
+  pi: 'pi',
+  'managed-agents': 'Managed Agents',
+  'claude-code': 'Claude Code',
+}
+const agentName = (id: string) => AGENTS[id as AgentId] ?? id
 const LABELS: Record<string, string> = {
   name: 'Nome',
   agent: 'Agent',
@@ -92,6 +97,8 @@ const variablesOf = (text: string) =>
     })
 
 function notAllowed({ field, allowed }: Constraint) {
+  if (field === 'agent')
+    return `Agent non disponibile. Ammessi: ${allowed.map(agentName).join(', ') || 'nessuno'}.`
   const [label, values] =
     field === 'provider' ? ['Provider', allowed.map(providerName)] : ['Modello', allowed]
   return `${label} non ammesso. Ammessi: ${values.join(', ') || 'nessuno'}.`
@@ -168,7 +175,7 @@ function useEnvironments(props: PageProps) {
 
 function draftOf(environment: Environment | undefined, agents: Agents): Draft {
   if (!environment) {
-    const first = agents.pi[0]
+    const first = agents.pi?.[0]
     const model = first?.models[0] ?? ''
     const provider = first?.provider ?? ''
     const empty = { name: '', effort: '', setupScript: '', variables: '' }
@@ -183,7 +190,7 @@ function draftOf(environment: Environment | undefined, agents: Agents): Draft {
 
 /** Provider and model move to the first allowed one when the current is not. */
 function fit(draft: Draft, agents: Agents): Draft {
-  const choices = agents[draft.agent]
+  const choices = agents[draft.agent] ?? []
   const choice = choices.find(c => c.provider === draft.provider) ?? choices[0]
   if (!choice) return draft
   const model = choice.models.includes(draft.model) ? draft.model : (choice.models[0] ?? '')
@@ -227,7 +234,7 @@ interface FieldsProps {
 }
 
 function Choices({ draft, change, disabled, marked, list }: FieldsProps & { list: List }) {
-  const choices = list.agents[draft.agent]
+  const choices = list.agents[draft.agent] ?? []
   const providers = choices.map(c => c.provider)
   const models = choices.find(c => c.provider === draft.provider)?.models ?? []
   const select = (name: keyof Draft, values: { value: string; label: string }[], bad = false) => (
@@ -242,11 +249,11 @@ function Choices({ draft, change, disabled, marked, list }: FieldsProps & { list
       />
     </Field>
   )
-  const agents = Object.entries(AGENTS).map(([value, label]) => ({ value, label }))
+  const agents = Object.keys(list.agents)
   const efforts = list.efforts.map(value => ({ value, label: value }))
   return (
     <>
-      {select('agent', agents)}
+      {select('agent', options(agents, draft.agent, agentName), !agents.includes(draft.agent))}
       {select(
         'provider',
         options(providers, draft.provider, providerName),
@@ -284,8 +291,10 @@ function Text({
 
 /** pi: how long an idle sandbox is kept. Anthropic manages its own sessions. */
 function AutoStop({ draft, change, disabled, marked }: FieldsProps) {
-  if (draft.agent !== 'pi')
-    return <TextField label='Auto-stop' value='automatico' onChange={() => {}} disabled />
+  if (draft.agent !== 'pi') {
+    const value = draft.agent === 'claude-code' ? 'a fine run' : 'automatico'
+    return <TextField label='Auto-stop' value={value} onChange={() => {}} disabled />
+  }
   return (
     <TextField
       label={LABELS['autoStopMinutes']!}
@@ -366,8 +375,8 @@ function Form(props: FormProps) {
 }
 
 function autoStop({ agent, autoStopMinutes = DEFAULT_AUTO_STOP }: Environment): string {
-  if (agent !== 'pi') return 'Spegnimento automatico'
-  if (autoStopMinutes === 0) return 'Spegnimento a fine run'
+  if (agent === 'managed-agents') return 'Spegnimento automatico'
+  if (agent === 'claude-code' || autoStopMinutes === 0) return 'Spegnimento a fine run'
   return `Spegnimento dopo ${autoStopMinutes} ${autoStopMinutes === 1 ? 'minuto' : 'minuti'}`
 }
 

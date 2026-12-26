@@ -97,7 +97,7 @@ export interface RunCheckpointRepository {
   active(): Promise<Readable<ActiveRun[]>>
 }
 
-/** The sandbox a thread's code requests run in, kept between its runs (ADR-024). */
+/** The sandbox a thread's code requests run in, kept between its runs (ADR-025). */
 export interface ThreadSandbox {
   /** The thread's job key. */
   readonly conversation: string

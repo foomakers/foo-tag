@@ -1,9 +1,9 @@
 ---
 title: Sandbox Docker
-description: Run each job in a locked-down Docker container with pi, on your own host.
+description: Run pi or Claude Code in an isolated Docker container.
 ---
 
-A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **pi**. Each job runs `pi --mode rpc` in the sandbox container, on a clone of the repository at a fixed commit. The **service itself runs on the host** as a plain Node process: there is no Dockerfile or image for it. Docker only runs the sandboxes.
+The thread’s [environment](/docs/operations/configuration#environments) selects **pi** or **Claude Code**. Each sandbox starts with a clone at a fixed commit. The service runs on the host as a Node process. The steps below prepare the default agent, `pi --mode rpc`.
 
 ## Requirements
 
@@ -42,6 +42,42 @@ pnpm --filter @learnn/service start
 
 The service is the model proxy: each container gets a private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, accepts only the run's provider, model and effort, applies the [budgets](/docs/operations/budgets), then calls that provider. It never tries another one. It opens a second private socket per container, `/run/credential-proxy.sock`, for [company tools](#company-tools). There is no socket to create.
 
+## Coding agents
+
+Only an org admin can install agents. Open **Plugins e Agents → Agents installati**. The first Docker setup registers pi 1.4.0 from `PI_IMAGE` once. It stays active and cannot be switched off. Managed Agents uses the hosted service and needs no installation.
+
+1. Choose **Installa** for Claude Code 2.1.358. Docker builds and checks the version on the local host or the EC2 runner. Lambda only queues the work. A second click during installation starts no extra build. While the build is queued, use **Aggiorna** to check progress.
+2. If the build fails, check Docker’s access to the Node image and npm. Open **Ambienti → Nuovo ambiente** and confirm that Claude Code is absent. Return to **Agents installati**, choose **Riprova** and wait for **Attivo**.
+
+![pi is the active default. Claude Code shows a failed build and the Riprova button.](/images/console/agents-failed.png)
+
+*The first build used an invalid Dockerfile in a test installation. These screens use a fictional org admin.*
+
+3. In **Ambienti → Nuovo ambiente**, enter **Web**, choose **Claude Code**, **Anthropic** and an allowed model, then **Salva**.
+
+![The Web form with Claude Code and the Anthropic model claude-sonnet-4-6 selected.](/images/console/agent-environment.png)
+
+*Only active Docker agents appear in the selector.*
+
+4. To stop new runs, choose **Disattiva** in **Agents installati**. Existing runs finish. The image stays on disk. Reinstall the agent or edit **Web** before starting another run.
+
+![Ambienti flags Web as invalid while the default pi environment stays available.](/images/console/agent-disabled.png)
+
+*Web keeps its agent. There is no automatic fallback.*
+
+### Verify isolation
+
+Claude Code can work on the repository and call the model. It has no Connectors. The proxy uses the organization’s Anthropic API key and rejects subscriptions. The owner accepts the cost of serving other users with this key (ADR-024).
+
+On a disposable Linux Docker host with the workspace dependencies installed, run both commands in order.
+
+```sh
+AGENT_BUILD_CONTRACT=1 pnpm --filter @learnn/execution test src/agents/install.test.ts
+CLAUDE_CODE_REAL_CONTRACT=1 pnpm --filter @learnn/execution test real-claude-code.contract.test.ts
+```
+
+The first test fails a build on purpose, then retries with the pinned recipe. The second runs the real CLI against a scripted Anthropic response. The original pi rules refused the request (`refused-provider`). The Claude Code rules returned `socket reply` with one audit entry. The key marker was absent from the container, request and logs. [Read the contract results](https://github.com/foomakers/foo-tag/blob/main/docs/claude-code-contract.md).
+
 ## When a sandbox starts
 
 1. A member's request needs code, or they send `run <skill>`. A chat answer starts nothing, and so does a request the bot is not sure about.
@@ -58,6 +94,8 @@ From then on the thread keeps its repository and environment. Model and effort c
 Try it: ask for a code change, send `tune`, set another effort and press **Salva**. The next request runs with it. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
 
 ## Between requests
+
+Claude Code stops at the end of each run. Only **pi** can reuse a container.
 
 After a run, the container and its files wait for the thread's next request that needs code. They wait for the **auto-stop** minutes of its environment: 0 to 240, 30 by default. An org admin sets them on the console page **Ambienti**, and a change applies to sandboxes created later. With 0, or without an environment, the container ends with its run.
 
@@ -115,7 +153,7 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 | Symptom | Cause and fix |
 | --- | --- |
 | Service fails at start naming `PI_IMAGE` | Empty, with spaces or starting with `-`. Use a plain image reference. |
-| The agent has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
+| pi has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
 | A tool answers `connector request refused`, or a stale `conn-*` folder is left in the temporary directory | The socket refuses calls while the sandbox waits or after the run’s 24-hour token expires. Start a new run for a fresh token. After a crash, remove leftover folders only when all containers have stopped, including idle ones. |
 | Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
 | `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, sockets). Re-check `PI_IMAGE`. If it is valid, treat it as a bug and report it. |
@@ -128,6 +166,6 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 
 - Host mode: the Docker daemon and the service share one host. In the serverless stack the containers run on an on-demand EC2 runner, see [Infrastructure](/docs/operations/infrastructure).
 - The clone is read at a fixed commit; skills come from the repository.
-- Only the isolation and pi contract are covered by the opt-in contract test; run it after changing image or pi version.
+- Rerun the relevant contract whenever an image or agent version changes.
 
 Compare with [Managed Agents](/docs/operations/sandbox-managed-agents).

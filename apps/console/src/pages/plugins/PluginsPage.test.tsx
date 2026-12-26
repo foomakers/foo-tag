@@ -8,6 +8,10 @@ afterEach(cleanup)
 
 const [A, B] = ['a'.repeat(40), 'b'.repeat(40)] as [string, string]
 const repo = 'acme/skills'
+const agents = [
+  { id: 'pi', version: '1.4.0', default: true, state: 'active' },
+  { id: 'claude-code', version: '2.1.358', default: false, state: 'installing' },
+]
 const plugin = (name: string, more: object = {}) => ({
   ...{ name, scope: 'off', errors: [], skills: [{ name: 'one' }] },
   ...more,
@@ -47,24 +51,40 @@ const ok = (body: object = { status: 'saved' }): Reply => ({ status: 200, body }
 
 async function open(replies: Record<string, Reply> = {}) {
   const sent: [string, unknown][] = []
-  const answers: Record<string, Reply> = { 'GET /api/marketplaces': ok(list), ...replies }
+  const reads: string[] = []
+  const answers: Record<string, Reply> = {
+    'GET /api/marketplaces': ok(list),
+    'GET /api/agents': ok({ agents }),
+    ...replies,
+  }
   const fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
     if (url === '/api/session') return Response.json({ user: { email: 'a@x.it', name: 'Ada' } })
     const route = `${init?.method ?? 'GET'} ${String(url)}`
     if (init?.body) sent.push([route, JSON.parse(String(init.body))])
+    else reads.push(route)
     const { status, body } = answers[route] ?? { status: 404 }
     return Response.json(body ?? {}, { status })
   }
   render(<App path='/plugins' fetch={fetch as typeof globalThis.fetch} navigate={() => {}} />)
   await screen.findByRole('heading', { level: 1, name: 'Plugins e Agents' })
-  return { sent, answers }
+  return { sent, reads }
 }
+const marketplace = () => screen.findByRole('table', { name: 'Marketplace' })
 const main = () => screen.getByRole('main').textContent ?? ''
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 const dialog = () => screen.findByRole('dialog')
 const card = (name: string) => screen.getByRole('article', { name }).textContent
 
 describe('list (AC1, AC2)', () => {
+  it('loads both sections once under one Plugins e Agents heading', async () => {
+    const { reads } = await open()
+    const table = await screen.findByRole('table', { name: 'Agents installati' })
+    expect(within(table).getByRole('row', { name: /Claude Code/ })).toBeDefined()
+    expect(within(await marketplace()).getByRole('row', { name: /acme/ })).toBeDefined()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(reads.sort()).toEqual(['GET /api/agents', 'GET /api/marketplaces'])
+  })
+
   it('shows each marketplace at its pin and each plugin with its skills and scope', async () => {
     await open()
     const row = await screen.findByRole('row', { name: /acme/ })
@@ -77,7 +97,7 @@ describe('list (AC1, AC2)', () => {
 
   it('says which skills are left out and which plugins cannot be used', async () => {
     await open()
-    await screen.findByRole('table')
+    await marketplace()
     expect(card('data-analyst')).toMatch(/broken: missing SKILL\.md manifest/)
     expect(card('data-analyst')).toMatch(/Managed Agents ha rifiutato Query: HTTP 400: name/)
     expect(card('far')).toMatch(/non supportato.*fuori dal marketplace/)
@@ -91,13 +111,19 @@ describe('list (AC1, AC2)', () => {
     expect(await screen.findByText(/Nessun marketplace/)).toBeTruthy()
   })
 
-  it.each([
-    [403, /Solo un admin org/],
-    [503, /non disponibile/],
-  ])('a %i shows no control', async (status, text) => {
-    await open({ 'GET /api/marketplaces': { status } })
-    expect((await screen.findByRole('alert')).textContent).toMatch(text)
+  it('hides both sections when marketplace access is denied', async () => {
+    await open({ 'GET /api/marketplaces': { status: 403 } })
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Solo un admin org/)
+    expect(screen.queryByRole('table')).toBeNull()
     expect(within(screen.getByRole('main')).queryByRole('button')).toBeNull()
+  })
+
+  it('keeps agent controls available when marketplaces fail to load', async () => {
+    await open({ 'GET /api/marketplaces': { status: 503 } })
+    expect((await screen.findByRole('alert')).textContent).toMatch(/non disponibile/)
+    expect(screen.queryByRole('table', { name: 'Marketplace' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '+ Marketplace git' })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Aggiorna Claude Code' })).toBeDefined()
   })
 
   it('is reachable from the navigation', async () => {
@@ -113,7 +139,7 @@ describe('list (AC1, AC2)', () => {
 describe('add a marketplace (AC1)', () => {
   const add = async (reply: Reply) => {
     const page = await open({ 'POST /api/marketplaces': reply })
-    await screen.findByRole('table')
+    await marketplace()
     click('+ Marketplace git')
     fireEvent.change(await screen.findByLabelText('Repository GitHub'), { target: { value: repo } })
     click('Aggiungi')
@@ -159,7 +185,7 @@ describe('scope of a plugin (AC2)', () => {
     ['Modifica pair-next', 'off', [], 'off'],
   ] as const)('%s, %s %j', async (button, choice, channels, scope) => {
     const { sent } = await open({ 'PUT /api/marketplaces/plugins': ok() })
-    await screen.findByRole('table')
+    await marketplace()
     click(button)
     fireEvent.change(await screen.findByRole('combobox', { name: 'Attivazione' }), {
       target: { value: choice },
@@ -173,7 +199,7 @@ describe('scope of a plugin (AC2)', () => {
 
   it('opens at the saved scope and asks for at least one channel', async () => {
     const { sent } = await open()
-    await screen.findByRole('table')
+    await marketplace()
     click('Modifica release-notes')
     const product = await screen.findByRole<HTMLInputElement>('checkbox', { name: '#product' })
     expect(product.checked).toBe(true)
@@ -189,7 +215,7 @@ describe('scope of a plugin (AC2)', () => {
   it('keeps the choice when the server refuses it', async () => {
     const refused = { status: 422, body: { error: 'unknown_channel' } }
     await open({ 'PUT /api/marketplaces/plugins': refused })
-    await screen.findByRole('table')
+    await marketplace()
     click('Modifica release-notes')
     click('Salva')
     expect((await within(await dialog()).findByRole('alert')).textContent).toMatch(
@@ -204,7 +230,7 @@ describe('update (AC4)', () => {
 
   it('shows what changes, plugins that go off first, and pins only on confirm', async () => {
     const { sent } = await open({ [PREVIEW]: ok(preview), [PIN]: ok({ repo, commit: B }) })
-    await screen.findByRole('table')
+    await marketplace()
     click('Aggiorna github.com/acme/skills')
     const text = (await screen.findByText(/release-notes.*verrà spento/)).closest(
       'dialog',
@@ -220,7 +246,7 @@ describe('update (AC4)', () => {
 
   it('compares a typed commit', async () => {
     const { sent } = await open({ [PREVIEW]: ok(preview) })
-    await screen.findByRole('table')
+    await marketplace()
     click('Aggiorna github.com/acme/skills')
     await screen.findByRole('button', { name: 'Fissa bbbbbbb' })
     fireEvent.change(screen.getByLabelText('Commit'), { target: { value: ` ${B} ` } })
@@ -234,7 +260,7 @@ describe('update (AC4)', () => {
   it('has nothing to pin at the same commit', async () => {
     const same = { from: A, commit: A, added: [], dropped: [], changed: [] }
     await open({ [PREVIEW]: ok(same) })
-    await screen.findByRole('table')
+    await marketplace()
     click('Aggiorna github.com/acme/skills')
     expect(await screen.findByText(/già a questo commit/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Fissa/ })).toBeNull()
@@ -245,7 +271,7 @@ describe('update (AC4)', () => {
     [PIN, 'changed_meanwhile', /cambiato nel frattempo/],
   ])('%s refused with %s says why', async (route, error, text) => {
     await open({ [PREVIEW]: ok(preview), [route]: { status: 422, body: { error } } })
-    await screen.findByRole('table')
+    await marketplace()
     click('Aggiorna github.com/acme/skills')
     if (route === PIN) fireEvent.click(await screen.findByRole('button', { name: /Fissa/ }))
     await waitFor(async () =>

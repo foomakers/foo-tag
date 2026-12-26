@@ -4,7 +4,7 @@
 
 Accepted (amended 2026-10-27 — scope narrowed to the `docker-pi` sandbox provider by ADR-004; to be verified at gate B)
 
-Amended by [ADR-024](./adr-024-sandbox-outlives-its-run.md) for sandbox reuse across runs.
+Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md) for sandbox reuse across runs.
 
 ## Date
 

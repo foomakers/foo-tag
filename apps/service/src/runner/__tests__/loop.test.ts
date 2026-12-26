@@ -51,16 +51,30 @@ function harness(over: Partial<Parameters<typeof runLoop>[0]> = {}) {
     ...over,
   }
   const until = async (done: () => boolean, beforeStop: () => void | Promise<void> = () => {}) => {
-    const loop = runLoop(deps)
-    for (let i = 0; i < 500 && !done(); i++) await tick()
-    await beforeStop()
-    abort.abort()
-    await loop
+    const drive = async () => {
+      try {
+        for (let i = 0; i < 500 && !done(); i++) await tick()
+        await beforeStop()
+      } finally {
+        abort.abort()
+      }
+    }
+    await Promise.all([runLoop(deps), drive()])
   }
   return { queue, stops, executed, shutdown, until, abort }
 }
 
 describe('runner loop', () => {
+  it('claims a threadless build once and deletes both deliveries', async () => {
+    const h = harness()
+    const request = { id: 'attempt', build: 'claude-code' } as const
+    await h.queue.send(request)
+    await h.queue.send(request)
+    await h.until(() => h.queue.size === 0)
+    expect(h.executed).toEqual(['attempt'])
+    expect(h.queue.size).toBe(0)
+  })
+
   it('runs a duplicate request once and deletes both deliveries', async () => {
     const h = harness()
     await h.queue.send(request('a'))

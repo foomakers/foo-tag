@@ -120,6 +120,15 @@ export {
 } from './repository-workspace/skill-validator.js'
 export { checkOutFiles, containsSecret } from './out/out-checks.js'
 export { checkEnvironmentSecrets } from './environment/secret-check.js'
+export {
+  disableAgent,
+  dispatchAgentBuild,
+  finishAgentBuild,
+  installAgent,
+  isClaudeCodeActive,
+  listAgents,
+  type BuildTarget,
+} from './agents/install.js'
 export { agentChoices, checkAgentConstraints } from './environment/agent-constraints.js'
 export {
   planSandboxStart,
@@ -188,6 +197,7 @@ export {
   profileViolations,
   type ContainerInspect,
   type ContainerSpec,
+  type DockerBuildRuntime,
   type DockerRuntime,
   type RpcStdio,
   type SocketMount,

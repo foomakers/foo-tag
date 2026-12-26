@@ -4,7 +4,7 @@
 
 Accepted in story [#164](https://github.com/foomakers/foo-tag/issues/164). Applies [ADR-013](./adr-013-managed-agents-runs-across-invocations.md) (custom tools) to every host and [ADR-016](./adr-016-connector-gateway.md) (gateway) to sandboxes. Amends [ADR-012](./adr-012-ec2-runner-docker-pi.md) and [ADR-018](./adr-018-console-managed-secrets.md) (the runner reads Connector keys). Revisits [the grant review of #42](../../decision-log/2026-12-14-hostile-content-grant-review.md) and [the credential proxy for Managed Agents](../../decision-log/2026-11-06-credential-proxy-managed-agents.md).
 
-Amended by [ADR-024](./adr-024-sandbox-outlives-its-run.md) for sandbox reuse across runs.
+Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md) for sandbox reuse across runs.
 
 ## Date
 

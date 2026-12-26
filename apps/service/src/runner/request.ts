@@ -35,7 +35,13 @@ export interface ConversationRequest extends RequestBase {
   readonly invocation?: never
 }
 
-export type RunRequest = SkillRequest | ConversationRequest
+export interface BuildRequest {
+  readonly id: string
+  readonly build: 'claude-code'
+}
+
+export type ThreadRequest = SkillRequest | ConversationRequest
+export type RunRequest = ThreadRequest | BuildRequest
 
 export const encodeRequest = (request: RunRequest): string => JSON.stringify(request)
 
@@ -45,13 +51,29 @@ const validCutoff = (before: ConversationRun['before']) =>
   before === undefined || areText(before?.eventId, before?.eventTs)
 
 export function decodeRequest(body: string): RunRequest {
-  const value = JSON.parse(body) as Partial<RunRequest> | null
-  const { invocation: skill, conversation: talk } = value ?? {}
+  const value = JSON.parse(body) as RunRequest | null
+  if (!value || typeof value !== 'object') throw new Error('Invalid run request')
+  if ('build' in value) {
+    const { id, build } = value
+    if (
+      build === 'claude-code' &&
+      typeof id === 'string' &&
+      id.trim() &&
+      Object.keys(value).length === 2
+    )
+      return { id, build }
+    throw new Error('Invalid run request')
+  }
+  return decodeThread(value)
+}
+
+function decodeThread(value: ThreadRequest): ThreadRequest {
+  const { invocation: skill, conversation: talk } = value
   const work = skill
     ? areText(skill.channelId, skill.repo, skill.skill, skill.input)
     : talk &&
       areText(talk.channelId, talk.repo, talk.prompt, talk.context ?? '') &&
       validCutoff(talk.before)
-  if (!work || !areText(value?.id, value?.threadTs)) throw new Error('Invalid run request')
-  return value as RunRequest
+  if (!work || !areText(value.id, value.threadTs)) throw new Error('Invalid run request')
+  return value
 }

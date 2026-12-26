@@ -152,6 +152,14 @@ function setup(
 }
 
 describe('the next request that needs code', () => {
+  it('starts Claude Code without the pi idle timer or session reuse', async () => {
+    const run = setup('claude-code')
+    await run.say('fix the login')
+    expect(run.provider.requests[0]?.keep?.minutes).toBe(0)
+    await run.say('now add a test')
+    expect(run.provider.requests[1]?.keep).not.toHaveProperty('resume')
+  })
+
   it('on pi inside the auto-stop time continues the same sandbox', async () => {
     const run = setup('pi')
     await run.say('fix the login')

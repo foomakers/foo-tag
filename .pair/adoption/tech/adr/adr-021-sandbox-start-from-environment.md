@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted in story [#163](https://github.com/foomakers/foo-tag/issues/163). Amends [ADR-004](./adr-004-sandbox-provider-abstraction.md) (who selects the sandbox provider), [ADR-005](./adr-005-pi-model-transport.md) (pi reaches three AI providers), [ADR-012](./adr-012-ec2-runner-docker-pi.md) (what the worker hands over), [ADR-018](./adr-018-console-managed-secrets.md) (who reads the keys) and applies [ADR-019](./adr-019-environments.md). Amended by [ADR-024](./adr-024-sandbox-outlives-its-run.md): the setup script runs once per sandbox, not per run.
+Accepted in story [#163](https://github.com/foomakers/foo-tag/issues/163). Amends [ADR-004](./adr-004-sandbox-provider-abstraction.md) (who selects the sandbox provider), [ADR-005](./adr-005-pi-model-transport.md) (pi reaches three AI providers), [ADR-012](./adr-012-ec2-runner-docker-pi.md) (what the worker hands over), [ADR-018](./adr-018-console-managed-secrets.md) (who reads the keys) and applies [ADR-019](./adr-019-environments.md). Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md): the setup script runs once per sandbox, not per run.
 
 ## Date
 

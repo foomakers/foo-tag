@@ -1,4 +1,4 @@
-# ADR-024 — A sandbox outlives its run
+# ADR-025 — A sandbox outlives its run
 
 ## Status
 
@@ -20,6 +20,8 @@ Each run got a new sandbox. A second request in a thread lost the files of the f
 - **Managed Agents availability**: ask the API first, or send the request. Chosen: send it. The one limit Anthropic publishes, 30 days for a session's files, is checked before.
 
 ## Decision
+
+[ADR-024](./adr-024-agents-plugin-model.md) keeps Claude Code outside session reuse. Each Claude Code request starts a new container that stops with the run. It receives no Connector grants or plugin mounts.
 
 - **Record**: one `ThreadSandbox` per thread in the execution store: container or session, state, times, start snapshot, cursor, latest results. It says `active` from the start of a run until its end is recorded. A run that never ends therefore leaves nothing to continue.
 - **pi**: after a completed or failed run the container waits for the environment's `autoStopMinutes`: 0–240, 30 when unset, read at the start of the sandbox. 0 or no environment ends it with its run. Every process but the container's first is killed when the run ends. The next run gets a new pi in the same container, under the isolation checks of a first start. The setup script does not run again: an edited script or variable reaches the thread's next sandbox, a changed model or effort its next run.

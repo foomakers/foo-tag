@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { chmod, readdir, rm } from 'node:fs/promises'
 import { constants } from 'node:os'
 import { join } from 'node:path'
-import { createLogger, type Logger } from '@learnn/shared'
+import { createLogger, type AgentStore, type Logger } from '@learnn/shared'
+import { dockerAgents } from '../agents/catalogue.js'
+import { isClaudeCodeActive } from '../agents/install.js'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
 import type { MountResolver, SessionMount } from '../managed-agents/provider.js'
 import { modelCommand } from '../model-proxy/command.js'
@@ -27,6 +29,7 @@ import {
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
 import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
+import { ClaudeCodeAdapter } from './claude-code.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
 import { pluginSkillPath, type CopyPlugins } from './plugin-copy.js'
 
@@ -44,6 +47,7 @@ export interface DockerPiProviderDeps {
   readonly copyPlugins?: CopyPlugins
   readonly onLeftOut?: ReportLeftOut | undefined
   readonly image: string
+  readonly agents?: Pick<AgentStore, 'getAgent'>
   readonly modelProxy: RunModelProxy
   readonly logger?: LeaseLogger
   /** Fills the credential role with the job's Connector socket. */
@@ -85,7 +89,7 @@ interface Kept {
 interface JobState {
   readonly box: Box
   readonly uncertain: ConnectorLease['uncertain']
-  readonly adapter: PiRpcAdapter
+  readonly adapter: PiRpcAdapter | ClaudeCodeAdapter
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
   result?: Promise<SandboxResult>
@@ -93,12 +97,21 @@ interface JobState {
   done: Promise<void>
 }
 
-/**
- * The `docker-pi` sandbox provider (ADR-003/004): one container per sandbox under
- * the isolation profile, running `pi --mode rpc` over a clone at the recorded
- * commit. Status and output derive from pi's RPC stream only; job state, budget
- * and triage stay in our service.
- */
+const standalone = ({
+  requester: _requester,
+  keep: _keep,
+  ...job
+}: StartJobRequest): StartJobRequest => job
+
+async function launchFor({ agents, image }: DockerPiProviderDeps, request: StartJobRequest) {
+  const { snapshot } = request
+  if (!snapshot || snapshot.agent === 'pi') return { image, request, pi: true }
+  if (snapshot.agent !== 'claude-code' || !agents || !(await isClaudeCodeActive(agents)))
+    throw new Error('Docker agent unavailable')
+  return { image: dockerAgents[snapshot.agent].image, request: standalone(request), pi: false }
+}
+
+/** Both Docker agents share isolation and accounting. Only pi can reuse a container. */
 export class DockerPiSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
   /** Kept sandboxes by thread, the one idle for longest first. */
@@ -111,19 +124,26 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     this.logger = deps.logger ?? createLogger()
   }
 
-  async startJob(request: StartJobRequest): Promise<SandboxJob> {
+  async startJob(input: StartJobRequest): Promise<SandboxJob> {
+    const { image, request, pi } = await launchFor(this.deps, input)
     const { keep } = request
     const continued = keep && (await this.continueKept(keep, request))
     if (continued) return { ...continued, restored: { state: 'same-sandbox' } }
     await this.makeRoom()
-    const mount = await this.deps.resolveMount(request.repo, request).catch(this.leaveRoom)
-    const { box, stdio } = await this.createBox(request, mount).catch(this.leaveRoom)
+    const mount = await this.deps
+      .resolveMount(request.repo, pi ? request : undefined)
+      .catch(this.leaveRoom)
+    const { box, stdio } = await this.createBox(
+      request,
+      pi ? mount : { ...mount, plugins: [] },
+      image,
+    ).catch(this.leaveRoom)
     const { commit } = mount
     const job = await this.run(box, box.id, stdio, request.prompt).catch(async (e: unknown) => {
       await this.remove(box)
       throw e
     })
-    return keep ? { ...job, restored: { state: 'new-sandbox', commit } } : job
+    return input.keep ? { ...job, restored: { state: 'new-sandbox', commit } } : job
   }
 
   /** The sandboxes waiting for their thread's next run. */
@@ -187,7 +207,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     return (await lifecycle.restart(box.id, { ...box.spec, command }, activate)).stdio
   }
 
-  private async createBox(request: StartJobRequest, mount: SessionMount) {
+  private async createBox(request: StartJobRequest, mount: SessionMount, image: string) {
     const { keep, snapshot } = request
     const plugins = await this.mountPlugins(request, mount)
     const workspaceDir = await this.prepare(request, mount, plugins.dispose)
@@ -198,7 +218,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
       const model = await this.deps.modelProxy.open(snapshot)
       lease = await this.openLeases(request, model)
       const sockets = [lease.connector.socket, model.socket]
-      const spec = { image: this.deps.image, workspaceDir, pluginsDir: plugins.dir, sockets }
+      const spec = { image, workspaceDir, pluginsDir: plugins.dir, sockets }
       const command = modelCommand(
         model,
         [...ownSkills, ...plugins.skills],
@@ -239,10 +259,11 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 
   private async run(box: Box, jobId: string, stdio: RpcStdio, prompt: string): Promise<SandboxJob> {
+    const Adapter = box.snapshot?.agent === 'claude-code' ? ClaudeCodeAdapter : PiRpcAdapter
     const state: JobState = {
       box,
       uncertain: box.lease.connector.uncertain,
-      adapter: new PiRpcAdapter(stdio),
+      adapter: new Adapter(stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       stopping: false,
@@ -485,10 +506,10 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
 /** Without an answer from pi its setup may have failed: the next run needs a new sandbox. */
 const canContinue = ({ box, adapter }: JobState, status: SandboxJobStatus): boolean =>
-  !!box.keep?.minutes && status !== 'stopped' && adapter.started
+  !!box.keep?.minutes && status !== 'stopped' && adapter instanceof PiRpcAdapter && adapter.started
 
 /** A broken stdio pipe must not prevent container removal. */
-function closeQuietly(adapter: PiRpcAdapter): void {
+function closeQuietly(adapter: JobState['adapter']): void {
   try {
     adapter.close()
   } catch {

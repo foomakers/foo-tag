@@ -102,7 +102,7 @@ export async function startSandboxRun(
     return opened
   }
   const { jobId, restored } = opened
-  const job = registerRun(ctx, jobId, skill?.grants ?? [], !!starting.stop)
+  const job = registerRun(ctx, jobId, grantsFor(request, skill), !!starting.stop)
   if (starting.stop) {
     await starting.stop(job)
     return { jobId, status: 'stopped' }
@@ -112,6 +112,9 @@ export async function startSandboxRun(
 }
 
 type Skill = Parameters<typeof startSandboxRun>[3]
+
+const grantsFor = (request: StartJobRequest, skill: Skill) =>
+  request.snapshot?.agent === 'claude-code' ? [] : (skill?.grants ?? [])
 
 /** Acknowledge the opened job, then deliver its startup inputs. */
 async function handOff(

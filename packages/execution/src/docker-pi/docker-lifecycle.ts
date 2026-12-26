@@ -42,6 +42,12 @@ export interface DockerRuntime {
   remove(id: string): Promise<void>
 }
 
+/** Host-only image operations. No repository or proxy sockets are needed for the probe. */
+export interface DockerBuildRuntime extends Pick<DockerRuntime, 'ping'> {
+  buildImage(tag: string, dockerfile: string): Promise<void>
+  imageVersion(tag: string, command: string): Promise<string>
+}
+
 /** ADR-003 isolation profile — one object so a profile change stays localized. */
 export const ISOLATION_PROFILE = {
   network: 'none',
@@ -137,14 +143,11 @@ function validateSpec(spec: ContainerSpec): void {
   }
 }
 
-/** `docker create` argv for a spec under the ADR-003 profile. */
-export function buildCreateArgs(spec: ContainerSpec): string[] {
-  validateSpec(spec)
+/** Shared by job containers and the installation version check. */
+export function isolationArgs(): string[] {
   const p = ISOLATION_PROFILE
   return [
-    'create',
     '--no-healthcheck',
-    '-i',
     '--network',
     p.network,
     '--user',
@@ -164,6 +167,17 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     p.home,
     '--env',
     SANDBOX_HOME,
+  ]
+}
+
+/** `docker create` argv for a spec under the ADR-003 profile. */
+export function buildCreateArgs(spec: ContainerSpec): string[] {
+  validateSpec(spec)
+  const p = ISOLATION_PROFILE
+  return [
+    'create',
+    ...isolationArgs(),
+    '-i',
     '--workdir',
     p.workspaceMount,
     '--mount',

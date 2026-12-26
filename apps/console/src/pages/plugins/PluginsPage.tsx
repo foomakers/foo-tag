@@ -2,6 +2,7 @@ import { Badge, Button, Card, Table } from '@learnn/brand'
 import { useState } from 'react'
 import { send } from '../../channels/channel'
 import { requestOf } from '../../page'
+import { AgentsSection, useAgents } from '../agents/AgentsPage'
 import { SettingsPage } from '../SettingsPage'
 import { useSettings, type PageProps } from '../useSettings'
 import { AddMarketplace } from './AddMarketplace'
@@ -135,36 +136,43 @@ function usePlugins(props: PageProps) {
 
 export function PluginsPage(props: PageProps) {
   const { state, notice, opened, open, dialog } = usePlugins(props)
+  const agents = useAgents(props)
+  const forbidden = state === 'forbidden' || agents.state === 'forbidden'
   return (
-    <SettingsPage
-      title='Plugins e Agents'
-      subtitle='Pacchetti di skill per i canali'
-      state={state}
-      notice={notice}
-      action={() => <Button onClick={() => open({ kind: 'add' })}>+ Marketplace git</Button>}>
-      {({ marketplaces, channels }) => (
-        <>
-          <MarketplaceTable
-            marketplaces={marketplaces}
-            update={marketplace => open({ kind: 'update', marketplace })}
-          />
-          <div className='mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3'>
-            {marketplaces.flatMap(({ repo, plugins }) =>
-              plugins.map(plugin => (
-                <PluginCard
-                  key={`${repo} ${plugin.name}`}
-                  {...{ plugin, channels }}
-                  source={marketplaces.length > 1 ? sourceOf({ repo }) : undefined}
-                  open={() => open({ kind: 'scope', repo, plugin })}
-                />
-              )),
+    <>
+      <SettingsPage
+        title='Plugins e Agents'
+        subtitle='Pacchetti di skill per i canali e coding agent'
+        state={forbidden ? 'forbidden' : state}
+        notice={notice}
+        action={() => <Button onClick={() => open({ kind: 'add' })}>+ Marketplace git</Button>}>
+        {({ marketplaces, channels }) => (
+          <>
+            <MarketplaceTable
+              marketplaces={marketplaces}
+              update={marketplace => open({ kind: 'update', marketplace })}
+            />
+            <div className='mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3'>
+              {marketplaces.flatMap(({ repo, plugins }) =>
+                plugins.map(plugin => (
+                  <PluginCard
+                    key={`${repo} ${plugin.name}`}
+                    {...{ plugin, channels }}
+                    source={marketplaces.length > 1 ? sourceOf({ repo }) : undefined}
+                    open={() => open({ kind: 'scope', repo, plugin })}
+                  />
+                )),
+              )}
+            </div>
+            {opened?.kind === 'add' && <AddMarketplace {...dialog} />}
+            {opened?.kind === 'update' && <UpdateMarketplace {...opened} {...dialog} />}
+            {opened?.kind === 'scope' && (
+              <PluginScope {...opened} {...dialog} channels={channels} />
             )}
-          </div>
-          {opened?.kind === 'add' && <AddMarketplace {...dialog} />}
-          {opened?.kind === 'update' && <UpdateMarketplace {...opened} {...dialog} />}
-          {opened?.kind === 'scope' && <PluginScope {...opened} {...dialog} channels={channels} />}
-        </>
-      )}
-    </SettingsPage>
+          </>
+        )}
+      </SettingsPage>
+      {!forbidden && <AgentsSection {...agents} />}
+    </>
   )
 }

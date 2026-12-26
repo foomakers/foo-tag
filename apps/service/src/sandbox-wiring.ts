@@ -2,10 +2,12 @@ import { tmpdir } from 'node:os'
 import {
   presentBudgetBlock,
   presentPluginSkillsLeftOut,
+  presentSkillUnavailable,
   presentStartRefused,
 } from '@learnn/collaboration'
 import {
   gitWorkspace,
+  isClaudeCodeActive,
   type ConnectorsFor,
   ManagedAgentsSandboxProvider,
   pluginCopy,
@@ -102,15 +104,23 @@ export const managedBlock = async (
 
 const notStarted = (notice: string) => ({ status: 'failed' as const, output: '', notice })
 
+const skillThread = (channelId: string, ctx: Parameters<SkillExecutor['run']>[1]) => ({
+  teamId: ctx?.teamId ?? '',
+  channelId,
+  threadTs: ctx?.threadTs ?? '',
+})
+
 /** Plans each skill run when it starts, like a conversation: provider, snapshot, budget, locks. */
 export function plannedExecutor(
   { channelId, repo }: { channelId: string; repo: string },
   { provider, planner, handoff, ports }: SandboxStarts & { ports: StoragePorts },
 ): SkillExecutor {
   const run: SkillExecutor['run'] = async (invocation, ctx, started) => {
-    const thread = { teamId: ctx?.teamId ?? '', channelId, threadTs: ctx?.threadTs ?? '' }
+    const thread = skillThread(channelId, ctx)
     const start = invocation.start ?? (await planner.plan(thread))
     if (!start.ok) return notStarted(presentStartRefused(start.refusal))
+    if (invocation.plugin && start.snapshot?.agent === 'claude-code')
+      return notStarted(presentSkillUnavailable(invocation.skill))
     const planned = { ...invocation, start }
     if (start.provider === 'docker-pi' && handoff) return handoff.skill.run(planned, ctx, started)
     const sandbox = provider(channelId, start.provider)
@@ -173,12 +183,16 @@ function withPluginSkills(
     stop,
     skill: {
       run: async (invocation, ...rest) => {
+        if (invocation.start?.snapshot?.agent === 'claude-code')
+          return skill.run(invocation, ...rest)
         const plugins = await pluginsFor(invocation.channelId, invocation.repo)
         return skill.run({ ...invocation, ...plugins }, ...rest)
       },
     },
-    conversation: async run =>
-      conversation({ ...run, ...(await pluginsFor(run.thread.channelId, run.repo)) }),
+    conversation: async run => {
+      if (run.snapshot?.agent === 'claude-code') return conversation(run)
+      return conversation({ ...run, ...(await pluginsFor(run.thread.channelId, run.repo)) })
+    },
   }
 }
 
@@ -227,8 +241,11 @@ function dockerPi(
     )()
 }
 
-/** The agents this deployment can run: pi on a runner or on a host with its image. */
-function availableAgents({ env = process.env, handoff }: Pick<SandboxOptions, 'env' | 'handoff'>) {
+/** Recheck the installed pin on every start, including a thread with a locked agent. */
+async function availableAgents(
+  store: StoragePorts['config'],
+  { env = process.env, handoff }: Pick<SandboxOptions, 'env' | 'handoff'>,
+) {
   const hasDocker = () => {
     try {
       return !!loadDockerPiConfig(env)
@@ -236,9 +253,12 @@ function availableAgents({ env = process.env, handoff }: Pick<SandboxOptions, 'e
       return false
     }
   }
-  return agentIds.filter(id =>
-    id === 'managed-agents' ? hasManagedAgents(env) : handoff || hasDocker(),
-  )
+  const docker = !!handoff || hasDocker()
+  const claude = docker && (await isClaudeCodeActive(store))
+  return agentIds.filter(id => {
+    if (id === 'managed-agents') return hasManagedAgents(env)
+    return id === 'pi' ? docker : claude
+  })
 }
 
 const plannerFor = (
@@ -249,7 +269,7 @@ const plannerFor = (
   sandboxPlanner({
     ...modelSettingsFor(ports, config),
     environments: ports.config,
-    agents: () => availableAgents(o),
+    agents: () => availableAgents(ports.config, o),
     legacy: channelId => resolveProviderName(loadSandboxConfig(o.env), channelId),
   })
 

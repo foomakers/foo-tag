@@ -8,7 +8,7 @@ import {
 } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { RunQueue } from './queue.js'
-import type { RunRequest, SkillRequest } from './request.js'
+import type { SkillRequest, ThreadRequest } from './request.js'
 
 /** Starts the runner instance; resolves when it is running or already starting. */
 export interface InstanceStarter {
@@ -24,10 +24,18 @@ export interface HandoffDeps {
   logger?: Logger
 }
 
+/** Build failures are reported through the install record, never through a thread. */
+export const handoffBuild =
+  ({ queue, starter }: Pick<HandoffDeps, 'queue' | 'starter'>) =>
+  async (id: string): Promise<void> => {
+    await starter.start()
+    await queue.send({ id, build: 'claude-code' })
+  }
+
 /** Starts the instance, then queues the request; false when either failed, with nothing queued. */
 async function hand(
   { queue, starter, runs, logger }: HandoffDeps,
-  request: RunRequest,
+  request: ThreadRequest,
 ): Promise<boolean> {
   const { id, teamId = '', threadTs } = request
   const { channelId } = request.invocation ?? request.conversation

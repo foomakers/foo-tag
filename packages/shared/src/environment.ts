@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { efforts, providerIds } from './provider-settings.js'
 import type { SandboxConfig, SandboxProviderName } from './sandbox-config.js'
 
-export const agentIds = ['pi', 'managed-agents'] as const
+export const agentIds = ['pi', 'managed-agents', 'claude-code'] as const
 export type AgentId = (typeof agentIds)[number]
 
 const variableSchema = z.strictObject({
@@ -53,10 +53,13 @@ export type EnvironmentItem = z.infer<typeof environmentItemSchema>
 /** What a sandbox starts with, read once at its start. Nothing in it is secret (ADR-019). */
 export type SandboxSnapshot = Omit<EnvironmentItem, 'id' | 'name'> & { environmentId: string }
 
-/** Minutes an idle sandbox is kept: none without an environment. */
+/** Claude Code and runs without an environment end with the job. */
 export const autoStopMinutesOf = (
-  environment: Pick<EnvironmentItem, 'autoStopMinutes'> | undefined,
-): number => (environment ? (environment.autoStopMinutes ?? DEFAULT_AUTO_STOP_MINUTES) : 0)
+  environment: (Pick<EnvironmentItem, 'autoStopMinutes'> & { agent?: AgentId }) | undefined,
+): number => {
+  if (!environment || environment.agent === 'claude-code') return 0
+  return environment.autoStopMinutes ?? DEFAULT_AUTO_STOP_MINUTES
+}
 
 /** Two environments with the same key have the same name. */
 export const environmentNameKey = (name: string): string => name.trim().toLowerCase()
@@ -81,8 +84,13 @@ const agentOf: Record<SandboxProviderName, AgentId> = {
 export const sandboxProviderOf: Record<AgentId, SandboxProviderName> = {
   pi: 'docker-pi',
   'managed-agents': 'managed-agents',
+  'claude-code': 'docker-pi',
 }
-const agentNames: Record<AgentId, string> = { pi: 'pi', 'managed-agents': 'Managed Agents' }
+const agentNames: Record<AgentId, string> = {
+  pi: 'pi',
+  'managed-agents': 'Managed Agents',
+  'claude-code': 'Claude Code',
+}
 
 /** One environment per agent the sandbox configuration uses; the agent is its id. */
 export function environmentSeed(
@@ -114,7 +122,7 @@ export type SecretRefusal =
 
 /** The field that does not fit the agent or the providers, and what it may be. */
 export interface ConstraintRefusal {
-  field: 'provider' | 'model'
+  field: 'agent' | 'provider' | 'model'
   allowed: string[]
 }
 

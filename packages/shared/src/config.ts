@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { legacyProviderSettings, providerSettingsItemSchema } from './provider-settings.js'
 import { connectorDefinitionSchema, type ConnectorDefinition } from './connector-config.js'
 import { loadLinkConfig, type LinkConfig } from './console-config.js'
+import { dockerImageSchema } from './sandbox-config.js'
 
 export const slackUserIdSchema = z
   .string()
@@ -112,6 +113,8 @@ export const configSchema = z
         .optional(),
     }),
     dbPath: z.string().min(1),
+    /** Only seed a usable image. Docker validates its required settings at launch. */
+    piImage: dockerImageSchema.optional().catch(undefined),
     slackThreadFollowHours: z
       .union([z.literal('off'), z.coerce.number<string | number>().positive()])
       .default(DEFAULT_SLACK_THREAD_FOLLOW_HOURS),
@@ -250,6 +253,7 @@ const ENV_KEYS = {
   linearToken: 'LINEAR_API_TOKEN',
   linearTeamKey: 'LINEAR_TEAM_KEY',
   dbPath: 'DB_PATH',
+  piImage: 'PI_IMAGE',
   minDiskBytes: 'ADMISSION_MIN_DISK_BYTES',
   minMemoryBytes: 'ADMISSION_MIN_MEMORY_BYTES',
   commandAllowlist: 'COMMAND_ALLOWLIST',
@@ -349,6 +353,7 @@ export function loadConfig(
     tracker: effectiveTracker(env[ENV_KEYS.tracker], declaredTracker),
     linear: { token: env[ENV_KEYS.linearToken], teamKey: env[ENV_KEYS.linearTeamKey] },
     dbPath: env[ENV_KEYS.dbPath],
+    piImage: env[ENV_KEYS.piImage],
     slackThreadFollowHours: env[ENV_KEYS.slackThreadFollowHours],
     admission: {
       minDiskBytes: env[ENV_KEYS.minDiskBytes],

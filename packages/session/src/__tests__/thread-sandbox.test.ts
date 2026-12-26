@@ -31,6 +31,12 @@ describe('planResume', () => {
       ended + 240 * MINUTE - 1,
       'same-sandbox',
     ],
+    [
+      'Claude Code cannot resume',
+      record({ agent: 'claude-code', snapshot: snapshot({ agent: 'claude-code' }) }),
+      ended,
+      'new-sandbox',
+    ],
     ['0 minutes', record({ snapshot: snapshot({ autoStopMinutes: 0 }) }), ended, 'new-sandbox'],
     ['stopped', record({ state: 'stopped' }), ended, 'new-sandbox'],
     ['a crashed run', record({ state: 'active' }), ended, 'new-sandbox'],

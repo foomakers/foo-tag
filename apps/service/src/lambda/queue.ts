@@ -7,9 +7,11 @@ import {
   type ChannelChange,
   type ChannelMessage,
 } from '@learnn/shared'
+import type { BuildRequest } from '../runner/request.js'
 
 /** What the ingress queues for the worker: one normalized input per message. */
 export type QueueMessage =
+  | ({ kind: 'agent-build' } & BuildRequest)
   | { kind: 'message'; source: 'app_mention' | 'thread_reply'; message: ChannelMessage }
   | { kind: 'change'; change: ChannelChange }
   | { kind: 'answer'; answer: ChannelAnswer }
