@@ -114,3 +114,46 @@ it('withholds a credential echoed even in a split event on a successful stream',
   expect(result.headers.has('detail')).toBe(false)
   expect(await result.text()).not.toContain(key)
 })
+
+it.each([
+  ['text_delta', 'text'],
+  ['thinking_delta', 'thinking'],
+  ['input_json_delta', 'partial_json'],
+] as const)(
+  'redacts a decoded echo spanning %s events without losing usage',
+  async (type, field) => {
+    const event = (name: string, data: object) =>
+      `event: ${name}\r\ndata: ${JSON.stringify({ type: name, ...data })}\r\n\r\n`
+    const delta = (part: string) =>
+      event('content_block_delta', { index: 0, delta: { type, [field]: part } })
+    const wire = [
+      event('message_start', { message: { usage: { input_tokens: 10 } } }),
+      delta('before ' + key.slice(0, 8)),
+      event('ping', {}),
+      delta(key.slice(8, 15)).replace('work', '\\u0077ork'),
+      delta(key.slice(15) + ' after syn'),
+      event('content_block_stop', { index: 0 }),
+      event('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } }),
+      event('message_stop', {}),
+    ].join('')
+    const { transport } = fixture(() => {
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const chunk of wire.match(/.{1,13}/gs)!) controller.enqueue(Buffer.from(chunk))
+          controller.close()
+        },
+      })
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
+    })
+    const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
+    const usage: unknown[] = []
+    const reply = await trackUsage(result, counts => usage.push(counts)).text()
+    const events = reply
+      .split(/\r?\n/)
+      .filter(line => line.startsWith('data:'))
+      .map(line => JSON.parse(line.slice(5)))
+    expect(events.map(e => e.delta?.[field]).join('')).toBe('before [redacted] after syn')
+    expect(events).toContainEqual({ type: 'ping' })
+    expect(usage).toEqual([{ inputTokens: 10, outputTokens: 5 }])
+  },
+)
